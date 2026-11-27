@@ -20,8 +20,8 @@ export interface ReleaseHighlights {
 }
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlights = {
-  version: "0.19.0",
-  items: [{ id: "uploads" }, { id: "comments" }, { id: "knowledgeFields", adminOnly: true }, { id: "trashPreview" }],
+  version: "0.20.0",
+  items: [{ id: "math" }],
 };
 
 export function visibleHighlightItems(items: readonly HighlightItem[], isSiteAdmin: boolean): HighlightItem[] {
