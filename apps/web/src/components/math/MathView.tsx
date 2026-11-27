@@ -2,6 +2,7 @@ import "@/i18n/math-strings";
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { renderMath, type MathRenderResult } from "@/lib/katex";
+import { MATH_SCROLL_ATTR } from "@/lib/table-scroll-hint";
 import { cn } from "@/lib/utils";
 
 export interface MathViewProps {
@@ -68,7 +69,11 @@ export function MathView({ tex, editable, onChange }: MathViewProps): JSX.Elemen
   const body = (() => {
     if (result === null) return null;
     if (result.ok) {
-      return <div className="overflow-x-auto" dangerouslySetInnerHTML={{ __html: result.html }} />;
+      // max-h + overflow-y: KaTeX's maxSize does not cap negative sizes (\raisebox{-100000em}{x} is about 1.9 million px tall), so the
+      // block's height is capped here and the formula scrolls inside it; what follows stays reachable.
+      return (
+        <div className="max-h-[75vh] overflow-x-auto overflow-y-auto" {...{ [MATH_SCROLL_ATTR]: "" }} dangerouslySetInnerHTML={{ __html: result.html }} />
+      );
     }
     if (result.message === "") {
       // The hint asks to click the formula, which only an editor can do.
