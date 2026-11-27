@@ -262,7 +262,8 @@ describe("createMarkdownPasteHandler", () => {
       }),
       transact: vi.fn(<T,>(callback: (tr: never) => T): T => {
         if (throwOnTransact) throw new Error("transact boom");
-        const resolved = { parent: { type: { spec: { code: inCodeBlock } } } };
+        // An empty paragraph under the caret: nothing before or after it.
+        const resolved = { depth: 1, parentOffset: 0, parent: { type: { name: "paragraph", spec: { code: inCodeBlock } }, content: { size: 0 } }, node: () => ({ attrs: { id: "caret" }, childCount: 1 }) };
         return callback({ selection: { $from: resolved, $to: resolved } } as never);
       }),
     };
@@ -476,6 +477,27 @@ describe("createMarkdownPasteHandler", () => {
     });
 
     expect(vi.mocked(replaceBlocksKeepColumns)).toHaveBeenCalledWith(editor, ["new"], [{ type: "math", props: { tex: "\\frac{a_1}{b_1}" } }]);
+  });
+
+  it("markdown path: a standalone $$ paragraph reaches pasteMarkdown as a math fence (underscores are safe from markdown)", () => {
+    const editor = fakeEditor();
+    createMarkdownPasteHandler()({
+      event: pasteEvent({ "text/plain": "# 標題\n\n$$\\frac{a_1}{b_1}$$\n" }),
+      editor: editor as never,
+      defaultPasteHandler: vi.fn(() => true),
+    });
+    expect(editor.pasteMarkdown).toHaveBeenCalledWith("# 標題\n\n```math\n\\frac{a_1}{b_1}\n```\n");
+  });
+
+  it("markdown path: an inline $$ and a dollar amount reach pasteMarkdown unchanged", () => {
+    const editor = fakeEditor();
+    const text = "# 標題\n\n答案是 $$x_1$$ 喔，價格 $5。\n";
+    createMarkdownPasteHandler()({
+      event: pasteEvent({ "text/plain": text }),
+      editor: editor as never,
+      defaultPasteHandler: vi.fn(() => true),
+    });
+    expect(editor.pasteMarkdown).toHaveBeenCalledWith(text);
   });
 
   it("default-flow path (text/html holding a language-math code block): converted as well", () => {
@@ -1054,5 +1076,134 @@ describe("#269 undo of a paste conversion (the measured results are the assertio
     expect(types(editor)).toContain("wikilink");
     manager.undo();
     expect(JSON.stringify(editor.document[0]!.content) === before).toBe(MEASURED_PASTE.undoRemovesWholePaste);
+  });
+});
+
+describe("pasting a standalone $$ paragraph (real editor, real DOM paste event)", () => {
+  afterEach(cleanupPasteEditors);
+
+  const paste = (data: Record<string, string>): string[] => {
+    const { editor } = mountPasteEditor(siteRef());
+    realPaste(editor, data);
+    return editor.document.map((b) => b.type);
+  };
+
+  it.each(["intro\n\n$$\\frac{a_1}{b_1}$$", ""])("a second pasted <p>$$tex$$</p> becomes a math block with the tex intact (text/plain %j)", (plain) => {
+    const { editor } = mountPasteEditor(siteRef());
+    realPaste(editor, { "text/html": "<p>intro</p><p>$$\\frac{a_1}{b_1}$$</p>", "text/plain": plain });
+    expect(editor.document.find((b) => b.type === "math")?.props).toEqual({ tex: "\\frac{a_1}{b_1}" });
+  });
+
+  it.each(["$$\\frac{a_1}{b_1}$$", ""])("default flow: a single pasted <p>$$tex$$</p> into the empty paragraph becomes a math block (text/plain %j)", (plain) => {
+    const { editor } = mountPasteEditor(siteRef());
+    realPaste(editor, { "text/html": "<p>$$\\frac{a_1}{b_1}$$</p>", "text/plain": plain });
+    expect(editor.document.map((b) => b.type)).toEqual(["math"]);
+    expect(editor.document.find((b) => b.type === "math")?.props).toEqual({ tex: "\\frac{a_1}{b_1}" });
+  });
+
+  it("default flow: a single pasted <p>$$tex$$</p> after typed text stays text", () => {
+    const { editor } = mountPasteEditor(siteRef());
+    editor.replaceBlocks(editor.document, [{ type: "paragraph", content: "abc" }]);
+    caretAfter(editor, "abc");
+    realPaste(editor, { "text/html": "<p>$$a_1$$</p>", "text/plain": "x" });
+    expect(editor.document.map((b) => b.type)).toEqual(["paragraph"]);
+  });
+
+  it("markdown path: plain text with structure becomes a math block, underscores intact", () => {
+    const { editor } = mountPasteEditor(siteRef());
+    realPaste(editor, { "text/plain": "# T\n\n$$\\sum_{i} \\frac{w_i}{K}$$\n" });
+    expect(editor.document.map((b) => b.type)).toContain("math");
+    expect(editor.document.find((b) => b.type === "math")?.props).toEqual({ tex: "\\sum_{i} \\frac{w_i}{K}" });
+  });
+
+  it.each(["<p>答案是 $$x_1$$ 喔</p>", "<p>$5</p>", "<p>$x$</p>"])("%s stays a paragraph", (html) => {
+    expect(paste({ "text/html": html, "text/plain": "x" })).not.toContain("math");
+  });
+});
+
+describe("pasting plain text with a standalone $$ block next to typed text (real editor, text/plain only)", () => {
+  afterEach(cleanupPasteEditors);
+
+  const pasteInto = (text: string, caretAfterWord: string | null | "start", plain: string) => {
+    const { editor } = mountPasteEditor(siteRef());
+    if (caretAfterWord !== null) {
+      editor.replaceBlocks(editor.document, [{ type: "paragraph", content: text }]);
+      if (caretAfterWord === "start") editor.setTextCursorPosition(editor.document[0]!.id, "start");
+      else caretAfter(editor, caretAfterWord);
+    }
+    realPaste(editor, { "text/plain": plain });
+    return editor.document.map((b) => [b.type, Array.isArray(b.content) ? (b.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("") : b.content]);
+  };
+
+  it("pasted mid-sentence, the $$ stay as typed text", () => {
+    expect(pasteInto("ab", "a", "$$a_1$$")).toEqual([["paragraph", "a$$a_1$$b"]]);
+    expect(pasteInto("abc", "abc", "$$x^2$$")).toEqual([["paragraph", "abc$$x^2$$"]]);
+  });
+
+  it("the first block stays inline in the typed paragraph; a later standalone block still becomes a math block", () => {
+    const doc = pasteInto("abc", "abc", "$$a_1$$\n\n$$b_2$$");
+    expect(doc[0]).toEqual(["paragraph", "abc$$a_1$$"]);
+    expect(doc.map((b) => b[0])).toContain("math");
+  });
+
+  it("the last pasted block merges into the text after the caret, so it stays text when something follows the caret", () => {
+    expect(pasteInto("ab", "a", "intro\n\n$$x_1$$")).toEqual([["paragraph", "aintro"], ["paragraph", "$$x_1$$b"]]);
+  });
+
+  it("with nothing after the caret the last block still becomes a math block", () => {
+    const doc = pasteInto("ab", "ab", "intro\n\n$$x_1$$");
+    expect(doc[0]).toEqual(["paragraph", "abintro"]);
+    expect(doc[1]![0]).toBe("math");
+  });
+
+  // BlockNote merges even a fenced first block into the caret paragraph as plain text, so a first block never becomes a math block unless the caret paragraph is empty, whatever is after the caret.
+  it("with nothing before the caret but text after it, the first block stays text and the tail joins the last block", () => {
+    expect(pasteInto("ab", "start", "$$x_1$$\n\nintro")).toEqual([["paragraph", "$$x_1$$"], ["paragraph", "introab"]]);
+  });
+
+  it("a block pasted after a leading code fence is still converted when the first block merges into typed text", () => {
+    const doc = pasteInto("ab", "ab", "```js\nx\n```\n\n$$a_1$$\n\nend");
+    expect(doc.map((b) => b[0])).toContain("math");
+  });
+
+  it("an empty paragraph still gets the math block", () => {
+    expect(pasteInto("", null, "$$\\sum_{i} \\frac{w_i}{K}$$").map((b) => b[0])).toEqual(["math"]);
+  });
+});
+
+describe("pasting plain text with a trailing $$ block into an empty table cell (real editor)", () => {
+  afterEach(cleanupPasteEditors);
+
+  it("the last block stays text: a fence there would be flattened into the cell and lose the $$", () => {
+    const { editor } = mountPasteEditor(siteRef());
+    editor.replaceBlocks(editor.document, [
+      { type: "table", content: { type: "tableContent", rows: [{ cells: [[], []] }, { cells: [[], []] }] } } as never,
+    ]);
+    editor.setTextCursorPosition(editor.document[0]!.id, "start");
+    realPaste(editor, { "text/plain": "intro\n\n$$\\frac{w_i}{K_j}$$" });
+    const text = JSON.stringify(editor.document);
+    expect(text).toContain("$$\\\\frac{w_i}{K_j}$$");
+    expect(editor.document.map((b) => b.type)).not.toContain("math");
+  });
+});
+
+// The plain-text rewrite runs before markdown parsing, so it must skip fenced code: a `$$x$$` line inside a ```latex fence is LaTeX source, not a formula paragraph.
+describe("pasting plain text with a $$x$$ line inside a ```latex fence (real editor, text/plain only)", () => {
+  afterEach(cleanupPasteEditors);
+
+  const textOf = (b: { content?: unknown }): string => (Array.isArray(b.content) ? (b.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("") : "");
+
+  it.each([
+    ["the fence alone", "```latex\n$$x$$\n```", "$$x$$"],
+    ["the fence between paragraphs", "intro\n\n```latex\n$$x$$\n```\n\nend", "$$x$$"],
+    ["blank lines around the line inside the fence", "intro\n\n```latex\n\n$$x$$\n\n```\n\nend", "\n$$x$$\n"],
+  ])("%s: the fence stays a latex code block holding the $$ line, and no math block is made", (_name, plain, code) => {
+    const { editor } = mountPasteEditor(siteRef());
+    realPaste(editor, { "text/plain": plain });
+    expect(editor.document.map((b) => b.type)).not.toContain("math");
+    const blocks = editor.document.filter((b) => b.type === "codeBlock");
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.props).toMatchObject({ language: "latex" });
+    expect(textOf(blocks[0]!)).toBe(code);
   });
 });

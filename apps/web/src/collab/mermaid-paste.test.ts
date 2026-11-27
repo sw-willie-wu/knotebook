@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CB, P, mountEditor, row, shape, type AnyEditor } from "@/test/columns-fixtures";
+import { CB, H, P, mountEditor, row, shape, type AnyEditor } from "@/test/columns-fixtures";
 import { replaceBlocksKeepColumns } from "./columns/keep-columns";
-import { collectBlockIds, convertPastedMermaidBlocks, findPastedFenceBlocks } from "./mermaid-paste";
+import { fenceDisplayMath } from "@knotebook/shared";
+import { collectBlockIds, convertPastedMermaidBlocks, emptyParagraphCaretId, findPastedFenceBlocks } from "./mermaid-paste";
 
 // Mermaid-only view of findPastedFenceBlocks, so the pre-existing mermaid cases below keep their original assertions.
 const findPastedMermaidCodeBlocks = (document: Parameters<typeof findPastedFenceBlocks>[0], ids: Set<string>) =>
@@ -239,5 +240,188 @@ describe("convertPastedMermaidBlocks", () => {
         expect(r.types).not.toContain("math");
       });
     });
+  });
+});
+
+describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
+  const para = (id: string, text: string, extra: Partial<TestBlock> = {}): TestBlock => ({
+    id,
+    type: "paragraph",
+    props: {},
+    content: [{ type: "text", text, styles: {} }],
+    children: [],
+    ...extra,
+  });
+
+  it("a newly inserted paragraph holding only $$tex$$ becomes a math target with the tex verbatim", () => {
+    expect(findPastedFenceBlocks([para("new", "$$\\frac{a_1}{b_1}$$")], new Set())).toEqual([
+      { id: "new", block: { type: "math", props: { tex: "\\frac{a_1}{b_1}" } } },
+    ]);
+  });
+
+  it("the multi-line form (newlines inside one text node) is converted too", () => {
+    expect(findPastedFenceBlocks([para("new", "$$\nx_1\n$$")], new Set())).toEqual([
+      { id: "new", block: { type: "math", props: { tex: "x_1" } } },
+    ]);
+  });
+
+  it("a paragraph that existed before the paste is not converted", () => {
+    expect(findPastedFenceBlocks([para("old", "$$x$$")], new Set(["old"]))).toEqual([]);
+  });
+
+  it("the empty caret paragraph id passed in makes that pre-existing paragraph a candidate; any other pre-existing one stays out", () => {
+    const doc = [para("caret", "$$x$$"), para("other", "$$y$$")];
+    const ids = new Set(["caret", "other"]);
+    expect(findPastedFenceBlocks(doc, ids, "caret").map((t) => t.id)).toEqual(["caret"]);
+    expect(findPastedFenceBlocks(doc, ids, null)).toEqual([]);
+  });
+
+  it("the caret exemption applies to paragraphs only, and still needs the formula rule", () => {
+    expect(findPastedFenceBlocks([{ ...para("caret", "$$x$$"), type: "heading" }], new Set(["caret"]), "caret")).toEqual([]);
+    expect(findPastedFenceBlocks([para("caret", "$$x$$ and more")], new Set(["caret"]), "caret")).toEqual([]);
+  });
+
+  it.each([
+    ["italic", { italic: true }],
+    ["bold", { bold: true }],
+    ["code", { code: true }],
+  ])("a %s-styled text is not converted (markdown may already have eaten characters)", (_n, styles) => {
+    const block = para("n", "", { content: [{ type: "text", text: "$$x$$", styles }] });
+    expect(findPastedFenceBlocks([block], new Set())).toEqual([]);
+  });
+
+  it("a paragraph with a link, a wikilink or several text runs is not converted", () => {
+    const link = { type: "link", href: "https://example.com", content: [{ type: "text", text: "$$x$$", styles: {} }] };
+    const wiki = { type: "wikilink", props: { targetNoteId: "x", snapshotTitle: "t", label: "", anchorBlockId: "" } };
+    const run = (t: string) => ({ type: "text", text: t, styles: {} });
+    expect(findPastedFenceBlocks([para("a", "", { content: [link] })], new Set())).toEqual([]);
+    expect(findPastedFenceBlocks([para("b", "", { content: [run("$$x"), wiki, run("$$")] })], new Set())).toEqual([]);
+    expect(findPastedFenceBlocks([para("c", "", { content: [run("$$x"), run("$$")] })], new Set())).toEqual([]);
+  });
+
+  it("a paragraph with nested children is not converted (replacing it would drop them)", () => {
+    expect(findPastedFenceBlocks([para("n", "$$x$$", { children: [para("kid", "child")] })], new Set())).toEqual([]);
+  });
+
+  it("a heading or list item holding $$x$$ is not converted", () => {
+    expect(findPastedFenceBlocks([{ ...para("h", "$$x$$"), type: "heading" }], new Set())).toEqual([]);
+    expect(findPastedFenceBlocks([{ ...para("l", "$$x$$"), type: "bulletListItem" }], new Set())).toEqual([]);
+  });
+
+  it.each(["答案是 $$x$$ 喔", "$5", "$x$", "$5$", "$$", "$$$$", "$$x", "$$a$$ $$b$$", "$$\n\n$$"])("the text %j is not converted", (text) => {
+    expect(findPastedFenceBlocks([para("n", text)], new Set())).toEqual([]);
+  });
+
+  // known gap: the pasted HTML <p>$$</p><p>x</p><p>$$</p> arrives as three paragraphs and no single block holds the formula.
+  // Whoever fixes it must change findPastedFenceBlocks to look at runs of sibling paragraphs and update this test.
+  it("known gap: a formula split over three paragraphs is not converted", () => {
+    expect(findPastedFenceBlocks([para("a", "$$"), para("b", "x"), para("c", "$$")], new Set())).toEqual([]);
+  });
+
+  // Both layers must read the one rule in shared; the string layer is what import / MCP / AI use.
+  it.each([
+    "$$x$$",
+    "  $$ x_1 $$  ",
+    "$$\na_1\n$$",
+    "$$\n\n$$",
+    "$$a$$ and $$b$$",
+    "答案 $$x$$",
+    "$5",
+    "$$$x$$$",
+    "$$\n```\nx\n```\n$$",
+    "$$$$",
+  ])("string layer and blocks layer agree on %j", (text) => {
+    const viaString = fenceDisplayMath(text);
+    const converted = viaString !== text;
+    const targets = findPastedFenceBlocks([para("n", text)], new Set());
+    expect(targets.length).toBe(converted ? 1 : 0);
+    if (converted) expect(viaString).toBe("```math\n" + (targets[0]!.block.props.tex ?? "") + "\n```");
+  });
+
+  describe("real editor: pasted HTML", () => {
+    let destroy: (() => void) | undefined;
+    afterEach(() => destroy?.());
+
+    const pasteHtml = (html: string, target: Parameters<typeof mountEditor>[0] = [P("x", "x"), P("", "e")]): { converted: number; blocks: Array<{ type: string; props: Record<string, unknown> }> } => {
+      const m = mountEditor(target);
+      destroy = m.destroy;
+      const editor: AnyEditor = m.editor;
+      editor.setTextCursorPosition("e", "end");
+      const before = collectBlockIds(editor.document);
+      const caret = emptyParagraphCaretId(editor);
+      editor.pasteHTML(html);
+      const converted = convertPastedMermaidBlocks(editor, before, caret);
+      return { converted, blocks: editor.document.map((b) => ({ type: b.type, props: b.props as Record<string, unknown> })) };
+    };
+
+    it("a second pasted paragraph holding $$tex$$ becomes a math block with underscores intact", () => {
+      const r = pasteHtml("<p>intro</p><p>$$\\frac{a_1}{b_1}$$</p>");
+      expect(r.converted).toBe(1);
+      expect(r.blocks.find((b) => b.type === "math")?.props).toEqual({ tex: "\\frac{a_1}{b_1}" });
+    });
+
+    it("a second pasted paragraph in the <br> multi-line form becomes a math block", () => {
+      const r = pasteHtml("<p>intro</p><p>$$<br>x_1<br>$$</p>");
+      expect(r.converted).toBe(1);
+      expect(r.blocks.find((b) => b.type === "math")?.props).toEqual({ tex: "x_1" });
+    });
+
+    // BlockNote merges the first pasted paragraph into the block under the caret (same id), so that block counts only when it was an empty paragraph before the paste.
+    it("a single pasted <p>$$tex$$</p> into an empty paragraph becomes the math block in its place", () => {
+      const r = pasteHtml("<p>$$\\frac{a_1}{b_1}$$</p>");
+      expect(r.converted).toBe(1);
+      expect(r.blocks.map((b) => b.type)).toEqual(["paragraph", "math"]);
+      expect(r.blocks[1]!.props).toEqual({ tex: "\\frac{a_1}{b_1}" });
+    });
+
+    it("the empty caret paragraph in the middle: the blocks after it are untouched", () => {
+      const r = pasteHtml("<p>$$a_1$$</p>", [P("x", "x"), P("", "e"), P("tail", "t")]);
+      expect(r.converted).toBe(1);
+      expect(r.blocks.map((b) => b.type)).toEqual(["paragraph", "math", "paragraph"]);
+    });
+
+    it("a caret paragraph that already had text is not converted (the typed text is never touched)", () => {
+      const r = pasteHtml("<p>$$a_1$$</p>", [P("x", "x"), P("abc", "e")]);
+      expect(r.converted).toBe(0);
+      expect(r.blocks.map((b) => b.type)).toEqual(["paragraph", "paragraph"]);
+    });
+
+    it("typed text that the paste completes into a formula is not converted (the caret paragraph was not empty)", () => {
+      const r = pasteHtml("<p>a_1$$</p>", [P("x", "x"), P("$$", "e")]);
+      expect(r.converted).toBe(0);
+      expect(r.blocks.map((b) => b.type)).toEqual(["paragraph", "paragraph"]);
+    });
+
+    it("an empty heading under the caret is not converted", () => {
+      const r = pasteHtml("<p>$$a_1$$</p>", [P("x", "x"), H("", "e")]);
+      expect(r.converted).toBe(0);
+      expect(r.blocks.map((b) => b.type)).not.toContain("math");
+    });
+
+    it("an empty list item under the caret is not converted", () => {
+      const r = pasteHtml("<p>$$a_1$$</p>", [P("x", "x"), { id: "e", type: "bulletListItem", content: [] }]);
+      expect(r.converted).toBe(0);
+      expect(r.blocks.map((b) => b.type)).not.toContain("math");
+    });
+
+    it("an empty paragraph with a nested child is not converted", () => {
+      const r = pasteHtml("<p>$$a_1$$</p>", [P("x", "x"), { ...P("", "e"), children: [P("kid", "k")] }]);
+      expect(r.converted).toBe(0);
+      expect(r.blocks.map((b) => b.type)).not.toContain("math");
+    });
+
+    it("an empty caret paragraph receiving something that is not a standalone formula is not converted", () => {
+      expect(pasteHtml("<p>答案是 $$x$$ 喔</p>").converted).toBe(0);
+      expect(pasteHtml("<p>$5</p>").converted).toBe(0);
+    });
+
+    it.each(["<p>答案是 $$x$$ 喔</p>", "<p>$5</p>", "<p>$x$</p>", "<p><em>$$x$$</em></p>", "<p><strong>$$x$$</strong></p>", "<p>$$</p><p>x</p><p>$$</p>"])(
+      "%s is not converted",
+      (html) => {
+        const r = pasteHtml(html);
+        expect(r.converted).toBe(0);
+        expect(r.blocks.map((b) => b.type)).not.toContain("math");
+      },
+    );
   });
 });
