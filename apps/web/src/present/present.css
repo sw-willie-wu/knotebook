@@ -49,6 +49,10 @@
 .kn-present .reveal .slides section[data-kn-slide-id]:not([data-prevent-swipe]) pre:not([data-prevent-swipe]) {
   touch-action: pinch-zoom;
 }
+/* Same for a math block (also an overflow-x:auto scroll container); an overflowing one carries data-prevent-swipe (deck.ts updateSwipeGuard). */
+.kn-present .reveal .slides section[data-kn-slide-id]:not([data-prevent-swipe]) .kn-present-math:not([data-prevent-swipe]) {
+  touch-action: pinch-zoom;
+}
 .kn-present .reveal .slides section.kn-present-stack {
   padding: 0;
   overflow: visible;
@@ -112,6 +116,9 @@
 .kn-present .kn-present-wikilink-broken { color: var(--muted-foreground); border-bottom: 1px dashed var(--muted-foreground); }
 .kn-present .kn-present-untitled { color: var(--muted-foreground); }
 .kn-present .kn-present-mermaid svg { max-width: 100%; height: auto; }
+/* max-height + overflow-y: KaTeX's maxSize does not cap negative sizes, so a tall formula scrolls inside its block instead of stretching the slide. 75vh as in the editor (MathView): a percentage would resolve against .kn-slide-body, whose height is auto, and cap nothing. */
+.kn-present .kn-present-math { overflow-x: auto; overflow-y: auto; max-height: 75vh; }
+.kn-present .kn-present-math-error { color: var(--destructive); font-size: 0.8em; }
 .kn-present .kn-present-mermaid-error { color: var(--destructive); font-size: 0.8em; }
 .kn-present [data-text-alignment="left"] { text-align: left; }
 .kn-present [data-text-alignment="center"] { text-align: center; }
