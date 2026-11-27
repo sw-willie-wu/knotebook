@@ -6,7 +6,12 @@ type Any = any;
 export interface PmPluginSpec {
   appendTransaction?(trs: readonly Any[], oldState: Any, newState: Any): Any;
   filterTransaction?(tr: Any, state: Any): boolean;
-  props?: { decorations?(state: Any): Any; transformPasted?(slice: Any, view: Any): Any };
+  props?: {
+    decorations?(state: Any): Any;
+    transformPasted?(slice: Any, view: Any): Any;
+    handleKeyDown?(view: Any, event: KeyboardEvent): boolean;
+    handleTextInput?(view: Any, from: number, to: number, text: string): boolean;
+  };
   state?: { init(config: Any, state: Any): Any; apply(tr: Any, value: Any, oldState: Any, newState: Any): Any };
   view?(view: Any): { update?(view: Any, prevState: Any): void; destroy?(): void };
 }

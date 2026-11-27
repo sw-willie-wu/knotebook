@@ -221,6 +221,254 @@ describe("typed math fence", () => {
   });
 });
 
+describe("typed $$", () => {
+  it("$$ + Enter on an empty line opens a math block", () => {
+    const { editor, view } = emptyNote();
+    typeString(view, "$$");
+    expect(editor.document[0]!.type).toBe("paragraph");
+    expect(pressEnter(view)).toBe(true);
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+    expect(editor.document[0]!.props).toMatchObject({ tex: "" });
+    editor.document.forEach((b: { id: string }) => consumeMathEdit(b.id));
+  });
+
+  it("$$ + space opens a math block and swallows the space", () => {
+    const { editor, view } = emptyNote();
+    typeString(view, "$$ ");
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+    expect(textOf(editor.document[1]!)).toBe("");
+    editor.document.forEach((b: { id: string }) => consumeMathEdit(b.id));
+  });
+
+  it("the caret is after the formula, so typing does not replace it", () => {
+    const { editor, view } = emptyNote();
+    typeString(view, "$$ ");
+    typeString(view, "abc");
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+    expect(textOf(editor.document[1]!)).toBe("abc");
+    editor.document.forEach((b: { id: string }) => consumeMathEdit(b.id));
+  });
+
+  it("makes a request to open the source editor", () => {
+    const { editor, view } = emptyNote();
+    typeString(view, "$$");
+    pressEnter(view);
+    expect(peekMathEdit(editor.document[0]!.id)).toBe(true);
+    consumeMathEdit(editor.document[0]!.id);
+  });
+
+  it("a real keydown event on the editor element reaches it before BlockNote's own Enter handling", () => {
+    const { editor, view } = emptyNote();
+    typeString(view, "$$");
+    fireEvent.keyDown(view.dom, { key: "Enter", code: "Enter", keyCode: 13 });
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+    editor.document.forEach((x: { id: string }) => consumeMathEdit(x.id));
+  });
+
+  it("the edit request goes to the new block, not to the first block of the note", () => {
+    const { editor, view } = noteWith({ type: "paragraph", content: "first" });
+    editor.insertBlocks([{ type: "paragraph" }], editor.document[0]!, "after");
+    editor.setTextCursorPosition(editor.document[1]!, "end");
+    const firstId = editor.document[0]!.id;
+    const secondId = editor.document[1]!.id;
+    typeString(view, "$$");
+    pressEnter(view);
+    expect(editor.document.map((b: { type: string }) => b.type).slice(0, 2)).toEqual(["paragraph", "math"]);
+    expect(peekMathEdit(firstId)).toBe(false);
+    expect(peekMathEdit(secondId)).toBe(true);
+    consumeMathEdit(secondId);
+  });
+
+  it("keeps the block id of the paragraph it replaces", () => {
+    const { editor, view } = emptyNote();
+    const id = editor.document[0]!.id;
+    typeString(view, "$$ ");
+    expect(editor.document[0]!.id).toBe(id);
+    consumeMathEdit(id);
+  });
+
+  it.each([
+    ["Enter", (view: AnyView) => pressEnter(view)],
+    ["space", (view: AnyView) => typeChar(view, " ")],
+  ])("with typing and conversion in separate undo steps, one undo after %s restores the typed $$", (_name, trigger) => {
+    const { editor, view } = emptyNote();
+    const manager = collabUndoManager(editor)!;
+    manager.stopCapturing();
+    typeString(view, "$$");
+    manager.stopCapturing();
+    trigger(view);
+    expect(editor.document[0]!.type).toBe("math");
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("$$");
+  });
+
+  describe("does not trigger", () => {
+    const key = (name: string) => (view: AnyView) => (name === "Enter" ? pressEnter(view) : typeChar(view, " "));
+    for (const name of ["Enter", "space"]) {
+      it(`when the line has other text before it (a $$) - ${name}`, () => {
+        const { editor, view } = emptyNote();
+        typeString(view, "a $$");
+        key(name)(view);
+        expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+      });
+
+      it(`when the line has other text after it ($$x) - ${name}`, () => {
+        const { editor, view } = emptyNote();
+        typeString(view, "$$x");
+        key(name)(view);
+        expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+      });
+
+      it(`for a single $ - ${name}`, () => {
+        const { editor, view } = emptyNote();
+        typeString(view, "$");
+        key(name)(view);
+        expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+      });
+
+      it(`for three dollars - ${name}`, () => {
+        const { editor, view } = emptyNote();
+        typeString(view, "$$$");
+        key(name)(view);
+        expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+      });
+
+      it(`when the caret is not at the end of the $$ - ${name}`, () => {
+        const { editor, view } = emptyNote();
+        typeString(view, "$$");
+        editor.setTextCursorPosition(editor.document[0]!, "start");
+        key(name)(view);
+        expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+      });
+
+      for (const [label, block] of [
+        ["a heading", { type: "heading", props: { level: 2 }, content: "$$" }],
+        ["a bullet list item", { type: "bulletListItem", content: "$$" }],
+        ["a numbered list item", { type: "numberedListItem", content: "$$" }],
+        ["a check list item", { type: "checkListItem", content: "$$" }],
+        ["a code block", { type: "codeBlock", content: "$$" }],
+        ["a quote", { type: "quote", content: "$$" }],
+        [
+          "a table cell",
+          { type: "table", content: { type: "tableContent", rows: [{ cells: ["$$"] }] } },
+        ],
+      ] as const) {
+        it(`inside ${label} - ${name}`, () => {
+          const { editor, view } = noteWith(block as unknown as Record<string, unknown>);
+          // Land the caret at the end of the `$$` whatever the block kind is.
+          if (label === "a table cell") {
+            const { doc } = view.state;
+            let end = -1;
+            doc.descendants((node: AnyView, pos: number) => {
+              if (node.isText && node.text === "$$") end = pos + 2;
+            });
+            expect(end).toBeGreaterThan(0);
+            view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(view.state.doc, end)));
+          }
+          expect(view.state.selection.$head.parent.textContent).toBe("$$");
+          expect(view.state.selection.$head.parentOffset).toBe(2);
+          key(name)(view);
+          expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+        });
+      }
+    }
+
+    it("when a peer writes $$ into a paragraph: nothing happens until the local user presses a key", () => {
+      const docA = new Y.Doc();
+      const docB = new Y.Doc();
+      const a = mount(docA);
+      a.replaceBlocks(a.document, [{ type: "paragraph" }]);
+      const b = mount(docB, false);
+      Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+      b.updateBlock(b.document[0]!, { type: "paragraph", content: "$$" });
+      Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB), "remote");
+      expect(a.document.map((x: { type: string }) => x.type)).toEqual(["paragraph"]);
+      expect(textOf(a.document[0]!)).toBe("$$");
+    });
+
+    it("when more text follows a caret that sits right after the $$ ($$x, caret after the dollars)", () => {
+      const { editor, view } = noteWith({ type: "paragraph", content: "$$x" });
+      const { doc } = view.state;
+      let start = -1;
+      doc.descendants((node: AnyView, pos: number) => {
+        if (node.isText) start = pos;
+      });
+      view.dispatch(view.state.tr.setSelection(view.state.selection.constructor.create(doc, start + 2)));
+      expect(view.state.selection.$head.parentOffset).toBe(2);
+      pressEnter(view);
+      typeChar(view, " ");
+      expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+    });
+
+    it("when the whole $$ is selected: Enter and space replace the selection instead", () => {
+      const { editor, view } = emptyNote();
+      typeString(view, "$$");
+      const { $head } = view.state.selection;
+      const Sel = view.state.selection.constructor;
+      view.dispatch(view.state.tr.setSelection(Sel.create(view.state.doc, $head.start(), $head.end())));
+      expect(view.state.selection.empty).toBe(false);
+      typeChar(view, " ");
+      expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+      const second = emptyNote();
+      typeString(second.view, "$$");
+      const h = second.view.state.selection.$head;
+      second.view.dispatch(second.view.state.tr.setSelection(second.view.state.selection.constructor.create(second.view.state.doc, h.start(), h.end())));
+      pressEnter(second.view);
+      expect(second.editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+    });
+
+    it("when the typed space replaces a range rather than inserting at the caret", () => {
+      const { editor, view } = emptyNote();
+      typeString(view, "$$");
+      const { from } = view.state.selection;
+      view.someProp("handleTextInput", (f: (v: AnyView, a: number, b: number, c: string) => boolean | void) => f(view, from - 2, from, " "));
+      expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+    });
+
+    it.each(["ctrlKey", "metaKey", "altKey"])("Enter with %s held", (modifier) => {
+      const { editor, view } = emptyNote();
+      typeString(view, "$$");
+      view.someProp("handleKeyDown", (f: (v: AnyView, e: KeyboardEvent) => boolean | void) => f(view, new KeyboardEvent("keydown", { key: "Enter", [modifier]: true })));
+      expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+    });
+
+    it("while an IME composition is running (Enter confirms the candidate)", () => {
+      const { editor, view } = emptyNote();
+      typeString(view, "$$");
+      view.someProp("handleKeyDown", (f: (v: AnyView, e: KeyboardEvent) => boolean | void) =>
+        f(view, new KeyboardEvent("keydown", { key: "Enter", isComposing: true })),
+      );
+      expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+    });
+
+    it("Shift+Enter", () => {
+      const { editor, view } = emptyNote();
+      typeString(view, "$$");
+      view.someProp("handleKeyDown", (f: (v: AnyView, e: KeyboardEvent) => boolean | void) =>
+        f(view, new KeyboardEvent("keydown", { key: "Enter", shiftKey: true })),
+      );
+      expect(editor.document.some((b: { type: string }) => b.type === "math")).toBe(false);
+    });
+  });
+
+  it("a $$ paragraph inside a column converts and stays in its column", () => {
+    const { editor, view } = noteWith({
+      type: "columnList",
+      children: [
+        { type: "column", children: [{ type: "paragraph", content: "$$" }] },
+        { type: "column", children: [{ type: "paragraph", content: "right" }] },
+      ],
+    });
+    const para = editor.document[0]!.children[0]!.children[0]!;
+    editor.setTextCursorPosition(para, "end");
+    typeString(view, " ");
+    const col = editor.document[0]!.children[0]!;
+    expect(col.children.map((x: { type: string }) => x.type)).toEqual(["math", "paragraph"]);
+    editor.document[0]!.children[0]!.children.forEach((b: { id: string }) => consumeMathEdit(b.id));
+  });
+});
+
 describe("typed math fence in a later block", () => {
   it("the edit request goes to the new block, not to the first block of the note", () => {
     const { editor, view } = noteWith({ type: "paragraph", content: "first" });
@@ -259,6 +507,14 @@ describe("MathBlock opens its source editor", () => {
       },
     ],
     ["```math + space", (view) => typeString(view, "```math ")],
+    [
+      "$$ + Enter",
+      (view) => {
+        typeString(view, "$$");
+        pressEnter(view);
+      },
+    ],
+    ["$$ + space", (view) => typeString(view, "$$ ")],
   ];
 
   for (const [name, trigger] of triggers) for (const strict of [false, true]) {
@@ -288,7 +544,7 @@ describe("MathBlock opens its source editor", () => {
       editor.setTextCursorPosition(editor.document[0]!, "start");
     });
     const view = editor.prosemirrorView;
-    act(() => typeString(view, "```math "));
+    act(() => typeString(view, "$$ "));
     await waitFor(() => expect(document.querySelector("textarea")).not.toBeNull());
     fireEvent.blur(document.querySelector("textarea")!);
     expect(document.querySelector("textarea")).toBeNull();
