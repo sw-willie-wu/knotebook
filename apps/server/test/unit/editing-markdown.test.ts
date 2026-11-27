@@ -93,6 +93,38 @@ describe("parseMarkdownForNote", () => {
       expect(r.blocks[0]!.props).toMatchObject({ tex });
     });
   });
+  it("a standalone $$ paragraph becomes a math block with its underscores intact; an inline $$ stays text", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "前文\n\n$$\\frac{a_1}{b_1}$$\n\n後文", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["paragraph", "math", "paragraph"]);
+      expect(r.blocks[1]!.props).toMatchObject({ tex: "\\frac{a_1}{b_1}" });
+      const inline = parseMarkdownForNote(ed, "答案是 $$x$$ 喔", notes, ORIGIN);
+      if ("error" in inline) throw new Error(inline.error);
+      expect(inline.blocks.map(b => b.type)).toEqual(["paragraph"]);
+      expect(JSON.stringify(inline.blocks[0]!.content)).toContain("$$x$$");
+    });
+  });
+  it("a $$ line that looks like a code fence is not turned into a math fence (the rest of the note stays blocks)", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "$$```$$\n\nafter\n\nmore", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    });
+  });
+  it("a multi-line $$ block keeps its inner lines; dollar amounts and a standalone $...$ stay paragraphs", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "$$\nR_1 = \\sum_{i} w_i\n  + x_2\n$$", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["math"]);
+      expect(r.blocks[0]!.props).toMatchObject({ tex: "R_1 = \\sum_{i} w_i\n  + x_2" });
+      const money = parseMarkdownForNote(ed, "$5\n\n$x$", notes, ORIGIN);
+      if ("error" in money) throw new Error(money.error);
+      expect(money.blocks.map(b => b.type)).toEqual(["paragraph", "paragraph"]);
+      expect(JSON.stringify(money.blocks.map(b => b.content))).toContain("$5");
+      expect(JSON.stringify(money.blocks.map(b => b.content))).toContain("$x$");
+    });
+  });
   it("empty / whitespace-only -> empty_content; > MAX_BLOCKS -> too_many_blocks", async () => {
     await withSession(ed => {
       expect(parseMarkdownForNote(ed, "   \n  \n", notes, ORIGIN)).toEqual({ error: "empty_content" });
