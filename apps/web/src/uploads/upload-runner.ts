@@ -14,10 +14,12 @@ import {
   subscribeUploads,
   type UploadItem,
 } from "./upload-queue-store";
+import { measureNaturalWidth } from "./natural-width";
 import { reportUploadFinished } from "./report-upload-finished";
 import { isUploadRetryable, uploadRetryWaitMs } from "./upload-rules";
 import { xhrUpload } from "./xhr-upload";
 import { uploadBlockWaits, writeUploadedBlock } from "./yjs-block-write";
+import { uploadInlineWaits, writeUploadedInline } from "./yjs-inline-write";
 
 /**
  * The connection keeps retrying for an editor's sake and never gives up on its own; this covers one
@@ -32,6 +34,8 @@ type Refusal = PrecheckResult & { ok: false };
 export interface StartUploadArgs {
   noteId: string;
   blockId: string;
+  /** A table-cell image's placeholder key; `blockId` is then the table's id. */
+  inlineKey?: string;
   file: File;
   /** A getter is read once the pre-check has passed, so a replace sees a file written into the block during the check. */
   expectedUrl: string | (() => string);
@@ -60,6 +64,7 @@ let nextId = 0;
 const SIGNED_OUT = () => new ApiFail(401, "unauthorized", "Signed out");
 const INTERRUPTED = () => new ApiFail(0, "upload_interrupted", "Upload interrupted");
 const UNCONFIRMED = () => new ApiFail(0, "upload_session_unconfirmed", "Couldn't confirm who is signed in");
+const NOT_IMAGE = () => new ApiFail(0, "upload_not_image", "Not an image");
 
 function writeRefusal(state: CollabState): ApiFail {
   if (state.phase === "outdated") return new ApiFail(0, "upload_write_outdated", "This page is out of date");
@@ -145,18 +150,19 @@ async function safeCtx(provider: () => Promise<PrecheckCtx>): Promise<PrecheckCt
 }
 
 export async function startUpload(args: StartUploadArgs): Promise<StartUploadResult> {
-  const { noteId, blockId, file, precheckCtx, recordRefusal = true } = args;
+  const { noteId, blockId, inlineKey, file, precheckCtx, recordRefusal = true } = args;
   const checked = precheckUpload(file, await safeCtx(precheckCtx));
   const id = `upload-${++nextId}`;
   const expectedUrl = typeof args.expectedUrl === "function" ? args.expectedUrl() : args.expectedUrl;
-  const base = { id, noteId, blockId, fileName: file.name, size: file.size, loaded: 0, expectedUrl, ownerId: currentUploadUserId() };
+  const base = { id, noteId, blockId, inlineKey, fileName: file.name, size: file.size, loaded: 0, expectedUrl, ownerId: currentUploadUserId() };
   if (!checked.ok) {
     if (recordRefusal) putUpload({ ...base, status: "failed", precheck: checked });
     return { ok: false, result: checked };
   }
   // A newer file for the same block replaces an older upload, which would otherwise expect the block's old URL and end
   // up "no longer placed". Only once the newer one passed its check: a refused pick leaves the running upload alone.
-  for (const older of getUploadItems()) if (older.noteId === noteId && older.blockId === blockId) removeUpload(older.id);
+  // Cells of one table share the block id, so the placeholder key tells them apart.
+  for (const older of getUploadItems()) if (older.noteId === noteId && older.blockId === blockId && older.inlineKey === inlineKey) removeUpload(older.id);
   const run: Run = { file, precheckCtx, attempt: 0 };
   runs.set(id, run);
   putUpload({ ...base, status: "uploading" });
@@ -210,7 +216,7 @@ export async function retryUpload(id: string): Promise<void> {
       fail(id, run, { error });
       return;
     }
-    if (!uploadBlockWaits(handle.doc, item.blockId, item.expectedUrl)) {
+    if (!(item.inlineKey !== undefined ? uploadInlineWaits(handle.doc, item.inlineKey) : uploadBlockWaits(handle.doc, item.blockId, item.expectedUrl))) {
       stopRun(id, run, { forget: true });
       patchUpload(id, { status: "unplaced" });
       return;
@@ -293,13 +299,27 @@ async function write(id: string, run: Run, attempt: number) {
     return;
   }
   const name = uploadServedName(sanitizeUploadFileName(run.file.name), stored.mime, stored.id);
-  let written: ReturnType<typeof writeUploadedBlock>;
+  const inlineKey = item.inlineKey;
+  let naturalWidth: number | undefined;
+  if (inlineKey !== undefined && stored.kind === "image") {
+    naturalWidth = await measureNaturalWidth(run.file);
+    if (run.attempt !== attempt) return;
+  }
+  let written: ReturnType<typeof writeUploadedBlock> | ReturnType<typeof writeUploadedInline>;
   try {
-    written = writeUploadedBlock(handle.doc, item.blockId, item.expectedUrl, stored, name);
+    written =
+      inlineKey !== undefined
+        ? writeUploadedInline(handle.doc, inlineKey, stored, name, naturalWidth)
+        : writeUploadedBlock(handle.doc, item.blockId, item.expectedUrl, stored, name);
   } catch {
     // A throw would leave the item `writing`, and the leave-page prompt with it, for good.
     releaseHandle(run);
     fail(id, run, { error: INTERRUPTED() });
+    return;
+  }
+  if (written === "not_image") {
+    releaseHandle(run);
+    fail(id, run, { error: NOT_IMAGE() });
     return;
   }
   // With the note on screen the file appears in front of the person; the bell is for uploads that finish elsewhere.

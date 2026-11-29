@@ -15,5 +15,8 @@
     "announceStart": "正在上傳 {{name}}",
     "announce": "{{name}}：{{text}}",
     "announceDone": "{{name}} 已上傳"
+  },
+  "cellImage": {
+    "notUploaded": "圖片尚未上傳"
   }
 }

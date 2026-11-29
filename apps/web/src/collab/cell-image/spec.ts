@@ -1,8 +1,10 @@
 import { createInlineImageNode, createInlineImageSpec } from "@knotebook/shared";
 import { createCellImageNodeView, registerCellImagePart } from "./node-view";
 import { resizePart } from "./resize";
+import { uploadStatusPart } from "./upload-status";
 
 registerCellImagePart(resizePart);
+registerCellImagePart(uploadStatusPart);
 
 const node = createInlineImageNode(window.location.href).extend({
   addNodeView() {

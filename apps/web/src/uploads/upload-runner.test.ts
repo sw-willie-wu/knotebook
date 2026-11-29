@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { BlockNoteEditor } from "@blocknote/core";
-import { blocksToYXmlFragment } from "@blocknote/core/yjs";
+import { blocksToYXmlFragment, withCollaboration } from "@blocknote/core/yjs";
 import { QueryClient } from "@tanstack/react-query";
 import { COLLAB_CLOSE_NOTE_DELETED, COLLAB_CLOSE_REVOKED, YDOC_FRAGMENT, type UploadResponseDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
+import { insertInlineImages } from "@/collab/cell-image/insert";
+import { asUndoStep } from "@/collab/columns/undo-step";
 import { COLLAB_CLOSE_CLIENT_OUTDATED } from "@/collab/connection";
 import { noteSchema } from "@/collab/schema";
+import { collabUndoManager } from "@/collab/undo";
+import { cellImagePositions, tableWithImages } from "@/test/cell-image-fixtures";
+import { textPos, type AnyEditor } from "@/test/columns-fixtures";
 import { FakeXhr, installFakeXhr, lastXhr } from "@/test/fake-xhr";
 import type { PrecheckCtx } from "./precheck";
 
@@ -1052,5 +1057,281 @@ describe("retry guards", () => {
     await flush();
     expect(FakeXhr.instances).toHaveLength(1);
     expect(liveProviders()).toHaveLength(0);
+  });
+});
+
+describe("table-cell image uploads (items with an inlineKey)", () => {
+  const FINISHED = "/api/uploads/u1/finished";
+  const reports = () => fetchMock.mock.calls.filter(([input]) => String(input) === FINISHED);
+  const pending = (uploadKey: string) => ({ url: "", uploadKey });
+  const cellNote = (rows: Parameters<typeof tableWithImages>[0]) => [{ id: "p1", type: "paragraph", content: "x" }, tableWithImages(rows, "t1")];
+  const imageResponse = (id = "u1") => response({ id, url: `/api/uploads/${id}`, mime: "image/png", kind: "image" });
+  // The inline write also awaits the natural-width measurement before writing.
+  const settle = async () => {
+    await flush();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await flush();
+  };
+
+  async function startCell(noteId: string, inlineKey: string, over: Partial<Parameters<typeof startUpload>[0]> = {}) {
+    const result = await startUpload({
+      noteId,
+      blockId: "t1",
+      inlineKey,
+      file: fileOf("shot.png", MIB),
+      expectedUrl: "",
+      precheckCtx: async () => ctxValue(),
+      ...over,
+    });
+    if (!result.ok) throw new Error("refused");
+    return result.id;
+  }
+
+  function inlineImages(doc: Y.Doc): Y.XmlElement[] {
+    const out: Y.XmlElement[] = [];
+    const walk = (node: Y.XmlElement | Y.XmlFragment) => {
+      for (const child of node.toArray()) {
+        if (!(child instanceof Y.XmlElement)) continue;
+        if (child.nodeName === "inlineImage") out.push(child);
+        else walk(child);
+      }
+    };
+    walk(doc.getXmlFragment(YDOC_FRAGMENT));
+    return out;
+  }
+  const inlineAttrs = (doc: Y.Doc) => inlineImages(doc).map((el) => ({ url: el.getAttribute("url") ?? "", uploadKey: el.getAttribute("uploadKey") ?? "" }));
+
+  const editors: (() => void)[] = [];
+  afterEach(() => {
+    while (editors.length) editors.pop()!();
+  });
+
+  /** An editor on the queue's own doc, as when the note is open: the undo manager is the real one of the collab extension. */
+  function editorOn(doc: Y.Doc): AnyEditor {
+    const editor = BlockNoteEditor.create(
+      withCollaboration({
+        schema: noteSchema,
+        collaboration: { provider: { awareness: undefined }, fragment: doc.getXmlFragment(YDOC_FRAGMENT), user: { id: "u1", name: "User 1", color: "hsl(0 65% 45%)" } },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- withCollaboration's option type requires the full schema triple
+      } as any),
+    ) as unknown as AnyEditor;
+    const el = document.createElement("div");
+    document.body.append(el);
+    editor.mount(el);
+    editors.push(() => {
+      editor.unmount();
+      el.remove();
+    });
+    return editor;
+  }
+
+  /** Inserts the placeholder through the editor, as one undo step, after the "a" in the first cell. */
+  async function placeholderNote() {
+    const handle = await openNote(NOTE_A, cellNote([["a", "b"]]));
+    const editor = editorOn(handle.doc);
+    expect(asUndoStep(editor, () => insertInlineImages(editor, textPos(editor, "a", 1), [{ uploadKey: "k1" }]))).toBe(true);
+    expect(inlineAttrs(handle.doc)).toEqual([{ url: "", uploadKey: "k1" }]);
+    return { handle, editor, manager: collabUndoManager(editor)! };
+  }
+
+  it("UR-CI1 two cells of one table uploading at once: the second doesn't cancel the first, and both are written", async () => {
+    const handle = await openNote(NOTE_A, cellNote([[[pending("k1")], [pending("k2")]]]));
+    const first = await startCell(NOTE_A, "k1");
+    const firstXhr = lastXhr();
+    const second = await startCell(NOTE_A, "k2", { file: fileOf("other.png", MIB) });
+    const secondXhr = lastXhr();
+
+    expect(firstXhr.aborted).toBe(false);
+    expect(item(first)).toMatchObject({ status: "uploading", blockId: "t1", inlineKey: "k1" });
+    expect(item(second)).toMatchObject({ status: "uploading", blockId: "t1", inlineKey: "k2" });
+
+    secondXhr.respond(201, imageResponse("u2"));
+    await settle();
+    firstXhr.respond(201, imageResponse("u1"));
+    await settle();
+
+    expect(store.getUploadItems()).toEqual([]);
+    expect(inlineAttrs(handle.doc)).toEqual([
+      { url: "/api/uploads/u1", uploadKey: "" },
+      { url: "/api/uploads/u2", uploadKey: "" },
+    ]);
+  });
+
+  it("UR-CI2 a second file for the same placeholder replaces the first upload", async () => {
+    const handle = await openNote(NOTE_A, cellNote([[[pending("k1")], "b"]]));
+    const first = await startCell(NOTE_A, "k1");
+    const firstXhr = lastXhr();
+    const second = await startCell(NOTE_A, "k1", { file: fileOf("take2.png", MIB) });
+
+    expect(firstXhr.aborted).toBe(true);
+    expect(queued(first)).toBeUndefined();
+    expect(hasUploadRunForTest(first)).toBe(false);
+    lastXhr().respond(201, imageResponse("u2"));
+    await settle();
+    expect(queued(second)).toBeUndefined();
+    expect(inlineAttrs(handle.doc)).toEqual([{ url: "/api/uploads/u2", uploadKey: "" }]);
+  });
+
+  it("UR-CI10 a cell upload and a file block upload with the same block id don't replace each other", async () => {
+    hold(NOTE_A);
+    const block = await startVideo(NOTE_A, { blockId: "t1" });
+    const cell = await startCell(NOTE_A, "k1");
+    expect(queued(block)?.status).toBe("uploading");
+    expect(queued(cell)?.status).toBe("uploading");
+  });
+
+  it("UR-CI4 a retry finds the placeholder gone: nothing is sent and the item is no longer placed", async () => {
+    const handle = await openNote(NOTE_A, cellNote([[[pending("k1")], "b"]]));
+    const id = await startCell(NOTE_A, "k1");
+    lastXhr().onerror?.();
+    await flush();
+    expect(rules.isUploadRetryable(item(id))).toBe(true);
+    const placeholder = inlineImages(handle.doc)[0]!;
+    const parent = placeholder.parent as Y.XmlElement;
+    parent.delete(parent.toArray().indexOf(placeholder), 1);
+
+    await retryUpload(id);
+    await flush();
+    expect(FakeXhr.instances).toHaveLength(1);
+    expect(item(id).status).toBe("unplaced");
+    expect(hasUploadRunForTest(id)).toBe(false);
+  });
+
+  it("UR-CI4 a retry with the placeholder still waiting sends the file again", async () => {
+    await openNote(NOTE_A, cellNote([[[pending("k1")], "b"]]));
+    const id = await startCell(NOTE_A, "k1");
+    lastXhr().onerror?.();
+    await flush();
+    await retryUpload(id);
+    await flush();
+    expect(FakeXhr.instances).toHaveLength(2);
+    expect(item(id).status).toBe("uploading");
+  });
+
+  it("UR-CI11 the measured natural width of a small image becomes the placeholder's width", async () => {
+    const close = vi.fn();
+    vi.stubGlobal("createImageBitmap", vi.fn(() => Promise.resolve({ width: 48, close })));
+    const handle = await openNote(NOTE_A, cellNote([[[pending("k1")], "b"]]));
+    await startCell(NOTE_A, "k1");
+    lastXhr().respond(201, imageResponse());
+    await settle();
+    expect(inlineImages(handle.doc)[0]!.getAttribute("width")).toBe(48);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("UR-CI12 the run stopped while the natural width is being measured: nothing is written", async () => {
+    let decode!: (bitmap: { width: number; close: () => void }) => void;
+    vi.stubGlobal("createImageBitmap", vi.fn(() => new Promise((resolve) => (decode = resolve))));
+    const handle = await openNote(NOTE_A, cellNote([[[pending("k1")], "b"]]));
+    const id = await startCell(NOTE_A, "k1");
+    lastXhr().respond(201, imageResponse());
+    await settle();
+    expect(item(id).status).toBe("writing");
+    expect(decode).toBeTypeOf("function");
+
+    store.clearUploadQueue();
+    decode({ width: 48, close: () => {} });
+    await settle();
+    expect(hasUploadRunForTest(id)).toBe(false);
+    expect(inlineAttrs(handle.doc)).toEqual([{ url: "", uploadKey: "k1" }]);
+  });
+
+  it("UR-CI5 the server says the file is not an image: failed with upload_not_image, no retry, the placeholder is left as it was", async () => {
+    const handle = await openNote(NOTE_A, cellNote([[[pending("k1")], "b"]]));
+    const id = await startCell(NOTE_A, "k1", { file: fileOf("notes.pdf", MIB) });
+    lastXhr().respond(201, response({ mime: "application/pdf", kind: "file" }));
+    await settle();
+
+    expect(item(id)).toMatchObject({ status: "failed", stored: true, error: { code: "upload_not_image" } });
+    expect(rules.isUploadRetryable(item(id))).toBe(false);
+    expect(hasUploadRunForTest(id)).toBe(false);
+    expect(inlineAttrs(handle.doc)).toEqual([{ url: "", uploadKey: "k1" }]);
+  });
+
+  it("UR-CI6 finished after the person left the note: reported for the bell with the table's block id", async () => {
+    const editor = acquireNoteConnection(NOTE_A, { kind: "editor", onUnauthorized: () => {} });
+    await writableWith(providerOf(editor.doc), cellNote([[[pending("k1")], "b"]]));
+    const peer = peerOf(editor.doc);
+    await startCell(NOTE_A, "k1");
+    editor.release();
+
+    lastXhr().respond(201, imageResponse());
+    await settle();
+
+    expect(inlineAttrs(peer)).toEqual([{ url: "/api/uploads/u1", uploadKey: "" }]);
+    expect(reports()).toHaveLength(1);
+    expect(JSON.parse(String((reports()[0]![1] as RequestInit).body))).toEqual({ blockId: "t1" });
+  });
+
+  it("UR-CI7 undoing the placeholder's insertion while the file is still uploading: the upload goes on, then finds nothing and is no longer placed", async () => {
+    const { handle, manager } = await placeholderNote();
+    const id = await startCell(NOTE_A, "k1");
+    const xhr = lastXhr();
+
+    manager.undo();
+    expect(inlineAttrs(handle.doc)).toEqual([]);
+    await settle();
+    expect(item(id).status).toBe("uploading");
+    expect(xhr.aborted).toBe(false);
+    expect(hasUploadRunForTest(id)).toBe(true);
+
+    xhr.respond(201, imageResponse());
+    await settle();
+    expect(item(id)).toMatchObject({ status: "unplaced", stored: true });
+    expect(inlineAttrs(handle.doc)).toEqual([]);
+  });
+
+  it("UR-CI8 undo then redo before the upload finishes: the placeholder comes back with its key and gets the file", async () => {
+    const { handle, editor, manager } = await placeholderNote();
+    const id = await startCell(NOTE_A, "k1");
+
+    manager.undo();
+    await settle();
+    manager.redo();
+    expect(inlineAttrs(handle.doc)).toEqual([{ url: "", uploadKey: "k1" }]);
+
+    lastXhr().respond(201, imageResponse());
+    await settle();
+    expect(queued(id)).toBeUndefined();
+    expect(inlineAttrs(handle.doc)).toEqual([{ url: "/api/uploads/u1", uploadKey: "" }]);
+    const pos = cellImagePositions(editor)[0]!;
+    expect(editor.prosemirrorState.doc.nodeAt(pos)!.attrs.url).toBe("/api/uploads/u1");
+  });
+
+  it("UR-CI8 undo, the upload finishes, then redo: the item stays no longer placed and the placeholder comes back without a url", async () => {
+    const { handle, manager } = await placeholderNote();
+    const id = await startCell(NOTE_A, "k1");
+
+    manager.undo();
+    await settle();
+    lastXhr().respond(201, imageResponse());
+    await settle();
+    expect(item(id).status).toBe("unplaced");
+
+    manager.redo();
+    await settle();
+    expect(inlineAttrs(handle.doc)).toEqual([{ url: "", uploadKey: "k1" }]);
+    expect(item(id).status).toBe("unplaced");
+  });
+
+  it("UR-CI9 the whole table deleted during the upload: no longer placed, nothing thrown", async () => {
+    const unhandled = vi.fn();
+    window.addEventListener("unhandledrejection", unhandled);
+    process.on("unhandledRejection", unhandled);
+    try {
+      const handle = await openNote(NOTE_A, cellNote([[[pending("k1")], "b"]]));
+      const id = await startCell(NOTE_A, "k1");
+      (handle.doc.getXmlFragment(YDOC_FRAGMENT).get(0) as Y.XmlElement).delete(1, 1);
+
+      lastXhr().respond(201, imageResponse());
+      await settle();
+      expect(item(id)).toMatchObject({ status: "unplaced", stored: true });
+      expect(hasUploadRunForTest(id)).toBe(false);
+      expect(inlineImages(handle.doc)).toEqual([]);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("unhandledrejection", unhandled);
+      process.off("unhandledRejection", unhandled);
+    }
   });
 });

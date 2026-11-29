@@ -43,10 +43,12 @@ describe("upload block lazy bundle", () => {
     expect(i18n.t("uploadBlock.progress", { lng: "en", percent: 46, loaded: "110 MB", total: "240 MB" })).toBe("46% · 110 MB / 240 MB");
     expect(i18n.t("uploadBlock.progress", { lng: "zh-TW", percent: 46, loaded: "110 MB", total: "240 MB" })).toBe("46% · 110 MB／240 MB");
     expect(i18n.t("uploadBlock.startsOver", { lng: "zh-TW" })).toBe("（會從頭重新上傳）");
+    expect(i18n.t("cellImage.notUploaded", { lng: "en" })).toBe("Image not uploaded");
+    expect(i18n.t("cellImage.notUploaded", { lng: "zh-TW" })).toBe("圖片尚未上傳");
   });
 
   it("is imported by every module that renders one of its keys", () => {
-    for (const path of ["src/collab/upload-block-status.ts", "src/components/FilePanel.tsx"]) {
+    for (const path of ["src/collab/upload-block-status.ts", "src/collab/cell-image/upload-status.ts", "src/components/FilePanel.tsx"]) {
       expect(readFileSync(join(process.cwd(), path), "utf8"), path).toMatch(/import\s+["']@\/i18n\/upload-block-strings["']/);
     }
     // NoteEditor's toast key resolves because NoteEditor imports the schema, which imports the block status module.

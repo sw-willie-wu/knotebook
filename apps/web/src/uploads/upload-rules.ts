@@ -3,7 +3,7 @@ import type { UploadItem } from "./upload-queue-store";
 // Kept out of the queue store: the store sits in the entry bundle, and only the lazy list and the runner need these.
 
 const SAME_ANSWER_STATUSES = new Set([401, 403, 404, 415]);
-const SAME_ANSWER_CODES = new Set(["invalid_body", "upload_write_rejected", "upload_write_outdated", "upload_write_deleted"]);
+const SAME_ANSWER_CODES = new Set(["invalid_body", "upload_write_rejected", "upload_write_outdated", "upload_write_deleted", "upload_not_image"]);
 
 /**
  * Lists the failures a second attempt would meet again (a pre-check refusal, a type or body the server refused, lost

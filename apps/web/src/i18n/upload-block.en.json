@@ -15,5 +15,8 @@
     "announceStart": "Uploading {{name}}",
     "announce": "{{name}}: {{text}}",
     "announceDone": "{{name}} uploaded"
+  },
+  "cellImage": {
+    "notUploaded": "Image not uploaded"
   }
 }
