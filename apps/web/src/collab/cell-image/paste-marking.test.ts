@@ -7,10 +7,10 @@ import type { EditorRef } from "@/components/wikilink/menu";
 import { attachTestElementRenderer } from "@/test/element-renderer";
 import { createFakeDataTransfer } from "@/test/drag-fixtures";
 import { P, type AnyEditor } from "@/test/columns-fixtures";
-import { cellImagePositions, selectCellImage, tableWithImages } from "@/test/cell-image-fixtures";
+import { cellImagePositions, cellImageUrl, selectCellImage, tableWithImages } from "@/test/cell-image-fixtures";
 import type { HashTagHooksRef } from "@/collab/hash-tag-input";
 import { createMarkdownPasteHandler } from "@/collab/paste";
-import { withCellImageMarking } from "./paste-marking";
+import { relativizeCellImageUploads, withCellImageMarking } from "./paste-marking";
 
 // Real NoteEditor options, mounted, with real DOM paste/drop/copy events. toast is replaced as in `components/NoteEditor.test.ts` (media blocking calls it).
 const toastMock = vi.hoisted(() => vi.fn());
@@ -465,5 +465,50 @@ describe("cell images in pasted content", () => {
     caretAfter(editor, "c2");
     paste(editor, { "text/html": html });
     expect(summary(editor)).toEqual([{ paragraph: "top" }, { table: [["a[inlineImage javascript:alert(1) 200 j]b", "c2[inlineImage about:blank 200 j]"]] }]);
+  });
+
+  describe("PM17 this site's absolute upload urls become relative", () => {
+    const U = cellImageUrl(1);
+    const cellUrls = (editor: AnyEditor): string[] => cellImagePositions(editor).map((pos) => (editor.prosemirrorState.doc.nodeAt(pos)!.attrs as { url: string }).url);
+    const row = (...srcs: string[]) => `<table><tr>${srcs.map((src) => `<td><img src="${src}" alt="a"></td>`).join("")}</tr></table>`;
+
+    it("PM17a pasted HTML: a same-origin upload url is stored relative; other origins, other paths, queries and credentials stay as they are", () => {
+      const editor = mount();
+      caretAfter(editor, "top");
+      const others = [`https://other.example${U}`, `${ORIGIN}/img/a.png`, `${ORIGIN}${U}?v=1`, `${ORIGIN.replace("//", "//bob:pw@")}${U}`];
+      paste(editor, { "text/html": row(`${ORIGIN}${U}`, ...others) });
+      expect(cellUrls(editor)).toEqual([U, ...others]);
+    });
+
+    it("PM17b an already marked image (a copied cell image whose src the browser made absolute) is stored relative", () => {
+      const editor = mount();
+      caretAfter(editor, "c2");
+      paste(editor, { "text/html": `<img data-inline-content-type="inlineImage" src="${ORIGIN}${U}" width="200" alt="pic">` });
+      expect(cellUrls(editor)).toEqual([U]);
+    });
+
+    it("PM17c HTML dropped from outside is stored relative", () => {
+      const editor = mount();
+      drop(editor, textPos(editor, "top"), { "text/html": row(`${ORIGIN}${U}`) });
+      expect(cellUrls(editor)).toEqual([U]);
+    });
+
+    it("PM17d a markdown table whose <img> has an absolute same-origin upload url is stored relative", () => {
+      const editor = mount();
+      caretAfter(editor, "top");
+      paste(editor, { "text/markdown": `| h |\n| --- |\n| <img src="${ORIGIN}${U}" width="200"> |` });
+      expect(cellUrls(editor)).toEqual([U]);
+    });
+
+    it("PM17e without such a url the string is passed on untouched", () => {
+      const html = `<TABLE><TR><TD><IMG SRC=https://x/a.png></TD></TR></TABLE>`;
+      expect(relativizeCellImageUploads(html)).toBe(html);
+      const marked = `<img data-inline-content-type="inlineImage" src="${U}">`;
+      expect(relativizeCellImageUploads(marked)).toBe(marked);
+      for (const src of [`https://other.example${U}`, `${ORIGIN}${U}?v=1`]) {
+        const unnormalized = `<TD><IMG data-inline-content-type=inlineImage SRC=${src}></TD>`;
+        expect(relativizeCellImageUploads(unnormalized)).toBe(unnormalized);
+      }
+    });
   });
 });

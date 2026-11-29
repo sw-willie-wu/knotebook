@@ -7,6 +7,7 @@ import { collapseNodeSelection, computeDropPosition, isBlockMove } from "@/colla
 import { textSelectionNear } from "@/collab/columns/edge-drop-insert";
 import { findNodeById, type PMNodeLike } from "@/collab/columns/position";
 import { asUndoStep } from "@/collab/columns/undo-step";
+import { collabUndoManager } from "@/collab/undo";
 import { isInTableParagraph } from "./insert";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote's three generic parameters (repo convention)
@@ -88,6 +89,16 @@ export function cellImageDrop(editor: AnyEditor | null, view: EditorView, event:
   });
   view.focus();
   return true;
+}
+
+// A dragged cell image is moved by ProseMirror's own drop, and an edit made within Yjs's capture window after it would join the same undo step.
+// Always false: the drop itself still falls through to ProseMirror; the boundary is set once ProseMirror has dispatched it.
+export function separateCellImageDropUndo(editor: AnyEditor | null, view: EditorView): false {
+  const content = view.dragging?.slice.content;
+  if (!editor || content?.childCount !== 1 || content.firstChild?.type.name !== INLINE_IMAGE_TYPE) return false;
+  const manager = collabUndoManager(editor);
+  queueMicrotask(() => manager?.stopCapturing());
+  return false;
 }
 
 export function computeCellAwareDropPosition(ctx: ComputeDropPositionContext): ReturnType<typeof computeDropPosition> {

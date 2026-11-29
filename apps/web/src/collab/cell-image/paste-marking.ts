@@ -1,17 +1,43 @@
 import { markdownToHTML } from "@blocknote/core";
-import { markCellImagesInHtml } from "@knotebook/shared";
+import { CELL_IMAGE_ATTR, INLINE_IMAGE_TYPE, markCellImagesInHtml, relativizeSiteUploads } from "@knotebook/shared";
 
 interface MarkablePasteEditor {
   pasteHTML(html: string, raw?: boolean): void;
   pasteMarkdown(markdown: string): void;
 }
 
+// Browsers make `src` absolute when they copy rendered pages, but the public page and note copies only recognise `/api/uploads/<id>`.
+// Same rule as the agent write path, so only this site's own upload URLs change.
+export function relativizeCellImageUploads(html: string): string {
+  if (!html.includes("/api/uploads/")) return html;
+  const origin = new URL(document.baseURI).origin;
+  // Not the live document: `<img onerror>` would fire and images would start loading.
+  const body = document.implementation.createHTMLDocument("").body;
+  body.innerHTML = html;
+  let changed = false;
+  for (const img of body.querySelectorAll(`img[${CELL_IMAGE_ATTR}="${INLINE_IMAGE_TYPE}"]`)) {
+    const src = img.getAttribute("src") ?? "";
+    const [relative] = relativizeSiteUploads([{ props: { url: src } }], origin);
+    if (relative!.props.url !== src) {
+      img.setAttribute("src", relative!.props.url);
+      changed = true;
+    }
+  }
+  return changed ? body.innerHTML : html;
+}
+
 // A marking failure must not lose the paste: the unmarked string pastes as it did before.
 export function markOrKeep(html: string): string {
+  let marked: string;
   try {
-    return markCellImagesInHtml(html);
+    marked = markCellImagesInHtml(html);
   } catch {
     return html;
+  }
+  try {
+    return relativizeCellImageUploads(marked);
+  } catch {
+    return marked;
   }
 }
 

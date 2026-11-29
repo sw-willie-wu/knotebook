@@ -12,6 +12,7 @@ import { cellImagePositions, selectCellImage, tableWithImages } from "@/test/cel
 import { findNodeById } from "@/collab/columns/position";
 import * as pasteRuleModule from "@/collab/columns/paste-rule";
 import { cellImagesLeavingCells } from "./leave-cell";
+import { collabUndoManager } from "@/collab/undo";
 
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toast", () => ({ toast: toastMock }));
@@ -294,6 +295,29 @@ describe("dragging a selected cell image", () => {
     const out = mount(DOC());
     dragCellImage(out, (m) => textPos(m.editor, "end", 3), true);
     expect(summary(out)).toEqual([{ paragraph: ["zzzz"] }, TABLE_AS_IS, { paragraph: ["end"] }, { image: { url: U, name: "pic", previewWidth: 200 } }]);
+  });
+});
+
+describe("undo steps around dragging a selected cell image", () => {
+  it("LC19 a paste right before the drag and an edit right after it are separate undo steps", async () => {
+    const m = mount(DOC());
+    const undo = collabUndoManager(m.editor)!;
+    caret(m, textPos(m.editor, "zzzz", 4));
+    const start = undo.undoStack.length;
+    paste(m, { "text/plain": "P" });
+    dragCellImage(m, inQ);
+    expect(summary(m)).toEqual([{ paragraph: ["zzzzP"] }, { table: [[["bc"], ["q", cellImg()]]] }, { paragraph: ["end"] }]);
+    // A real edit can't come in the drop's own task.
+    await Promise.resolve();
+    m.editor.transact((tr) => void tr.insertText("E", textPos(m.editor, "end", 3)));
+    expect(undo.undoStack.length).toBe(start + 3);
+
+    undo.undo();
+    expect(summary(m)).toEqual([{ paragraph: ["zzzzP"] }, { table: [[["bc"], ["q", cellImg()]]] }, { paragraph: ["end"] }]);
+    undo.undo();
+    expect(summary(m)).toEqual([{ paragraph: ["zzzzP"] }, TABLE_AS_IS, { paragraph: ["end"] }]);
+    undo.undo();
+    expect(summary(m)).toEqual([{ paragraph: ["zzzz"] }, TABLE_AS_IS, { paragraph: ["end"] }]);
   });
 });
 

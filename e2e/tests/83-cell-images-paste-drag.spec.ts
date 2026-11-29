@@ -362,3 +362,37 @@ test("83-5 a copied selected cell image pastes as an image block at the top leve
   expect(await strayInlineImages(page)).toBe(0);
   expectNoPageErrors(errors);
 });
+
+test("83-6 a table copied from rendered page content (the browser makes its img src absolute) pastes into a cell with the upload url stored relative", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectPageErrors(page);
+  const url = await newNoteWithTable(page, `E2E cell images absolute src ${RUN}`, TABLE_MD);
+  await page.evaluate((src) => {
+    const box = document.createElement("div");
+    box.id = "e2e-copy-source";
+    box.innerHTML = `<table><tbody><tr><td><img src="${src}" alt="shot" width="120"></td></tr></tbody></table>`;
+    document.body.appendChild(box);
+    (document.activeElement as HTMLElement | null)?.blur();
+    const range = document.createRange();
+    range.selectNode(box.querySelector("table")!);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }, url);
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.evaluate(() => document.getElementById("e2e-copy-source")!.remove());
+
+  await page.evaluate(() => {
+    const w = window as unknown as { __pastedHtml: string[] };
+    w.__pastedHtml = [];
+    window.addEventListener("paste", (e) => void w.__pastedHtml.push((e as ClipboardEvent).clipboardData?.getData("text/html") ?? ""), { capture: true });
+  });
+  await clickCell(page, "ab");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect.poll(async () => (await docState(page)).cells.flat().filter((c) => typeof c === "object").length, { timeout: 15_000 }).toBe(1);
+  const pasted = await page.evaluate(() => (window as unknown as { __pastedHtml: string[] }).__pastedHtml);
+  expect(pasted.join("\n"), "the clipboard carries the absolute form").toContain(`src="${originOf(page)}${url}"`);
+  expect((await docState(page)).cells.flat().filter((c) => typeof c === "object")).toEqual([{ url, name: "shot", width: 120 }]);
+  await expect(editorLocator(page).locator("td .kb-cell-image img, th .kb-cell-image img")).toBeVisible();
+  expectNoPageErrors(errors);
+});

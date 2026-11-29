@@ -34,7 +34,7 @@ import { endBlockDrop } from "@/collab/columns/drag-source";
 import { blockMoveDrop, edgeDrop, emptyColumnDrop, withGutterFileDrop } from "@/collab/columns/edge-drop";
 import { createColumnsPasteExtension, withColumnsDropPoint } from "@/collab/columns/paste-rule";
 import { markOrKeep } from "@/collab/cell-image/paste-marking";
-import { cellImageDrop, computeCellAwareDropPosition } from "@/collab/cell-image/block-drop";
+import { cellImageDrop, computeCellAwareDropPosition, separateCellImageDropUndo } from "@/collab/cell-image/block-drop";
 import { createCellImageLeaveExtension } from "@/collab/cell-image/leave-cell";
 import { buildCollabEditorBase } from "@/collab/editor-options";
 import { createKnowledgeDecorationExtension } from "@/collab/knowledge-decorations";
@@ -218,6 +218,7 @@ export function buildNoteEditorOptions({
               edgeDrop(editorRef.current, view, event) ||
               emptyColumnDrop(editorRef.current, view, event, slice) ||
               blockMoveDrop(editorRef.current, view, event, slice, moved) ||
+              separateCellImageDropUndo(editorRef.current, view) ||
               sizeHandlers.handleDrop(view, event, slice, moved)
             );
           } finally {
