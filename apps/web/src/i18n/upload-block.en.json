@@ -17,6 +17,8 @@
     "announceDone": "{{name}} uploaded"
   },
   "cellImage": {
-    "notUploaded": "Image not uploaded"
+    "notUploaded": "Image not uploaded",
+    "panelLabel": "Add an image to this table cell",
+    "positionGone": "The table cell is gone, so the image wasn't added."
   }
 }

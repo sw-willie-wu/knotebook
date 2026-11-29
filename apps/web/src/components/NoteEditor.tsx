@@ -68,6 +68,7 @@ import { createUploadFile, type Translate } from "@/uploads/upload-file";
 import { unknownPrecheckCtx, type PrecheckCtx } from "@/uploads/precheck";
 import { createFilePanel } from "@/components/FilePanel";
 import { withCellImageFiles } from "@/collab/cell-image/file-insert";
+import { CellImagePanel } from "@/components/editor/CellImagePanel";
 import { AiSessionProvider } from "@/components/ai/AiSession";
 import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } from "@/lib/note-size-guard";
 import { CornerStack, useCornerStackBubbles, useCornerStackRoom } from "@/components/CornerStack";
@@ -763,6 +764,7 @@ export function NoteEditor({
                 <HeadingAnchorButtons container={columnEl} />
                 <KnowledgeLayerLazy container={columnEl} entries={knowledgeEntries} editable={editable} noteId={noteId} controller={knowledge} editor={editor} />
                 <ImageZoomLayer container={columnEl} editable={editable} editor={editor} />
+                {editable && <CellImagePanel editor={editor} noteId={noteId} precheckCtx={readPrecheckCtx} />}
               </MediaZoomProvider>
               <FilePreviewLayer container={columnEl} />
               {/* nothing to resize when read-only */}

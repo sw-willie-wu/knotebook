@@ -3,6 +3,8 @@ import { filterSuggestionItems } from "@blocknote/core";
 import i18n from "@/i18n";
 import { PHONE_EDIT_TOOLBAR_CLEARANCE_PX } from "@/components/ai/SelectionAiController";
 import { H, P, mountEditor, row, shape, type AnyEditor } from "@/test/columns-fixtures";
+import { tableWithImages } from "@/test/cell-image-fixtures";
+import { cellImagePanelState, closeCellImagePanel } from "@/collab/cell-image/panel-store";
 
 /**
  * Mocks BlockNote's two APIs and checks only our composition logic, above all that the default items are kept: taking over the `/` menu typically fails by returning only our own items,
@@ -350,5 +352,59 @@ describe("knowledge item", () => {
     cleanups.pop()!();
     editor = mount([H("Heading", "h1")], "h1");
     expect(items().some((i) => i.title === KNOWLEDGE_TITLE)).toBe(false);
+  });
+});
+
+describe("image item in a table cell", () => {
+  const imageClick = vi.fn();
+  const tableClick = vi.fn();
+  beforeEach(() => {
+    imageClick.mockReset();
+    tableClick.mockReset();
+    defaultItemsMock.mockReturnValue([
+      { key: "paragraph", title: "Paragraph", group: "Basic blocks", onItemClick: vi.fn() },
+      { key: "table", title: "Table", group: "Advanced", onItemClick: tableClick },
+      { key: "image", title: "Image", group: "Media", onItemClick: imageClick },
+    ]);
+    cleanups.pop()!();
+    editor = mount([P("top", "p0"), tableWithImages([["c1"]], "tbl")]);
+    cleanups.push(closeCellImagePanel);
+  });
+  const caretInCell = () => {
+    let pos = -1;
+    editor.prosemirrorState.doc.descendants((node, p) => {
+      if (node.type.name === "tableParagraph") pos = p + 1;
+    });
+    editor._tiptapEditor.commands.setTextSelection(pos);
+  };
+  const byKey = (key: string) => buildSlashMenuItems(editor, translate, noopInsertLink).find((item) => (item as { key?: string }).key === key)!;
+
+  it("CP1 with the caret in a cell, Image opens the cell image panel instead of inserting a block; the document is unchanged", () => {
+    caretInCell();
+    const before = shape(editor);
+    byKey("image").onItemClick();
+    expect(imageClick).not.toHaveBeenCalled();
+    const state = cellImagePanelState();
+    expect(state.open && state.editor).toBe(editor);
+    expect(shape(editor)).toBe(before);
+  });
+
+  it("CP1 the other default items keep their own action in a cell (#607), and the list keeps its order", () => {
+    caretInCell();
+    expect(byKey("table").onItemClick).toBe(tableClick);
+    expect(buildSlashMenuItems(editor, translate, noopInsertLink).filter((item) => !item.title.startsWith("note.")).map((item) => item.title)).toEqual([
+      "Paragraph",
+      "Table",
+      "Image",
+    ]);
+  });
+
+  it("CP6 with the caret in a top-level paragraph, Image keeps the built-in action and no panel opens", () => {
+    editor.setTextCursorPosition("p0", "end");
+    const item = byKey("image");
+    expect(item.onItemClick).toBe(imageClick);
+    item.onItemClick();
+    expect(imageClick).toHaveBeenCalledTimes(1);
+    expect(cellImagePanelState().open).toBe(false);
   });
 });

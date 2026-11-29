@@ -5,8 +5,10 @@ import { FilePanelExtension, FormattingToolbarExtension } from "@blocknote/core/
 import { REWRITE_ACTION_ID, type AiActionDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { useAiSession, type AiSessionValue } from "@/components/ai/AiSession";
-import { contentStart, createTestEditor, placeCursor, renderAiHost, selectInBlock, stubAiFetch, type AnyEditor } from "@/test/ai-host";
-import { CB, IMG, P } from "@/test/columns-fixtures";
+import { contentStart, createTestEditor, placeCursor, renderAiHost, selectInBlock, selectText, stubAiFetch, type AnyEditor } from "@/test/ai-host";
+import { CB, IMG, P, textPos } from "@/test/columns-fixtures";
+import { tableWithImages } from "@/test/cell-image-fixtures";
+import { cellImagePanelState, closeCellImagePanel } from "@/collab/cell-image/panel-store";
 import { STICKY_TOP_VAR } from "@/lib/page-scroll";
 import { MobileEditToolbar } from "./MobileEditToolbar";
 import { MobileToolbarButton } from "./MobileToolbarButton";
@@ -200,6 +202,21 @@ describe("MobileEditToolbar", () => {
     expect(editor.document.map((block) => block.type)).toEqual(["paragraph", "image", "image", "paragraph"]);
     expect(editor.document[1]!.id).toBe("img");
     expect(editor.getExtension(FilePanelExtension)!.store.state).toBe(editor.document[2]!.id);
+  });
+
+  it("MT-CI1 image with the caret in a table cell: opens the cell image panel and inserts no block", async () => {
+    await mountWith([P("x", "x"), tableWithImages([["c1"]], "tbl")]);
+    selectText(editor, textPos(editor, "c1", 2), textPos(editor, "c1", 2));
+    const before = JSON.stringify(editor.document);
+    try {
+      fireEvent.click(button("Insert image"));
+      const state = cellImagePanelState();
+      expect(state.open && state.editor).toBe(editor);
+      expect(JSON.stringify(editor.document)).toBe(before);
+      expect(editor.getExtension(FilePanelExtension)!.store.state).toBeUndefined();
+    } finally {
+      act(() => closeCellImagePanel());
+    }
   });
 
   it("undo and redo call the editor's undo/redo", async () => {

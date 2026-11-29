@@ -3,6 +3,8 @@ import { autoPlacement, offset, shift, size } from "@floating-ui/react";
 import { getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem, type FloatingUIOptions } from "@blocknote/react";
 import { PHONE_EDIT_TOOLBAR_CLEARANCE_PX } from "@/components/ai/SelectionAiController";
 import { canInsertColumns, insertColumns } from "@/collab/columns/commands";
+import { isInTableParagraph } from "@/collab/cell-image/insert";
+import { openCellImagePanel } from "@/collab/cell-image/panel-store";
 import { Link, Tag } from "@/components/ui/icons";
 import { CircleInfo, Columns2, Diagram } from "@/components/ui/icons-extra";
 import { currentKnowledgeTarget } from "@/components/knowledge/commands";
@@ -52,7 +54,12 @@ export function buildSlashMenuItems(
   /** Undefined when the viewer cannot edit: the item is left out. Listed only with the caret in a top-level heading. */
   onOpenKnowledge?: (blockId: string) => void,
 ): DefaultReactSuggestionItem[] {
-  const defaults = getDefaultReactSlashMenuItems(editor);
+  const inCell = isInTableParagraph(editor.prosemirrorState.selection.$from);
+  // The default image item inserts an image block after the table; inside a cell the image goes into the cell instead.
+  // The React item type drops `key`, but the built-in items still carry it.
+  const defaults = getDefaultReactSlashMenuItems(editor).map((item) =>
+    inCell && "key" in item && item.key === "image" ? { ...item, onItemClick: () => openCellImagePanel(editor) } : item,
+  );
   const group = translate(SLASH_EXTRA_GROUP_KEY);
   const mermaidItem: DefaultReactSuggestionItem = {
     title: translate("note.mermaid.slashTitle"),

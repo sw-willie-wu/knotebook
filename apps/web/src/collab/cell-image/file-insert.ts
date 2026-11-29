@@ -26,8 +26,9 @@ function tableBlockId($cell: ResolvedPos): string {
   return "";
 }
 
-// Callers check the target first: `asUndoStep` sets undo boundaries even when nothing is inserted, which would split the typing before an ordinary image paste.
-function placeAndUpload(editor: AnyEditor, deps: CreateUploadFileOptions, at: number | null, $target: ResolvedPos, files: File[]): boolean {
+// The paste and drop handlers check the target before calling this: `asUndoStep` sets undo boundaries even when nothing is inserted,
+// which would split the typing before an ordinary image paste.
+export function placeAndUpload(editor: AnyEditor, deps: CreateUploadFileOptions, at: number | null, $target: ResolvedPos, files: File[]): boolean {
   const keys = files.map(() => newUploadKey());
   const items = files.map((file, i) => ({ url: "", name: file.name, width: INLINE_IMAGE_DEFAULT_WIDTH, uploadKey: keys[i]! }));
   if (!asUndoStep(editor, () => insertInlineImages(editor, at, items))) return false;
