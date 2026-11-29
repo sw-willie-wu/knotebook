@@ -738,6 +738,7 @@ input[name="share-access"] {
    (cell-image-css.guard.test.ts). max-width: none overrides preflight's img { max-width: 100% }, which would shrink
    images in columns that have no width of their own. */
 .bn-editor .kb-cell-image {
+  position: relative;
   display: inline-block;
   vertical-align: baseline;
   max-width: none;
@@ -746,6 +747,18 @@ input[name="share-access"] {
   display: block;
   height: auto;
   max-width: none;
+}
+/* In a cell with a width for every column it spans the image shrinks to fit. The :not() list rules out a merged cell without widths
+   (","), a partly sized one (",100", "120,"), pm-tables' 0 for "no width" and the NaN a pasted "," parses to; such cells are laid out
+   automatically like any column without a width. The table's width is auto, so its layout is automatic: a wrapper with a fixed width
+   widens the column instead of shrinking, hence the override of the node view's inline width. Placeholders keep theirs: their status
+   box has no width of its own. */
+.bn-editor :is(td, th)[colwidth]:not([colwidth=""], [colwidth^=","], [colwidth$=","], [colwidth*=",,"], [colwidth^="0"], [colwidth$=",0"], [colwidth*=",0,"], [colwidth*="N"]) .kb-cell-image:not([data-kb-pending]) {
+  width: auto !important;
+  max-width: 100%;
+}
+.bn-editor :is(td, th)[colwidth]:not([colwidth=""], [colwidth^=","], [colwidth$=","], [colwidth*=",,"], [colwidth^="0"], [colwidth$=",0"], [colwidth*=",0,"], [colwidth*="N"]) .kb-cell-image img {
+  max-width: 100%;
 }
 .bn-editor .kb-cell-image-status {
   display: block;
@@ -757,12 +770,46 @@ input[name="share-access"] {
   outline: 2px solid var(--kb-node-frame, transparent);
   outline-offset: 2px;
 }
+/* Same look as BlockNote's image resize handle. touch-action: none keeps a touch drag on it from scrolling the page. */
+.bn-editor .kb-cell-image [data-kb-cell-image-part="handle"] {
+  display: none;
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 30px;
+  max-height: 100%;
+  background-color: black;
+  border: 1px solid white;
+  border-radius: 4px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.bn-editor .kb-cell-image:hover [data-kb-cell-image-part="handle"],
+.bn-editor .ProseMirror-selectednode.kb-cell-image [data-kb-cell-image-part="handle"] {
+  display: block;
+}
+/* The hiding rules below tie with the showing ones in specificity and win by coming later: keep the order. */
+.bn-editor .kb-cell-image[data-kb-pending] [data-kb-cell-image-part="handle"] {
+  display: none;
+}
 /* PM doesn't rebuild node views when the editor becomes read-only, so hiding there is CSS only. */
 .bn-editor[contenteditable="false"] .kb-cell-image[data-kb-pending] {
   display: none;
 }
 .bn-editor[contenteditable="false"] .kb-cell-image [data-kb-cell-image-part="handle"] {
   display: none;
+}
+/* A 24px touch target around a bar as wide as the handle above (8px plus borders): the padding is transparent. */
+@media (pointer: coarse) {
+  .bn-editor .kb-cell-image [data-kb-cell-image-part="handle"] {
+    right: -4px;
+    width: 24px;
+    padding-inline: 7px;
+    background-clip: content-box;
+    border: 0;
+  }
 }
 
 /* In the height-capped flex menu, rows would shrink below a touch target. .bn-mantine: don't tie with the

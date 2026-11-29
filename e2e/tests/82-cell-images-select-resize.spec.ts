@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
 
 /**
@@ -32,7 +32,10 @@ async function startNote(page: Page, label: string): Promise<string[]> {
 
 /** `cells`: one row; each cell's HTML. */
 async function pasteTable(page: Page, cells: string[]): Promise<void> {
-  const html = `<table><tbody><tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr></tbody></table>`;
+  await pasteTableHtml(page, `<table><tbody><tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr></tbody></table>`);
+}
+
+async function pasteTableHtml(page: Page, html: string): Promise<void> {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
   await editorLocator(page).click();
   await page.keyboard.press("ControlOrMeta+End");
@@ -182,5 +185,259 @@ test.describe("82 table cell images: selection and keyboard", () => {
     await page.keyboard.type("xy");
     await expect.poll(() => cellsOf(page)).toBe("a[img]xy | c");
     expectNoPageErrors(errors);
+  });
+});
+
+const HANDLE = '[data-kb-cell-image-part="handle"]';
+
+type PMNode = {
+  type: { name: string };
+  attrs: Record<string, unknown>;
+  nodeSize: number;
+  childCount: number;
+  child(i: number): PMNode;
+  descendants(f: (n: PMNode, pos: number) => boolean | void): void;
+};
+type PMView = {
+  state: { doc: PMNode & { toJSON(): unknown }; tr: { setNodeAttribute(pos: number, name: string, value: unknown): unknown } };
+  dispatch(tr: unknown): void;
+};
+type EditorElement = Element & { editor?: { view?: PMView } };
+
+/** Sets every cell's `colwidth` column by column (`null`: no width) in every table; tables without merged cells only. */
+async function setColumnWidths(page: Page, widths: (number | null)[]): Promise<void> {
+  await editorLocator(page).evaluate((el, w) => {
+    const view = (el as EditorElement).editor!.view!;
+    const tr = view.state.tr;
+    view.state.doc.descendants((table, pos) => {
+      if (table.type.name !== "table") return true;
+      let rowPos = pos + 1;
+      for (let r = 0; r < table.childCount; r++) {
+        const row = table.child(r);
+        let cellPos = rowPos + 1;
+        for (let c = 0; c < row.childCount; c++) {
+          const width = w[c];
+          tr.setNodeAttribute(cellPos, "colwidth", width === null || width === undefined ? null : [width]);
+          cellPos += row.child(c).nodeSize;
+        }
+        rowPos += row.nodeSize;
+      }
+      return false;
+    });
+    view.dispatch(tr);
+  }, widths);
+}
+
+/** Stored `width` of every cell image, in document order. */
+async function imageWidths(page: Page): Promise<number[]> {
+  return editorLocator(page).evaluate((el) => {
+    const out: number[] = [];
+    (el as EditorElement).editor!.view!.state.doc.descendants((n) => {
+      if (n.type.name === "inlineImage") out.push(n.attrs.width as number);
+    });
+    return out;
+  });
+}
+
+async function docJson(page: Page): Promise<string> {
+  return editorLocator(page).evaluate((el) => JSON.stringify((el as EditorElement).editor!.view!.state.doc.toJSON()));
+}
+
+/** Horizontal padding plus borders of `cell`. */
+async function chromeOf(cell: Locator): Promise<number> {
+  return cell.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return [s.paddingLeft, s.paddingRight, s.borderLeftWidth, s.borderRightWidth].reduce((sum, v) => sum + (Number.parseFloat(v) || 0), 0);
+  });
+}
+
+const centerOf = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+
+/** Mouse drag in `steps` moves; returns the most `.prosemirror-dropcursor-*` elements seen while moving. */
+async function mouseDrag(page: Page, from: { x: number; y: number }, dx: number, steps = 12): Promise<number> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  let cursors = 0;
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(from.x + (dx * i) / steps, from.y);
+    cursors = Math.max(cursors, await page.locator('[class*="prosemirror-dropcursor"]').count());
+  }
+  await page.mouse.up();
+  return cursors;
+}
+
+async function selectImage(wrapper: Locator): Promise<Locator> {
+  await wrapper.locator("img").click();
+  await expect(wrapper).toHaveClass(/ProseMirror-selectednode/);
+  const handle = wrapper.locator(HANDLE);
+  await expect(handle).toBeVisible();
+  return handle;
+}
+
+type DragCounter = Window & { kbDragStarts?: number };
+
+test.describe("82 table cell images: width and resize", () => {
+  test("82-3 dragging the handle of a selected image 120px right widens it without a drop cursor, a native drag or moving it, and changes only its width", async ({ page }) => {
+    const errors = await startNote(page, "resize");
+    await pasteTable(page, [`a${imageHtml(120)}`, "c"]);
+    const wrapper = editorLocator(page).locator(CELL_IMAGE).first();
+    const handle = await selectImage(wrapper);
+    const before = await docJson(page);
+    const boxBefore = (await wrapper.boundingBox())!;
+    await page.evaluate(() => {
+      (window as DragCounter).kbDragStarts = 0;
+      document.addEventListener("dragstart", () => ((window as DragCounter).kbDragStarts! += 1), true);
+    });
+
+    const cursors = await mouseDrag(page, centerOf((await handle.boundingBox())!), 120);
+    expect(cursors).toBe(0);
+    expect(await page.evaluate(() => (window as DragCounter).kbDragStarts)).toBe(0);
+    await expect.poll(() => imageWidths(page)).toEqual([240]);
+    const boxAfter = (await wrapper.boundingBox())!;
+    expect(Math.abs(boxAfter.x - boxBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxAfter.y - boxBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(boxAfter.width - 240)).toBeLessThanOrEqual(1);
+    const after = await docJson(page);
+    expect(after.split('"width":240').length).toBe(2);
+    expect(after.replace('"width":240', '"width":120')).toBe(before);
+    expect(await cellsOf(page)).toBe("a[img] | c");
+    expectNoPageErrors(errors);
+  });
+
+  test("82-4 in a sized column, dragging the image past the column width widens the column to the image plus the cell's padding and borders", async ({ page }) => {
+    const errors = await startNote(page, "column");
+    await pasteTable(page, [imageHtml(120), "c"]);
+    await setColumnWidths(page, [150, null]);
+    const cell = editorLocator(page).locator("td").first();
+    await expect(cell).toHaveAttribute("colwidth", "150");
+    const wrapper = editorLocator(page).locator(CELL_IMAGE).first();
+    const handle = await selectImage(wrapper);
+    const chrome = await chromeOf(cell);
+    expect(chrome).toBeGreaterThan(0);
+
+    await mouseDrag(page, centerOf((await handle.boundingBox())!), 80);
+    await expect.poll(() => imageWidths(page)).toEqual([200]);
+    await expect(cell).toHaveAttribute("colwidth", String(200 + Math.ceil(chrome)));
+    const img = (await wrapper.locator("img").boundingBox())!;
+    const td = (await cell.boundingBox())!;
+    expect(Math.abs(img.width - 200)).toBeLessThanOrEqual(1);
+    expect(td.width).toBeGreaterThanOrEqual(img.width + chrome - 1);
+    expectNoPageErrors(errors);
+  });
+
+  test("82-5 narrowing the column with the table's own border handle shrinks the image on screen but keeps its width; widening it back restores the image", async ({ page }) => {
+    const errors = await startNote(page, "border");
+    await pasteTable(page, [imageHtml(120), "c"]);
+    await setColumnWidths(page, [200, null]);
+    const cell = editorLocator(page).locator("td").first();
+    const img = editorLocator(page).locator(`${CELL_IMAGE} img`).first();
+    const chrome = await chromeOf(cell);
+    const colwidth = async () => Number((await cell.getAttribute("colwidth")) ?? "0");
+
+    const border = async () => {
+      const box = (await cell.boundingBox())!;
+      return { x: box.x + box.width - 2, y: box.y + box.height / 2 };
+    };
+    const at = await border();
+    await page.mouse.move(at.x - 20, at.y);
+    await page.mouse.move(at.x, at.y);
+    await expect(editorLocator(page).locator(".column-resize-handle")).toHaveCount(1);
+    await mouseDrag(page, at, -140);
+    await expect.poll(colwidth).toBeLessThan(120);
+    const narrow = await colwidth();
+    await expect.poll(async () => (await img.boundingBox())!.width).toBeLessThanOrEqual(narrow - chrome + 1);
+    expect(await imageWidths(page)).toEqual([120]);
+
+    const back = await border();
+    await page.mouse.move(back.x - 20, back.y);
+    await page.mouse.move(back.x, back.y);
+    await expect(editorLocator(page).locator(".column-resize-handle")).toHaveCount(1);
+    await mouseDrag(page, back, 160);
+    await expect.poll(colwidth).toBeGreaterThan(120 + chrome);
+    await expect.poll(async () => Math.round((await img.boundingBox())!.width)).toBe(120);
+    expect(await imageWidths(page)).toEqual([120]);
+    expectNoPageErrors(errors);
+  });
+
+  test("82-6 automatic-layout columns grow to the image, a merged cell without widths shows the image at its width, and wide tables scroll instead of widening the text column", async ({ page }) => {
+    const errors = await startNote(page, "layout auto");
+    await pasteTable(page, [imageHtml(400), "c"]);
+    const cell = editorLocator(page).locator("td").first();
+    expect(await cell.getAttribute("colwidth")).toBeNull();
+    const chrome = await chromeOf(cell);
+    const img = editorLocator(page).locator(`${CELL_IMAGE} img`).first();
+    expect(Math.abs((await img.boundingBox())!.width - 400)).toBeLessThanOrEqual(1);
+    expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(400 + chrome - 1);
+
+    await createNote(page, `E2E cell images layout merged ${RUN}`);
+    await pasteTableHtml(page, `<table><tbody><tr><td colspan="2">${imageHtml(300)}</td><td>z</td></tr><tr><td>x</td><td>y</td><td>w</td></tr></tbody></table>`);
+    const merged = editorLocator(page).locator("td").first();
+    await expect(merged).toHaveAttribute("colspan", "2");
+    test.info().annotations.push({ type: "merged cell colwidth", description: String(await merged.getAttribute("colwidth")) });
+    const mergedImg = editorLocator(page).locator(`${CELL_IMAGE} img`).first();
+    expect(Math.abs((await mergedImg.boundingBox())!.width - 300)).toBeLessThanOrEqual(1);
+
+    await createNote(page, `E2E cell images layout wide ${RUN}`);
+    const editorWidth = (await editorLocator(page).boundingBox())!.width;
+    await pasteTable(page, [imageHtml(600), imageHtml(600), imageHtml(600)]);
+    const imgs = editorLocator(page).locator(`${CELL_IMAGE} img`);
+    await expect(imgs).toHaveCount(3);
+    for (let i = 0; i < 3; i++) {
+      await expect.poll(() => imgs.nth(i).evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      expect(Math.abs((await imgs.nth(i).boundingBox())!.width - 600)).toBeLessThanOrEqual(1);
+    }
+    const scroll = await editorLocator(page)
+      .locator(".tableWrapper")
+      .first()
+      .evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+    expect(scroll.scrollWidth).toBeGreaterThan(scroll.clientWidth);
+    expect(Math.abs((await editorLocator(page).boundingBox())!.width - editorWidth)).toBeLessThanOrEqual(1);
+    expectNoPageErrors(errors);
+  });
+
+  test("82-7 on a touch screen, dragging the handle resizes the image without scrolling the page or the table", async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true });
+    try {
+      const page = await context.newPage();
+      const errors = await startNote(page, "touch");
+      await pasteTable(page, [imageHtml(120), imageHtml(1200)]);
+      const wrapper = editorLocator(page).locator(CELL_IMAGE).first();
+      const tableWrapper = editorLocator(page).locator(".tableWrapper").first();
+      expect(await tableWrapper.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+
+      // The paste leaves the caret after the wide image, which scrolls the table to its right end.
+      await tableWrapper.evaluate((el) => (el.scrollLeft = 0));
+      const imgBox = (await wrapper.locator("img").boundingBox())!;
+      expect(imgBox.x).toBeGreaterThan(0);
+      await page.touchscreen.tap(imgBox.x + imgBox.width / 2, imgBox.y + imgBox.height / 2);
+      await expect(wrapper).toHaveClass(/ProseMirror-selectednode/);
+      const handle = wrapper.locator(HANDLE);
+      await expect(handle).toBeVisible();
+      const box = (await handle.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(24);
+
+      const scrollsOf = () =>
+        tableWrapper.evaluate((el) => {
+          const out = [window.scrollX, window.scrollY, el.scrollLeft];
+          for (let at: Element | null = el.parentElement; at; at = at.parentElement) out.push(at.scrollLeft, at.scrollTop);
+          return out;
+        });
+      const before = await scrollsOf();
+      const from = centerOf(box);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y }] });
+      for (let i = 1; i <= 10; i++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + 10 * i, y: from.y }] });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await cdp.detach();
+
+      await expect.poll(() => imageWidths(page)).toEqual([220, 1200]);
+      expect(await scrollsOf()).toEqual(before);
+      expectNoPageErrors(errors);
+    } finally {
+      await context.close();
+    }
   });
 });
