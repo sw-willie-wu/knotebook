@@ -7,7 +7,8 @@ import { yXmlFragmentToProseMirrorRootNode } from "y-prosemirror";
 import { YDOC_FRAGMENT } from "@knotebook/shared";
 import { noteSchema } from "@/collab/schema";
 import { collabUndoManager } from "@/collab/undo";
-import { IMG, P, blockPos, integrity, pressKey, row, shape, type AnyEditor, type PartialBlockLike } from "@/test/columns-fixtures";
+import { IMG, P, blockPos, integrity, pressKey, row, shape, textPos, type AnyEditor, type PartialBlockLike } from "@/test/columns-fixtures";
+import { cellImagePositions, cellImageUrl, tableWithImages } from "@/test/cell-image-fixtures";
 
 // When y-prosemirror restores a selection from relative positions and the stored one is a NodeSelection whose node is no longer in place (deleted, or moved away by undo/redo), the original calls `NodeSelection.create` directly and throws `reading 'nodeSize'` when no node follows that position. The exception is thrown inside the Y observer: the Y.Doc has already changed but the editor hasn't updated, so the local and shared documents stay inconsistent (#428). `patches/y-prosemirror@1.3.7.patch` makes it use a nearby text selection instead.
 //
@@ -112,6 +113,24 @@ describe("a collaborator deletes the block you have selected (NodeSelection)", (
     expect(sel.toJSON().type).toBe("node");
     expect(sel.node.attrs.id).toBe("i1");
     expect(sel.from).toBe(at + 1);
+  });
+});
+
+describe("a selected table cell image and a collaborator typing in another cell", () => {
+  it("NS-CI1 bob types in an earlier cell -> alice still has a NodeSelection of the same cell image, shifted by the typed text", async () => {
+    const { alice, bob, d1, bobToAlice, viewMatchesYDoc } = await pair([P("x", "x1"), tableWithImages([["c", ["a", { url: cellImageUrl(1), width: 200 }, "b"]]])]);
+    const at = cellImagePositions(alice)[0]!;
+    selectNode(alice, at);
+    const caret = textPos(bob, "c", 1);
+    bob.prosemirrorView!.dispatch(bob.prosemirrorView!.state.tr.insertText("QR", caret));
+    expect(() => bobToAlice()).not.toThrow();
+    await tick();
+    expect(viewMatchesYDoc(alice, d1)).toBe(true);
+    expect(cellImagePositions(alice)).toEqual([at + 2]);
+    const sel = alice.prosemirrorView!.state.selection as any;
+    expect(sel.toJSON().type).toBe("node");
+    expect(sel.node.type.name).toBe("inlineImage");
+    expect(sel.from).toBe(at + 2);
   });
 });
 

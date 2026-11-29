@@ -2,11 +2,13 @@ import { useTranslation } from "react-i18next";
 import { getFormattingToolbarItems, useBlockNoteEditor, useComponentsContext, useEditorState } from "@blocknote/react";
 import { Sparkles } from "@/components/ui/icons";
 import { KnotebookBlockTypeSelect } from "@/components/editor/KnotebookBlockTypeSelect";
+import { KnotebookCellImageDeleteButton } from "@/components/editor/KnotebookCellImageDeleteButton";
 import { KnotebookFileDeleteButton } from "@/components/editor/KnotebookFileDeleteButton";
 import { KnotebookColorStyleButton } from "@/components/editor/colors/KnotebookColorStyleButton";
 import { PassageCommentButton } from "@/components/comments/PassageCommentButton";
 import { passageOf } from "@/components/comments/passage";
 import { isNonTextSelection } from "@/ai/selection";
+import { isCellImageSelection } from "@/collab/cell-image/insert";
 import { useComments } from "@/lib/comments-context";
 import { useAiSession } from "./AiSession";
 
@@ -25,6 +27,8 @@ import { useAiSession } from "./AiSession";
  * changes only blocks that are menu item types, and tables, images etc. aren't wiped (#464).
  *
  * The Comment button is left out for image, file and cell selections: they have no text to quote.
+ *
+ * A selected table cell image gets only its own delete button: every other item acts on the whole table or on text.
  */
 export function AiToolbar() {
   const Components = useComponentsContext()!;
@@ -35,6 +39,10 @@ export function AiToolbar() {
     editor,
     selector: ({ editor: current }) => current?.getSelection() !== undefined,
   });
+  const cellImageSelected = useEditorState({
+    editor,
+    selector: ({ editor: current }) => current !== null && current.transact((tr) => isCellImageSelection(tr)),
+  });
   const commentsEnabled = useComments().enabled;
   const hasTextSelection = useEditorState({
     editor,
@@ -42,6 +50,14 @@ export function AiToolbar() {
       current !== null &&
       current.transact((tr) => !tr.selection.empty && !isNonTextSelection(tr) && (passageOf(tr.doc, tr.selection.from, tr.selection.to)?.quote ?? "") !== ""),
   });
+
+  if (cellImageSelected) {
+    return (
+      <Components.FormattingToolbar.Root className="bn-toolbar bn-formatting-toolbar">
+        <KnotebookCellImageDeleteButton />
+      </Components.FormattingToolbar.Root>
+    );
+  }
 
   return (
     <Components.FormattingToolbar.Root className="bn-toolbar bn-formatting-toolbar">

@@ -7,6 +7,10 @@ import { prefetchMediaLightbox } from "./lightbox-chunk";
 import { selectedImageOf } from "./selected-image";
 
 const IMAGE_SELECTOR = '.bn-block-content[data-content-type="image"] img.bn-visual-media';
+const CELL_IMAGE_SELECTOR = ".kb-cell-image img";
+// Only for matching an element itself (mark, click). Never splice it into a selector that starts with `:scope`: the comma
+// would end the scoped part.
+const ZOOMABLE_SELECTOR = `${IMAGE_SELECTOR}, ${CELL_IMAGE_SELECTOR}`;
 /** Images inside a column's diff preview (e.g. an AI suggestion diff) are a read-only preview and get no zoom. */
 const IN_DIFF = ".kb-diff";
 const INSET = 4;
@@ -39,6 +43,8 @@ function imageUnder(node: EventTarget | null): HTMLImageElement | null | undefin
   const el = node instanceof Element ? node : node instanceof Node ? node.parentElement : null;
   if (!el) return undefined;
   if (el.closest(IN_DIFF)) return undefined;
+  const cell = el.closest(".kb-cell-image");
+  if (cell) return cell.querySelector<HTMLImageElement>("img") ?? null;
   const wrapper = el.closest(".bn-visual-media-wrapper");
   if (wrapper) {
     const img = wrapper.querySelector<HTMLImageElement>("img.bn-visual-media");
@@ -203,7 +209,7 @@ export function ImageZoomLayer({
   useEffect(() => {
     if (!container || !active || editable) return;
     const mark = () => {
-      container.querySelectorAll<HTMLImageElement>(IMAGE_SELECTOR).forEach((img) => {
+      container.querySelectorAll<HTMLImageElement>(ZOOMABLE_SELECTOR).forEach((img) => {
         if (img.closest(IN_DIFF)) return;
         img.setAttribute("tabindex", "0");
         img.setAttribute("data-kb-zoomable", "");
@@ -216,7 +222,7 @@ export function ImageZoomLayer({
       zoomRef.current?.open(sourceOf(img), { button: null, media: img });
     };
     const imageOf = (e: Event): HTMLImageElement | null => {
-      const found = e.target instanceof Element ? e.target.closest<HTMLImageElement>(IMAGE_SELECTOR) : null;
+      const found = e.target instanceof Element ? e.target.closest<HTMLImageElement>(ZOOMABLE_SELECTOR) : null;
       return found && !found.closest(IN_DIFF) ? found : null;
     };
     const onClick = (e: MouseEvent) => {
