@@ -734,6 +734,37 @@ input[name="share-access"] {
   }
 }
 
+/* Table-cell images (collab/cell-image/node-view.ts). Anchored on .bn-editor to beat BlockNote's later-loaded CSS
+   (cell-image-css.guard.test.ts). max-width: none overrides preflight's img { max-width: 100% }, which would shrink
+   images in columns that have no width of their own. */
+.bn-editor .kb-cell-image {
+  display: inline-block;
+  vertical-align: baseline;
+  max-width: none;
+}
+.bn-editor .kb-cell-image img {
+  display: block;
+  height: auto;
+  max-width: none;
+}
+.bn-editor .kb-cell-image-status {
+  display: block;
+  min-height: 2rem;
+  border: 1px dashed var(--border);
+}
+/* Same frame as a selected image block. */
+.bn-editor .ProseMirror-selectednode.kb-cell-image {
+  outline: 2px solid var(--kb-node-frame, transparent);
+  outline-offset: 2px;
+}
+/* PM doesn't rebuild node views when the editor becomes read-only, so hiding there is CSS only. */
+.bn-editor[contenteditable="false"] .kb-cell-image[data-kb-pending] {
+  display: none;
+}
+.bn-editor[contenteditable="false"] .kb-cell-image [data-kb-cell-image-part="handle"] {
+  display: none;
+}
+
 /* In the height-capped flex menu, rows would shrink below a touch target. .bn-mantine: don't tie with the
    later-loaded rule of the same specificity. */
 /* 40rem matches PHONE_QUERY (lib/layout-tiers.ts). */
