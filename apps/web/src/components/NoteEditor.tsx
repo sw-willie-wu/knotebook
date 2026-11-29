@@ -31,9 +31,10 @@ import { createCodeBlockCaretExtension } from "@/collab/code-block-caret";
 import { createMermaidFenceExtension } from "@/collab/mermaid-fence";
 import { createColumnEdgeKeymapExtension } from "@/collab/columns/edge-keymap";
 import { endBlockDrop } from "@/collab/columns/drag-source";
-import { blockMoveDrop, computeDropPosition, edgeDrop, emptyColumnDrop, withGutterFileDrop } from "@/collab/columns/edge-drop";
+import { blockMoveDrop, edgeDrop, emptyColumnDrop, withGutterFileDrop } from "@/collab/columns/edge-drop";
 import { createColumnsPasteExtension, withColumnsDropPoint } from "@/collab/columns/paste-rule";
 import { markOrKeep } from "@/collab/cell-image/paste-marking";
+import { cellImageDrop, computeCellAwareDropPosition } from "@/collab/cell-image/block-drop";
 import { buildCollabEditorBase } from "@/collab/editor-options";
 import { createKnowledgeDecorationExtension } from "@/collab/knowledge-decorations";
 import { createKnowledgeEnterExtension } from "@/collab/knowledge-enter";
@@ -183,8 +184,8 @@ export function buildNoteEditorOptions({
     // Render-side URL guard (issue #12): note content is a Yjs document, so any collaborator with editor permission can write block props directly, bypassing the UI Embed tab checks. BlockNote runs previews and "open/download" through `resolveFileUrl` (verified against @blocknote/core and react 0.52.1 dist), the one place that intercepts before every sink without rewriting block specs. It must allow relative URLs (the input-side absolute-http(s) rule would block every uploaded image): our own uploads are `/api/uploads/<id>` (rules in shared `note-schema-config.ts`, web base in `lib/media-url.ts`).
     resolveFileUrl: (url: string) => Promise.resolve(safeMediaUrl(url)),
     pasteHandler: createMarkdownPasteHandler(combinePasteHooks(createHashTagPasteHook(hashTagHooks ?? noHashTagHooks), createSiteLinkPasteHook(siteLinks))),
-    // same criterion as `edgeDrop` in `handleDrop` below
-    dropCursor: { hooks: { computeDropPosition } },
+    // same criteria as `cellImageDrop` and `edgeDrop` in `handleDrop` below
+    dropCursor: { hooks: { computeDropPosition: computeCellAwareDropPosition } },
     _tiptapOptions: {
       extensions: [
         createMarkdownLinkExtension({ editorRef, siteLinks }),
@@ -210,6 +211,7 @@ export function buildNoteEditorOptions({
         handleDrop: (view, event, slice, moved) => {
           try {
             return (
+              cellImageDrop(editorRef.current, view, event) ||
               edgeDrop(editorRef.current, view, event) ||
               emptyColumnDrop(editorRef.current, view, event, slice) ||
               blockMoveDrop(editorRef.current, view, event, slice, moved) ||
