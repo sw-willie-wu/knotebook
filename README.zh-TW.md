@@ -16,7 +16,7 @@
 
 用 `docker compose` 跑一個 app 容器加一個 PostgreSQL 資料庫，映像已經預先建好（linux/amd64 與 linux/arm64）。網頁介面有英文與繁體中文，也有淺色與深色主題。
 
-**狀態**：最新版本為 v0.18.0（2026-11-22）。每個版本與附檔都在 [Releases](https://github.com/sw-willie-wu/knotebook/releases)；改了什麼、以及已在 `main` 但還沒發版的內容，見 [CHANGELOG](CHANGELOG.md)。
+**狀態**：最新版本為 v0.19.0（2026-11-29）。每個版本與附檔都在 [Releases](https://github.com/sw-willie-wu/knotebook/releases)；改了什麼、以及已在 `main` 但還沒發版的內容，見 [CHANGELOG](CHANGELOG.md)。
 
 ## 為什麼用 Knotebook
 
@@ -49,7 +49,7 @@
 - **自己的伺服器**：用 `docker compose` 跑一個 app 容器加 PostgreSQL（[自行架設指南](docs/self-hosting.md)）。
 - **共同編輯**：大家同時編輯，看得到彼此的游標，也知道還有誰開著這篇。
 - **不限人數**：MIT 授權，沒有人數上限，也沒有授權門檻。
-- **agent**：內建 MCP 端點，最多二十項工具；有 shell 的 agent 也能把筆記當 Markdown 檔讀寫（[MCP](docs/mcp.md)）。
+- **agent**：內建 MCP 端點，最多二十三項工具；有 shell 的 agent 也能把筆記當 Markdown 檔讀寫（[MCP](docs/mcp.md)）。
 - **agent 的修改**：每一筆都記在筆記的 AI 修改紀錄，通常可以單獨還原（[還原](docs/ai-editing.md#revert)）。
 - **編輯器裡的 AI**：站台管理員可以透過 OpenAI 相容的 API 接上你自己架的模型（Ollama、vLLM 等），也可以接 Anthropic（[AI 快速動作](docs/ai.md)）。
 
@@ -65,31 +65,34 @@
 
 **現在就能用**
 
-- **區塊編輯器**：標題、清單、表格、引言、有語法上色的程式碼區塊、插入區塊用的 `/` 選單，以及打字時的 Markdown 快捷寫法；文字、背景與表格儲存格可以上色（內建九種顏色，或任選一種）；每篇筆記可設標準、寬或全寬。
+- **區塊編輯器**：標題、清單、表格、引言、有語法上色（含 LaTeX）的程式碼區塊、插入區塊用的 `/` 選單，以及打字時的 Markdown 快捷寫法；文字、背景與表格儲存格可以上色（內建九種顏色，或任選一種）；每篇筆記可設標準、寬或全寬。
 - **即時共同編輯**：同一篇筆記上的每個人同時編輯（Yjs 與 Hocuspocus），看得到其他人的游標；筆記頁首顯示還有誰開著這篇，點某人的頭像會跳到他的游標。
 - **筆記之間的連結**：打 `[[`，或貼上、拖入筆記網址；筆記改名後連結照樣有效，連結也可以指向單一段落，每篇筆記會列出提到它的筆記。
 - **圖片與圖表**：PNG、JPEG、GIF、WebP、SVG 圖片，可以調整大小，計入筆記所屬空間的儲存方案；Mermaid 圖表以原始碼儲存（[圖表](docs/diagrams.md)）；兩者都能全螢幕放大檢視。
-- **音訊、影片與文件**：可以上傳 MP3、M4A、Ogg、WAV、FLAC 音訊，MP4、WebM、Ogg、MOV 影片，以及 PDF、Office、OpenDocument 與文字檔作為附件；agent 以 `<audio>`、`<video>`、`<embed>` 讀寫（[AI 編輯](docs/ai-editing.md#audio-video-and-files)）。
+- **音訊、影片與文件**：可以上傳 MP3、M4A、Ogg、WAV、FLAC 音訊，MP4、WebM、Ogg、MOV 影片，以及 PDF、Office、OpenDocument 與文字檔作為附件，可以拖放、貼上或用區塊的**上傳**分頁加入，有進度與**重試**，檔案在你離開筆記後才傳完時，鈴鐺會有「上傳完成」通知；點文字檔或 PDF 的檔名會在頁面內的檢視器開啟；agent 以 `<audio>`、`<video>`、`<embed>` 讀寫（[AI 編輯](docs/ai-editing.md#audio-video-and-files)）。
 - **並排**：兩到四欄的並排，用 `/grid` 或把區塊拖到另一個區塊旁邊建立，拖分隔線調整欄寬（[並排](docs/columns.md)）。
 - **標題導覽**：筆記右側一條細線，每個標題（H1 到 H3）一個刻度，滑過或點它列出標題，點一個就跳過去。視窗夠寬時，標準寬的筆記可以把導覽釘在文字旁；在手機或窄於 768 px 的視窗，捲動時會出現標出目前位置的泡泡，點它開啟清單，筆記 ⋮ 選單裡的「標題導覽」也能開啟。
-- **知識資訊**：標題可以記下何時讀、一句結論、依據、最後驗證日，以及是否仍有效、待驗證或已過時，標題後面會有小狀態圖示；每個資料夾與空間各有一份索引（[知識資訊](docs/knowledge.md)）。
+- **知識資訊**：標題可以記下何時讀、一句結論、依據、最後驗證日，以及是否仍有效、待驗證或已過時，標題後面會有小狀態圖示（站台管理員決定要用哪些欄位、編輯依據的選項，也能新增文字、單選、日期、連結或成員的自訂欄位）；每個資料夾與空間各有一份索引（[知識資訊](docs/knowledge.md)、[索引](docs/knowledge.md#the-index)）。
 - **版本歷史**：編輯停手後自動存版，也可以手動存；預覽版本、左右並排比較兩個版本，或套用較舊的版本（[版本歷史](docs/versions.md)）。
-- **簡報模式**：把筆記當簡報播放，每個標題是一張投影片；從筆記或它的公開連結都能播。
+- **簡報模式**：把筆記當簡報播放，每個標題是一張投影片；從筆記或它的公開連結都能播；程式碼區塊的上色與編輯器相同，觸控螢幕上可以用兩指縮放投影片。
 - **搜尋**：側邊欄依標題與內文找筆記，可以用空白分開多個關鍵字或用引號包住片語，並在符合的段落開啟筆記；REST API 與 MCP 的搜尋也一樣，另外可以改成任一關鍵字符合（[MCP](docs/mcp.md#search_notes)）。
-- **資料夾、最愛、標籤與垃圾桶**：資料夾最多五層，可以建在你的筆記與每個群組裡，在「與我共享」裡也能建只有你看得到的資料夾，用**移動到…**、一次選取多篇，或用滑鼠拖曳把筆記放進去（[資料夾](docs/sharing.md#folders)）；最愛只有你自己看得到（[最愛](docs/sharing.md#favorites)）；標籤用來標記筆記，顯示在內文上方，側邊欄有色點與篩選（[標籤](docs/sharing.md#tags)）；刪除的筆記在垃圾桶保留 7 天，站台管理員可以改天數或關閉自動刪除（[垃圾桶中的筆記](docs/sharing.md#notes-in-the-trash)）。
-- **分享與群組**：個人筆記可以維持私人、分享給指定的人編輯或檢視，或以唯讀的公開連結發布，公開連結可以設自訂網址（[分享](docs/sharing.md)）；群組擁有自己的筆記，成員能做什麼取決於角色，可以是內建的（管理員、一般成員）或自訂的（[群組中的筆記](docs/sharing.md#notes-in-a-group)）。
+- **資料夾、最愛、標籤與垃圾桶**：資料夾最多五層，可以建在你的筆記與每個群組裡，在「與我共享」裡也能建只有你看得到的資料夾，用**移動到…**、一次選取多篇，或用滑鼠拖曳把筆記放進去（[資料夾](docs/sharing.md#folders)）；最愛只有你自己看得到（[最愛](docs/sharing.md#favorites)）；標籤用來標記筆記，顯示在內文上方，側邊欄有色點與篩選（[標籤](docs/sharing.md#tags)）；刪除的筆記在垃圾桶保留 7 天，站台管理員可以改天數或關閉自動刪除，點一篇筆記會先唯讀預覽，再決定還原或永久刪除（[垃圾桶中的筆記](docs/sharing.md#notes-in-the-trash)）。
+- **分享與群組**：個人筆記可以維持私人、分享給指定的人編輯或檢視，或以唯讀的公開連結發布，公開連結可以設自訂網址（[分享](docs/sharing.md)）；群組擁有自己的筆記，成員能做什麼取決於角色，可以是內建的（管理員、一般成員）或自訂的（[群組中的筆記](docs/sharing.md#notes-in-a-group)）；把筆記移進群組時可以連版本歷史與留言一起帶過去（[版本歷史](docs/versions.md#moving-copying-and-transferring)）。
 
 **接下來要做**
 
 - AI 可以引用的參考資料庫（[#71](https://github.com/sw-willie-wu/knotebook/issues/71)）。
+- 在筆記裡畫出數學式（LaTeX）區塊（[#338](https://github.com/sw-willie-wu/knotebook/issues/338)）。
+- 把筆記內容與版本歷史算進容量上限，而不只是顯示（[#480](https://github.com/sw-willie-wu/knotebook/issues/480)）。
 - 匯入 Obsidian vault、Notion 匯出檔或 Markdown 檔，`[[連結]]` 轉成筆記之間的連結。
 
 ### 讓 agent 和人一起改同一批筆記
 
 **現在就能用**
 
-- **MCP 端點**：`/api/mcp` 提供 Claude Code、Claude Desktop 與其他 MCP 用戶端最多二十項工具，可以搜尋、逐段讀取、建立、編輯、改名、複製與搬移筆記，管理資料夾，把筆記移到垃圾桶與還原，以及讀取圖片（[MCP](docs/mcp.md)）。
+- **MCP 端點**：`/api/mcp` 提供 Claude Code、Claude Desktop 與其他 MCP 用戶端最多二十三項工具，可以搜尋、逐段讀取、建立、編輯、改名、複製與搬移筆記，管理資料夾，把筆記移到垃圾桶與還原，讀取圖片，讀取與發表留言，以及列出提及與回覆的通知（[MCP](docs/mcp.md)）。
 - **以檔案讀寫筆記**：用 `open_notes_as_files`，有 shell 的 AI 助理可以把大量筆記下載成 Markdown 檔，再把改過的檔案送回；伺服器只寫入檔案改到的部分（[MCP](docs/mcp.md#open_notes_as_files)）。
+- **留言、@提及與通知**：能讀一篇筆記的人都可以留言，對整篇或對選取的段落，在筆記旁的面板裡；`@handle` 通知一個人，`@handle/label` 通知他的某個 agent，app 裡有鈴鐺，agent 用 `read_comments`、`post_comment` 與 `list_notifications`（[留言](docs/comments.md)）。
 - **agent 讀寫知識資訊與標籤**：知識資訊是每個標題底下的一則註解，agent 可以讀也可以寫；標籤則透過檔案的 `tags:` 行設定（[AI 編輯](docs/ai-editing.md#knowledge-info)）。
 - **API token 與 OAuth**：可設權限範圍的個人 API token，或透過 OAuth 授權的應用程式（除非你允許更多，否則只能讀取）（[API token](docs/api-tokens.md)）。**設定 → 授權 → 用 MCP 連接 Claude** 會列出你這台伺服器可以直接貼上的設定。
 - **編輯器裡的 AI 快速動作**：選取文字後執行改寫（Rewrite）、翻譯（Translate）、摘要（Summarize）、續寫（Continue writing）或指示（Instruct，照你輸入的指示做），結果以行內差異顯示，由站台管理員設定的供應商串流回傳：任何 OpenAI 相容的 API（包括本機的 Ollama）或 Anthropic。管理員設定好供應商之前，什麼都不會送出；管理員也可以改名、停用或新增動作（[AI 快速動作](docs/ai.md)）。
@@ -100,7 +103,6 @@
 - 給 agent 的搜尋先回索引行（何時讀、結論、最後驗證日），agent 只要讀最相關的一兩篇。
 - 寫回：agent 把新的結論放進待整理的地方，或對既有筆記提出修改建議。
 - 語意檢索（[#92](https://github.com/sw-willie-wu/knotebook/issues/92)）。
-- 留言、@提及（也能 @ agent）與通知（[#289](https://github.com/sw-willie-wu/knotebook/issues/289)）。
 - 內建 agent 與 app 內的對話（[#264](https://github.com/sw-willie-wu/knotebook/issues/264)、[#118](https://github.com/sw-willie-wu/knotebook/issues/118)）。
 
 ### agent 改了什麼，看得到也撤得回
@@ -136,8 +138,8 @@
 - **Docker Compose**：app 加上內建的 PostgreSQL，或改用你自己的 PostgreSQL（[自行架設指南](docs/self-hosting.md)）。
 - **登入**：帳號密碼，以及任意數量的 OpenID Connect 身分提供者（GitLab、Google 或其他），可設成首次登入時自動建立帳號，或設成唯一的登入方式；帳號密碼自行註冊（除非站台管理員關閉，否則開著）、邀請連結與一次性的密碼重設連結（[登入服務](docs/self-hosting.md#sign-in-providers)、[帳號](docs/self-hosting.md#accounts)）。
 - **頭貼**：上傳並裁切自己的照片，或使用身分提供者給的照片；它會顯示在你的帳號按鈕、筆記頂端的頭像，以及群組成員等清單裡你的名字旁邊。
-- **容量上限**：每個個人空間與群組都屬於一個儲存方案，可以限制附件的總大小（[容量上限](docs/self-hosting.md#storage-quotas)）。
-- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商，以及 17 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率等）（[站台限制](docs/self-hosting.md#site-limits)）。
+- **容量上限**：每個個人空間與群組都屬於一個儲存方案，可以限制附件的總大小，儲存頁面也會顯示筆記與版本歷史佔了多少空間（[容量上限](docs/self-hosting.md#storage-quotas)）。
+- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商，以及 18 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率等）（[站台限制](docs/self-hosting.md#site-limits)）。
 - **手機版面**：視窗窄於 640 px 時，筆記清單就是首頁，筆記從右側滑入疊在清單上，對話框與選單從底部升起，螢幕鍵盤上方有編輯工具列；640 到 1279 px 時側邊欄是抽屜（[已知限制](docs/known-limitations/phone.md)）。
 - **安裝成 app**：把 Knotebook 加到手機或電腦的主畫面，或從 Chrome、Edge 安裝；和瀏覽器分頁一樣，它要連得到伺服器（[把 Knotebook 安裝成 app](docs/install-app.md)）。
 - **說明與功能導覽**：使用者選單的**說明**，或 Ctrl+/（Mac 為 ⌘/），會開啟在示範筆記上進行的功能導覽、這一版新增，以及快捷鍵（[說明與功能導覽](docs/feature-tour.md)）。
@@ -211,6 +213,7 @@ Claude Desktop 與其他用戶端怎麼接、每項工具做什麼，見 [MCP](d
 - [分享](docs/sharing.md)：私人、分享與公開的筆記，群組與角色，把筆記移入或複製到群組，資料夾、最愛、標籤與垃圾桶。
 - [知識資訊](docs/knowledge.md)：標題上的何時讀、結論、依據、最後驗證日與狀態，以及索引。
 - [版本歷史](docs/versions.md)：版本何時儲存，預覽、比較與套用版本，誰看得到、保留多久。
+- [留言](docs/comments.md)：筆記的留言串、@ 提及人與他們的 agent、通知與保留期限，以及透過 MCP 留言。
 - [並排](docs/columns.md)：建立、調整、拆除、複製與撤銷並排。
 - [圖表（Mermaid）](docs/diagrams.md)：插入、編輯、貼上與複製出 Mermaid 圖表。
 - [說明與功能導覽](docs/feature-tour.md)：說明視窗、功能導覽、「這一版新增」頁與快捷鍵。
@@ -251,4 +254,4 @@ Knotebook 與 GitLab、Google 沒有隸屬關係，也未獲其背書。登入�
 
 ## 授權
 
-MIT，見 [LICENSE](./LICENSE)。隨附的第三方元件（一個字型資源、jsdiff、BlockNote）各有自己的授權，見 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+MIT，見 [LICENSE](./LICENSE)。隨附的第三方元件（一個字型資源、jsdiff、BlockNote、Lucide 圖示路徑）各有自己的授權，見 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

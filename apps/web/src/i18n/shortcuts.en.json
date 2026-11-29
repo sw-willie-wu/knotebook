@@ -250,13 +250,21 @@
       "heading": "New in v{{version}}",
       "empty": "Nothing new to highlight in this version.",
       "items": {
+        "uploads": {
+          "title": "Add audio, video and files",
+          "desc": "Drop or paste audio, video, PDF, Office, OpenDocument or text files into a note, or use the Upload tab of the block. Uploads carry on while you open other notes, and if you've moved on to another note, the bell tells you when one has finished. Click a PDF's or text file's name to read it in a viewer on the page."
+        },
+        "comments": {
+          "title": "Comment and @mention",
+          "desc": "Open the Comments bubble in a note's corner to discuss the note, or select text and press Comment to discuss a passage. Type @ to mention someone, or one of their agents; the bell shows mentions and replies as they happen."
+        },
         "knowledgeFields": {
           "title": "Choose the knowledge fields",
           "desc": "Site admins choose which knowledge info fields headings carry, in Site admin → Knowledge fields: turn off the fields your site doesn't use, rename, add, hide or reorder the Basis options, and add fields of your own: text, a single choice, a date, a link or a person. Custom fields can't be deleted, only turned off. A field that is off is left out of the form, the card, the index and what agents read, and the values already saved are kept. Knowledge now has a status of its own (Verified, Needs review or Outdated) and needs no other field filled in."
         },
         "trashPreview": {
           "title": "Preview notes in the trash",
-          "desc": "Click a note in the Trash tab — or open its link directly — to read its contents before deciding whether to restore or permanently delete it. The preview is read-only and shows uploaded images without restoring the note."
+          "desc": "Click a note in the Trash tab — or open its link directly — to read its contents before deciding whether to restore or permanently delete it. The preview is read-only and shows uploaded images, audio, video and files without restoring the note."
         }
       }
     }
