@@ -497,3 +497,134 @@ describe("#462 image zoom button floating layer", () => {
     expect(find(/visibility:\s*hidden/)).toBeDefined();
   });
 });
+
+// Table block as BlockNote renders it, with the cell image node view's outer span (img, or a status box while uploading).
+const TABLE = `<div class="bn-block-outer" data-id="tb"><div class="bn-block"><div class="bn-block-content" data-content-type="table"><table><tbody><tr>
+  <td><p>Same cell<span class="kb-cell-image" contenteditable="false"><img src="/api/uploads/c" alt="cell.png" data-testid="cimg" /><span data-kb-cell-image-part="handle" data-testid="handle"></span></span></p></td>
+  <td><p>Other cell</p></td>
+  <td><p><span class="kb-cell-image" contenteditable="false" data-kb-pending=""><span class="kb-cell-image-status" data-testid="pending"></span></span></p></td>
+</tr></tbody></table></div></div></div>
+${IMAGE("img1")}`;
+
+describe("cell images in the zoom layer", () => {
+  let open: ReturnType<typeof vi.fn>;
+  let zoom: MediaZoomApi;
+  let spies: Array<{ mockRestore: () => void }> = [];
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    open = vi.fn();
+    zoom = { open, isOpen: false };
+  });
+  afterEach(() => {
+    for (const spy of spies) spy.mockRestore();
+    spies = [];
+  });
+
+  const hoverCell = () => {
+    setLoaded(img("cimg"));
+    fireEvent.pointerOver(img("cimg"), { pointerType: "mouse" });
+  };
+
+  it("ZM1 hovering a cell image puts the button 4px inside its top-right corner", () => {
+    spies.push(
+      stubRects([
+        ['[data-testid="col"]', new DOMRect(100, 50, 800, 2000)],
+        ['[data-testid="cimg"]', new DOMRect(300, 100, 160, 120)],
+        ['[aria-label="Zoom in"]', new DOMRect(0, 0, 20, 24)],
+      ]),
+    );
+    render(<Host zoom={zoom} html={TABLE} />);
+    hoverCell();
+    const layer = zoomBtn()!.parentElement!;
+    expect(layer.style.top).toBe("54px");
+    expect(layer.style.left).toBe("336px"); // image right 460 - column left 100 - button 20 - 4
+  });
+
+  it("ZM1 clicking the button opens the cell image with an empty caption", () => {
+    render(<Host zoom={zoom} html={TABLE} />);
+    hoverCell();
+    const button = zoomBtn()!;
+    fireEvent.click(button);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ alt: "cell.png", caption: "" }), { button, media: img("cimg") });
+  });
+
+  it("ZM3 read-only: a cell image is focusable and labelled, a click opens it with an empty caption and the name as alt", () => {
+    render(<Host zoom={zoom} html={TABLE} editable={false} />);
+    expect(img("cimg")).toHaveAttribute("tabindex", "0");
+    expect(img("cimg")).toHaveAttribute("aria-label", "cell.png, Zoom in");
+    setLoaded(img("cimg"));
+    fireEvent.click(img("cimg"));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(
+      { kind: "image", src: expect.stringContaining("/api/uploads/c"), alt: "cell.png", caption: "", naturalWidth: 800, naturalHeight: 600 },
+      { button: null, media: img("cimg") },
+    );
+  });
+
+  it("ZM3 read-only: Enter on a focused cell image opens it", () => {
+    render(<Host zoom={zoom} html={TABLE} editable={false} />);
+    setLoaded(img("cimg"));
+    fireEvent.keyDown(img("cimg"), { key: "Enter" });
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("ZM4 an upload placeholder (no img) gets no button", () => {
+    render(<Host zoom={zoom} html={TABLE} />);
+    fireEvent.pointerOver(screen.getByTestId("pending"), { pointerType: "mouse" });
+    expect(zoomBtn()).toBeNull();
+  });
+
+  it("ZM4 read-only: a placeholder is not marked and a click on it opens nothing", () => {
+    render(<Host zoom={zoom} html={TABLE} editable={false} />);
+    const pending = screen.getByTestId("pending");
+    expect(pending.closest(".kb-cell-image")).not.toHaveAttribute("tabindex");
+    fireEvent.click(pending);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("ZM5 hovering table text, in the image's cell or another, shows no button; hovering the image does", () => {
+    render(<Host zoom={zoom} html={TABLE} />);
+    setLoaded(img("cimg"));
+    fireEvent.pointerOver(screen.getByText("Same cell"), { pointerType: "mouse" });
+    expect(zoomBtn()).toBeNull();
+    fireEvent.pointerOver(screen.getByText("Other cell"), { pointerType: "mouse" });
+    expect(zoomBtn()).toBeNull();
+    fireEvent.pointerOver(img("cimg"), { pointerType: "mouse" });
+    expect(zoomBtn()).not.toBeNull();
+  });
+
+  it("ZM7 moving from a cell image onto its resize handle keeps the button", () => {
+    render(<Host zoom={zoom} html={TABLE} />);
+    hoverCell();
+    expect(zoomBtn()).not.toBeNull();
+    fireEvent.pointerOver(screen.getByTestId("handle"), { pointerType: "mouse" });
+    expect(zoomBtn()).not.toBeNull();
+  });
+
+  it("ZM8 a cell image inside a .kb-diff preview: hover shows no button, read-only adds no tabindex, clicking does not open", () => {
+    const html = `<div class="kb-diff"><table><tbody><tr><td><p><span class="kb-cell-image"><img src="/api/uploads/d" alt="d.png" data-testid="dcimg" /></span></p></td></tr></tbody></table></div>`;
+    render(<Host zoom={zoom} html={html} editable={false} />);
+    setLoaded(img("dcimg"));
+    fireEvent.pointerOver(img("dcimg"), { pointerType: "mouse" });
+    expect(zoomBtn()).toBeNull();
+    expect(img("dcimg")).not.toHaveAttribute("tabindex");
+    fireEvent.click(img("dcimg"));
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("ZM5 a block image still gets its button next to a table with a cell image", () => {
+    render(<Host zoom={zoom} html={TABLE} />);
+    hoverImg();
+    expect(zoomBtn()).not.toBeNull();
+  });
+
+  it("ZM6 a cell image that has not loaded (or failed) shows no button until it loads", () => {
+    render(<Host zoom={zoom} html={TABLE} />);
+    setLoaded(img("cimg"), false);
+    fireEvent.pointerOver(img("cimg"), { pointerType: "mouse" });
+    expect(zoomBtn()).toBeNull();
+    setLoaded(img("cimg"), true);
+    fireEvent.load(img("cimg"));
+    expect(zoomBtn()).not.toBeNull();
+  });
+});
