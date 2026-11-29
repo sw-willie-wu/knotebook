@@ -9,6 +9,8 @@
  */
 
 import { collectBlockIds, convertPastedMermaidBlocks, type MermaidPasteEditor } from "./mermaid-paste";
+import { pasteImageBlockIntoCell } from "./cell-image/image-block-paste";
+import { htmlHasCellImages, withCellImageMarking } from "./cell-image/paste-marking";
 
 // `mode` is a VS Code languageId (`.md` gives `markdown`); `md` doesn't occur in practice and `mdx` only with the MDX extension, but both are harmless.
 // Not covered, so still code blocks: `quarto`, `rmd`, `mdc`, and `plaintext` when there is no language association.
@@ -98,6 +100,7 @@ export function decideMarkdownPaste(data: DataTransfer | null, isInCodeBlock: bo
   if (mode !== null || explicitMarkdown) return source;
 
   if (types.includes("text/html")) {
+    if (htmlHasCellImages(data)) return null;
     if (shouldForceHtmlPaste(data)) return null;
     if (!hasMarkdownStructure(source)) return null;
   }
@@ -108,15 +111,17 @@ export function decideMarkdownPaste(data: DataTransfer | null, isInCodeBlock: bo
 // The callback parameter must be a shape the ProseMirror `Transaction` satisfies, not `never`: parameters are contravariant, and `never` would degrade the inference of
 // `withCollaboration<Options extends Partial<BlockNoteEditorOptions>>` to the constraint itself, dropping `collaboration` from the return type (the error then surfaces in other files).
 interface PasteResolvedPos {
-  parent: { type: { spec: { code?: boolean } } };
+  parent: { type: { name: string; spec: { code?: boolean } } };
 }
 
 interface PasteTransaction {
   selection: { $from: PasteResolvedPos; $to: PasteResolvedPos };
 }
 
-interface PasteTargetEditor extends MermaidPasteEditor {
+export interface PasteTargetEditor extends MermaidPasteEditor {
+  pasteHTML(html: string, raw?: boolean): void;
   pasteMarkdown: (markdown: string) => void;
+  tryParseHTMLToBlocks(html: string): Array<{ type: string; props?: Record<string, unknown>; children?: unknown[] }>;
   transact: <T>(callback: (tr: PasteTransaction) => T) => T;
 }
 
@@ -176,6 +181,11 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook) {
     editor: PasteTargetEditor;
     defaultPasteHandler: DefaultPasteHandler;
   }): boolean | undefined => {
+    try {
+      if (pasteImageBlockIntoCell(editor, event.clipboardData)) return true;
+    } catch {
+    }
+
     let markdown: string | null = null;
     try {
       markdown = decideMarkdownPaste(event.clipboardData, isCursorInCodeBlock(editor));
@@ -212,15 +222,17 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook) {
     // inside the try the catch would call it a second time, throw again, and the paste would do nothing.
     if (markdown === null) {
       // If the HTML is itself a code block, prefer HTML, otherwise markdown-looking plain text wins and a `# comment` becomes a big heading.
-      const options = shouldForceHtmlPaste(event.clipboardData) ? { prioritizeMarkdownOverHTML: false } : undefined;
-      const handled = defaultPasteHandler(options);
+      // HTML with cell images too: BlockNote's markdown branch pastes `text/plain` and drops the HTML with its images.
+      const force = shouldForceHtmlPaste(event.clipboardData) || htmlHasCellImages(event.clipboardData);
+      const options = force ? { prioritizeMarkdownOverHTML: false } : undefined;
+      const handled = withCellImageMarking(editor, () => defaultPasteHandler(options));
       convertMermaid(); // the default flow can also insert ```mermaid (it parses plain text as markdown itself)
       convertSiteLinks();
       return handled;
     }
 
     try {
-      editor.pasteMarkdown(markdown);
+      withCellImageMarking(editor, () => editor.pasteMarkdown(markdown));
     } catch {
       // Some content may already be inserted, so don't fall back to the default flow (it would paste again on top); report handled.
     }
