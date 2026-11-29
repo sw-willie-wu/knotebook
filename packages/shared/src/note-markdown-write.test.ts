@@ -140,3 +140,46 @@ describe("relativizeSiteUploads: same-origin /api/uploads/<uuid> is restored to 
     expect(blocks[0]!.children[0]).toBe(img);
   });
 });
+
+describe("relativizeSiteUploads: images in table cells", () => {
+  const BASE = "http://localhost";
+  const ABS = `http://localhost/api/uploads/${U}`;
+  const cellImage = (url: string) => ({ type: "inlineImage", props: { url, name: "a", width: 200, uploadKey: "" } });
+  const text = { type: "text", text: "x", styles: {} };
+  // Cells come both as bare inline arrays and as { type: "tableCell", content }.
+  const cellTable = (url: string) => ({
+    type: "table",
+    props: {},
+    content: {
+      type: "tableContent",
+      columnWidths: [undefined, undefined],
+      rows: [{ cells: [[cellImage(url)], { type: "tableCell", props: { colspan: 1 }, content: [text, cellImage(url)] }] }, { cells: [[text], []] }],
+    },
+    children: [],
+  });
+  type Cells = { content: { rows: Array<{ cells: unknown[] }> } };
+  type Inline = { type: string; props?: { url: unknown } };
+  const cellUrls = (b: unknown): unknown[] =>
+    (b as Cells).content.rows.flatMap(r =>
+      r.cells.flatMap(c => ((Array.isArray(c) ? c : (c as { content: unknown[] }).content) as Inline[]).filter(n => n.type === "inlineImage").map(n => n.props!.url)),
+    );
+
+  it("WR9 a same-origin upload address in a cell, in either cell shape and in a nested table, becomes relative; the input is not mutated", () => {
+    const top = cellTable(ABS);
+    const nested = cellTable(ABS);
+    const blocks = [top, para([nested])];
+    const out = relativizeSiteUploads(blocks, BASE) as unknown as [unknown, { children: unknown[] }];
+    expect(cellUrls(out[0])).toEqual([`/api/uploads/${U}`, `/api/uploads/${U}`]);
+    expect(cellUrls(out[1].children[0])).toEqual([`/api/uploads/${U}`, `/api/uploads/${U}`]);
+    expect(cellUrls(top)).toEqual([ABS, ABS]);
+    expect((out[0] as Cells).content.rows[1]).toBe(top.content.rows[1]);
+    expect((out[0] as { props: unknown }).props).toBe(top.props);
+  });
+
+  it.each([`https://evil.example/api/uploads/${U}`, `/api/uploads/${U}`, "https://x/y.png"])("WR9 untouched: %j, and the same array comes back", url => {
+    const blocks = [cellTable(url), para([cellTable(url)])];
+    const out = relativizeSiteUploads(blocks, BASE);
+    expect(out).toBe(blocks);
+    expect(cellUrls(out[0])).toEqual([url, url]);
+  });
+});

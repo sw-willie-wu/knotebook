@@ -14,6 +14,7 @@ export function writeFailureMessage(code: ParseError | "empty_section", detail?:
   switch (code) {
     case "unsupported_block":
       if (detail === "knowledge_attr") return KNOWLEDGE_ATTR_MESSAGE;
+      if (detail === "unsafe_url") return "An image in a table cell has an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address.";
       if (detail === "too_complex") return "That markdown is too complex to process within the server's time and memory limits, so nothing was written. Split it into smaller writes or simplify its formatting.";
       return "That markdown contains something this editor cannot store. Plain markdown — headings, text, lists, code, tables — works.";
     case "unsupported_color":

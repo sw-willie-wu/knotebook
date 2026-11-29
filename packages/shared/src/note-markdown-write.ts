@@ -5,11 +5,14 @@
 // Uses global `document` (server: EditingRuntime.installGlobals()); importing this file doesn't touch the DOM.
 import { markdownToHTML } from "@blocknote/core";
 import { COLUMNS_OPEN_TAG, COLUMNS_STYLE, COLUMN_LIST_TYPE, COLUMN_TYPE, COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, COLUMNS_MAX, COLUMNS_MIN } from "./columns.js";
+import { INLINE_IMAGE_TYPE } from "./inline-image.js";
+import { isSafeMediaUrl } from "./media-url.js";
 import { SIZE_PX_MAX, SIZE_PX_MIN, isSizePx } from "./note-sizes.js";
 
 export type MarkdownPlacement = "top" | "nested";
 export type MarkdownShapeError = "unsupported_columns" | "unsupported_size";
 export type MarkdownSyntaxError = MarkdownShapeError | "unsupported_block";
+export type MarkdownStructureError = MarkdownShapeError | "cell_image_misplaced" | "cell_image_url";
 
 // Name-only: jsdom lacks many handlers (SVG onbegin, all of MathML), so asking the DOM would make server and browser disagree.
 // Core clones <details> children into the live document while parsing, where <img onerror> would fire in a browser (CSP blocks inline
@@ -70,12 +73,18 @@ const IMG_ATTRS: readonly (readonly string[])[] = [["alt", "src", "width"], ["sr
 const FIGURE_ATTRS: readonly (readonly string[])[] = [[], ["data-background-color"]];
 const FIGURE_CHILDREN: readonly (readonly string[])[] = [["IMG"], ["IMG", "FIGCAPTION"]];
 const oneOf = (x: readonly string[], options: readonly (readonly string[])[]): boolean => options.some(o => sameList(x, o));
+const isCellTag = (el: Element | null): boolean => el !== null && (el.tagName === "TD" || el.tagName === "TH");
 
 const SIZE_CHECKS: readonly Check[] = [
   els =>
     els.some(el => {
       if (el.tagName !== "IMG" || !el.hasAttribute("width")) return false;
-      if (el.closest("td,th") !== null || !isSizePx(el.getAttribute("width") ?? "")) return true;
+      if (!isSizePx(el.getAttribute("width") ?? "")) return true;
+      if (el.closest("td,th") !== null) {
+        if (!oneOf(el.getAttributeNames(), IMG_ATTRS)) return true;
+        const p = el.parentElement;
+        return !(isCellTag(p) || (p !== null && p.tagName === "P" && isCellTag(p.parentElement)));
+      }
       const fig = el.parentElement;
       if (fig === null || fig.tagName !== "FIGURE" || !oneOf(el.getAttributeNames(), IMG_ATTRS)) return true;
       return !oneOf(fig.getAttributeNames(), FIGURE_ATTRS) || !oneOf(Array.from(fig.children).map(c => c.tagName), FIGURE_CHILDREN);
@@ -193,29 +202,76 @@ export function normalizeTableWidths<B>(blocks: B[]): B[] {
 
 const UPLOAD_PATH_RE = /^\/api\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function siteUploadPath(url: string, baseOrigin: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.origin !== baseOrigin || u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "" || !UPLOAD_PATH_RE.test(u.pathname)) return null;
+  return u.pathname;
+}
+
+const isInlineImage = (n: unknown): n is Rec => isRec(n) && n.type === INLINE_IMAGE_TYPE;
+// A table cell is either its inline content array or { type: "tableCell", content }.
+const cellInline = (cell: unknown): unknown[] | null => (Array.isArray(cell) ? cell : isRec(cell) && Array.isArray(cell.content) ? cell.content : null);
+
+const tableRows = (b: Rec): unknown[] | null =>
+  b.type === "table" && isRec(b.content) && b.content.type === "tableContent" && Array.isArray(b.content.rows) ? b.content.rows : null;
+
+const tableCellInlines = (b: Rec): unknown[][] =>
+  (tableRows(b) ?? []).flatMap(row => (isRec(row) && Array.isArray(row.cells) ? row.cells.map(cellInline).filter((c): c is unknown[] => c !== null) : []));
+
+// Copy-on-write like mapBlocksCow: no cell image changed returns `b` itself.
+function relativizeCellImages(b: Rec, baseOrigin: string): Rec {
+  const before = tableRows(b);
+  if (before === null) return b;
+  let rows: unknown[] | undefined;
+  for (const [ri, row] of before.entries()) {
+    if (!isRec(row) || !Array.isArray(row.cells)) continue;
+    const rowCells: unknown[] = row.cells;
+    let cells: unknown[] | undefined;
+    for (const [ci, cell] of rowCells.entries()) {
+      const inline = cellInline(cell);
+      if (inline === null) continue;
+      let next: unknown[] | undefined;
+      for (const [i, n] of inline.entries()) {
+        if (!isInlineImage(n) || !isRec(n.props) || typeof n.props.url !== "string") continue;
+        const url = siteUploadPath(n.props.url, baseOrigin);
+        if (url !== null) (next ??= inline.slice())[i] = { ...n, props: { ...n.props, url } };
+      }
+      if (next !== undefined) (cells ??= rowCells.slice())[ci] = isRec(cell) ? { ...cell, content: next } : next;
+    }
+    if (cells !== undefined) (rows ??= before.slice())[ri] = { ...row, cells };
+  }
+  return rows === undefined ? b : { ...b, content: { ...(b.content as Rec), rows } };
+}
+
 // core makes upload URLs absolute while parsing. Checked on the parsed URL with the same path rule as the server's copy-doc.ts.
 // baseOrigin: pass new URL(document.baseURI).origin, the base of the DOM used for parsing.
 export function relativizeSiteUploads<B>(blocks: B[], baseOrigin: string): B[] {
-  return mapBlocksCow(blocks, b => {
+  return mapBlocksCow(blocks, orig => {
+    const b = relativizeCellImages(orig, baseOrigin);
     if (!isRec(b.props) || typeof b.props.url !== "string") return b;
-    let u: URL;
-    try {
-      u = new URL(b.props.url);
-    } catch {
-      return b;
-    }
-    if (u.origin !== baseOrigin || u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "" || !UPLOAD_PATH_RE.test(u.pathname)) return b;
-    return { ...b, props: { ...b.props, url: u.pathname } };
+    const url = siteUploadPath(b.props.url, baseOrigin);
+    return url === null ? b : { ...b, props: { ...b.props, url } };
   });
 }
 
 const isSizeValue = (v: unknown): boolean => typeof v === "number" && Number.isInteger(v) && v >= SIZE_PX_MIN && v <= SIZE_PX_MAX;
 
-/** When both a columns and a size rule fail, returns unsupported_columns. */
-export function findStructureError(blocks: readonly unknown[], placement: MarkdownPlacement): MarkdownShapeError | null {
+/**
+ * Columns errors return at once; the others are flagged and reported after the whole walk, in the order
+ * cell_image_misplaced, cell_image_url, unsupported_size, so an early-met error can't hide a more basic one met later.
+ * `base` is only read when a cell image is met (then `base ?? document.baseURI`).
+ */
+export function findStructureError(blocks: readonly unknown[], placement: MarkdownPlacement, base?: string): MarkdownStructureError | null {
   const stack: Array<[unknown, number, unknown, boolean]> = [];
   for (const b of blocks) stack.push([b, 0, undefined, false]);
   let size = false;
+  let misplaced = false;
+  let badUrl = false;
   while (stack.length > 0) {
     const [n, depth, parentType, inColumn] = stack.pop()!;
     if (!isRec(n)) continue;
@@ -236,8 +292,22 @@ export function findStructureError(blocks: readonly unknown[], placement: Markdo
     } else if (n.type === "table" && isRec(n.content) && Array.isArray(n.content.columnWidths)) {
       if (!(n.content.columnWidths as unknown[]).every(v => v === undefined || v === null || isSizeValue(v))) size = true;
     }
+    if (Array.isArray(n.content)) {
+      if (n.content.some(isInlineImage)) misplaced = true;
+    } else {
+      for (const inline of tableCellInlines(n)) {
+        for (const img of inline.filter(isInlineImage)) {
+          const p = isRec(img.props) ? img.props : {};
+          // isSafeMediaUrl accepts "" (a block's "no file yet"); a written cell image without one would stay an upload placeholder.
+          if (typeof p.url !== "string" || p.url === "" || !isSafeMediaUrl(p.url, base ?? document.baseURI)) badUrl = true;
+          if (!isSizeValue(p.width)) size = true;
+        }
+      }
+    }
     const nextInColumn = inColumn || n.type === COLUMN_TYPE;
     for (const c of children) stack.push([c, depth + 1, n.type, nextInColumn]);
   }
+  if (misplaced) return "cell_image_misplaced";
+  if (badUrl) return "cell_image_url";
   return size ? "unsupported_size" : null;
 }
