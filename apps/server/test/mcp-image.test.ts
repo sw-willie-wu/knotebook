@@ -20,9 +20,9 @@ const DESC_TOKEN =
   "Look at an image in a note. Pass the id from `/api/uploads/<id>` in read_note_section's markdown. Raster images up to 5242880 bytes come back as an image, and SVGs up to 102400 bytes as UTF-8 XML text; larger ones are refused — download those with create_transfer_token instead.";
 const DESC_SESSION =
   "Look at an image in a note. Pass the id from `/api/uploads/<id>` in read_note_section's markdown. Raster images up to 5242880 bytes come back as an image, and SVGs up to 102400 bytes as UTF-8 XML text; larger ones are refused.";
-/** Columns: images with a width are also read as `<figure>`; table cells aren't mentioned; the address is given as an example (old absolute URLs also contain the id). */
+/** Columns: images with a width are also read as `<figure>`, and an image in a table cell as a bare `<img … width>`; the address is given as an example (old absolute URLs also contain the id). */
 const SECTION_SENTENCE =
-  "An uploaded file's address contains its upload id, for example `/api/uploads/<id>` in `![name](/api/uploads/<id>)`, in `[name](/api/uploads/<id>)`, in `<audio>`, `<video>` or `<embed>` with `src=\"/api/uploads/<id>\"` (inside a `<figure>` when it has a caption) or, for an image with a caption or shown at a set width, in `<figure><img … src=\"/api/uploads/<id>\" …>…</figure>`; read an image with read_note_image.";
+  "An uploaded file's address contains its upload id, for example `/api/uploads/<id>` in `![name](/api/uploads/<id>)`, in `[name](/api/uploads/<id>)`, in `<audio>`, `<video>` or `<embed>` with `src=\"/api/uploads/<id>\"` (inside a `<figure>` when it has a caption) or, for an image with a caption or shown at a set width, in `<figure><img … src=\"/api/uploads/<id>\" …>…</figure>`, or in `<img … src=\"/api/uploads/<id>\" width=\"W\">` in a table cell; read an image with read_note_image.";
 /** Sentence from before the columns feature: it only covers figures with captions, which is incomplete once images with widths ship. */
 const OLD_SECTION_SENTENCE =
   "Uploaded images appear as `![name](/api/uploads/<id>)`, or inside `<figure><img src=\"/api/uploads/<id>\">…</figure>` when captioned; see them with read_note_image.";

@@ -173,18 +173,18 @@ describe("#222 colors in tool descriptions", () => {
   });
 });
 
-// Columns: the canonical tags and column counts and the shape and range of sizes belong in the tool description; the size sentence doesn't mention images inside
-// table cells. The verbatim full sentence on the wire is in mcp-tools-list.test.ts.
+// Columns: the canonical tags and column counts and the shape and range of sizes belong in the tool description.
+// The verbatim full sentence on the wire is in mcp-tools-list.test.ts.
 describe("columns and sizes in tool descriptions", () => {
-  it("edit_note markdown description: the canonical outer and column tags, 2 to 4 columns, width inside figure, colwidth in the first row, 32 to 4000", () => {
+  it("edit_note markdown description: the canonical outer and column tags, 2 to 4 columns, width inside figure, a table-cell image without figure, colwidth in the first row, 32 to 4000", () => {
     const d = editNoteInput.markdown.description ?? "";
     expect(d).toContain('<div data-kb-columns style="display:flex;gap:16px">');
     expect(d).toContain('<div data-kb-column style="flex:N">');
     expect(d).toContain("Writes take 2 to 4 columns.");
     expect(d).toContain('<figure><img … width="W">…</figure>');
+    expect(d).toContain('or in a table cell as <img … width="W"> with no <figure>');
     expect(d).toContain("colwidth on its first row's cells");
     expect(d).toContain("whole pixels from 32 to 4000");
-    expect(d).not.toContain("table cell");
   });
   it("read_note_section's markdown description says columns and sizes are HTML too; create_note points back to edit_note", () => {
     const d = readNoteSectionOutput.section.shape.markdown.description ?? "";

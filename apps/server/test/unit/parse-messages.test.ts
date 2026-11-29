@@ -16,6 +16,12 @@ describe("too_complex and parser-busy messages", () => {
       "An image in a table cell has an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address."
     );
   });
+  it("REST and file write-back: unsupported_size gives the figure form outside tables and the table-cell form, verbatim", () => {
+    const sentence =
+      "An image width or table column width in that markdown is not in a form this editor can store, so nothing was written. Write sizes exactly as GET /api/notes/:id/content returns them, as whole numbers of pixels from 32 to 4000: an image's width on the <img> inside a <figure> that is outside any table, or, for an image in a table cell, on an <img> directly in the cell or in a paragraph directly in it, with no <figure>, the <img> carrying only alt (optional), src and width, in that order, and a table's column widths as colwidth on its first row's cells, one comma-separated value for each column a cell spans, left empty for a column with no width.";
+    expect(parseErrorMessage("unsupported_size", "fb")).toBe(sentence);
+    expect(transferParseMessage("unsupported_size")).toBe(sentence);
+  });
   it("batch write-back: file-flavoured too-complex message", () => {
     expect(transferParseMessage("unsupported_block", "too_complex")).toBe("The file is too complex to process within the server's time and memory limits, so nothing was written. Split it into smaller files or simplify its formatting.");
   });

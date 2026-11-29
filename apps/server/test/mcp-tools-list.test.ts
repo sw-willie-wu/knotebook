@@ -295,7 +295,7 @@ describe("#108 tools/list", () => {
     expect(res.body).not.toContain("A link to another note comes back as");
   });
 
-  // Columns: the model-facing strings for columns and sizes are verbatim (whole-sentence `toBe`) on the wire; the old sentences are absent. The size sentence doesn't mention images inside table cells (not accepted yet).
+  // Columns: the model-facing strings for columns and sizes are verbatim (whole-sentence `toBe`) on the wire; the old sentences are absent.
   it("columns: the columns and size sentences of edit_note markdown / create_note content / read_note_section are verbatim on the wire, the old sentences are absent", async () => {
     const ctx = await buildCollabTestApp();
     const owner = await ctx.createUser({ email: `o-${randomUUID()}@example.com`, password: PASSWORD });
@@ -314,7 +314,7 @@ describe("#108 tools/list", () => {
       "on a line of its own, each column with markdown inside, a blank line after its opening tag and another before its </div>. " +
       "Writes take 2 to 4 columns. Rewriting a section that holds columns means sending the whole <div> block back.";
     const SIZES =
-      'Sizes are HTML too: an image shown at a set width reads as <figure><img … width="W">…</figure>, and a table with set column widths ' +
+      'Sizes are HTML too: an image shown at a set width reads as <figure><img … width="W">…</figure>, or in a table cell as <img … width="W"> with no <figure>, and a table with set column widths ' +
       "reads as an HTML table with colwidth on its first row's cells. Widths are whole pixels from 32 to 4000; write them back the same way to keep them.";
     const EDIT_MD =
       "The new markdown. Required for every operation except delete_section and rename. Colors are HTML, as read_note_section returns them: " +
@@ -332,7 +332,7 @@ describe("#108 tools/list", () => {
       "Outside code and blocks that come back as HTML, a `<` that could start an HTML tag or comment comes back as `\\<`; write it back unchanged to keep it as text. " +
       READ_LINK;
     const SECTION_IMAGES =
-      'An uploaded file\'s address contains its upload id, for example `/api/uploads/<id>` in `![name](/api/uploads/<id>)`, in `[name](/api/uploads/<id>)`, in `<audio>`, `<video>` or `<embed>` with `src="/api/uploads/<id>"` (inside a `<figure>` when it has a caption) or, for an image with a caption or shown at a set width, in `<figure><img … src="/api/uploads/<id>" …>…</figure>`; read an image with read_note_image.';
+      'An uploaded file\'s address contains its upload id, for example `/api/uploads/<id>` in `![name](/api/uploads/<id>)`, in `[name](/api/uploads/<id>)`, in `<audio>`, `<video>` or `<embed>` with `src="/api/uploads/<id>"` (inside a `<figure>` when it has a caption) or, for an image with a caption or shown at a set width, in `<figure><img … src="/api/uploads/<id>" …>…</figure>`, or in `<img … src="/api/uploads/<id>" width="W">` in a table cell; read an image with read_note_image.';
 
     expect(byName("edit_note").inputSchema.properties.markdown!.description).toBe(EDIT_MD);
     expect(byName("create_note").inputSchema.properties.content!.description).toBe(CREATE_CONTENT);
