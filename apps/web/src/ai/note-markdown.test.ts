@@ -84,6 +84,15 @@ describe("aiMarkdownOf", () => {
     const desc = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML")!;
     const original = (el: Element) => desc.get!.call(el) as string;
     Object.defineProperty(Element.prototype, "innerHTML", { ...desc, get(this: Element) { return browserInnerHTML(this); } });
+    const outerDesc = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML")!;
+    Object.defineProperty(Element.prototype, "outerHTML", {
+      ...outerDesc,
+      get(this: Element) {
+        const box = document.createElement("div");
+        box.append(this.cloneNode(true));
+        return browserInnerHTML(box);
+      },
+    });
     try {
       const probe = document.createElement("div");
       probe.innerHTML = '<img alt="<c>">';
@@ -93,6 +102,7 @@ describe("aiMarkdownOf", () => {
       expect(browserInnerHTML(probe)).toBe(original(probe));
       for (const c of goldens.cases) expect(aiMarkdownOf(documentOf(c.blocks), () => undefined), c.id).toBe(c.markdown);
     } finally {
+      Object.defineProperty(Element.prototype, "outerHTML", outerDesc);
       Object.defineProperty(Element.prototype, "innerHTML", desc);
     }
   });
