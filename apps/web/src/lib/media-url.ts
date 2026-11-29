@@ -1,4 +1,4 @@
-/** Rules live in shared `note-schema-config.ts`; this file only defaults `base` to `window.location.href`. */
+/** Rules live in shared `media-url.ts`; this file only defaults `base` to `window.location.href`. */
 import { BLOCKED_MEDIA_URL, isAllowedEmbedUrl, isSafeMediaUrl as sharedIsSafeMediaUrl, safeMediaUrl as sharedSafeMediaUrl } from "@knotebook/shared";
 
 export { BLOCKED_MEDIA_URL, isAllowedEmbedUrl }; // isAllowedEmbedUrl as is: strict, no base

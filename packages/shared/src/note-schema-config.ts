@@ -1,14 +1,14 @@
 // Importing this file doesn't touch the DOM; shared's tsconfig sets no `lib`, so DOM types come by default and no
 // reference directive is added.
-// isSafeMediaUrl allows relative URLs (own uploads) and "" (BlockNote's "no file yet" placeholder); embeds don't
-// (isAllowedEmbedUrl("") is false, pinned by the web's media-url.test.ts). data:, javascript:, file: and blob: are always blocked.
 // Must stay in sync with the web's noteSchema: run the parity cases in apps/web/src/collab/schema.test.ts.
 import {
   BlockNoteSchema, createBlockSpec, createCodeBlockSpec, createExtension, createInlineContentSpec, defaultBlockSpecs, defaultInlineContentSpecs,
   type CodeBlockOptions,
 } from "@blocknote/core";
 import { columnBlockSpec, columnListBlockSpec } from "./columns.js";
+import { createInlineImageSpec } from "./inline-image.js";
 import { withKnowledgeProps, withoutKnowledgeInExternalHTML } from "./knowledge-schema.js";
+import { safeMediaUrl } from "./media-url.js";
 import { withMediaHtmlParse } from "./note-media-html.js";
 import { normalizeAnchor, wikilinkHref, wikilinkVisibleText } from "./site-link.js";
 
@@ -140,17 +140,7 @@ export function createKnotebookCodeBlockSpec(options: CodeBlockOptions) {
   } as typeof base;
 }
 
-export const BLOCKED_MEDIA_URL = "about:blank";
-function resolvesToHttp(raw: string, base?: string): boolean {
-  let parsed: URL;
-  try { parsed = new URL(raw, base); } catch { return false; }
-  return parsed.protocol === "http:" || parsed.protocol === "https:";
-}
-export function isAllowedEmbedUrl(raw: string): boolean { return resolvesToHttp(raw, undefined); }
-// `base` is required (shared has no window); a wrong one turns relative /api/uploads/<id> into about:blank.
-// Web wraps these with window.location.href (apps/web/src/lib/media-url.ts); the server passes the jsdom URL (PUBLIC_URL origin).
-export function isSafeMediaUrl(raw: string, base: string): boolean { return raw === "" ? true : resolvesToHttp(raw, base); }
-export function safeMediaUrl(raw: string, base: string): string { return isSafeMediaUrl(raw, base) ? raw : BLOCKED_MEDIA_URL; }
+export { BLOCKED_MEDIA_URL, isAllowedEmbedUrl, isSafeMediaUrl, safeMediaUrl } from "./media-url.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote generic triple (repo convention, as in apps/web/src/collab/schema.ts)
 type FileBlockSpecLike = { implementation: { toExternalHTML?: (this: any, block: any, ...rest: any[]) => unknown } };
@@ -208,6 +198,6 @@ export function createHeadlessNoteSchema(base: string) {
       columnList: columnListBlockSpec,
       column: columnBlockSpec,
     },
-    inlineContentSpecs: { ...defaultInlineContentSpecs, wikilink: wikilinkSpec },
+    inlineContentSpecs: { ...defaultInlineContentSpecs, wikilink: wikilinkSpec, inlineImage: createInlineImageSpec(base) },
   });
 }
