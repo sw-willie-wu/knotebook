@@ -28,3 +28,11 @@ describe("writeFailureMessage: columns and sizes", () => {
     expect(ERROR_CODES).toEqual(expect.arrayContaining(["unsupported_columns", "unsupported_size"]));
   });
 });
+
+describe("writeFailureMessage: table cell images", () => {
+  it("WM-U1 unsupported_block with unsafe_url names the cell image address, verbatim", () => {
+    expect(writeFailureMessage("unsupported_block", "unsafe_url")).toBe(
+      "An image in a table cell has an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address."
+    );
+  });
+});

@@ -35,6 +35,7 @@ const UNSUPPORTED_SIZE_MESSAGE =
 export function parseErrorMessage(code: ErrorCode, fallback: string, detail?: ParseDetail, knowledge?: KnowledgeProblem): string {
   if (code === "unsupported_block" && detail === "too_complex") return TOO_COMPLEX_MESSAGE;
   if (code === "unsupported_block" && detail === "knowledge_attr") return KNOWLEDGE_ATTR_MESSAGE;
+  if (code === "unsupported_block" && detail === "unsafe_url") return "An image in a table cell has an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address.";
   if (code === "invalid_knowledge") return knowledge === undefined ? INVALID_KNOWLEDGE_FALLBACK_MESSAGE : knowledgeProblemMessage(knowledge);
   if (code === "unsupported_color") return UNSUPPORTED_COLOR_MESSAGE;
   if (code === "unsupported_columns") return UNSUPPORTED_COLUMNS_MESSAGE;

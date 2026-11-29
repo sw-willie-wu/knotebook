@@ -11,6 +11,11 @@ describe("too_complex and parser-busy messages", () => {
     expect(parseErrorMessage("unsupported_block", "fb")).toBe("fb");
     expect(PARSER_BUSY_MESSAGE).toBe("The server is busy processing other writes. Try again in a moment.");
   });
+  it("REST: unsupported_block + unsafe_url -> the table cell image address message, verbatim", () => {
+    expect(parseErrorMessage("unsupported_block", "fb", "unsafe_url")).toBe(
+      "An image in a table cell has an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address."
+    );
+  });
   it("batch write-back: file-flavoured too-complex message", () => {
     expect(transferParseMessage("unsupported_block", "too_complex")).toBe("The file is too complex to process within the server's time and memory limits, so nothing was written. Split it into smaller files or simplify its formatting.");
   });

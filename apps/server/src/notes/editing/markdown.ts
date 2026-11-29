@@ -12,6 +12,7 @@ import {
   findStructureError,
   htmlDepth,
   isBlankParseResult,
+  markCellImages,
   normalizeNoteColors,
   normalizeTableWidths,
   plainParagraphFloor,
@@ -32,8 +33,8 @@ import type { VisibleNoteTarget } from "./candidates.js";
 
 export const MAX_BLOCKS = 2000;
 export type ParseError = "unsupported_block" | "unsupported_color" | "unsupported_columns" | "unsupported_size" | "empty_content" | "too_many_blocks" | "invalid_knowledge";
-/** Causes beyond the error code, used only to pick HTTP file write-back messages, except `too_complex`, which MCP and REST edit messages also read. `too_deep`: HTML or quote nesting beyond `MAX_HTML_DEPTH` (4). `too_complex` is decided by the worker pool (`parse-pool.ts`), not returned by this function. */
-export type ParseDetail = "event_attr" | "editor_internal" | "unknown_block" | "dropped_element" | "unclosed_comment" | "nested_paragraph" | "too_deep" | "too_complex" | "knowledge_attr";
+/** Causes beyond the error code, used only to pick HTTP file write-back messages, except `too_complex`, `knowledge_attr` and `unsafe_url`, which MCP and REST edit messages also read. `too_deep`: HTML or quote nesting beyond `MAX_HTML_DEPTH` (4). `too_complex` is decided by the worker pool (`parse-pool.ts`), not returned by this function. */
+export type ParseDetail = "event_attr" | "editor_internal" | "unknown_block" | "dropped_element" | "unclosed_comment" | "nested_paragraph" | "too_deep" | "too_complex" | "knowledge_attr" | "unsafe_url";
 /** `knowledge` names the heading and the reason when `error` is `invalid_knowledge`. */
 export type ParseFailure = { error: ParseError; detail?: ParseDetail; knowledge?: KnowledgeProblem };
 /**
@@ -93,8 +94,9 @@ export function parseMarkdownForNote(editor: BlockNoteEditor<any, any, any>, mar
     const knowledge = applyKnowledgeComments(root, "top", html);
     if ("error" in knowledge) return { error: "invalid_knowledge", knowledge: knowledge.error };
     ({ assigned, props: written, ignored: ignoredKnowledgeComments, unknownKeys: ignoredKnowledge } = knowledge);
+    const marked = markCellImages(root);
     // The premerge below returns its input when nothing merges, so DOM edits have to be serialized first.
-    if (knowledge.changed) html = root.innerHTML;
+    if (knowledge.changed || marked) html = root.innerHTML;
   }
   let raw: AnyPartialBlock[];
   try {
@@ -117,7 +119,9 @@ export function parseMarkdownForNote(editor: BlockNoteEditor<any, any, any>, mar
   const known = new Set(Object.keys(editor.schema.blockSchema));
   const walk = (bs: AnyPartialBlock[]): boolean => bs.every(b => known.has(b.type as string) && (!b.children || walk(b.children as AnyPartialBlock[])));
   if (!walk(parsed)) return { error: "unsupported_block", detail: "unknown_block" };
-  const shape = findStructureError(parsed, "top");
+  const shape = findStructureError(parsed, "top", document.baseURI);
+  if (shape === "cell_image_misplaced") return { error: "unsupported_block", detail: "editor_internal" };
+  if (shape === "cell_image_url") return { error: "unsupported_block", detail: "unsafe_url" };
   if (shape !== null) return { error: shape };
   // Accepts built-in color names and hex codes, normalized in place to lowercase #rrggbb; anything else rejects the write.
   if (normalizeNoteColors(parsed) !== null) return { error: "unsupported_color" };
