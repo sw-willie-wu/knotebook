@@ -181,12 +181,8 @@ test.describe("82 table cell images: selection and keyboard", () => {
     await pasteTable(page, [`a${imageHtml(120)}`, "c"]);
     expect(await cellsOf(page)).toBe("a[img] | c");
     const wrapper = editorLocator(page).locator(CELL_IMAGE).first();
-    const cellA = editorLocator(page).locator("td").first();
 
-    const cellBox = (await cellA.boundingBox())!;
-    const imageBox = (await wrapper.boundingBox())!;
-    await page.mouse.click(Math.min(imageBox.x + imageBox.width + 6, cellBox.x + cellBox.width - 4), imageBox.y + imageBox.height / 2);
-    await page.keyboard.press("End");
+    await caretAtEndOfFirstCell(page);
     const afterImage = { type: "text", parent: "tableParagraph", before: "inlineImage", after: null };
     const beforeImage = { type: "text", parent: "tableParagraph", before: "text:a", after: "inlineImage" };
     const imageSelected = { type: "node", node: "inlineImage" };
@@ -478,9 +474,21 @@ function overlap(a: Rect, b: Rect): boolean {
 
 /** Puts the caret at the end of the first cell's paragraph, i.e. right after a trailing image. */
 async function caretAtEndOfFirstCell(page: Page): Promise<void> {
-  const cellBox = (await editorLocator(page).locator("td").first().boundingBox())!;
-  const imageBox = (await editorLocator(page).locator(CELL_IMAGE).first().boundingBox())!;
-  await page.mouse.click(Math.min(imageBox.x + imageBox.width + 6, cellBox.x + cellBox.width - 4), imageBox.y + imageBox.height / 2);
+  // Clicks the cell's leading text, not the gap after the image: that gap is about as narrow as the cell padding, and a click within
+  // 5px of the column border starts a prosemirror-tables column resize instead of placing the caret.
+  const text = await editorLocator(page)
+    .locator("td")
+    .first()
+    .evaluate((td) => {
+      const node = document.createTreeWalker(td, NodeFilter.SHOW_TEXT).nextNode();
+      if (node === null) return null;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+  expect(text, "first cell has leading text").not.toBeNull();
+  await page.mouse.click(text!.x, text!.y);
   await page.keyboard.press("End");
 }
 
