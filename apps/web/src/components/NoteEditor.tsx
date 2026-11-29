@@ -28,6 +28,7 @@ import { useCreateNote, useNotes } from "@/api/notes";
 import { classifyMediaTransfer, type BlockedTransferReason } from "@/collab/schema";
 import { bindUploadNote } from "@/collab/upload-block-status";
 import { createCodeBlockCaretExtension } from "@/collab/code-block-caret";
+import { createCellImageKeymapExtension } from "@/collab/cell-image/keymap";
 import { createMermaidFenceExtension } from "@/collab/mermaid-fence";
 import { createColumnEdgeKeymapExtension } from "@/collab/columns/edge-keymap";
 import { endBlockDrop } from "@/collab/columns/drag-source";
@@ -189,6 +190,7 @@ export function buildNoteEditorOptions({
         createMarkdownLinkExtension({ editorRef, siteLinks }),
         createSiteLinkConvertExtension({ envRef: siteLinks }),
         createCodeBlockCaretExtension(),
+        createCellImageKeymapExtension(),
         createMermaidFenceExtension(),
         createColumnEdgeKeymapExtension({ editorRef }),
         createColumnsPasteExtension(),

@@ -4,6 +4,7 @@ import { REWRITE_ACTION_ID, type AiActionDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { contentStart, createTestEditor, renderAiHost, selectInBlock, stubAiFetch, type AnyEditor } from "@/test/ai-host";
 import { IMG, P, row, shape, withChildren } from "@/test/columns-fixtures";
+import { cellImagePositions, cellImageUrl, selectCellImage, tableWithImages } from "@/test/cell-image-fixtures";
 import { useAiSession, type AiSessionValue } from "./AiSession";
 import { SelectionAiController } from "./SelectionAiController";
 
@@ -70,6 +71,86 @@ describe("AiToolbar file delete button", () => {
     expect(editor.getSelection()!.blocks.map((b) => b.id)).toEqual(["img", "q"]);
     await waitFor(() => expect(toolbar()).not.toBeNull());
     expect(deleteButtons()).toHaveLength(0);
+  });
+});
+
+const cellImageDeleteButtons = () => document.querySelectorAll("[data-kb-cell-image-delete]");
+const CELL_IMAGE_DOC = () => [P("x", "x"), tableWithImages([[["a", { url: cellImageUrl(1), width: 200 }, "b"], "c"]]), IMG("img"), P("z", "z")];
+
+/** Each table paragraph as text, an image written as `[img]`, cells joined by ` | `. */
+function cells(editor: AnyEditor): string {
+  const out: string[] = [];
+  editor.prosemirrorState.doc.descendants((node) => {
+    if (node.type.name !== "tableParagraph") return true;
+    let s = "";
+    node.forEach((child) => {
+      s += child.type.name === "inlineImage" ? "[img]" : (child.text ?? "");
+    });
+    out.push(s);
+    return false;
+  });
+  return out.join(" | ");
+}
+
+const isCellImageSelected = (editor: AnyEditor) =>
+  (editor.prosemirrorState.selection as unknown as { node?: { type: { name: string } } }).node?.type.name === "inlineImage";
+
+describe("AiToolbar with a table cell image selected", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("TB-CI1 selecting a cell image shows only the delete button; clicking it deletes the image and keeps the cell's other text", async () => {
+    const editor = await mount(CELL_IMAGE_DOC());
+    act(() => {
+      selectCellImage(editor, cellImagePositions(editor)[0]!);
+    });
+    expect(isCellImageSelected(editor)).toBe(true);
+    await waitFor(() => expect(cellImageDeleteButtons()).toHaveLength(1));
+    const buttons = toolbar()!.querySelectorAll("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.hasAttribute("data-kb-cell-image-delete")).toBe(true);
+    expect(buttons[0]!.getAttribute("aria-label")).toBe("Delete image");
+    fireEvent.click(buttons[0]!);
+    expect(cells(editor)).toBe("ab | c");
+    expect(shape(editor)).toBe("paragraph:x  table  image  paragraph:z");
+  });
+
+  it("TB-CI2 selecting a block image keeps the usual toolbar items", async () => {
+    const editor = await mount(CELL_IMAGE_DOC());
+    act(() => {
+      editor._tiptapEditor.commands.setNodeSelection(contentStart(editor, "img") - 1);
+    });
+    await waitFor(() => expect(deleteButtons()).toHaveLength(1));
+    expect(cellImageDeleteButtons()).toHaveLength(0);
+    expect(toolbar()!.querySelectorAll("button").length).toBeGreaterThan(1);
+  });
+
+  it("TB-CI3 read-only: selecting a cell image shows no delete button", async () => {
+    const editor = createTestEditor(CELL_IMAGE_DOC());
+    stubAiFetch({ actions: [REWRITE] });
+    renderAiHost({ editor, editable: false, children: <SelectionAiController /> });
+    await waitFor(() => expect(editor.isEditable).toBe(false));
+    act(() => {
+      selectCellImage(editor, cellImagePositions(editor)[0]!);
+    });
+    expect(isCellImageSelected(editor)).toBe(true);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(cellImageDeleteButtons()).toHaveLength(0);
+  });
+
+  it("TB-CI4 the editor turning read-only while the toolbar is open removes the delete button", async () => {
+    const editor = await mount(CELL_IMAGE_DOC());
+    act(() => {
+      selectCellImage(editor, cellImagePositions(editor)[0]!);
+    });
+    await waitFor(() => expect(cellImageDeleteButtons()).toHaveLength(1));
+    act(() => {
+      editor.isEditable = false;
+    });
+    await waitFor(() => expect(cellImageDeleteButtons()).toHaveLength(0));
+    expect(toolbar()).not.toBeNull();
   });
 });
 

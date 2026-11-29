@@ -1,4 +1,5 @@
 import type { BlockNoteEditor } from "@blocknote/core";
+import { isNodeSelection } from "@tiptap/core";
 import { INLINE_IMAGE_DEFAULT_WIDTH, INLINE_IMAGE_TYPE, type InlineImageAttrs } from "@knotebook/shared";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote's three generic parameters (repo convention)
@@ -14,6 +15,10 @@ function selectionClass(sel: PMSelection): { fromJSON(doc: unknown, json: unknow
 
 export function isInTableParagraph($pos: { parent: { type: { name: string } } }): boolean {
   return $pos.parent.type.name === "tableParagraph";
+}
+
+export function isCellImageSelection({ selection }: { selection: PMSelection }): boolean {
+  return isNodeSelection(selection) && selection.node.type.name === INLINE_IMAGE_TYPE;
 }
 
 /**
