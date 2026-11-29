@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -78,6 +79,9 @@ const UPLOAD = "/api/uploads/0f8e1c9a-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
 const TABLE = `| a | b |\n| --- | --- |\n| <img alt="x&#124;y" src="${UPLOAD}" width="240"> | ![p](${UPLOAD}) |\n`;
 const UNSAFE = '| a |\n| --- |\n| <img alt="x" src="javascript:alert(1)" width="200"> |\n';
 const UNSAFE_MESSAGE = "An image in a table cell has an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address.";
+const goldens = JSON.parse(readFileSync(new URL("../../../packages/shared/test-fixtures/note-markdown-goldens.json", import.meta.url), "utf8")) as { cases: Array<{ id: string; markdown: string }> };
+/** The read-out form: alt with &#124;, alt omitted when empty, image between text runs. */
+const CANONICAL = ["G6-cell-pipe", "G6-cell-text", "G6-cell-one"].map(id => goldens.cases.find(c => c.id === id)!.markdown).join("\n");
 
 async function createNote(s: Scene, content: string): Promise<string> {
   const { note } = payloadOf<{ note: { id: string } }>(await callTool(s.ctx.app, s.token, "create_note", { title: "T", content }));
@@ -125,5 +129,26 @@ describe("MCP writes with table cell images", () => {
     const blocks = await storedBlocks(s, edited);
     expect(blocks.map(b => b.type)).toEqual(["table"]);
     expect(cellImagesOf(blocks)).toEqual(expected);
+  });
+
+  const readTop = async (s: Scene, noteId: string) =>
+    payloadOf<{ section: { markdown: string; fingerprint: string }; truncated: boolean }>(await callTool(s.ctx.app, s.token, "read_note_section", { note_id: noteId, section_id: "_top" }));
+
+  it("MC1 edit_note replace_section with a table holding cell images, then read_note_section -> the same markdown", async () => {
+    const s = await scene();
+    const noteId = await createNote(s, "plain");
+    const top = await readTop(s, noteId);
+    payloadOf(await callTool(s.ctx.app, s.token, "edit_note", { note_id: noteId, op: "replace_section", section_id: "_top", markdown: CANONICAL, if_match: top.section.fingerprint }));
+    const again = await readTop(s, noteId);
+    expect(again.truncated).toBe(false);
+    expect(again.section.markdown).toBe(CANONICAL);
+  });
+
+  it("MC3 create_note with a table holding cell images, then read_note_section -> the same markdown", async () => {
+    const s = await scene();
+    const noteId = await createNote(s, CANONICAL);
+    const top = await readTop(s, noteId);
+    expect(top.truncated).toBe(false);
+    expect(top.section.markdown).toBe(CANONICAL);
   });
 });

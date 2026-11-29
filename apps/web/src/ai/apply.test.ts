@@ -7,7 +7,7 @@ import type { SiteLinkCandidate } from "@knotebook/shared";
 import { noteSchema } from "@/collab/schema";
 import { replaceBlocksKeepColumns } from "@/collab/columns/keep-columns";
 import { createTestEditor } from "@/test/ai-host";
-import { IMG, P, integrity, row, shape, withChildren } from "@/test/columns-fixtures";
+import { IMG, P, integrity, row, shape, withChildren, type PartialBlockLike } from "@/test/columns-fixtures";
 import { diffBlocks, markOf } from "@/lib/version-diff";
 import { blockSnapshot, captureAnchor, verifyAnchor } from "./anchor";
 import { buildPreview } from "./preview";
@@ -533,5 +533,20 @@ describe("table cell images in AI results", () => {
     const editor = mountedEditor([{ type: "paragraph", content: "old" }]);
     const md = '<p><img data-inline-content-type="inlineImage" src="https://x/y.png"></p>';
     expect(prepareAiResult(editor, md, { notes: [], placement: "top" })).toEqual({ invalid: "unsupported_block" });
+  });
+
+  it("AI-CI1 hasNonTextBlock: a table with a cell image -> true; with an upload placeholder -> true; a text-only table -> false", () => {
+    const table = (id: string, cell: unknown[]): PartialBlockLike =>
+      ({ id, type: "table", content: { type: "tableContent", rows: [{ cells: ["a", { type: "tableCell", content: cell }] }] } }) as PartialBlockLike;
+    const editor = mountedEditor([
+      table("img", [{ type: "text", text: "x", styles: {} }, { type: "inlineImage", props: { url: UPLOAD, name: "", width: 200 } }]),
+      table("pending", [{ type: "inlineImage", props: { url: "", name: "", width: 160, uploadKey: "0123456789abcdef0123456789abcdef" } }]),
+      table("text", [{ type: "text", text: "y", styles: {} }]),
+      withChildren(P("p", "p"), [table("nested", [{ type: "inlineImage", props: { url: UPLOAD, name: "", width: 200 } }])]),
+    ]);
+    expect(hasNonTextBlock(editor, ["img"])).toBe(true);
+    expect(hasNonTextBlock(editor, ["pending"])).toBe(true);
+    expect(hasNonTextBlock(editor, ["text"])).toBe(false);
+    expect(hasNonTextBlock(editor, ["p"])).toBe(true);
   });
 });

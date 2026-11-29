@@ -645,7 +645,7 @@
     },
     {
       "id": "G6-cell-one",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "One image in a cell, empty alt omitted; read out as a pipe table with the canonical img.",
       "blocks": [
         {"id": "g6o-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 200}}]}, "c"]}]}}
@@ -654,7 +654,7 @@
     },
     {
       "id": "G6-cell-two",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "Two images in one cell: two adjacent placeholders.",
       "blocks": [
         {"id": "g6w-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 100}}, {"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000012", "name": "", "width": 200}}]}, "c"]}]}}
@@ -663,7 +663,7 @@
     },
     {
       "id": "G6-cell-text",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "Image between text runs.",
       "blocks": [
         {"id": "g6x-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "text", "text": "a", "styles": {}}, {"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 120}}, {"type": "text", "text": "b", "styles": {}}]}, "c"]}]}}
@@ -672,7 +672,7 @@
     },
     {
       "id": "G6-cell-pipe",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "A | in alt is written as &#124;, otherwise the pipe table gets an extra column.",
       "blocks": [
         {"id": "g6p-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "p|q", "width": 160}}]}, "c"]}]}}
@@ -681,7 +681,7 @@
     },
     {
       "id": "G6-cell-newline",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "A newline in alt is written as &#10;, a pipe table row cannot span lines.",
       "blocks": [
         {"id": "g6n-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "l1\nl2", "width": 160}}]}, "c"]}]}}
@@ -690,7 +690,7 @@
     },
     {
       "id": "G6-cell-angle",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "< and > in alt stay literal (jsdom and browser serialization agree), & becomes &amp;.",
       "blocks": [
         {"id": "g6a-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "x<y>z&w", "width": 160}}]}, "c"]}]}}
@@ -699,8 +699,8 @@
     },
     {
       "id": "G6-cell-clamp",
-      "roundTrip": "reject:unsupported_size",
-      "note": "Width is clamped to [32, 4000]: 5000 reads as 4000, 20 as 32.",
+      "roundTrip": "text",
+      "note": "Width is clamped to [32, 4000]: 5000 reads as 4000, 20 as 32. Text: the written-back widths are the clamped ones, not the stored out-of-range values.",
       "blocks": [
         {"id": "g6c-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 5000}}]}, {"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000012", "name": "", "width": 20}}]}]}]}}
       ],
@@ -708,7 +708,7 @@
     },
     {
       "id": "G6-cell-colored",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "A colored table goes out as whole HTML; | in alt is not escaped.",
       "blocks": [
         {"id": "g6k-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "p|q", "width": 160}}], "props": {"backgroundColor": "red"}}, "c"]}]}}
@@ -717,7 +717,7 @@
     },
     {
       "id": "G6-cell-colwidth",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "A table with column widths goes out as whole HTML.",
       "blocks": [
         {"id": "g6d-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 200}}]}, "c"]}], "columnWidths": [120, null]}}
@@ -726,7 +726,7 @@
     },
     {
       "id": "G6-cell-in-toggle",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "A table inside a collapsible list item: the whole top-level node goes out as HTML with the canonical img.",
       "blocks": [
         {"id": "g6t-l", "type": "toggleListItem", "content": "t", "children": [{"id": "g6t-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "p|q", "width": 200}}]}, "c"]}]}}]}
@@ -735,8 +735,8 @@
     },
     {
       "id": "G6-cell-under-list",
-      "roundTrip": "reject:unsupported_size",
-      "note": "A table under a list item is a top-level sibling with data-nesting-level and reads as an ordinary pipe table.",
+      "roundTrip": "text",
+      "note": "A table under a list item is a top-level sibling with data-nesting-level and reads as an ordinary pipe table. Text: written back, the table becomes a top-level block, as any table under a list item does.",
       "blocks": [
         {"id": "g6l-l", "type": "bulletListItem", "content": "item", "children": [{"id": "g6l-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 200}}]}, "c"]}]}}]}
       ],
@@ -744,8 +744,8 @@
     },
     {
       "id": "G6-cell-under-paragraph",
-      "roundTrip": "reject:unsupported_size",
-      "note": "Same for a table under a paragraph.",
+      "roundTrip": "text",
+      "note": "Same for a table under a paragraph. Text: written back, the table becomes a top-level block.",
       "blocks": [
         {"id": "g6u-p", "type": "paragraph", "content": "p", "children": [{"id": "g6u-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 200}}]}, "c"]}]}}]}
       ],
@@ -753,7 +753,7 @@
     },
     {
       "id": "G6-cell-in-column",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "A table inside a column is handled recursively and stays a pipe table.",
       "blocks": [
         {"id": "g6i-r", "type": "columnList", "children": [{"id": "g6i-c0", "type": "column", "props": {"width": 1}, "children": [{"id": "g6i-o", "type": "paragraph", "content": "o"}]}, {"id": "g6i-c1", "type": "column", "props": {"width": 1}, "children": [{"id": "g6i-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 200}}]}, "c"]}]}}]}]}
@@ -780,8 +780,8 @@
     },
     {
       "id": "G6-cell-pending-mixed",
-      "roundTrip": "reject:unsupported_size",
-      "note": "A placeholder and an image in one cell: only the placeholder is dropped.",
+      "roundTrip": "text",
+      "note": "A placeholder and an image in one cell: only the placeholder is dropped. Text: writing the read-out back deletes the placeholder, so only the re-read text equals the original.",
       "blocks": [
         {"id": "g6m-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "inlineImage", "props": {"url": "", "name": "", "width": 160}}, {"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 200}}]}, "c"]}]}}
       ],
@@ -789,7 +789,7 @@
     },
     {
       "id": "G6-cell-token-char",
-      "roundTrip": "reject:unsupported_size",
+      "roundTrip": "exact",
       "note": "Text that already contains the placeholder character: the whole table falls back to HTML.",
       "blocks": [
         {"id": "g6z-t", "type": "table", "content": {"type": "tableContent", "headerRows": 1, "rows": [{"cells": ["h1", "h2"]}, {"cells": [{"type": "tableCell", "content": [{"type": "text", "text": "a⸀b", "styles": {}}, {"type": "inlineImage", "props": {"url": "/api/uploads/00000000-0000-4000-8000-000000000011", "name": "", "width": 200}}]}, "c"]}]}}

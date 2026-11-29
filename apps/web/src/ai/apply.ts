@@ -6,6 +6,7 @@ import {
   convertSiteLinks,
   findParseGuardFailure,
   findStructureError,
+  INLINE_IMAGE_TYPE,
   isBlankParseResult,
   markCellImages,
   normalizeNoteColors,
@@ -252,11 +253,22 @@ export function anchorPlacement(editor: Pick<AnyEditor, "getParentBlock">, block
 
 const NON_TEXT_TYPES = new Set(["image", "audio", "video", "file"]);
 
+function hasCellImage(b: AnyBlock): boolean {
+  if (b.type !== "table") return false;
+  const rows = (b.content as { rows?: Array<{ cells?: unknown[] }> } | undefined)?.rows ?? [];
+  return rows.some((row) =>
+    (row.cells ?? []).some((cell) => {
+      const inline = Array.isArray(cell) ? cell : (cell as { content?: unknown } | null)?.content;
+      return Array.isArray(inline) && inline.some((n) => (n as { type?: unknown } | null)?.type === INLINE_IMAGE_TYPE);
+    }),
+  );
+}
+
 export function hasNonTextBlock(editor: AnyEditor, blockIds: string[]): boolean {
   const stack: AnyBlock[] = blockIds.map((id) => editor.getBlock(id)).filter((b): b is AnyBlock => b !== undefined);
   while (stack.length > 0) {
     const b = stack.pop()!;
-    if (NON_TEXT_TYPES.has(b.type)) return true;
+    if (NON_TEXT_TYPES.has(b.type) || hasCellImage(b)) return true;
     stack.push(...(b.children as AnyBlock[]));
   }
   return false;
