@@ -88,7 +88,7 @@ function planFor(view: EditorView, predicted: PMNode, target: EdgeTarget, xNodes
  * After an undo, y-prosemirror restores the "pre-operation selection" by relative position on the next redo; if another block then sits where X was,
  * that whole block gets selected. Replace X's NodeSelection with a text selection first (selection only, nothing written to Yjs).
  */
-function collapseNodeSelection(view: EditorView): void {
+export function collapseNodeSelection(view: EditorView): void {
   const sel = view.state.selection;
   if (!("node" in sel)) return;
   const text = textSelectionNear(sel, sel.$from);
@@ -166,7 +166,7 @@ function flattenX(nodes: readonly PMNode[]): PMNode[] {
   return out;
 }
 
-function isBlockMove(editor: AnyEditor, view: EditorView, event: DragEvent, dragged: DraggedBlocks | null): dragged is DraggedBlocks {
+export function isBlockMove(editor: AnyEditor, view: EditorView, event: DragEvent, dragged: DraggedBlocks | null): dragged is DraggedBlocks {
   return dragged != null && editor.isEditable && view.dragging != null && dragMoves(view, event) && (event as { synthetic?: boolean }).synthetic !== true;
 }
 

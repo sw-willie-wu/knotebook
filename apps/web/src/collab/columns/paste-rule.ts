@@ -70,6 +70,10 @@ export function takeDropPoint(): number | null {
   return pos;
 }
 
+export function peekDropPoint(): number | null {
+  return dropPoint;
+}
+
 const isSingle = (node: NodeLike) => node.type.name === COLUMN_LIST_TYPE && node.childCount < COLUMNS_MIN;
 // A lone column (Ctrl+click copy of a column, open is 0): PM would wrap it in a row padded with an empty column and paste it as a child of a paragraph (a nested row).
 const isLoneColumn = (node: NodeLike, parent: NodeLike | null) => node.type.name === COLUMN_TYPE && parent?.type.name !== COLUMN_LIST_TYPE;
