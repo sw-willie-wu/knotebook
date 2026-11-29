@@ -67,4 +67,10 @@ describe("present.css", () => {
   it("a <pre> that doesn't overflow horizontally inside a non-overflowing slide also gets touch-action:pinch-zoom (<pre> is a scroll container; otherwise a swipe starting on short code wouldn't change slides)", () => {
     expect(rule(".kn-present .reveal .slides section[data-kn-slide-id]:not([data-prevent-swipe]) pre:not([data-prevent-swipe])")).toContain("touch-action: pinch-zoom;");
   });
+
+  it("PC1 every slide image, table-cell images included, is capped at the slide width with its height following", () => {
+    const body = rule(".kn-present .kn-slide-body img,");
+    expect(body).toContain("max-width: 100%;");
+    expect(body).toContain("height: auto;");
+  });
 });

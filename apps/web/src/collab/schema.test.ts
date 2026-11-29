@@ -71,10 +71,17 @@ describe("noteSchema (image block enabled)", () => {
 
 // The `wikilink` inline content spec is attached: this guards the trap of passing `inlineContentSpecs` without spreading `defaultInlineContentSpecs` (see the comment at the top of schema.ts); if it's forgotten, `text`/`link` silently vanish from `noteSchema.inlineContentSpecs` with no type or runtime error, and only a test that lists the keys explicitly catches it.
 describe("noteSchema (wikilink inline content attached)", () => {
-  it("default inline content (text/link) is kept and wikilink is added", () => {
+  it("default inline content (text/link) is kept and wikilink and inlineImage are added", () => {
     expect(Object.keys(noteSchema.inlineContentSpecs).sort()).toEqual(
-      [...Object.keys(defaultInlineContentSpecs), "wikilink"].sort(),
+      [...Object.keys(defaultInlineContentSpecs), "wikilink", "inlineImage"].sort(),
     );
+  });
+
+  it("the inlineImage node is a selectable atom that can't be dragged unselected", () => {
+    const spec = BlockNoteEditor.create({ schema: noteSchema }).pmSchema.nodes.inlineImage!.spec;
+    expect(spec.selectable).toBe(true);
+    expect(spec.atom).toBe(true);
+    expect(spec.draggable).toBe(false);
   });
 });
 
@@ -533,6 +540,36 @@ describe("#106 parity: headless schema and noteSchema exports are byte-identical
     expect(b).toBe(a);
     expect(a).toContain("[目標筆記](/notes/11111111-1111-4111-8111-111111111111)");
     expect(a).toContain("```mermaid");
+  });
+
+  it("a document with table-cell images (one a placeholder) exports byte-identical lossy and full HTML from both schemas", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote generic triple, any by repo convention
+    const blocks: PartialBlock<any, any, any>[] = [
+      {
+        id: "t1",
+        type: "table",
+        content: {
+          type: "tableContent",
+          rows: [
+            {
+              cells: [
+                [{ type: "text", text: "a", styles: {} }, { type: "inlineImage", props: { url: "/api/uploads/abc123", name: "p|q", width: 200 } }],
+                [{ type: "inlineImage", props: { url: "", name: "up.png", uploadKey: "k1" } }],
+              ],
+            },
+          ],
+        },
+      },
+    ];
+    const web = BlockNoteEditor.create({ schema: noteSchema, initialContent: blocks });
+    const headless = BlockNoteEditor.create({ schema: createHeadlessNoteSchema(window.location.href), initialContent: blocks });
+    const lossy = web.blocksToHTMLLossy(web.document);
+    expect(lossy).toContain('src="/api/uploads/abc123"');
+    expect(lossy).toContain("data-kb-pending");
+    expect(headless.blocksToHTMLLossy(headless.document)).toBe(lossy);
+    const full = web.blocksToFullHTML(web.document);
+    expect(full).toContain('width="200"');
+    expect(headless.blocksToFullHTML(headless.document)).toBe(full);
   });
 
   it("a javascript: image url is sanitized in the headless schema export", async () => {

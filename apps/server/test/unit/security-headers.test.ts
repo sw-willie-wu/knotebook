@@ -105,7 +105,7 @@ describe("securityHeaders (issue #101)", () => {
     // The loosened half (#101): tightening would silently turn shipped features into broken images.
     // img: external images are embedded by URL (the image block's Embed tab, dragging an image from a web page, mermaid's
     // `A@{ img: ... }`). media: audio/video blocks can embed external URLs; uploads are same-origin and need no blob:/data: (no previews from object URLs).
-    // **http: must stay**: `isSafeMediaUrl` in `packages/shared/src/note-schema-config.ts` lets both http and https through, and the `docs/self-hosting.md` topology (a)
+    // **http: must stay**: `isSafeMediaUrl` in `packages/shared/src/media-url.ts` lets both http and https through, and the `docs/self-hosting.md` topology (a)
     // is a plain-http trusted-LAN deployment. With only https:, `http://intranet/logo.png` in a LAN self-hoster's existing notes would
     // silently become a broken image (https deployments already block these as mixed content, so only http deployments are affected).
     expect(directive(csp, "img-src")).toBe("'self' data: blob: http: https:");

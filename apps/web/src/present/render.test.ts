@@ -237,3 +237,36 @@ describe("renderDeck: columns", () => {
     expect(host.querySelector("[data-nesting-level]")).toBeNull();
   });
 });
+
+describe("renderDeck: table-cell images", () => {
+  it("PR-CI1 a cell image keeps its width through sanitizing, and a placeholder is an empty span", () => {
+    const host = slideHost(
+      deck([
+        {
+          type: "table",
+          content: {
+            type: "tableContent",
+            rows: [
+              {
+                cells: [
+                  [{ type: "inlineImage", props: { url: "/api/uploads/abc", name: "p", width: 200 } }],
+                  [{ type: "text", text: "x", styles: {} }, { type: "inlineImage", props: { url: "", uploadKey: "k" } }],
+                ],
+              },
+            ],
+          },
+        },
+      ]),
+      0,
+    );
+    const img = host.querySelector("td img")!;
+    expect(img).not.toBeNull();
+    expect(img.getAttribute("width")).toBe("200");
+    expect(img.getAttribute("src")).toBe("/api/uploads/abc");
+    const cells = host.querySelectorAll("td");
+    expect(cells[1]!.querySelector("img")).toBeNull();
+    const spans = Array.from(cells[1]!.querySelectorAll("span")).filter((s) => s.textContent === "" && s.childElementCount === 0);
+    expect(spans.length).toBeGreaterThan(0);
+    expect(cells[1]!.textContent).toBe("x");
+  });
+});

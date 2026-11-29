@@ -341,7 +341,7 @@ describe("attribute values equal to the schema default count as absent", () => {
 
   it("the default-value table is derived from the shared schema (not hand-written): the set of types, the values of heading/paragraph/codeBlock/mermaid/wikilink; style is not in the table", () => {
     expect(Object.keys(DEFAULT_PROPS_BY_TYPE).sort()).toEqual([
-      "audio", "bulletListItem", "checkListItem", "codeBlock", "column", "file", "heading", "image", "mermaid", "numberedListItem", "paragraph",
+      "audio", "bulletListItem", "checkListItem", "codeBlock", "column", "file", "heading", "image", "inlineImage", "mermaid", "numberedListItem", "paragraph",
       "quote", "table", "toggleListItem", "video", "wikilink",
     ]);
     expect(DEFAULT_PROPS_BY_TYPE.heading).toEqual({
