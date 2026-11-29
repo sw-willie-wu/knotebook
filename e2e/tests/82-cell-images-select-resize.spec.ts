@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
+import { ADMIN, createNote, editorLocator, loginAs, noteIdFromUrl, solidPng, waitForEditorSelection } from "./helpers.js";
 
 /**
  * - Cell images are made by pasting a table whose `<img>` already carries `data-inline-content-type="inlineImage"` (a clipboard with
@@ -93,6 +93,30 @@ async function cellsOf(page: Page): Promise<string> {
         s += c.type.name === "inlineImage" ? "[img]" : (c.text ?? `<${c.type.name}>`);
       });
       out.push(s);
+      return false;
+    });
+    return out.join(" | ");
+  });
+}
+
+/** Like `cellsOf` per table cell: paragraphs inside one cell joined by `/`, cells by ` | `. */
+async function cellsByCell(page: Page): Promise<string> {
+  return editorLocator(page).evaluate((el) => {
+    type N = { type: { name: string }; text?: string; forEach(f: (c: N) => void): void; descendants(f: (n: N) => boolean | void): void };
+    const view = (el as Element & { editor?: { view?: { state: { doc: N } } } }).editor?.view;
+    if (!view) return "no-editor";
+    const out: string[] = [];
+    view.state.doc.descendants((n) => {
+      if (n.type.name !== "tableCell" && n.type.name !== "tableHeader") return true;
+      const paragraphs: string[] = [];
+      n.forEach((p) => {
+        let s = "";
+        p.forEach((c) => {
+          s += c.type.name === "inlineImage" ? "[img]" : (c.text ?? `<${c.type.name}>`);
+        });
+        paragraphs.push(s);
+      });
+      out.push(paragraphs.join("/"));
       return false;
     });
     return out.join(" | ");
@@ -435,6 +459,223 @@ test.describe("82 table cell images: width and resize", () => {
 
       await expect.poll(() => imageWidths(page)).toEqual([220, 1200]);
       expect(await scrollsOf()).toEqual(before);
+      expectNoPageErrors(errors);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+function zoomButton(page: Page): Locator {
+  return page.locator("[data-kb-zoom-layer]").getByRole("button", { name: "Zoom in", exact: true });
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+function overlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/** Puts the caret at the end of the first cell's paragraph, i.e. right after a trailing image. */
+async function caretAtEndOfFirstCell(page: Page): Promise<void> {
+  const cellBox = (await editorLocator(page).locator("td").first().boundingBox())!;
+  const imageBox = (await editorLocator(page).locator(CELL_IMAGE).first().boundingBox())!;
+  await page.mouse.click(Math.min(imageBox.x + imageBox.width + 6, cellBox.x + cellBox.width - 4), imageBox.y + imageBox.height / 2);
+  await page.keyboard.press("End");
+}
+
+/** The collaborative undo manager merges edits made less than half a second apart: wait until the document has been still for longer than that. */
+async function waitUndoBoundary(page: Page): Promise<void> {
+  let last = await docJson(page);
+  let since = Date.now();
+  await expect
+    .poll(
+      async () => {
+        const now = await docJson(page);
+        if (now !== last) {
+          last = now;
+          since = Date.now();
+        }
+        return Date.now() - since;
+      },
+      { intervals: [100] },
+    )
+    .toBeGreaterThan(700);
+}
+
+test.describe("82 table cell images: zoom, delete, move, input", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("82-8 selecting a 160px cell image shows the frame and a zoom button that opens the viewer, and the zoom button does not overlap the resize handle", async ({ page }) => {
+    const errors = await startNote(page, "zoom");
+    await pasteTable(page, [imageHtml(160), "c"]);
+    const wrapper = editorLocator(page).locator(CELL_IMAGE).first();
+    const handle = await selectImage(wrapper);
+    const button = zoomButton(page);
+    await expect(button).toBeVisible();
+    expect((await wrapper.boundingBox())!.width).toBeGreaterThan(150);
+    const buttonBox = (await button.boundingBox())!;
+    const handleBox = (await handle.boundingBox())!;
+    expect(overlap(buttonBox, handleBox), `zoom ${JSON.stringify(buttonBox)} handle ${JSON.stringify(handleBox)}`).toBe(false);
+
+    await button.click();
+    const dialog = page.getByRole("dialog", { name: "icon" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("img")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expectNoPageErrors(errors);
+  });
+
+  test("82-9 on a read-only public page clicking a cell image opens the viewer directly and the image is read through the public upload path", async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const errors = await startNote(page, "public");
+    const origin = new URL(page.url()).origin;
+    const id = await noteIdFromUrl(page);
+    const upload = await page.request.post(`/api/notes/${id}/uploads`, {
+      headers: { Origin: origin },
+      multipart: { file: { name: "cell.png", mimeType: "image/png", buffer: solidPng(120, 80) } },
+    });
+    expect(upload.status(), await upload.text()).toBe(201);
+    const { url } = (await upload.json()) as { url: string };
+    await pasteTable(page, [`<img data-inline-content-type="inlineImage" src="${url}" width="120" alt="cell">`, "c"]);
+    expect(await cellsOf(page)).toBe("[img] | c");
+    // Chromium makes a clipboard image's url absolute; the public path only maps the relative upload form that every other write path stores.
+    await editorLocator(page).evaluate((el, relative) => {
+      const view = (el as EditorElement).editor!.view!;
+      const tr = view.state.tr;
+      view.state.doc.descendants((n, pos) => {
+        if (n.type.name === "inlineImage") tr.setNodeAttribute(pos, "url", relative);
+      });
+      view.dispatch(tr);
+    }, url);
+    const res = await page.request.put(`/api/notes/${id}/public-link`, { headers: { Origin: origin } });
+    expect(res.status(), await res.text()).toBe(200);
+    const { token } = (await res.json()) as { token: string };
+    await expect(async () => {
+      const pub = await page.request.get(`/api/public/notes/${token}`);
+      expect(pub.status()).toBe(200);
+      const body = (await pub.json()) as { ydoc: string };
+      expect(Buffer.from(body.ydoc, "base64").toString("utf8")).toContain("/api/uploads/");
+    }).toPass({ timeout: 20_000 });
+
+    const anonymous = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const pub = await anonymous.newPage();
+      const pubErrors = collectPageErrors(pub);
+      const img = pub.locator(`${CELL_IMAGE} img`);
+      // The url rewrite reaches the server after the store debounce; until then the page still shows the absolute url.
+      await expect(async () => {
+        await pub.goto(`/p/${token}`);
+        await expect(img).toBeVisible({ timeout: 5_000 });
+        await expect(img).toHaveAttribute("src", new RegExp(`/api/public/notes/${token}/uploads/`), { timeout: 2_000 });
+      }).toPass({ timeout: 40_000 });
+      await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
+      await img.click();
+      const dialog = pub.getByRole("dialog", { name: "cell" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator("img")).toBeVisible();
+      await pub.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      expectNoPageErrors(pubErrors);
+    } finally {
+      await anonymous.close();
+    }
+    expectNoPageErrors(errors);
+  });
+
+  test("82-10 Backspace with the caret right after a cell image deletes it, and Delete on a selected cell image deletes it", async ({ page }) => {
+    const errors = await startNote(page, "delete");
+    await pasteTable(page, [`a${imageHtml(100)}`, `${imageHtml(100)}b`]);
+    expect(await cellsOf(page)).toBe("a[img] | [img]b");
+    await caretAtEndOfFirstCell(page);
+    await expect.poll(() => selectionInfo(page)).toMatchObject({ type: "text", before: "inlineImage", after: null });
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => cellsOf(page)).toBe("a | [img]b");
+
+    const remaining = editorLocator(page).locator(CELL_IMAGE);
+    await expect(remaining).toHaveCount(1);
+    await remaining.locator("img").click();
+    await expect(remaining).toHaveClass(/ProseMirror-selectednode/);
+    await page.keyboard.press("Delete");
+    await expect.poll(() => cellsOf(page)).toBe("a | b");
+    await expect(remaining).toHaveCount(0);
+    expectNoPageErrors(errors);
+  });
+
+  test("82-11 dragging a selected cell image into the next cell moves it there, and one undo puts it back", async ({ page }) => {
+    const errors = await startNote(page, "move");
+    await pasteTable(page, [`a${imageHtml(100)}`, "bbbbbbbb"]);
+    expect(await cellsOf(page)).toBe("a[img] | bbbbbbbb");
+    const wrapper = editorLocator(page).locator(CELL_IMAGE).first();
+    await waitUndoBoundary(page);
+    await wrapper.locator("img").click();
+    await expect(wrapper).toHaveClass(/ProseMirror-selectednode/);
+    const from = centerOf((await wrapper.locator("img").boundingBox())!);
+    const line = (await editorLocator(page).locator("td").nth(1).locator(":scope > *").first().boundingBox())!;
+    const to = { x: line.x + 20, y: line.y + line.height / 2 };
+
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 15; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 15, from.y + ((to.y - from.y) * i) / 15);
+    await page.mouse.up();
+    await expect.poll(() => cellsByCell(page)).toMatch(/^a \| b+\[img\]b+$|^a \| \[img\]b+$/);
+    expect(await cellsByCell(page)).not.toContain("/");
+    await expect(editorLocator(page).locator(CELL_IMAGE)).toHaveCount(1);
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => cellsByCell(page)).toBe("a[img] | bbbbbbbb");
+    expectNoPageErrors(errors);
+  });
+
+  test("82-12 typing after a cell image stays in the cell, and IME composition in front of the image lands before it without leaving the cell", async ({ page, browserName }) => {
+    const errors = await startNote(page, "ime");
+    await pasteTable(page, [`a${imageHtml(100)}`, "c"]);
+    await caretAtEndOfFirstCell(page);
+    await expect.poll(() => selectionInfo(page)).toMatchObject({ type: "text", before: "inlineImage", after: null });
+    await page.keyboard.type("abc");
+    await expect.poll(() => cellsOf(page)).toBe("a[img]abc | c");
+    await expect(editorLocator(page).locator(CELL_IMAGE)).toHaveCount(1);
+
+    // Only the composition part needs the DevTools protocol.
+    if (browserName !== "chromium") test.info().annotations.push({ type: "skipped", description: "IME composition needs Chromium CDP" });
+    if (browserName === "chromium") {
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => selectionInfo(page)).toMatchObject({ type: "text", before: "inlineImage" });
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => selectionInfo(page)).toMatchObject({ type: "node", node: "inlineImage" });
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => selectionInfo(page)).toMatchObject({ type: "text", before: "text:a", after: "inlineImage" });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.imeSetComposition", { text: "ㄓ", selectionStart: 1, selectionEnd: 1 });
+      await cdp.send("Input.imeSetComposition", { text: "中", selectionStart: 1, selectionEnd: 1 });
+      await cdp.send("Input.insertText", { text: "中" });
+      await cdp.detach();
+      await expect.poll(() => cellsOf(page)).toBe("a中[img]abc | c");
+      await expect(editorLocator(page).locator("td")).toHaveCount(2);
+      await expect(editorLocator(page).locator(CELL_IMAGE)).toHaveCount(1);
+    }
+    expectNoPageErrors(errors);
+  });
+
+  test("82-13 on a phone-width screen, tapping a cell image shows the toolbar delete button and pressing it deletes the image", async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    try {
+      const page = await context.newPage();
+      const errors = await startNote(page, "mobile");
+      await pasteTable(page, [`a${imageHtml(100)}`, "c"]);
+      const wrapper = editorLocator(page).locator(CELL_IMAGE).first();
+      const box = (await wrapper.locator("img").boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(wrapper).toHaveClass(/ProseMirror-selectednode/);
+      const del = page.locator("button[data-kb-cell-image-delete]");
+      await expect(del).toBeVisible();
+      const delBox = (await del.boundingBox())!;
+      expect(delBox.x).toBeGreaterThanOrEqual(0);
+      expect(delBox.x + delBox.width).toBeLessThanOrEqual(390);
+      await del.tap();
+      await expect.poll(() => cellsOf(page)).toBe("a | c");
+      await expect(editorLocator(page).locator(CELL_IMAGE)).toHaveCount(0);
       expectNoPageErrors(errors);
     } finally {
       await context.close();
