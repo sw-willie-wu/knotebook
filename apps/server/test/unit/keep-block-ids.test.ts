@@ -110,6 +110,34 @@ describe("edit ops keep block ids (#551)", () => {
     expect(allBlockIds(merged)).toEqual(["hA", "cl", "c1", "x1", "c2", "y1", "p2", "hB", "p4"]);
   });
 
+  it("ID1 replace_section that only changes a table-cell image (width 200 -> 300, or another url) keeps the table id and stores the new image", async () => {
+    const UP = "/api/uploads/00000000-0000-4000-8000-0000000000a1";
+    const table = (id: string | null, url: string, width: number) => ({
+      ...(id ? { id } : {}),
+      type: "table",
+      content: { type: "tableContent", rows: [{ cells: [{ type: "tableCell", content: [{ type: "inlineImage", props: { url, name: "n", width } }] }, "b"] }] },
+    });
+    const imageOf = async (doc: Y.Doc) => {
+      const s = await EditorSession.open(rt, doc);
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote table content is untyped here
+        const t = s.editor.document.find(b => b.type === "table") as any;
+        const n = t.content.rows[0].cells[0].content[0];
+        return { type: n.type, url: n.props.url, name: n.props.name, width: n.props.width };
+      } finally {
+        s.close();
+      }
+    };
+    const st = await build([H("hA", "A"), table("t1", UP, 200), P("p1", "one"), H("hB", "B")]);
+    const width = await edit(st, "replace_section", "A", [NH("A"), table(null, UP, 300), NP("one")]);
+    expect(topIds(width.merged)).toEqual(["hA", "t1", "p1", "hB"]);
+    expect(await imageOf(width.merged)).toEqual({ type: "inlineImage", url: UP, name: "n", width: 300 });
+    const other = "/api/uploads/00000000-0000-4000-8000-0000000000a2";
+    const url = await edit(st, "replace_section", "A", [NH("A"), table(null, other, 200), NP("one")]);
+    expect(topIds(url.merged)).toEqual(["hA", "t1", "p1", "hB"]);
+    expect(await imageOf(url.merged)).toEqual({ type: "inlineImage", url: other, name: "n", width: 200 });
+  });
+
   it("replace_all on a vacuum doc reuses no id", async () => {
     const st = Y.encodeStateAsUpdate(new Y.Doc());
     const { r, merged } = await edit(st, "replace_all", null, [NP("hello")]);

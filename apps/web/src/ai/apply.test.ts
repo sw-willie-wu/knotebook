@@ -7,7 +7,7 @@ import type { SiteLinkCandidate } from "@knotebook/shared";
 import { noteSchema } from "@/collab/schema";
 import { replaceBlocksKeepColumns } from "@/collab/columns/keep-columns";
 import { createTestEditor } from "@/test/ai-host";
-import { IMG, P, integrity, row, shape, withChildren } from "@/test/columns-fixtures";
+import { IMG, P, integrity, row, shape, withChildren, type PartialBlockLike } from "@/test/columns-fixtures";
 import { diffBlocks, markOf } from "@/lib/version-diff";
 import { blockSnapshot, captureAnchor, verifyAnchor } from "./anchor";
 import { buildPreview } from "./preview";
@@ -495,5 +495,58 @@ describe("#269: on-site links -> wikilink (converted only on cache hit, no fallb
       "codeBlock:typescript",
       "mermaid",
     ]);
+  });
+});
+
+describe("table cell images in AI results", () => {
+  const UPLOAD = "/api/uploads/0f8e1c9a-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote table content is untyped here
+  const cellImages = (blocks: readonly any[]) =>
+    blocks
+      .filter((b) => b.type === "table")
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same as above
+      .flatMap((b) => b.content.rows.flatMap((r: any) => r.cells.flatMap((c: any) => (Array.isArray(c) ? c : c.content))))
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same as above
+      .filter((n: any) => n.type === "inlineImage")
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same as above
+      .map((n: any) => ({ url: n.props.url, name: n.props.name, width: n.props.width }));
+
+  it("AP-CI1 a pipe table with a cell image whose alt has &#124; parses to the image, and applying writes it into the document", () => {
+    const editor = mountedEditor([{ type: "paragraph", content: "old" }]);
+    const md = `| a | b |\n| --- | --- |\n| <img alt="x&#124;y" src="${UPLOAD}" width="200"> | t |\n`;
+    const prepared = prep(editor, md);
+    expect(cellImages(prepared.blocks)).toEqual([{ url: UPLOAD, name: "x|y", width: 200 }]);
+    const out = applyAiResult(editor, captureAnchor(editor, "note-1", [editor.document[0]!.id]), prepared);
+    expect(out.ok).toBe(true);
+    expect(cellImages(editor.document)).toEqual([{ url: UPLOAD, name: "x|y", width: 200 }]);
+  });
+
+  it("AP-CI2 a cell image with a javascript: address -> { invalid: unsupported_block }, document unchanged", () => {
+    const editor = mountedEditor([{ type: "paragraph", content: "old" }]);
+    const before = JSON.stringify(editor.document);
+    const md = '| a |\n| --- |\n| <img alt="x" src="javascript:alert(1)" width="200"> |\n';
+    expect(prepareAiResult(editor, md, { notes: [], placement: "top" })).toEqual({ invalid: "unsupported_block" });
+    expect(JSON.stringify(editor.document)).toBe(before);
+  });
+
+  it("AP-CI3 a marked img outside any table -> { invalid: unsupported_block }", () => {
+    const editor = mountedEditor([{ type: "paragraph", content: "old" }]);
+    const md = '<p><img data-inline-content-type="inlineImage" src="https://x/y.png"></p>';
+    expect(prepareAiResult(editor, md, { notes: [], placement: "top" })).toEqual({ invalid: "unsupported_block" });
+  });
+
+  it("AI-CI1 hasNonTextBlock: a table with a cell image -> true; with an upload placeholder -> true; a text-only table -> false", () => {
+    const table = (id: string, cell: unknown[]): PartialBlockLike =>
+      ({ id, type: "table", content: { type: "tableContent", rows: [{ cells: ["a", { type: "tableCell", content: cell }] }] } }) as PartialBlockLike;
+    const editor = mountedEditor([
+      table("img", [{ type: "text", text: "x", styles: {} }, { type: "inlineImage", props: { url: UPLOAD, name: "", width: 200 } }]),
+      table("pending", [{ type: "inlineImage", props: { url: "", name: "", width: 160, uploadKey: "0123456789abcdef0123456789abcdef" } }]),
+      table("text", [{ type: "text", text: "y", styles: {} }]),
+      withChildren(P("p", "p"), [table("nested", [{ type: "inlineImage", props: { url: UPLOAD, name: "", width: 200 } }])]),
+    ]);
+    expect(hasNonTextBlock(editor, ["img"])).toBe(true);
+    expect(hasNonTextBlock(editor, ["pending"])).toBe(true);
+    expect(hasNonTextBlock(editor, ["text"])).toBe(false);
+    expect(hasNonTextBlock(editor, ["p"])).toBe(true);
   });
 });

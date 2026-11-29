@@ -76,6 +76,33 @@ describe("diffBlocks", () => {
     expect(blocks[0].props).toEqual({ url: "/api/uploads/2" });
   });
 
+  it("VD1 a table where only one cell image changed (width, or url) is marked changed and rendered from b; an identical table is context", () => {
+    const table = (url: string, width: number): DiffBlock => ({
+      id: "T",
+      type: "table",
+      props: { textColor: "default" },
+      content: {
+        type: "tableContent",
+        columnWidths: [null, null],
+        rows: [
+          {
+            cells: [
+              { type: "tableCell", props: {}, content: [{ type: "inlineImage", props: { url, name: "", width, uploadKey: "" } }] },
+              { type: "tableCell", props: {}, content: [{ type: "text", text: "b", styles: {} }] },
+            ],
+          },
+        ],
+      },
+      children: [],
+    });
+    const after = table("/api/uploads/1", 300);
+    expect(marksOf([table("/api/uploads/1", 200)], [after])).toEqual([["T", "changed"]]);
+    expect(marksOf([table("/api/uploads/2", 200)], [table("/api/uploads/1", 200)])).toEqual([["T", "changed"]]);
+    expect(marksOf([table("/api/uploads/1", 200)], [table("/api/uploads/1", 200)])).toEqual([["T", "context"]]);
+    const { blocks } = renderDiff(diffBlocks([table("/api/uploads/1", 200)], [after]));
+    expect(blocks[0].content).toEqual(after.content);
+  });
+
   it("inline recomposition: equal/added keep b's styles, removed keeps a's styles plus strike and red background, added gets green background", () => {
     const a: DiffBlock[] = [{ id: "A", type: "paragraph", props: {}, content: [{ type: "text", text: "舊 字", styles: { bold: true } }], children: [] }];
     const b: DiffBlock[] = [{ id: "A", type: "paragraph", props: {}, content: [{ type: "text", text: "新 字", styles: { italic: true } }], children: [] }];

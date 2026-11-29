@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { YDOC_FRAGMENT } from "@knotebook/shared";
 import { collectUnsafeUrlFindings } from "../../src/collab/store.js";
+import { EditingRuntime } from "../../src/notes/editing/runtime.js";
+import { EditorSession } from "../../src/notes/editing/session.js";
 
 /** Builds a block element with the given attributes and attaches it to the collab fragment. */
 function insertBlock(doc: Y.Doc, nodeName: string, attrs: Record<string, string>, parent?: Y.XmlElement): Y.XmlElement {
@@ -55,6 +57,28 @@ describe("collectUnsafeUrlFindings (issue #44, minimal step: detect only, no rew
 
   it("empty document -> no findings", () => {
     expect(collectUnsafeUrlFindings(new Y.Doc())).toEqual([]);
+  });
+
+  it("SC1 a table-cell image's url is scanned: a javascript: one is a finding; an upload, an http(s) address and an upload placeholder are not", async () => {
+    const rt = new EditingRuntime({ baseUrl: "http://localhost/" });
+    rt.installGlobals();
+    const image = (url: string) => ({ type: "inlineImage", props: { url, name: "", width: 200 } });
+    const doc = new Y.Doc();
+    const s = await EditorSession.open(rt, doc);
+    try {
+      s.editor.replaceBlocks(s.editor.document, [
+        {
+          type: "table",
+          content: {
+            type: "tableContent",
+            rows: [{ cells: [{ type: "tableCell", content: [{ type: "text", text: "x", styles: {} }, image("javascript:alert(1)")] }, { type: "tableCell", content: [image("/api/uploads/u1"), image("https://example.com/a.png"), image("")] }] }],
+          },
+        },
+      ] as never);
+    } finally {
+      s.close();
+    }
+    expect(collectUnsafeUrlFindings(doc)).toEqual([{ block: "inlineImage", scheme: "javascript:" }]);
   });
 
   it("non-string url attribute values (a hostile client can write any Yjs value) are scanned too: URL's ToString flattens arrays", () => {

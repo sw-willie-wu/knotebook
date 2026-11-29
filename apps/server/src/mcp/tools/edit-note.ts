@@ -60,12 +60,12 @@ export const editNoteInput = {
     "The new markdown. Required for every operation except delete_section and rename. Colors are HTML, as read_note_section " +
       `returns them: colored text is <span style="color:red">…</span> inside the markdown; a block's own color is ` +
       `e.g. <p data-background-color="yellow">…</p>. For a color, use one of these names: ${PALETTE_COLORS.join(", ")}, or a hex color such as #ff6600 (written #rgb or #rrggbb). ` +
-      // "Writes take 2 to 4" speaks of writes only (reads may show more); the size sentence doesn't mention images in table cells (widths there aren't supported yet); images with showPreview off read back no width.
+      // "Writes take 2 to 4" speaks of writes only (reads may show more); "shown at a set width": images with showPreview off read back no width.
       `Side-by-side columns are HTML, exactly as read_note_section returns them: <div data-kb-columns style="display:flex;gap:16px"> holding ` +
       `<div data-kb-column style="flex:N"> columns (N is the relative width, 0.1 to 10, at most two decimals), each of these tags and its </div> ` +
       "on a line of its own, each column with markdown inside, a blank line after its opening tag and another before its </div>. " +
       "Writes take 2 to 4 columns. Rewriting a section that holds columns means sending the whole <div> block back. " +
-      `Sizes are HTML too: an image shown at a set width reads as <figure><img … width="W">…</figure>, and a table with set column widths ` +
+      `Sizes are HTML too: an image shown at a set width reads as <figure><img … width="W">…</figure>, or in a table cell as <img … width="W"> with no <figure>, and a table with set column widths ` +
       "reads as an HTML table with colwidth on its first row's cells. Widths are whole pixels from 32 to 4000; write them back the same way to keep them. " +
       // `\<` is a literal `<` (a patch to the BlockNote parser); in code and HTML blocks a backslash is not an escape.
       "HTML in the markdown is read as HTML; to keep a `<` that would start a tag or comment as text, write `\\<` " +

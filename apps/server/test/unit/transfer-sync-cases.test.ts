@@ -294,4 +294,79 @@ describe("block ids kept in rewrite regions (#551)", () => {
   });
 });
 
+describe("table-cell images", () => {
+  const UP = "/api/uploads/00000000-0000-4000-8000-0000000000d1";
+  const KEY = "0123456789abcdef0123456789abcdef";
+  const IMG = (url: string, width: number, uploadKey = "") => ({ type: "inlineImage", props: { url, name: "", width, uploadKey } });
+  const TABLE = (cell: unknown[], colored = false) => ({
+    type: "table",
+    content: {
+      type: "tableContent",
+      headerRows: 1,
+      rows: [{ cells: ["h1", "h2"] }, { cells: [{ type: "tableCell", content: cell }, colored ? { type: "tableCell", content: "c", props: { backgroundColor: "red" } } : "c"] }],
+    },
+  });
+  const cellImagesOf = (doc: Y.Doc) =>
+    withEditor(rt, doc, ed =>
+      ed.document
+        .filter(b => b.type === "table")
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote table content is untyped here
+        .flatMap((t: any) => t.content.rows.flatMap((r: any) => r.cells.flatMap((c: any) => c.content)))
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same as above
+        .filter((n: any) => n.type === "inlineImage")
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same as above
+        .map((n: any) => n.props),
+    );
+  /** The route returns `unchanged` from the file bytes alone: a body with the download's bodySha, decided before the note is loaded. */
+  async function sync(blocks: unknown[], edit: (body: string) => string) {
+    const doc = await docWith(rt, blocks);
+    const b = await makeBaseInMemory(rt, doc);
+    if (b.base.segments === null) throw new Error("base not_mergeable");
+    const live = forkOf(doc);
+    const agent = edit(b.body);
+    const matches = matchesBase(b.base.segments, topLevelSnapshot(live.getXmlFragment(YDOC_FRAGMENT)));
+    const r = await applyInMemory(rt, b, agent, live);
+    const after = new Set(topOf(live).map(x => x.id));
+    return {
+      body: b.body,
+      unchanged: normalizeBody(agent) === normalizeBody(b.body),
+      matches,
+      reexport: (await exportNoteForTransfer(rt, live, new Map(), { fields: DEFAULT_KNOWLEDGE_FIELD_VIEW })).body,
+      marks: r.plan.decisions.map(d => `${d.kind}:${d.mark}`),
+      kept: b.ids.map((id, i) => (after.has(id) ? i : -1)).filter(i => i >= 0),
+      images: await cellImagesOf(live),
+    };
+  }
+
+  it("TS1 a file with a table-cell image sent back as-is -> unchanged: the re-export equals the download, zero regions, the image untouched", async () => {
+    const o = await sync([P("a"), TABLE([IMG(UP, 200)]), P("b")], w => w);
+    expect(o.body).toContain(`<img src="${UP}" width="200">`);
+    expect(o).toMatchObject({ unchanged: true, matches: true, marks: [], kept: [0, 1, 2] });
+    expect(o.reexport).toBe(o.body);
+    expect(o.images).toEqual([{ url: UP, name: "", width: 200, uploadKey: "" }]);
+  });
+
+  it("TS2 only the cell image's width changed in the file -> that table is rewritten and keeps its id, the new width is stored", async () => {
+    const o = await sync([P("a"), TABLE([IMG(UP, 200)]), P("b")], w => w.replace('width="200"', 'width="300"'));
+    expect(o).toMatchObject({ unchanged: false, marks: ["rewrite:applied"], kept: [0, 1, 2] });
+    expect(o.images).toEqual([{ url: UP, name: "", width: 300, uploadKey: "" }]);
+  });
+
+  // The colored table is written out as whole HTML, where a placeholder would otherwise leave a span behind.
+  it.each([["pipe", false], ["colored", true]] as const)("TS3 a %s table holding an upload in progress (not in the download) sent back as-is -> unchanged, the placeholder and its uploadKey stay", async (_kind, colored) => {
+    const o = await sync([P("a"), TABLE([IMG("", 160, KEY), IMG(UP, 200)], colored), P("b")], w => w);
+    expect(o.body).toContain(`src="${UP}"`);
+    expect(o.body).not.toContain("data-kb-pending");
+    expect(o).toMatchObject({ unchanged: true, matches: true, marks: [], kept: [0, 1, 2] });
+    expect(o.images).toEqual([{ url: "", name: "", width: 160, uploadKey: KEY }, { url: UP, name: "", width: 200, uploadKey: "" }]);
+  });
+
+  it.each([["pipe", false], ["colored", true]] as const)("TS4 same %s table, another paragraph of the file changed -> only that paragraph is written; the table is not replaced and keeps the placeholder", async (_kind, colored) => {
+    const o = await sync([P("a"), TABLE([IMG("", 160, KEY), IMG(UP, 200)], colored), P("b")], w => w.replace(/^b$/m, "b changed"));
+    expect(o).toMatchObject({ matches: true, unchanged: false, marks: ["rewrite:applied"], kept: [0, 1, 2] });
+    expect(o.reexport).toContain("b changed");
+    expect(o.images).toEqual([{ url: "", name: "", width: 160, uploadKey: KEY }, { url: UP, name: "", width: 200, uploadKey: "" }]);
+  });
+});
+
 void Y;

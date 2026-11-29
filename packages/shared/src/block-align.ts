@@ -25,6 +25,9 @@ export function alignInlineText(content: unknown): string {
       const props = (node.props ?? node) as Record<string, unknown>;
       const label = typeof props.label === "string" ? props.label : "";
       out += label !== "" ? label : `[[${String(props.targetNoteId ?? "")}#${String(props.anchorBlockId ?? "")}]]`;
+    } else if (node.type === "inlineImage") {
+      const props = (node.props ?? node) as Record<string, unknown>;
+      out += String(props.url ?? "");
     }
   }
   return out;
