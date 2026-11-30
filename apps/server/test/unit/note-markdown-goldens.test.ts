@@ -119,6 +119,14 @@ describe("note-markdown goldens (read-out)", () => {
     expect(count(md, 'colwidth=","')).toBe(2);
     expect(md).toBe(base.markdown);
   });
+
+  // A collaborator's client can write any value into the prop (BlockNote does not coerce it): the headless schema exports it like the web's.
+  it.each([["a number", 42], ["an object", { a: 1 }]])("a math block whose tex is %s reads out as an empty ```math fence", async (_what, tex) => {
+    const doc = await docWith([{ id: "m", type: "math", props: { tex } }]);
+    const [stored, md] = await withSession(ed => [ed.document[0].props.tex, blocksToNoteMarkdown(ed, ed.document)] as const, doc);
+    expect(stored, "precondition: the stored prop is still not a string").toEqual(tex);
+    expect(md).toBe("```math\n```\n");
+  });
 });
 
 // round-trip: each golden's markdown is written back as-is (parseMarkdownForNote, candidates always [], consistent with the read side not converting) -> written into a new document -> read again.
