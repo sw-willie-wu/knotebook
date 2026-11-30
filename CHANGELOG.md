@@ -9,7 +9,15 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **Images in table cells.** A table cell can hold images next to its text. Paste or drop image files into a cell, drag an image block into a cell by its ⋮⋮, or type `/` in a cell and pick **Image** (on a phone, **Insert image** in the editing toolbar) to upload a file or embed a link; a table pasted from a web page keeps its images. A new image is 160 pixels wide; an uploaded picture or a dragged-in image block that is narrower keeps its own width, and an image added by its address is always 160. Drag an image's handle to resize it (32 to 4000 pixels): a column with a set width grows to fit it, and narrowing the column shows the image smaller without changing its width. A selected image can be deleted, dragged to another cell, copied, or opened full screen; on a read-only page and on a public link, clicking it opens it. Uploads show their progress and failures in the cell. MCP, the REST API, files sent back with bulk transfer and the in-app AI read an image in a cell as `<img alt="NAME" src="URL" width="W">` inside the table and write it back the same way. See [Images in table cells](docs/table-images.md), [AI editing](docs/ai-editing.md#sizes) and [Known limitations](docs/known-limitations/editor.md#images-in-table-cells).
+
+### Upgrade notes
+
+- **Notes you have open in a tab ask to be reloaded after the upgrade** (**Reload required** in the note's header), because table cells can now hold images. Changes in that tab that hadn't synced are lost; reload the tab.
+- **Rolling back to an earlier version deletes images in table cells.** An earlier version doesn't know about them, so the first time a note with images in its table cells is opened there, the images are removed from the cells and the note is saved that way; the tables and their text stay. Back up before rolling back.
+- **Writes over MCP, the REST API and files sent back now keep images in table cells.** An `<img … width="W">` in a cell, which used to be refused with `unsupported_size`, now stores an image in the cell, and an `<img>` without `width` or `![NAME](URL)` in a cell, which used to be dropped, now stores one 160 pixels wide. Two writes that used to go through are now refused with `unsupported_block`: an image in a cell whose address is neither http(s) nor relative (such as `javascript:` or `file:`), which used to be dropped — a `data:` address is still dropped without an error — and the editor's own form of a cell image, `<img data-inline-content-type="inlineImage">` without a `width`, in text or on a line of its own outside a table cell. Notes without images in table cells read exactly as before.
 
 ## [0.19.0] - 2026-11-29
 

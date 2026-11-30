@@ -53,7 +53,7 @@ So section ids are **block ids, not names**. An operation that removes a section
 
 Everything else gets a new id: a block that is split or merged, one whose type changed, a larger reorder, and two or more edited blocks next to each other (a stretch with more than one old or more than one new block in it).
 
-- **Text is compared, not formatting.** Bold or italic, colors, a heading's level and other block attributes don't count. A link is compared by its text and a link to a note by its label (when it has one). A table is compared by the text of its cells. A block with no inline text (a divider, an image) is compared by its attributes.
+- **Text is compared, not formatting.** Bold or italic, colors, a heading's level and other block attributes don't count. A link is compared by its text and a link to a note by its label (when it has one). A table is compared by the text of its cells, in which an image counts as its address. A block with no inline text (a divider, an image) is compared by its attributes.
 - **Nested blocks** (list children, blocks inside columns) keep their ids only under an outer block that matched by rule 1, which also needs everything nested in it to be the same. Under an edited block (rule 2) they get new ids.
 - **A very large rewrite** isn't compared in the middle: when (changed old blocks + 1) × (changed new blocks + 1) is over 1,000,000, roughly a thousand blocks on each side, only the unchanged blocks at the start and at the end of the range keep their ids.
 - **Keeping an id is not keeping the block.** The block is still a new element in the note, so somebody typing inside a block that is being rewritten still has their cursor moved.

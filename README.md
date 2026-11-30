@@ -213,6 +213,7 @@ For people writing notes:
 - [Version history](docs/versions.md): when versions are saved, previewing, comparing and applying them, who sees them and how long they are kept.
 - [Comments](docs/comments.md): a note's comment thread, `@` mentions of people and their agents, notifications and how long they are kept, and comments over MCP.
 - [Side-by-side columns](docs/columns.md): making, resizing, removing, copying and undoing rows of columns.
+- [Images in table cells](docs/table-images.md): putting images in table cells, resizing them with their columns, moving, deleting and viewing them, and uploading.
 - [Diagrams (Mermaid)](docs/diagrams.md): inserting, editing, pasting and copying out Mermaid diagrams.
 - [Help and the feature tour](docs/feature-tour.md): the Help window, the feature tour, the What's new page and the keyboard shortcuts.
 - [Installing Knotebook as an app](docs/install-app.md): adding it to the home screen on Android, iPhone and iPad, and installing it on a computer.
