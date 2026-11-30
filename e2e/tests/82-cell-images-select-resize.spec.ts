@@ -36,14 +36,24 @@ async function pasteTable(page: Page, cells: string[]): Promise<void> {
 }
 
 async function pasteTableHtml(page: Page, html: string): Promise<void> {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
+  const chromium = page.context().browser()?.browserType().name() === "chromium";
+  if (chromium) await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
   await editorLocator(page).click();
   await page.keyboard.press("ControlOrMeta+End");
   await waitForEditorSelection(page);
-  await page.evaluate(async (h) => {
-    await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([h], { type: "text/html" }) })]);
-  }, html);
-  await page.keyboard.press("ControlOrMeta+v");
+  if (chromium) {
+    await page.evaluate(async (h) => {
+      await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([h], { type: "text/html" }) })]);
+    }, html);
+    await page.keyboard.press("ControlOrMeta+v");
+  } else {
+    // Playwright can't grant clipboard permissions in Firefox or WebKit, and Firefox drops the data of a constructed paste event.
+    // ProseMirror's pasteHTML runs transformPastedHTML and the parse rules but skips the editor's own paste handler; these cases
+    // only need the table in place.
+    await editorLocator(page).evaluate((el, h) => {
+      (el as Element & { editor?: { view?: { pasteHTML(html: string): boolean } } }).editor!.view!.pasteHTML(h);
+    }, html);
+  }
   const img = editorLocator(page).locator(`${CELL_IMAGE} img`).first();
   await expect(img).toBeVisible({ timeout: 10_000 });
   await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 10_000 }).toBeGreaterThan(0);
@@ -365,7 +375,8 @@ test.describe("82 table cell images: width and resize", () => {
     await mouseDrag(page, at, -140);
     await expect.poll(colwidth).toBeLessThan(120);
     const narrow = await colwidth();
-    await expect.poll(async () => (await img.boundingBox())!.width).toBeLessThanOrEqual(narrow - chrome + 1);
+    // Firefox's box can come out a few hundred-thousandths of a pixel over.
+    await expect.poll(async () => (await img.boundingBox())!.width).toBeLessThanOrEqual(narrow - chrome + 1.5);
     expect(await imageWidths(page)).toEqual([120]);
 
     const back = await border();
@@ -548,15 +559,15 @@ test.describe("82 table cell images: zoom, delete, move, input", () => {
     const { url } = (await upload.json()) as { url: string };
     await pasteTable(page, [`<img data-inline-content-type="inlineImage" src="${url}" width="120" alt="cell">`, "c"]);
     expect(await cellsOf(page)).toBe("[img] | c");
-    // Chromium makes a clipboard image's url absolute; the public path only maps the relative upload form that every other write path stores.
-    await editorLocator(page).evaluate((el, relative) => {
-      const view = (el as EditorElement).editor!.view!;
-      const tr = view.state.tr;
-      view.state.doc.descendants((n, pos) => {
-        if (n.type.name === "inlineImage") tr.setNodeAttribute(pos, "url", relative);
+    // Chromium makes a clipboard image's url absolute; the public path only maps the relative upload form.
+    const stored = await editorLocator(page).evaluate((el) => {
+      const out: unknown[] = [];
+      (el as EditorElement).editor!.view!.state.doc.descendants((n) => {
+        if (n.type.name === "inlineImage") out.push(n.attrs.url);
       });
-      view.dispatch(tr);
-    }, url);
+      return out;
+    });
+    expect(stored).toEqual([url]);
     const res = await page.request.put(`/api/notes/${id}/public-link`, { headers: { Origin: origin } });
     expect(res.status(), await res.text()).toBe(200);
     const { token } = (await res.json()) as { token: string };
@@ -572,12 +583,9 @@ test.describe("82 table cell images: zoom, delete, move, input", () => {
       const pub = await anonymous.newPage();
       const pubErrors = collectPageErrors(pub);
       const img = pub.locator(`${CELL_IMAGE} img`);
-      // The url rewrite reaches the server after the store debounce; until then the page still shows the absolute url.
-      await expect(async () => {
-        await pub.goto(`/p/${token}`);
-        await expect(img).toBeVisible({ timeout: 5_000 });
-        await expect(img).toHaveAttribute("src", new RegExp(`/api/public/notes/${token}/uploads/`), { timeout: 2_000 });
-      }).toPass({ timeout: 40_000 });
+      await pub.goto(`/p/${token}`);
+      await expect(img).toBeVisible();
+      await expect(img).toHaveAttribute("src", new RegExp(`/api/public/notes/${token}/uploads/`));
       await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 15_000 }).toBeGreaterThan(0);
       await img.click();
       const dialog = pub.getByRole("dialog", { name: "cell" });
