@@ -50,10 +50,23 @@ const fragmentFrom = (like: SliceLike, nodes: NodeLike[]) =>
   (like.content.constructor as unknown as { from(nodes: NodeLike[]): FragmentLike }).from(nodes);
 
 let dropPoint: number | null = null;
+let dropPointMoved = false;
+const gutterMovedDrops = new WeakSet<object>();
+
+export function markGutterMovedDrop(event: Event): void {
+  gutterMovedDrops.add(event);
+}
+
+// A moved drop's coordinates are a block's centre, not the pointer: placing content at that exact point (inside a table cell there, say)
+// would disagree with the drop cursor, which saw the gutter.
+export function isGutterMovedDrop(event: object): boolean {
+  return gutterMovedDrops.has(event);
+}
 
 // If `posAtCoords` throws, null is recorded: the exception must not escape and skip the media blocking after it.
 export function recordDropPoint(view: ViewLike | null, event: Pick<DragEvent, "clientX" | "clientY">): void {
   if (!view) return;
+  dropPointMoved = isGutterMovedDrop(event);
   try {
     dropPoint = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? null;
   } catch {
@@ -61,7 +74,12 @@ export function recordDropPoint(view: ViewLike | null, event: Pick<DragEvent, "c
   }
   queueMicrotask(() => {
     dropPoint = null;
+    dropPointMoved = false;
   });
+}
+
+export function peekDropPointMoved(): boolean {
+  return dropPointMoved;
 }
 
 export function takeDropPoint(): number | null {

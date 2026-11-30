@@ -7,7 +7,7 @@ import { YDOC_FRAGMENT } from "@knotebook/shared";
 import { noteSchema } from "@/collab/schema";
 import { collabUndoManager, keepCollabUndoAlive } from "@/collab/undo";
 import type { EditorRef } from "@/components/wikilink/menu";
-import { IMG, P, integrity, pressKey, row, shape, startBlockDrag, textPos, withChildren, type AnyEditor, type PartialBlockLike } from "@/test/columns-fixtures";
+import { IMG, P, blockPos, integrity, pressKey, row, shape, startBlockDrag, textPos, withChildren, type AnyEditor, type PartialBlockLike } from "@/test/columns-fixtures";
 import { tableWithImages } from "@/test/cell-image-fixtures";
 import { edgeTargetAt } from "@/collab/columns/drag-geometry";
 import { draggedBlocksOf } from "@/collab/columns/drag-source";
@@ -116,8 +116,9 @@ function mockLoadedImage(id: string, naturalWidth: number, complete = true): voi
 function dragEvent(type: "dragover" | "drop", dataTransfer: unknown, ctrlKey: boolean, [x, y]: readonly [number, number] = [300, 150]): DragEvent {
   const event = new Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
-  Object.defineProperty(event, "clientX", { value: x });
-  Object.defineProperty(event, "clientY", { value: y });
+  // Configurable like a native event's getters: the column gutter redirect redefines them.
+  Object.defineProperty(event, "clientX", { value: x, configurable: true });
+  Object.defineProperty(event, "clientY", { value: y, configurable: true });
   Object.defineProperty(event, "ctrlKey", { value: ctrlKey });
   Object.defineProperty(event, "altKey", { value: false });
   return event as DragEvent;
@@ -394,11 +395,72 @@ describe("drags that are not turned into a cell image behave as before", () => {
   it.each([
     ["an empty url", { url: "" }],
     ["the preview turned off", { url: URL_I1, showPreview: false }],
+    ["a file: address", { url: "file:///C:/pics/a.png" }],
+    ["a javascript: address", { url: "javascript:alert(1)" }],
   ])("BD10 an image block with %s is not turned into a cell image", (_label, props) => {
     const content = () => [P("top", "t1"), { id: "i1", type: "image", props: { name: "i1", ...props } } as PartialBlockLike, TABLE(), P("end", "e1")];
     expectNotTaken(content, { drag: "i1", at: inCellAB }, (m) => {
       expect(cells(m.editor).flat().some((c) => typeof c === "object")).toBe(false);
+      expect(m.editor.getBlock("i1")?.type).toBe("image");
     });
+  });
+
+  it("BD10 an image block with a file: address has no cell drop target, so the drop cursor isn't inline over a cell either", () => {
+    const m = mount([P("top", "t1"), { id: "i1", type: "image", props: { name: "i1", url: "file:///C:/pics/a.png" } } as PartialBlockLike, TABLE(), P("end", "e1")]);
+    mockEditorBox(m);
+    const { dataTransfer } = startBlockDrag(m.editor, "i1");
+    const pos = inCellAB(m);
+    m.view.posAtCoords = () => ({ pos, inside: -1 });
+    const event = dragEvent("dragover", dataTransfer, false);
+    expect(blockDropModule.cellImageDropTarget(m.view, event, draggedBlocksOf(m.view), m.editor)).toBeNull();
+  });
+});
+
+describe("an image block dropped in the gutter beside a table in a column", () => {
+  // [a|table]: row y 100-300, columns 0-288 and 312-600 (gutter 288-312); the table fills y 100-200 of column 2, so the gutter drop is moved to (456, 175).
+  const content = () => [P("top", "t1"), IMG("i1"), row([[P("a", "a1")], [TABLE()]], "r"), P("end", "e1")];
+  const GUTTER = [305, 150] as const;
+  const boxes: Record<string, Box> = {
+    "columnList:r": [0, 100, 600, 300],
+    "column:rc0": [0, 100, 288, 300],
+    "column:rc1": [312, 100, 600, 300],
+    "blockOuter:a1": [0, 100, 288, 140],
+    "blockOuter:tb": [312, 100, 600, 200],
+  };
+
+  // Between the columns -> the row's own position between them; anywhere in column 2 -> inside cell "ab".
+  function posByCoords(m: Mounted): void {
+    m.view.posAtCoords = ({ left }: { left: number; top: number }) => {
+      if (left > 288 && left < 312) {
+        const rowPos = blockPos(m.editor, "r");
+        return { pos: rowPos + 1 + m.view.state.doc.nodeAt(rowPos).child(0).nodeSize, inside: -1 };
+      }
+      return { pos: left >= 312 ? inCellAB(m) : textPos(m.editor, "a", 1), inside: -1 };
+    };
+  }
+
+  it("BD17 the drop goes before or after the table as a block, not into the cell the moved coordinates land on", () => {
+    const got = expectNotTaken(content, { drag: "i1", at: inCellAB, point: GUTTER, boxes, beforeDrop: posByCoords }, (m, s) => {
+      const event = s.cell.mock.calls[0]![2] as DragEvent;
+      expect([event.clientX, event.clientY], "precondition: the gutter drop was moved onto the table").toEqual([456, 175]);
+      expect(cells(m.editor).flat().some((c) => typeof c === "object")).toBe(false);
+      expect(shape(m.editor)).toMatch(/^paragraph:top {2}ROW\[COL\(paragraph:a\) \| COL\((image,table|table,image)\)\] {2}paragraph:end$/);
+      expect(m.editor.getBlock("i1")?.type).toBe("image");
+    });
+    expect(got).toBeTruthy();
+  });
+
+  it("BD17 dragging over the gutter draws no inline cursor", () => {
+    const hook = vi.spyOn(blockDropModule, "computeCellAwareDropPosition");
+    const m = mount(content());
+    mockEditorBox(m, boxes);
+    Object.defineProperty(m.view.dom, "offsetParent", { get: () => m.container, configurable: true });
+    const { dataTransfer } = startBlockDrag(m.editor, "i1");
+    posByCoords(m);
+    m.view.dom.dispatchEvent(dragEvent("dragover", dataTransfer, false, GUTTER));
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect((hook.mock.results[0]!.value as { orientation: string }).orientation).not.toBe("inline");
+    expect(m.container.querySelector(".prosemirror-dropcursor-inline")).toBeNull();
   });
 });
 

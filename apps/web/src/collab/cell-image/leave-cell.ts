@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core";
 import { INLINE_IMAGE_TYPE } from "@knotebook/shared";
 import type { EditorView } from "prosemirror-view";
 import { createPmPlugin } from "@/collab/pm-plugin";
-import { peekDropPoint } from "@/collab/columns/paste-rule";
+import { peekDropPoint, peekDropPointMoved } from "@/collab/columns/paste-rule";
 import { isInTableParagraph } from "./insert";
 
 type PMNode = EditorView["state"]["doc"];
@@ -62,11 +62,16 @@ function insideOneCellParagraph(slice: Slice): Fragment | null {
   return parent?.type.name === "tableParagraph" ? content : null;
 }
 
+const isLoneImage = (content: Fragment | null): boolean => content?.childCount === 1 && leavesCell(content.firstChild!, null);
+
 export function cellImagesLeavingCells(slice: Slice, view: EditorView): Slice {
   // Peek, not take: the columns paste rule runs next and needs the same drop point.
   const target = view.state.doc.resolve(peekDropPoint() ?? view.state.selection.from);
-  if (isInTableParagraph(target)) return slice;
   const inner = insideOneCellParagraph(slice);
+  // A gutter drop's point is moved onto the nearest block, possibly into another table's cell, while the pointer and the drop cursor were
+  // outside any cell; so a lone image leaves as an image block there. Text with images still lands at the moved point, as text alone does.
+  const lone = isLoneImage(inner ?? (slice.openStart === 0 && slice.openEnd === 0 ? slice.content : null));
+  if (isInTableParagraph(target) && !(lone && peekDropPointMoved())) return slice;
   if (inner && hasLeavingImage(inner)) slice = new (slice.constructor as SliceCtor)(inner, 0, 0);
   else if (!hasLeavingImage(slice.content)) return slice;
 
