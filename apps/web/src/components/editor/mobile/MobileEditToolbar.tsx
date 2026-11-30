@@ -5,6 +5,8 @@ import { insertOrUpdateBlockForSlashMenu, SuggestionMenu } from "@blocknote/core
 import { FilePanelExtension, FormattingToolbarExtension, ShowSelectionExtension } from "@blocknote/core/extensions";
 import "@/i18n/mobile-toolbar-strings";
 import { useAiSession } from "@/components/ai/AiSession";
+import { isInTableParagraph } from "@/collab/cell-image/insert";
+import { openCellImagePanel } from "@/collab/cell-image/panel-store";
 import { ChevronLeft, Plus, Sparkles } from "@/components/ui/icons";
 import { ImageIcon, KeyboardDown, Pilcrow, RotateCcw, RotateCw } from "@/components/ui/icons-extra";
 import { PHONE_EDIT_TOOLBAR_CLEARANCE_PX } from "@/components/ai/SelectionAiController";
@@ -156,6 +158,10 @@ export function MobileEditToolbar({ editor, onCreateLink }: { editor: MobileTool
   }
 
   function insertImage(): void {
+    if (isInTableParagraph(editor.prosemirrorState.selection.$from)) {
+      openCellImagePanel(editor);
+      return;
+    }
     const block = editor.getTextCursorPosition().block;
     // Blocks without inline content (image, file…) can't be turned into an image: insert after; otherwise same path as the slash menu's image item.
     const inserted =

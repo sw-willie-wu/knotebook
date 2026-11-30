@@ -8,7 +8,10 @@ export type UploadStatus = "uploading" | "writing" | "failed" | "unplaced";
 export interface UploadItem {
   id: string;
   noteId: string;
+  /** For a table-cell image, the table it was started in: the bell's link and the upload list point there. */
   blockId: string;
+  /** Set for a table-cell image: the `uploadKey` of its placeholder, which is what the write looks for. */
+  inlineKey?: string;
   fileName: string;
   size: number;
   loaded: number;

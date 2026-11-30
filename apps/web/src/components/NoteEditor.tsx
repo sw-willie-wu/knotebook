@@ -67,6 +67,8 @@ import { safeMediaUrl } from "@/lib/media-url";
 import { createUploadFile, type Translate } from "@/uploads/upload-file";
 import { unknownPrecheckCtx, type PrecheckCtx } from "@/uploads/precheck";
 import { createFilePanel } from "@/components/FilePanel";
+import { withCellImageFiles } from "@/collab/cell-image/file-insert";
+import { CellImagePanel } from "@/components/editor/CellImagePanel";
 import { AiSessionProvider } from "@/components/ai/AiSession";
 import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } from "@/lib/note-size-guard";
 import { CornerStack, useCornerStackBubbles, useCornerStackRoom } from "@/components/CornerStack";
@@ -208,8 +210,15 @@ export function buildNoteEditorOptions({
       editorProps: {
         // Only external HTML drops and raw `blocknote/html` pastes reach this before parsing; other pastes are marked in the paste handler.
         transformPastedHTML: markOrKeep,
-        // Order matters: site-link drop, then gutter file drop redirect (a ⋮⋮ drag redirects before the drop point is recorded, a file after the media block), then record the drop point (the columns paste rule uses it), then media blocking. Site-link drop: #352.
-        handleDOMEvents: withSiteLinkDrop(siteLinks, editorRef, withGutterFileDrop(editorRef, withColumnsDropPoint(createMediaBlockingDOMEvents(translate)))),
+        // Order matters: site-link drop, then gutter file drop redirect (a ⋮⋮ drag redirects before the drop point is recorded, a file after the media block), then record the drop point (the columns paste rule uses it), then media blocking, then image files for a table cell. Site-link drop: #352.
+        handleDOMEvents: withSiteLinkDrop(
+          siteLinks,
+          editorRef,
+          withGutterFileDrop(
+            editorRef,
+            withColumnsDropPoint(withCellImageFiles(editorRef, { noteId, translate, precheckCtx: precheckCtx ?? unknownPrecheckCtx }, createMediaBlockingDOMEvents(translate))),
+          ),
+        ),
         // Directly passed editorProps are consulted before plugins. Estimates growth after the slice is parsed and before insertion, rejecting over the limit; false continues to BlockNote and the columns paste rule.
         handlePaste: sizeHandlers.handlePaste,
         // Size check only when no handler took over (copy-drags, external drags; a move adds no content; #428, #429). The dragged block recorded at dragstart is always cleared afterwards; a ⋮⋮ drag is also recorded to refocus the editor after dragend (#430).
@@ -755,6 +764,7 @@ export function NoteEditor({
                 <HeadingAnchorButtons container={columnEl} />
                 <KnowledgeLayerLazy container={columnEl} entries={knowledgeEntries} editable={editable} noteId={noteId} controller={knowledge} editor={editor} />
                 <ImageZoomLayer container={columnEl} editable={editable} editor={editor} />
+                {editable && <CellImagePanel editor={editor} noteId={noteId} precheckCtx={readPrecheckCtx} />}
               </MediaZoomProvider>
               <FilePreviewLayer container={columnEl} />
               {/* nothing to resize when read-only */}

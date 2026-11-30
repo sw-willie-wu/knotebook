@@ -870,6 +870,7 @@
     "upload_write_outdated": "The file was uploaded, but this page is out of date. Reload the page, then add the file again.",
     "upload_write_deleted": "The file was uploaded, but the note was deleted.",
     "upload_session_unconfirmed": "Couldn't confirm you're signed in. Try again.",
+    "upload_not_image": "This file isn't an image, so it can't go in a table cell.",
     "ai_not_configured": "AI is not configured yet",
     "provider_unavailable": "AI provider is unavailable — ask an admin to re-enter the API key",
     "upstream_error": "The AI provider returned an error",
