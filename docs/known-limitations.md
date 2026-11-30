@@ -37,6 +37,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Dragging an image block over a cell's text near the table's left or right edge puts the image in the cell.](./known-limitations/editor.md#images-in-table-cells)
 - [A table with images dragged in from a web page and dropped on a cell doesn't go into that cell.](./known-limitations/editor.md#images-in-table-cells)
 - [An image block pasted into a cell together with other blocks is left out.](./known-limitations/editor.md#images-in-table-cells)
+- [An image in a table cell whose address is neither http(s) nor relative can't be written back over the API and MCP.](./known-limitations/editor.md#images-in-table-cells)
 - [Rolling back to an earlier version deletes images in table cells.](./known-limitations/editor.md#images-in-table-cells)
 
 ## Links and links to notes
