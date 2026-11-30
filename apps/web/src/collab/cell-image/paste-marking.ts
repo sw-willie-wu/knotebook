@@ -30,7 +30,7 @@ export function relativizeCellImageUploads(html: string): string {
 export function markOrKeep(html: string): string {
   let marked: string;
   try {
-    marked = markCellImagesInHtml(html);
+    marked = markCellImagesInHtml(html, document.baseURI);
   } catch {
     return html;
   }
@@ -45,7 +45,7 @@ export function htmlHasCellImages(data: DataTransfer | null): boolean {
   if (!data || !Array.from(data.types ?? []).includes("text/html")) return false;
   try {
     const html = data.getData("text/html");
-    return markCellImagesInHtml(html) !== html;
+    return markCellImagesInHtml(html, document.baseURI) !== html;
   } catch {
     return false;
   }

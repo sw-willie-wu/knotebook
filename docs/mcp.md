@@ -776,6 +776,8 @@ These are the MCP-specific entries in the shared [Known limitations](./known-lim
 - [An MCP connection made with the browser's sign-in session has no `create_transfer_token` or `open_notes_as_files`](./known-limitations/mcp.md)
 - [A list or table with block or cell colors reads back as HTML as a whole](./known-limitations/api-writes.md)
 - [Some image widths don't travel over the API and MCP, and sizes not written in the form reading gives are refused](./known-limitations/api-writes.md)
+- [A table indented under a list item or a paragraph comes back at the top level when its section is written back](./known-limitations/api-writes.md)
+- [An image in a cell that is still uploading shows its progress only in the tab that uploads it](./known-limitations/editor.md#images-in-table-cells) — MCP doesn't see it, so rewriting its table removes it
 - [A pasted row keeps all of its columns, even more than four](./known-limitations/side-by-side-columns.md)
 - [Sending notes back as files (MCP bulk transfer)](./known-limitations/bulk-transfer.md) — the limitations of `open_notes_as_files`, collected on a page of their own
 

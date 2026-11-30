@@ -20,6 +20,7 @@ const withSession = async <T>(fn: (ed: Ed) => T, doc = new Y.Doc()): Promise<T> 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote generic triple
 type Any = any;
 const UPLOAD = "/api/uploads/0f8e1c9a-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+const BASE = "http://localhost/";
 const MARK = 'data-inline-content-type="inlineImage"';
 const inTable = (cell: string) => `<table><tr><td>${cell}</td></tr></table>`;
 const parse = (html: string) => withSession(ed => ed.tryParseHTMLToBlocks(html) as Any[]);
@@ -170,14 +171,14 @@ describe("serializing a table-cell image", () => {
 
 describe("marking table-cell images in pasted HTML", () => {
   it("CI9 marks td/th images except 1-2px ones, leaves images outside cells, returns the same string when nothing was marked, and parses inertly", async () => {
-    expect(markCellImagesInHtml(inTable('<img src="u" width="1">'))).not.toContain("data-inline-content-type");
-    expect(markCellImagesInHtml(inTable('<img src="u" height="2">'))).not.toContain("data-inline-content-type");
-    expect(markCellImagesInHtml(inTable('<img src="u" width="16">'))).toContain(MARK);
-    expect(markCellImagesInHtml('<table><tr><th><img src="u"></th></tr></table>')).toContain(MARK);
-    expect(markCellImagesInHtml('<p><img src="u"></p>')).not.toContain("data-inline-content-type");
+    expect(markCellImagesInHtml(inTable('<img src="u" width="1">'), BASE)).not.toContain("data-inline-content-type");
+    expect(markCellImagesInHtml(inTable('<img src="u" height="2">'), BASE)).not.toContain("data-inline-content-type");
+    expect(markCellImagesInHtml(inTable('<img src="u" width="16">'), BASE)).toContain(MARK);
+    expect(markCellImagesInHtml('<table><tr><th><img src="u"></th></tr></table>', BASE)).toContain(MARK);
+    expect(markCellImagesInHtml('<p><img src="u"></p>', BASE)).not.toContain("data-inline-content-type");
 
     const unnormalized = "<TABLE><TR><TD><IMG SRC=u WIDTH=1></TD></TR></TABLE>";
-    expect(markCellImagesInHtml(unnormalized)).toBe(unnormalized);
+    expect(markCellImagesInHtml(unnormalized, BASE)).toBe(unnormalized);
 
     // jsdom never fires img error events (no canvas), so <details ontoggle> is the handler that tells a live document from an inert one.
     const live = new JSDOM("", { runScripts: "dangerously" });
@@ -185,7 +186,7 @@ describe("marking table-cell images in pasted HTML", () => {
     const saved = globalThis.document;
     globalThis.document = live.window.document;
     try {
-      markCellImagesInHtml(inTable('<img src="x" width="16" onerror="window.imgHandlerRan = true"><details open ontoggle="window.toggleHandlerRan = true"></details>'));
+      markCellImagesInHtml(inTable('<img src="x" width="16" onerror="window.imgHandlerRan = true"><details open ontoggle="window.toggleHandlerRan = true"></details>'), BASE);
     } finally {
       globalThis.document = saved;
     }
@@ -209,7 +210,17 @@ describe("marking table-cell images in pasted HTML", () => {
   });
 
   it("CI12 an empty or blank width/height is not a 1-2px size, so the image is still marked", () => {
-    expect(markCellImagesInHtml(inTable('<img src="u" width="">'))).toContain(MARK);
-    expect(markCellImagesInHtml(inTable('<img src="u" height="  ">'))).toContain(MARK);
+    expect(markCellImagesInHtml(inTable('<img src="u" width="">'), BASE)).toContain(MARK);
+    expect(markCellImagesInHtml(inTable('<img src="u" height="  ">'), BASE)).toContain(MARK);
+  });
+
+  it("CI16 an image whose src isSafeMediaUrl refuses is left unmarked and then dropped; http(s) and relative ones are marked", async () => {
+    for (const src of ["file:///C:/a.png", "javascript:alert(1)", "ftp://x/a.png", "blob:http://localhost/1"]) {
+      const html = inTable(`<img src="${src}" width="100">`);
+      expect(markCellImagesInHtml(html, BASE), src).toBe(html);
+    }
+    const marked = markCellImagesInHtml(inTable('<img src="file:///C:/a.png"><img src="https://x/a.png"><img src="/b.png">'), BASE);
+    expect(marked.match(/data-inline-content-type="inlineImage"/g)).toHaveLength(2);
+    expect(imagesIn(await firstCell(marked)).map(n => n.props.url)).toEqual(["https://x/a.png", "/b.png"]);
   });
 });

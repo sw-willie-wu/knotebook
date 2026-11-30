@@ -76,7 +76,10 @@ async function pasteFile(page: Page, name: string, type: string, bytes: Uint8Arr
       dt.items.add(new File([data], name, { type }));
       const target = document.querySelector('[data-testid="note-editor"] [contenteditable="true"]');
       if (!target) throw new Error("editor not found");
-      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      const event = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
+      // Firefox drops the data a constructed paste event is given.
+      if (event.clipboardData?.files.length !== 1) Object.defineProperty(event, "clipboardData", { value: dt });
+      target.dispatchEvent(event);
     },
     { name, type, base64: Buffer.from(bytes).toString("base64") },
   );
