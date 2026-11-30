@@ -160,4 +160,43 @@ describe("an image block pasted into a table cell", () => {
     expect(cells(editor)).toEqual([[[text("cer")]]]);
     expect(types(editor)).toEqual(["paragraph", "table"]);
   });
+
+  it.each([
+    ["file:///C:/pics/a.png"],
+    ["javascript:alert(1)"],
+  ])("IB6 a copied image block with the address %s pasted in a cell: unchanged behaviour (the cell stays as it was)", (url) => {
+    const clip = copiedBlocks([{ type: "image", props: { url, name: "u" } } as PartialBlockLike]);
+    expect(clip["blocknote/html"], "precondition: the copy carries the address").toContain(url.slice(0, url.indexOf(":") + 1));
+    const editor = mount(SETUP());
+    caretAfter(editor, "c1");
+    paste(editor, clip);
+    expect(cells(editor)).toEqual([[[text("c1")], [text("c2")]]]);
+    expect(types(editor)).toEqual(["paragraph", "table"]);
+  });
+
+  it("IB7 a selection that can't take a cell image adds no undo boundary: across two cells, or from a cell to past the table", () => {
+    const clip = copiedBlocks([IMAGE]);
+    for (const [label, head] of [
+      ["across two cells", "c2"],
+      ["past the table", "aft"],
+    ] as const) {
+      const editor = mount([...SETUP(), P("after")]);
+      const view = editor.prosemirrorView as any;
+      const at = (word: string) => {
+        let pos = -1;
+        view.state.doc.descendants((n: any, p: number) => {
+          if (pos === -1 && n.isText && n.text.includes(word)) pos = p + n.text.indexOf(word) + word.length;
+          return pos === -1;
+        });
+        return pos;
+      };
+      view.dispatch(view.state.tr.setSelection(baseClass(view).fromJSON(view.state.doc, { type: "text", anchor: at("c1") - 1, head: at(head) })));
+      expect(view.state.selection.$from.parent.type.name, label).toBe("tableParagraph");
+      const stop = vi.spyOn(collabUndoManager(editor)!, "stopCapturing");
+      paste(editor, clip);
+      expect(stop, label).not.toHaveBeenCalled();
+      stop.mockRestore();
+      expect(JSON.stringify(editor.document), label).not.toContain("inlineImage");
+    }
+  });
 });

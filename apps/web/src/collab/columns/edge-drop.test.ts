@@ -8,6 +8,7 @@ import { noteSchema } from "@/collab/schema";
 import { collabUndoManager } from "@/collab/undo";
 import type { EditorRef } from "@/components/wikilink/menu";
 import { createFakeDataTransfer } from "@/test/drag-fixtures";
+import { tableWithImages } from "@/test/cell-image-fixtures";
 import {
   IMG,
   P,
@@ -1209,6 +1210,31 @@ describe("file drop in the gutter", () => {
     const image = (m.editor.document[0] as any).children[1].children.find((b: any) => b.type === "image");
     expect(image.props.url).toBe("/api/uploads/new");
     expect([event.clientX, event.clientY]).toEqual(moved);
+  });
+
+  it("in the gutter beside a table in column 2, the moved coordinates landing in a cell -> an image block before the table, no image in the cell", async () => {
+    const m = mount([row([[P("a", "a1")], [tableWithImages([["ab", "c2"]], "tb")]], "r"), P("z", "z1")]);
+    mockRects({ ...rowBoxes("r", 100, 300, 2), "blockOuter:a1": [0, 100, 288, 140], "blockOuter:tb": [312, 100, 600, 200] });
+    let cellPos = -1;
+    m.view.state.doc.descendants((node: any, pos: number) => {
+      if (cellPos === -1 && node.isText && node.text === "ab") cellPos = pos + 1;
+      return cellPos === -1;
+    });
+    m.view.posAtCoords = ({ left }: { left: number; top: number }) => {
+      const rowPos = blockPos(m.editor, "r");
+      if (left > 288 && left < 312) return { pos: rowPos + 1 + m.view.state.doc.nodeAt(rowPos).child(0).nodeSize, inside: -1 };
+      return { pos: left >= 312 ? cellPos : textIn(m, "a1"), inside: -1 };
+    };
+    expect(m.view.state.doc.resolve(cellPos).parent.type.name, "precondition: the moved point is in a cell").toBe("tableParagraph");
+    (m.editor as any).uploadFile = vi.fn(() => Promise.resolve("/api/uploads/new"));
+    const { event, errors } = fileDrop(m, [305, 110]);
+    expect(errors).toEqual([]);
+    expect([event.clientX, event.clientY], "precondition: moved onto the table").toEqual([456, 125]);
+    await settle();
+    expect(shape(m.editor)).toBe("ROW[COL(paragraph:a) | COL(image,table)]  paragraph:z");
+    let cellImages = 0;
+    m.view.state.doc.descendants((node: any) => void (node.type.name === "inlineImage" && cellImages++));
+    expect(cellImages).toBe(0);
   });
 
   it("drop point inside a column -> coordinates unchanged, image inserted after b as core does", async () => {

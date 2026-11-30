@@ -296,6 +296,99 @@ describe("dragging a selected cell image", () => {
     dragCellImage(out, (m) => textPos(m.editor, "end", 3), true);
     expect(summary(out)).toEqual([{ paragraph: ["zzzz"] }, TABLE_AS_IS, { paragraph: ["end"] }, { image: { url: U, name: "pic", previewWidth: 200 } }]);
   });
+
+});
+
+describe("dropped in the column gutter beside a table", () => {
+  // [a|table]: row y 100-300, columns 0-288 and 312-600 (gutter 288-312); the second table fills y 100-200 of column 2, so a drop at
+  // (305, 150) is moved to (456, 175), which `posAtCoords` puts inside that table's cell "xy".
+  function mountGutter(): Mounted {
+    const m = mount([P("zzzz", "p1"), TBL(), row([[P("a", "a1")], [tableWithImages([["xy", "w"]], "tb2")]], "r"), P("end", "e1")]);
+    const boxes: Record<string, readonly [number, number, number, number]> = {
+      "columnList:r": [0, 100, 600, 300],
+      "column:rc0": [0, 100, 288, 300],
+      "column:rc1": [312, 100, 600, 300],
+      "blockOuter:a1": [0, 100, 288, 140],
+      "blockOuter:tb2": [312, 100, 600, 200],
+    };
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("bn-block-group") && this.parentElement === m.view.dom) return new DOMRect(0, 0, 1000, 1000);
+      const box = boxes[`${this.getAttribute("data-node-type")}:${this.getAttribute("data-id")}`];
+      return box ? new DOMRect(box[0], box[1], box[2] - box[0], box[3] - box[1]) : original.call(this);
+    });
+    return m;
+  }
+
+  function gutterDrop(m: Mounted, dataTransfer: unknown): void {
+    const inXY = textPos(m.editor, "xy", 1);
+    m.view.posAtCoords = ({ left }: { left: number; top: number }) => {
+      if (left > 288 && left < 312) {
+        const rowPos = blockPos(m.editor, "r");
+        return { pos: rowPos + 1 + m.view.state.doc.nodeAt(rowPos).child(0).nodeSize, inside: -1 };
+      }
+      return { pos: left >= 312 ? inXY : textPos(m.editor, "a", 1), inside: -1 };
+    };
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: dataTransfer });
+    Object.defineProperty(drop, "clientX", { value: 305, configurable: true });
+    Object.defineProperty(drop, "clientY", { value: 150, configurable: true });
+    Object.defineProperty(drop, "ctrlKey", { value: false });
+    Object.defineProperty(drop, "altKey", { value: false });
+    m.view.dom.dispatchEvent(drop);
+    expect([(drop as DragEvent).clientX, (drop as DragEvent).clientY], "precondition: the gutter drop was moved onto the table").toEqual([456, 175]);
+  }
+
+  const column2 = (m: Mounted) => (summary(m)[2] as any).children[1].children;
+
+  it("LC20 a selected cell image becomes an image block next to that table, not an image in the cell the drop is moved onto", () => {
+    const m = mountGutter();
+    const pos = cellImagePositions(m.editor)[0]!;
+    selectCellImage(m.editor, pos);
+    const img = (m.view.nodeDOM(pos) as HTMLElement).querySelector("img")!;
+    const dataTransfer = createFakeDataTransfer([], { store: true });
+    m.view.posAtCoords = () => ({ pos, inside: pos });
+    img.dispatchEvent(dragEvent("dragstart", dataTransfer, false));
+    expect(m.view.dragging?.slice.content.firstChild.type.name).toBe("inlineImage");
+    gutterDrop(m, dataTransfer);
+    const tableXY = { table: [[["xy"], ["w"]]] };
+    const image = { image: { url: U, name: "pic", previewWidth: 200 } };
+    expect([[image, tableXY], [tableXY, image]]).toContainEqual(column2(m));
+    expect(summary(m)[1]).toEqual(TABLE_WITHOUT_IMAGE);
+    expect(cellImagePositions(m.editor)).toEqual([]);
+    expect(strayImages(m)).toEqual([]);
+  });
+
+  it("LC21 a cell text selection with an image lands in that cell with its image, as text alone does", () => {
+    const m = mountGutter();
+    const from = textPos(m.editor, "b", 0);
+    select(m, from, from + 3);
+    const dataTransfer = createFakeDataTransfer([], { store: true });
+    m.view.posAtCoords = () => ({ pos: from + 1, inside: -1 });
+    m.view.dom.dispatchEvent(dragEvent("dragstart", dataTransfer, false));
+    expect(m.view.dragging?.slice.content.toString()).toContain("tableParagraph");
+    gutterDrop(m, dataTransfer);
+    expect(column2(m)).toEqual([{ table: [[["xb", cellImg(), "cy"], ["w"]]] }]);
+    expect(summary(m)[1]).toEqual({ table: [[[], ["q"]]] });
+    expect(strayImages(m)).toEqual([]);
+  });
+
+  it("LC22 once the gutter drop is over, a single cell image pasted into another cell stays a cell image", async () => {
+    const m = mountGutter();
+    const from = textPos(m.editor, "b", 0);
+    select(m, from, from + 3);
+    const dataTransfer = createFakeDataTransfer([], { store: true });
+    m.view.posAtCoords = () => ({ pos: from + 1, inside: -1 });
+    m.view.dom.dispatchEvent(dragEvent("dragstart", dataTransfer, false));
+    gutterDrop(m, dataTransfer);
+    expect(column2(m), "precondition: the moved drop put the image in the second table").toEqual([{ table: [[["xb", cellImg(), "cy"], ["w"]]] }]);
+    await Promise.resolve();
+    const data = copySelectedCellImage(m);
+    caret(m, textPos(m.editor, "w", 1));
+    paste(m, data);
+    expect(column2(m)).toEqual([{ table: [[["xb", cellImg(), "cy"], ["w", cellImg()]]] }]);
+    expect(strayImages(m)).toEqual([]);
+  });
 });
 
 describe("undo steps around dragging a selected cell image", () => {

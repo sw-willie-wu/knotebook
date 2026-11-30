@@ -14,6 +14,7 @@ import type { EditorRef } from "@/components/wikilink/menu";
 import { dragMoves, edgeTargetAt, insideAny, isEmptyParagraph, type DraggedBlocks, type EdgeTarget } from "./drag-geometry";
 import { draggedBlocksOf } from "./drag-source";
 import { buildInsert, selectionBase, textSelectionNear, type InsertPlan } from "./edge-drop-insert";
+import { markGutterMovedDrop } from "./paste-rule";
 import { findNodeById, type PMNodeLike } from "./position";
 import { asUndoStep } from "./undo-step";
 import { addColumnWidths, equalHeightWidths } from "./widths";
@@ -371,6 +372,7 @@ function nearestChild(
 // y stays on its side (upper half → upper quarter) so core's midline before/after decision matches a pointer beside B. A native DragEvent's coordinates are
 // prototype getters, so same-named own properties override them.
 function moveInto(event: DragEvent, rect: DOMRect): void {
+  markGutterMovedDrop(event);
   const mid = (rect.top + rect.bottom) / 2;
   const y = event.clientY < mid ? (rect.top + mid) / 2 : (mid + rect.bottom) / 2;
   Object.defineProperty(event, "clientX", { value: (rect.left + rect.right) / 2, configurable: true });

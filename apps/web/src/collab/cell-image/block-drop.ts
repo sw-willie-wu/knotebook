@@ -1,9 +1,10 @@
 import { removeAndInsertBlocks, type BlockNoteEditor, type ComputeDropPositionContext } from "@blocknote/core";
-import { INLINE_IMAGE_DEFAULT_WIDTH, INLINE_IMAGE_TYPE, clampSizePx } from "@knotebook/shared";
+import { INLINE_IMAGE_DEFAULT_WIDTH, INLINE_IMAGE_TYPE, clampSizePx, isSafeMediaUrl } from "@knotebook/shared";
 import type { EditorView } from "prosemirror-view";
 import type { DraggedBlocks } from "@/collab/columns/drag-geometry";
 import { draggedBlocksOf } from "@/collab/columns/drag-source";
 import { collapseNodeSelection, computeDropPosition, isBlockMove } from "@/collab/columns/edge-drop";
+import { isGutterMovedDrop } from "@/collab/columns/paste-rule";
 import { textSelectionNear } from "@/collab/columns/edge-drop-insert";
 import { findNodeById, type PMNodeLike } from "@/collab/columns/position";
 import { asUndoStep } from "@/collab/columns/undo-step";
@@ -27,14 +28,15 @@ export function cellImageDropTarget(
   dragged: DraggedBlocks | null,
   editor: AnyEditor | null,
 ): { pos: number; image: PMNode; blockId: string } | null {
-  if (!editor || !isBlockMove(editor, view, event, dragged) || dragged.ids.length !== 1) return null;
+  if (!editor || isGutterMovedDrop(event) || !isBlockMove(editor, view, event, dragged) || dragged.ids.length !== 1) return null;
   const blockId = dragged.ids[0]!;
   const hit = findBlock(view.state.doc, blockId);
   const image = hit?.node.firstChild;
   // A second child is the nested blockGroup.
   if (!hit || hit.node.childCount !== 1 || image?.type.name !== "image") return null;
   const url = image.attrs.url;
-  if (typeof url !== "string" || url === "" || image.attrs.showPreview === false) return null;
+  // A cell image whose address fails this can't be written back over the API, while an image block with it can.
+  if (typeof url !== "string" || url === "" || !isSafeMediaUrl(url, document.baseURI) || image.attrs.showPreview === false) return null;
   let pos: number | undefined;
   try {
     pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
