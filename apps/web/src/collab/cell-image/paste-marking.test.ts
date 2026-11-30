@@ -20,9 +20,9 @@ vi.mock("@knotebook/shared", async (importOriginal) => {
   const real = await importOriginal<typeof import("@knotebook/shared")>();
   return {
     ...real,
-    markCellImagesInHtml: (html: string) => {
+    markCellImagesInHtml: (html: string, base: string) => {
       if (markThrows.on) throw new Error("mark boom");
-      return real.markCellImagesInHtml(html);
+      return real.markCellImagesInHtml(html, base);
     },
   };
 });
@@ -274,6 +274,31 @@ describe("cell images in pasted content", () => {
       "text/html": `<table><tr><td><img src="https://x/1.png" width="1"></td><td><img src="https://x/2.png" height="2"></td><td><img src="https://x/3.png" width="16"></td></tr></table>`,
     });
     expect(summary(editor)).toEqual([{ paragraph: "top", children: [{ table: [["", "", "[inlineImage https://x/3.png 32 ]"]] }] }, { table: [["c1", "c2"]] }]);
+  });
+
+  describe("PM18 a cell image whose address writes would refuse is not kept", () => {
+    const cells = [`<img src="file:///C:/Users/a/clip_image001.png" width="100">`, `<img src="javascript:alert(1)" width="100">`, `<img src="https://x/a.png" width="100">`];
+
+    it("PM18a text/html with file:, javascript: and https images: only the https one becomes a cell image", () => {
+      const editor = mount();
+      caretAfter(editor, "top");
+      paste(editor, { "text/html": `<table><tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr></table>` });
+      expect(summary(editor)).toEqual([{ paragraph: "top", children: [{ table: [["", "", IMG_A(100, "")]] }] }, { table: [["c1", "c2"]] }]);
+    });
+
+    it("PM18b the same images in a markdown pipe table", () => {
+      const editor = mount();
+      caretAfter(editor, "top");
+      paste(editor, { "text/markdown": `| a | b | c |\n| --- | --- | --- |\n| ${cells.join(" | ")} |` });
+      expect(summary(editor)).toEqual([{ paragraph: "top", children: [{ table: [["a", "b", "c"], ["", "", IMG_A(100, "")]] }] }, { table: [["c1", "c2"]] }]);
+    });
+
+    it("PM18c a relative address resolves against the page and is kept", () => {
+      const editor = mount();
+      caretAfter(editor, "top");
+      paste(editor, { "text/html": `<table><tr><td><img src="/img/a.png" width="100"></td></tr></table>` });
+      expect(summary(editor)).toEqual([{ paragraph: "top", children: [{ table: [["[inlineImage /img/a.png 100 ]"]] }] }, { table: [["c1", "c2"]] }]);
+    });
   });
 
   it("PM11 a web table copied as HTML plus a markdown-looking TSV: BlockNote is told to prefer the HTML, so the table and image survive", () => {

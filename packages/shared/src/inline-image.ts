@@ -2,7 +2,7 @@
 // Changing the node name, a prop or a default changes the note schema: bump NOTE_SCHEMA_VERSION.
 import { createInlineContentSpecFromTipTapNode, type InlineContentSpec } from "@blocknote/core";
 import { Node } from "@tiptap/core";
-import { safeMediaUrl } from "./media-url.js";
+import { isSafeMediaUrl, safeMediaUrl } from "./media-url.js";
 import { clampSizePx } from "./note-sizes.js";
 
 export const INLINE_IMAGE_TYPE = "inlineImage";
@@ -118,14 +118,17 @@ const isTinyDimension = (v: string | null): boolean => {
   return Number.isFinite(n) && n <= 2;
 };
 
-// Spacer and tracking pixels would otherwise become 32px blank cell images.
-export function markCellImagesInHtml(html: string): string {
+// Spacer and tracking pixels would otherwise become 32px blank cell images. An address writes would refuse (`file:` from a
+// desktop app's HTML, `javascript:`) is left unmarked, so the parse rule drops the image instead of storing a broken one.
+// `base` resolves relative addresses, as for isSafeMediaUrl.
+export function markCellImagesInHtml(html: string, base: string): string {
   // Not the live document: `<img onerror>` would fire and images would start loading.
   const body = document.implementation.createHTMLDocument("").body;
   body.innerHTML = html;
   let changed = false;
   for (const img of body.querySelectorAll(CELL_IMG_SELECTOR)) {
     if (isTinyDimension(img.getAttribute("width")) || isTinyDimension(img.getAttribute("height"))) continue;
+    if (!isSafeMediaUrl(img.getAttribute("src") ?? "", base)) continue;
     if (mark(img)) changed = true;
   }
   return changed ? body.innerHTML : html;
