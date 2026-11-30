@@ -135,6 +135,20 @@ describe("a human already made the same edit -> sameCanonical equal, fingerprint
     expect(sameCanonicalSeq(sc.frag, sc.ids)).toEqual(sameCanonicalSeq(frag(doc), [id]));
     expect(fpsOf(sc.frag, sc.ids)).not.toEqual(fpsOf(frag(doc), [id]));
   });
+  it("SM1 a human resized a table-cell image and the file carries the same width -> equal; another width in the file -> not equal", async () => {
+    const UP = "/api/uploads/00000000-0000-4000-8000-0000000000e1";
+    const table = (width: number): ShapeBlock => ({
+      type: "table",
+      content: { type: "tableContent", rows: [{ cells: [{ type: "tableCell", content: [{ type: "inlineImage", props: { url: UP, name: "a", width } }] }, "b"] }] },
+    } as ShapeBlock);
+    const { doc, id } = await humanEdited([table(200)], 0, (ed, bid) => ed.updateBlock(bid, { content: table(300).content } as never));
+    const exported = await withEditor(doc, ed => toNoteMarkdown(ed, [ed.getBlock(id)!], SHAPE_TITLES, DEFAULT_KNOWLEDGE_FIELD_VIEW));
+    expect(exported).toContain(`<img alt="a" src="${UP}" width="300">`);
+    const same = await scratchOf(exported, false);
+    expect(sameCanonicalSeq(same.frag, same.ids)).toEqual(sameCanonicalSeq(frag(doc), [id]));
+    const other = await scratchOf(exported.replace('width="300"', 'width="250"'), false);
+    expect(sameCanonicalSeq(other.frag, other.ids)).not.toEqual(sameCanonicalSeq(frag(doc), [id]));
+  });
 });
 
 describe("real edits are not swallowed", () => {

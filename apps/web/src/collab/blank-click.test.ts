@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CB, IMG, P, blockPos, mountEditor, type AnyEditor } from "@/test/columns-fixtures";
 import { clearNodeSelectionAt, type BlankClickView } from "@/collab/blank-click";
+import { cellImagePositions, cellImageUrl, tableWithImages } from "@/test/cell-image-fixtures";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -101,6 +102,22 @@ describe("clearNodeSelectionAt", () => {
     expect(clearNodeSelectionAt(view, { x: 200, y: 900 }, true)).toBe(true);
     expect(kind(editor)).toBe("text");
     expect(editor.prosemirrorView!.state.selection.$head.parent.textContent).toBe("alpha");
+  });
+
+  it("BC-CI1 a table cell image selected, click blank space outside the editor's column -> replaced by a caret", () => {
+    const mounted = mountEditor([P("alpha", "p1"), tableWithImages([[["a", { url: cellImageUrl(1), width: 200 }, "b"]]]), P("omega", "p2")]);
+    cleanups.push(() => mounted.destroy());
+    const editor = mounted.editor;
+    const pos = cellImagePositions(editor)[0]!;
+    selectNode(editor, pos);
+    expect((editor.prosemirrorView!.state.selection as any).node.type.name).toBe("inlineImage");
+    const view = viewOf(editor, pos);
+    expect(clearNodeSelectionAt(view, { x: 10, y: 300 }, true)).toBe(true);
+    const sel = editor.prosemirrorView!.state.selection;
+    expect(kind(editor)).toBe("text");
+    expect(sel.empty).toBe(true);
+    expect(sel.$head.parent.type.name).toBe("tableParagraph");
+    expect(view.focus).toHaveBeenCalledTimes(1);
   });
 
   it("currently a text caret -> does nothing (no dispatch, no focus)", () => {

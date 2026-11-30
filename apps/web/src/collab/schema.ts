@@ -14,6 +14,7 @@ import {
 import { CODE_BLOCK_OPTIONS } from "@/lib/code-highlight";
 import { mermaidSpec } from "@/components/mermaid/spec";
 import { wikilinkSpec } from "@/components/wikilink/spec";
+import { inlineImageSpec } from "./cell-image/spec";
 import { withCaseInsensitiveCodeHighlight } from "./code-block-highlight";
 import { withColumnsLayout } from "./columns/layout-extension";
 import { withUploadStatus } from "./upload-block-status";
@@ -82,7 +83,7 @@ export const noteSchema = BlockNoteSchema.create({
     columnList: withColumnsLayout(columnListBlockSpec),
     column: columnBlockSpec,
   },
-  inlineContentSpecs: { ...defaultInlineContentSpecs, wikilink: wikilinkSpec },
+  inlineContentSpecs: { ...defaultInlineContentSpecs, wikilink: wikilinkSpec, inlineImage: inlineImageSpec },
 });
 
 export type NoteSchema = typeof noteSchema;

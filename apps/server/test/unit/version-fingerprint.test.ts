@@ -324,6 +324,32 @@ describe("attribute values equal to the schema default count as absent", () => {
     expect(wl({ targetNoteId: "n1" })).not.toBe(wl({ targetNoteId: "n2" }));
   });
 
+  it("VF1 a note with a table-cell image that is only opened is not cut as a new version: uploadKey \"\" equals absent; a set uploadKey or another width counts", async () => {
+    const doc = await make([
+      { type: "table", content: { type: "tableContent", rows: [{ cells: [{ type: "tableCell", content: [{ type: "inlineImage", props: { url: "/api/uploads/00000000-0000-4000-8000-0000000000c1", name: "", width: 200, uploadKey: "" } }] }, "b"] }] } },
+    ]);
+    const image = (d: Y.Doc): Y.XmlElement => {
+      for (const n of F(d).createTreeWalker(x => x instanceof Y.XmlElement && x.nodeName === "inlineImage")) return n as Y.XmlElement;
+      throw new Error("no inlineImage element");
+    };
+    expect(image(doc).getAttribute("uploadKey")).toBe("");
+    const before = vfp(doc);
+    const s = await EditorSession.open(rt, doc);
+    s.close();
+    expect(vfp(doc)).toBe(before);
+    const clone = () => forkFrom(doc).fork;
+    const absent = clone();
+    absent.transact(() => image(absent).removeAttribute("uploadKey"));
+    expect(image(absent).getAttribute("uploadKey")).toBeUndefined();
+    expect(vfp(absent)).toBe(before);
+    const keyed = clone();
+    keyed.transact(() => image(keyed).setAttribute("uploadKey", "0123456789abcdef0123456789abcdef"));
+    expect(vfp(keyed)).not.toBe(before);
+    const wider = clone();
+    wider.transact(() => image(wider).setAttribute("width", 300 as never));
+    expect(vfp(wider)).not.toBe(before);
+  });
+
   it("the prefix is V2:: the truly-empty constant and the full serialisation of one paragraph are pinned (a paragraph with all-default attributes and one with none give the same string)", () => {
     expect(VACUUM_VERSION_FINGERPRINT).toBe(fingerprintOf("V2:vacuum"));
     const pinned = fingerprintOf('V2:F[E"blockGroup"()[E"blockContainer"()[E"paragraph"()[T[{"attributes":{},"insert":"x"}]]]]]');
@@ -341,7 +367,7 @@ describe("attribute values equal to the schema default count as absent", () => {
 
   it("the default-value table is derived from the shared schema (not hand-written): the set of types, the values of heading/paragraph/codeBlock/mermaid/wikilink; style is not in the table", () => {
     expect(Object.keys(DEFAULT_PROPS_BY_TYPE).sort()).toEqual([
-      "audio", "bulletListItem", "checkListItem", "codeBlock", "column", "file", "heading", "image", "mermaid", "numberedListItem", "paragraph",
+      "audio", "bulletListItem", "checkListItem", "codeBlock", "column", "file", "heading", "image", "inlineImage", "mermaid", "numberedListItem", "paragraph",
       "quote", "table", "toggleListItem", "video", "wikilink",
     ]);
     expect(DEFAULT_PROPS_BY_TYPE.heading).toEqual({

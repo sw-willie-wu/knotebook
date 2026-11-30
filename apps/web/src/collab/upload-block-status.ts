@@ -22,6 +22,10 @@ export function bindUploadNote(editor: object, noteId: string): void {
   editorNotes.set(editor, noteId);
 }
 
+export function uploadNoteOf(editor: object): string | undefined {
+  return editorNotes.get(editor);
+}
+
 const quietEditors = new WeakMap<object, AnyEditor>();
 
 /**
@@ -54,7 +58,7 @@ const ICONS: Record<string, Shape[]> = {
   file: [["path", { d: "M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" }], ["path", { d: "M14 2v6h6" }]],
 };
 
-function icon(type: string): SVGSVGElement {
+export function uploadStatusIcon(type: string): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
   for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "aria-hidden": "true" })) svg.setAttribute(k, v);
   svg.setAttribute("class", "size-4 shrink-0 text-muted-foreground");
@@ -106,7 +110,10 @@ function ensureAnnouncer(): HTMLElement {
   return announcer;
 }
 
-/** Per note and block, not per node view: writing the URL re-creates the block's node view before the item leaves the queue. */
+/**
+ * Per slot (note and block, or note and a cell image's upload key), not per node view: writing the URL re-creates a file block's node view
+ * before the item leaves the queue. Cells of one table share the block id, so cell images use the upload key.
+ */
 const heard = new Map<string, { item: UploadItem; key: string }>();
 
 function milestoneKey(item: UploadItem, t: T): string {
@@ -121,10 +128,13 @@ function blockUrl(editor: AnyEditor, blockId: string): string | undefined {
   }
 }
 
-/** Starts, the last byte sent, landings and failures are announced; percent ticks are not. `initial`: what a block shows as it renders is not news. */
-function hear(noteId: string, blockId: string, item: UploadItem | undefined, editor: AnyEditor, initial: boolean): void {
+/**
+ * Starts, the last byte sent, landings and failures are announced; percent ticks are not. `initial`: what a block shows as it renders is not
+ * news. `readUrl` gives the place's URL now, read once its item has left the queue.
+ */
+export function hearUpload(slot: string, item: UploadItem | undefined, readUrl: () => string | undefined, initial: boolean): void {
   const t = i18n.t.bind(i18n);
-  const slot = `${noteId}\n${blockId}`;
+  if (initial) ensureAnnouncer();
   const before = heard.get(slot);
   const key = item && milestoneKey(item, t);
   if (item && key !== undefined) heard.set(slot, { item, key });
@@ -136,7 +146,7 @@ function hear(noteId: string, blockId: string, item: UploadItem | undefined, edi
   if (!item) {
     const gone = before !== undefined && !getUploadItems().some((i) => i.id === before.item.id);
     // Only the write changes the block's URL as its item leaves; a replaced or cleared item leaves the block as it was.
-    const url = gone && before.item.status === "writing" ? blockUrl(editor, blockId) : undefined;
+    const url = gone && before.item.status === "writing" ? readUrl() : undefined;
     if (before && url !== undefined && url !== before.item.expectedUrl) say(t("uploadBlock.announceDone", { name: before.item.fileName }));
     return;
   }
@@ -149,11 +159,11 @@ function hear(noteId: string, blockId: string, item: UploadItem | undefined, edi
 }
 
 /** Returns how long until the countdown needs redrawing, or null. */
-function drawStatus(root: HTMLElement, item: UploadItem, blockType: string): number | null {
+export function drawStatus(root: HTMLElement, item: UploadItem, blockType: string): number | null {
   const t = i18n.t.bind(i18n);
   root.dataset.uploadState = item.status;
   const head = el("div", "flex min-w-0 items-center gap-2");
-  head.append(icon(blockType), el("span", "min-w-0 flex-1 truncate font-medium", item.fileName));
+  head.append(uploadStatusIcon(blockType), el("span", "min-w-0 flex-1 truncate font-medium", item.fileName));
   const children: HTMLElement[] = [head];
   let redrawIn: number | null = null;
 
@@ -216,7 +226,7 @@ function findItem(editor: AnyEditor, blockId: string): UploadItem | undefined {
   let found: UploadItem | undefined;
   for (const item of getUploadItems()) {
     // An upload whose place is gone belongs to the list only; this block shows something else now.
-    if (item.noteId === noteId && item.blockId === blockId && item.status !== "unplaced") found = item;
+    if (item.noteId === noteId && item.blockId === blockId && item.inlineKey === undefined && item.status !== "unplaced") found = item;
   }
   return found;
 }
@@ -235,7 +245,7 @@ function dropIfBlockGone(editor: AnyEditor, blockId: string): void {
       return;
     }
     if (block && FILE_BLOCK_TYPES.has(block.type)) return;
-    for (const item of getUploadItems()) if (item.noteId === noteId && item.blockId === blockId) dropUnplaceableUpload(item.id);
+    for (const item of getUploadItems()) if (item.noteId === noteId && item.blockId === blockId && item.inlineKey === undefined) dropUnplaceableUpload(item.id);
   });
 }
 
@@ -258,7 +268,7 @@ function attachUploadStatus(dom: HTMLElement, block: FileBlockLike, editor: AnyE
       queueMicrotask(() => dropUnplaceableUpload(stale));
       item = undefined;
     }
-    if (noteId !== undefined && (item !== shown || initial)) hear(noteId, block.id, item, editor, initial);
+    if (noteId !== undefined && (item !== shown || initial)) hearUpload(`${noteId}\n${block.id}`, item, () => blockUrl(editor, block.id), initial);
     if (item === shown && !force && !initial) return;
     shown = item;
     clearTimeout(timer);

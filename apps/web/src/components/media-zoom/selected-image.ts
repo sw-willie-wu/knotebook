@@ -11,6 +11,7 @@ export function selectedImageOf(view: EditorView | undefined): HTMLImageElement 
   if (!isNodeSelection(selection)) return null;
   const dom = view.nodeDOM(selection.from);
   if (!(dom instanceof HTMLElement)) return null;
+  if (selection.node.type.name === "inlineImage") return dom.querySelector<HTMLImageElement>("img");
   const content = dom.matches(IMAGE_CONTENT)
     ? dom
     : Array.from(dom.querySelectorAll<HTMLElement>(OWN_CONTENT)).find((el) => el.matches(IMAGE_CONTENT));

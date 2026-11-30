@@ -20,7 +20,10 @@ function selectionRule(): { selectors: string[]; body: string } {
   const css = readIndexCss();
   // Scan the whole file rather than take only the first match: if someone later adds another selectednode rule before it,
   // taking only the first would verify that one and lose its ability to discriminate the real override rule.
-  const matches = [...css.matchAll(/([^}]*ProseMirror-selectednode[^{}]*)\{([^}]*)\}/g)].filter((m) => /outline/.test(m[2]!));
+  // The table-cell image frame (cell-image-css.guard.test.ts) belongs to an inline node, not a block, so it is left out here.
+  const matches = [...css.matchAll(/([^}]*ProseMirror-selectednode[^{}]*)\{([^}]*)\}/g)].filter(
+    (m) => /outline/.test(m[2]!) && !m[1]!.includes("kb-cell-image"),
+  );
   expect(matches, "index.css 應**只有一條** ProseMirror-selectednode 的覆寫規則").toHaveLength(1);
   const match = matches[0]!;
   return {

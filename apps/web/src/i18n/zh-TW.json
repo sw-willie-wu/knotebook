@@ -870,6 +870,7 @@
     "upload_write_outdated": "檔案已上傳，但這個頁面已過期。請重新整理頁面後再加入檔案。",
     "upload_write_deleted": "檔案已上傳，但這篇筆記已被刪除。",
     "upload_session_unconfirmed": "無法確認你的登入狀態，請再試一次。",
+    "upload_not_image": "這個檔案不是圖片，不能放進表格格子。",
     "ai_not_configured": "尚未設定 AI",
     "provider_unavailable": "AI provider 無法使用——請管理員重新輸入 API key",
     "upstream_error": "AI 服務回傳錯誤",

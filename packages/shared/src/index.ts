@@ -14,6 +14,7 @@ export * from "./api-tokens.js";
 export * from "./last-active.js";
 export * from "./paths.js";
 export * from "./note-schema-config.js";
+export * from "./inline-image.js";
 export * from "./knowledge-schema.js";
 export * from "./knowledge.js";
 export * from "./knowledge-fields.js";

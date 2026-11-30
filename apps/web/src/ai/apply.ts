@@ -6,7 +6,9 @@ import {
   convertSiteLinks,
   findParseGuardFailure,
   findStructureError,
+  INLINE_IMAGE_TYPE,
   isBlankParseResult,
+  markCellImages,
   normalizeNoteColors,
   normalizeTableWidths,
   premergedHtml,
@@ -158,8 +160,9 @@ export function parseAiResult(editor: AnyEditor, markdown: string, deps: Omit<Ap
     const comments = applyKnowledgeComments(root, deps.placement, html);
     if ("error" in comments) return { invalid: "invalid_knowledge" };
     ({ assigned, props: written, unknownKeys } = comments);
+    const marked = markCellImages(root);
     // premergedHtml returns its input when nothing merges, so DOM edits have to be serialized first.
-    if (comments.changed) html = root.innerHTML;
+    if (comments.changed || marked) html = root.innerHTML;
   }
   let raw: AnyBlock[];
   try {
@@ -173,7 +176,8 @@ export function parseAiResult(editor: AnyEditor, markdown: string, deps: Omit<Ap
   if (!restoreKnowledgeProps(raw, written) || findStrayKnowledgeProps(raw, assigned)) return { invalid: "unsupported_block" };
   // The parsing DOM's base, not deps.siteOrigin (that one is only for site-link checks).
   const parsed = relativizeSiteUploads(normalizeTableWidths(restoreMermaidBlocks(raw)), new URL(document.baseURI).origin);
-  const shape = findStructureError(parsed, deps.placement);
+  const shape = findStructureError(parsed, deps.placement, document.baseURI);
+  if (shape === "cell_image_misplaced" || shape === "cell_image_url") return { invalid: "unsupported_block" };
   if (shape !== null) return { invalid: shape };
   // Unsupported colors reject the whole result: the editor wouldn't display them, so they must not be stored silently.
   if (normalizeNoteColors(parsed) !== null) return { invalid: "unsupported_color" };
@@ -249,11 +253,22 @@ export function anchorPlacement(editor: Pick<AnyEditor, "getParentBlock">, block
 
 const NON_TEXT_TYPES = new Set(["image", "audio", "video", "file"]);
 
+function hasCellImage(b: AnyBlock): boolean {
+  if (b.type !== "table") return false;
+  const rows = (b.content as { rows?: Array<{ cells?: unknown[] }> } | undefined)?.rows ?? [];
+  return rows.some((row) =>
+    (row.cells ?? []).some((cell) => {
+      const inline = Array.isArray(cell) ? cell : (cell as { content?: unknown } | null)?.content;
+      return Array.isArray(inline) && inline.some((n) => (n as { type?: unknown } | null)?.type === INLINE_IMAGE_TYPE);
+    }),
+  );
+}
+
 export function hasNonTextBlock(editor: AnyEditor, blockIds: string[]): boolean {
   const stack: AnyBlock[] = blockIds.map((id) => editor.getBlock(id)).filter((b): b is AnyBlock => b !== undefined);
   while (stack.length > 0) {
     const b = stack.pop()!;
-    if (NON_TEXT_TYPES.has(b.type)) return true;
+    if (NON_TEXT_TYPES.has(b.type) || hasCellImage(b)) return true;
     stack.push(...(b.children as AnyBlock[]));
   }
   return false;
@@ -265,7 +280,7 @@ export function applyAiResult(editor: AnyEditor, anchor: AiAnchor, prepared: Pre
   if (verdict !== "ok") return { ok: false, reason: verdict };
   // The check compares content, not position: if the anchor was indented or moved into a column during preview,
   // recheck structure where it is now, else it would write nested rows and break ids.
-  if (findStructureError(prepared.blocks, anchorPlacement(editor, anchor.blockIds)) !== null) return { ok: false, reason: "changed" };
+  if (findStructureError(prepared.blocks, anchorPlacement(editor, anchor.blockIds), document.baseURI) !== null) return { ok: false, reason: "changed" };
   // verifyAnchor already returned "missing" for absent ids, so getBlock is non-null here.
   const replacedSnapshot = anchor.blockIds.map((id) => editor.getBlock(id)!);
   const { insertedBlocks } = replaceBlocksKeepColumns(editor, anchor.blockIds, prepared.blocks);

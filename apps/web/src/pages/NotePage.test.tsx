@@ -854,6 +854,22 @@ describe("NotePage", () => {
       expect(screen.getByTestId(BAR)).toBeInTheDocument();
     });
 
+    it("focus moves into the cell image panel (portalled out of the editor): the editing toolbar stays and the browse bar does not come back", async () => {
+      await renderEditable();
+      act(() => screen.getByTestId("mock-content").focus());
+      expect(screen.getByTestId("mock-mobile-toolbar")).toBeInTheDocument();
+      const panel = document.createElement("div");
+      panel.setAttribute("data-cell-image-panel", "");
+      const input = document.createElement("input");
+      panel.appendChild(input);
+      document.body.appendChild(panel);
+      onTestFinished(() => panel.remove());
+      act(() => input.focus());
+      expect(document.activeElement).toBe(input);
+      expect(screen.getByTestId("mock-mobile-toolbar")).toBeInTheDocument();
+      expect(screen.queryByTestId(BAR)).toBeNull();
+    });
+
     it("bottom space (fabClearance) moves with the floating button: present when not editing; absent when focus is in the editing area; present again on returning to the title", async () => {
       await renderEditable();
       const editor = () => screen.getByTestId("note-editor");

@@ -309,6 +309,15 @@ describe("a failed item whose block no longer waits for it", () => {
     expect(getUploadItems()).toEqual([expect.objectContaining({ status: "uploading" })]);
   });
 
+  it("a table-cell image item with the same block id is neither shown on the block nor dropped when the block goes", async () => {
+    const { editor, el } = mount([paragraph, videoBlock()], { noteId: "note-1" });
+    putUpload(item({ inlineKey: "k1", status: "failed", error: interrupted() }));
+    expect(statusOf(el, "b1").style.display).toBe("none");
+    editor.removeBlocks(["b1"]);
+    await settle();
+    expect(getUploadItems()).toEqual([expect.objectContaining({ inlineKey: "k1", status: "failed" })]);
+  });
+
   it("an editor bound to no note, or to another note, touches nothing", async () => {
     const unbound = mount([paragraph, videoBlock()]);
     const other = mount([paragraph, videoBlock()], { noteId: "note-2" });
@@ -368,6 +377,23 @@ describe("upload changes announced to screen readers", () => {
     region()!.textContent = "";
     putUpload(item({ status: "unplaced", stored: true }));
     expect(region()!.textContent).toBe("");
+  });
+
+  it("hearUpload announces per slot: a block and a cell image of the same note don't overwrite each other's landing", async () => {
+    const { hearUpload } = await import("./upload-block-status");
+    const block = item({ id: "upload-1", status: "writing" });
+    const cell = item({ id: "upload-2", fileName: "shot.png", inlineKey: "k1", status: "writing" });
+    putUpload(block);
+    putUpload(cell);
+    hearUpload("note-1\nb1", block, () => "", true);
+    hearUpload("note-1\nk1", cell, () => "", true);
+    removeUpload("upload-2");
+    hearUpload("note-1\nk1", undefined, () => "/api/uploads/u2", false);
+    expect(region()!.textContent).toBe("shot.png uploaded");
+    region()!.textContent = "";
+    removeUpload("upload-1");
+    hearUpload("note-1\nb1", undefined, () => "/api/uploads/u1", false);
+    expect(region()!.textContent).toBe("clip.mp4 uploaded");
   });
 
   it("an item already in the queue when the block renders is not announced again", () => {

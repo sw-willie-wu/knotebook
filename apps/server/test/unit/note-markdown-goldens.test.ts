@@ -31,7 +31,7 @@ const docWith = async (blocks: AnyBlocks): Promise<Y.Doc> => {
   return doc;
 };
 
-const ROUND_TRIPS = ["exact", "text", "skip", "reject:unsupported_columns"] as const;
+const ROUND_TRIPS = ["exact", "text", "skip", "reject:unsupported_columns", "reject:unsupported_size"] as const;
 type GoldenCase = { id: string; roundTrip: (typeof ROUND_TRIPS)[number]; note?: string; blocks: AnyBlocks; markdown: string };
 const goldens = JSON.parse(readFileSync(new URL("../../../../packages/shared/test-fixtures/note-markdown-goldens.json", import.meta.url), "utf8")) as { cases: GoldenCase[] };
 const byId = (id: string): GoldenCase => {

@@ -14,6 +14,7 @@ import type { EditorRef } from "@/components/wikilink/menu";
 import { dragMoves, edgeTargetAt, insideAny, isEmptyParagraph, type DraggedBlocks, type EdgeTarget } from "./drag-geometry";
 import { draggedBlocksOf } from "./drag-source";
 import { buildInsert, selectionBase, textSelectionNear, type InsertPlan } from "./edge-drop-insert";
+import { markGutterMovedDrop } from "./paste-rule";
 import { findNodeById, type PMNodeLike } from "./position";
 import { asUndoStep } from "./undo-step";
 import { addColumnWidths, equalHeightWidths } from "./widths";
@@ -88,7 +89,7 @@ function planFor(view: EditorView, predicted: PMNode, target: EdgeTarget, xNodes
  * After an undo, y-prosemirror restores the "pre-operation selection" by relative position on the next redo; if another block then sits where X was,
  * that whole block gets selected. Replace X's NodeSelection with a text selection first (selection only, nothing written to Yjs).
  */
-function collapseNodeSelection(view: EditorView): void {
+export function collapseNodeSelection(view: EditorView): void {
   const sel = view.state.selection;
   if (!("node" in sel)) return;
   const text = textSelectionNear(sel, sel.$from);
@@ -166,7 +167,7 @@ function flattenX(nodes: readonly PMNode[]): PMNode[] {
   return out;
 }
 
-function isBlockMove(editor: AnyEditor, view: EditorView, event: DragEvent, dragged: DraggedBlocks | null): dragged is DraggedBlocks {
+export function isBlockMove(editor: AnyEditor, view: EditorView, event: DragEvent, dragged: DraggedBlocks | null): dragged is DraggedBlocks {
   return dragged != null && editor.isEditable && view.dragging != null && dragMoves(view, event) && (event as { synthetic?: boolean }).synthetic !== true;
 }
 
@@ -371,6 +372,7 @@ function nearestChild(
 // y stays on its side (upper half → upper quarter) so core's midline before/after decision matches a pointer beside B. A native DragEvent's coordinates are
 // prototype getters, so same-named own properties override them.
 function moveInto(event: DragEvent, rect: DOMRect): void {
+  markGutterMovedDrop(event);
   const mid = (rect.top + rect.bottom) / 2;
   const y = event.clientY < mid ? (rect.top + mid) / 2 : (mid + rect.bottom) / 2;
   Object.defineProperty(event, "clientX", { value: (rect.left + rect.right) / 2, configurable: true });

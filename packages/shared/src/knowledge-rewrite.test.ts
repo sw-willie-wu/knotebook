@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignInlineText } from "./block-align.js";
+import { alignInlineText, alignItemOf } from "./block-align.js";
 import { KNOWLEDGE_ID_RE, knowledgeStateOf, type KnowledgeInfo, type KnowledgeStatus } from "./knowledge.js";
 import { KNOWLEDGE_CUSTOM_JSON_MAX, type KnowledgeMemberMaps } from "./knowledge-custom.js";
 import {
@@ -29,6 +29,15 @@ describe("alignInlineText", () => {
     expect(alignInlineText([{ type: "wikilink", props: { label: "Label", targetNoteId: NOTE, anchorBlockId: "x" } }])).toBe("Label");
     expect(alignInlineText([{ type: "wikilink", props: { targetNoteId: NOTE, anchorBlockId: "x" } }])).toBe(`[[${NOTE}#x]]`);
     expect(alignInlineText("not an array")).toBe("");
+  });
+
+  it("AL1 a table-cell image counts as its url, so two tables that differ only in an image url get different keys", () => {
+    expect(alignInlineText([{ type: "text", text: "a" }, { type: "inlineImage", props: { url: "/u" } }])).toContain("/u");
+    const table = (url: string) => ({
+      type: "table",
+      content: { type: "tableContent", rows: [{ cells: [{ type: "tableCell", content: [{ type: "inlineImage", props: { url, name: "", width: 200 } }] }, "b"] }] },
+    });
+    expect(alignItemOf(table("/api/uploads/a")).key).not.toBe(alignItemOf(table("/api/uploads/b")).key);
   });
 });
 

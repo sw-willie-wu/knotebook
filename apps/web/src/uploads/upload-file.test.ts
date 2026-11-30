@@ -24,7 +24,7 @@ vi.mock("@/collab/note-connection", async (importOriginal) => ({
   }),
 }));
 
-const { createUploadFile } = await import("./upload-file");
+const { createUploadFile, startCellImageUpload } = await import("./upload-file");
 const { createPrecheckCtxProvider } = await import("./precheck");
 const { resetUploadRunnerForTest } = await import("./upload-runner");
 const store = await import("./upload-queue-store");
@@ -213,6 +213,38 @@ describe("createUploadFile", () => {
     lastXhr().respond(409, { error: { code: "storage_quota_exceeded", message: "x" }, storage: { incomingBytes: null, usedBytes: 1572864, quotaBytes: 1048576 } });
     await flush();
     expect(toastMock).toHaveBeenCalledWith({ title: "t:errors.storage_quota_exceeded", description: 't:storage.quotaDetail:{"used":"1.5 MB","quota":"1 MB"}' });
+  });
+
+  it("UF-CI1 a table-cell image: queued for the table with its key; a failure with the note on screen doesn't toast, off screen it toasts once", async () => {
+    const opts = { noteId: "note-1", translate, precheckCtx: ctx() };
+    onScreen.value = true;
+    startCellImageUpload(opts, fileOf("a.png", 1, "image/png"), "t1", "k1");
+    await flush();
+    expect(store.getUploadItems()).toMatchObject([{ noteId: "note-1", blockId: "t1", inlineKey: "k1", expectedUrl: "", status: "uploading" }]);
+    lastXhr().respond(415, { error: { code: "unsupported_media_type", message: "nope" } });
+    await flush();
+    expect(toastMock).not.toHaveBeenCalled();
+    expect(store.getUploadItems()[0]).toMatchObject({ inlineKey: "k1", status: "failed" });
+
+    onScreen.value = false;
+    startCellImageUpload(opts, fileOf("b.png", 1, "image/png"), "t1", "k2");
+    await flush();
+    lastXhr().respond(500, { error: { code: "internal", message: "x" } });
+    await flush();
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledWith({ title: "t:errors.internal" });
+    expect(store.getUploadItems().map((i) => [i.inlineKey, i.status])).toEqual([
+      ["k1", "failed"],
+      ["k2", "failed"],
+    ]);
+  });
+
+  it("UF-CI1 a refused cell image is recorded for its placeholder to show the reason", async () => {
+    startCellImageUpload({ noteId: "note-1", translate, precheckCtx: ctx() }, fileOf("huge.png", 50 * MIB, "image/png"), "t1", "k1");
+    await flush();
+    expect(FakeXhr.instances).toHaveLength(0);
+    expect(store.getUploadItems()).toMatchObject([{ blockId: "t1", inlineKey: "k1", status: "failed", precheck: { reason: "tooLarge" } }]);
+    expect(toastMock).not.toHaveBeenCalled();
   });
 
   it("an upload replaced by a newer pick for the same block doesn't toast", async () => {

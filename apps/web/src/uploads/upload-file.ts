@@ -51,16 +51,23 @@ export interface CreateUploadFileOptions {
  * shows progress, a refusal or a failure, so nothing is removed here.
  */
 export function createUploadFile(opts: CreateUploadFileOptions): (file: File, blockId?: string) => Promise<{ props: { name: string } }> {
-  const { noteId, translate, precheckCtx } = opts;
   return async (file, blockId) => {
-    if (blockId !== undefined) {
-      void startUpload({ noteId, blockId, file, expectedUrl: "", precheckCtx }).then(
-        (started) => {
-          if (started.ok) toastWhenItFails(started.id, noteId, file, translate);
-        },
-        () => {},
-      );
-    }
+    if (blockId !== undefined) startWatched(opts, file, blockId, undefined);
     return { props: { name: file.name } };
   };
+}
+
+/** The placeholder with this `uploadKey` shows progress, a refusal or a failure in place, like a file block. */
+export function startCellImageUpload(opts: CreateUploadFileOptions, file: File, tableBlockId: string, inlineKey: string): void {
+  startWatched(opts, file, tableBlockId, inlineKey);
+}
+
+function startWatched(opts: CreateUploadFileOptions, file: File, blockId: string, inlineKey: string | undefined): void {
+  const { noteId, translate, precheckCtx } = opts;
+  void startUpload({ noteId, blockId, inlineKey, file, expectedUrl: "", precheckCtx }).then(
+    (started) => {
+      if (started.ok) toastWhenItFails(started.id, noteId, file, translate);
+    },
+    () => {},
+  );
 }

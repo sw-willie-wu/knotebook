@@ -2,10 +2,11 @@
 // (`findStructureError`, run on blocks). Needs a DOM: reuses `rt.installGlobals()`.
 import { readFileSync } from "node:fs";
 import { markdownToHTML } from "@blocknote/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { COLUMNS_OPEN_TAG, checkNoteMarkdownSyntax, findStructureError, syntaxCheckRoot } from "@knotebook/shared";
 import type { MarkdownPlacement } from "@knotebook/shared";
+import { parseMarkdownForNote } from "../../src/notes/editing/markdown.js";
 import { EditingRuntime } from "../../src/notes/editing/runtime.js";
 import { EditorSession } from "../../src/notes/editing/session.js";
 
@@ -183,7 +184,7 @@ describe("rejected: image width", () => {
     ["src before alt", '<figure><img src="/x" alt="a" width="300"></figure>\n'],
     ["img with an extra data-name", '<figure><img alt="a" src="/x" width="300" data-name="n"></figure>\n'],
     ["figure with an extra class", '<figure class="c"><img src="/x" width="300"></figure>\n'],
-    ["img with width inside a table cell", tableMd('<th><img src="/x" width="160"></th><th>b</th>', "<td>c</td><td>d</td>")],
+    ["figure img with width inside a table cell", tableMd('<th><figure><img src="/x" width="160"></figure></th><th>b</th>', "<td>c</td><td>d</td>")],
     ["two imgs in a figure", '<figure><img src="/x" width="300"><img src="/y" width="300"></figure>\n'],
   ])("%s -> unsupported_size", (_name, md) => {
     expect(chk(md)).toEqual(SIZE);
@@ -396,5 +397,122 @@ describe("structure check findStructureError", () => {
       cur = next;
     }
     expect(findStructureError([root], "top")).toBeNull();
+  });
+});
+
+const UPLOAD = "/api/uploads/0f8e1c9a-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+const IMG_OK = `<img alt="a" src="${UPLOAD}" width="200">`;
+const pipeCell = (cell: string) => `| h |\n| --- |\n| ${cell} |\n`;
+const htmlCell = (cell: string) => `<table><tr><td>${cell}</td></tr></table>\n`;
+
+async function write(md: string) {
+  const s = await EditorSession.open(rt, new Y.Doc());
+  try {
+    return parseMarkdownForNote(s.editor, md, [], "http://localhost");
+  } finally {
+    s.close();
+  }
+}
+
+const cellContents = (bs: B[]): B[][] =>
+  bs.flatMap(b => [
+    ...(b.type === "table" ? b.content.rows.flatMap((r: B) => r.cells.map((c: B) => (Array.isArray(c) ? c : c.content))) : []),
+    ...cellContents(b.children ?? []),
+  ]);
+const cellImagesOf = (r: B): Array<{ url: string; name: string; width: number }> => {
+  expect(r).toHaveProperty("blocks");
+  return cellContents(r.blocks)
+    .flat()
+    .filter(n => n.type === "inlineImage")
+    .map(n => ({ url: n.props.url, name: n.props.name, width: n.props.width }));
+};
+
+const cellImg = (url: string, width = 200): B => ({ type: "inlineImage", props: { url, name: "", width, uploadKey: "" } });
+const TI = (cells: B[][], columnWidths: Array<number | undefined> = cells.map(() => undefined)): B => ({
+  type: "table",
+  props: {},
+  content: { type: "tableContent", columnWidths, rows: [{ cells: cells.map(content => ({ type: "tableCell", props: {}, content })) }] },
+  children: [],
+});
+const PI = (url: string): B => ({ type: "paragraph", props: {}, content: [{ type: "text", text: "x", styles: {} }, cellImg(url)], children: [] });
+
+describe("cell images", () => {
+  it.each([
+    ["alt, src and width", pipeCell(IMG_OK), { url: UPLOAD, name: "a", width: 200 }],
+    ["src and width", pipeCell(`<img src="${UPLOAD}" width="200">`), { url: UPLOAD, name: "", width: 200 }],
+    ["a markdown image", pipeCell(`![a](${UPLOAD})`), { url: UPLOAD, name: "a", width: 160 }],
+    ["a hand-written td > p > img", htmlCell(`<p>${IMG_OK}</p>`), { url: UPLOAD, name: "a", width: 200 }],
+    ["a header cell", `| ${IMG_OK} |\n| --- |\n| x |\n`, { url: UPLOAD, name: "a", width: 200 }],
+  ])("WR1 %s in a table cell is written as a cell image with its width and name", async (_name, md, image) => {
+    expect(cellImagesOf(await write(md))).toEqual([image]);
+  });
+
+  it.each([
+    ["src before alt", pipeCell(`<img src="${UPLOAD}" alt="a" width="200">`)],
+    ["an extra title", pipeCell(`<img alt="a" src="${UPLOAD}" width="200" title="t">`)],
+    ["width 31", pipeCell(`<img alt="a" src="${UPLOAD}" width="31">`)],
+    ["width 4001", pipeCell(`<img alt="a" src="${UPLOAD}" width="4001">`)],
+    ["width 200.5", pipeCell(`<img alt="a" src="${UPLOAD}" width="200.5">`)],
+    ["inside a link", pipeCell(`<a href="/x">${IMG_OK}</a>`)],
+    ["inside bold", pipeCell(`<strong>${IMG_OK}</strong>`)],
+    ["inside a figure", htmlCell(`<figure>${IMG_OK}</figure>`)],
+    ["in a paragraph that is not directly in the cell", htmlCell(`<div><p>${IMG_OK}</p></div>`)],
+  ])("WR2 a cell img with a width, %s -> unsupported_size", async (_name, md) => {
+    expect(await write(md)).toEqual({ error: "unsupported_size" });
+  });
+
+  it("WR3 a marked img outside any table -> unsupported_block / editor_internal", async () => {
+    expect(await write('<p><img data-inline-content-type="inlineImage" src="https://x/y.png"></p>\n')).toEqual({ error: "unsupported_block", detail: "editor_internal" });
+  });
+
+  it("WR4 a cell image with a javascript: address -> unsupported_block / unsafe_url", async () => {
+    expect(await write(pipeCell('<img alt="a" src="javascript:alert(1)" width="200">'))).toEqual({ error: "unsupported_block", detail: "unsafe_url" });
+  });
+
+  it("WR5 precedence: columns, then a misplaced cell image, then a bad cell image address, then size, whatever is reached first", () => {
+    // The walk pops the last top-level block first, so the later block's error is met before the columnList's.
+    expect(findStructureError([L(C(1)), TI([[cellImg("javascript:x")]])], "top", "http://localhost/")).toBe("unsupported_columns");
+    expect(findStructureError([L(C(1)), PI(UPLOAD)], "top", "http://localhost/")).toBe("unsupported_columns");
+    expect(findStructureError([PI(UPLOAD), TI([[cellImg("javascript:x")]]), T([31])], "top", "http://localhost/")).toBe("cell_image_misplaced");
+    expect(findStructureError([TI([[cellImg("javascript:x")]]), T([31])], "top", "http://localhost/")).toBe("cell_image_url");
+    expect(findStructureError([L(C(1)), TI([[cellImg(UPLOAD, 31)]])], "top", "http://localhost/")).toBe("unsupported_columns");
+  });
+
+  it("WR5b each cell image check alone, in both cell shapes; an empty address counts as a bad one", () => {
+    const arrayCells: B = { type: "table", props: {}, content: { type: "tableContent", columnWidths: [undefined], rows: [{ cells: [[cellImg("javascript:x")]] }] }, children: [] };
+    expect(findStructureError([arrayCells], "top", "http://localhost/")).toBe("cell_image_url");
+    expect(findStructureError([TI([[cellImg("")]])], "top", "http://localhost/")).toBe("cell_image_url");
+    expect(findStructureError([TI([[cellImg(UPLOAD, 31)]])], "top", "http://localhost/")).toBe("unsupported_size");
+    expect(findStructureError([TI([[cellImg(UPLOAD, 200.5)]])], "top", "http://localhost/")).toBe("unsupported_size");
+    expect(findStructureError([P("p", [PI(UPLOAD)])], "top", "http://localhost/")).toBe("cell_image_misplaced");
+    expect(findStructureError([TI([[cellImg(UPLOAD)], [{ type: "text", text: "x", styles: {} }, cellImg("https://x/y.png", 4000)]])], "top", "http://localhost/")).toBeNull();
+  });
+
+  it("WR5c without a base, a relative cell image address is judged against the document's base", () => {
+    expect(findStructureError([TI([[cellImg(UPLOAD)]])], "top")).toBeNull();
+    expect(findStructureError([TI([[cellImg("javascript:x")]])], "top")).toBe("cell_image_url");
+  });
+
+  it("WR6 with <plaintext> in the markdown, cell images are not marked: the write succeeds without them", async () => {
+    const md = `| a | b |\n| --- | --- |\n| ${IMG_OK} | ![a](${UPLOAD}) |\n\n<plaintext>z\n`;
+    expect(cellImagesOf(await write(md))).toEqual([]);
+  });
+
+  it("WR7 without cell images the HTML handed to the parser is not re-serialized", async () => {
+    const md = "<TABLE><TR><TD>x</TD></TR></TABLE>\n\n<p class=a>y</p>\n";
+    const s = await EditorSession.open(rt, new Y.Doc());
+    try {
+      const spy = vi.spyOn(s.editor, "tryParseHTMLToBlocks");
+      expect(parseMarkdownForNote(s.editor, md, [], "http://localhost")).toHaveProperty("blocks");
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]![0]).toBe("<TABLE><TR><TD>x</TD></TR></TABLE><p class=a>y</p>");
+    } finally {
+      s.close();
+    }
+  });
+
+  it("WR8 an alt with <b> and > reads back unchanged after marking re-serializes the HTML", async () => {
+    const name = "<b>x</b> > y";
+    expect(cellImagesOf(await write(pipeCell(`<img alt="${name}" src="${UPLOAD}" width="200">`)))).toEqual([{ url: UPLOAD, name, width: 200 }]);
   });
 });

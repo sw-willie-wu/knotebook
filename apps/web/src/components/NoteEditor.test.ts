@@ -301,6 +301,12 @@ describe("buildNoteEditorOptions", () => {
     expect(extensions.map((ext: { name: string }) => ext.name)).toContain("knotebookCodeBlockCaret");
   });
 
+  // Same: `cell-image/keymap.test.ts` mounts its own editor (Backspace/Delete next to a table cell image).
+  it("_tiptapOptions.extensions has the cell image key extension", () => {
+    const extensions = build()._tiptapOptions.extensions;
+    expect(extensions.map((ext: { name: string }) => ext.name)).toContain("knotebookCellImageKeymap");
+  });
+
   // Same: `edge-keymap.test.ts` mounts its own editor (column-start Backspace / column-end Delete).
   it("_tiptapOptions.extensions has the side-by-side column-start/column-end key extension", () => {
     const extensions = build()._tiptapOptions.extensions;

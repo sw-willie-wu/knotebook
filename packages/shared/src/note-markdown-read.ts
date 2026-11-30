@@ -15,6 +15,7 @@ import { isShownColor } from "./note-colors.js";
 import { buildMediaElement, isBuiltMediaElement, isMediaBlockWithUrl, type MediaBlockLike } from "./note-media-html.js";
 import { mapBlocksCow } from "./note-markdown-write.js";
 import { safeMediaUrl } from "./note-schema-config.js";
+import { CELL_IMAGE_PENDING_ATTR, INLINE_IMAGE_DEFAULT_WIDTH, isCellImageElement } from "./inline-image.js";
 import { clampSizePx } from "./note-sizes.js";
 import { unescapeAttributeAngles } from "./serialized-html.js";
 import { escapeLinkText, lessThanOpensMarkup } from "./site-link.js";
@@ -61,8 +62,31 @@ const isSizedTable = (el: Element): boolean =>
   el.tagName === "TABLE" &&
   Array.from((el as HTMLTableElement).rows[0]?.cells ?? []).some(c => (c.getAttribute("colwidth") ?? "").split(",").some(s => clampSizePx(Number(s)) !== null));
 const hasSizes = (root: Element): boolean => elementsOf(root).some(el => imageWidth(el) !== null || isSizedTable(el));
+const cellImagesOf = (root: Element): Element[] => elementsOf(root).filter(el => el.tagName === "IMG" && isCellImageElement(el));
+const hasCellImages = (root: Element): boolean => cellImagesOf(root).length > 0;
 /** Media blocks go out as HTML like sized images: the converter would add `controls` and drop `data-name` and `width`. */
 const hasMedia = (root: Element): boolean => elementsOf(root).some(isBuiltMediaElement);
+
+function cellImageElement(img: Element): HTMLImageElement {
+  const out = document.createElement("img");
+  const alt = img.getAttribute("alt") ?? "";
+  if (alt !== "") out.setAttribute("alt", alt);
+  out.setAttribute("src", img.getAttribute("src") ?? "");
+  out.setAttribute("width", String(clampSizePx(Number(img.getAttribute("width"))) ?? INLINE_IMAGE_DEFAULT_WIDTH));
+  return out;
+}
+
+/** In a pipe table `|` would end the cell and a newline would end the row. */
+function cellImageTag(img: Element, pipe: boolean): string {
+  const html = unescapeAttributeAngles(cellImageElement(img).outerHTML).replace(/\n/g, "&#10;");
+  return pipe ? html.replace(/\|/g, "&#124;") : html;
+}
+
+function removePendingCellImages(root: ParentNode): boolean {
+  const pending = Array.from(root.querySelectorAll(`span[data-inline-content-type="inlineImage"][${CELL_IMAGE_PENDING_ATTR}]`));
+  for (const el of pending) el.remove();
+  return pending.length > 0;
+}
 
 function normalizeSizes(box: Element): void {
   for (const table of Array.from(box.querySelectorAll("table"))) {
@@ -97,6 +121,7 @@ function normalizeSizes(box: Element): void {
     }
     (fig ?? img).replaceWith(figure);
   }
+  for (const img of cellImagesOf(box)) img.replaceWith(cellImageElement(img));
 }
 
 function rewrite(box: Element): void {
@@ -171,6 +196,15 @@ function tokenizeInlineColors(root: Element, tokens: Map<string, string>): void 
       done.add(el);
       el.replaceWith(...Array.from(el.childNodes));
     }
+  }
+}
+
+// Same placeholders as inline colors: the converter would turn an `<img>` into `![]()` and drop its width.
+function tokenizeCellImages(root: Element, tokens: Map<string, string>): void {
+  for (const img of cellImagesOf(root)) {
+    const token = `${TOKEN_OPEN}${tokens.size}${TOKEN_CLOSE}`;
+    tokens.set(token, cellImageTag(img, true));
+    img.replaceWith(document.createTextNode(token));
   }
 }
 
@@ -367,8 +401,9 @@ const kindOf = (n: Node): Kind => {
   if (n.nodeType !== 1) return "none";
   const el = n as Element;
   if (isRow(el)) return "row";
-  if (hasBlockColor(el) || hasSizes(el) || hasMedia(el)) return "block";
-  return colorSpans(el).length > 0 ? "inline" : "none";
+  // A table under `<details>` can't be tokenized: the converter would rewrite the `<details>` and its `<img>`.
+  if (hasBlockColor(el) || hasSizes(el) || hasMedia(el) || (el.tagName !== "TABLE" && hasCellImages(el))) return "block";
+  return colorSpans(el).length > 0 || (el.tagName === "TABLE" && hasCellImages(el)) ? "inline" : "none";
 };
 type Ctx = { tokens: Map<string, string>; inlineOk: boolean; brToken: string | null; breaks: number };
 
@@ -395,7 +430,10 @@ function serializeNodes(nodes: Node[], ctx: Ctx): string {
       return;
     }
     prepareForMarkdown(n as Element, ctx);
-    if (kinds[i] === "inline") tokenizeInlineColors(n as Element, ctx.tokens);
+    if (kinds[i] === "inline") {
+      tokenizeInlineColors(n as Element, ctx.tokens);
+      tokenizeCellImages(n as Element, ctx.tokens);
+    }
     escapeNoteLinkText(n);
     run.push(n);
   });
@@ -494,8 +532,10 @@ function containsMedia(blocks: readonly unknown[]): boolean {
 
 function convertBlocks(editor: AnyEditor, blocks: Blocks): string {
   const { raw, tpl } = exportWithMedia(editor, blocks);
+  const pendingRemoved = removePendingCellImages(tpl.content);
   // Comments are the only way knowledge reaches markdown, so whatever the exported HTML carries is dropped no matter how the schema exports it.
-  const html = /data-knowledge-/i.test(raw) && stripKnowledgeDataAttrs(tpl.content) ? tpl.innerHTML : raw;
+  const knowledgeStripped = /data-knowledge-/i.test(raw) && stripKnowledgeDataAttrs(tpl.content);
+  const html = knowledgeStripped || pendingRemoved ? tpl.innerHTML : raw;
   const text = tpl.content.textContent ?? "";
   // Placeholder chars already in the text: fall back to HTML for inline colors rather than risk a wrong replace.
   const inlineOk = !text.includes(TOKEN_OPEN) && !text.includes(TOKEN_CLOSE);

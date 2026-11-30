@@ -15,5 +15,10 @@
     "announceStart": "正在上傳 {{name}}",
     "announce": "{{name}}：{{text}}",
     "announceDone": "{{name}} 已上傳"
+  },
+  "cellImage": {
+    "notUploaded": "圖片尚未上傳",
+    "panelLabel": "在這個表格格子放圖片",
+    "positionGone": "表格格子已不在，圖片沒有放進去。"
   }
 }

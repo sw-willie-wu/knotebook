@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { YDOC_FRAGMENT } from "@knotebook/shared";
 import { cloneForCopy, rewriteUploadUrls } from "../../src/notes/copy-doc.js";
+import { EditingRuntime } from "../../src/notes/editing/runtime.js";
+import { EditorSession } from "../../src/notes/editing/session.js";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
 const U2 = "22222222-2222-4222-8222-222222222222";
@@ -58,5 +60,37 @@ describe("cloneForCopy/rewriteUploadUrls (#175)", () => {
     const src = readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     expect(src).toContain("copyNoteInTx"); // reads the right file (comment stripping did not strip everything)
     expect(src).not.toMatch(/updatedAt|updated_at/);
+  });
+  it("CD1 a table-cell image's /api/uploads/<id> is collected and rewritten to the new id; name and width stay", async () => {
+    const rt = new EditingRuntime({ baseUrl: "http://localhost/" });
+    rt.installGlobals();
+    const image = (url: string) => ({ type: "inlineImage", props: { url, name: "a", width: 240 } });
+    const src = new Y.Doc();
+    const s = await EditorSession.open(rt, src);
+    try {
+      s.editor.replaceBlocks(s.editor.document, [
+        { type: "table", content: { type: "tableContent", rows: [{ cells: [{ type: "tableCell", content: [image(`/api/uploads/${U1}`)] }, { type: "tableCell", content: [{ type: "text", text: "t", styles: {} }, image(`/api/uploads/${U1}`)] }] }] } },
+      ] as never);
+    } finally {
+      s.close();
+    }
+    const copy = cloneForCopy(src);
+    expect([...copy.uploadNodes.keys()]).toEqual([U1]);
+    expect(copy.uploadNodes.get(U1)!.map(n => n.nodeName)).toEqual(["inlineImage", "inlineImage"]);
+    const N1 = "33333333-3333-4333-8333-333333333333";
+    rewriteUploadUrls(copy, new Map([[U1, N1]]));
+    const r = await EditorSession.open(rt, copy.doc);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote table content is untyped here
+      const t = r.editor.document[0] as any;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same as above
+      const imgs = t.content.rows[0].cells.flatMap((c: any) => c.content).filter((n: any) => n.type === "inlineImage").map((n: any) => n.props);
+      expect(imgs).toEqual([
+        { url: `/api/uploads/${N1}`, name: "a", width: 240, uploadKey: "" },
+        { url: `/api/uploads/${N1}`, name: "a", width: 240, uploadKey: "" },
+      ]);
+    } finally {
+      r.close();
+    }
   });
 });

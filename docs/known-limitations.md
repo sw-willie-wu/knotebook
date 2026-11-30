@@ -8,7 +8,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 ## Editing notes
 
-[Editing notes](./known-limitations/editor.md): undo and redo, dragging blocks, the heading outline, block handles, custom colors and pasting text.
+[Editing notes](./known-limitations/editor.md): undo and redo, dragging blocks, the heading outline, block handles, custom colors, pasting text and images in table cells.
 
 - [Redoing across an "undone to empty" boundary while a collaborator is typing can leave a stray empty block.](./known-limitations/editor.md)
 - [A collaborator's edits to the blocks you are dragging can be lost.](./known-limitations/editor.md)
@@ -23,6 +23,22 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [On a window between 640px and 767px wide, a block's hover handles are partially clipped.](./known-limitations/editor.md)
 - [On a window narrower than 640px, three block actions have no entry point.](./known-limitations/editor.md)
 - [A note with thousands of distinct custom colors loads more slowly.](./known-limitations/editor.md)
+- [An image in a table cell has no caption, link or color of its own.](./known-limitations/editor.md#images-in-table-cells)
+- [An image in a cell can be dragged only once it is selected, and not while it is still uploading.](./known-limitations/editor.md#images-in-table-cells)
+- [Dragging an image in a cell while someone else is typing can lose their typing.](./known-limitations/editor.md#images-in-table-cells)
+- [When someone adds an image in the middle of a cell's text while you type at the end of that cell, your typing can land just before the image.](./known-limitations/editor.md#images-in-table-cells)
+- [Text copied from a cell with images in it and pasted outside a table cell has links in place of the images.](./known-limitations/editor.md#images-in-table-cells)
+- [A column without a set width is at least as wide as the widest image in it.](./known-limitations/editor.md#images-in-table-cells)
+- [An image that is still uploading keeps its 160 pixels even in a narrower column with a set width.](./known-limitations/editor.md#images-in-table-cells)
+- [An image in a cell that is still uploading shows its progress only in the tab that uploads it.](./known-limitations/editor.md#images-in-table-cells)
+- [Undoing the adding of an image that is still uploading doesn't stop the upload.](./known-limitations/editor.md#images-in-table-cells)
+- [In a table pasted from a web page, images 2 pixels wide or high or smaller are left out, and the others get the width the page writes, or 160 pixels.](./known-limitations/editor.md#images-in-table-cells)
+- [In a table cell, the `/` menu's items that add a block put that block after the table.](./known-limitations/editor.md#images-in-table-cells)
+- [Dragging an image block over a cell's text near the table's left or right edge puts the image in the cell.](./known-limitations/editor.md#images-in-table-cells)
+- [A table with images dragged in from a web page and dropped on a cell doesn't go into that cell.](./known-limitations/editor.md#images-in-table-cells)
+- [An image block pasted into a cell together with other blocks is left out.](./known-limitations/editor.md#images-in-table-cells)
+- [An image in a table cell whose address is neither http(s) nor relative can't be written back over the API and MCP.](./known-limitations/editor.md#images-in-table-cells)
+- [Rolling back to an earlier version deletes images in table cells.](./known-limitations/editor.md#images-in-table-cells)
 
 ## Links and links to notes
 
@@ -571,6 +587,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A fingerprint is concurrency protection, not permission protection.](./known-limitations/api-writes.md)
 - [Over the API and MCP, some spaces don't survive writing what you read back, and code can't carry a color.](./known-limitations/api-writes.md)
 - [A list or table with block or cell colors reads back as HTML as a whole.](./known-limitations/api-writes.md)
+- [A table indented under a list item or a paragraph comes back at the top level when its section is written back.](./known-limitations/api-writes.md)
 - [Some image widths don't travel over the API and MCP, and sizes not written in the form reading gives are refused.](./known-limitations/api-writes.md)
 - [Over MCP or the API, a link to a note with no text of its own can still get the note's old title as its own text when it is written back.](./known-limitations/api-writes.md)
 - [`edit_note`'s reply carries fingerprints only for the page its change landed on.](./known-limitations/api-writes.md)

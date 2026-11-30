@@ -3,6 +3,7 @@ import { render, waitFor } from "@testing-library/react";
 import { useCreateBlockNote } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
 import { noteSchema } from "@/collab/schema";
+import { selectCellImage, tableWithImages } from "@/test/cell-image-fixtures";
 import { selectedImageOf } from "./selected-image";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- editor ref generic triple, a repo convention
@@ -19,6 +20,7 @@ function Host() {
         props: { url: "/api/uploads/outer.png", name: "outer.png" },
         children: [{ type: "image", props: { url: "/api/uploads/inner.png", name: "inner.png" } }],
       },
+      tableWithImages([[["a", { url: "/api/uploads/cell.png", name: "cell.png", width: 160 }, { url: "", uploadKey: "k1", width: 160 }]]]),
     ],
     resolveFileUrl: (url: string) => Promise.resolve(url),
   });
@@ -62,6 +64,34 @@ describe("selectedImageOf", () => {
     await waitFor(() => expect(container.querySelectorAll("img.bn-visual-media")).toHaveLength(3));
     const view = current.prosemirrorView;
     current._tiptapEditor.commands.setTextSelection(3);
+    expect(selectedImageOf(view)).toBeNull();
+  });
+
+  it("ZM2 a NodeSelection on a cell image returns that img", async () => {
+    const { container } = render(<Host />);
+    await waitFor(() => expect(container.querySelector(".kb-cell-image img")).not.toBeNull());
+    const view = current.prosemirrorView;
+    const positions: number[] = [];
+    view.state.doc.descendants((node: { type: { name: string }; attrs: { url: string } }, p: number) => {
+      if (node.type.name === "inlineImage" && node.attrs.url !== "") positions.push(p);
+    });
+    expect(positions).toHaveLength(1);
+    selectCellImage(current, positions[0]!);
+    const found = selectedImageOf(view);
+    expect(found).not.toBeNull();
+    expect(found).toBe(container.querySelector(".kb-cell-image img"));
+  });
+
+  it("ZM2 a NodeSelection on a cell image placeholder (no img) gives null", async () => {
+    const { container } = render(<Host />);
+    await waitFor(() => expect(container.querySelector(".kb-cell-image[data-kb-pending]")).not.toBeNull());
+    const view = current.prosemirrorView;
+    const positions: number[] = [];
+    view.state.doc.descendants((node: { type: { name: string }; attrs: { url: string } }, p: number) => {
+      if (node.type.name === "inlineImage" && node.attrs.url === "") positions.push(p);
+    });
+    expect(positions).toHaveLength(1);
+    selectCellImage(current, positions[0]!);
     expect(selectedImageOf(view)).toBeNull();
   });
 
