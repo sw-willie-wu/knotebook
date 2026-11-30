@@ -164,6 +164,16 @@
       "markdown": "[\\[Draft\\] a\\_b](/notes/11111111-1111-4111-8111-111111111111)\n\n```mermaid\ngraph TD; A-->B;\n```\n"
     },
     {
+      "id": "G0-math",
+      "roundTrip": "exact",
+      "note": "#338: the headless math spec reads a formula as a ```math fence with its source verbatim (underscores, backslashes, several lines), and writing it back restores the math block.",
+      "blocks": [
+        { "id": "g0m-p", "type": "paragraph", "content": "Euler" },
+        { "id": "g0m-math", "type": "math", "props": { "tex": "\\frac{a_1}{b} \\le x^2\n\\sum_{i} w_i" } }
+      ],
+      "markdown": "Euler\n\n```math\n\\frac{a_1}{b} \\le x^2\n\\sum_{i} w_i\n```\n"
+    },
+    {
       "id": "G0-merged",
       "roundTrip": "skip",
       "note": "pipe table 表達不了合併格，寫回本來就丟合併（現行行為）。",
