@@ -63,8 +63,8 @@ for (const [id, spec] of Object.entries(SUPPORTED_LANGUAGES)) {
 /**
  * Resolves a code block language name or alias to its canonical lowercase `SUPPORTED_LANGUAGES` id
  * without regard to case or surrounding whitespace. Returns `undefined` for empty or unsupported
- * names (including `"mermaid"`, which is a diagram block, and `"tex"`, which is deliberately not an
- * alias for `"latex"`).
+ * names (including `"mermaid"` and `"math"`, which are a diagram block and a formula block, not code block
+ * languages, and `"tex"`, which is deliberately not an alias for `"latex"`).
  */
 export function resolveCodeBlockLanguage(raw: string | null | undefined): string | undefined {
   const key = (raw ?? "").trim().toLowerCase();
@@ -76,6 +76,7 @@ export function normalizeCodeBlockLanguage(raw: string | null | undefined): stri
   if (trimmed === "") return undefined;
   const lower = trimmed.toLowerCase();
   if (lower === MERMAID_LANGUAGE) return MERMAID_LANGUAGE;
+  if (lower === MATH_LANGUAGE) return MATH_LANGUAGE;
   return LANGUAGE_ID_BY_LOWER.get(lower) ?? trimmed;
 }
 
