@@ -41,6 +41,8 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **The AI box stays on screen when the selection starts inside a row or block taller than the window.** While you typed an instruction, while the response streamed in and when it failed, the box sat just above or below that row or block, so when neither its top nor its bottom was on screen, the box wasn't either; it now stays inside the note's scrolling area, on top of the block when there is no room above or below it. See [Known limitations](docs/known-limitations/side-by-side-columns.md).
 
+- **A knowledge heading's info card opens when the pointer comes back just as it was closing.** Moving the pointer off the knowledge icon and back right when the card's close delay ran out left the card closed until you moved away and back again, and leaving just as it was opening could leave it open. It now follows the pointer either way.
+
 - **The in-app AI no longer works on a block the selection only touches.** A selection that ended at the very start of the next line, or started at the very end of a line, included that block though none of its text was selected, so the action also rewrote the paragraph next to the selection — or a whole row of columns when that block was in one. See [AI quick actions](docs/ai.md).
 
 ### Upgrade notes

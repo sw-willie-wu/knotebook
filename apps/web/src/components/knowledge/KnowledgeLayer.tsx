@@ -1,5 +1,6 @@
 import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BlockNoteEditor } from "@blocknote/core";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { knowledgeStateOf, type KnowledgeEntry } from "@knotebook/shared";
 import "@/i18n/knowledge-strings";
@@ -212,8 +213,11 @@ const IconItem = memo(
       />
     );
     if (!hoverable) return button;
+    // Radix's open timer compares against the `open` it rendered with: a pointer re-entering after the close timer fired but
+    // before React re-rendered schedules an open that is later dropped as "already open". Committing synchronously leaves no such gap.
+    const onOpenChange = (next: boolean) => flushSync(() => setHoverOpen(next && !surfaceOpen));
     return (
-      <HoverCard openDelay={300} closeDelay={150} open={hoverOpen && !surfaceOpen} onOpenChange={(next) => setHoverOpen(next && !surfaceOpen)}>
+      <HoverCard openDelay={300} closeDelay={150} open={hoverOpen && !surfaceOpen} onOpenChange={onOpenChange}>
         <HoverCardTrigger asChild>{button}</HoverCardTrigger>
         <HoverCardContent side="bottom" align="center" collisionPadding={8} className="w-[350px] max-w-[calc(100vw-1rem)] p-3">
           <LiveCard
