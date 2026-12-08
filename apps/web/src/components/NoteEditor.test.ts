@@ -338,6 +338,11 @@ describe("buildNoteEditorOptions", () => {
     expect(names).toContain("knotebookKnowledgeDecorations");
   });
 
+  it("_tiptapOptions.extensions has the redo shortcut extension", () => {
+    const names = build()._tiptapOptions.extensions.map((ext: { name: string }) => ext.name);
+    expect(names).toContain("knotebookRedoShortcut");
+  });
+
   // The existing drop cases call createMediaBlockingDOMEvents' handler directly, not through build(), so they don't cover the composition that records the drop position.
   it("the composed drop still reaches the media blocking (through build())", () => {
     const event = dragEvent(transfer({ files: [file("a.zip", "application/zip")], types: ["Files"] }));

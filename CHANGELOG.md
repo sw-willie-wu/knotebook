@@ -17,6 +17,8 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ### Fixed
 
+- **Ctrl+Shift+Z with nothing to redo no longer undoes.** On Windows and Linux with Caps Lock on, the shortcut undid your last change when there was nothing to redo; it now does nothing.
+
 - **Saving knowledge info without changing anything no longer clears its "Replaced by" value.** Knowledge that an agent had given a replacement while its status was not **Outdated** lost that value, and the heading was rewritten, when you opened its form and saved. The value now stays unless you change the status away from the one the form opened with.
 
 - **MCP instructions on a deployment without the collaboration component no longer send the model to tools that aren't there.** They said to call `read_note_outline` first (and named `edit_note`, `read_comments` and `post_comment`), none of which exist without collaboration. They now say that reading a note by section and editing aren't available, and, for a credential that can write, that `create_note` makes a note without content. See [MCP](docs/mcp.md).

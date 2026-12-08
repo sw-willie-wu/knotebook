@@ -41,6 +41,7 @@ import { createCellImageLeaveExtension } from "@/collab/cell-image/leave-cell";
 import { buildCollabEditorBase } from "@/collab/editor-options";
 import { createKnowledgeDecorationExtension } from "@/collab/knowledge-decorations";
 import { createKnowledgeEnterExtension } from "@/collab/knowledge-enter";
+import { createRedoShortcutExtension } from "@/collab/redo-shortcut";
 import { createKnowledgeIdExtension } from "@/collab/knowledge-ids";
 import { createMarkdownLinkExtension } from "@/collab/markdown-link";
 import { handleHashTagInput, type HashTagBatchInput, type HashTagHooks, type HashTagHooksRef } from "@/collab/hash-tag-input";
@@ -205,6 +206,7 @@ export function buildNoteEditorOptions({
         createCellImageLeaveExtension(),
         createKnowledgeIdExtension({ editorRef }),
         createKnowledgeEnterExtension({ editorRef }),
+        createRedoShortcutExtension({ editorRef }),
         createKnowledgeDecorationExtension(),
         // Must be attached at build: plugins cannot be registered during the tour demo (`@/collab/tour-transaction-filter`).
         createTourTransactionFilterExtension(),
