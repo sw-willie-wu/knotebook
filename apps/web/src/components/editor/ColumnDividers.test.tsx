@@ -558,6 +558,25 @@ describe("dividers do not take the pointer during a drag-and-drop", () => {
   });
 });
 
+describe("divider line position", () => {
+  const css = readFileSync(`${process.cwd()}/src/index.css`, "utf8");
+  const lineLeft = (selector: string): number => {
+    const start = css.indexOf(`${selector} {`);
+    if (start === -1) throw new Error(`no rule for ${selector}`);
+    const left = css.slice(start, css.indexOf("}", start)).match(/left:\s*calc\((\d+)px - 0\.5px\)/);
+    if (!left) throw new Error(`no left in ${selector}`);
+    return Number(left[1]);
+  };
+
+  it("the line is drawn in the middle of the divider's own hit strip, not under the in-column handle: 4px of an 8px strip, 12px of the 24px touch strip", () => {
+    const { separators } = setup([twoCols()]);
+    const width = parseFloat(separators("r")[0]!.style.width);
+    expect(width).toBe(8);
+    expect(lineLeft('.kb-column-dividers [role="separator"]::after')).toBe(width / 2);
+    expect(lineLeft('.kb-column-dividers [role="separator"][data-touch]::after')).toBe(COLUMN_GAP_PX / 2);
+  });
+});
+
 describe("position tracking", () => {
   it("content above the row grows and pushes the row down (document unchanged): the view.dom RO fires and the dividers follow", () => {
     const { separators, viewDom } = setup([P("x", "x0"), twoCols()]);

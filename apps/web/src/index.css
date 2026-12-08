@@ -895,13 +895,15 @@ input[name="share-access"] {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(12px - 0.5px);
+  left: calc(4px - 0.5px);
   width: 1px;
   background-color: var(--muted-foreground);
   opacity: 0;
   pointer-events: none;
 }
+/* A fine-pointer divider is 8px wide and its line sits in the middle of that strip, clear of the 16px ⋮⋮ in the rest of the gap; a touch divider fills the 24px gap. */
 .kb-column-dividers [role="separator"][data-touch]::after {
+  left: calc(12px - 0.5px);
   opacity: 0.35;
 }
 .kb-column-dividers [role="separator"]:hover::after,
