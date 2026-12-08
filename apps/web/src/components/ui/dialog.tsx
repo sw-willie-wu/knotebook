@@ -67,12 +67,13 @@ const dialogContentVariants = cva(
 /**
  * `dismissOnOutside={false}` blocks only clicks/focus outside (`onInteractOutside`); Esc, X and cancel still close. Form dialogs pass false so a stray click doesn't discard input; no dirty-checking, since per-form dirty conditions are easy to get wrong. Confirm-only and read-only dialogs keep the default.
  * The caller's own `onInteractOutside` runs first; its `onPointerDownOutside`/`onFocusOutside` fire before that and are unaffected.
+ * `closeDisabled` only styles and disables the built-in ✕ while the caller's `onOpenChange` is ignoring close requests (an action in flight); it doesn't block closing itself.
  */
 export const DialogContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
   ComponentPropsWithoutRef<typeof DialogPrimitive.Content> &
-    VariantProps<typeof dialogContentVariants> & { dismissOnOutside?: boolean }
->(({ className, children, size, dismissOnOutside = true, onInteractOutside, style, ...props }, ref) => {
+    VariantProps<typeof dialogContentVariants> & { dismissOnOutside?: boolean; closeDisabled?: boolean }
+>(({ className, children, size, dismissOnOutside = true, closeDisabled = false, onInteractOutside, style, ...props }, ref) => {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const setRefs = useCallback(
     (node: HTMLDivElement | null) => {
@@ -100,7 +101,7 @@ export const DialogContent = forwardRef<
         <SheetViewportVars target={contentRef} />
         {children}
         {renderBuiltInClose && (
-          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5 pointer-coarse:after:content-[''] opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
+          <DialogPrimitive.Close disabled={closeDisabled} className="absolute right-4 top-4 rounded-sm pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5 pointer-coarse:after:content-[''] opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-30">
             <X className="h-4 w-4" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>

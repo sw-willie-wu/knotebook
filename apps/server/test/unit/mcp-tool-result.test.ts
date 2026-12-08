@@ -8,7 +8,9 @@
 import { describe, expect, it } from "vitest";
 import { ERROR_CODES } from "@knotebook/shared";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { toolError, toolResultWithImage } from "../../src/mcp/tool-result.js";
+import type { FastifyBaseLogger } from "fastify";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { runTool, toolError, toolResultWithImage } from "../../src/mcp/tool-result.js";
 
 describe("#108 toolError", () => {
   it("returns isError + structuredContent, and content[0].text is exactly the JSON of structuredContent", () => {
@@ -57,5 +59,34 @@ describe("#200 toolResultWithImage", () => {
     expect(r.structuredContent).toEqual(meta);
     expect("data" in (r.structuredContent as object)).toBe(false);
     expect(CallToolResultSchema.safeParse(r).success).toBe(true);
+  });
+});
+
+describe("runTool error logging", () => {
+  const SECRET = "note text that must not reach a log";
+
+  function capture() {
+    const lines: object[] = [];
+    return { lines, log: { error: (obj: object) => void lines.push(obj) } as unknown as FastifyBaseLogger };
+  }
+
+  it("a DrizzleQueryError is logged as its code only: no message, query params or cause", async () => {
+    const pg = Object.assign(new Error(`insert failed: ${SECRET}`), { code: "23505", severity: "ERROR", constraint: "notes_slug_key", detail: SECRET });
+    const { lines, log } = capture();
+    const out = await runTool("edit_note", { log }, async () => {
+      throw new DrizzleQueryError("insert into notes values ($1)", [SECRET], pg);
+    });
+    expect(out.structuredContent).toMatchObject({ code: "internal" });
+    expect(lines).toEqual([{ code: "23505", constraint: "notes_slug_key", tool: "edit_note" }]);
+    expect(JSON.stringify(lines)).not.toContain(SECRET);
+  });
+
+  it("any other error is still logged whole", async () => {
+    const boom = new Error("boom");
+    const { lines, log } = capture();
+    await runTool("edit_note", { log }, async () => {
+      throw boom;
+    });
+    expect(lines).toEqual([{ err: boom, tool: "edit_note" }]);
   });
 });

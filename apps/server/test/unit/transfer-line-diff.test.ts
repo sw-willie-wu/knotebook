@@ -164,14 +164,19 @@ describe("scale and boundaries", () => {
     expect(matched(d1)).toBe(matched(ref));
     expect(d1.degradedLines).toBe(0);
   }, 60_000);
-  it("base of 20 000 lines all replaced -> no candidate anchors -> degraded, < 500 ms", async () => {
-    const ag = await agent(uniq(N, "other"));
-    const t0 = performance.now();
-    const d = await diffLines(base(B), ag);
-    expect(performance.now() - t0).toBeLessThan(500);
+  it("base of 20 000 lines all replaced -> no candidate anchors -> degraded, and the Myers work is set by the D cap, not by the line count", async () => {
+    const d = await diffLines(base(B), await agent(uniq(N, "other")));
     expect(d.overflow).toBe(true);
     expect(d.anchored).toBe(0);
     expect(d.degradedLines).toBe(N);
+    expect(d.capHit).toBeUndefined();
+    // Nothing matches, so no snake advances: one diagonal per (d, k) for d = 0..DIFF_MAX_D.
+    const capped = ((DIFF_MAX_D + 1) * (DIFF_MAX_D + 2)) / 2;
+    expect(d.work).toBe(capped);
+    // The same cap applies to a base half the size: work doesn't grow with N.
+    const half = uniq(N / 2);
+    const dHalf = await diffLines(base(half), await agent(uniq(N / 2, "other")));
+    expect(dHalf.work).toBe(capped);
   }, 30_000);
 });
 

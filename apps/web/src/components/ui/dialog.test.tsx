@@ -105,6 +105,20 @@ describe("DialogContent size (#247)", () => {
     }
   });
 
+  it("closeDisabled: the built-in Close is natively disabled and dimmed (not clickable, not tabbable); default is enabled", async () => {
+    const { unmount } = render(<Harness />);
+    await settle();
+    expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+    unmount();
+    render(<Harness closeDisabled />);
+    await settle();
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close).toBeDisabled();
+    expect(close).toHaveClass("disabled:opacity-30");
+    fireEvent.click(close);
+    expect(dialogEl()).not.toBeNull();
+  });
+
   it('size="panel": does not render the built-in Close (ManagementShell places its own)', async () => {
     render(<Harness size="panel" />);
     await settle();

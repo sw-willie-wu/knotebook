@@ -281,6 +281,7 @@ export function CommentThread({ doc, onPassage }: { doc: Y.Doc; onPassage?: () =
       )}
       <Dialog open={deleting !== null} onOpenChange={(next) => !next && !remove.isPending && setDeleting(null)}>
         <DialogContent
+          closeDisabled={remove.isPending}
           onCloseAutoFocus={(event) => {
             const next = afterDeleteFocusRef.current;
             afterDeleteFocusRef.current = undefined;

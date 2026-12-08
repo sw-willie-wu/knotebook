@@ -136,7 +136,7 @@ export function ProviderIconDialog({ provider }: { provider: AdminAuthProviderDt
       <DialogTrigger asChild>
         <RowIconButton label={t("admin.auth.icon.button")} icon={<ImageIcon className="h-4 w-4" />} />
       </DialogTrigger>
-      <DialogContent dismissOnOutside={false}>
+      <DialogContent dismissOnOutside={false} closeDisabled={busy}>
         <DialogHeader>
           <DialogTitle>{t("admin.auth.icon.title")}</DialogTitle>
           <DialogDescription>{t("admin.auth.icon.description")}</DialogDescription>

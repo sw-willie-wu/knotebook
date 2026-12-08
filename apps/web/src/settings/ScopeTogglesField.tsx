@@ -10,7 +10,7 @@ import "@/i18n/management-strings";
  * them), shared with `ScopeChecksField` (still used by the OAuth consent page); move and delete also show them as the bold
  * label, followed by an inline description that doesn't repeat the name. Turning off edit disables move/delete and clears them (same direction as
  * `scopeFromChecks(false, …) === "notes:read"`). Move uses `tone="destructive"` (irreversible); delete uses the default
- * tone (trash is restorable). Each shows its consequence hint, linked by aria-describedby, only while on. Toggles in an
+ * tone (trash is restorable). Each shows its consequence hint, linked by aria-describedby, while on; while edit is off (so they are disabled) both show the same short reason instead. Toggles in an
  * apply-on-submit create dialog are a deliberate exception (see the ui/switch.tsx header).
  */
 export function ScopeTogglesField({
@@ -54,7 +54,7 @@ export function ScopeTogglesField({
           checked={value.move}
           disabled={disabled || !value.write}
           aria-label={t("settings.account.apiTokensScopeMove")}
-          aria-describedby={value.move ? hintId : undefined}
+          aria-describedby={value.move || !value.write ? hintId : undefined}
           onCheckedChange={(on) => onChange({ ...value, move: on && value.write })}
         />
         <label htmlFor={moveId} className="text-sm">
@@ -62,9 +62,9 @@ export function ScopeTogglesField({
           <span className="text-muted-foreground">{t("settings.account.apiTokensScopeMoveDesc")}</span>
         </label>
       </div>
-      {value.move && (
+      {(value.move || !value.write) && (
         <p id={hintId} className="text-xs text-muted-foreground">
-          {t("settings.account.apiTokensScopeMoveHint")}
+          {value.move ? t("settings.account.apiTokensScopeMoveHint") : t("settings.account.apiTokensScopeNeedsEdit")}
         </p>
       )}
       <div className="flex items-start gap-2">
@@ -74,7 +74,7 @@ export function ScopeTogglesField({
           checked={value.delete}
           disabled={disabled || !value.write}
           aria-label={t("settings.account.apiTokensScopeDelete")}
-          aria-describedby={value.delete ? deleteHintId : undefined}
+          aria-describedby={value.delete || !value.write ? deleteHintId : undefined}
           onCheckedChange={(on) => onChange({ ...value, delete: on && value.write })}
         />
         <label htmlFor={deleteId} className="text-sm">
@@ -82,11 +82,13 @@ export function ScopeTogglesField({
           <span className="text-muted-foreground">{t("settings.account.apiTokensScopeDeleteDesc")}</span>
         </label>
       </div>
-      {value.delete && (
+      {(value.delete || !value.write) && (
         <p id={deleteHintId} className="text-xs text-muted-foreground">
-          {t("settings.account.apiTokensScopeDeleteHintRequiresEdit", {
-            hint: t("settings.account.apiTokensScopeDeleteHint"),
-          })}
+          {value.delete
+            ? t("settings.account.apiTokensScopeDeleteHintRequiresEdit", {
+                hint: t("settings.account.apiTokensScopeDeleteHint"),
+              })
+            : t("settings.account.apiTokensScopeNeedsEdit")}
         </p>
       )}
     </div>

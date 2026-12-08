@@ -413,7 +413,18 @@ test("C14 toolbar custom color panel while typing a code: another tab inserts a 
     await pageB.keyboard.type("zz");
     await pageB.keyboard.press("Enter");
 
-    await expect(editorA.getByText("zz", { exact: true })).toBeVisible({ timeout: 10_000 });
+    // B's remote cursor (with its name tag text) can be drawn inside the `zz` block and split its text; blockTexts strips the widget.
+    const blockTexts = () =>
+      editorA.evaluate((root) =>
+        Array.from(root.querySelectorAll(".bn-block-content"))
+          .map((el) => {
+            const copy = el.cloneNode(true) as Element;
+            copy.querySelectorAll(".ProseMirror-widget").forEach((w) => w.remove());
+            return copy.textContent ?? "";
+          })
+          .filter((text) => text !== ""),
+      );
+    await expect.poll(blockTexts, { timeout: 10_000 }).toContain("zz");
     // After the toolbar redraw Mantine's focus trap refocuses inside a setTimeout, so wait a little before checking focus.
     await pageA.waitForTimeout(300);
     expect(await hex.evaluate((el) => el === document.activeElement)).toBe(true);
@@ -426,17 +437,6 @@ test("C14 toolbar custom color panel while typing a code: another tab inserts a 
 
     const colored = editorA.locator('[data-style-type="textColor"][data-value="#ff6600"]').filter({ hasText: /^target text$/ });
     await expect(colored).toHaveCSS("color", RGB_CUSTOM, { timeout: 10_000 });
-    const blockTexts = () =>
-      editorA.evaluate((root) =>
-        Array.from(root.querySelectorAll(".bn-block-content"))
-          .map((el) => {
-            const copy = el.cloneNode(true) as Element;
-            copy.querySelectorAll(".ProseMirror-widget").forEach((w) => w.remove());
-            return copy.textContent ?? "";
-          })
-          .filter((text) => text !== ""),
-      );
-    // B's remote cursor (with its name tag text) is drawn at the start of `top`; blockTexts strips the widget.
     await expect.poll(blockTexts).toEqual(["zz", "top", "target text"]);
   } finally {
     await context.close();

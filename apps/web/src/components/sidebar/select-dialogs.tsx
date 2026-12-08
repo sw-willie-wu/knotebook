@@ -56,6 +56,7 @@ function ConfirmShell({
       <DialogContent
         ref={contentRef}
         dismissOnOutside={false}
+        closeDisabled={busy}
         onCloseAutoFocus={onCloseAutoFocus}
         // Body controls (e.g. the keep-versions box) would otherwise take the first-tabbable default; confirm dialogs start on the safe button.
         onOpenAutoFocus={(event) => {

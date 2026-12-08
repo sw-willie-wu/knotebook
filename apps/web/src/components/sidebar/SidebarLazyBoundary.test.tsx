@@ -54,6 +54,21 @@ describe("SidebarLazyBoundary", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it("a non-chunk render error shows the generic error text, not the whole-page crash text", async () => {
+    function Crash(): never {
+      throw new Error("render failed");
+    }
+    render(
+      <SidebarLazyBoundary chunk="trash" fallback={null}>
+        <Crash />
+      </SidebarLazyBoundary>,
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(i18n.t("errors.fallback"));
+    expect(alert).not.toHaveTextContent(i18n.t("app.noteCrash"));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
   it("chunk=\"folder\" first failure: reloads once using folder's own allowance, select's and trash's allowances are untouched", async () => {
     render(
       <SidebarLazyBoundary chunk="folder" fallback={null}>

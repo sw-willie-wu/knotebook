@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import * as Y from "yjs";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { YDOC_FRAGMENT } from "@knotebook/shared";
 import { createNoteStore } from "../src/collab/store.js";
 import { noteAiEdits, noteStateBackups, noteStates, notes } from "../src/db/schema.js";
@@ -150,6 +151,30 @@ describe("failure isolation", () => {
     expect(await noteStateVersion(db, n.id)).toBe(1);
     expect(calls).toBe(0);
     expect(warns.filter(w => w.msg.startsWith("全文索引抽取失敗"))).toHaveLength(1);
+  });
+
+  it("a failing index write is logged as its pg code only: the DrizzleQueryError's query params (note text) never reach the log", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedNote(db, { ownerId: u.id });
+    const { log, warns } = captureLog();
+    const secret = "note text that must not reach a log";
+    const pg = Object.assign(new Error(`insert failed: ${secret}`), { code: "23505", severity: "ERROR", constraint: "search_idx_key" });
+    const store = createNoteStore({
+      db,
+      log,
+      indexer: async () => {
+        throw new DrizzleQueryError("insert into note_search values ($1)", [secret], pg);
+      },
+    });
+    const doc = new Y.Doc();
+    await store.onLoadDocument(n.id, doc);
+    writeParagraph(doc, "p", "x");
+    await store.onStoreDocument(n.id, doc);
+    const w = warns.filter(x => x.msg.startsWith("全文索引更新失敗"));
+    expect(w).toHaveLength(1);
+    expect(w[0]!.obj).toEqual({ code: "23505", constraint: "search_idx_key", noteId: n.id });
+    expect(JSON.stringify(warns)).not.toContain(secret);
   });
 
   it("extraction and logger both throw -> onStoreDocument still resolves, persist as usual", async () => {

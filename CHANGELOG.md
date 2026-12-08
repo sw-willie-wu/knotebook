@@ -25,6 +25,14 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **A database error that ends in a `500` no longer writes the failing query's parameters, which can hold note text, to the server log.** The log line keeps the error's SQLSTATE `code`, its `constraint` and, for a connection failure such as a pool timeout, the cause's name, message and stack. This covers the global error handler, the OAuth endpoints, creating a note with content, and the editing session's disconnect warnings.
 
+- **A sidebar panel that fails no longer says the whole page broke.** When a panel such as the trash list failed to render (not just to load), it showed "Something went wrong on this page.". It now shows the generic "An unexpected error occurred." with the retry button.
+
+- **The API token switches for moving to groups and moving to the trash now say why they are off.** With "Create and edit notes" off, both switches were dimmed with no explanation; each now shows: Turn on "Create and edit notes" first. This appears in the create dialog and in the inline editor.
+
+- **The close button of a dialog now looks disabled while its action is running.** In the batch confirm dialogs (and the other dialogs that ignore closing while they work) the X stayed fully visible though it did nothing; it is now dimmed and can no longer be focused or clicked until the action finishes.
+
+- **Unexpected errors in MCP tools, collaboration saves, version snapshots, the search index backfill and note creation no longer write the failing query's parameters to the server log.** They are logged the way the global error handler now logs them (see above), never with the note text that a query's parameters can hold.
+
 - **Enter with a whole block selected adds a paragraph after that block.** With a block selected as a whole (Ctrl+click it twice, start dragging it by its ⋮⋮, or undo or redo a change that had it selected), Enter in a column added a new column instead, and at the top level of a note it did nothing. It now adds an empty paragraph right after the block, in the same column, with the cursor in it; one Ctrl+Z removes it.
 
 - **Opening a note whose first block ends with a web address no longer changes the note.** When the address was plain text, it became a link as the note loaded, and clicking into the note saved that link though you hadn't edited anything. The address now stays as you left it; typing a web address followed by a space still makes it a link.

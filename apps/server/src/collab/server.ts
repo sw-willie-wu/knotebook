@@ -33,6 +33,7 @@ import { createVersionService, type VersionService } from "./versions.js";
 import type { NotificationHub } from "../notifications/hub.js";
 import { LastActiveTracker, type LastActiveTrackerOptions } from "../auth/last-active.js";
 import { FixedWindowLimiter } from "../http/rate-limit.js";
+import { errorLogFields, isDbError } from "../lib/redact-db-error.js";
 import { collabMaxPayloadBytes } from "../notes/note-size.js";
 import {
   SERVER_PRESENCE_ORIGIN,
@@ -431,7 +432,13 @@ export function createCollabServer(deps: CollabDeps): CollabServer {
       if (c.source === undefined) void lastActive.touch(c.userId);
     },
     onStoreDocument: async ({ documentName, document, lastContext }) => {
-      await noteStore.onStoreDocument(documentName, document);
+      try {
+        await noteStore.onStoreDocument(documentName, document);
+      } catch (err) {
+        // Must still reject so the document stays in memory, but Hocuspocus prints the thrown error, and a database error's message carries the written Y state (note text).
+        log.error({ ...errorLogFields(err), noteId: documentName }, "collab 落盤失敗");
+        throw isDbError(err) ? new Error("note store failed (database error redacted)") : err;
+      }
       await stampLastEdited(documentName, lastContext);
       // Awaited so unload waits for it (#272); must not fail the store.
       try {

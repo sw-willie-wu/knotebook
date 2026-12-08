@@ -8,6 +8,7 @@ import { YDOC_FRAGMENT } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { noteStateBackups, noteStates, notes } from "../db/schema.js";
 import { isForeignKeyViolation } from "../db/pg-errors.js";
+import { errorLogFields } from "../lib/redact-db-error.js";
 import { extractKnowledgeForIndex, type KnowledgeIndexExtract } from "../knowledge/extract.js";
 import { bumpKnowledgeIndexVersion, knowledgeErrorFields, writeKnowledgeIndex, type KnowledgeIndexOutcome } from "../knowledge/index-write.js";
 import { bumpSearchIndexVersion, extractForIndex, writeSearchIndex, type SearchIndexOutcome } from "../notes/search-index.js";
@@ -240,7 +241,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
       extract = extractFn(doc);
     } catch (err) {
       try {
-        log.warn({ err, noteId }, "全文索引抽取失敗（不影響落盤/備份；跳過本次索引）");
+        log.warn({ ...errorLogFields(err), noteId }, "全文索引抽取失敗（不影響落盤/備份；跳過本次索引）");
       } catch {
         /* logger threw */
       }
@@ -292,7 +293,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
         // Mark as warned even on failure, and guard the log too: a throwing logger would pin the doc as well.
         warnedUnsafeUrl.add(noteId);
         try {
-          log.warn({ err, noteId }, "危險 URL 掃描失敗（忽略，不影響落盤/備份）");
+          log.warn({ ...errorLogFields(err), noteId }, "危險 URL 掃描失敗（忽略，不影響落盤/備份）");
         } catch {
           /* logger threw: nowhere to log */
         }
@@ -317,7 +318,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
         }
       } catch (err) {
         try {
-          log.warn({ err, noteId }, "全文索引更新失敗（不影響落盤/備份；下次內容變更落盤或重啟回填時重試）");
+          log.warn({ ...errorLogFields(err), noteId }, "全文索引更新失敗（不影響落盤/備份；下次內容變更落盤或重啟回填時重試）");
         } catch {
           /* logger threw: nowhere to log */
         }

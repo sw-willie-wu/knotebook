@@ -705,7 +705,7 @@ export class NoteWriteService {
     try {
       await this.deps.db.delete(notes).where(eq(notes.id, noteId));
     } catch (cleanupErr) {
-      log.warn({ err: cleanupErr, noteId }, "帶 content 建立失敗後清除筆記列失敗");
+      log.warn({ ...errorLogFields(cleanupErr), noteId }, "帶 content 建立失敗後清除筆記列失敗");
     }
   }
 
