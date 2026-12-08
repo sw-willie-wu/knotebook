@@ -18,7 +18,7 @@ export const PRESENCE_COLOR = AGENT_PRESENCE_COLOR;
 
 export interface PresenceIdentity { name: string; color: string; handle: string; label: string }
 
-/** Single place that composes the display name; guarded only by two verbatim assertions (`note-presence.test.ts`, `mcp-content.test.ts`). */
+/** Single place that composes the display name; guarded by tests that assert the exact name in several places (e.g. `note-presence.test.ts`, `mcp-content.test.ts`, `mcp-edit-note.test.ts`). */
 export function presenceIdentity(userHandle: string, agentLabel: string): PresenceIdentity {
   return { name: `${userHandle} (${agentLabel})`, color: PRESENCE_COLOR, handle: userHandle, label: agentLabel };
 }

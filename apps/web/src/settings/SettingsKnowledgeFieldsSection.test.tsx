@@ -198,7 +198,8 @@ describe("SettingsKnowledgeFieldsSection", () => {
     await waitFor(() => expect(puts).toBe(1));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Show When to read" })).not.toBeChecked());
     expect(screen.getByRole("switch", { name: "Show Conclusion" })).toBeChecked();
-    expect(screen.getByText(/Someone else changed these settings/)).toBeInTheDocument();
+    // Radix repeats the toast text in a visually hidden role="status" live region; only the toast itself counts.
+    expect(screen.getByText(/Someone else changed these settings/, { ignore: "[role=status]" })).toBeInTheDocument();
   });
 
   it("keeps the inputs disabled during the refetch, and keeps the draft when the refetch fails", async () => {

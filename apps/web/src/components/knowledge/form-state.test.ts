@@ -38,9 +38,16 @@ describe("form state", () => {
 
   it("a replacement is kept only while the status is outdated", () => {
     const ref = "k_00000002";
-    expect(draftForSave({ ...EMPTY_DRAFT, state: "obsolete", supersededBy: ref }).supersededBy).toBe(ref);
-    expect(draftForSave({ ...EMPTY_DRAFT, state: "needs-verify", supersededBy: ref }).supersededBy).toBe("");
-    expect(draftForSave({ ...EMPTY_DRAFT, state: "verified", supersededBy: ref }).supersededBy).toBe("");
+    expect(draftForSave({ ...EMPTY_DRAFT, state: "obsolete", supersededBy: ref }, null).supersededBy).toBe(ref);
+    expect(draftForSave({ ...EMPTY_DRAFT, state: "needs-verify", supersededBy: ref }, null).supersededBy).toBe("");
+    expect(draftForSave({ ...EMPTY_DRAFT, state: "verified", supersededBy: ref }, null).supersededBy).toBe("");
+  });
+
+  it("a stored replacement on knowledge that is not outdated survives a save that leaves the status alone", () => {
+    const ref = "k_00000002";
+    const base: KnowledgeInfo = { ...INFO, status: "unverified", supersededBy: ref };
+    expect(draftForSave(draftOf(base), base).supersededBy).toBe(ref);
+    expect(draftForSave({ ...draftOf(base), state: "verified" }, base).supersededBy).toBe("");
   });
 
   it("maps each validation error to the field that shows it", () => {

@@ -34,8 +34,8 @@ describe("#239: label literals and quoted names", () => {
     expect(MOVE_NEEDS_MOVE_MESSAGE).toContain(`turn on "${MOVE}" (notes:move)`);
     expect(DELETE_SCOPE_MESSAGE).toContain(`turn on "${DELETE}" (notes:delete)`);
     expect(INSUFFICIENT_SCOPE_MESSAGE).toContain(`"${EDIT}"`);
-    expect(mcpInstructions(false, false)).toContain(`"${EDIT}"`);
-    expect(mcpInstructions(false, true)).toContain(`"${EDIT}"`);
+    expect(mcpInstructions(false, false, true)).toContain(`"${EDIT}"`);
+    expect(mcpInstructions(false, true, true)).toContain(`"${EDIT}"`);
   });
   it("names quoted in help text match the labels verbatim", () => {
     expect(en.settings.account.apiTokensScopeMoveHint).toContain(`"${EDIT}"`);
