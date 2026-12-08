@@ -2,6 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Locator, type Pag
 import {
   ADMIN,
   clickEndOfParagraph,
+  clickStartOfParagraph,
   createNote,
   createUserViaInvite,
   editorLocator,
@@ -407,9 +408,8 @@ test("C14 toolbar custom color panel while typing a code: another tab inserts a 
     await pageA.keyboard.type("#ff6");
     await expect(hex).toHaveValue("#ff6");
 
-    await editorB.getByText("top", { exact: true }).click();
-    await pageB.keyboard.press("Home");
-    await waitForEditorSelection(pageB);
+    // B's editor has never had focus, so a plain click -> Home can be undone by the focus timer and type into the middle of `top`.
+    await clickStartOfParagraph(pageB, editorB.getByText("top", { exact: true }));
     await pageB.keyboard.type("zz");
     await pageB.keyboard.press("Enter");
 

@@ -3,7 +3,7 @@
  * `monitorEventLoopDelay`'s max), not by `inject` duration: an in-process `inject` merely starts later while the main thread is
  * blocked and can't see the stall.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type * as Y from "yjs";
 import { eq } from "drizzle-orm";
 import { SESSION_COOKIE } from "@knotebook/shared";
@@ -51,6 +51,30 @@ async function runtimeWith(limits: Partial<Pick<ParseLimits, "workers" | "timeou
 }
 /** Per-request time limit for the timeout cases (ms): too-complex content takes tens of seconds on the same thread, so the limit only needs to be far below that; smaller makes the case faster. */
 const TIMEOUT_MS = 1_000;
+/**
+ * Main-thread stall ceiling for the cases below; it only catches gross regressions. What proves the parse left the main thread is
+ * structural: a worker timed out on it, or the pool received the whole body. The request's own linear main-thread work on a 250 KB body
+ * reaches about 230 ms on CI, and the `<!--` and newline bodies parse in well under that even on the main thread, so a tight
+ * bound measured machine load rather than where the parse ran.
+ */
+const PARSE_STALL_CEILING_MS = 1_500;
+
+/** Size of the largest markdown the pool's jobs received while `f` ran (a batch write-back parses its file inside the `syncPlan` job). */
+async function largestPoolInput<T>(pool: ParsePool, f: () => Promise<T>): Promise<{ result: T; largest: number }> {
+  const parse = vi.spyOn(pool, "parse");
+  const doc = vi.spyOn(pool, "runDoc");
+  try {
+    const result = await f();
+    const sizes = [
+      ...parse.mock.calls.map(([req]) => req.markdown.length),
+      ...doc.mock.calls.map(([, op]) => (op.kind === "syncPlan" && op.body !== null ? op.body.agentLines.join("\n").length : 0)),
+    ];
+    return { result, largest: Math.max(0, ...sizes) };
+  } finally {
+    parse.mockRestore();
+    doc.mockRestore();
+  }
+}
 async function until(what: string, f: () => boolean, ms = 120_000): Promise<void> {
   const end = Date.now() + ms;
   while (!f()) {
@@ -74,7 +98,7 @@ async function setup(editing: EditingRuntime) {
 }
 
 describe("#398 parsing in the worker: HTTP", () => {
-  it("/edits with too-complex content -> time limit reached, 400 unsupported_block (too complex); main-thread stall < 200 ms; note not written, no record", async () => {
+  it("/edits with too-complex content -> time limit reached, 400 unsupported_block (too complex); main-thread stall within the ceiling; note not written, no record", async () => {
     const rt = await runtimeWith({ timeoutMs: TIMEOUT_MS });
     const { ctx, note, token } = await setup(rt);
     const before = (await getContent(ctx.app, note.id, token)).json();
@@ -90,8 +114,8 @@ describe("#398 parsing in the worker: HTTP", () => {
     expect(res.json()).toEqual({ error: { code: "unsupported_block", message: TOO_COMPLEX_MESSAGE } });
     expect(pool.stats().timedOut - timedOut0, "是時限到才回的").toBe(1);
     expect(ms).toBeLessThan(TIMEOUT_MS + 5_000); // limit + the rest of this request's work; solving on the same thread takes tens of seconds
-    console.log(`[#398] /edits 太複雜 ${Math.round(ms)} ms；主執行緒最大停頓 ${stall} ms`);
-    expect(stall).toBeLessThan(stallLimit(baseline, 200));
+    console.log(`[#398] /edits too complex ${Math.round(ms)} ms; max main-thread stall ${stall} ms`);
+    expect(stall).toBeLessThan(stallLimit(baseline, PARSE_STALL_CEILING_MS));
     expect((await getContent(ctx.app, note.id, token)).json().fingerprint).toBe(before.fingerprint);
     expect(await ctx.db.select().from(noteAiEdits).where(eq(noteAiEdits.noteId, note.id))).toHaveLength(0);
     // Normal writes work as usual (the worker has been replaced)
@@ -136,12 +160,14 @@ async function transferScene(rt: EditingRuntime, md = "Para 0\n\nPara 1") {
 }
 
 describe("#398 parsing in the worker: batch write-back (PUT /api/transfer/notes)", () => {
-  it("an added fence-like line + 256 KiB of `*a ` (whole-file unclosed-fence check, about 64 s on the same thread) -> 400 too complex at the time limit, main-thread stall < 200 ms", async () => {
+  it("an added fence-like line + 256 KiB of `*a ` (whole-file unclosed-fence check, about 64 s on the same thread) -> 400 too complex at the time limit, main-thread stall within the ceiling", async () => {
     // This case only looks at the answer and the stall, and halves the limit again (about 4x limit per request): no other normal work in this request could be killed by such a short limit into a different answer
     const rt = await runtimeWith({ timeoutMs: TIMEOUT_MS / 2 });
     const s = await transferScene(rt);
     const d = await downloadNote(s.ctx.app, s.bulk.token, s.note.id);
     const text = editBody(d.text, b => b.replace("Para 1", "*a ".repeat(80_000) + "\n\n```\nx"));
+    const pool = rt.parser as ParsePool;
+    const timedOut0 = pool.stats().timedOut;
     const baseline = await idleStall(); // this machine's noise right now
     const meter = loopStall();
     const t = performance.now();
@@ -150,8 +176,9 @@ describe("#398 parsing in the worker: batch write-back (PUT /api/transfer/notes)
     const stall = meter.stop();
     expect(r.statusCode).toBe(400);
     expect(r.json().error).toEqual({ code: "unsupported_block", message: transferParseMessage("unsupported_block", "too_complex") });
-    console.log(`[#398] 批次寫回 fence 最壞形 ${Math.round(ms)} ms；主執行緒最大停頓 ${stall} ms`);
-    expect(stall).toBeLessThan(stallLimit(baseline, 200));
+    console.log(`[#398] batch write-back worst fence shape ${Math.round(ms)} ms; max main-thread stall ${stall} ms`);
+    expect(pool.stats().timedOut - timedOut0, "a worker hit the time limit").toBeGreaterThan(0);
+    expect(stall).toBeLessThan(stallLimit(baseline, PARSE_STALL_CEILING_MS));
     await s.ctx.destroy();
   }, 240_000);
 
@@ -168,7 +195,7 @@ describe("#398 parsing in the worker: batch write-back (PUT /api/transfer/notes)
     const r = await bulkPut(s.ctx.app, s.bulk.token, editBody(d.text, () => SLOW + "\n" + paras.join("\n") + "\n"));
     const ms = performance.now() - t;
     const s1 = pool.stats();
-    console.log(`[#398] 20 段 ${Math.round(ms)} ms；逾時 ${s1.timedOut - s0.timedOut} 次`);
+    console.log(`[#398] 20 sections ${Math.round(ms)} ms; ${s1.timedOut - s0.timedOut} timeout(s)`);
     expect(r.statusCode).toBe(400);
     expect(r.json().error.code).toBe("unsupported_block");
     expect(r.json().error.message).toBe(transferParseMessage("unsupported_block", "too_complex"));
@@ -179,17 +206,18 @@ describe("#398 parsing in the worker: batch write-back (PUT /api/transfer/notes)
     await s.ctx.destroy();
   }, 240_000);
 
-  it("`<!--` x 65 000 (260 KB), newlines x 250 000 followed by a character -> main-thread stall < 200 ms", async () => {
+  it("`<!--` x 65 000 (260 KB), newlines x 250 000 followed by a character -> the whole body goes to the worker; main-thread stall within the ceiling", async () => {
     const rt = await runtimeWith();
     const s = await transferScene(rt);
     const d = await downloadNote(s.ctx.app, s.bulk.token, s.note.id);
     for (const [name, body] of [["comments", "<!--".repeat(65_000)], ["newlines", "x" + "\n".repeat(250_000) + "y"]] as const) {
       const baseline = await idleStall(); // this machine's noise right now
       const meter = loopStall();
-      const r = await bulkPut(s.ctx.app, s.bulk.token, editBody(d.text, () => body));
+      const { result: r, largest } = await largestPoolInput(rt.parser as ParsePool, () => bulkPut(s.ctx.app, s.bulk.token, editBody(d.text, () => body)));
       const stall = meter.stop();
-      console.log(`[#398] ${name} → ${r.statusCode}；主執行緒最大停頓 ${stall} ms`);
-      expect(stall, name).toBeLessThan(stallLimit(baseline, 200));
+      console.log(`[#398] ${name} -> ${r.statusCode}; largest pool input ${largest} chars; max main-thread stall ${stall} ms`);
+      expect(largest, `${name}: the pool received the whole body`).toBeGreaterThanOrEqual(body.length);
+      expect(stall, name).toBeLessThan(stallLimit(baseline, PARSE_STALL_CEILING_MS));
     }
     await s.ctx.destroy();
   }, 240_000);
@@ -227,7 +255,7 @@ describe("heavy accepted content: main-thread stall when written", () => {
     const meter = loopStall();
     const res = await ctx.app.inject({ method: "POST", url: `/api/notes/${note.id}/edits`, headers: bearer(token), payload: { op: "replace_all", markdown: DENSEST_BIG, if_match: before.fingerprint } });
     const stall = meter.stop();
-    console.log(`[#398] /edits x<br>×24500 → ${res.statusCode}；主執行緒最大停頓 ${stall} ms`);
+    console.log(`[#398] /edits x<br> x 24500 -> ${res.statusCode}; max main-thread stall ${stall} ms`);
     expect(res.statusCode).toBe(201);
     expect((rt.parser as ParsePool).stats().docJobs - jobs0, "轉換送進了 worker").toBeGreaterThan(0);
     expect(stall).toBeLessThan(stallLimit(baseline, HEAVY_STALL_CEILING_MS));
@@ -243,7 +271,7 @@ describe("heavy accepted content: main-thread stall when written", () => {
     const meter = loopStall();
     const r = await callTool(ctx.app, token, "edit_note", { note_id: note.id, op: "replace_all", markdown: BOLD_ITALIC_SMALL, if_match: before.fingerprint });
     const stall = meter.stop();
-    console.log(`[#398] edit_note 粗斜體×4000 → ${r.isError ? "error" : "ok"}；主執行緒最大停頓 ${stall} ms`);
+    console.log(`[#398] edit_note bold/italic x 4000 -> ${r.isError ? "error" : "ok"}; max main-thread stall ${stall} ms`);
     expect(r.isError, JSON.stringify(r.structuredContent)).toBeUndefined();
     expect((rt.parser as ParsePool).stats().docJobs - jobs0, "轉換送進了 worker").toBeGreaterThan(0);
     expect(stall).toBeLessThan(stallLimit(baseline, HEAVY_STALL_CEILING_MS));
@@ -259,7 +287,7 @@ describe("heavy accepted content: main-thread stall when written", () => {
     const meter = loopStall();
     const r = await bulkPut(s.ctx.app, s.bulk.token, editBody(d.text, () => DENSEST_SMALL));
     const stall = meter.stop();
-    console.log(`[#398] 寫回 x<br>×8000 → ${r.statusCode}；主執行緒最大停頓 ${stall} ms`);
+    console.log(`[#398] write-back x<br> x 8000 -> ${r.statusCode}; max main-thread stall ${stall} ms`);
     expect(r.statusCode, r.body.slice(0, 200)).toBe(200);
     expect((rt.parser as ParsePool).stats().docJobs - jobs0, "寫回的轉換送進了 worker").toBeGreaterThan(0);
     expect(stall).toBeLessThan(stallLimit(baseline, HEAVY_STALL_CEILING_MS));
@@ -267,7 +295,7 @@ describe("heavy accepted content: main-thread stall when written", () => {
     const meterNew = loopStall();
     const c = await bulkPut(s.ctx.app, s.bulk.token, `---\nknotebook: 1\ntitle: "densest"\n---\n${DENSEST_SMALL}\n`);
     const stallNew = meterNew.stop();
-    console.log(`[#398] 新增檔 x<br>×8000 → ${c.statusCode}；主執行緒最大停頓 ${stallNew} ms`);
+    console.log(`[#398] new file x<br> x 8000 -> ${c.statusCode}; max main-thread stall ${stallNew} ms`);
     expect(c.statusCode, c.body.slice(0, 200)).toBe(201);
     expect((rt.parser as ParsePool).stats().docJobs - jobsNew0, "新增檔的轉換送進了 worker").toBeGreaterThan(0);
     expect(stallNew).toBeLessThan(stallLimit(baseline, HEAVY_STALL_CEILING_MS));
