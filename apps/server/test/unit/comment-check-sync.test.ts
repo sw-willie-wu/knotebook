@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PgDialect, getTableConfig } from "drizzle-orm/pg-core";
-import { BLOCK_ANCHOR_RE, COMMENT_BODY_MAX, COMMENT_QUOTE_MAX } from "@knotebook/shared";
+import { BLOCK_ANCHOR_RE, COMMENT_BODY_MAX, COMMENT_QUOTE_MAX, NOTE_ACCESS_REMOVED_REASONS } from "@knotebook/shared";
 import { noteComments, notifications } from "../../src/db/schema.js";
 
 const drizzleDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../drizzle");
@@ -63,4 +63,18 @@ describe("notification block id CHECK matches the shared anchor pattern", () => 
   it("the latest migration that writes it has the same expression as schema.ts", () => {
     expect(migrationCheckSql("notifications_block_id_chk")).toBe(schemaCheckSql("notifications_block_id_chk", notifications));
   });
+});
+
+describe("note access notification CHECKs", () => {
+  it("notifications_reason_chk lists exactly NOTE_ACCESS_REMOVED_REASONS", () => {
+    const list = NOTE_ACCESS_REMOVED_REASONS.map(r => `'${r}'`).join(",");
+    expect(schemaCheckSql("notifications_reason_chk", notifications)).toContain(`in (${list})`);
+  });
+
+  it.each(["notifications_kind_chk", "notifications_note_access_kind_chk", "notifications_reason_chk", "notifications_note_title_chk"])(
+    "the latest migration that writes %s has the same expression as schema.ts",
+    name => {
+      expect(migrationCheckSql(name)).toBe(schemaCheckSql(name, notifications));
+    },
+  );
 });

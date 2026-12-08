@@ -241,7 +241,7 @@ describe("lifetime", () => {
     const res = await inject(app, "POST", `/api/notes/${noteId}/move`, alice.id, { groupId: g.id });
     expect(res.statusCode, res.body).toBe(200);
     expect(await db.select().from(noteComments)).toEqual([]);
-    expect((await rowsOf(db)).map(r => r.kind)).toEqual(["upload_finished"]);
+    expect((await rowsOf(db)).filter(r => r.userId === alice.id).map(r => r.kind)).toEqual(["upload_finished"]);
   });
 });
 

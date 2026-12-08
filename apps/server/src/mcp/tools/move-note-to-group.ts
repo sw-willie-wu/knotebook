@@ -2,6 +2,7 @@
 import { eq } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { agentLabelOfCaller } from "../../auth/agent-label.js";
 import { formatBytes } from "@knotebook/shared";
 import { users } from "../../db/schema.js";
 import { moveNoteToGroup } from "../../notes/move-note.js";
@@ -84,6 +85,7 @@ export async function moveNoteToGroupTool(args: MoveNoteToGroupArgs, ctx: McpToo
       groupId: args.group_id,
       ...(args.folder_id === undefined ? {} : { folderId: args.folder_id }),
       keepHistory: args.keep_history === true,
+      agentLabel: await agentLabelOfCaller(ctx),
     },
   );
   switch (out.kind) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Db } from "../src/db/index.js";
 import { commentNotified, noteCommentMentions, noteCommentReads, noteComments, notifications } from "../src/db/schema.js";
@@ -25,7 +25,7 @@ const rowCounts = async (db: Db, noteId: string) => ({
   comments: (await db.select().from(noteComments).where(eq(noteComments.noteId, noteId))).length,
   mentions: (await db.select().from(noteCommentMentions)).length,
   notified: (await db.select().from(commentNotified)).length,
-  notifications: (await db.select().from(notifications)).length,
+  notifications: (await db.select().from(notifications).where(isNotNull(notifications.commentId))).length,
   reads: (await db.select().from(noteCommentReads).where(eq(noteCommentReads.noteId, noteId))).length,
 });
 

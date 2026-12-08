@@ -1,5 +1,6 @@
-import { expect, test, type Page, type Request, type Response } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { RUN, apiCreateNote, createAccount, openAs, waitForNoteTitle } from "./knowledge-helpers.js";
+import { badge, bell, isCountResponse, popover, reloadUntilSocketLive } from "./notification-helpers.js";
 
 test.use({ actionTimeout: 15_000 });
 
@@ -15,38 +16,6 @@ async function comment(page: Page, noteId: string, body: string): Promise<string
   const res = await page.request.post(`/api/notes/${noteId}/comments`, { data: { body } });
   expect(res.status(), await res.text()).toBe(201);
   return ((await res.json()) as { id: string }).id;
-}
-
-const bell = (page: Page) => page.getByTestId("notification-bell");
-const badge = (page: Page) => page.getByTestId("notification-badge");
-const isCountResponse = (res: Response) => res.url().endsWith("/api/notifications/unread-count") && res.status() === 200;
-const popover = (page: Page) => page.getByTestId("notifications-popover");
-
-// Reloads and resolves once the notification socket exists, every count request issued before it appeared has been answered, and the
-// page has been idle for 500 ms (so an on-connect refetch, when one is issued, has finished too). That refetch is not awaited on its
-// own: when the socket opens while the first count is still in flight, the invalidation joins that request and issues no new one.
-async function reloadUntilSocketLive(page: Page): Promise<void> {
-  let requests = 0;
-  let responses = 0;
-  const onRequest = (req: Request) => {
-    if (req.url().endsWith("/api/notifications/unread-count")) requests += 1;
-  };
-  const onResponse = (res: Response) => {
-    if (isCountResponse(res)) responses += 1;
-  };
-  page.on("request", onRequest);
-  page.on("response", onResponse);
-  try {
-    const socket = page.waitForEvent("websocket", (ws) => ws.url().includes("/collab/notifications"));
-    await page.reload();
-    await socket;
-    const issuedBeforeSocket = requests;
-    await expect.poll(() => responses, { timeout: 20_000 }).toBeGreaterThanOrEqual(issuedBeforeSocket);
-    await page.waitForLoadState("networkidle");
-  } finally {
-    page.off("request", onRequest);
-    page.off("response", onResponse);
-  }
 }
 
 test("79-1 a mention reaches the bell live; opening clears the badge for good; the row opens the comment", async ({ browser }) => {

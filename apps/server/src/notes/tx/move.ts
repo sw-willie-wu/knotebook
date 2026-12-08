@@ -9,13 +9,14 @@
  * The comment and read-marker deletes come last, after the note lock, and add no lock edge.
  * No cycle with `lockGroup` paths: none of them locks a personal note after taking the groups lock, and the UPDATE's FK check would take this KEY SHARE anyway (we take it earlier).
  */
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";
 import { groupMembers, groupRoles, groups, noteCommentReads, noteComments, noteShares, notes, notifications, uploads } from "../../db/schema.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../../folders/messages.js";
 import { lockFolderInTx } from "../../folders/tx/lock.js";
 import type { GroupTestHook } from "../../groups/test-hook.js";
 import { TxAbort } from "../../http/tx-abort.js";
+import { writeNoteAccessNotificationsInTx } from "../../notifications/tx/note-access.js";
 import { sumUploadSizeSql } from "../../storage/space.js";
 import { assertSpaceRoomInTx } from "../../storage/tx/quota.js";
 import { moveNoteTagsInTx } from "../../tags/tx/space-change.js";
@@ -36,11 +37,13 @@ export interface MoveNoteInput {
   lockTimeoutMs: number;
   /** true = keep the note's versions and comments; anything else clears them. */
   keepHistory?: boolean;
+  /** The calling token's label; null for a session. */
+  agentLabel?: string | null;
 }
 
-export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: GroupTestHook): Promise<{ removedShareUserIds: string[]; clearedNotificationUserIds: string[] }> {
+export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: GroupTestHook): Promise<{ removedShareUserIds: string[]; clearedNotificationUserIds: string[]; accessRemovedUserIds: string[] }> {
   const [row] = await tx
-    .select({ ownerId: notes.ownerId, slug: notes.slug })
+    .select({ ownerId: notes.ownerId, slug: notes.slug, title: notes.title })
     .from(notes)
     .where(and(eq(notes.id, input.noteId), isNull(notes.deletedAt)))
     .for("update");
@@ -71,6 +74,19 @@ export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: G
   });
 
   const removed = await tx.delete(noteShares).where(eq(noteShares.noteId, input.noteId)).returning({ userId: noteShares.userId });
+  // Membership can't change before commit (the groups row is held). A member whose role can't read has lost access too, so only readable members are excluded.
+  const keepsAccess = removed.length === 0 ? [] : (
+    await tx
+      .select({ userId: groupMembers.userId })
+      .from(groupMembers)
+      .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
+      .where(and(eq(groupMembers.groupId, input.groupId), eq(groupRoles.canRead, true), inArray(groupMembers.userId, removed.map(r => r.userId))))
+  ).map(r => r.userId);
+  const accessRemovedUserIds = await writeNoteAccessNotificationsInTx(tx, {
+    event: { kind: "note_access_removed", reason: "moved_to_group" },
+    actor: { userId: input.userId, agentLabel: input.agentLabel ?? null },
+    targets: removed.filter(r => !keepsAccess.includes(r.userId)).map(r => ({ noteId: input.noteId, userId: r.userId, title: row.title })),
+  });
 
   await writeSlugInTx(
     tx,
@@ -103,5 +119,5 @@ export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: G
     await tx.delete(noteComments).where(eq(noteComments.noteId, input.noteId));
     await tx.delete(noteCommentReads).where(eq(noteCommentReads.noteId, input.noteId));
   }
-  return { removedShareUserIds: removed.map(r => r.userId), clearedNotificationUserIds };
+  return { removedShareUserIds: removed.map(r => r.userId), clearedNotificationUserIds, accessRemovedUserIds };
 }

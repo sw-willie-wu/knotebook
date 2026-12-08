@@ -5,6 +5,7 @@ import type { Db } from "../db/index.js";
 import { notes } from "../db/schema.js";
 import { folderSpaceLockKey, noteFolderSpace, type FolderSpace } from "../folders/space.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
+import type { NotificationHub } from "../notifications/hub.js";
 import { resolveTrashedNoteAccess } from "../notes/service.js";
 import {
   purgeTrashedNotesInTx,
@@ -12,6 +13,7 @@ import {
   trashNotesInTx,
   type TrashBatchOutcome,
   type TrashIdsInput,
+  type TrashNotesInput,
   type TrashNotesOutcome,
   type TrashRestoreInput,
 } from "../notes/tx/trash.js";
@@ -23,15 +25,16 @@ export interface TrashServiceDeps {
   uploadsDir: string;
   storageLockTimeoutMs: number;
   groupTestHook?: GroupTestHook;
+  notifications?: NotificationHub;
 }
 
 export type TrashNoteOutcome = "trashed" | "not_found" | "forbidden";
 
 /** `noteId` must already pass UUID_RE and is lowercased here because the transaction's result ids are lowercase (an uppercase input would read as not_found after a successful trash). The caller authorizes; the transaction re-checks (TOCTOU). The gate is released synchronously. */
-export async function trashNote(deps: TrashServiceDeps, input: { noteId: string; by: string }): Promise<TrashNoteOutcome> {
+export async function trashNote(deps: TrashServiceDeps, input: { noteId: string; by: string; agentLabel?: string | null }): Promise<TrashNoteOutcome> {
   const noteId = input.noteId.toLowerCase();
   const gate = await deps.collabHooks.beforeNoteDeleted(noteId);
-  const txInput: TrashIdsInput = { ids: [noteId], by: input.by };
+  const txInput: TrashNotesInput = { ids: [noteId], by: input.by, agentLabel: input.agentLabel ?? null };
   let out: TrashNotesOutcome;
   try {
     out = await deps.db.transaction(tx => trashNotesInTx(tx, txInput, deps.groupTestHook));
@@ -39,7 +42,10 @@ export async function trashNote(deps: TrashServiceDeps, input: { noteId: string;
     gate.release();
     throw err;
   }
-  if (out.trashed.includes(noteId)) return "trashed";
+  if (out.trashed.includes(noteId)) {
+    if (out.notifyUserIds.length > 0) deps.notifications?.notify(out.notifyUserIds);
+    return "trashed";
+  }
   // The in-tx recheck failed: release the gate, or new connections are told "deleted" for two minutes.
   gate.release();
   return out.forbidden.includes(noteId) ? "forbidden" : "not_found";

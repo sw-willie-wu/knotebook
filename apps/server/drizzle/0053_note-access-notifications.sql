@@ -1,0 +1,9 @@
+-- Adds the note_shared and note_access_removed kinds: a note_title snapshot, a reason, and per-kind CHECKs; every existing row already satisfies them.
+-- Rollback: earlier versions list these kinds as comment notifications; run `delete from notifications where kind in ('note_shared','note_access_removed')` before rolling back.
+ALTER TABLE "notifications" DROP CONSTRAINT "notifications_kind_chk";--> statement-breakpoint
+ALTER TABLE "notifications" ADD COLUMN "note_title" text;--> statement-breakpoint
+ALTER TABLE "notifications" ADD COLUMN "reason" text;--> statement-breakpoint
+ALTER TABLE "notifications" ADD CONSTRAINT "notifications_note_access_kind_chk" CHECK ("notifications"."kind" not in ('note_shared','note_access_removed') or ("notifications"."comment_id" is null and "notifications"."upload_id" is null and "notifications"."block_id" is null and "notifications"."note_title" is not null and "notifications"."agent_label" is null and "notifications"."actor_id" <> "notifications"."user_id"));--> statement-breakpoint
+ALTER TABLE "notifications" ADD CONSTRAINT "notifications_reason_chk" CHECK (("notifications"."kind" = 'note_access_removed' and "notifications"."reason" is not null and "notifications"."reason" in ('trashed','unshared','moved_to_group')) or ("notifications"."kind" <> 'note_access_removed' and "notifications"."reason" is null));--> statement-breakpoint
+ALTER TABLE "notifications" ADD CONSTRAINT "notifications_note_title_chk" CHECK ("notifications"."note_title" is null or "notifications"."kind" in ('note_shared','note_access_removed'));--> statement-breakpoint
+ALTER TABLE "notifications" ADD CONSTRAINT "notifications_kind_chk" CHECK ("notifications"."kind" in ('mention','reply','upload_finished','note_shared','note_access_removed'));

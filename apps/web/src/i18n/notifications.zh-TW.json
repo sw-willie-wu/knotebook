@@ -23,6 +23,10 @@
     "cancel": "取消",
     "uploadFinished": "上傳完成",
     "uploadAdded": "：{{file}} 已加入「{{note}}」",
-    "uploadAddedNoNote": "：{{file}}"
+    "uploadAddedNoNote": "：{{file}}",
+    "noteShared": "{{who}} 與你共享了「{{title}}」",
+    "accessTrashed": "{{who}} 把「{{title}}」移到垃圾桶，你無法再開啟",
+    "accessUnshared": "{{who}} 停止與你共享「{{title}}」",
+    "accessMovedToGroup": "{{who}} 把「{{title}}」搬進一個你不在的群組"
   }
 }

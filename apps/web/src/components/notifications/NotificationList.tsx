@@ -1,9 +1,10 @@
 import "@/i18n/notifications-strings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import type { CommentNotificationDto, NotificationDto, UploadFinishedNotificationDto } from "@knotebook/shared";
+import type { CommentNotificationDto, NoteAccessRemovedNotificationDto, NoteSharedNotificationDto, NotificationDto, UploadFinishedNotificationDto } from "@knotebook/shared";
 import { markNotificationsSeen, setUnreadCountToZero, useClearNotifications, useDeleteNotification, useNotificationList } from "@/api/notifications-list";
 import { Avatar } from "@/components/Avatar";
 import { authorName, fullTime, relativeTime } from "@/components/comments/comment-format";
@@ -162,6 +163,7 @@ export function NotificationList({ userId, onNavigate, layout }: NotificationLis
 function targetOf(n: NotificationDto): string | null {
   if (!n.canOpen || n.noteId === null) return null;
   const note = `/notes/${encodeURIComponent(n.noteId)}`;
+  if (n.kind === "note_shared" || n.kind === "note_access_removed") return note;
   if (n.kind === "upload_finished") return n.blockId === null ? null : `${note}#b-${n.blockId}`;
   return n.commentId === null ? null : `${note}?comment=${encodeURIComponent(n.commentId)}`;
 }
@@ -175,8 +177,20 @@ interface RowProps<N> {
 
 function NotificationRow(props: RowProps<NotificationDto>) {
   const { n } = props;
-  return n.kind === "upload_finished" ? <UploadFinishedRow {...props} n={n} /> : <CommentRow {...props} n={n} />;
+  if (n.kind === "upload_finished") return <UploadFinishedRow {...props} n={n} />;
+  if (n.kind === "note_shared" || n.kind === "note_access_removed") return <NoteAccessRow {...props} n={n} />;
+  return <CommentRow {...props} n={n} />;
 }
+
+function displayTitle(t: TFunction, title: string | null): string {
+  return title === null || title.trim() === "" ? t("note.titlePlaceholder") : title;
+}
+
+const ACCESS_REMOVED_KEY = {
+  trashed: "notifications.accessTrashed",
+  unshared: "notifications.accessUnshared",
+  moved_to_group: "notifications.accessMovedToGroup",
+} as const;
 
 function NewBadge() {
   const { t } = useTranslation();
@@ -208,7 +222,7 @@ function When({ at }: { at: string }) {
 
 function UploadFinishedRow({ n, isNew, onOpen, onDelete }: RowProps<UploadFinishedNotificationDto>) {
   const { t } = useTranslation();
-  const note = n.noteTitle === null || n.noteTitle.trim() === "" ? t("note.titlePlaceholder") : n.noteTitle;
+  const note = displayTitle(t, n.noteTitle);
   const body = (
     <>
       <span data-testid="notification-upload-icon" aria-hidden="true" className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-brand-fg">
@@ -251,7 +265,7 @@ function CommentRow({ n, isNew, onOpen, onDelete }: RowProps<CommentNotification
         {n.canOpen ? (
           <>
             <span data-testid="notification-note" className="block truncate text-xs font-medium text-muted-foreground">
-              {n.noteTitle === null || n.noteTitle.trim() === "" ? t("note.titlePlaceholder") : n.noteTitle}
+              {displayTitle(t, n.noteTitle)}
             </span>
             {n.excerpt !== null && n.excerpt !== "" && <span className="line-clamp-2 block break-words text-xs text-muted-foreground">{n.excerpt}</span>}
           </>
@@ -265,12 +279,34 @@ function CommentRow({ n, isNew, onOpen, onDelete }: RowProps<CommentNotification
   return <RowShell n={n} isNew={isNew} onOpen={onOpen} onDelete={onDelete} body={body} />;
 }
 
+function NoteAccessRow({ n, isNew, onOpen, onDelete }: RowProps<NoteSharedNotificationDto | NoteAccessRemovedNotificationDto>) {
+  const { t } = useTranslation();
+  const agentActor = n.actor.agentLabel !== null;
+  const who = authorName({ authorHandle: n.actor.handle, authorDisplayName: n.actor.displayName, agentLabel: n.actor.agentLabel });
+  const title = displayTitle(t, n.noteTitle);
+  const key = n.kind === "note_shared" ? "notifications.noteShared" : ACCESS_REMOVED_KEY[n.reason];
+  const body = (
+    <>
+      <Avatar name={agentActor ? n.actor.handle : who} avatar={n.actor.avatar} size={28} kind={agentActor ? "agent" : "user"} className="mt-0.5 shrink-0" />
+      <span className="min-w-0 flex-1 space-y-0.5">
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 break-words text-sm">{t(key, { who, title })}</span>
+          {isNew && <NewBadge />}
+        </span>
+        {n.kind === "note_shared" && !n.canOpen && <NoAccess />}
+        <When at={n.createdAt} />
+      </span>
+    </>
+  );
+  return <RowShell n={n} isNew={isNew} onOpen={onOpen} onDelete={onDelete} body={body} />;
+}
+
 function RowShell({ n, isNew, onOpen, onDelete, body }: RowProps<NotificationDto> & { body: ReactNode }) {
   const { t } = useTranslation();
   return (
     <li data-testid="notification" data-notification-id={n.id} data-new={isNew ? "" : undefined} className="group relative flex items-start rounded-md hover:bg-accent">
       {n.canOpen ? (
-        <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 gap-2 rounded-md px-2 py-2 pr-9 text-left pointer-coarse:pr-12">
+        <button type="button" data-testid="notification-open" onClick={onOpen} className="flex min-w-0 flex-1 gap-2 rounded-md px-2 py-2 pr-9 text-left pointer-coarse:pr-12">
           {body}
         </button>
       ) : (

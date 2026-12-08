@@ -447,7 +447,7 @@ describe("DELETE /api/folders/:id", () => {
     const out = await logged.transaction(tx => deleteFolderInTx(tx, {
       by: u.id, folderId: R!, space: { kind: "personal", ownerId: u.id }, gatedNoteIds: [a], lockTimeoutMs: DEFAULT_STORAGE_LOCK_TIMEOUT_MS,
     }));
-    expect(out).toEqual({ trashedNoteIds: [a], deletedFolderIds: sorted([R!, X!]) });
+    expect(out.result).toEqual({ trashedNoteIds: [a], deletedFolderIds: sorted([R!, X!]) });
 
     const qs = queries.filter(q => !TXN_CONTROL.test(q.trim()));
     const isLock = (q: string) => /for update$/.test(q.trim());
@@ -475,7 +475,7 @@ describe("DELETE /api/folders/:id", () => {
     const gOut = await logged.transaction(tx => deleteFolderInTx(tx, {
       by: s.admin.id, folderId: GR, space: { kind: "group", groupId: s.groupId }, gatedNoteIds: [gn], lockTimeoutMs: DEFAULT_STORAGE_LOCK_TIMEOUT_MS,
     }));
-    expect(gOut).toEqual({ trashedNoteIds: [gn], deletedFolderIds: [GR] });
+    expect(gOut.result).toEqual({ trashedNoteIds: [gn], deletedFolderIds: [GR] });
     const gqs = queries.filter(x => !TXN_CONTROL.test(x.trim()));
     expect(gqs.findIndex(x => /from "groups"/.test(x) && x.includes("for key share"))).toBe(0);
     expect(gqs.findIndex(x => x.includes("pg_advisory_xact_lock"))).toBeGreaterThan(0);
@@ -500,7 +500,7 @@ describe("DELETE /api/folders/:id", () => {
     const out = await logged.transaction(tx => deleteFolderInTx(tx, {
       by: u2.id, folderId: F2, space: { kind: "personal", ownerId: u2.id }, gatedNoteIds: ids2, lockTimeoutMs: DEFAULT_STORAGE_LOCK_TIMEOUT_MS,
     }));
-    expect(out.trashedNoteIds).toEqual(ids2);
+    expect(out.result.trashedNoteIds).toEqual(ids2);
     expect(maxParams).toBeGreaterThan(DELETE_FOLDER_TRASH_CHUNK);
     expect(maxParams).toBeLessThanOrEqual(DELETE_FOLDER_TRASH_CHUNK + 10);
 

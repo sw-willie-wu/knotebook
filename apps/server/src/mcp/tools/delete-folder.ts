@@ -1,6 +1,7 @@
 /** Deletes the folder and its subfolders and trashes the subtree's live notes, all or nothing; in a shared private tree only folders are deleted. Reply ids are the first `MCP_DELETE_FOLDER_IDS_MAX` by id. No empty-only option and no permanent delete. The service owns the transaction; this file must not contain a deleted_at literal. `readTrashRetentionDays` runs before the service charges its limiter. */
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { agentLabelOfCaller } from "../../auth/agent-label.js";
 import { SITE_SETTINGS_MISSING_MESSAGE } from "../../auth/tx/admin-site-settings.js";
 import { deleteFolder } from "../../folders/service.js";
 import { loadTrashedPurgeAt, readTrashRetentionDays } from "../../trash/list.js";
@@ -48,7 +49,7 @@ export async function deleteFolderTool(args: { folder_id: string }, ctx: McpTool
   // Existence guard before anything is charged or moved; the value is unused (purgeAt is read after commit).
   if ((await readTrashRetentionDays(ctx.db)) === undefined) throw new Error(SITE_SETTINGS_MISSING_MESSAGE);
 
-  const out = await deleteFolder(folderServiceDeps(ctx), { by: ctx.userId, folderId: args.folder_id });
+  const out = await deleteFolder(folderServiceDeps(ctx), { by: ctx.userId, folderId: args.folder_id, agentLabel: await agentLabelOfCaller(ctx) });
   if (out.kind === "error") return folderFailureToToolError("delete_folder", out);
 
   const all = [...out.result.trashedNoteIds].sort();

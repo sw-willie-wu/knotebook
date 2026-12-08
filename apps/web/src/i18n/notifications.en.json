@@ -23,6 +23,10 @@
     "cancel": "Cancel",
     "uploadFinished": "Upload finished",
     "uploadAdded": ": {{file}} was added to {{note}}",
-    "uploadAddedNoNote": ": {{file}}"
+    "uploadAddedNoNote": ": {{file}}",
+    "noteShared": "{{who}} shared “{{title}}” with you",
+    "accessTrashed": "{{who}} moved “{{title}}” to the trash, so you can't open it any more",
+    "accessUnshared": "{{who}} stopped sharing “{{title}}” with you",
+    "accessMovedToGroup": "{{who}} moved “{{title}}” into a group you aren't in"
   }
 }

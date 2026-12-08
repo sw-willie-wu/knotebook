@@ -1,5 +1,14 @@
 import { vi } from "vitest";
-import type { CommentNotificationDto, NotificationDto, NotificationListDto, UploadFinishedNotificationDto, UserDto } from "@knotebook/shared";
+import type {
+  CommentNotificationDto,
+  NoteAccessRemovedNotificationDto,
+  NoteAccessRemovedReason,
+  NoteSharedNotificationDto,
+  NotificationDto,
+  NotificationListDto,
+  UploadFinishedNotificationDto,
+  UserDto,
+} from "@knotebook/shared";
 
 export const NOTIFICATION_USER: UserDto = {
   id: "u-alice",
@@ -46,6 +55,35 @@ export function uploadNotification(n: number, over: Partial<UploadFinishedNotifi
     noteTitle: "Weekly meeting",
     blockId: "v1",
     fileName: "meeting-recording.mp4",
+    isNew: false,
+    ...over,
+  };
+}
+
+export function noteSharedNotification(n: number, over: Partial<NoteSharedNotificationDto> = {}): NoteSharedNotificationDto {
+  return {
+    id: nid(n),
+    kind: "note_shared",
+    actor: { userId: "u-bob", handle: "bob", displayName: "Bob", avatar: null, agentLabel: null },
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(),
+    canOpen: true,
+    noteId: NOTIFICATION_NOTE,
+    noteTitle: "Plan",
+    isNew: false,
+    ...over,
+  };
+}
+
+export function accessRemovedNotification(n: number, reason: NoteAccessRemovedReason, over: Partial<NoteAccessRemovedNotificationDto> = {}): NoteAccessRemovedNotificationDto {
+  return {
+    id: nid(n),
+    kind: "note_access_removed",
+    reason,
+    actor: { userId: "u-bob", handle: "bob", displayName: "Bob", avatar: null, agentLabel: null },
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(),
+    canOpen: false,
+    noteId: null,
+    noteTitle: "Plan",
     isNew: false,
     ...over,
   };

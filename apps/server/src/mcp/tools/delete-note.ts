@@ -1,6 +1,7 @@
 /** Trashing goes only through `trashNote` (`trashNotesInTx` is the only deleted_at writer); this file must not contain a deleted_at literal. Order: `requireDeleteScope` first (a rejection did nothing) → `resolveNoteAccess` (none → not_found, no delete right → forbidden) → settings existence guard → `edit` limiter (REST doesn't charge one) → `trashNote` (retryable → server_busy) → after-commit read (miss → not_found). */
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { agentLabelOfCaller } from "../../auth/agent-label.js";
 import { SITE_SETTINGS_MISSING_MESSAGE } from "../../auth/tx/admin-site-settings.js";
 import { isRetryableTxError } from "../../db/pg-errors.js";
 import { NOTE_ID } from "../../notes/schemas.js";
@@ -57,6 +58,7 @@ export async function deleteNoteTool(args: { note_id: string }, ctx: McpToolCtx)
 
   if (!ctx.limiters.edit.consume(ctx.userId)) return toolError("too_many_requests", WRITE_RATE_LIMITED_MESSAGE);
 
+  const agentLabel = await agentLabelOfCaller(ctx);
   let out: TrashNoteOutcome;
   try {
     out = await trashNote(
@@ -66,8 +68,9 @@ export async function deleteNoteTool(args: { note_id: string }, ctx: McpToolCtx)
         uploadsDir: ctx.uploadsDir,
         storageLockTimeoutMs: ctx.storageLockTimeoutMs,
         groupTestHook: ctx.groupTestHook,
+        notifications: ctx.notifications,
       },
-      { noteId: args.note_id, by: ctx.userId },
+      { noteId: args.note_id, by: ctx.userId, agentLabel },
     );
   } catch (err) {
     if (isRetryableTxError(err)) return toolError("server_busy", DELETE_BUSY_MESSAGE);

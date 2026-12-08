@@ -612,7 +612,7 @@ export function notesRoutes(deps: NotesRouteDeps) {
 
       // No attachment files are deleted and no child tables touched: only a permanent delete does that.
       const out = await trashNote(
-        { db: deps.db, collabHooks: deps.collabHooks, uploadsDir: deps.uploadsDir, storageLockTimeoutMs: deps.storageLockTimeoutMs, groupTestHook: deps.groupTestHook },
+        { db: deps.db, collabHooks: deps.collabHooks, uploadsDir: deps.uploadsDir, storageLockTimeoutMs: deps.storageLockTimeoutMs, groupTestHook: deps.groupTestHook, notifications: deps.notifications },
         { noteId: id, by: userId },
       );
       if (out === "forbidden") return sendError(reply, 403, "forbidden", "You don't have permission to delete this note.");

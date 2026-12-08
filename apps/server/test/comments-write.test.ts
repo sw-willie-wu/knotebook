@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, isNotNull, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { COMMENT_BODY_MAX, COMMENT_QUOTE_MAX } from "@knotebook/shared";
 import { deleteCommentInTx, postCommentInTx } from "../src/comments/tx/write.js";
@@ -21,6 +21,7 @@ import {
 } from "./comment-helpers.js";
 import { noteState, seedGroup, seedNote, seedRole, seedShare, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 import { freshDb } from "./helpers.js";
+import { accessRowsOf } from "./note-access-helpers.js";
 import { markTrashed, sixRoleScene } from "./trash-helpers.js";
 
 const MISSING = "00000000-0000-4000-8000-000000000000";
@@ -452,7 +453,7 @@ describe("races", () => {
 
   it("a post that holds the note while a move without keepHistory waits commits first and is then deleted with the note's other comments, mentions, notified rows and notifications", async () => {
     const { db, pool } = await freshDb();
-    const { alice, bob, noteId } = await personalScene(db);
+    const { alice, bob, carol, noteId } = await personalScene(db);
     const g = await seedGroup(db, "Garden", [{ userId: alice.id, role: "admin" }]);
     await say(db, alice, noteId, "early @bob");
 
@@ -471,7 +472,8 @@ describe("races", () => {
     expect(await db.select().from(noteComments).where(eq(noteComments.noteId, noteId))).toEqual([]);
     expect(await db.select().from(noteCommentMentions)).toEqual([]);
     expect(await db.select().from(commentNotified)).toEqual([]);
-    expect(await db.select().from(notifications)).toEqual([]);
+    expect(await db.select().from(notifications).where(isNotNull(notifications.commentId))).toEqual([]);
+    expect((await accessRowsOf(db)).map(r => [r.userId, r.reason])).toEqual([[bob.id, "moved_to_group"], [carol.id, "moved_to_group"]].sort());
   });
 
   it("a write on a group note takes the group's row before the note's, so a group delete (group, then its notes, FOR UPDATE) waits for it without a deadlock", async () => {

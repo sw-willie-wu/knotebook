@@ -1154,11 +1154,14 @@ export const notifications = pgTable(
     blockId: text("block_id"),
     actorId: uuid("actor_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     actorAgentLabel: text("actor_agent_label"),
+    // Title as it was when the notification was written, for the access kinds only.
+    noteTitle: text("note_title"),
+    reason: text(),
     // Same clock as note_comments.created_at.
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
   },
   t => [
-    check("notifications_kind_chk", sql`${t.kind} in ('mention','reply','upload_finished')`),
+    check("notifications_kind_chk", sql`${t.kind} in ('mention','reply','upload_finished','note_shared','note_access_removed')`),
     check(
       "notifications_comment_kind_chk",
       sql`${t.kind} not in ('mention','reply') or (${t.commentId} is not null and ${t.uploadId} is null and ${t.blockId} is null)`,
@@ -1168,6 +1171,17 @@ export const notifications = pgTable(
       "notifications_upload_kind_chk",
       sql`${t.kind} <> 'upload_finished' or (${t.uploadId} is not null and ${t.blockId} is not null and ${t.commentId} is null and ${t.actorId} = ${t.userId} and ${t.agentLabel} is null and ${t.actorAgentLabel} is null)`,
     ),
+    // Never addressed to an agent, and never the person's own action.
+    check(
+      "notifications_note_access_kind_chk",
+      sql`${t.kind} not in ('note_shared','note_access_removed') or (${t.commentId} is null and ${t.uploadId} is null and ${t.blockId} is null and ${t.noteTitle} is not null and ${t.agentLabel} is null and ${t.actorId} <> ${t.userId})`,
+    ),
+    // The explicit `is not null` is needed: a CHECK that evaluates to NULL passes.
+    check(
+      "notifications_reason_chk",
+      sql`(${t.kind} = 'note_access_removed' and ${t.reason} is not null and ${t.reason} in ('trashed','unshared','moved_to_group')) or (${t.kind} <> 'note_access_removed' and ${t.reason} is null)`,
+    ),
+    check("notifications_note_title_chk", sql`${t.noteTitle} is null or ${t.kind} in ('note_shared','note_access_removed')`),
     // Same pattern as BLOCK_ANCHOR_RE.
     check("notifications_block_id_chk", sql`${t.blockId} is null or ${t.blockId} ~ '^[A-Za-z0-9_-]{1,64}$'`),
     index("notifications_user_created_idx").on(t.userId, t.createdAt.desc(), t.id),

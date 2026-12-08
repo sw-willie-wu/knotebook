@@ -160,7 +160,31 @@ export interface UploadFinishedNotificationDto {
   isNew: boolean;
 }
 
-export type NotificationDto = CommentNotificationDto | UploadFinishedNotificationDto;
+export const NOTE_ACCESS_REMOVED_REASONS = ["trashed", "unshared", "moved_to_group"] as const;
+export type NoteAccessRemovedReason = (typeof NOTE_ACCESS_REMOVED_REASONS)[number];
+
+interface NoteAccessNotificationBase {
+  id: string;
+  actor: CommentNotificationDto["actor"];
+  createdAt: string;
+  /** False when the caller can't read the note now: then `noteId` is null. */
+  canOpen: boolean;
+  noteId: string | null;
+  /** note_shared: the current title while it can be opened, else the snapshot; note_access_removed: always the snapshot. */
+  noteTitle: string;
+  isNew: boolean;
+}
+
+export interface NoteSharedNotificationDto extends NoteAccessNotificationBase {
+  kind: "note_shared";
+}
+
+export interface NoteAccessRemovedNotificationDto extends NoteAccessNotificationBase {
+  kind: "note_access_removed";
+  reason: NoteAccessRemovedReason;
+}
+
+export type NotificationDto = CommentNotificationDto | UploadFinishedNotificationDto | NoteSharedNotificationDto | NoteAccessRemovedNotificationDto;
 
 export interface NotificationListDto {
   notifications: NotificationDto[];

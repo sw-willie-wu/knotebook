@@ -468,6 +468,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Deleting a group with Delete everything can remove a note added to it a moment earlier without telling the people who have it open that it was deleted.](./known-limitations/sharing-and-groups.md)
 - [When deleting a group with Delete everything fails, people who had its notes open may already have been told a note was deleted when it wasn't.](./known-limitations/sharing-and-groups.md)
 - [A request a former member had already sent when the group was deleted can still take effect on a note that now belongs to the admin who received it.](./known-limitations/sharing-and-groups.md)
+- [When a note is deleted permanently, the notifications about it go with it.](./known-limitations/sharing-and-groups.md)
 - [Deleting a group can occasionally fail with "The server is busy"; trying again works.](./known-limitations/sharing-and-groups.md)
 
 ## Public pages

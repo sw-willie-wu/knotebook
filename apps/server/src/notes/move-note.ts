@@ -33,7 +33,7 @@ export type MoveOutcome =
 
 export async function moveNoteToGroup(
   deps: MoveNoteDeps,
-  input: { noteId: string; userId: string; userHandle: string; groupId: string; folderId?: string; keepHistory?: boolean },
+  input: { noteId: string; userId: string; userHandle: string; groupId: string; folderId?: string; keepHistory?: boolean; agentLabel?: string | null },
 ): Promise<MoveOutcome> {
   const noteId = input.noteId.toLowerCase();
   const access = await resolveNoteAccess(deps.db, input.userId, noteId);
@@ -51,7 +51,7 @@ export async function moveNoteToGroup(
     folderId = folder.folder.id;
   }
   const txInput = {
-    noteId, userId: input.userId, userHandle: input.userHandle, groupId, folderId, keepHistory: input.keepHistory === true, lockTimeoutMs: deps.storageLockTimeoutMs,
+    noteId, userId: input.userId, userHandle: input.userHandle, groupId, folderId, keepHistory: input.keepHistory === true, agentLabel: input.agentLabel ?? null, lockTimeoutMs: deps.storageLockTimeoutMs,
   };
   let moved;
   try {
@@ -71,9 +71,8 @@ export async function moveNoteToGroup(
   }
   deps.versions.relocated([noteId]);
   deps.collabHooks.onGroupAccessChanged([noteId], [...new Set([...moved.removedShareUserIds, input.userId])]);
-  if (input.keepHistory !== true) {
-    broadcastCommentsCleared(deps.collab, noteId);
-    deps.notifications?.notify(moved.clearedNotificationUserIds);
-  }
+  if (input.keepHistory !== true) broadcastCommentsCleared(deps.collab, noteId);
+  const notify = [...new Set([...moved.accessRemovedUserIds, ...(input.keepHistory === true ? [] : moved.clearedNotificationUserIds)])];
+  if (notify.length > 0) deps.notifications?.notify(notify);
   return { kind: "moved" };
 }
