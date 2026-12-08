@@ -13,6 +13,14 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **Images in table cells.** A table cell can hold images next to its text. Paste or drop image files into a cell, drag an image block into a cell by its ⋮⋮, or type `/` in a cell and pick **Image** (on a phone, **Insert image** in the editing toolbar) to upload a file or embed a link; a table pasted from a web page keeps its images. A new image is 160 pixels wide; an uploaded picture or a dragged-in image block that is narrower keeps its own width, and an image added by its address is always 160. Drag an image's handle to resize it (32 to 4000 pixels): a column with a set width grows to fit it, and narrowing the column shows the image smaller without changing its width. A selected image can be deleted, dragged to another cell, copied, or opened full screen; on a read-only page and on a public link, clicking it opens it. Uploads show their progress and failures in the cell. MCP, the REST API, files sent back with bulk transfer and the in-app AI read an image in a cell as `<img alt="NAME" src="URL" width="W">` inside the table and write it back the same way. See [Images in table cells](docs/table-images.md), [AI editing](docs/ai-editing.md#sizes) and [Known limitations](docs/known-limitations/editor.md#images-in-table-cells).
 
+### Fixed
+
+- **Saving knowledge info without changing anything no longer clears its "Replaced by" value.** Knowledge that an agent had given a replacement while its status was not **Outdated** lost that value, and the heading was rewritten, when you opened its form and saved. The value now stays unless you change the status away from the one the form opened with.
+
+- **MCP instructions on a deployment without the collaboration component no longer send the model to tools that aren't there.** They said to call `read_note_outline` first (and named `edit_note`, `read_comments` and `post_comment`), none of which exist without collaboration. They now say that reading a note by section and editing aren't available, and, for a credential that can write, that `create_note` makes a note without content. See [MCP](docs/mcp.md).
+
+- **A database error that ends in a `500` no longer writes the failing query's parameters, which can hold note text, to the server log.** The log line keeps the error's SQLSTATE `code`, its `constraint` and, for a connection failure such as a pool timeout, the cause's name, message and stack. This covers the global error handler, the OAuth endpoints, creating a note with content, and the editing session's disconnect warnings.
+
 ### Upgrade notes
 
 - **Notes you have open in a tab ask to be reloaded after the upgrade** (**Reload required** in the note's header), because table cells can now hold images. Changes in that tab that hadn't synced are lost; reload the tab.
