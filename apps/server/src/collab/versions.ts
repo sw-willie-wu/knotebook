@@ -8,6 +8,7 @@ import {
   type VersionCurrentDto,
 } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
+import { errorLogFields } from "../lib/redact-db-error.js";
 import { groups, noteStates, noteVersions, notes, siteSettings, users } from "../db/schema.js";
 import type { DirectCtx } from "../notes/editing/session.js";
 import { UUID_RE } from "../notes/service.js";
@@ -557,7 +558,7 @@ export function createVersionService(deps: VersionServiceDeps): VersionService {
         await cutDue(id, dueBy);
         backoff.delete(id);
       } catch (err) {
-        if (!backoff.has(id)) deps.log.warn({ err, noteId: id }, "自動切版：單篇失敗，10 分鐘後再試");
+        if (!backoff.has(id)) deps.log.warn({ ...errorLogFields(err), noteId: id }, "自動切版：單篇失敗，10 分鐘後再試");
         backoff.set(id, at.getTime() + VERSION_AUTO_SCAN_BACKOFF_MS);
       }
     }

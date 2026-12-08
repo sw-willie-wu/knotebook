@@ -54,6 +54,7 @@ function DialogShell({ title, description, busy, onClose, returnFocusRef, childr
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent
         dismissOnOutside={false}
+        closeDisabled={busy}
         data-testid="group-transfer-dialog"
         // Body controls (e.g. the keep-versions box) would otherwise take the first-tabbable default; confirm dialogs start on the safe button.
         onOpenAutoFocus={(event) => {

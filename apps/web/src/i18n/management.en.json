@@ -711,6 +711,7 @@
       "apiTokensScopeDeleteDesc": "Move notes to the trash, restore them, and delete folders (their notes go to the trash).",
       "apiTokensScopeDeleteHint": "Can't delete notes permanently, but notes left in the trash can still be deleted permanently later, by the site's trash setting or by someone in the web app.",
       "apiTokensScopeDeleteHintRequiresEdit": "{{hint}} Requires \"Create and edit notes\".",
+      "apiTokensScopeNeedsEdit": "Turn on \"Create and edit notes\" first.",
       "apiTokensExpiryLabel": "Expires",
       "apiTokensExpiryNever": "Never",
       "apiTokensExpiryDays": "In {{days}} days",

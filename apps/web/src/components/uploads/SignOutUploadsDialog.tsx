@@ -22,7 +22,7 @@ export function SignOutUploadsDialog({ onConfirm, onCancel, onCloseAutoFocus }: 
         if (!next && !pending) onCancel();
       }}
     >
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent closeDisabled={pending} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t("uploadList.signOutTitle")}</DialogTitle>
           <DialogDescription>{t("uploadList.signOutDescription")}</DialogDescription>

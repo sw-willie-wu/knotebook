@@ -3,6 +3,7 @@ import { and, asc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { YDOC_FRAGMENT } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
+import { errorLogFields } from "../lib/redact-db-error.js";
 import { noteSearchState, noteStates } from "../db/schema.js";
 import { isForeignKeyViolation } from "../db/pg-errors.js";
 import { SEARCH_EXTRACTOR_VERSION, extractSearchSections, type SearchExtract } from "./search-text.js";
@@ -147,7 +148,7 @@ export async function backfillSearchIndex(db: Db, log: BackfillLogger, opts: Bac
         }
       } catch (err) {
         failed += 1;
-        log.warn({ err, noteId }, "全文索引回填：單篇失敗（略過，繼續）");
+        log.warn({ ...errorLogFields(err), noteId }, "全文索引回填：單篇失敗（略過，繼續）");
       }
       await opts.afterEachForTest?.(noteId);
       if (processed % BACKFILL_PROGRESS_EVERY === 0) log.info({ processed, done, skipped, failed }, "全文索引回填進度");

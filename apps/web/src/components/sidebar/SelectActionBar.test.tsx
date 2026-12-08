@@ -1152,6 +1152,7 @@ describe("SelectActionBar", () => {
     expect(screen.getByRole("dialog", { name: "Make a copy" })).toBe(confirm);
     expect(within(confirm).getByRole("button", { name: "Make a copy" })).toBeDisabled();
     expect(within(confirm).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(within(confirm).getByRole("button", { name: "Close" })).toBeDisabled();
     expect(selecting()).toBe(true);
 
     await releaseP1();

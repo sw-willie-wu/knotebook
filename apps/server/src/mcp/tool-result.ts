@@ -8,6 +8,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ErrorCode } from "@knotebook/shared";
+import { errorLogFields } from "../lib/redact-db-error.js";
 import type { McpTestHooks } from "./hooks.js";
 
 type TextBlock = { type: "text"; text: string };
@@ -88,7 +89,7 @@ export async function runTool<T extends CallToolResult>(
     ctx.hooks?.beforeTool?.(name);
     return await fn();
   } catch (err) {
-    ctx.log.error({ err, tool: name }, "MCP 工具丟出未預期的例外");
+    ctx.log.error({ ...errorLogFields(err), tool: name }, "MCP 工具丟出未預期的例外");
     return toolError("internal", INTERNAL_MESSAGE);
   }
 }
