@@ -162,6 +162,9 @@ export interface UploadFinishedNotificationDto {
 
 export type NotificationDto = CommentNotificationDto | UploadFinishedNotificationDto;
 
+export const NOTE_ACCESS_REMOVED_REASONS = ["trashed", "unshared", "moved_to_group"] as const;
+export type NoteAccessRemovedReason = (typeof NOTE_ACCESS_REMOVED_REASONS)[number];
+
 export interface NotificationListDto {
   notifications: NotificationDto[];
   nextCursor: string | null;

@@ -15,7 +15,7 @@ import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, no
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0052_snapshot.json";
+const SNAPSHOT_FILE = "meta/0053_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -4541,7 +4541,7 @@ describe("0052_upload-finished-notifications", () => {
       { column_name: "comment_id", data_type: "uuid", is_nullable: "YES" },
       { column_name: "upload_id", data_type: "uuid", is_nullable: "YES" },
     ]);
-    expect((await pool.query(`select * from notifications`)).rows).toEqual(before.map(r => ({ ...r, upload_id: null, block_id: null })));
+    expect((await pool.query(`select * from notifications`)).rows).toEqual(before.map(r => ({ ...r, upload_id: null, block_id: null, note_title: null, reason: null })));
   });
 
   it("CHECKs: each kind has exactly its own columns, upload_finished is the person's own and unaddressed, block ids are anchors", async () => {
@@ -4585,5 +4585,108 @@ describe("0052_upload-finished-notifications", () => {
     await pool.query(`insert into notifications (user_id, kind, note_id, comment_id, actor_id) values ($1, 'mention', $2, $3, $4)`, [owner, noteId, commentId, other]);
     await pool.query(`delete from uploads where id = $1`, [uploadId]);
     expect((await pool.query(`select kind from notifications`)).rows).toEqual([{ kind: "mention" }]);
+  });
+});
+
+describe("0053_note-access-notifications", () => {
+  const TAG = "0053_note-access-notifications";
+  const PREV_TAG = "0052_upload-finished-notifications";
+
+  async function seedBase(pool: Pool, tag: string) {
+    const owner = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-${tag}@example.com`])).rows[0].id as string;
+    const other = (await pool.query(`insert into users (email, display_name) values ($1, 'B') returning id`, [`bob-${tag}@example.com`])).rows[0].id as string;
+    const noteId = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [owner])).rows[0].id as string;
+    const commentId = (await pool.query(`insert into note_comments (note_id, author_id, body) values ($1, $2, 'hi') returning id`, [noteId, other])).rows[0].id as string;
+    return { owner, other, noteId, commentId };
+  }
+
+  it("adds nullable note_title and reason and keeps existing rows", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const { owner, other, noteId, commentId } = await seedBase(pool, "na0");
+    const uploadId = (await pool.query(`insert into uploads (note_id, uploader_id, mime, size) values ($1, $2, 'video/mp4', 1) returning id`, [noteId, owner])).rows[0].id as string;
+    await pool.query(`insert into notifications (user_id, kind, note_id, comment_id, actor_id) values ($1, 'mention', $2, $3, $4)`, [owner, noteId, commentId, other]);
+    await pool.query(`insert into notifications (user_id, kind, note_id, upload_id, block_id, actor_id) values ($1, 'upload_finished', $2, $3, 'b1', $1)`, [owner, noteId, uploadId]);
+    const before = (await pool.query(`select * from notifications order by id`)).rows;
+    expect(before).toHaveLength(2);
+    const columns = async () => (await pool.query(
+      `select column_name, data_type, is_nullable from information_schema.columns where table_name = 'notifications' and column_name in ('note_title', 'reason') order by column_name`,
+    )).rows;
+    expect(await columns()).toEqual([]);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(await columns()).toEqual([
+      { column_name: "note_title", data_type: "text", is_nullable: "YES" },
+      { column_name: "reason", data_type: "text", is_nullable: "YES" },
+    ]);
+    expect((await pool.query(`select * from notifications order by id`)).rows).toEqual(before.map(r => ({ ...r, note_title: null, reason: null })));
+  });
+
+  it("CHECKs: each new kind has exactly its own columns, never addresses an agent or the actor, and only note_access_removed has a reason", async () => {
+    const { pool } = await freshDb();
+    const { owner, other, noteId, commentId } = await seedBase(pool, "na1");
+    const uploadId = (await pool.query(`insert into uploads (note_id, uploader_id, mime, size) values ($1, $2, 'video/mp4', 1) returning id`, [noteId, owner])).rows[0].id as string;
+    const ins = (v: {
+      kind: string;
+      userId?: string;
+      actorId?: string;
+      commentId?: string | null;
+      uploadId?: string | null;
+      blockId?: string | null;
+      noteTitle?: string | null;
+      reason?: string | null;
+      agentLabel?: string | null;
+      actorAgentLabel?: string | null;
+    }) =>
+      pool.query(
+        `insert into notifications (user_id, kind, note_id, comment_id, upload_id, block_id, note_title, reason, actor_id, agent_label, actor_agent_label) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          v.userId ?? owner,
+          v.kind,
+          noteId,
+          v.commentId ?? null,
+          v.uploadId ?? null,
+          v.blockId ?? null,
+          v.noteTitle === undefined ? "Plan" : v.noteTitle,
+          v.reason ?? null,
+          v.actorId ?? other,
+          v.agentLabel ?? null,
+          v.actorAgentLabel ?? null,
+        ],
+      );
+    const fails = (v: Parameters<typeof ins>[0], constraint: string) =>
+      expect(ins(v), JSON.stringify(v)).rejects.toMatchObject({ code: "23514", constraint });
+
+    await fails({ kind: "note_hidden", noteTitle: null }, "notifications_kind_chk");
+
+    const shared = { kind: "note_shared" };
+    const removed = { kind: "note_access_removed", reason: "trashed" };
+    for (const base of [shared, removed]) {
+      await fails({ ...base, commentId }, "notifications_note_access_kind_chk");
+      await fails({ ...base, uploadId, blockId: "b1" }, "notifications_note_access_kind_chk");
+      await fails({ ...base, noteTitle: null }, "notifications_note_access_kind_chk");
+      await fails({ ...base, agentLabel: "claude" }, "notifications_note_access_kind_chk");
+      await fails({ ...base, actorId: owner }, "notifications_note_access_kind_chk");
+    }
+
+    await fails({ kind: "note_access_removed", reason: null }, "notifications_reason_chk");
+    await fails({ kind: "note_access_removed", reason: "deleted" }, "notifications_reason_chk");
+    await fails({ kind: "note_shared", reason: "trashed" }, "notifications_reason_chk");
+    await fails({ kind: "mention", commentId, noteTitle: null, reason: "trashed" }, "notifications_reason_chk");
+
+    await fails({ kind: "mention", commentId, noteTitle: "x" }, "notifications_note_title_chk");
+
+    await ins({ ...shared, noteTitle: "", actorAgentLabel: "claude" });
+    for (const reason of ["trashed", "unshared", "moved_to_group"]) await ins({ kind: "note_access_removed", reason });
+    expect((await pool.query(`select count(*)::int as n from notifications`)).rows[0].n).toBe(4);
+  });
+
+  it("permanently deleting the note deletes its access notifications", async () => {
+    const { pool } = await freshDb();
+    const { owner, other, noteId } = await seedBase(pool, "na2");
+    await pool.query(`insert into notifications (user_id, kind, note_id, note_title, actor_id) values ($1, 'note_shared', $2, 'Plan', $3)`, [owner, noteId, other]);
+    await pool.query(`insert into notifications (user_id, kind, note_id, note_title, reason, actor_id) values ($1, 'note_access_removed', $2, 'Plan', 'trashed', $3)`, [owner, noteId, other]);
+    await pool.query(`delete from notes where id = $1`, [noteId]);
+    expect((await pool.query(`select count(*)::int as n from notifications`)).rows[0].n).toBe(0);
   });
 });
