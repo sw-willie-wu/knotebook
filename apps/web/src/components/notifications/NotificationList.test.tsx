@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router";
 import i18n from "@/i18n";
-import { NOTIFICATION_NOTE, jsonResponse, nid, notification, notificationPage, stubNotificationFetch, uploadNotification } from "@/test/notification-fixtures";
+import { NOTIFICATION_NOTE, accessRemovedNotification, jsonResponse, nid, noteSharedNotification, notification, notificationPage, stubNotificationFetch, uploadNotification } from "@/test/notification-fixtures";
 import { NotificationList } from "./NotificationList";
 
 const LIST = "/api/notifications?limit=30";
@@ -111,6 +111,100 @@ describe("NotificationList", () => {
     renderList();
     const row = await screen.findByTestId("notification");
     expect(row).toHaveTextContent("上傳完成：meeting-recording.mp4 已加入「Weekly meeting」");
+  });
+
+  function renderWithLocation() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const where = { at: "" };
+    function Where() {
+      const loc = useLocation();
+      where.at = `${loc.pathname}${loc.search}${loc.hash}`;
+      return null;
+    }
+    const onNavigate = vi.fn();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <NotificationList userId="u-alice" onNavigate={onNavigate} layout="popover" />
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return { where, onNavigate };
+  }
+
+  it("a note_shared row names who shared which note and opens the note", async () => {
+    stubNotificationFetch({ [LIST]: jsonResponse(notificationPage([noteSharedNotification(1)])), [SEEN]: jsonResponse(null, 204) });
+    const { where, onNavigate } = renderWithLocation();
+    const row = await screen.findByTestId("notification");
+    expect(row).toHaveTextContent("Bob shared “Plan” with you");
+    fireEvent.click(within(row).getByTestId("notification-open"));
+    expect(where.at).toBe(`/notes/${NOTIFICATION_NOTE}`);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("a note_shared row that can't be opened keeps the snapshot title and shows it can't be opened", async () => {
+    stubNotificationFetch({
+      [LIST]: jsonResponse(notificationPage([noteSharedNotification(1, { canOpen: false, noteId: null, noteTitle: "Plan" })])),
+      [SEEN]: jsonResponse(null, 204),
+    });
+    renderList();
+    const row = await screen.findByTestId("notification");
+    expect(row).toHaveTextContent("“Plan”");
+    expect(within(row).getByTestId("notification-no-access")).toHaveTextContent("You can't open this note any more.");
+    expect(within(row).queryByTestId("notification-open")).toBeNull();
+  });
+
+  it.each([
+    ["trashed", "Bob moved “Plan” to the trash, so you can't open it any more"],
+    ["unshared", "Bob stopped sharing “Plan” with you"],
+    ["moved_to_group", "Bob moved “Plan” into a group you aren't in"],
+  ] as const)("note_access_removed rows give the reason: %s", async (reason, text) => {
+    stubNotificationFetch({ [LIST]: jsonResponse(notificationPage([accessRemovedNotification(1, reason)])), [SEEN]: jsonResponse(null, 204) });
+    renderList();
+    const row = await screen.findByTestId("notification");
+    expect(within(row).getByText(text)).toBeInTheDocument();
+    expect(within(row).queryByTestId("notification-open")).toBeNull();
+    expect(within(row).queryByTestId("notification-no-access")).toBeNull();
+  });
+
+  it("a note_access_removed row whose note can be opened again opens it", async () => {
+    stubNotificationFetch({
+      [LIST]: jsonResponse(notificationPage([accessRemovedNotification(1, "unshared", { canOpen: true, noteId: NOTIFICATION_NOTE })])),
+      [SEEN]: jsonResponse(null, 204),
+    });
+    const { where } = renderWithLocation();
+    fireEvent.click(await screen.findByTestId("notification-open"));
+    expect(where.at).toBe(`/notes/${NOTIFICATION_NOTE}`);
+  });
+
+  it("an access row by an agent names it as handle (label)", async () => {
+    stubNotificationFetch({
+      [LIST]: jsonResponse(
+        notificationPage([accessRemovedNotification(1, "trashed", { actor: { userId: "u-bob", handle: "bob", displayName: "Bob", avatar: null, agentLabel: "claude" } })]),
+      ),
+      [SEEN]: jsonResponse(null, 204),
+    });
+    renderList();
+    expect((await screen.findByTestId("notification")).textContent).toMatch(/^bob \(claude\) moved/);
+  });
+
+  it.each(["", "   "])("an access row with the empty title %j shows the placeholder", async (noteTitle) => {
+    stubNotificationFetch({ [LIST]: jsonResponse(notificationPage([noteSharedNotification(1, { noteTitle })])), [SEEN]: jsonResponse(null, 204) });
+    renderList();
+    expect(await screen.findByTestId("notification")).toHaveTextContent(`“${i18n.t("note.titlePlaceholder")}”`);
+  });
+
+  it("access rows read in zh-TW", async () => {
+    await i18n.changeLanguage("zh-TW");
+    stubNotificationFetch({
+      [LIST]: jsonResponse(notificationPage([noteSharedNotification(2), accessRemovedNotification(1, "moved_to_group")])),
+      [SEEN]: jsonResponse(null, 204),
+    });
+    renderList();
+    const rows = await screen.findAllByTestId("notification");
+    expect(rows[0]).toHaveTextContent("Bob 與你共享了「Plan」");
+    expect(rows[1]).toHaveTextContent("Bob 把「Plan」搬進一個你不在的群組");
   });
 
   it("labels a row addressed to the person's agent and names an agent actor as handle (label)", async () => {
