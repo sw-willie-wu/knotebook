@@ -313,6 +313,12 @@ describe("buildNoteEditorOptions", () => {
     expect(extensions.map((ext: { name: string }) => ext.name)).toContain("knotebookColumnEdgeKeys");
   });
 
+  // Same: `node-selection-enter.test.ts` mounts its own editor (Enter with a whole block selected).
+  it("_tiptapOptions.extensions has the whole-block Enter extension", () => {
+    const extensions = build()._tiptapOptions.extensions;
+    expect(extensions.map((ext: { name: string }) => ext.name)).toContain("knotebookNodeSelectionEnter");
+  });
+
   // Same: `paste-rule.test.ts` mounts its own editor (pasted row).
   it("_tiptapOptions.extensions has the side-by-side paste rule extension", () => {
     const extensions = build()._tiptapOptions.extensions;
@@ -330,6 +336,11 @@ describe("buildNoteEditorOptions", () => {
     expect(names).toContain("knotebookKnowledgeIds");
     expect(names).toContain("knotebookKnowledgeEnter");
     expect(names).toContain("knotebookKnowledgeDecorations");
+  });
+
+  it("_tiptapOptions.extensions has the redo shortcut extension", () => {
+    const names = build()._tiptapOptions.extensions.map((ext: { name: string }) => ext.name);
+    expect(names).toContain("knotebookRedoShortcut");
   });
 
   // The existing drop cases call createMediaBlockingDOMEvents' handler directly, not through build(), so they don't cover the composition that records the drop position.

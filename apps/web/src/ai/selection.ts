@@ -26,6 +26,33 @@ export function anchorRange(doc: PMNode, blockIds: readonly string[]): BlockRang
   return first && last ? { from: first.from, to: last.to } : null;
 }
 
+// No text or leaf block (image and the like) in [from, to): the range only crosses block boundaries.
+function selectsNothing(doc: PMNode, from: number, to: number): boolean {
+  let found = false;
+  if (from < to) {
+    doc.nodesBetween(from, to, (node) => {
+      if (node.isInline || node.isLeaf) found = true;
+      return !found;
+    });
+  }
+  return !found;
+}
+
+// Core `getSelection().blocks` also lists a block the selection only touches: one it ends at the very start of, or starts at the
+// very end of (dragging to the start of the next line, for example).
+export function trimEdgeBlocks<T extends { id: string }>({ doc, selection }: PMLike, blocks: readonly T[]): T[] {
+  const kept = [...blocks];
+  if (kept.length > 1) {
+    const last = blockRange(doc, kept[kept.length - 1].id);
+    if (last && selectsNothing(doc, last.from, selection.to)) kept.pop();
+  }
+  if (kept.length > 1) {
+    const first = blockRange(doc, kept[0].id);
+    if (first && selectsNothing(doc, selection.from, first.to)) kept.shift();
+  }
+  return kept;
+}
+
 // Copies the conditions of BlockNote 0.52.1's private FormattingToolbarExtension.shouldShow. Don't use the toolbar
 // store instead: it is false during pointerdown and no selection change follows pointerup, so drag-selects are missed.
 export function toolbarWouldShow({ doc, selection }: PMLike): boolean {
@@ -44,14 +71,15 @@ export function isNonTextSelection({ selection }: Pick<PMLike, "selection">): bo
   return isNodeSelection(selection) || "$anchorCell" in selection;
 }
 
-// Partial overlap counts as outside. Clamped to the root blockGroup's content [1, size − 1] because Ctrl+A's
-// AllSelection spans 0..size and would otherwise never be inside.
+// Partial overlap counts as outside; an end that only touches the next or previous block doesn't, as `trimEdgeBlocks` left that block
+// out of the anchor. Clamped to the root blockGroup's content [1, size − 1] because Ctrl+A's AllSelection spans 0..size and would
+// otherwise never be inside.
 export function selectionInsideAnchor({ doc, selection }: PMLike, blockIds: readonly string[]): boolean {
   const range = anchorRange(doc, blockIds);
   if (!range) return false;
   const from = Math.max(selection.from, 1);
   const to = Math.min(selection.to, doc.content.size - 1);
-  return from >= range.from && to <= range.to;
+  return (from >= range.from || selectsNothing(doc, from, range.from)) && (to <= range.to || selectsNothing(doc, range.to, to));
 }
 
 // Wikilinks render like the sent markdown ([text](/notes/<id>[#b-…]), text escaped by escapeLinkText) so focus text matches it.
@@ -68,8 +96,11 @@ export function leafText(node: PMNode, titleOf?: (id: string) => string | undefi
 // "" when the selection covers all of the anchor's text (triple-click, a whole drag and Ctrl+A all compare equal).
 export function selectionFocus({ doc, selection }: PMLike, blockIds: readonly string[], titleOf?: (id: string) => string | undefined): string {
   const leaf = (node: PMNode) => leafText(node, titleOf);
-  const selected = doc.textBetween(selection.from, selection.to, "\n", leaf);
   const range = anchorRange(doc, blockIds);
+  // Clamped to the anchor: an end that only touches a block trimEdgeBlocks left out would add a "\n" for that block boundary.
+  const from = range ? Math.max(selection.from, range.from) : selection.from;
+  const to = range ? Math.min(selection.to, range.to) : selection.to;
+  const selected = from < to ? doc.textBetween(from, to, "\n", leaf) : "";
   if (range && selected === doc.textBetween(range.from, range.to, "\n", leaf)) return "";
   return truncateCodePoints(selected, FOCUS_MAX_CODE_POINTS);
 }

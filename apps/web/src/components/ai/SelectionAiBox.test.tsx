@@ -305,6 +305,26 @@ describe("SelectionAiBox (#263)", () => {
     await waitFor(() => expect(region.style.width).toContain("602px"));
   });
 
+  it("layout notice: the live region is in the box before the result and gets the notice when it arrives; Apply is described by the visible notice", async () => {
+    const { ai } = await mount({ doc: [P("x", "x"), row([[P("a", "a1")], [P("b", "b1")]], "r"), P("z", "z")] });
+    act(() => {
+      editor.setSelection("a1", "b1");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "AI" }));
+    const region = await screen.findByTestId("selection-ai-box");
+    const live = within(region).getByTestId("selection-ai-layout-live");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveTextContent("");
+    fireEvent.click(within(region).getByRole("button", { name: "Rewrite" }));
+    await finish(ai.calls[0]!, ["A", "B"].join("\n\n"));
+    const text = "Side-by-side columns were restored from the original. Check them before applying.";
+    expect(within(region).getByTestId("selection-ai-layout-live")).toBe(live);
+    expect(live).toHaveTextContent(text);
+    const apply = within(region).getByRole("button", { name: "Apply" });
+    expect(apply).toHaveAccessibleDescription(text);
+    expect(within(region).getByTestId("selection-ai-layout")).not.toHaveAttribute("role");
+  });
+
   it("editable false (viewer): the box is not rendered", async () => {
     const { host } = await mount();
     await openViaToolbar();

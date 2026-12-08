@@ -37,8 +37,9 @@ import {
 import { captureAnchor, verifyAnchor, type AiAnchor } from "@/ai/anchor";
 import { estimateBlocksBytes } from "@/lib/note-size-guard";
 import { aiMarkdownOf } from "@/ai/note-markdown";
+import { layoutNoticeOf, restoreLayout, type LayoutNotice } from "@/ai/layout-restore";
 import { buildPreview, isNoChange, stripTextWrapper, type AiPreview } from "@/ai/preview";
-import { selectionFocus, selectionInsideAnchor, toolbarWouldShow } from "@/ai/selection";
+import { selectionFocus, selectionInsideAnchor, toolbarWouldShow, trimEdgeBlocks } from "@/ai/selection";
 import { KnowledgeFieldsContext, knowledgeStatusOnlyView, type KnowledgeFieldsValue } from "@/components/knowledge/fields-context";
 import { toast } from "@/components/ui/toast";
 
@@ -74,7 +75,15 @@ export type AiSessionState =
   | { phase: "idle" }
   | { phase: "input"; target: AiTarget }
   | { phase: "streaming"; target: AiTarget; request: AiRequest; partial: string }
-  | { phase: "done"; target: AiTarget; request: AiRequest; prepared: PreparedResult; preview: AiPreview; applied: AiApplied | null }
+  | {
+      phase: "done";
+      target: AiTarget;
+      request: AiRequest;
+      prepared: PreparedResult;
+      preview: AiPreview;
+      applied: AiApplied | null;
+      layoutNotice: LayoutNotice | null;
+    }
   | { phase: "error"; target: AiTarget; request: AiRequest; code: string };
 
 /** Use this, not `target`, for positioning, width measurement, auto-close and anchor invalidation: after auto-apply it is the inserted blocks. */
@@ -205,7 +214,7 @@ export function AiSessionProvider(props: {
     setState(IDLE_STATE);
   }, []);
 
-  const complete = useCallback((target: AiTarget, request: AiRequest, markdown: string, parsed: ParsedAiResult, idOf: ReadonlyMap<string, string>) => {
+  const complete = useCallback((target: AiTarget, request: AiRequest, markdown: string, parsed: ParsedAiResult, idOf: ReadonlyMap<string, string>, rewrapped: boolean) => {
     const ed = editorRef.current;
     const fields = requestFieldsRef.current.get(request)!;
     const fieldsReady = fields.status === "ready";
@@ -220,11 +229,14 @@ export function AiSessionProvider(props: {
     }
     // Preview before auto-apply: applying replaces the anchor blocks the preview reads.
     const preview = buildPreview(ed, target.anchor.blockIds, prepared.blocks, isNoChange(markdown, request.text));
+    const layoutNotice = layoutNoticeOf(knowledge.replaced, prepared.blocks, rewrapped);
     let applied: AiApplied | null = null;
     let notice: "ai.box.rebindNotice" | "ai.box.applyGuardFailed" | null = null;
     // Ignored knowledge is listed in the preview, which has to be seen before anything is applied. Without the settings,
     // a range holding knowledge was sent without its comments, so its result is shown before it replaces that knowledge.
+    // Rebuilt rows can put a block in the wrong column, and lost columns or sizes need a look before they go.
     const autoApply =
+      layoutNotice === null &&
       (fieldsReady || !replacesKnowledge(knowledge.replaced)) &&
       prepared.ignoredKnowledge.length === 0 &&
       request.kind === "quick" &&
@@ -245,28 +257,32 @@ export function AiSessionProvider(props: {
       }
     }
     // Enter done before toasting: the revert entry lives in done, and a later throw must not turn it into error.
-    setState({ phase: "done", target, request, prepared, preview, applied });
+    setState({ phase: "done", target, request, prepared, preview, applied, layoutNotice });
     if (notice !== null) toast({ title: tRef.current(notice) });
   }, []);
 
   const finish = useCallback((target: AiTarget, request: AiRequest, raw: string) => {
     const ed = editorRef.current;
     const markdown = stripTextWrapper(raw);
-    const parsed = parseAiResult(ed, markdown, { notes: notesRef.current, placement: anchorPlacement(ed, target.anchor.blockIds) });
-    if ("empty" in parsed) {
+    const result = parseAiResult(ed, markdown, { notes: notesRef.current, placement: anchorPlacement(ed, target.anchor.blockIds) });
+    if ("empty" in result) {
       setState({ phase: "error", target, request, code: "empty_result" });
       return;
     }
-    if ("invalid" in parsed) {
-      setState({ phase: "error", target, request, code: parsed.invalid }); // columns: same validation as MCP
+    if ("invalid" in result) {
+      setState({ phase: "error", target, request, code: result.invalid }); // columns: same validation as MCP
       return;
     }
+    // Before knowledge is resolved: it only reads top-level headings, so it has to see the rebuilt rows.
+    const original = target.anchor.blockIds.map((id) => ed.getBlock(id)).filter((b): b is AnyBlock => b !== undefined);
+    const layout = restoreLayout(original, result.blocks, { actionId: request.actionId });
+    const parsed: ParsedAiResult = { ...result, blocks: layout.blocks };
     // Every request is built by start(), which records its settings.
     const fields = requestFieldsRef.current.get(request)!;
     // Every token is looked up, a stored member's too: the AI may have moved that member to another heading.
     const tokens = aiResultMemberTokens(parsed, fields.status === "ready" ? fields.view : knowledgeStatusOnlyView());
     if (tokens.length === 0) {
-      complete(target, request, markdown, parsed, new Map());
+      complete(target, request, markdown, parsed, new Map(), layout.rewrapped);
       return;
     }
     // Still streaming as far as the box is concerned, so cancel and close reach this lookup through the controller.
@@ -278,7 +294,7 @@ export function AiSessionProvider(props: {
       if (abortRef.current !== controller) return;
       abortRef.current = null;
       try {
-        complete(target, request, markdown, parsed, idOf);
+        complete(target, request, markdown, parsed, idOf, layout.rewrapped);
       } catch {
         setState((prev) => (prev.phase === "streaming" ? { phase: "error", target, request, code: "internal" } : prev));
       }
@@ -336,7 +352,8 @@ export function AiSessionProvider(props: {
     const ed = editorRef.current;
     const blocks = ed.getSelection()?.blocks;
     if (!blocks || blocks.length === 0) return; // empty selection and NodeSelection both give undefined
-    const blockIds = expandAnchorForColumns(ed, blocks); // columns: widen to the whole top-level row for sending and applying
+    const touched = ed.transact((tr) => trimEdgeBlocks(tr, blocks));
+    const blockIds = expandAnchorForColumns(ed, touched); // columns: widen to the whole top-level row for sending and applying
     const anchor = captureAnchor(ed, noteIdRef.current, blockIds);
     const focus = ed.transact((tr) => selectionFocus(tr, blockIds, titleOf));
     setState({ phase: "input", target: { anchor, focus } });

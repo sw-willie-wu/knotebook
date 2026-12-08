@@ -60,7 +60,7 @@ function isForeign(tr: Any): boolean {
 /**
  * Also checks the root tr (PM `appendedTransaction` meta): BlockNote Link's paste rule/autolink
  * run after this plugin, so their appended link trs reach it alone on the next round and must
- * follow their root's verdict (autolink doesn't skip a remote `y-sync$` root itself).
+ * follow their root's verdict.
  */
 function excluded(tr: Any): boolean {
   const root = tr.getMeta("appendedTransaction");

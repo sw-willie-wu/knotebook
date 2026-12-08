@@ -43,6 +43,10 @@ test("collab note: Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo", async ({ page }
 
   await page.keyboard.press("Control+y");
   await expect(editor).toContainText("alphabeta");
+
+  // Nothing left to redo: the shortcut must not fall through to undo.
+  await page.keyboard.press("Control+Shift+z");
+  await expect(editor).toContainText("alphabeta");
 });
 
 test("redo still works after undoing to an empty document (issue #100)", async ({ page }) => {

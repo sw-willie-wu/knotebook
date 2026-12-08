@@ -128,6 +128,11 @@ the whole row: each selected block counts as the top-level block it belongs to, 
 the entire row, and its result replaces it. A selection inside one column works on just the blocks
 you selected there; a result for it that contains columns is refused, because rows can't be nested.
 
+A result that leaves the row out gets it back, with its column widths, when its blocks line up one
+for one with the blocks it was given (except for Summarize and Continue writing); the box then asks
+you to check it before applying. Otherwise it warns that the result removes the columns. See
+[AI](./ai.md).
+
 ## Undo
 
 Creating a row, ungrouping one, and each Backspace or Delete above that moves a block or removes a

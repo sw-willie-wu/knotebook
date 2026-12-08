@@ -17,6 +17,8 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ### Fixed
 
+- **Ctrl+Shift+Z with nothing to redo no longer undoes.** On Windows and Linux with Caps Lock on, the shortcut undid your last change when there was nothing to redo; it now does nothing.
+
 - **Saving knowledge info without changing anything no longer clears its "Replaced by" value.** Knowledge that an agent had given a replacement while its status was not **Outdated** lost that value, and the heading was rewritten, when you opened its form and saved. The value now stays unless you change the status away from the one the form opened with.
 
 - **MCP instructions on a deployment without the collaboration component no longer send the model to tools that aren't there.** They said to call `read_note_outline` first (and named `edit_note`, `read_comments` and `post_comment`), none of which exist without collaboration. They now say that reading a note by section and editing aren't available, and, for a credential that can write, that `create_note` makes a note without content. See [MCP](docs/mcp.md).
@@ -30,6 +32,16 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 - **The close button of a dialog now looks disabled while its action is running.** In the batch confirm dialogs (and the other dialogs that ignore closing while they work) the X stayed fully visible though it did nothing; it is now dimmed and can no longer be focused or clicked until the action finishes.
 
 - **Unexpected errors in MCP tools, collaboration saves, version snapshots, the search index backfill and note creation no longer write the failing query's parameters to the server log.** They are logged the way the global error handler now logs them (see above), never with the note text that a query's parameters can hold.
+
+- **Enter with a whole block selected adds a paragraph after that block.** With a block selected as a whole (Ctrl+click it twice, start dragging it by its ⋮⋮, or undo or redo a change that had it selected), Enter in a column added a new column instead, and at the top level of a note it did nothing. It now adds an empty paragraph right after the block, in the same column, with the cursor in it; one Ctrl+Z removes it.
+
+- **Opening a note whose first block ends with a web address no longer changes the note.** When the address was plain text, it became a link as the note loaded, and clicking into the note saved that link though you hadn't edited anything. The address now stays as you left it; typing a web address followed by a space still makes it a link.
+
+- **AI results keep the side-by-side columns and sizes the model left out, or warn before losing them.** When a result came back without the row, image width or table column width markup of the selected blocks, applying it turned the row into ordinary blocks and dropped the sizes, and a "direct" action applied it right away. The box now puts back the image, video, cell image and table column widths it can match, and rebuilds the row when the result's blocks line up one for one with the original ones (not for Summarize or Continue writing); a result with a rebuilt row waits for **Apply**, with a note to check it. When columns or sizes still can't be kept, the box warns that the result removes them and doesn't apply it by itself. See [AI](docs/ai.md) and [Known limitations](docs/known-limitations/ai.md).
+
+- **The AI box stays on screen when the selection starts inside a row or block taller than the window.** While you typed an instruction, while the response streamed in and when it failed, the box sat just above or below that row or block, so when neither its top nor its bottom was on screen, the box wasn't either; it now stays inside the note's scrolling area, on top of the block when there is no room above or below it. See [Known limitations](docs/known-limitations/side-by-side-columns.md).
+
+- **The in-app AI no longer works on a block the selection only touches.** A selection that ended at the very start of the next line, or started at the very end of a line, included that block though none of its text was selected, so the action also rewrote the paragraph next to the selection — or a whole row of columns when that block was in one. See [AI quick actions](docs/ai.md).
 
 ### Upgrade notes
 

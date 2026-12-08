@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActionDto } from "@knotebook/shared";
 import i18n from "@/i18n";
-import { contentStart, createTestEditor, renderAiHost, selectInBlock, stubAiFetch, type AnyEditor } from "@/test/ai-host";
+import { contentStart, createTestEditor, renderAiHost, selectInBlock, selectText, stubAiFetch, type AnyEditor } from "@/test/ai-host";
 import { createRequire } from "node:module";
 import { useAiSession, type AiSessionValue } from "./AiSession";
 import { SelectionAiController, PHONE_EDIT_TOOLBAR_CLEARANCE_PX, formattingToolbarMiddleware } from "./SelectionAiController";
@@ -98,6 +98,14 @@ describe("SelectionAiController (#263: toolbar suppression and AI button)", () =
     });
     fireEvent.click(await screen.findByRole("button", { name: "AI" }));
     expect(session.state.phase).toBe("input");
+    await waitFor(() => expect(toolbar()).toBeNull());
+  });
+
+  it("a selection ending at the very start of the next paragraph: the box works on the first paragraph only, and the toolbar hides", async () => {
+    await mount();
+    selectText(editor, contentStart(editor, "p1"), contentStart(editor, "p2"));
+    fireEvent.click(await screen.findByRole("button", { name: "AI" }));
+    expect(session.state.phase === "input" && session.state.target.anchor.blockIds).toEqual(["p1"]);
     await waitFor(() => expect(toolbar()).toBeNull());
   });
 

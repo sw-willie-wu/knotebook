@@ -4,7 +4,8 @@
 // The SSE shape follows apps/server/test/unit/__fixtures__/vllm-sse.txt, but every delta also carries
 // `reasoning_content`, so e2e checks that thinking text does not reach the visible output.
 // `/fast` and `/slow` ignore the request and return FINAL_CONTENT; `/echo` returns the last user message with the first
-// `Original` replaced by `Rewritten` (used by 37-columns-rw).
+// `Original` replaced by `Rewritten` (used by 37-columns-rw); `/flatten` does the same and also drops every column `<div>`
+// line and `</div>` line, like a model that leaves the row markup out (used by 86-editor-enter-autolink-ai-box).
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -80,8 +81,15 @@ const server = createServer(async (req, res) => {
       // 1s interval x 12 deltas (~11s) stays well under the server's IDLE_TIMEOUT_MS (60s): activity must not count as idle.
       return await streamCompletions(res, { content: FINAL_CONTENT, chunkCount: 12, intervalMs: 1000 });
     }
-    if (req.method === "POST" && req.url === "/echo/chat/completions") {
-      const content = echoContent(await readBody(req));
+    if (req.method === "POST" && (req.url === "/echo/chat/completions" || req.url === "/flatten/chat/completions")) {
+      const echoed = echoContent(await readBody(req));
+      const content =
+        echoed !== null && req.url.startsWith("/flatten/")
+          ? echoed
+              .split("\n")
+              .filter(line => !/^\s*(<div data-kb-columns?\b[^>]*>|<\/div>)\s*$/.test(line))
+              .join("\n")
+          : echoed;
       if (content === null) {
         res.writeHead(400, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: "bad_request" }));

@@ -31,6 +31,7 @@ import { createCodeBlockCaretExtension } from "@/collab/code-block-caret";
 import { createCellImageKeymapExtension } from "@/collab/cell-image/keymap";
 import { createMermaidFenceExtension } from "@/collab/mermaid-fence";
 import { createColumnEdgeKeymapExtension } from "@/collab/columns/edge-keymap";
+import { createNodeSelectionEnterExtension } from "@/collab/node-selection-enter";
 import { endBlockDrop } from "@/collab/columns/drag-source";
 import { blockMoveDrop, edgeDrop, emptyColumnDrop, withGutterFileDrop } from "@/collab/columns/edge-drop";
 import { createColumnsPasteExtension, withColumnsDropPoint } from "@/collab/columns/paste-rule";
@@ -40,6 +41,7 @@ import { createCellImageLeaveExtension } from "@/collab/cell-image/leave-cell";
 import { buildCollabEditorBase } from "@/collab/editor-options";
 import { createKnowledgeDecorationExtension } from "@/collab/knowledge-decorations";
 import { createKnowledgeEnterExtension } from "@/collab/knowledge-enter";
+import { createRedoShortcutExtension } from "@/collab/redo-shortcut";
 import { createKnowledgeIdExtension } from "@/collab/knowledge-ids";
 import { createMarkdownLinkExtension } from "@/collab/markdown-link";
 import { handleHashTagInput, type HashTagBatchInput, type HashTagHooks, type HashTagHooksRef } from "@/collab/hash-tag-input";
@@ -198,11 +200,13 @@ export function buildNoteEditorOptions({
         createCellImageKeymapExtension(),
         createMermaidFenceExtension(),
         createColumnEdgeKeymapExtension({ editorRef }),
+        createNodeSelectionEnterExtension({ editorRef }),
         createColumnsPasteExtension(),
         // Tiptap runs the plugins of later extensions first: this must see the drop point before the columns paste rule takes it.
         createCellImageLeaveExtension(),
         createKnowledgeIdExtension({ editorRef }),
         createKnowledgeEnterExtension({ editorRef }),
+        createRedoShortcutExtension({ editorRef }),
         createKnowledgeDecorationExtension(),
         // Must be attached at build: plugins cannot be registered during the tour demo (`@/collab/tour-transaction-filter`).
         createTourTransactionFilterExtension(),
