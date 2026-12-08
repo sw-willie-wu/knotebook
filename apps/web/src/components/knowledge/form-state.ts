@@ -114,9 +114,13 @@ export function singleLine(text: string): string {
   return text.replace(/\r\n|\r|\n/g, " ");
 }
 
-/** A replacement only means something for outdated knowledge. */
-export function draftForSave(draft: KnowledgeDraft): KnowledgeDraft {
-  return draft.state === "obsolete" ? draft : { ...draft, supersededBy: "" };
+/**
+ * A replacement only means something for outdated knowledge. When the status is the one the form opened with, the stored
+ * replacement stays as it was: the field is hidden outside outdated, so a save that changes nothing must not clear it.
+ */
+export function draftForSave(draft: KnowledgeDraft, base: KnowledgeInfo | null): KnowledgeDraft {
+  if (draft.state === "obsolete") return draft;
+  return { ...draft, supersededBy: base && knowledgeStateOf(base) === draft.state ? base.supersededBy : "" };
 }
 
 export type FormField = keyof KnowledgeDraft | "form" | `x-${string}`;

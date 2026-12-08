@@ -145,7 +145,7 @@ export function KnowledgeForm({ editor, blockId, getEntries, noteId, phone, clos
         return;
       }
     }
-    const result = saveKnowledge(editor, blockId, base, draftForSave(draft), noteId, view, touched);
+    const result = saveKnowledge(editor, blockId, base, draftForSave(draft, base), noteId, view, touched);
     if (result.ok) {
       close();
       return;

@@ -11,6 +11,7 @@ import type { DbOrTx } from "../../db/tx.js";
 import { noteIsLive } from "../service.js";
 import { assertNoPendingKnowledgeIds, knowledgeIdsByBlock, renewDuplicateKnowledgeIds, type KnowledgeRenewal } from "./knowledge-write.js";
 import type { EditingRuntime, SessionLease } from "./runtime.js";
+import { errorLogFields } from "../../lib/redact-db-error.js";
 
 const BLOCK_ELEMENTS = new Set(["blockContainer", "columnList", "column"]);
 
@@ -314,7 +315,7 @@ async function disconnectQuietly(direct: DirectConnection): Promise<void> {
   try {
     await direct.disconnect();
   } catch (err) {
-    console.error("withDirectConnection: disconnect after recheck failed", err);
+    console.error("withDirectConnection: disconnect after recheck failed", errorLogFields(err));
   }
 }
 
@@ -363,14 +364,14 @@ export async function withDirectConnection<T>(
     try {
       await opts.beforeDisconnect(result);
     } catch (bdErr) {
-      console.error("withDirectConnection: beforeDisconnect failed", bdErr);
+      console.error("withDirectConnection: beforeDisconnect failed", errorLogFields(bdErr));
     }
   }
   try {
     await direct.disconnect();
   } catch (disconnectErr) {
     if (!fnFailed) throw disconnectErr;
-    console.error("withDirectConnection: disconnect after fn error failed", disconnectErr);
+    console.error("withDirectConnection: disconnect after fn error failed", errorLogFields(disconnectErr));
   }
   if (fnFailed) throw fnError;
   return result;

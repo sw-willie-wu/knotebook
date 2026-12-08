@@ -93,6 +93,11 @@ export function hasOpenNotesAsFiles(ctx: Pick<McpToolCtx, "authKind" | "collab" 
   return ctx.authKind === "token" && Boolean(ctx.collab && ctx.editing);
 }
 
+/** Whether the collab-backed tools (outline, section, edit, comment reading) are registered; shared with `routes/mcp.ts` for the same reason. */
+export function hasCollabReadTools(ctx: Pick<McpToolCtx, "collab" | "editing">): boolean {
+  return Boolean(ctx.collab && ctx.editing);
+}
+
 export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
   // This filter is not the security boundary. The registry is the tool list, so the write
   // check's `insufficient_scope` is dead over HTTP (don't pin it in integration tests; same for
@@ -100,7 +105,7 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
   const canWrite = canWriteNotes(ctx);
   const canMove = canMoveNotes(ctx);
   const canDelete = canDeleteNotes(ctx);
-  const canRead = Boolean(ctx.collab && ctx.editing);
+  const canRead = hasCollabReadTools(ctx);
 
   server.registerTool(
     "list_notes",

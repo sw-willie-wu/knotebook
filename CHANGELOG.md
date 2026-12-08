@@ -15,6 +15,14 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **Sharees are told when a note is shared with them and when they lose it.** The bell gets a notification the first time someone shares a note with you (changing your role doesn't send one), and one when you lose a note you could read through a share: it was moved to the trash (also by deleting its folder, and over MCP, where it names the agent, or the person over the web app's sign-in session), the person stopped sharing it, or it was moved into a group you can't read it in. Restoring a note from the trash sends nothing, and its notification opens the note again. A note in a group sends none, and MCP's `list_notifications` doesn't list them. See [Notifications](docs/comments.md#notifications), [Sharing](docs/sharing.md), the [API contract summary](docs/api.md), [MCP](docs/mcp.md) and [Known limitations](docs/known-limitations/sharing-and-groups.md).
 
+### Fixed
+
+- **Saving knowledge info without changing anything no longer clears its "Replaced by" value.** Knowledge that an agent had given a replacement while its status was not **Outdated** lost that value, and the heading was rewritten, when you opened its form and saved. The value now stays unless you change the status away from the one the form opened with.
+
+- **MCP instructions on a deployment without the collaboration component no longer send the model to tools that aren't there.** They said to call `read_note_outline` first (and named `edit_note`, `read_comments` and `post_comment`), none of which exist without collaboration. They now say that reading a note by section and editing aren't available, and, for a credential that can write, that `create_note` makes a note without content. See [MCP](docs/mcp.md).
+
+- **A database error that ends in a `500` no longer writes the failing query's parameters, which can hold note text, to the server log.** The log line keeps the error's SQLSTATE `code`, its `constraint` and, for a connection failure such as a pool timeout, the cause's name, message and stack. This covers the global error handler, the OAuth endpoints, creating a note with content, and the editing session's disconnect warnings.
+
 ### Upgrade notes
 
 - **Rolling back past migration 0053 needs a cleanup first.** An earlier version lists the new notifications as comment notifications; run `delete from notifications where kind in ('note_shared', 'note_access_removed')` before rolling back.
