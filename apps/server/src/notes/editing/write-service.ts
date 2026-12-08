@@ -14,7 +14,7 @@ import { noteAiEdits, notes, transferBases, transferCreates } from "../../db/sch
 import { isForeignKeyViolation, isNoteFolderSpaceViolation, isRetryableTxError, pgErrorSummary } from "../../db/pg-errors.js";
 import type { FixedWindowLimiter } from "../../http/rate-limit.js";
 import { knowledgeFieldViewForNote, loadKnowledgeFieldView } from "../../knowledge/fields/queries.js";
-import { redactDbError } from "../../lib/redact-db-error.js";
+import { errorLogFields, redactDbError } from "../../lib/redact-db-error.js";
 import { hmacOf } from "../../transfer/base-hash.js";
 import { diffLines, hashAgentLines } from "../../transfer/line-diff.js";
 import { bodyLines } from "../../transfer/normalize.js";
@@ -779,7 +779,7 @@ export class NoteWriteService {
         await this.dropCreated(log, note.id);
         return { ok: false, kind: "too_large", limitBytes: err.limitBytes };
       }
-      log.error({ err, noteId: note.id }, "帶 content 建立筆記：套用內容失敗");
+      log.error({ ...errorLogFields(err), noteId: note.id }, "帶 content 建立筆記：套用內容失敗");
       await this.dropCreated(log, note.id);
       return { ok: false, kind: "internal" };
     }

@@ -20,6 +20,7 @@ import { hasUnstorableChar } from "../oauth/storable.js";
 import { runOauthCleanup } from "../oauth/cleanup.js";
 import { verifyPkce } from "../oauth/pkce.js";
 import { DEFAULT_CLIENT_NAME, hasUnsafeClientNameChar } from "../oauth/client-name.js";
+import { errorLogFields } from "../lib/redact-db-error.js";
 
 export interface OauthRouteDeps {
   db: Db;
@@ -35,7 +36,7 @@ export function registerRfcErrorHandlers(app: FastifyInstance): void {
     // formbody's 415 must stay 415.
     const status = error.statusCode ?? 500;
     if (status >= 500) {
-      request.log.error({ err: error, authKind: request.authKind }, "oauth endpoint error");
+      request.log.error({ ...errorLogFields(error), authKind: request.authKind }, "oauth endpoint error");
       return sendOauthError(reply, 500, "server_error", "Internal server error.");
     }
     return sendOauthError(reply, status, "invalid_request", status === 413 ? BODY_TOO_LARGE_MESSAGE : error.message || "Bad request.");

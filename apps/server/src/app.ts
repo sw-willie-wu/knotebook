@@ -95,6 +95,7 @@ import type { SearchIndexHooks } from "./notes/tx/search-index.js";
 import type { KnowledgeIndexHooks } from "./knowledge/tx/index-write.js";
 import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS } from "./storage/tx/quota.js";
 import type { SiteLimits } from "./site-limits/store.js";
+import { errorLogFields } from "./lib/redact-db-error.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -737,7 +738,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     const status = error.statusCode ?? 500;
     if (status >= 500) {
       // Identity in logs is authKind and tokenId only, never the token or Authorization header.
-      request.log.error({ err: error, authKind: request.authKind, tokenId: request.tokenId }, "unhandled error");
+      request.log.error({ ...errorLogFields(error), authKind: request.authKind, tokenId: request.tokenId }, "unhandled error");
       return sendError(reply, 500, "internal", "Internal server error.");
     }
     // Fixed sentence instead of fastify's native 413 message, matching the other errors.
