@@ -43,6 +43,8 @@ const QUICK_ICONS: Record<string, IconComponent> = {
 
 /** Left + right `border` (1px each): box width = block width + border, so the preview's text column equals the block width. */
 const BOX_BORDER_X = 2;
+/** Gap kept from the scroll area's edge when the box has to be pulled inside it. */
+const BOX_EDGE_PADDING = 8;
 const NO_DISMISS = { enabled: false };
 const NO_FOCUS_MANAGER = { disabled: true };
 const ELEMENT_PROPS = { style: { zIndex: 40 } };
@@ -65,7 +67,10 @@ function scrollParentOf(el: Element | null | undefined): HTMLElement | null {
 }
 
 /**
- * - Input/streaming/error states use the built-in toolbar's middleware order.
+ * - Input/streaming/error states use the built-in toolbar's middleware order, against the first block's rect clipped to the visible scroll
+ *   area. When that block runs past the area's top or bottom edge (a row or a block taller than the window), neither placement may fit, so
+ *   a last vertical `shift()` pulls the box inside the area, over the block; it is off otherwise, so `size()` keeps measuring the room on
+ *   the box's own side.
  * - Result state covers the first block (zero-height reference at its top edge, `bottom-start`) and extends down over the following
  *   paragraphs; no flip, since flipping up would cover the paragraph above; `shift()` stays against horizontal overflow and `size()` uses
  *   the height below the box top. The top edge is clamped to the scroll container (never over the header); without a block element it
@@ -123,6 +128,8 @@ export function SelectionAiBox() {
   overlayRef.current = overlay;
   const firstBlockIdRef = useRef(firstBlockId);
   firstBlockIdRef.current = firstBlockId;
+  // Written by the reference's getBoundingClientRect, which floating-ui calls before running the middleware.
+  const anchorClipRef = useRef({ clipped: false, topInset: 0 });
   const from = position?.from;
   const to = position?.to;
   const phone = useIsPhone();
@@ -130,20 +137,38 @@ export function SelectionAiBox() {
     if (from === undefined || to === undefined) return undefined;
     const atAnchor = () => posToDOMRect(editor.prosemirrorView, from, to);
     let scroller: HTMLElement | null = null;
+    // `headerInset`: the pinned header's height when only the document scrolls (phones), where floating-ui's boundary is the whole viewport.
+    const visibleArea = () => {
+      // null isn't cached: on phones the document scrolls, so it is looked up again each time. Crossing 640px rebuilds the reference with
+      // `phone`, so a found scroller is looked up again too.
+      if (!scroller || !scroller.isConnected) scroller = scrollParentOf(editor.domElement);
+      if (scroller) {
+        const r = scroller.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, headerInset: 0 };
+      }
+      // No scrolling ancestor (phone): the pinned header's bottom edge.
+      const headerInset = phone ? stickyTopInset() : 0;
+      return { top: headerInset, bottom: window.innerHeight, headerInset };
+    };
+    const clippedAnchor = () => {
+      const rect = atAnchor();
+      const area = visibleArea();
+      const top = Math.max(rect.top, area.top);
+      const bottom = Math.min(rect.bottom, area.bottom);
+      // Entirely out of view: the real rect, so the box scrolls away with the block.
+      const visible = top < bottom;
+      anchorClipRef.current = { clipped: visible && (top !== rect.top || bottom !== rect.bottom), topInset: area.headerInset };
+      return visible ? new DOMRect(rect.left, top, rect.width, bottom - top) : rect;
+    };
     const overlayRect = () => {
       const blockId = firstBlockIdRef.current;
       const block = blockId ? anchorBlockElement(editor.domElement, blockId) : null;
       const rect = block ? block.getBoundingClientRect() : atAnchor();
-      // null isn't cached: on phones the document scrolls, so it is looked up again each time. Crossing 640px rebuilds the reference with
-      // `phone`, so a found scroller is looked up again too.
-      if (!scroller || !scroller.isConnected) scroller = scrollParentOf(editor.domElement);
-      // No scrolling ancestor (phone): clamp to the pinned header's bottom edge.
-      const clipTop = scroller ? scroller.getBoundingClientRect().top : phone ? stickyTopInset() : 0;
-      return new DOMRect(rect.left, Math.max(rect.top, clipTop), rect.width, 0);
+      return new DOMRect(rect.left, Math.max(rect.top, visibleArea().top), rect.width, 0);
     };
     return {
       element: editor.domElement?.firstElementChild ?? undefined,
-      getBoundingClientRect: () => (overlayRef.current ? overlayRect() : atAnchor()),
+      getBoundingClientRect: () => (overlayRef.current ? overlayRect() : clippedAnchor()),
     };
   }, [editor, from, to, phone]);
 
@@ -154,10 +179,15 @@ export function SelectionAiBox() {
         elements.floating.style.setProperty("--kb-ai-box-max-h", `${cap}px`);
       },
     });
+    const pullInside = shift(() => ({
+      mainAxis: false,
+      crossAxis: anchorClipRef.current.clipped,
+      padding: { top: BOX_EDGE_PADDING + anchorClipRef.current.topInset, bottom: BOX_EDGE_PADDING },
+    }));
     return {
       open: boxOpen && editable,
       placement: overlay ? "bottom-start" : "top-start",
-      middleware: overlay ? [shift(), maxHeight] : [offset(10), shift(), flip(), maxHeight],
+      middleware: overlay ? [shift(), maxHeight] : [offset(10), shift(), flip(), pullInside, maxHeight],
     };
   }, [boxOpen, editable, overlay]);
 

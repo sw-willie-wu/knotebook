@@ -115,6 +115,16 @@ describe("selectionFocus (#263 open())", () => {
     expect(read(editor, (tr) => selectionFocus(tr, ["p1", "p2"]))).toBe("beta gamma\nsec");
   });
 
+  it("an end that only touches a block left out of the anchor adds nothing: a whole block is still empty, part of one has no edge newline", () => {
+    const editor = bareMounted(DOC);
+    select(editor, start(editor, "p1"), start(editor, "p2"));
+    expect(read(editor, (tr) => selectionFocus(tr, ["p1"]))).toBe("");
+    select(editor, start(editor, "p1") + 6, start(editor, "p2"));
+    expect(read(editor, (tr) => selectionFocus(tr, ["p1"]))).toBe("beta gamma");
+    select(editor, end(editor, "p1"), start(editor, "p2") + 3);
+    expect(read(editor, (tr) => selectionFocus(tr, ["p2"]))).toBe("sec");
+  });
+
   it("#269 wikilink (leaf node) is written as [label](/notes/<id>), matching the sent markdown; with titleOf an empty label takes the current title", () => {
     const editor = bareMounted([
       { id: "w", type: "paragraph", content: ["see ", { type: "wikilink", props: { targetNoteId: "x", snapshotTitle: "Plan" } }, " end"] },

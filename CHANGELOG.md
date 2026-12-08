@@ -23,6 +23,14 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **A database error that ends in a `500` no longer writes the failing query's parameters, which can hold note text, to the server log.** The log line keeps the error's SQLSTATE `code`, its `constraint` and, for a connection failure such as a pool timeout, the cause's name, message and stack. This covers the global error handler, the OAuth endpoints, creating a note with content, and the editing session's disconnect warnings.
 
+- **Enter with a whole block selected adds a paragraph after that block.** With a block selected as a whole (Ctrl+click it twice, start dragging it by its ⋮⋮, or undo or redo a change that had it selected), Enter in a column added a new column instead, and at the top level of a note it did nothing. It now adds an empty paragraph right after the block, in the same column, with the cursor in it; one Ctrl+Z removes it.
+
+- **Opening a note whose first block ends with a web address no longer changes the note.** When the address was plain text, it became a link as the note loaded, and clicking into the note saved that link though you hadn't edited anything. The address now stays as you left it; typing a web address followed by a space still makes it a link.
+
+- **The AI box stays on screen when the selection starts inside a row or block taller than the window.** While you typed an instruction, while the response streamed in and when it failed, the box sat just above or below that row or block, so when neither its top nor its bottom was on screen, the box wasn't either; it now stays inside the note's scrolling area, on top of the block when there is no room above or below it. See [Known limitations](docs/known-limitations/side-by-side-columns.md).
+
+- **The in-app AI no longer works on a block the selection only touches.** A selection that ended at the very start of the next line, or started at the very end of a line, included that block though none of its text was selected, so the action also rewrote the paragraph next to the selection — or a whole row of columns when that block was in one. See [AI quick actions](docs/ai.md).
+
 ### Upgrade notes
 
 - **Rolling back past migration 0053 needs a cleanup first.** An earlier version lists the new notifications as comment notifications; run `delete from notifications where kind in ('note_shared', 'note_access_removed')` before rolling back.

@@ -38,7 +38,7 @@ import { captureAnchor, verifyAnchor, type AiAnchor } from "@/ai/anchor";
 import { estimateBlocksBytes } from "@/lib/note-size-guard";
 import { aiMarkdownOf } from "@/ai/note-markdown";
 import { buildPreview, isNoChange, stripTextWrapper, type AiPreview } from "@/ai/preview";
-import { selectionFocus, selectionInsideAnchor, toolbarWouldShow } from "@/ai/selection";
+import { selectionFocus, selectionInsideAnchor, toolbarWouldShow, trimEdgeBlocks } from "@/ai/selection";
 import { KnowledgeFieldsContext, knowledgeStatusOnlyView, type KnowledgeFieldsValue } from "@/components/knowledge/fields-context";
 import { toast } from "@/components/ui/toast";
 
@@ -336,7 +336,8 @@ export function AiSessionProvider(props: {
     const ed = editorRef.current;
     const blocks = ed.getSelection()?.blocks;
     if (!blocks || blocks.length === 0) return; // empty selection and NodeSelection both give undefined
-    const blockIds = expandAnchorForColumns(ed, blocks); // columns: widen to the whole top-level row for sending and applying
+    const touched = ed.transact((tr) => trimEdgeBlocks(tr, blocks));
+    const blockIds = expandAnchorForColumns(ed, touched); // columns: widen to the whole top-level row for sending and applying
     const anchor = captureAnchor(ed, noteIdRef.current, blockIds);
     const focus = ed.transact((tr) => selectionFocus(tr, blockIds, titleOf));
     setState({ phase: "input", target: { anchor, focus } });

@@ -189,7 +189,7 @@ In development, Vite proxies `/api` and `/collab` to the server on port 3000 (`a
 Two packages are patched with `pnpm patch`. The patch files are in `patches/` and are listed under `pnpm.patchedDependencies` in the root `package.json`:
 
 - `y-prosemirror` (used by the web editor): when restoring a node selection after a Yjs change (undo, redo or a remote edit), the selected node may be gone. Upstream then throws inside the Yjs observer and the editor falls out of sync with the document; the patch falls back to a nearby text selection. Test: `apps/web/src/collab/node-selection-restore.test.ts`.
-- `@blocknote/core` (used by the web app, `packages/shared` and the server's headless editors): adds `<` to the characters a backslash can escape in BlockNote's Markdown parser, so `\<b>` reads back as literal text. Test: `packages/shared/src/blocknote-backslash-lt.test.ts`. It is also recorded in `THIRD_PARTY_NOTICES.md`.
+- `@blocknote/core` (used by the web app, `packages/shared` and the server's headless editors): adds `<` to the characters a backslash can escape in BlockNote's Markdown parser, so `\<b>` reads back as literal text (test: `packages/shared/src/blocknote-backslash-lt.test.ts`). It also makes autolink skip transactions with `y-sync$` meta, which y-prosemirror applies from the Yjs document on load, for remote edits and for undo/redo; upstream linked a URL in them, and y-prosemirror wrote that link to the document later with the user's next edit (test: `apps/web/src/collab/autolink-undo.test.ts`). The patch is also recorded in `THIRD_PARTY_NOTICES.md`.
 
 A patch is tied to an exact version, so upgrading one of these packages means regenerating or dropping its patch.
 

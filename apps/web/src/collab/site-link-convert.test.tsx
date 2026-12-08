@@ -249,7 +249,7 @@ describe("#269 AddMarkStep plugin", () => {
     expect(inline(editor).some((n) => n.type === "wikilink")).toBe(false);
   });
 
-  it("a remote update writes on-site URL + space as plain text: the receiving side's autolink really adds a link (it doesn't skip y-sync$), but the root tr is a remote update -> not converted, no fallback queued", async () => {
+  it("a remote update writes on-site URL + space as plain text: the receiving side's autolink skips y-sync$, so it stays text, nothing is converted and no fallback is queued", async () => {
     const e = env();
     const { editor: e1, doc, container: c1 } = mount(e, true);
     editor = e1;
@@ -262,11 +262,7 @@ describe("#269 AddMarkStep plugin", () => {
     content.insert(0, [text]);
     text.insert(0, `see ${ORIGIN}/n/alice/alpha `); // no link attribute: any link can only come from the receiver's autolink
     Y.applyUpdate(doc!, Y.encodeStateAsUpdate(remote, Y.encodeStateVector(doc!)), "remote");
-    expect(inline(editor).map((n) => [n.type, n.href])).toEqual([
-      ["text", undefined],
-      ["link", `${ORIGIN}/n/alice/alpha`],
-      ["text", undefined],
-    ]);
+    expect(inline(editor).map((n) => [n.type, n.href])).toEqual([["text", undefined]]);
     await Promise.resolve();
     expect(e.requests).toEqual([]);
   });

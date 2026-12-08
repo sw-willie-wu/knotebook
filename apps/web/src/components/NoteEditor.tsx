@@ -31,6 +31,7 @@ import { createCodeBlockCaretExtension } from "@/collab/code-block-caret";
 import { createCellImageKeymapExtension } from "@/collab/cell-image/keymap";
 import { createMermaidFenceExtension } from "@/collab/mermaid-fence";
 import { createColumnEdgeKeymapExtension } from "@/collab/columns/edge-keymap";
+import { createNodeSelectionEnterExtension } from "@/collab/node-selection-enter";
 import { endBlockDrop } from "@/collab/columns/drag-source";
 import { blockMoveDrop, edgeDrop, emptyColumnDrop, withGutterFileDrop } from "@/collab/columns/edge-drop";
 import { createColumnsPasteExtension, withColumnsDropPoint } from "@/collab/columns/paste-rule";
@@ -198,6 +199,7 @@ export function buildNoteEditorOptions({
         createCellImageKeymapExtension(),
         createMermaidFenceExtension(),
         createColumnEdgeKeymapExtension({ editorRef }),
+        createNodeSelectionEnterExtension({ editorRef }),
         createColumnsPasteExtension(),
         // Tiptap runs the plugins of later extensions first: this must see the drop point before the columns paste rule takes it.
         createCellImageLeaveExtension(),
