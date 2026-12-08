@@ -67,7 +67,7 @@ describe("moving a note into a group notifies sharees who lose access", () => {
     expect(calls).toEqual([[bob.id]]);
   });
 
-  it("a failed move (quota or not a member) writes nothing", async () => {
+  it("a move refused because the mover isn't a member writes nothing", async () => {
     const { db, calls, bob, note, move } = await scene();
     await seedShare(db, note.id, bob.id, "viewer");
     const outsider = await seedGroup(db, "Other", [{ userId: bob.id, role: "member" }]);

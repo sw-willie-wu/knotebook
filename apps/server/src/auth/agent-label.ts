@@ -20,7 +20,7 @@ export async function currentAgentLabel(db: Db, tokenId: string): Promise<string
   return row ? agentLabelOf(row) : null;
 }
 
-/** The label of the calling token, or null for a session (no token). */
+/** Null for a session caller and also when the token row is gone; `list-notifications` relies on the latter. */
 export async function agentLabelOfCaller(ctx: { db: Db; tokenId: string | null }): Promise<string | null> {
   return ctx.tokenId === null ? null : currentAgentLabel(ctx.db, ctx.tokenId);
 }

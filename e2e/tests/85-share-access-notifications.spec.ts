@@ -49,7 +49,6 @@ test("85-1 a sharee hears about the share, opens the note, loses it to the trash
     const restored = await a.page.request.post("/api/trash/restore", { data: { ids: [note.id] } });
     expect(restored.status(), await restored.text()).toBeLessThan(300);
 
-    // The lazy note page first renders a fallback shell that is then swapped, which would reset an already opened bell.
     await b.page.goto("/");
     await expect(bell(b.page)).toBeVisible({ timeout: 15_000 });
     await bell(b.page).click();
