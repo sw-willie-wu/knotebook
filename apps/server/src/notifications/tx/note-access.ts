@@ -1,6 +1,7 @@
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import type { NoteAccessRemovedReason } from "@knotebook/shared";
 import type { Tx } from "../../db/tx.js";
+import { noteShares } from "../../db/schema.js";
 
 export interface NoteAccessActor {
   userId: string;
@@ -15,6 +16,8 @@ export interface NoteAccessTarget {
   userId: string;
 }
 
+const ACCESS_COLUMNS = sql`user_id, kind, note_id, actor_id, actor_agent_label, note_title, reason`;
+
 /**
  * Distinct recipient ids written; targets equal to the actor are skipped (the table forbids a person's own action). A failed insert fails the
  * caller's transaction on purpose: it must not be wrapped in a savepoint.
@@ -27,11 +30,29 @@ export async function writeNoteAccessNotificationsInTx(
   const { event, actor, targets } = input;
   const reason = event.kind === "note_access_removed" ? event.reason : null;
   const res = await tx.execute<{ user_id: string }>(sql`
-    insert into notifications (user_id, kind, note_id, actor_id, actor_agent_label, note_title, reason)
+    insert into notifications (${ACCESS_COLUMNS})
     select distinct on (t.user_id, t.note_id) t.user_id, ${event.kind}::text, t.note_id, ${actor.userId}::uuid, ${actor.agentLabel}::text, t.title, ${reason}::text
     from unnest(${sql.param(targets.map(t => t.userId))}::uuid[], ${sql.param(targets.map(t => t.noteId))}::uuid[], ${sql.param(targets.map(t => t.title))}::text[]) as t(user_id, note_id, title)
     where t.user_id <> ${actor.userId}::uuid
     returning user_id
   `);
   return [...new Set(res.rows.map(r => r.user_id))];
+}
+
+/**
+ * One `trashed` row per sharee of each note, written with the trash UPDATE's own rows so the titles are the ones that were trashed. Returns the distinct
+ * recipient ids; a failed insert fails the caller's transaction on purpose (no savepoint).
+ */
+export async function writeTrashedNoteNotificationsInTx(
+  tx: Tx,
+  input: { actor: NoteAccessActor; notes: readonly { id: string; title: string }[] },
+): Promise<string[]> {
+  if (input.notes.length === 0) return [];
+  const titles = new Map(input.notes.map(n => [n.id, n.title]));
+  const shares = await tx.select({ noteId: noteShares.noteId, userId: noteShares.userId }).from(noteShares).where(inArray(noteShares.noteId, [...titles.keys()]));
+  return writeNoteAccessNotificationsInTx(tx, {
+    event: { kind: "note_access_removed", reason: "trashed" },
+    actor: input.actor,
+    targets: shares.map(s => ({ noteId: s.noteId, userId: s.userId, title: titles.get(s.noteId)! })),
+  });
 }

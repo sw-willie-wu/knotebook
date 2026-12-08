@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { currentAgentLabel } from "../../auth/agent-label.js";
+import { agentLabelOfCaller } from "../../auth/agent-label.js";
 import { AGENT_READ_LAG_SECONDS, commentBodiesByIds, decodeCursor, encodeCursor, type CommentCursor } from "../../comments/queries.js";
 import { scanAgentNotifications } from "../../notifications/queries.js";
 import {
@@ -78,7 +78,7 @@ export async function listNotificationsTool(args: { since?: string; limit?: numb
   const limit = args.limit ?? MCP_COMMENT_LIMIT_DEFAULT;
   const echo = { notifications: [], nextSince: args.since ?? null, truncated: false };
 
-  const label = ctx.tokenId === null ? null : await currentAgentLabel(ctx.db, ctx.tokenId);
+  const label = await agentLabelOfCaller(ctx);
   // The token row is gone (revoked mid-request): it must not fall through to the person's rows.
   if (ctx.tokenId !== null && label === null) return toolResult(echo);
 

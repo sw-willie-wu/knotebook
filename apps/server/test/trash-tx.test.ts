@@ -57,7 +57,7 @@ describe("#181 trashNotesInTx", () => {
       return { outcome, same: r.rows[0]?.same };
     });
 
-    expect(outcome).toEqual({ trashed: [n.id], notFound: [], forbidden: [] });
+    expect(outcome).toEqual({ trashed: [n.id], notFound: [], forbidden: [], notifyUserIds: [v.id] });
     expect(same).toBe(true);
     expect((await trashCols(pool, n.id))?.deleted_by).toBe(u.id);
     expect(await noteState(pool, n.id)).toEqual(before);
@@ -94,8 +94,8 @@ describe("#181 trashNotesInTx", () => {
     const owner = await seedUser(db);
     const p = await seedNote(db, { ownerId: owner.id });
     await seedShare(db, p.id, s.editOnly.id, "editor");
-    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [p.id], by: s.editOnly.id }))).toEqual({ trashed: [], notFound: [], forbidden: [p.id] });
-    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [p.id], by: s.outsider.id }))).toEqual({ trashed: [], notFound: [p.id], forbidden: [] });
+    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [p.id], by: s.editOnly.id }))).toEqual({ trashed: [], notFound: [], forbidden: [p.id], notifyUserIds: [] });
+    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [p.id], by: s.outsider.id }))).toEqual({ trashed: [], notFound: [p.id], forbidden: [], notifyUserIds: [] });
     expect(await trashCols(pool, p.id)).toEqual({ deleted_at: null, deleted_by: null });
   });
 
@@ -103,15 +103,15 @@ describe("#181 trashNotesInTx", () => {
     const { db, pool } = await freshDb();
     const s = await sixRoleScene(db);
     const gn = await seedNote(db, { groupId: s.groupId });
-    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [gn.id], by: s.editDelete.id }))).toEqual({ trashed: [gn.id], notFound: [], forbidden: [] });
+    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [gn.id], by: s.editDelete.id }))).toEqual({ trashed: [gn.id], notFound: [], forbidden: [], notifyUserIds: [] });
     const first = await trashCols(pool, gn.id);
     expect(first?.deleted_by).toBe(s.editDelete.id);
 
-    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [gn.id], by: s.admin.id }))).toEqual({ trashed: [], notFound: [gn.id], forbidden: [] });
+    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [gn.id], by: s.admin.id }))).toEqual({ trashed: [], notFound: [gn.id], forbidden: [], notifyUserIds: [] });
     expect(await trashCols(pool, gn.id)).toEqual(first);
 
     const missing = randomUUID();
-    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [missing], by: s.admin.id }))).toEqual({ trashed: [], notFound: [missing], forbidden: [] });
+    expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [missing], by: s.admin.id }))).toEqual({ trashed: [], notFound: [missing], forbidden: [], notifyUserIds: [] });
   });
 
   it("several notes (unsorted input) are classified individually; empty ids -> three empty arrays, no SQL issued", async () => {
@@ -131,7 +131,7 @@ describe("#181 trashNotesInTx", () => {
 
     const queries: string[] = [];
     const logged = drizzle(pool, { logger: { logQuery: (q: string) => queries.push(q) } }) as unknown as Db;
-    expect(await logged.transaction(tx => trashNotesInTx(tx, { ids: [], by: u.id }))).toEqual({ trashed: [], notFound: [], forbidden: [] });
+    expect(await logged.transaction(tx => trashNotesInTx(tx, { ids: [], by: u.id }))).toEqual({ trashed: [], notFound: [], forbidden: [], notifyUserIds: [] });
     expect(await logged.transaction(tx => restoreNotesInTx(tx, restoreIn([], u.id)))).toEqual({ done: [], skipped: [] });
     expect(await logged.transaction(tx => purgeTrashedNotesInTx(tx, { ids: [], by: u.id }))).toEqual({ done: [], skipped: [], uploadIds: [] });
     expect(queries.filter(q => !TXN_CONTROL.test(q.trim()))).toEqual([]);

@@ -6,7 +6,7 @@
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { COMMENT_BODY_MAX, COMMENT_QUOTE_MAX } from "@knotebook/shared";
-import { currentAgentLabel } from "../../auth/agent-label.js";
+import { agentLabelOfCaller } from "../../auth/agent-label.js";
 import { broadcastCommentChange } from "../../comments/broadcast.js";
 import { COMMENT_NOT_FOUND_MESSAGE } from "../../comments/messages.js";
 import { getComment } from "../../comments/queries.js";
@@ -71,7 +71,7 @@ export async function postCommentTool(
   const actor = {
     userId: ctx.userId,
     tokenId: ctx.tokenId,
-    agentLabel: ctx.tokenId === null ? null : await currentAgentLabel(ctx.db, ctx.tokenId),
+    agentLabel: await agentLabelOfCaller(ctx),
     isSiteAdmin: false,
   };
   const replyToId = args.reply_to ?? null;
