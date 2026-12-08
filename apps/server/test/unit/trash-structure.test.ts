@@ -132,7 +132,8 @@ const REGISTRY: Record<string, Disposition> = {
   "notes/tx/move.ts": { excludes: 1, write: 1 },
   "notes/tx/patch-slug.ts": { write: 2 },
   "notes/tx/search-index.ts": { includes: 1, why: "the index is written regardless" },
-  "notes/tx/shares.ts": { excludes: 1 },
+  // excludes: the note lock-reads of the share upsert and the share removal (both with deleted_at IS NULL).
+  "notes/tx/shares.ts": { excludes: 2 },
   // trashOnly: rebuild-by-path write of folder_id (restore), restore UPDATE, expiry query; includes: lockNotes; write: move-to-trash UPDATE.
   "notes/tx/trash.ts": { trashOnly: 3, includes: 1, write: 1, why: "lock first, then decide (state is checked per note after locking)" },
   // excludes: version-cut lock-read; includes: notBaseVersionSql, the two reset statements and the pending-only reset; write: the three UPDATEs inside cutVersionInTx.

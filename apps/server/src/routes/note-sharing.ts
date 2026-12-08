@@ -12,8 +12,9 @@ import { isForeignKeyViolation, uniqueViolationConstraint } from "../db/pg-error
 import { readAvatarRefs } from "../avatars/read.js";
 import type { CollabHooks } from "../collab/hooks.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
+import type { NotificationHub } from "../notifications/hub.js";
 import { resolveNoteAccess, UUID_RE, type NoteAccess } from "../notes/service.js";
-import { upsertShareInTx } from "../notes/tx/shares.js";
+import { removeShareInTx, upsertShareInTx } from "../notes/tx/shares.js";
 import { prepareSlugForPatch } from "../notes/slug.js";
 
 const putShareBodySchema = z.object({ email: z.string().email(), role: z.enum(["viewer", "editor"]) });
@@ -24,6 +25,7 @@ export interface NoteSharingRouteDeps {
   collabHooks: CollabHooks;
   limiters: { slugPatch: FixedWindowLimiter; publicLink: FixedWindowLimiter; publicWidth: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
+  notifications?: NotificationHub;
   /** notesRoutes' helper, shared with PATCH. */
   ownershipChanged: (reply: FastifyReply, noteId: string) => Promise<FastifyReply>;
 }
@@ -90,8 +92,10 @@ export function noteSharingRoutes(deps: NoteSharingRouteDeps) {
       }
 
       await deps.groupTestHook?.("share-authorized", { noteId: id });
+      const txInput = { noteId: id, targetUserId: target.id, role: parsed.data.role, actorId: userId };
+      let notifyUserIds: string[];
       try {
-        await deps.db.transaction(tx => upsertShareInTx(tx, { noteId: id, targetUserId: target.id, role: parsed.data.role }, deps.groupTestHook));
+        ({ notifyUserIds } = await deps.db.transaction(tx => upsertShareInTx(tx, txInput, deps.groupTestHook)));
       } catch (err) {
         if (err instanceof TxAbort) return sendError(reply, err.status, err.errCode, err.message);
         // An FK violation means the note or target user vanished after authorization: 404 without saying which. The catch is outside the transaction (an error inside leaves it aborted).
@@ -103,6 +107,7 @@ export function noteSharingRoutes(deps: NoteSharingRouteDeps) {
 
       // Always called, without looking up the old role: a redundant call is a harmless re-handshake, but missing a downgrade would let a revoked user keep editing.
       deps.collabHooks.onShareChanged(id, target.id);
+      if (notifyUserIds.length > 0) deps.notifications?.notify(notifyUserIds);
 
       const avatars = await readAvatarRefs(deps.db, [target.id]);
       const dto: ShareDto = { userId: target.id, email: target.email, displayName: target.displayName, role: parsed.data.role, avatar: avatars.get(target.id) ?? null };
@@ -126,15 +131,17 @@ export function noteSharingRoutes(deps: NoteSharingRouteDeps) {
         return sendError(reply, 404, "share_not_found", "This note isn't shared with that user.");
       }
 
-      const [deleted] = await deps.db
-        .delete(noteShares)
-        .where(and(eq(noteShares.noteId, id), eq(noteShares.userId, targetUserId)))
-        .returning();
-      if (!deleted) {
-        return sendError(reply, 404, "share_not_found", "This note isn't shared with that user.");
+      const txInput = { noteId: id, targetUserId, actorId: userId };
+      let notifyUserIds: string[];
+      try {
+        ({ notifyUserIds } = await deps.db.transaction(tx => removeShareInTx(tx, txInput)));
+      } catch (err) {
+        if (err instanceof TxAbort) return sendError(reply, err.status, err.errCode, err.message);
+        throw err;
       }
 
       deps.collabHooks.onShareChanged(id, targetUserId);
+      if (notifyUserIds.length > 0) deps.notifications?.notify(notifyUserIds);
 
       return reply.code(204).send();
     });

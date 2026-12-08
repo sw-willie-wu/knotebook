@@ -131,6 +131,7 @@ describe("transaction structure guard (#175)", () => {
         "notes/tx/patch-slug.ts",
         "notes/tx/redirects.ts",
         "notes/tx/shares.ts",
+        "notifications/tx/note-access.ts",
         "notes/tx/write-links.ts",
         "auth/tx/link-identity.ts",
         "auth/tx/oidc-login.ts",
@@ -187,7 +188,7 @@ describe("transaction structure guard (#175)", () => {
     expect(perFile).toEqual([
       { f: "routes/notes.ts", all: 1, inTx: 1 }, // PATCH (patchSlugInTx)
       { f: "routes/note-content.ts", all: 0, inTx: 0 }, // the routes open no transaction themselves; the write transactions live in notes/editing/apply.ts and revert.ts, frozen by the whitelist test below
-      { f: "routes/note-sharing.ts", all: 1, inTx: 1 }, // PUT shares (upsertShareInTx)
+      { f: "routes/note-sharing.ts", all: 2, inTx: 2 }, // PUT shares (upsertShareInTx), DELETE share (removeShareInTx)
       { f: "routes/groups.ts", all: 8, inTx: 8 }, // create group, add member, change member role, remove member, transfer, delete all, change role, delete role
       { f: "notes/links.ts", all: 1, inTx: 1 }, // write links (writeLinksInTx)
       { f: "routes/oidc.ts", all: 3, inTx: 3 }, // login, SSO proof, manual link (the login retry is the same runLogin closure called twice, so only one literal)
