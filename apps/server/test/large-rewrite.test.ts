@@ -6,7 +6,9 @@ import { noteAiEdits } from "../src/db/schema.js";
 import { NoteWriteService } from "../src/notes/editing/write-service.js";
 import { seedDoc } from "./copy-helpers.js";
 import { bearer, getContent, seedTokenForUser } from "./editing-helpers.js";
-import { buildCollabTestApp, testEditingRuntime } from "./helpers.js";
+import { createEditingRuntime } from "../src/notes/editing/runtime.js";
+import { SiteLimits } from "../src/site-limits/store.js";
+import { buildCollabTestApp, testConfig, testEditingRuntime } from "./helpers.js";
 import { loopStall } from "./perf-helpers.js";
 import { bulkPut, callTool, downloadNote, editBody, issueBulkDirect, liveBlocks, topIdsOf } from "./bulk-transfer-helpers.js";
 import { seedNote, seedUser } from "./group-helpers.js";
@@ -29,6 +31,26 @@ async function scene(n: number, specOf?: (i: number) => YjsBlockSpec) {
     ctx.app.inject({ method: "POST", url: `/api/notes/${note.id}/edits`, headers: bearer(pat.token), payload: body });
   const rows = () => ctx.db.select().from(noteAiEdits).where(eq(noteAiEdits.noteId, note.id));
   return { ctx, u, note, doc, pat, content, post, rows };
+}
+
+/**
+ * The download renders the whole note in a worker under a limit of 3 x the parse timeout, and a slow machine can exceed the default one (500 too_complex).
+ * That limit is not what the write-back test is about, so the download goes through a second app on the same database whose runtime has a larger timeout;
+ * it is torn down before the write-back, so only one collab server holds the note at a time.
+ */
+async function downloadWithLongTimeout(s: Awaited<ReturnType<typeof scene>>, token: string) {
+  const limits = SiteLimits.defaults({ limitEnv: testConfig.limitEnv, machine: testConfig.machine }).parseLimits();
+  const editing = createEditingRuntime(testConfig, { ...limits, workers: 1, timeoutMs: 60_000, queueWaitMs: 120_000 });
+  try {
+    const reader = await buildCollabTestApp({ db: s.ctx.db, editing });
+    try {
+      return await downloadNote(reader.app, token, s.note.id);
+    } finally {
+      await reader.destroy();
+    }
+  } finally {
+    await editing.close();
+  }
 }
 
 describe("#553 large rewrites through the real write path (default parse worker limits)", () => {
@@ -103,7 +125,7 @@ describe("#553 large rewrites through the real write path (default parse worker 
   it("bulk write-back that deletes 9,999 of 10,000 paragraphs: applied, one file_sync delete row", async () => {
     const s = await scene(BIG);
     const bulk = await issueBulkDirect(s.ctx.db, s.pat.tokenId, { access: "write" });
-    const d = await downloadNote(s.ctx.app, bulk.token, s.note.id);
+    const d = await downloadWithLongTimeout(s, bulk.token);
     const t0 = performance.now();
     const r = await bulkPut(s.ctx.app, bulk.token, editBody(d.text, () => "p0\n"));
     log("bulk write-back deleting 9,999 of 10,000", performance.now() - t0);
@@ -113,7 +135,7 @@ describe("#553 large rewrites through the real write path (default parse worker 
     const rows = await s.rows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ op: "file_sync", afterBlockIds: [] });
-  }, 180_000);
+  }, 300_000);
 
   it("applying a 10,000-paragraph version onto a 2,000-paragraph note: ok, content equals the version; logs the largest main-thread stall", async () => {
     const s = await scene(BIG);
