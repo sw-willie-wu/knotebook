@@ -25,7 +25,7 @@ export function FavoriteRemoveDialog({ title, open, pending, onConfirm, onOpenCh
         onOpenChange(next);
       }}
     >
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent closeDisabled={pending} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t("note.favorite.removeTitle")}</DialogTitle>
           <DialogDescription>

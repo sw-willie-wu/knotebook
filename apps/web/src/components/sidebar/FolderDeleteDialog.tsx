@@ -104,6 +104,7 @@ export function FolderDeleteDialog({
     >
       <DialogContent
         dismissOnOutside={false}
+        closeDisabled={busy}
         onCloseAutoFocus={(event) => {
           const target = returnFocusRef?.current;
           if (!target?.isConnected) return;

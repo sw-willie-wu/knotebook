@@ -23,6 +23,14 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **A database error that ends in a `500` no longer writes the failing query's parameters, which can hold note text, to the server log.** The log line keeps the error's SQLSTATE `code`, its `constraint` and, for a connection failure such as a pool timeout, the cause's name, message and stack. This covers the global error handler, the OAuth endpoints, creating a note with content, and the editing session's disconnect warnings.
 
+- **A sidebar panel that fails no longer says the whole page broke.** When a panel such as the trash list failed to render (not just to load), it showed "Something went wrong on this page.". It now shows the generic "An unexpected error occurred." with the retry button.
+
+- **The API token switches for moving to groups and moving to the trash now say why they are off.** With "Create and edit notes" off, both switches were dimmed with no explanation; each now shows: Turn on "Create and edit notes" first. This appears in the create dialog and in the inline editor.
+
+- **The close button of a dialog now looks disabled while its action is running.** In the batch confirm dialogs (and the other dialogs that ignore closing while they work) the X stayed fully visible though it did nothing; it is now dimmed and can no longer be focused or clicked until the action finishes.
+
+- **Unexpected errors in MCP tools, collaboration saves, version snapshots, the search index backfill and note creation no longer write the failing query's parameters to the server log.** They are logged the way the global error handler now logs them (see above), never with the note text that a query's parameters can hold.
+
 ### Upgrade notes
 
 - **Rolling back past migration 0053 needs a cleanup first.** An earlier version lists the new notifications as comment notifications; run `delete from notifications where kind in ('note_shared', 'note_access_removed')` before rolling back.

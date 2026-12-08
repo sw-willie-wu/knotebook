@@ -338,6 +338,7 @@ export function AvatarCropDialog({ open, source, onOpenChange, onSaved }: Avatar
     >
       <DialogContent
         dismissOnOutside={false}
+        closeDisabled={busy}
         onOpenAutoFocus={event => {
           event.preventDefault();
           viewportRef.current?.focus();

@@ -711,6 +711,7 @@
       "apiTokensScopeDeleteDesc": "把筆記移到垃圾桶、還原，並可刪除資料夾（資料夾裡的筆記會移到垃圾桶）。",
       "apiTokensScopeDeleteHint": "不能永久刪除筆記；但留在垃圾桶的筆記之後仍可能被永久刪除（依站台的垃圾桶設定，或有人在網頁上刪除）。",
       "apiTokensScopeDeleteHintRequiresEdit": "{{hint}}需同時勾選「建立與修改筆記」。",
+      "apiTokensScopeNeedsEdit": "請先開啟「建立與修改筆記」。",
       "apiTokensExpiryLabel": "有效期限",
       "apiTokensExpiryNever": "不到期",
       "apiTokensExpiryDays": "{{days}} 天後到期",

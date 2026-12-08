@@ -716,7 +716,12 @@ describe("ApiTokensSection #181 delete toggle", () => {
     const del = dialog.getByRole("switch", { name: DELETE });
     expect(del).toHaveAttribute("aria-checked", "false");
     expect(del).toBeDisabled();
+    const reason = i18n.t("settings.account.apiTokensScopeNeedsEdit");
+    expect(dialog.getAllByText(reason)).toHaveLength(2);
+    expect(del).toHaveAccessibleDescription(reason);
+    expect(dialog.getByRole("switch", { name: i18n.t("settings.account.apiTokensScopeMove") })).toHaveAccessibleDescription(reason);
     fireEvent.click(edit);
+    expect(dialog.queryByText(reason)).toBeNull();
     expect(del).toBeEnabled();
     fireEvent.click(del);
     expect(del).toHaveAttribute("aria-checked", "true");

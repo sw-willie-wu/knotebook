@@ -18,7 +18,7 @@ export function SidebarLazyBoundary({
   children: ReactNode;
 }) {
   return (
-    <LazyRouteErrorBoundary resetKey={undefined} chunk={chunk} frame="inline" inlineErrorClassName={errorClassName}>
+    <LazyRouteErrorBoundary resetKey={undefined} chunk={chunk} frame="inline" crashMessageKey="errors.fallback" inlineErrorClassName={errorClassName}>
       <Suspense fallback={fallback}>
         <ChunkLoadBeacon chunk={chunk} />
         {children}
