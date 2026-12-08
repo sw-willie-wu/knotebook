@@ -30,9 +30,9 @@ export const MCP_SERVER_VERSION = pkg.version;
 export const versionReadFailed = pkg.failed;
 
 /**
- * Describes only what this credential can use. English, since it goes into model context (not the UI, no i18n). Four shapes (read-write/read-only, with or
- * without `open_notes_as_files`), each must stay ≤ 1000 characters: when over, shorten the
- * wording, don't raise the cap (it protects model context); re-measure all four after any edit; each must also pass the banned-phrase regex.
+ * Describes only what this credential can use. English, since it goes into model context (not the UI, no i18n). Six shapes (read-write/read-only, with or
+ * without `open_notes_as_files`, plus the two without collab), each must stay ≤ 1000 characters: when over, shorten the
+ * wording, don't raise the cap (it protects model context); re-measure every shape after any edit; each must also pass the banned-phrase regex.
  * The read-only form must not name write tools; `insufficient_scope` is dead over HTTP, so
  * its remedy text is the only place that hint reaches the model. "Tools read notes in
  * sections" because `open_notes_as_files` can return whole files.
@@ -72,7 +72,20 @@ const READ_ONLY_INSTRUCTIONS =
   "This credential is read-only, so there are no tools here that change anything. To let it " +
   'write, ask the user to turn on "Create and edit notes" (notes:write) for this credential via the pencil on its row in Settings → Authorization, then reconnect so the writing tools appear.';
 
-export function mcpInstructions(canWrite: boolean, openNotesAsFiles: boolean): string {
+/**
+ * Without collab (`canRead` false at registration) the outline, section, edit and comment-reading tools are not registered, so
+ * this form names none of them; `create_note` is still there but cannot take content. Same length cap and banned-phrase rule as the others.
+ */
+const NO_READ_BASE = `Knotebook notes over MCP. Reading a note section by section and editing a note are not available on this server; list_notes and search_notes find notes.
+Headings and titles are cut at 200 characters as written in JSON. Notes you can see include ones shared with you and your groups' notes: each
+result carries \`owner\` and \`role\` so you can tell whose content you are reading.
+Only list_trash lists notes in the trash.
+Notes can sit in folders; list_folders shows their paths. Poll list_notifications for mentions.`;
+const NO_READ_WRITE = "Writing needs the notes:write scope. create_note makes a new note without content.";
+
+/** `canRead` is whether the collab-backed read tools are registered. */
+export function mcpInstructions(canWrite: boolean, openNotesAsFiles: boolean, canRead: boolean): string {
+  if (!canRead) return `${NO_READ_BASE} ${canWrite ? NO_READ_WRITE : READ_ONLY_INSTRUCTIONS}`;
   const tail = canWrite
     ? openNotesAsFiles ? `${WRITE_INSTRUCTIONS} ${FILES_HINT_WRITE}` : WRITE_INSTRUCTIONS
     : openNotesAsFiles ? `${FILES_HINT_READ_ONLY} ${READ_ONLY_INSTRUCTIONS}` : READ_ONLY_INSTRUCTIONS;

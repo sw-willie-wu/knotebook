@@ -19,7 +19,7 @@ import type { VersionService } from "../collab/versions.js";
 import type { NoteCreateHooks } from "../notes/create.js";
 import type { SearchIndexHooks } from "../notes/tx/search-index.js";
 import type { KnowledgeIndexHooks } from "../knowledge/tx/index-write.js";
-import { hasOpenNotesAsFiles, registerMcpTools } from "../mcp/register.js";
+import { hasCollabReadTools, hasOpenNotesAsFiles, registerMcpTools } from "../mcp/register.js";
 import { mcpInstructions, MCP_SERVER_NAME, MCP_SERVER_VERSION, versionReadFailed } from "../mcp/server-info.js";
 import { canWriteNotes } from "../mcp/write-scope.js";
 import { sendWebResponse, toWebRequest } from "../mcp/transport.js";
@@ -117,7 +117,7 @@ export function mcpRoutes(deps: McpRouteDeps) {
       const filesTool = hasOpenNotesAsFiles({ authKind, collab: deps.collab, editing: deps.editing });
       const server = new McpServer(
         { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
-        { instructions: mcpInstructions(canWrite, filesTool) }
+        { instructions: mcpInstructions(canWrite, filesTool, hasCollabReadTools(deps)) }
       );
       // Identity is bound into the tool closures (tools never read request); registerCapabilities must come after tool registration.
       registerMcpTools(server, {
