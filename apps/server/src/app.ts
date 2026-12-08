@@ -597,7 +597,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   );
   void app.register(noteVersionsRoutes({ db: deps.db, versions, writes, limiters: { edit: limiters.edit } }));
   void app.register(trashRoutes({ db: deps.db, collabHooks, uploadsDir: deps.uploadsDir, storageLockTimeoutMs, groupTestHook: deps.groupTestHook }));
-  void app.register(foldersRoutes({ db: deps.db, collabHooks, storageLockTimeoutMs, groupTestHook: deps.groupTestHook, limiters: { folder: limiters.folder } }));
+  void app.register(foldersRoutes({ db: deps.db, collabHooks, storageLockTimeoutMs, groupTestHook: deps.groupTestHook, limiters: { folder: limiters.folder }, notifications: deps.notifications }));
   void app.register(favoritesRoutes({ db: deps.db, limiters: { favorite: limiters.favorite }, groupTestHook: deps.groupTestHook }));
   void app.register(tagsRoutes({ db: deps.db, limiters: { tag: limiters.tag }, groupTestHook: deps.groupTestHook }));
   void app.register(commentsRoutes({ db: deps.db, collab: deps.collab, notifications: deps.notifications, limiters: { comment: limiters.comment, commentRead: limiters.commentRead, userSuggest: limiters.userSuggest }, groupTestHook: deps.groupTestHook }));

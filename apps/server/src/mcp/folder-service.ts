@@ -13,6 +13,7 @@ export function folderServiceDeps(ctx: McpToolCtx): FolderServiceDeps {
     storageLockTimeoutMs: ctx.storageLockTimeoutMs,
     groupTestHook: ctx.groupTestHook,
     limiters: { folder: ctx.limiters.folder },
+    notifications: ctx.notifications,
   };
 }
 

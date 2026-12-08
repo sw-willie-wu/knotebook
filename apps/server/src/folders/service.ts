@@ -30,6 +30,7 @@ import { normalizeFolderName, type FolderNameResult } from "./names.js";
 import { folderPermissions } from "./permissions.js";
 import { listVisibleFolders, resolveFolderAccess, toFolderDto } from "./queries.js";
 import { sameFolderSpace, type FolderSpace } from "./space.js";
+import type { NotificationHub } from "../notifications/hub.js";
 import { subtreeFolderIdsSql } from "./sql.js";
 import { createFolderInTx, type CreateFolderInput } from "./tx/create-folder.js";
 import { deleteFolderInTx, type DeleteFolderInput } from "./tx/delete-folder.js";
@@ -51,6 +52,7 @@ export interface FolderServiceDeps {
   storageLockTimeoutMs: number;
   groupTestHook?: GroupTestHook;
   limiters: { folder: FixedWindowLimiter };
+  notifications?: NotificationHub;
 }
 
 export interface FolderFailure { kind: "error"; status: 400 | 403 | 404 | 409 | 429; code: ErrorCode; message: string }
@@ -170,7 +172,7 @@ export async function updateFolder(
  */
 export async function deleteFolder(
   deps: FolderServiceDeps,
-  input: { by: string; folderId: string; onlyIfEmpty?: boolean },
+  input: { by: string; folderId: string; onlyIfEmpty?: boolean; agentLabel?: string | null },
 ): Promise<{ kind: "ok"; result: FolderDeleteResultDto } | FolderFailure> {
   const access = await resolveFolderAccess(deps.db, input.by, input.folderId);
   if (access === null) return fail(404, "folder_not_found", FOLDER_NOT_FOUND_MESSAGE);
@@ -208,12 +210,13 @@ export async function deleteFolder(
 
   const txInput: DeleteFolderInput = {
     by: input.by, folderId, space: access.space, gatedNoteIds: liveIds, lockTimeoutMs: deps.storageLockTimeoutMs, onlyIfEmpty,
+    ...(input.agentLabel !== undefined ? { agentLabel: input.agentLabel } : {}),
   };
-  let result: FolderDeleteResultDto;
+  let outcome: { result: FolderDeleteResultDto; notifyUserIds: string[] };
   try {
     // Inside the try so a throwing hook still reaches the finally's releaseAll.
     await deps.groupTestHook?.("folder-delete-gated", hookCtx);
-    result = await deps.db.transaction(tx => deleteFolderInTx(tx, txInput, deps.groupTestHook));
+    outcome = await deps.db.transaction(tx => deleteFolderInTx(tx, txInput, deps.groupTestHook));
   } catch (err) {
     if (err instanceof TxAbort) return fail(err.status as FolderFailure["status"], err.errCode, err.message);
     if (isRetryableTxError(err)) return fail(409, "server_busy", SERVER_BUSY_MESSAGE);
@@ -221,7 +224,8 @@ export async function deleteFolder(
   } finally {
     releaseAll();
   }
-  return { kind: "ok", result };
+  if (outcome.notifyUserIds.length > 0) deps.notifications?.notify(outcome.notifyUserIds);
+  return { kind: "ok", result: outcome.result };
 }
 
 export async function placeNote(
