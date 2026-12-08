@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { uploadServedName, type AvatarRef, type CommentNotificationDto, type NotificationDto, type NotificationListDto } from "@knotebook/shared";
+import { uploadServedName, type AvatarRef, type CommentNotificationDto, type NoteAccessRemovedReason, type NotificationDto, type NotificationListDto } from "@knotebook/shared";
 import { readAvatarRefs } from "../avatars/read.js";
 import { agentLagSql, encodeCursor, type CommentCursor } from "../comments/queries.js";
 import type { DbOrTx } from "../db/tx.js";
@@ -36,7 +36,8 @@ async function accessRowsFor(db: DbOrTx, userId: string, noteIds: string[]) {
 
 /**
  * The caller's notifications, newest first, with agent-addressed ones included. A comment row whose note the caller can't read any more
- * carries the actor, kind and time only; an upload row, the file name, kind and time.
+ * carries the actor, kind and time only; an upload row, the file name, kind and time. A shared row shows the current title while the note
+ * can be opened; an access-removed row always shows the title it had then, and either opens again if access comes back.
  */
 export async function listNotifications(db: DbOrTx, input: { userId: string; before: CommentCursor | null; limit: number }): Promise<NotificationListDto> {
   const { userId, limit } = input;
@@ -51,6 +52,8 @@ export async function listNotifications(db: DbOrTx, input: { userId: string; bef
       blockId: notifications.blockId,
       uploadFileName: uploads.fileName,
       uploadMime: uploads.mime,
+      noteTitle: notifications.noteTitle,
+      reason: notifications.reason,
       actorId: notifications.actorId,
       actorAgentLabel: notifications.actorAgentLabel,
       createdAt: notifications.createdAt,
@@ -109,17 +112,32 @@ export async function listNotifications(db: DbOrTx, input: { userId: string; bef
           isNew: r.isNew,
         };
       }
+      const actor = {
+        userId: r.actorId,
+        handle: r.actorHandle,
+        displayName: r.actorDisplayName,
+        avatar: avatars.get(r.actorId) ?? null,
+        agentLabel: r.actorAgentLabel,
+      };
+      if (r.kind === "note_shared" || r.kind === "note_access_removed") {
+        const shared = {
+          id: r.id,
+          actor,
+          createdAt: r.createdAt.toISOString(),
+          canOpen: open,
+          noteId: open ? r.noteId : null,
+          isNew: r.isNew,
+        };
+        // notifications_note_access_kind_chk: both kinds always carry the title snapshot.
+        if (r.kind === "note_shared") return { ...shared, kind: "note_shared", noteTitle: open ? title : r.noteTitle! };
+        // notifications_reason_chk: an access-removed row always has a reason.
+        return { ...shared, kind: "note_access_removed", noteTitle: r.noteTitle!, reason: r.reason as NoteAccessRemovedReason };
+      }
       return {
         id: r.id,
         kind: r.kind as CommentNotificationDto["kind"],
         agentLabel: r.agentLabel,
-        actor: {
-          userId: r.actorId,
-          handle: r.actorHandle,
-          displayName: r.actorDisplayName,
-          avatar: avatars.get(r.actorId) ?? null,
-          agentLabel: r.actorAgentLabel,
-        },
+        actor,
         createdAt: r.createdAt.toISOString(),
         canOpen: open,
         noteId: open ? r.noteId : null,
