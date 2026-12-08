@@ -1,4 +1,4 @@
-import { lazy, useRef, useState } from "react";
+import { lazy, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AiPreview } from "@/ai/preview";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,8 @@ export type BoxFocusTarget = "cancel" | "container" | "editor";
 export type RunWithFocus = (action: () => boolean | void, target: BoxFocusTarget) => void;
 
 type DoneState = Extract<AiSessionState, { phase: "done" }>;
+
+export const LAYOUT_NOTICE_KEYS = { restored: "ai.box.layoutRestored", lost: "ai.box.layoutLost" } as const;
 
 /** Stable key per preview object: a new preview remounts the child (old cleanup runs onReady(null) before the new onReady). */
 function usePreviewKey(preview: AiPreview): number {
@@ -42,10 +44,25 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
   const [readyFor, setReadyFor] = useState<AiPreview | null>(null);
   const previewReady = readyFor === state.preview;
   const previewKey = usePreviewKey(state.preview);
+  const layoutNoticeId = useId();
 
   return (
     <div className="flex flex-col">
       {state.preview.noChange && <p role="status" className="px-3 pt-2 text-xs text-muted-foreground">{t("ai.box.noChange")}</p>}
+      {/* Not a live region: it mounts with its text, which screen readers skip; SelectionAiBox announces it instead. */}
+      {state.layoutNotice !== null && (
+        <p
+          id={layoutNoticeId}
+          data-testid="selection-ai-layout"
+          className={
+            state.layoutNotice === "lost"
+              ? "mx-3 mt-2 rounded-md bg-amber-100 px-3 py-2 text-xs text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"
+              : "px-3 pt-2 text-xs text-muted-foreground"
+          }
+        >
+          {t(LAYOUT_NOTICE_KEYS[state.layoutNotice])}
+        </p>
+      )}
       <div className="kb-ai-preview">
         <VersionsLazyBoundary
           noteId={state.target.anchor.noteId}
@@ -75,6 +92,7 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
                 variant="brandDeep"
                 size="sm"
                 disabled={state.preview.noChange || !previewReady}
+                aria-describedby={state.layoutNotice !== null ? layoutNoticeId : undefined}
                 onClick={() => run(() => session.apply(previewReady), "editor")}
               >
                 {t("ai.box.apply")}

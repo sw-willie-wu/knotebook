@@ -30,7 +30,7 @@ import { ChevronsRight, Languages, ListCollapse, PenLine, Send } from "@/compone
 import { useIsPhone } from "@/lib/layout-tiers";
 import { stickyTopInset } from "@/lib/page-scroll";
 import { activeAnchorOf, useAiSession, type AiTarget } from "./AiSession";
-import { SelectionAiResult, type BoxFocusTarget, type RunWithFocus } from "./SelectionAiResult";
+import { LAYOUT_NOTICE_KEYS, SelectionAiResult, type BoxFocusTarget, type RunWithFocus } from "./SelectionAiResult";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -319,6 +319,10 @@ export function SelectionAiBox() {
               {t("ai.box.stale")}
             </p>
           )}
+          {/* Mounted for the whole session, so the layout notice is announced when the result arrives. */}
+          <p role="status" aria-live="polite" aria-atomic="true" data-testid="selection-ai-layout-live" className="sr-only">
+            {state.phase === "done" && state.layoutNotice !== null ? t(LAYOUT_NOTICE_KEYS[state.layoutNotice]) : ""}
+          </p>
 
           {state.phase === "input" &&
             (anchorOk ? (

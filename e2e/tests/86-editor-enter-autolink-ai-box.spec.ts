@@ -1,10 +1,11 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { ADMIN, adminNav, chooseSelectOption, clickEndOfParagraph, createNote, editorLocator, loginAs, openSiteAdmin, reEscape, waitForEditorSelection } from "./helpers.js";
 
 /**
  * In the real app (collab editor, all knotebook extensions): Enter with a whole block selected, autolink on content applied from
  * Yjs and the undo stack, and the selection AI box for a row taller than the window. Content is pasted as markdown (as in
- * 34-columns); PM and Yjs state are read from the contenteditable's tiptap editor. The AI provider test must run before the AI box test.
+ * 34-columns); PM and Yjs state are read from the contenteditable's tiptap editor. The AI provider tests must run before the AI tests
+ * that follow them: each makes its provider the default model.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -211,24 +212,23 @@ test("typing a URL followed by a space still makes a link, and undo and redo kee
   expect((await probe(page)).texts).toEqual([""]);
   const redoStates = await walkStack(page, "redo");
   expect(redoStates.filter(unlinked)).toEqual([]);
-  expect(await probe(page)).toMatchObject({ texts: ["see <https://example.org> more"], yLink: true });
+  const end = await probe(page);
+  expect(end).toMatchObject({ texts: ["see <https://example.org> more"], yLink: true, redo: 0 });
+  await page.keyboard.press("Control+Shift+z");
+  expect(await probe(page)).toEqual(end);
 });
 
-/** Presses Ctrl+Z (or Ctrl+Shift+Z) until that stack is empty, returning the block texts after each press. Never presses redo on an
- * empty redo stack: Ctrl+Shift+Z then undoes. */
 async function walkStack(page: Page, stack: "undo" | "redo"): Promise<string[][]> {
   const states: string[][] = [];
-  for (let i = 0; i < 50; i++) {
-    const size = (await probe(page))[stack];
-    if (size === 0) return states;
+  for (let size = (await probe(page))[stack]; size > 0; size -= 1) {
     await page.keyboard.press(stack === "undo" ? "Control+z" : "Control+Shift+z");
     await expect.poll(async () => (await probe(page))[stack]).toBe(size - 1);
     states.push((await probe(page)).texts);
   }
-  throw new Error(`${stack} stack did not empty`);
+  return states;
 }
 
-test("create AI provider", async ({ browser }) => {
+async function createDefaultModel(browser: Browser, providerName: string, baseUrl: string, modelId: string): Promise<void> {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -237,21 +237,46 @@ test("create AI provider", async ({ browser }) => {
     await adminNav(page, "AI agents");
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
     const providerDialog = page.getByRole("dialog", { name: "Add provider" });
-    await providerDialog.locator("#ai-provider-name").fill(PROVIDER_NAME);
+    await providerDialog.locator("#ai-provider-name").fill(providerName);
     await chooseSelectOption(page, providerDialog.locator("#ai-provider-type"), "OpenAI-compatible");
-    await providerDialog.locator("#ai-provider-base-url").fill("http://ai-stub:9500/fast");
+    await providerDialog.locator("#ai-provider-base-url").fill(baseUrl);
     await providerDialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(providerDialog).not.toBeVisible();
-    await page.getByRole("row", { name: `${PROVIDER_NAME} details`, exact: true }).getByRole("button", { name: "Add model", exact: true }).click();
+    await page.getByRole("row", { name: `${providerName} details`, exact: true }).getByRole("button", { name: "Add model", exact: true }).click();
     const modelDialog = page.getByRole("dialog", { name: "Add model" });
-    await modelDialog.getByLabel("Model ID", { exact: true }).fill("e2e-enter-box-model");
-    await modelDialog.getByLabel("Display name", { exact: true }).fill(`E2E Enter Box Model ${RUN}`);
+    await modelDialog.getByLabel("Model ID", { exact: true }).fill(modelId);
+    await modelDialog.getByLabel("Display name", { exact: true }).fill(`${providerName} model`);
     await modelDialog.getByLabel("Default model", { exact: true }).check();
     await modelDialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(modelDialog).not.toBeVisible();
   } finally {
     await context.close();
   }
+}
+
+async function selectAcross(page: Page, fromText: string, toText: string): Promise<void> {
+  await editorLocator(page).evaluate(
+    (el, [from, to]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- page-side PM access
+      const view = (el as any).editor.view;
+      const at = (text: string) => {
+        let pos = -1;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        view.state.doc.descendants((n: any, p: number) => {
+          if (n.isText && n.text === text) pos = p;
+          return pos < 0;
+        });
+        return pos;
+      };
+      const Sel = view.state.selection.constructor;
+      view.dispatch(view.state.tr.setSelection(Sel.create(view.state.doc, at(from!) + 1, at(to!) + 1)));
+    },
+    [fromText, toText],
+  );
+}
+
+test("create AI provider", async ({ browser }) => {
+  await createDefaultModel(browser, PROVIDER_NAME, "http://ai-stub:9500/fast", "e2e-enter-box-model");
 });
 
 test("AI box for a selection from inside a row taller than the window to below it stays inside the scroll area, readable", async ({ page }) => {
@@ -297,4 +322,56 @@ test("AI box for a selection from inside a row taller than the window to below i
   // Not squashed: the input and the action buttons fit without scrolling inside the box.
   expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
   await expect(box.getByRole("textbox", { name: "Instruction for the selected text" })).toBeVisible();
+});
+
+test("create AI provider that leaves the row markup out", async ({ browser }) => {
+  await createDefaultModel(browser, `E2E Flatten Provider ${RUN}`, "http://ai-stub:9500/flatten", "e2e-flatten-model");
+});
+
+test("an AI result without the row markup keeps the row and its column widths after Apply", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E keep columns ${RUN}`);
+  const row = [
+    '<div data-kb-columns style="display:flex;gap:16px">',
+    '<div data-kb-column style="flex:1">',
+    "",
+    "Original a",
+    "",
+    "</div>",
+    '<div data-kb-column style="flex:2">',
+    "",
+    "b",
+    "",
+    "</div>",
+    "</div>",
+  ].join("\n");
+  await pasteMarkdown(page, ["x", "", row, "", "z", ""].join("\n"));
+  await expect.poll(() => docShape(page)).toContain("ROW[COL(paragraph:Original a) | COL(paragraph:b)]  paragraph:z");
+
+  await inlineOf(page, "Original a").click();
+  await waitForEditorSelection(page);
+  await selectAcross(page, "Original a", "b");
+  await page.getByRole("button", { name: "AI", exact: true }).click();
+  const box = page.getByTestId("selection-ai-box");
+  await box.getByRole("button", { name: "Rewrite", exact: true }).click();
+  await expect(box.getByTestId("selection-ai-preview")).toContainText("Rewritten a", { timeout: 15_000 });
+  await expect(box.getByTestId("selection-ai-layout")).toHaveText("Side-by-side columns were restored from the original. Check them before applying.");
+  const apply = box.getByRole("button", { name: "Apply", exact: true });
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(box).toBeHidden();
+
+  await expect.poll(() => docShape(page)).toContain("paragraph:x  ROW[COL(paragraph:Rewritten a) | COL(paragraph:b)]  paragraph:z");
+  const widths = await editorLocator(page).evaluate((el) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- page-side PM access
+    const doc = (el as any).editor.view.state.doc;
+    const out: number[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    doc.descendants((n: any) => {
+      if (n.type.name === "column") out.push(n.attrs.width);
+      return true;
+    });
+    return out;
+  });
+  expect(widths).toEqual([1, 2]);
 });
