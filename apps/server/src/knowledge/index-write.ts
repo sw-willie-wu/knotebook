@@ -3,7 +3,8 @@ import { and, asc, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import type { Db } from "../db/index.js";
 import { noteKnowledgeState, noteStates } from "../db/schema.js";
-import { isForeignKeyViolation, pgErrorSummary } from "../db/pg-errors.js";
+import { isForeignKeyViolation } from "../db/pg-errors.js";
+import { errorSummaryFields } from "../lib/redact-db-error.js";
 import type { BackfillLogger, BackfillOptions, BackfillResult } from "../notes/search-index.js";
 import {
   EMPTY_KNOWLEDGE_EXTRACT,
@@ -18,11 +19,6 @@ import { KnowledgeIndexSkip, replaceNoteKnowledgeIndexInTx, type KnowledgeIndexH
 export { extractKnowledgeForIndex };
 
 export type KnowledgeIndexOutcome = "written" | "unchanged" | "gone" | "stale";
-
-/** Only these three fields reach a log: a DrizzleQueryError's message and params hold the INSERT values, i.e. the text of the knowledge. */
-export function knowledgeErrorFields(err: unknown): { code: string | null; constraint: string | null; name: string } {
-  return { ...pgErrorSummary(err), name: err instanceof Error ? err.name : typeof err };
-}
 
 export async function writeKnowledgeIndex(
   db: Db,
@@ -144,7 +140,7 @@ export async function backfillKnowledgeIndex(db: Db, log: BackfillLogger, opts: 
         }
       } catch (err) {
         failed += 1;
-        log.warn({ ...knowledgeErrorFields(err), noteId }, "knowledge index backfill: one note failed (skipped, continuing)");
+        log.warn({ ...errorSummaryFields(err), noteId }, "knowledge index backfill: one note failed (skipped, continuing)");
       }
       await opts.afterEachForTest?.(noteId);
       if (processed % BACKFILL_PROGRESS_EVERY === 0) log.info({ processed, done, skipped, failed }, "knowledge index backfill progress");
@@ -174,7 +170,7 @@ export function startKnowledgeIndexSweep(
       await opts.afterRunForTest?.(result);
     } catch (err) {
       try {
-        log.warn(knowledgeErrorFields(err), "knowledge index backfill aborted");
+        log.warn(errorSummaryFields(err), "knowledge index backfill aborted");
       } catch {
         /* logger threw: nowhere to log */
       }

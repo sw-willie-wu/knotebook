@@ -32,7 +32,7 @@ describe("knowledge index sweep wiring in index.ts", () => {
     const at = sweepSrc.indexOf('"knowledge index backfill aborted");');
     expect(at).toBeGreaterThan(-1);
     const line = sweepSrc.slice(sweepSrc.lastIndexOf("log.warn(", at), at);
-    expect(line).toContain("knowledgeErrorFields(err)");
+    expect(line).toContain("errorSummaryFields(err)");
     expect(line).not.toMatch(/\{\s*err\b/);
   });
 });

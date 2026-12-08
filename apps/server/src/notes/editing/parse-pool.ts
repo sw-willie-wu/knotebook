@@ -5,6 +5,7 @@
 import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { errorLogFields } from "../../lib/redact-db-error.js";
 import type { ParseLimits } from "./parse-settings.js";
 import { DOC_TOO_COMPLEX, type AskFn, type DocAsk, type DocOp } from "./doc-jobs.js";
 import { PARSE_FILE_BUDGET_FACTOR, ParserBusyError, TOO_COMPLEX, type MarkdownParser, type ParseBudget, type ParseOutcome, type ParseRequest } from "./parse-core.js";
@@ -297,7 +298,7 @@ export class ParsePool implements MarkdownParser {
     task.ask(q).then(
       v => reply(true, v),
       err => {
-        this.log?.error({ err: err instanceof Error ? { name: err.name, message: err.message } : String(err), ask: q.kind }, "parse worker: answering a doc job failed");
+        this.log?.error({ ...errorLogFields(err), ask: q.kind }, "parse worker: answering a doc job failed");
         reply(false);
       }
     );

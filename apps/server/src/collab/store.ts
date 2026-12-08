@@ -8,9 +8,9 @@ import { YDOC_FRAGMENT } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { noteStateBackups, noteStates, notes } from "../db/schema.js";
 import { isForeignKeyViolation } from "../db/pg-errors.js";
-import { errorLogFields } from "../lib/redact-db-error.js";
+import { errorLogFields, errorSummaryFields } from "../lib/redact-db-error.js";
 import { extractKnowledgeForIndex, type KnowledgeIndexExtract } from "../knowledge/extract.js";
-import { bumpKnowledgeIndexVersion, knowledgeErrorFields, writeKnowledgeIndex, type KnowledgeIndexOutcome } from "../knowledge/index-write.js";
+import { bumpKnowledgeIndexVersion, writeKnowledgeIndex, type KnowledgeIndexOutcome } from "../knowledge/index-write.js";
 import { bumpSearchIndexVersion, extractForIndex, writeSearchIndex, type SearchIndexOutcome } from "../notes/search-index.js";
 import type { SearchExtract } from "../notes/search-text.js";
 import { crossesFifteenMinuteBoundary, selectPrunable } from "./backup-policy.js";
@@ -241,7 +241,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
       extract = extractFn(doc);
     } catch (err) {
       try {
-        log.warn({ ...errorLogFields(err), noteId }, "全文索引抽取失敗（不影響落盤/備份；跳過本次索引）");
+        log.warn({ ...errorSummaryFields(err), noteId }, "全文索引抽取失敗（不影響落盤/備份；跳過本次索引）");
       } catch {
         /* logger threw */
       }
@@ -253,7 +253,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
       knowledgeExtract = extractKnowledgeFn(doc, ydocBuf);
     } catch (err) {
       try {
-        log.warn({ ...knowledgeErrorFields(err), noteId }, "knowledge index extraction failed (persist unaffected; skipping this update)");
+        log.warn({ ...errorSummaryFields(err), noteId }, "knowledge index extraction failed (persist unaffected; skipping this update)");
       } catch {
         /* logger threw */
       }
@@ -293,7 +293,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
         // Mark as warned even on failure, and guard the log too: a throwing logger would pin the doc as well.
         warnedUnsafeUrl.add(noteId);
         try {
-          log.warn({ ...errorLogFields(err), noteId }, "危險 URL 掃描失敗（忽略，不影響落盤/備份）");
+          log.warn({ ...errorSummaryFields(err), noteId }, "危險 URL 掃描失敗（忽略，不影響落盤/備份）");
         } catch {
           /* logger threw: nowhere to log */
         }
@@ -345,7 +345,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
       }
     } catch (err) {
       try {
-        log.warn({ ...knowledgeErrorFields(err), noteId }, "knowledge index update failed (persist unaffected; retried on the next change or the next start)");
+        log.warn({ ...errorSummaryFields(err), noteId }, "knowledge index update failed (persist unaffected; retried on the next change or the next start)");
       } catch {
         /* logger threw: nowhere to log */
       }
