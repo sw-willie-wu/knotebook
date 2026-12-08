@@ -283,8 +283,8 @@ describe("notifications socket: upload finished", () => {
 describe("notifications socket: history-clearing move", () => {
   it("tells the user whose notification the move deleted, and only when the history is cleared", async () => {
     for (const keepHistory of [false, true]) {
-      const { ctx, alice, note, aliceSession, bobSession } = await setup();
-      const group = await seedGroup(ctx.db, "Garden", [{ userId: alice.id, role: "admin" }]);
+      const { ctx, alice, bob, note, aliceSession, bobSession } = await setup();
+      const group = await seedGroup(ctx.db, "Garden", [{ userId: alice.id, role: "admin" }, { userId: bob.id, role: "member" }]);
       expect((await aliceSession.fetch(`/api/notes/${note.id}/comments`, { method: "POST", body: JSON.stringify({ body: "ping @bob" }) })).status).toBe(201);
       const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
       await forBob.opened;
