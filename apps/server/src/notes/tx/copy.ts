@@ -12,6 +12,7 @@ import * as Y from "yjs";
 import type { Tx } from "../../db/tx.js";
 import { groupMembers, groupRoles, groups, noteStates, notes, uploads } from "../../db/schema.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../../folders/messages.js";
+import { folderPermissions } from "../../folders/permissions.js";
 import { folderSpaceOfRow, sameFolderSpace, type FolderSpace } from "../../folders/space.js";
 import { lockFolderInTx } from "../../folders/tx/lock.js";
 import type { GroupTestHook } from "../../groups/test-hook.js";
@@ -83,7 +84,7 @@ export async function copyNoteInTx(tx: Tx, input: CopyNoteInput, hook?: GroupTes
       .limit(1);
     if (!g && input.folderId !== null) throw new TxAbort(404, "folder_not_found", FOLDER_NOT_FOUND_MESSAGE);
     if (!g || !member || !member.canCreate) throw new TxAbort(404, "group_not_found", "No group with that id.");
-    if (input.folderId !== null && !member.canEdit) throw new TxAbort(403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
+    if (input.folderId !== null && folderPermissions({ kind: "group", groupId }, input.userId, member)?.createNote !== true) throw new TxAbort(403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
     target = { name: g.name, canRead: member.canRead, canEdit: member.canEdit, canDelete: member.canDelete, canManagePublicLink: member.canManagePublicLink };
     await hook?.("note-copy-target-locked", { noteId: input.sourceId, groupId });
   }

@@ -63,6 +63,7 @@ import { schemaVersionFromBody, signCollabToken } from "../collab/token.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { isForeignKeyViolation, isNoteFolderSpaceViolation, isRetryableTxError } from "../db/pg-errors.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_CROSS_SPACE_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../folders/messages.js";
+import { folderPermissions } from "../folders/permissions.js";
 import { resolveFolderAccess, type FolderAccess } from "../folders/queries.js";
 import { newNoteFolderConsistent } from "../folders/space.js";
 import { StorageQuotaExceeded } from "../storage/tx/quota.js";
@@ -150,7 +151,7 @@ export function notesRoutes(deps: NotesRouteDeps) {
         // A non-member site admin gets no exemption: note flags look at the role only.
         if (!m) return sendError(reply, 404, "group_not_found", "No group with that id.");
         if (!m.canCreate) return sendError(reply, 403, "forbidden", "Your role in this group can't create notes.");
-        if (folderId !== null && !m.canEdit) return sendError(reply, 403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
+        if (folderId !== null && folderPermissions({ kind: "group", groupId }, userId, m)?.createNote !== true) return sendError(reply, 403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
         await deps.groupTestHook?.("membership-checked", { groupId });
         // No "create ⇒ edit" implication since migration 0013, so a create-only role gets viewer.
         target = { scope: { groupId }, access: { role: roleFromGroupFlags(m), permissions: groupNotePermissions(m) }, ownerHandle: null, groupName: m.name };

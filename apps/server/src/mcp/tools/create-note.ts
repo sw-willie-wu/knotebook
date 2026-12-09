@@ -11,6 +11,7 @@
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { isForeignKeyViolation, isNoteFolderSpaceViolation, isRetryableTxError } from "../../db/pg-errors.js";
+import { folderPermissions } from "../../folders/permissions.js";
 import { resolveFolderAccess } from "../../folders/queries.js";
 import { newNoteFolderConsistent } from "../../folders/space.js";
 import { insertNoteWithAutoSlug } from "../../notes/create.js";
@@ -131,7 +132,7 @@ export async function createNote(args: CreateNoteArgs, ctx: McpToolCtx): Promise
     const m = await loadCreateTarget(ctx.db, ctx.userId, args.group_id);
     if (!m) return toolError("group_not_found", GROUP_NOT_FOUND_MESSAGE);
     if (!m.canCreate) return toolError("forbidden", CREATE_IN_GROUP_FORBIDDEN_MESSAGE);
-    if (folderId !== null && !m.canEdit) return toolError("forbidden", FOLDER_NEEDS_EDIT_MESSAGE);
+    if (folderId !== null && folderPermissions({ kind: "group", groupId: args.group_id }, ctx.userId, m)?.createNote !== true) return toolError("forbidden", FOLDER_NEEDS_EDIT_MESSAGE);
     await ctx.groupTestHook?.("membership-checked", { groupId: args.group_id });
     target = { scope: { groupId: args.group_id }, ownerHandle: null, groupName: m.name, role: roleFromGroupFlags(m) };
   } else {
