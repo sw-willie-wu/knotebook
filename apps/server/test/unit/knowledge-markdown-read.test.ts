@@ -93,13 +93,17 @@ describe("knowledge comments on read", () => {
   });
 
   it("a note without knowledge info reads byte-for-byte as before", async () => {
-    for (const c of goldens.cases.filter(g => !g.id.startsWith("G1-cols-5"))) {
-      const doc = await docWith(c.blocks);
-      const [plain, withOption] = await withSession(ed => [blocksToNoteMarkdown(ed, ed.document), blocksToNoteMarkdown(ed, ed.document, WITH_KNOWLEDGE)], doc);
-      expect(withOption, c.id).toBe(plain);
-      expect(withOption, c.id).toBe(c.markdown);
-    }
-  });
+    // Opening an editor per golden would dominate this loop, so one in-memory editor serves them all; the Yjs round trip of each golden is covered by note-markdown-goldens.test.ts. The long timeout only absorbs a saturated machine.
+    await withSession(ed => {
+      for (const c of goldens.cases.filter(g => !g.id.startsWith("G1-cols-5"))) {
+        ed.replaceBlocks(ed.document, c.blocks);
+        const plain = blocksToNoteMarkdown(ed, ed.document);
+        const withOption = blocksToNoteMarkdown(ed, ed.document, WITH_KNOWLEDGE);
+        expect(withOption, c.id).toBe(plain);
+        expect(withOption, c.id).toBe(c.markdown);
+      }
+    });
+  }, 30_000);
 
   const MIXED = (): AnyBlocks => [
     ...golden("G0-plain").blocks,

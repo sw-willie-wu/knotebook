@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, createNote, createUserViaInvite, editorLocator, loginAs, noteIdFromUrl, randomEmail, waitForEditorSelection } from "./helpers.js";
+import { ADMIN, clickEndOfParagraph, createNote, createUserViaInvite, editorLocator, loginAs, noteIdFromUrl, randomEmail, waitForEditorSelection } from "./helpers.js";
 
 /**
  * #338: end-to-end coverage of the math block, for what unit tests structurally cannot see:
@@ -247,9 +247,8 @@ test("a syntax error shows KaTeX's red source with the message on hover; \\href 
   await expect(broken.locator(".katex-html")).toHaveCount(0);
 
   // A formula block has no caret of its own: go back to the paragraph above it to insert the next one.
-  await editor.getByText("Intro").click();
-  await page.keyboard.press("End");
-  await waitForEditorSelection(page, 10_000);
+  // The source box held focus until Escape, so this click refocuses the editor and arms prosemirror-view's delayed focus handler, which can pull the caret back after End.
+  await clickEndOfParagraph(page, editor.getByText("Intro"));
   await page.keyboard.press("Enter");
   await editor.pressSequentially("/math");
   await page.getByText("Write a formula in LaTeX").click();
@@ -263,9 +262,7 @@ test("a syntax error shows KaTeX's red source with the message on hover; \\href 
   await expect(link.locator("a")).toHaveCount(0);
   await expect(page.locator('a[href^="https://example.com"]')).toHaveCount(0);
   // The broken formula next to it did not take the page down: the note still takes text.
-  await editor.getByText("Intro").click();
-  await page.keyboard.press("End");
-  await waitForEditorSelection(page, 10_000);
+  await clickEndOfParagraph(page, editor.getByText("Intro"));
   await page.keyboard.type(" still editable");
   await expect(editor.getByText("Intro still editable")).toBeVisible();
 });

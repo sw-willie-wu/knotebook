@@ -20,7 +20,7 @@ import {
   type ForkEdits,
 } from "../../src/notes/editing/session.js";
 import { applySync } from "../../src/transfer/sync-apply.js";
-import { expectLinear, timeIt, yieldToLoop } from "../perf-helpers.js";
+import { cpuTimeIt, expectLinear, yieldToLoop } from "../perf-helpers.js";
 import { referenceApplySync } from "./fixtures/apply-sync-reference.js";
 import { allBlockIds, topIds, totalClock } from "./fixtures/block-ids.js";
 import { forkWithClient, referenceWrite } from "./fixtures/removal-reference.js";
@@ -138,10 +138,7 @@ describe("removeBlocksInDoc (#553)", () => {
       async n => {
         const doc = yjsNote(n);
         const ids = Array.from({ length: n / 2 }, (_, i) => `q${2 * i}`);
-        await yieldToLoop();
-        const t = performance.now();
-        removeBlocksInDoc(doc, ids);
-        const ms = performance.now() - t;
+        const ms = await cpuTimeIt(() => removeBlocksInDoc(doc, ids));
         expect(topIds(doc)).toHaveLength(n / 2);
         return ms;
       },
@@ -421,12 +418,13 @@ describe("cost (#553)", () => {
     const state = stateOf(yjsNote(4_000));
     const allIds = Array.from({ length: 4_000 }, (_, i) => `q${i}`);
     const blocks = Array.from({ length: 4_000 }, (_, i) => P(`m${i}`, `m${i}`));
+    // CPU time, not wall time: a loaded machine stretches the two sides unevenly, and the bound below is a ratio of them.
     let minReplace = Infinity;
     let minInsert = Infinity;
     for (let run = 0; run < 3; run++) {
       for (const replace of [true, false]) {
         const { fork, sv } = forkFrom(state);
-        const ms = await timeIt(() =>
+        const ms = await cpuTimeIt(() =>
           withForkEditor(rt, fork, sv, (ed, e) => {
             if (replace) e.replace(allIds, blocks);
             else ed.insertBlocks(blocks, "q3999", "after");
@@ -465,10 +463,10 @@ describe("cost (#553)", () => {
         const ids = Array.from({ length: n }, (_, i) => `q${i}`);
         const s = await EditorSession.open(rt, doc);
         try {
-          await yieldToLoop();
-          const t = performance.now();
-          const picked = pickBlocks(topLevelBlocksById(s.editor), ids);
-          const ms = performance.now() - t;
+          let picked: ReturnType<typeof pickBlocks> = [];
+          const ms = await cpuTimeIt(() => {
+            picked = pickBlocks(topLevelBlocksById(s.editor), ids);
+          });
           expect(picked.map(b => b.id)).toEqual(ids);
           return ms;
         } finally {
@@ -722,14 +720,14 @@ describe("unchanged leading blocks are left alone (#553)", () => {
       const m = forkFrom(state);
       minMount = Math.min(
         minMount,
-        await timeIt(async () => {
+        await cpuTimeIt(async () => {
           const s = await EditorSession.open(rt, m.fork);
           s.close();
         })
       );
       for (const lastDiffers of [false, true]) {
         const { fork, sv } = forkFrom(state);
-        const ms = await timeIt(() =>
+        const ms = await cpuTimeIt(() =>
           withForkEditor(rt, fork, sv, (ed, e) => {
             const old = ed.document as AnyBlock[];
             const next = jsonOf(old);
