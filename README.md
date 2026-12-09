@@ -14,7 +14,7 @@ Your team writes and organizes notes together in real time. The AI assistants yo
 
 It runs as one app container and a PostgreSQL database with `docker compose`, from prebuilt images for linux/amd64 and linux/arm64. The web app is in English and Traditional Chinese, with light and dark themes.
 
-**Status:** the latest release is v0.19.0 (2026-11-29). Every version and its files are on [Releases](https://github.com/sw-willie-wu/knotebook/releases); what changed, and what is on `main` but not released yet, is in the [CHANGELOG](CHANGELOG.md).
+**Status:** the latest release is v0.20.0 (2026-12-09). Every version and its files are on [Releases](https://github.com/sw-willie-wu/knotebook/releases); what changed, and what is on `main` but not released yet, is in the [CHANGELOG](CHANGELOG.md).
 
 ## Why Knotebook
 
@@ -66,7 +66,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Block editor**: headings, lists, tables, quotes, code blocks with syntax highlighting (LaTeX included), a `/` menu to insert blocks and Markdown shortcuts as you type; text, background and table cell colors (nine built-in colors, or any color you pick); Standard, Wide or Full width per note.
 - **Real-time co-editing**: everyone on a note edits at once (Yjs and Hocuspocus) and sees the other editors' cursors; the note header shows who else has it open, and clicking someone's avatar goes to their cursor.
 - **Links between notes**: type `[[`, or paste or drag in a note's address; links follow renames, can point at a single paragraph, and each note lists the notes that mention it.
-- **Images and diagrams**: PNG, JPEG, GIF, WebP and SVG images you can resize, counted toward the storage plan of the note's space; Mermaid diagrams stored as their source text ([Diagrams](docs/diagrams.md)); both zoom full screen.
+- **Images and diagrams**: PNG, JPEG, GIF, WebP and SVG images you can resize, counted toward the storage plan of the note's space; Mermaid diagrams stored as their source text ([Diagrams](docs/diagrams.md)); both zoom full screen. Table cells can hold images too ([Images in table cells](docs/table-images.md)).
 - **Audio, video and documents**: upload MP3, M4A, Ogg, WAV and FLAC audio, MP4, WebM, Ogg and MOV video, PDF, Office and OpenDocument files and text files as attachments, by dropping, pasting or the block's **Upload** tab, with progress, **Retry** and an **Upload finished** notification when a file ends up in a note you left; clicking a text file's or PDF's name opens it in a viewer on the page; agents read and write them as `<audio>`, `<video>` and `<embed>` ([AI editing](docs/ai-editing.md#audio-video-and-files)).
 - **Math**: LaTeX formulas drawn with KaTeX and stored as their source text; insert one with `/math` or by typing ```` ```math ```` ([Math](docs/math.md)).
 - **Side-by-side columns**: rows of two to four columns, made with `/grid` or by dragging a block beside another, resized by dragging the divider ([Side-by-side columns](docs/columns.md)).
@@ -81,7 +81,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 **Planned**
 
 - A reference library that AI can cite ([#71](https://github.com/sw-willie-wu/knotebook/issues/71)).
-- Math (LaTeX) blocks drawn in the note ([#338](https://github.com/sw-willie-wu/knotebook/issues/338)).
+- Typing `$$` on an empty line, or pasting or importing a paragraph that is only `$$ … $$`, to make a formula block ([#338](https://github.com/sw-willie-wu/knotebook/issues/338)).
 - Counting note content and version history toward the storage limit, not only showing it ([#480](https://github.com/sw-willie-wu/knotebook/issues/480)).
 - Importing an Obsidian vault, a Notion export or Markdown files, with `[[links]]` turned into links between notes.
 
@@ -91,7 +91,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 - **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-three tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, and list the mentions and replies addressed to them ([MCP](docs/mcp.md)).
 - **Notes as files**: with `open_notes_as_files`, an assistant that has a shell downloads many notes as Markdown files and sends the changed files back; only the parts a file changed are written ([MCP](docs/mcp.md#open_notes_as_files)).
-- **Comments, @mentions and notifications**: anyone who can read a note can comment on it or on a passage, in a panel beside the note; `@handle` notifies a person and `@handle/label` one of their agents, with a bell in the app and `read_comments`, `post_comment` and `list_notifications` for agents ([Comments](docs/comments.md)).
+- **Comments, @mentions and notifications**: anyone who can read a note can comment on it or on a passage, in a panel beside the note; `@handle` notifies a person and `@handle/label` one of their agents, with a bell in the app and `read_comments`, `post_comment` and `list_notifications` for agents; the bell also tells you when a note is shared with you and when you lose one that was shared with you ([Comments](docs/comments.md), [Notifications](docs/comments.md#notifications)).
 - **Knowledge info and tags for agents**: agents read and write knowledge info as a comment under each heading, and set tags through a file's `tags:` line ([AI editing](docs/ai-editing.md#knowledge-info)).
 - **API tokens and OAuth**: personal API tokens with scopes, or apps you authorize over OAuth, which are read-only unless you allow more ([API tokens](docs/api-tokens.md)). **Settings → Authorization → Connect Claude with MCP** shows ready-to-paste setup for your server.
 - **AI quick actions in the editor**: select text and run Rewrite, Translate, Summarize, Continue writing or Instruct (follows an instruction you type), with the result shown as an inline diff, streamed from a provider a site admin sets up: any OpenAI-compatible API (including a local Ollama) or Anthropic. Nothing is sent anywhere until an admin sets one up, and admins can rename, turn off or add actions ([AI quick actions](docs/ai.md)).
