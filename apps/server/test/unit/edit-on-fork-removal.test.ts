@@ -9,7 +9,7 @@ import { editOnFork, type Anchor } from "../../src/notes/editing/doc-jobs.js";
 import { outlineOf, type OutlineEntry } from "../../src/notes/editing/fingerprint.js";
 import { EditingRuntime } from "../../src/notes/editing/runtime.js";
 import { EditorSession, forkFrom, type AnyBlock, type AnyEditor, type AnyPartialBlock } from "../../src/notes/editing/session.js";
-import { timeIt, yieldToLoop } from "../perf-helpers.js";
+import { cpuTimeIt, yieldToLoop } from "../perf-helpers.js";
 import { topIds, totalClock } from "./fixtures/block-ids.js";
 import { forkWithClient, referenceWrite } from "./fixtures/removal-reference.js";
 import { yjsNote } from "./fixtures/yjs-note.js";
@@ -202,7 +202,7 @@ describe("editOnFork removal (#553)", () => {
       const a = forkFrom(state);
       minDelete = Math.min(
         minDelete,
-        await timeIt(async () => {
+        await cpuTimeIt(async () => {
           const r = await editOnFork(rt, a.fork, a.sv, { op: "delete_section", isEmptyDoc: false, section }, []);
           expect(r.beforeBlocks).toHaveLength(4_000);
         })
@@ -211,7 +211,7 @@ describe("editOnFork removal (#553)", () => {
       const b = forkFrom(state);
       minMount = Math.min(
         minMount,
-        await timeIt(async () => {
+        await cpuTimeIt(async () => {
           const s = await EditorSession.open(rt, b.fork);
           s.close();
         })
@@ -231,7 +231,7 @@ describe("editOnFork removal (#553)", () => {
       for (const replace of [true, false]) {
         const { fork, sv } = forkFrom(state);
         const plan: Plan = replace ? { op: "replace_section", isEmptyDoc: false, section } : { op: "append", isEmptyDoc: false, section: undefined };
-        const ms = await timeIt(() => editOnFork(rt, fork, sv, plan, blocks));
+        const ms = await cpuTimeIt(() => editOnFork(rt, fork, sv, plan, blocks));
         if (replace) {
           minReplace = Math.min(minReplace, ms);
           expect(topIds(fork)).toHaveLength(4_000);

@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import { DEFAULT_KNOWLEDGE_FIELD_VIEW } from "@knotebook/shared";
 import { EditingRuntime } from "../../src/notes/editing/runtime.js";
 import { EditorSession, ForkEdits, forkFrom, removeBlocksInDoc, renameBlocksInDoc, withForkEditor } from "../../src/notes/editing/session.js";
-import { expectLinear, timeIt, yieldToLoop } from "../perf-helpers.js";
+import { cpuTimed, cpuTimeIt, expectLinear, yieldToLoop } from "../perf-helpers.js";
 import { allBlockIds, topIds, totalClock } from "./fixtures/block-ids.js";
 
 const rt = new EditingRuntime({ baseUrl: "http://localhost/" });
@@ -199,10 +199,10 @@ describe("renameBlocksInDoc cost (#551)", () => {
     for (let r = 0; r < 3; r++) {
       for (const keep of [false, true]) {
         const { fork, sv } = forkFrom(state);
-        await yieldToLoop();
-        const t = performance.now();
-        const w = await write(fork, sv, oldIds, blocks, keep ? map : null);
-        const ms = performance.now() - t;
+        let w!: Awaited<ReturnType<typeof write>>;
+        const ms = await cpuTimeIt(async () => {
+          w = await write(fork, sv, oldIds, blocks, keep ? map : null);
+        });
         if (keep) {
           minKeep = Math.min(minKeep, ms);
           if (oldIds.length === 1) expect(topIds(fork)).toEqual(oldIds);
@@ -222,7 +222,7 @@ describe("renameBlocksInDoc cost (#551)", () => {
     expect(oldIds).toHaveLength(1);
     await expectLinear("#551 replace + rename", async n => {
       const { fork, sv } = forkFrom(base);
-      return timeIt(async () => {
+      return cpuTimeIt(async () => {
         const w = await write(fork, sv, oldIds, formatted(n), ins => new Map([[ins[0]!.id, oldIds[0]!]]));
         expect(w.applied.size).toBe(1);
       });
@@ -237,15 +237,13 @@ describe("renameBlocksInDoc cost (#551)", () => {
     const oldIds = Array.from({ length: 2_000 }, (_, i) => `s${i}`);
     const rewrite = [NH("S"), ...Array.from({ length: 1_999 }, (_, i) => NP(`s${i} text x`))];
     const { fork, sv } = forkFrom(base);
-    await yieldToLoop();
-    const t0 = performance.now();
-    const w = await write(fork, sv, oldIds, rewrite, null);
-    const writeMs = performance.now() - t0;
+    let w!: Awaited<ReturnType<typeof write>>;
+    const writeMs = await cpuTimeIt(async () => {
+      w = await write(fork, sv, oldIds, rewrite, null);
+    });
     const map = new Map(w.ins.map((b, k) => [b.id, oldIds[k]!] as const));
     await yieldToLoop();
-    const t1 = performance.now();
-    const applied = renameBlocksInDoc(fork, map);
-    const renameMs = performance.now() - t1;
+    const [applied, renameMs] = cpuTimed(() => renameBlocksInDoc(fork, map));
     console.log(`[probe] writeMs=${Math.round(writeMs)} renameMs=${Math.round(renameMs)}`);
     expect(renameMs).toBeLessThanOrEqual(0.1 * writeMs + 100);
     expect(applied.size).toBe(2_000);
@@ -261,9 +259,7 @@ describe("renameBlocksInDoc cost (#551)", () => {
       const { fork } = forkFrom(states.get(n)!);
       const map = new Map(Array.from({ length: n }, (_, i) => [`q${i}`, `o${i}`] as const));
       await yieldToLoop();
-      const t = performance.now();
-      const applied = renameBlocksInDoc(fork, map);
-      const ms = performance.now() - t;
+      const [applied, ms] = cpuTimed(() => renameBlocksInDoc(fork, map));
       expect(applied.size).toBe(n);
       expect(topIds(fork)).toEqual(Array.from({ length: n }, (_, i) => `o${i}`));
       expect(new Set(allBlockIds(fork)).size).toBe(n);

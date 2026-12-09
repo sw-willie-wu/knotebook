@@ -9,7 +9,7 @@ import { LiveWatch, containerItems } from "../../src/notes/editing/live-watch.js
 import { prepareRevertOnFork, type RevertRow } from "../../src/notes/editing/revert-core.js";
 import { EditingRuntime } from "../../src/notes/editing/runtime.js";
 import { EditorSession, forkFrom, pickBlocks, topLevelBlocksById, withForkEditor, type AnyBlock, type AnyEditor, type AnyPartialBlock } from "../../src/notes/editing/session.js";
-import { timeIt, yieldToLoop } from "../perf-helpers.js";
+import { cpuTimeIt, yieldToLoop } from "../perf-helpers.js";
 import { allBlockIds, topIds, totalClock } from "./fixtures/block-ids.js";
 import { forkWithClient, referenceWrite } from "./fixtures/removal-reference.js";
 import { yjsNote } from "./fixtures/yjs-note.js";
@@ -231,7 +231,7 @@ describe("prepareRevertOnFork removes at the Yjs layer (#553)", () => {
     for (let run = 0; run < 3; run++) {
       for (const revert of [true, false]) {
         const { fork, sv } = forkFrom(state);
-        const ms = await timeIt(() => (revert ? prepareRevertOnFork(rt, r, fork, sv, false) : withForkEditor(rt, fork, sv, ed => void ed.insertBlocks(before, "q3999", "after"))));
+        const ms = await cpuTimeIt(() => (revert ? prepareRevertOnFork(rt, r, fork, sv, false) : withForkEditor(rt, fork, sv, ed => void ed.insertBlocks(before, "q3999", "after"))));
         if (revert) {
           minRevert = Math.min(minRevert, ms);
           expect(topIds(fork)).toHaveLength(4_000);

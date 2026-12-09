@@ -15,35 +15,42 @@ import { expect } from "vitest";
 
 export const yieldToLoop = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-export async function timeIt(f: () => unknown): Promise<number> {
-  await yieldToLoop();
-  const t = performance.now();
-  await f();
-  return performance.now() - t;
-}
-
 /**
- * Like `timeIt`, but returns the process's CPU time (user + system) in ms. A busy machine stretches wall time by whatever share of the core
+ * Returns the process's CPU time (user + system) in ms. A busy machine stretches wall time by whatever share of the core
  * the process did not get; CPU time stays close to the work done, so ratios between two shapes do not swing with the load.
- * Only meaningful for work that computes (no real waiting inside `f`). The Windows CPU clock ticks at about 16 ms, so a run shorter than a tick
- * reads exactly 0; that reading becomes one tick so the result can be the denominator of a ratio. Other platforms keep their finer readings.
+ * Only meaningful for work that computes (no real waiting inside `f`). Short Windows readings are coarse; see `COARSE_CPU_MS`.
  */
 export async function cpuTimeIt(f: () => unknown): Promise<number> {
   await yieldToLoop();
-  const before = process.cpuUsage();
+  const start = clocks();
   await f();
-  const d = process.cpuUsage(before);
+  return cpuMsSince(start);
+}
+
+export function cpuTimed<T>(f: () => T): [T, number] {
+  const start = clocks();
+  const v = f();
+  return [v, cpuMsSince(start)];
+}
+
+// Windows charges CPU time in whole ~15.6 ms ticks to whichever thread runs at the tick, so a 25 ms run reads 16 or 31 ms, and an N/8 reading
+// one tick low is enough to push t(N)/t(N/8) past 24. Below about 6 ticks wall time is used when larger: it is exact on an idle machine and
+// load only raises it, which on the N/8 side can only lower the ratio. Linux and macOS readings are exact and are kept.
+const COARSE_CPU_MS = process.platform === "win32" ? 100 : 0;
+const clocks = () => ({ cpu: process.cpuUsage(), wall: performance.now() });
+function cpuMsSince(start: ReturnType<typeof clocks>): number {
+  const d = process.cpuUsage(start.cpu);
   const ms = (d.user + d.system) / 1000;
-  return ms > 0 ? ms : 16;
+  return ms < COARSE_CPU_MS ? Math.max(ms, performance.now() - start.wall) : ms;
 }
 
 export interface LinearOpts {
   /** Below this `t(N)` the ratio is not checked (default and minimum 250 ms). */
   floorMs?: number;
-  /** Absolute cap on `t(N)` (default 30 s; on a 2x over-provisioned machine even a linear shape can be 4-5x slower); a quadratic shape still exceeds it or trips the ratio first. */
+  /** Absolute cap on `t(N)` (default 30 s; CPU time also grows on a slow machine (cache contention, throttling), so a linear shape can still be several times slower); a quadratic shape still exceeds it or trips the ratio first. */
   maxMs?: number;
 }
-/** `run(n)` returns the milliseconds it measured itself (e.g. via timeIt); N must be divisible by 8. */
+/** `run(n)` returns the milliseconds it measured itself (e.g. via cpuTimeIt); N must be divisible by 8. */
 export async function expectLinear(name: string, run: (n: number) => Promise<number> | number, N: number, opts: LinearOpts = {}): Promise<[number, number]> {
   if (N % 8 !== 0) throw new Error(`expectLinear: N=${N} 要能被 8 整除`);
   const small = N / 8;
