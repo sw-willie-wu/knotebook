@@ -18,7 +18,7 @@ describe("too_complex and parser-busy messages", () => {
   });
   it("REST and file write-back: unsupported_size gives the figure form outside tables and the table-cell form, verbatim", () => {
     const sentence =
-      "An image width or table column width in that markdown is not in a form this editor can store, so nothing was written. Write sizes exactly as GET /api/notes/:id/content returns them, as whole numbers of pixels from 32 to 4000: an image's width on the <img> inside a <figure> that is outside any table, or, for an image in a table cell, on an <img> directly in the cell or in a paragraph directly in it, with no <figure>, the <img> carrying only alt (optional), src and width, in that order, and a table's column widths as colwidth on its first row's cells, one comma-separated value for each column a cell spans, left empty for a column with no width.";
+      "An image or video width or table column width in that markdown is not in a form this editor can store, so nothing was written. Write sizes exactly as GET /api/notes/:id/content returns them, as whole numbers of pixels from 32 to 4000: an image's width on the <img> inside a <figure> that is outside any table, or, for an image in a table cell, on an <img> directly in the cell or in a paragraph directly in it, with no <figure>, the <img> carrying only alt (optional), src and width, in that order, a video's width on its <video>, and a table's column widths as colwidth on its first row's cells, one comma-separated value for each column a cell spans, left empty for a column with no width.";
     expect(parseErrorMessage("unsupported_size", "fb")).toBe(sentence);
     expect(transferParseMessage("unsupported_size")).toBe(sentence);
   });

@@ -1,4 +1,4 @@
-// Pixel range for image previewWidth and table colwidth: readers clamp, writers validate the literal.
+// Pixel range for image and video previewWidth and table colwidth: readers clamp, writers validate the literal.
 
 export const SIZE_PX_MIN = 32;
 export const SIZE_PX_MAX = 4000;

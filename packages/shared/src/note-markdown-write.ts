@@ -89,6 +89,7 @@ const SIZE_CHECKS: readonly Check[] = [
       if (fig === null || fig.tagName !== "FIGURE" || !oneOf(el.getAttributeNames(), IMG_ATTRS)) return true;
       return !oneOf(fig.getAttributeNames(), FIGURE_ATTRS) || !oneOf(Array.from(fig.children).map(c => c.tagName), FIGURE_CHILDREN);
     }),
+  els => els.some(el => el.tagName === "VIDEO" && el.hasAttribute("width") && !isSizePx(el.getAttribute("width") ?? "")),
   els =>
     els.some(el => {
       if (!el.matches("td,th") || !el.hasAttribute("colwidth")) return false;
