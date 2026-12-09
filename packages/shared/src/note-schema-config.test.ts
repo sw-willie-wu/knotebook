@@ -68,6 +68,15 @@ describe("normalizeCodeBlockLanguage (#590)", () => {
     expect(normalizeCodeBlockLanguage("  Mermaid  ")).toBe("mermaid");
   });
 
+  it("normalizes math regardless of case, like mermaid, so a typed ```MATH fence becomes a formula; a prefix is not math", () => {
+    expect(normalizeCodeBlockLanguage("math")).toBe("math");
+    expect(normalizeCodeBlockLanguage("Math")).toBe("math");
+    expect(normalizeCodeBlockLanguage("MATH")).toBe("math");
+    expect(normalizeCodeBlockLanguage("  Math  ")).toBe("math");
+    expect(normalizeCodeBlockLanguage("Mathx")).toBe("Mathx");
+    expect(normalizeCodeBlockLanguage("math-foo")).toBe("math-foo");
+  });
+
   it("returns undefined for empty/blank input and preserves unknown language names trimmed", () => {
     expect(normalizeCodeBlockLanguage("")).toBeUndefined();
     expect(normalizeCodeBlockLanguage("   ")).toBeUndefined();

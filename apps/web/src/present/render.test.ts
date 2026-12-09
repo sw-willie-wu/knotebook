@@ -53,6 +53,26 @@ describe("renderDeck: XSS invariants (render pipeline)", () => {
     expect(sections[0].slides[0].content!.mermaid.map((j) => j.code)).toEqual([code]);
   });
 
+  it("math tex containing </code><script> -> the job's tex is the original, the DOM has no script", () => {
+    const tex = "x</code><script>alert(1)</script>";
+    const sections = deck([{ type: "math", props: { tex } }]);
+    const host = slideHost(sections, 0);
+    expect(host.querySelector("script")).toBeNull();
+    expect(sections[0].slides[0].content!.math.map((j) => j.tex)).toEqual([tex]);
+    expect(sections[0].slides[0].content!.mermaid).toEqual([]);
+  });
+
+  it("a math tex that isn't a string (a misbehaving client wrote a number or an object) draws nothing, like an empty formula", () => {
+    for (const tex of [42, { a: 1 }]) {
+      const sections = deck([{ type: "paragraph", content: "before" }, { type: "math", props: { tex } }]);
+      const host = slideHost(sections, 0);
+      expect(sections[0].slides[0].content!.math).toEqual([]);
+      expect(host.querySelector("[data-kn-math]")).toBeNull();
+      expect(host.textContent).toContain("before");
+      expect(host.textContent).not.toMatch(/42|\[object Object\]/);
+    }
+  });
+
   it("caption / file name containing HTML -> text", () => {
     const sections = deck([
       { type: "image", props: { url: "https://e/i.png", caption: "<b>cap</b>" } },

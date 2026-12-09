@@ -30,6 +30,7 @@ import { bindUploadNote } from "@/collab/upload-block-status";
 import { createCodeBlockCaretExtension } from "@/collab/code-block-caret";
 import { createCellImageKeymapExtension } from "@/collab/cell-image/keymap";
 import { createMermaidFenceExtension } from "@/collab/mermaid-fence";
+import { createMathFenceExtension } from "@/collab/math-fence";
 import { createColumnEdgeKeymapExtension } from "@/collab/columns/edge-keymap";
 import { createNodeSelectionEnterExtension } from "@/collab/node-selection-enter";
 import { endBlockDrop } from "@/collab/columns/drag-source";
@@ -199,6 +200,7 @@ export function buildNoteEditorOptions({
         createCodeBlockCaretExtension(),
         createCellImageKeymapExtension(),
         createMermaidFenceExtension(),
+        createMathFenceExtension(),
         createColumnEdgeKeymapExtension({ editorRef }),
         createNodeSelectionEnterExtension({ editorRef }),
         createColumnsPasteExtension(),
