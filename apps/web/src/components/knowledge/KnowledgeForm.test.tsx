@@ -459,6 +459,27 @@ describe("KnowledgeForm replacement picker", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(infoOf(editor, "a")).toMatchObject({ status: "verified", supersededBy: "" });
   });
+
+  it("saving unchanged knowledge keeps a replacement stored on it while it is not outdated, and writes nothing", () => {
+    const editor = mount([heading("Alpha", "a", K(1, { knowledgeStatus: "unverified", knowledgeSupersededBy: "k_00000002" })), heading("Beta", "b", K(2))]);
+    const before = JSON.stringify(editor.getBlock("a")!.props);
+    const changes = vi.fn();
+    editor.onChange(changes);
+    const { close } = renderForm(editor, "a");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(close).toHaveBeenCalled();
+    expect(infoOf(editor, "a")).toMatchObject({ status: "unverified", supersededBy: "k_00000002" });
+    expect(JSON.stringify(editor.getBlock("a")!.props)).toBe(before);
+    expect(changes).not.toHaveBeenCalled();
+  });
+
+  it("changing another field keeps that stored replacement too", () => {
+    const editor = mount([heading("Alpha", "a", K(1, { knowledgeStatus: "unverified", knowledgeSupersededBy: "k_00000002" })), heading("Beta", "b", K(2))]);
+    renderForm(editor, "a");
+    fireEvent.change(input("When to read"), { target: { value: "changed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(infoOf(editor, "a")).toMatchObject({ when: "changed", status: "unverified", supersededBy: "k_00000002" });
+  });
 });
 
 describe("KnowledgeForm replacement picker with a ref source", () => {

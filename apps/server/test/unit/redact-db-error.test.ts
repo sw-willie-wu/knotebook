@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DrizzleQueryError } from "drizzle-orm/errors";
-import { errorLogFields, isDbError, redactDbError } from "../../src/lib/redact-db-error.js";
+import { errorLogFields, errorSummaryFields, isDbError, redactDbError } from "../../src/lib/redact-db-error.js";
 
 const SECRET = "note body that must not reach a log";
 
@@ -36,6 +36,31 @@ describe("errorLogFields", () => {
     const err = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
     expect(isDbError(err)).toBe(false);
     expect(errorLogFields(err)).toEqual({ err });
+  });
+});
+
+describe("errorSummaryFields", () => {
+  it("keeps code, constraint and the top error's name for a DrizzleQueryError, with no message or params", () => {
+    const err = new DrizzleQueryError("insert into t values ($1)", [SECRET], pgError("23505", "t_key"));
+    const fields = errorSummaryFields(err);
+    expect(fields).toEqual({ code: "23505", constraint: "t_key", name: err.name });
+    expect(JSON.stringify(fields)).not.toContain(SECRET);
+  });
+
+  it("finds a pg error behind a wrapper", () => {
+    const wrapped = new Error("persist failed", { cause: new DrizzleQueryError("q", [SECRET], pgError("40001")) });
+    expect(errorSummaryFields(wrapped)).toEqual({ code: "40001", constraint: null, name: "Error" });
+  });
+
+  it("never logs a non-database error whole: name only, no message or stack", () => {
+    const err = new TypeError(`bad ${SECRET}`);
+    const fields = errorSummaryFields(err);
+    expect(fields).toEqual({ code: null, constraint: null, name: "TypeError" });
+    expect(JSON.stringify(fields)).not.toContain(SECRET);
+  });
+
+  it("names a thrown non-Error by its typeof", () => {
+    expect(errorSummaryFields(SECRET)).toEqual({ code: null, constraint: null, name: "string" });
   });
 });
 
