@@ -1922,17 +1922,20 @@ test("58-29 rotation (390x844 -> 844x390 -> 390x844): the list stays at the same
   test.setTimeout(180_000);
   const { context, page } = await openList(browser, 390, false);
   try {
-    for (let i = 0; i < 24; i++) await createNoteVia(page, `E2E rotate row ${RUN} ${String(i).padStart(2, "0")}`);
+    // Rows of its own, enough to scroll past 500: with 24, a run of this case alone has 296 px of range, so the scroll below
+    // stops at the end of the list, where a restore that lands too far down is clamped back to the same row and passes.
+    for (let i = 0; i < 40; i++) await createNoteVia(page, `E2E rotate row ${RUN} ${String(i).padStart(2, "0")}`);
     await page.reload();
     await showSidebarTab(page, "My notes");
     const list = page.locator("[data-sidebar-list]").first();
-    await expect(list.locator('[data-node-kind="note"]').nth(23)).toBeAttached({ timeout: 15_000 });
+    await expect(list.locator('[data-node-kind="note"]').nth(39)).toBeAttached({ timeout: 15_000 });
     const rowOffset = (href: string) =>
       page.evaluate((h) => {
         const row = document.querySelector(`[data-sidebar-list] a[href="${h}"]`)!.closest("[data-node-kind]")!.firstElementChild!;
         return row.getBoundingClientRect().top - document.querySelector("[data-sidebar-header]")!.getBoundingClientRect().bottom;
       }, href);
     await page.evaluate(() => window.scrollTo(0, 500));
+    expect(await pageScrollY(page), "清單捲得到 500（沒停在底）").toBe(500);
     const href = await list.evaluate((el) => {
       const headerBottom = document.querySelector("[data-sidebar-header]")!.getBoundingClientRect().bottom;
       const link = Array.from(el.querySelectorAll<HTMLAnchorElement>("a[href^='/n/']")).find((a) => a.getBoundingClientRect().top >= headerBottom);
