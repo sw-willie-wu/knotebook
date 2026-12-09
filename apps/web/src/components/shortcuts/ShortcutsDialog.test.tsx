@@ -84,6 +84,12 @@ describe("ShortcutsDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("the close button extends a 44px hit area on touch devices, like the settings panel's", async () => {
+    render(ui(true, () => {}));
+    await screen.findByRole("dialog", { name: "Help" });
+    expect(screen.getByRole("button", { name: "Close" })).toHaveClass("pointer-coarse:after:-inset-2", "pointer-coarse:after:absolute");
+  });
+
   it("after closing, focus returns to the element returnFocusRef points at (not whatever happened to have focus before opening)", async () => {
     const onOpenChange = vi.fn();
     const ref = newRef();
