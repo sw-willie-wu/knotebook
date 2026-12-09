@@ -18,15 +18,10 @@ import { sameCanonicalOf } from "../../src/transfer/same-canonical.js";
 import { isLoneEmptyParagraph } from "../../src/transfer/decide.js";
 import { patchJsdomForLargeTrees } from "../../src/notes/editing/jsdom-perf.js";
 import { normalizeBody } from "../../src/transfer/normalize.js";
-import { expectLinear, timeIt, yieldToLoop } from "../perf-helpers.js";
+import { cpuTimed, cpuTimeIt, expectLinear, yieldToLoop } from "../perf-helpers.js";
 
 const rt = new EditingRuntime({ baseUrl: "http://localhost/" });
 rt.installGlobals();
-const timed = <T,>(f: () => T): [T, number] => {
-  const t = performance.now();
-  const v = f();
-  return [v, performance.now() - t];
-};
 // Yield to the event loop before every step of building a large document (`yieldToLoop`): the parsing and applying here are large
 // synchronous jobs, and chaining them would hold the vitest worker (onTaskUpdate times out after 60 s, as seen in the CI of #400).
 const parse = async (md: string) => {
@@ -60,7 +55,7 @@ describe("Y type traversal is linear (`get(i)` walks from the start every time)"
         const frag = docs.get(n)!.getXmlFragment(YDOC_FRAGMENT);
         const top = topLevelBlocks(frag);
         expect(top).toHaveLength(1);
-        return timed(() => f(frag, top))[1];
+        return cpuTimed(() => f(frag, top))[1];
       }, 12_000);
     }
   }, 240_000);
@@ -84,7 +79,7 @@ describe("isLoneEmptyParagraph's walk over a paragraph's children is linear (it 
       docs.set(n, frag);
     }
     await expectLinear("#398 isLoneEmptyParagraph", n => {
-      const [lone, ms] = timed(() => isLoneEmptyParagraph(docs.get(n)!));
+      const [lone, ms] = cpuTimed(() => isLoneEmptyParagraph(docs.get(n)!));
       expect(lone).toBe(true);
       return ms;
     }, 20_000);
@@ -131,13 +126,13 @@ describe("jsdom patch (live lists recompute immediately, extra index work on ins
       for (let i = 0; i < n; i++) div.append(document.createElement("span"), "t");
       void div.childNodes.length; // touch the live list first so every mutation below has to keep it updated
       const spans = Array.from(div.querySelectorAll("span"));
-      const [, insertMs] = timed(() => {
+      const [, insertMs] = cpuTimed(() => {
         for (const s of spans) s.before(document.createTextNode("<"));
       });
-      const [, replaceMs] = timed(() => {
+      const [, replaceMs] = cpuTimed(() => {
         for (const s of spans) s.replaceWith(...Array.from(s.childNodes));
       });
-      const [, removeMs] = timed(() => {
+      const [, removeMs] = cpuTimed(() => {
         for (let x = div.firstChild; x !== null; ) {
           const next = x.nextSibling?.nextSibling ?? null;
           x.nextSibling?.remove();
@@ -156,7 +151,7 @@ describe("jsdom patch (live lists recompute immediately, extra index work on ins
         const md = unit.repeat(k);
         const s = await EditorSession.open(rt, docs.get(k)!);
         try {
-          const [out, ms] = timed(() => blocksToNoteMarkdown(s.editor, s.editor.document));
+          const [out, ms] = cpuTimed(() => blocksToNoteMarkdown(s.editor, s.editor.document));
           expect(out.length).toBeGreaterThan(md.length / 2);
           return ms;
         } finally {
@@ -232,7 +227,7 @@ describe("ForkEdits.replace (insert first, remove after close)", () => {
       const { state, blocks } = inputs.get(n)!;
       const doc = new Y.Doc();
       Y.applyUpdate(doc, state);
-      return timeIt(() =>
+      return cpuTimeIt(() =>
         withForkEditor(rt, doc, Y.encodeStateVector(doc), (ed, edits) => {
           edits.replace(ed.document.map(b => b.id), blocks as never);
         })
@@ -263,11 +258,10 @@ describe("ForkEdits.replace (insert first, remove after close)", () => {
     await expectLinear("#551 editOnFork keepIds", async n => {
       const { fork, sv } = forkFrom(state);
       const blocks = formatted(n);
-      const [r, ms] = await (async () => {
-        const t = performance.now();
-        const v = await editOnFork(rt, fork, sv, { op: "replace_section", isEmptyDoc: false, section, keepIds: true }, blocks as never);
-        return [v, performance.now() - t] as const;
-      })();
+      let r!: Awaited<ReturnType<typeof editOnFork>>;
+      const ms = await cpuTimeIt(async () => {
+        r = await editOnFork(rt, fork, sv, { op: "replace_section", isEmptyDoc: false, section, keepIds: true }, blocks as never);
+      });
       expect(r.afterIds).toEqual(oldTop);
       expect(topLevelBlocks(fork.getXmlFragment(YDOC_FRAGMENT)).map(el => String(el.getAttribute("id")))).toEqual(oldTop);
       return ms;
@@ -279,7 +273,7 @@ describe("string handling on the main thread is linear", () => {
   it("normalizeBody: newline x 3,125/250,000 followed by a character is linear (the old trailing-newline regex was quadratic), result unchanged", async () => {
     await expectLinear("normalizeBody", n => {
       const s = "a" + "\n".repeat(n) + "b\n\n\n";
-      const [out, ms] = timed(() => normalizeBody(s));
+      const [out, ms] = cpuTimed(() => normalizeBody(s));
       expect(out).toBe("a" + "\n".repeat(n) + "b");
       return ms;
     }, 250_000);
@@ -295,7 +289,7 @@ describe("string handling on the main thread is linear", () => {
     await expectLinear("#398 read code-block newlines", async n => {
       const s = await EditorSession.open(rt, docs.get(n)!);
       try {
-        const [out, ms] = timed(() => blocksToNoteMarkdown(s.editor, s.editor.document));
+        const [out, ms] = cpuTimed(() => blocksToNoteMarkdown(s.editor, s.editor.document));
         expect(out.length).toBeGreaterThan(n); // precondition: the newlines really made it into the document and were read out
         return ms;
       } finally {

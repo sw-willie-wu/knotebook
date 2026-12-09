@@ -4,7 +4,7 @@ import { normalizeBody } from "../../src/transfer/normalize.js";
 import { BOUNDARY_ADJ_MAX_CHARS, fenceParseStats, stripClosedComments, trailingOpenFenceLine, type Region } from "../../src/transfer/regions.js";
 import { TRANSFER_SHAPES } from "./fixtures/transfer-shapes.js";
 import { docWith, makeBaseInMemory, realBoundaryCheck, regionsOf, type InMemoryBase } from "./fixtures/transfer-sync.js";
-import { expectLinear } from "../perf-helpers.js";
+import { cpuTimed, expectLinear } from "../perf-helpers.js";
 
 const rt = new EditingRuntime({ baseUrl: "http://localhost/" });
 rt.installGlobals();
@@ -374,9 +374,9 @@ describe("#398: limit on boundary checks, linear comment stripping", () => {
       expect(stripClosedComments(s), JSON.stringify(s)).toBe(ref(s));
     }
     await expectLinear("stripClosedComments", n => {
-      const t = performance.now();
-      expect(stripClosedComments("<!--".repeat(n))).toBe("<!--".repeat(n));
-      return performance.now() - t;
+      const [out, ms] = cpuTimed(() => stripClosedComments("<!--".repeat(n)));
+      expect(out).toBe("<!--".repeat(n));
+      return ms;
     }, 64_000);
   });
 });

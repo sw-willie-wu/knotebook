@@ -11,7 +11,7 @@ import { checkNoteMarkdownSyntax } from "@knotebook/shared";
 import { EditingRuntime } from "../../src/notes/editing/runtime.js";
 import { EditorSession } from "../../src/notes/editing/session.js";
 import { MAX_HTML_DEPTH, parseMarkdownForNote, premergeParagraphs } from "../../src/notes/editing/markdown.js";
-import { expectLinear } from "../perf-helpers.js";
+import { cpuTimed, expectLinear } from "../perf-helpers.js";
 
 const rt = new EditingRuntime({ baseUrl: "http://localhost/" });
 rt.installGlobals();
@@ -225,9 +225,7 @@ describe("timing: shapes that were quadratic and took over 20 seconds before the
         name,
         n =>
           withEditor(ed => {
-            const t = performance.now();
-            const r = parseMarkdownForNote(ed, mdOf(n), cands, ORIGIN);
-            const ms = performance.now() - t;
+            const [r, ms] = cpuTimed(() => parseMarkdownForNote(ed, mdOf(n), cands, ORIGIN));
             if (want === "ok") expect(r).not.toHaveProperty("error");
             else expect(r).toEqual({ error: "unsupported_block", detail: want });
             return ms;
