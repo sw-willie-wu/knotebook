@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection, waitForOutsidePressArmed } from "./helpers.js";
+import { ADMIN, createNote, createUserViaInvite, editorLocator, loginAs, randomEmail, waitForEditorSelection, waitForOutsidePressArmed } from "./helpers.js";
 
 /**
  * The three layout tiers of the sidebar and version panel (real-browser measurement):
@@ -84,9 +84,20 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(240_000);
+  // An account of its own: the 14 saves below are charged to the per-user edit limit (30 a minute), so on admin they would
+  // share a window with other specs' admin writes, and `--repeat-each` would run out of it.
+  const user = { email: randomEmail(), password: "e2e-layout-tiers-pw", displayName: `E2E tiers ${RUN}` };
+  const adminContext = await browser.newContext();
+  try {
+    const admin = await adminContext.newPage();
+    await loginAs(admin, ADMIN.email, ADMIN.password);
+    await createUserViaInvite(admin, user);
+  } finally {
+    await adminContext.close();
+  }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   page = await context.newPage();
-  await loginAs(page, ADMIN.email, ADMIN.password);
+  await loginAs(page, user.email, user.password);
   otherTitle = `E2E tiers other ${RUN}`;
   await createNote(page, otherTitle);
   title = `E2E tiers ${RUN}`;
