@@ -114,13 +114,56 @@ describe("createMediaBlockingDOMEvents (paste/drop interception)", () => {
     expect(toastMock).toHaveBeenCalledWith({ title: "t:uploadBlock.unsupportedTransfer" });
   });
 
-  it("pasting a data URL image inside text/html (the common shape when copying an image from a web page) -> blocked", () => {
+  it("pasting a data URL image inside text/html -> falls through to the paste handler, which uploads it (#635)", () => {
     const handlers = createMediaBlockingDOMEvents(translate);
     const event = clipboardEvent(transfer({ html: '<img src="data:image/png;base64,iVBORw0KGgo=">', text: "" }));
 
+    expect(handlers.paste(null, event)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it("pasting image files with an image-only text/html -> falls through with only the files left on the event (#632)", () => {
+    const handlers = createMediaBlockingDOMEvents(translate);
+    const png = file("a.png", "image/png");
+    const event = clipboardEvent(transfer({ files: [png], types: ["text/html", "Files"], html: '<img src="https://example.com/a.png">' }));
+
+    expect(handlers.paste(null, event)).toBe(false);
+    expect(Array.from(event.clipboardData!.types)).toEqual(["Files"]);
+    expect(Array.from(event.clipboardData!.files)).toEqual([png]);
+    expect(event.clipboardData!.items[0]!.getAsFile()).toBe(png);
+    expect(event.clipboardData!.getData("text/html")).toBe("");
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it("dropping image files with text/html that has text -> falls through with the files removed from the event", () => {
+    const handlers = createMediaBlockingDOMEvents(translate);
+    const event = dragEvent(transfer({ files: [file("a.png", "image/png")], types: ["text/plain", "text/html", "Files"], html: "<p>Caption</p><img src=a.png>", text: "Caption" }));
+
+    expect(handlers.drop(null, event)).toBe(false);
+    expect(Array.from(event.dataTransfer!.types)).toEqual(["text/plain", "text/html"]);
+    expect(event.dataTransfer!.files).toHaveLength(0);
+    expect(event.dataTransfer!.getData("text/html")).toBe("<p>Caption</p><img src=a.png>");
+  });
+
+  it("a drag inside the editor carrying image files and image-only HTML -> falls through untouched, for ProseMirror to move its slice", () => {
+    const handlers = createMediaBlockingDOMEvents(translate);
+    const event = dragEvent(transfer({ files: [file("a.png", "image/png")], types: ["text/html", "Files"], html: '<img src="https://example.com/a.png">' }));
+
+    expect(handlers.drop({ dragging: { slice: {}, move: true } }, event)).toBe(false);
+    expect(Array.from(event.dataTransfer!.types)).toEqual(["text/html", "Files"]);
+    expect(event.dataTransfer!.files).toHaveLength(1);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it("an event whose transfer can't be replaced keeps the old block and toast", () => {
+    const handlers = createMediaBlockingDOMEvents(translate);
+    const event = clipboardEvent(transfer({ files: [file("a.png", "image/png")], types: ["text/plain", "Files"], text: "a.png" }));
+    Object.defineProperty(event, "clipboardData", { value: event.clipboardData, configurable: false, writable: false });
+
     expect(handlers.paste(null, event)).toBe(true);
-    expect(event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledWith({ title: "t:note.transferSaveFirst" });
   });
 
   it("pasting a data URL image inside text/plain -> blocked", () => {
@@ -423,7 +466,7 @@ describe("buildNoteEditorOptions", () => {
     // (the parsed slice; reachable, see `NoteEditor.size-guard.test.tsx`), so media interception can't be moved there.
     expect(typeof editorProps.handleDOMEvents.paste).toBe("function");
     expect(typeof editorProps.handleDOMEvents.drop).toBe("function");
-    const blocked = clipboardEvent(transfer({ html: '<img src="data:image/png;base64,AAAA">', types: ["text/html"] }));
+    const blocked = clipboardEvent(transfer({ text: "data:image/png;base64,AAAA", types: ["text/plain"] }));
     expect(editorProps.handleDOMEvents.paste(null, blocked)).toBe(true);
   });
 

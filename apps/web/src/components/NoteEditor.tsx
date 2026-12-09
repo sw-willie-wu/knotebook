@@ -26,6 +26,7 @@ import { BlockNoteView } from "@blocknote/mantine";
 import type { NoteDto } from "@knotebook/shared";
 import { useCreateNote, useNotes } from "@/api/notes";
 import { classifyMediaTransfer, type BlockedTransferReason } from "@/collab/schema";
+import { narrowTransfer } from "@/collab/narrow-transfer";
 import { bindUploadNote } from "@/collab/upload-block-status";
 import { createCodeBlockCaretExtension } from "@/collab/code-block-caret";
 import { createCellImageKeymapExtension } from "@/collab/cell-image/keymap";
@@ -48,6 +49,7 @@ import { createMarkdownLinkExtension } from "@/collab/markdown-link";
 import { handleHashTagInput, type HashTagBatchInput, type HashTagHooks, type HashTagHooksRef } from "@/collab/hash-tag-input";
 import { createHashTagPasteHook } from "@/collab/hash-tag-paste";
 import { combinePasteHooks, createMarkdownPasteHandler } from "@/collab/paste";
+import { createImagesDroppedNotice, withoutLocalImages } from "@/collab/pasted-images";
 import { createSiteLinkConvertExtension, createSiteLinkEnv, createSiteLinkPasteHook, withSiteLinkDrop, type SiteLinkEnvRef } from "@/collab/site-link-convert";
 import { createTourTransactionFilterExtension } from "@/collab/tour-transaction-filter";
 import { collabUndoManager, useCollabUndoLifeline } from "@/collab/undo";
@@ -123,21 +125,28 @@ const BLOCKED_TRANSFER_TOAST_KEYS: Record<BlockedTransferReason, string> = {
   unsupportedFile: "uploadBlock.unsupportedTransfer",
 };
 
-/** Must be `handleDOMEvents`, not `handlePaste`/`handleDrop`: BlockNote registers `handleDOMEvents.paste` that unconditionally preventDefaults and handles it, and ProseMirror consults `handlePaste`/`handleDrop` only inside the built-in editHandlers, after `handleDOMEvents` found no taker. So the latter never run on paste, nor on a drop carrying only `Files`. `someProp` checks directly passed editorProps before plugins, so this runs before BlockNote. Returns true = handled, BlockNote paste logic never runs; false = falls through, so ordinary text paste is unaffected. `view` is unused and typed `unknown` so tests can pass `null`. */
+/** Must be `handleDOMEvents`, not `handlePaste`/`handleDrop`: BlockNote registers `handleDOMEvents.paste` that unconditionally preventDefaults and handles it, and ProseMirror consults `handlePaste`/`handleDrop` only inside the built-in editHandlers, after `handleDOMEvents` found no taker. So the latter never run on paste, nor on a drop carrying only `Files`. `someProp` checks directly passed editorProps before plugins, so this runs before BlockNote. Returns true = handled, BlockNote paste logic never runs; false = falls through, so ordinary text paste is unaffected. Image files with a text format beside them fall through narrowed to one side (`classifyMediaTransfer`'s `pasteFiles`/`pasteText`); if the event can't be narrowed they are blocked as before. `view` is typed `unknown` so tests can pass `null`. */
 export function createMediaBlockingDOMEvents(translate: Translate): {
   paste: (view: unknown, event: ClipboardEvent) => boolean;
   drop: (view: unknown, event: DragEvent) => boolean;
 } {
-  const block = (event: ClipboardEvent | DragEvent, data: DataTransfer | null): boolean => {
-    const reason = classifyMediaTransfer(data);
-    if (!reason) return false;
+  const block = (event: ClipboardEvent | DragEvent, key: "clipboardData" | "dataTransfer", inEditorDrag = false): boolean => {
+    const data = (event as unknown as Record<string, DataTransfer | null | undefined>)[key];
+    let decision = classifyMediaTransfer(data, { uploadHtmlDataImages: key === "clipboardData" });
+    // ProseMirror drops a drag inside the editor from `view.dragging`; narrowing to the files would upload a copy instead.
+    if (decision === "pasteFiles" && inEditorDrag) return false;
+    if (decision === "pasteFiles" || decision === "pasteText") {
+      if (narrowTransfer(event, key, decision === "pasteFiles" ? "files" : "text")) return false;
+      decision = "textRepresentation";
+    }
+    if (!decision) return false;
     event.preventDefault();
-    toast({ title: translate(BLOCKED_TRANSFER_TOAST_KEYS[reason]) });
+    toast({ title: translate(BLOCKED_TRANSFER_TOAST_KEYS[decision]) });
     return true;
   };
   return {
-    paste: (_view, event) => block(event, event.clipboardData),
-    drop: (_view, event) => block(event, event.dataTransfer),
+    paste: (_view, event) => block(event, "clipboardData"),
+    drop: (view, event) => block(event, "dataTransfer", (view as { dragging?: unknown } | null)?.dragging != null),
   };
 }
 
@@ -177,7 +186,12 @@ export function buildNoteEditorOptions({
   hashTagHooks,
 }: NoteEditorOptionsInput) {
   const noHashTagHooks: HashTagHooksRef = { current: null };
-  const sizeHandlers = createNoteSizePasteHandlers(sizeGuard ?? (() => false));
+  const imagesDropped = createImagesDroppedNotice(() => toast({ title: translate("note.transferImagesDropped") }));
+  const sizeHandlers = createNoteSizePasteHandlers((bytes) => {
+    const over = sizeGuard?.(bytes) ?? false;
+    if (over) imagesDropped.rejected();
+    return over;
+  });
   return withCollaboration({
     ...buildCollabEditorBase({
       doc,
@@ -190,7 +204,9 @@ export function buildNoteEditorOptions({
     uploadFile: createUploadFile({ noteId, translate, precheckCtx: precheckCtx ?? unknownPrecheckCtx }),
     // Render-side URL guard (issue #12): note content is a Yjs document, so any collaborator with editor permission can write block props directly, bypassing the UI Embed tab checks. BlockNote runs previews and "open/download" through `resolveFileUrl` (verified against @blocknote/core and react 0.52.1 dist), the one place that intercepts before every sink without rewriting block specs. It must allow relative URLs (the input-side absolute-http(s) rule would block every uploaded image): our own uploads are `/api/uploads/<id>` (rules in shared `note-schema-config.ts`, web base in `lib/media-url.ts`).
     resolveFileUrl: (url: string) => Promise.resolve(safeMediaUrl(url)),
-    pasteHandler: createMarkdownPasteHandler(combinePasteHooks(createHashTagPasteHook(hashTagHooks ?? noHashTagHooks), createSiteLinkPasteHook(siteLinks))),
+    pasteHandler: createMarkdownPasteHandler(combinePasteHooks(createHashTagPasteHook(hashTagHooks ?? noHashTagHooks), createSiteLinkPasteHook(siteLinks)), {
+      onImagesDropped: imagesDropped.dropped,
+    }),
     // same criteria as `cellImageDrop` and `edgeDrop` in `handleDrop` below
     dropCursor: { hooks: { computeDropPosition: computeCellAwareDropPosition } },
     _tiptapOptions: {
@@ -214,8 +230,8 @@ export function buildNoteEditorOptions({
         createTourTransactionFilterExtension(),
       ],
       editorProps: {
-        // Only external HTML drops and raw `blocknote/html` pastes reach this before parsing; other pastes are marked in the paste handler.
-        transformPastedHTML: markOrKeep,
+        // Only external HTML drops and raw `blocknote/html` pastes reach this before parsing; other pastes are marked, and their local images removed, in the paste handler.
+        transformPastedHTML: (html) => markOrKeep(withoutLocalImages(html, document.baseURI, imagesDropped.dropped)),
         // Order matters: site-link drop, then gutter file drop redirect (a ⋮⋮ drag redirects before the drop point is recorded, a file after the media block), then record the drop point (the columns paste rule uses it), then media blocking, then image files for a table cell. Site-link drop: #352.
         handleDOMEvents: withSiteLinkDrop(
           siteLinks,

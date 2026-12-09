@@ -4,7 +4,7 @@ import { withCollaboration } from "@blocknote/core/yjs";
 import * as Y from "yjs";
 import { YDOC_FRAGMENT, type SiteLinkCandidate } from "@knotebook/shared";
 import { replaceBlocksKeepColumns } from "./columns/keep-columns";
-import { createMarkdownPasteHandler, decideMarkdownPaste, hasMarkdownStructure, isSingleCodeBlockHtml } from "./paste";
+import { createMarkdownPasteHandler, decideMarkdownPaste, hasMarkdownStructure, imagesPreferHtml, isSingleCodeBlockHtml } from "./paste";
 import { noteSchema } from "./schema";
 import { collabUndoManager } from "./undo";
 import { createSiteLinkConvertExtension, createSiteLinkPasteHook, type SiteLinkEnv, type SiteLinkEnvRef } from "./site-link-convert";
@@ -194,6 +194,45 @@ describe("decideMarkdownPaste", () => {
 
   it("no clipboardData: not taken over, and must not throw", () => {
     expect(decideMarkdownPaste(null, false)).toBeNull();
+  });
+
+  it("#635 markdown-structured text whose HTML carries the structure as elements and has an image: handed back for the HTML", () => {
+    const data = clipboard({ "text/plain": "Steps:\r\n- install\r\n- run\r\nImage", "text/html": '<p>Steps:</p><ul><li>install</li><li>run</li></ul><img src="https://img.example.test/a.png" alt="Image">' });
+    expect(decideMarkdownPaste(data, false)).toBeNull();
+  });
+});
+
+describe("imagesPreferHtml (#635)", () => {
+  const prose = "Set user_id and the file_name field.";
+
+  it.each([
+    ["an https image", '<img src="https://img.example.test/a.png">'],
+    ["a relative image", '<img src="/api/uploads/u1">'],
+    ["a data: image (uploaded by the paste)", '<img src="data:image/png;base64,AAA">'],
+    ["a file: image (left out with a toast, which only the HTML path shows)", '<img src="file:///C:/Temp/a.png">'],
+    ["a blob: image (likewise)", '<img src="blob:https://example.test/1">'],
+    ["an <image> tag (parsed as <img>)", '<image src="file:///C:/Temp/a.png">'],
+  ])("%s next to prose: the HTML wins", (_name, img) => {
+    expect(imagesPreferHtml(clipboard({ "text/plain": prose, "text/html": `<p>${prose}</p>${img}` }))).toBe(true);
+  });
+
+  it.each([
+    ["no image", ""],
+    ["a file: spacer", '<img src="file:///C:/Temp/a.png" width="1" height="1">'],
+    ["a tracking pixel", '<img src="https://t.example.test/p.gif" width="1" height="1">'],
+    ["an image without src", "<img alt=x>"],
+  ])("%s: no preference", (_name, img) => {
+    expect(imagesPreferHtml(clipboard({ "text/plain": prose, "text/html": `<p>${prose}</p>${img}` }))).toBe(false);
+  });
+
+  it("plain-text markdown structure the HTML lacks as elements: no preference (literal `# Title` lines stay markdown)", () => {
+    const data = clipboard({ "text/plain": "# Title\n\n- first\n- second", "text/html": '<p># Title</p><p>- first<br>- second</p><img src="https://img.example.test/a.png">' });
+    expect(imagesPreferHtml(data)).toBe(false);
+  });
+
+  it("no text/html, or no transfer: no preference", () => {
+    expect(imagesPreferHtml(clipboard({ "text/plain": prose }))).toBe(false);
+    expect(imagesPreferHtml(null)).toBe(false);
   });
 });
 

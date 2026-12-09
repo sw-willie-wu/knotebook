@@ -6,8 +6,8 @@ so it can come before, after or between words, and a cell can hold several.
 
 ## Putting an image in a cell
 
-**Paste or drop image files.** With the cursor in a cell, paste an image (a screenshot, for
-example), or drop one or more image files onto a cell's text. The files go in where the cursor is,
+**Paste or drop image files.** With the cursor in a cell, paste an image (a screenshot, or one copied with a
+browser's **Copy image**), or drop one or more image files onto a cell's text. The files go in where the cursor is,
 or where you let go, in their order, and the cursor ends up after the last one; pasting over text
 selected in the cell replaces it. Each file then uploads in place (see [Uploading](#uploading)).
 When one of the files isn't an image, or several cells are selected, the files are added as blocks
