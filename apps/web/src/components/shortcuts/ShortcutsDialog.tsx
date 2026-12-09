@@ -5,7 +5,7 @@ import { cardSurface } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { X } from "@/components/ui/icons";
 import { ChunkLoadBeacon, LazyRouteErrorBoundary, LazyRouteLoading } from "@/components/ErrorBoundary";
-import { managementCardPhone, managementTray } from "@/components/management/tray";
+import { managementCardPhone, managementTray, panelCloseHit } from "@/components/management/tray";
 import { isPhone, useIsPhone } from "@/lib/layout-tiers";
 import { cn } from "@/lib/utils";
 import type { ShortcutsStartPage } from "@/lib/shortcuts-dialog";
@@ -103,7 +103,7 @@ export function ShortcutsDialog({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute right-4 top-4 z-20 h-7 w-7 bg-card md:right-5 md:top-5"
+                className={cn("absolute right-4 top-4 z-20 h-7 w-7 bg-card md:right-5 md:top-5", panelCloseHit)}
                 aria-label={t("management.close")}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
