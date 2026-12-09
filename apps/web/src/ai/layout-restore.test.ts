@@ -225,6 +225,18 @@ describe("restoreLayout: re-wrapping columns", () => {
     expect(restoreLayout(original, result, REWRITE).rewrapped).toBe(false);
   });
 
+  it("a heading carrying knowledge outside a column still lets the row be rebuilt", () => {
+    const { original } = setup([{ id: "h", type: "heading", props: { level: 1, knowledgeId: "kn-1" }, content: "T" } as PartialBlockLike, row([[P("a", "a1")], [P("b", "b1")]], "r")]);
+    const result: LayoutBlock[] = [
+      { id: "n1", type: "heading", props: { level: 1, knowledgeId: "kn-1" }, content: [{ type: "text", text: "T", styles: {} }], children: [] },
+      { id: "n2", type: "paragraph", props: {}, content: [{ type: "text", text: "A", styles: {} }], children: [] },
+      { id: "n3", type: "paragraph", props: {}, content: [{ type: "text", text: "B", styles: {} }], children: [] },
+    ];
+    const out = restoreLayout(original, result, REWRITE);
+    expect(out.rewrapped).toBe(true);
+    expect(out.blocks[0]).toBe(result[0]);
+  });
+
   it("Summarize and Continue writing never re-wrap, but widths are still restored", () => {
     const { editor, original } = setup([row([[IMG("a", 300)], [P("b", "b1")]], "r")]);
     for (const actionId of [SUMMARIZE_ACTION_ID, CONTINUE_WRITING_ACTION_ID]) {
@@ -290,8 +302,39 @@ describe("layoutNoticeOf", () => {
     expect(layoutLost(o2, parse(e2, `<table><tr><td colwidth="100">a</td><td>b</td></tr></table>\n\n![a](/api/uploads/xa)\n\n<table><tr><td><img src="${U1}" width="90"></td><td>b</td></tr></table>`))).toBe(true);
     expect(layoutLost(o2, parse(e2, `<table><tr><td colwidth="100">a</td><td>b</td></tr></table>\n\n<figure><img src="/api/uploads/xa" width="300"></figure>\n\n| <img src="${U1}"> | b |\n| - | - |`))).toBe(true);
     expect(layoutLost(o2, parse(e2, `<table><tr><td colwidth="100">a</td><td>b</td></tr></table>\n\n<figure><img src="/api/uploads/xa" width="300"></figure>\n\n<table><tr><td><img src="${U1}" width="90"></td><td>b</td></tr></table>`))).toBe(false);
-    expect(layoutLost(o2, parse(e2, "only text"))).toBe(true); // the sized table is gone
-    const { editor: e3, original: o3 } = setup([IMG("a", 300)]);
-    expect(layoutLost(o3, parse(e3, "an image dropped altogether"))).toBe(false);
+    expect(layoutLost(o2, parse(e2, "only text"))).toBe(false); // the sized table is gone altogether, which the preview shows
+  });
+
+  it("an element the result drops altogether is not a lost size, for images, cell images and tables alike; one that stays without its size is", () => {
+    const { editor: e1, original: o1 } = setup([IMG("a", 300), P("x")]);
+    expect(layoutLost(o1, parse(e1, "an image dropped altogether"))).toBe(false);
+    expect(layoutLost(o1, parse(e1, "![a](/api/uploads/xa)"))).toBe(true);
+    const { editor: e2, original: o2 } = setup([table("t", undefined, [[cellImg(U1, 90), "b"]])]);
+    expect(layoutLost(o2, parse(e2, `| <img src="${U1}"> | b |\n| - | - |`))).toBe(true); // the image stays, its size is gone
+    expect(layoutLost(o2, parse(e2, "| a | b |\n| - | - |"))).toBe(false); // the cell image is gone altogether
+    expect(layoutLost(o2, parse(e2, "no table any more"))).toBe(false);
+    const { editor: e3, original: o3 } = setup([table("t", [100, 120])]);
+    expect(layoutLost(o3, parse(e3, "no table any more"))).toBe(false);
+    expect(layoutLost(o3, parse(e3, "| a | b |\n| - | - |"))).toBe(true);
+    const { editor: e5, original: o5 } = setup([IMG("a", 300), { id: "a2", type: "image", props: { url: "/api/uploads/xa", name: "a" } }]);
+    expect(layoutLost(o5, parse(e5, '<figure><img src="/api/uploads/xa" width="300"></figure>'))).toBe(false);
+  });
+
+  it("a cell image stored a fraction away from the default width is not lost when the result comes back at the default", () => {
+    for (const stored of [159.6, 160.2]) {
+      const { editor, original } = setup([table("t", undefined, [[cellImg(U1, stored), "b"]])]);
+      const out = restoreLayout(original, parse(editor, `| <img src="${U1}"> | b |\n| - | - |`), REWRITE);
+      expect(cellImgWidth(out.blocks[0]), String(stored)).toBe(INLINE_IMAGE_DEFAULT_WIDTH);
+      expect(layoutLost(original, out.blocks), String(stored)).toBe(false);
+    }
+    const { editor, original } = setup([table("t", undefined, [[cellImg(U1, 161.2), "b"]])]);
+    expect(layoutLost(original, parse(editor, `| <img src="${U1}"> | b |\n| - | - |`))).toBe(true);
+  });
+
+  it("original column widths that are zero, negative or not finite are restored as no width, so the result passes the write check", () => {
+    const { editor, original } = setup([table("t1", [120, 0, -5, Number.NaN, Number.POSITIVE_INFINITY], [["a", "b", "c", "d", "e"]])]);
+    const out = restoreLayout(original, parse(editor, "| a | b | c | d | e |\n| - | - | - | - | - |"), REWRITE).blocks;
+    expect(widthsOf(out[0])).toEqual([120, undefined, undefined, undefined, undefined]);
+    expect(findStructureError(out, "top", "http://localhost/")).toBeNull();
   });
 });

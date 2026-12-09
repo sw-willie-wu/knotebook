@@ -39,6 +39,14 @@ interface DbErrorSummary {
   stack?: string;
 }
 
+function pgSummaryInChain(links: unknown[]): { code: string; constraint: string | null } | null {
+  for (const link of links) {
+    const { code, constraint } = pgErrorSummary(link);
+    if (code !== null) return { code, constraint };
+  }
+  return null;
+}
+
 /**
  * `withDetail` adds the name, message and stack of the deepest cause that is neither a pg error nor a `DrizzleQueryError`, when no pg
  * error is in the chain: that is a connection-level failure (pool timeout, terminated connection), which carries no query params.
@@ -46,10 +54,8 @@ interface DbErrorSummary {
  */
 function dbErrorSummary(err: unknown, withDetail: boolean): DbErrorSummary {
   const links = chainOf(err);
-  for (const link of links) {
-    const { code, constraint } = pgErrorSummary(link);
-    if (code !== null) return { code, constraint };
-  }
+  const pg = pgSummaryInChain(links);
+  if (pg !== null) return pg;
   const base: DbErrorSummary = { code: null, constraint: null, name: err instanceof Error ? err.name : typeof err };
   if (!withDetail) return base;
   const cause = [...links].reverse().find(e => e instanceof Error && !isDrizzleQueryError(e) && !isPgError(e)) as Error | undefined;
@@ -59,6 +65,15 @@ function dbErrorSummary(err: unknown, withDetail: boolean): DbErrorSummary {
 /** For a log call that has no known-error handling of its own: a database error is reduced to its code (or, for a connection failure, the failing cause), anything else is logged whole. */
 export function errorLogFields(err: unknown): object {
   return isDbError(err) ? dbErrorSummary(err, true) : { err };
+}
+
+/**
+ * For log calls whose error may echo user content even when it is not a database error (a throw while extracting from a note): only
+ * `{ code, constraint, name }` is logged, never a message or stack, so unlike `errorLogFields` a non-database error is not logged whole.
+ */
+export function errorSummaryFields(err: unknown): { code: string | null; constraint: string | null; name: string } {
+  const pg = pgSummaryInChain(chainOf(err));
+  return { code: pg?.code ?? null, constraint: pg?.constraint ?? null, name: err instanceof Error ? err.name : typeof err };
 }
 
 /**

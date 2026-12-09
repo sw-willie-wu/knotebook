@@ -151,7 +151,7 @@ function restoreWidths<B extends LayoutBlock>(original: readonly LayoutBlock[], 
       tableIndex += 1;
       const origWidths = orig ? tableColumnWidths(orig)! : null;
       if (origWidths && origWidths.length === widths.length && !widths.some(hasWidth) && origWidths.some(hasWidth)) {
-        next = { ...next, content: { ...(next.content as Rec), columnWidths: origWidths.map((w) => writableWidth(w) ?? w) } };
+        next = { ...next, content: { ...(next.content as Rec), columnWidths: origWidths.map((w) => writableWidth(w) ?? undefined) } };
       }
       next = mapCellImages(next, (img) => {
         const props = img.props as Rec;
@@ -225,28 +225,38 @@ export function restoreLayout<B extends LayoutBlock>(
   return { blocks: restoreWidths(original, rewrapped ?? result), rewrapped: rewrapped !== null };
 }
 
-function countLayout(blocks: readonly LayoutBlock[]): { rows: number; columns: number; sizedTables: number } {
+function countLayout(blocks: readonly LayoutBlock[]): { rows: number; columns: number; tables: number; sizedTables: number } {
   let rows = 0;
   let columns = 0;
+  let tables = 0;
   let sizedTables = 0;
   walk(blocks, (b) => {
     if (b.type === COLUMN_LIST_TYPE) rows += 1;
     else if (b.type === COLUMN_TYPE) columns += 1;
-    else if (tableColumnWidths(b)?.some(hasWidth)) sizedTables += 1;
+    else if (tableColumnWidths(b) !== null) {
+      tables += 1;
+      if (tableColumnWidths(b)!.some(hasWidth)) sizedTables += 1;
+    }
   });
-  return { rows, columns, sizedTables };
+  return { rows, columns, tables, sizedTables };
 }
 
-// An image the result dropped altogether is a content change the preview shows, not a lost size.
+// Compared after the rounding restore applies: a stored 160.2 comes back as the parser's default 160, which is no size lost.
+const isSizedCellWidth = (w: unknown): boolean => {
+  const width = writableWidth(w);
+  return width !== null && width !== INLINE_IMAGE_DEFAULT_WIDTH;
+};
+
 export function layoutLost(original: readonly LayoutBlock[], final: readonly LayoutBlock[]): boolean {
   const before = countLayout(original);
   const after = countLayout(final);
-  if (after.rows < before.rows || after.columns < before.columns || after.sizedTables < before.sizedTables) return true;
+  // An element the result leaves out altogether is a removal the preview shows, not a lost size. Tables can only be compared by count, so a table counts as lost only up to the number the result still has.
+  if (after.rows < before.rows || after.columns < before.columns || after.sizedTables < Math.min(before.sizedTables, after.tables)) return true;
   const lostMedia = lostWidth(mediaEntries(original), mediaEntries(final), hasWidth, (w) => w === undefined);
   const lostCells = lostWidth(
     cellImageEntries(original),
     cellImageEntries(final),
-    (w) => hasWidth(w) && w !== INLINE_IMAGE_DEFAULT_WIDTH,
+    isSizedCellWidth,
     (w) => w === INLINE_IMAGE_DEFAULT_WIDTH,
   );
   return lostMedia || lostCells;

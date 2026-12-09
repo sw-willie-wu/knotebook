@@ -1,8 +1,9 @@
 /** #398: `ParsePool` scheduling with fake workers (no threads; vitest fake timers). Real-worker behaviour is in `parse-pool-worker.test.ts`. */
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { ParserBusyError, TOO_COMPLEX, type ParseRequest } from "../../src/notes/editing/parse-core.js";
-import { PARSE_QUEUE_MAX, PER_OWNER_MAX, ParsePool, RECYCLE_AFTER_PARSES, RECYCLE_HEAP_SHARE, type PoolWorker, type WorkerInbound, type WorkerOutbound } from "../../src/notes/editing/parse-pool.js";
+import { PARSE_QUEUE_MAX, PER_OWNER_MAX, ParsePool, RECYCLE_AFTER_PARSES, RECYCLE_HEAP_SHARE, type PoolLog, type PoolWorker, type WorkerInbound, type WorkerOutbound } from "../../src/notes/editing/parse-pool.js";
 
 class FakeWorker extends EventEmitter implements PoolWorker {
   inbox: WorkerInbound[] = [];
@@ -44,7 +45,7 @@ const spawn = vi.fn(({ workerMemoryMb }: { workerMemoryMb: number }) => {
 });
 const req = (owner: string, markdown = "x"): ParseRequest => ({ owner, markdown, candidates: [], siteOrigin: "http://localhost" });
 const pools: ParsePool[] = [];
-const mk = (o: Partial<{ workers: number; timeoutMs: number; queueWaitMs: number; workerMemoryMb: number }> = {}) => {
+const mk = (o: Partial<{ workers: number; timeoutMs: number; queueWaitMs: number; workerMemoryMb: number; log: PoolLog }> = {}) => {
   const p = new ParsePool({ baseUrl: "http://localhost/", workers: 2, workerMemoryMb: 512, timeoutMs: 5_000, queueWaitMs: 10_000, spawn, ...o });
   pools.push(p);
   return p;
@@ -399,5 +400,23 @@ describe("ParsePool (fake workers)", () => {
     const r3 = pool.runDoc("u", { kind: "outline", state: new Uint8Array(1) }, async () => null, 1_000);
     vi.advanceTimersByTime(1_000);
     await expect(r3).resolves.toBe("too_complex");
+  });
+
+  it("an ask that fails on a database error logs only its code and constraint, never the query params", async () => {
+    const lines: object[] = [];
+    const pool = mk({ workers: 1, log: { info: () => {}, warn: () => {}, error: o => void lines.push(o) } });
+    spawned[0]!.ready();
+    const secret = "note text that must not reach a log";
+    const pg = Object.assign(new Error(`insert failed: ${secret}`), { code: "23505", severity: "ERROR", constraint: "notes_slug_key" });
+    const r = pool.runDoc("u", { kind: "outline", state: new Uint8Array(1) }, async () => {
+      throw new DrizzleQueryError("insert into notes values ($1)", [secret], pg);
+    }, 5_000);
+    const m = spawned[0]!.inbox.at(-1)!;
+    spawned[0]!.send({ type: "ask", id: m.id, q: { kind: "titles", ids: ["y"] } });
+    await flush();
+    expect(lines).toEqual([{ code: "23505", constraint: "notes_slug_key", ask: "titles" }]);
+    expect(JSON.stringify(lines)).not.toContain(secret);
+    spawned[0]!.send({ type: "failed", id: m.id, name: "Error", frames: [] });
+    await expect(r).rejects.toThrow(/parse worker/);
   });
 });

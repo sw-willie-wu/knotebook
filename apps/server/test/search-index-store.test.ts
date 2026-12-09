@@ -1,5 +1,5 @@
 // The WS form goes through buildCollabTestApp; deterministic timing (logger / extraction failures) calls createNoteStore directly.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { DrizzleQueryError } from "drizzle-orm/errors";
@@ -143,14 +143,40 @@ describe("failure isolation", () => {
     const n = await seedNote(db, { ownerId: u.id });
     const { log, warns } = captureLog();
     let calls = 0;
-    const store = createNoteStore({ db, log, extract: () => { throw new Error("extract boom"); }, indexer: async () => { calls += 1; return "written"; } });
+    const store = createNoteStore({ db, log, extract: () => { throw new Error("extract boom: note text"); }, indexer: async () => { calls += 1; return "written"; } });
     const doc = new Y.Doc();
     await store.onLoadDocument(n.id, doc);
     writeParagraph(doc, "p", "x");
     await store.onStoreDocument(n.id, doc);
     expect(await noteStateVersion(db, n.id)).toBe(1);
     expect(calls).toBe(0);
-    expect(warns.filter(w => w.msg.startsWith("全文索引抽取失敗"))).toHaveLength(1);
+    const logged = warns.filter(w => w.msg.startsWith("全文索引抽取失敗"));
+    expect(logged).toHaveLength(1);
+    // A non-database error can carry note content in its message or stack: only code, constraint and name are logged.
+    expect(logged[0]!.obj).toEqual({ code: null, constraint: null, name: "Error", noteId: n.id });
+  });
+
+  it("the dangerous-URL scan throwing is logged by name only, never with the error's message or stack", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedNote(db, { ownerId: u.id });
+    const { log, warns } = captureLog();
+    const store = createNoteStore({ db, log });
+    const doc = new Y.Doc();
+    await store.onLoadDocument(n.id, doc);
+    writeParagraph(doc, "p", "x");
+    const spy = vi.spyOn(Y.XmlElement.prototype, "getAttribute").mockImplementation(function (this: Y.XmlElement, name: string) {
+      if (name === "url") throw new Error("scan boom: note text");
+      return undefined;
+    });
+    try {
+      await store.onStoreDocument(n.id, doc);
+    } finally {
+      spy.mockRestore();
+    }
+    const logged = warns.filter(w => w.msg.startsWith("危險 URL 掃描失敗"));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]!.obj).toEqual({ code: null, constraint: null, name: "Error", noteId: n.id });
   });
 
   it("a failing index write is logged as its pg code only: the DrizzleQueryError's query params (note text) never reach the log", async () => {
