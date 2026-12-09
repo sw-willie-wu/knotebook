@@ -22,6 +22,21 @@ export async function timeIt(f: () => unknown): Promise<number> {
   return performance.now() - t;
 }
 
+/**
+ * Like `timeIt`, but returns the process's CPU time (user + system) in ms. A busy machine stretches wall time by whatever share of the core
+ * the process did not get; CPU time stays close to the work done, so ratios between two shapes do not swing with the load.
+ * Only meaningful for work that computes (no real waiting inside `f`). The Windows CPU clock ticks at about 16 ms, so a run shorter than a tick
+ * reads exactly 0; that reading becomes one tick so the result can be the denominator of a ratio. Other platforms keep their finer readings.
+ */
+export async function cpuTimeIt(f: () => unknown): Promise<number> {
+  await yieldToLoop();
+  const before = process.cpuUsage();
+  await f();
+  const d = process.cpuUsage(before);
+  const ms = (d.user + d.system) / 1000;
+  return ms > 0 ? ms : 16;
+}
+
 export interface LinearOpts {
   /** Below this `t(N)` the ratio is not checked (default and minimum 250 ms). */
   floorMs?: number;
