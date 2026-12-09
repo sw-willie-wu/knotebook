@@ -58,6 +58,14 @@ describe("agent-written media markdown", () => {
     expect(await parseError(`<video src="/api/uploads/${ID}" width="20"></video>`)).toBe("unsupported_size");
   });
 
+  // BlockNote's video parse reads `HTMLVideoElement.width`, not the attribute literal; docs/ai-editing.md documents the result.
+  it("a written video width is read as the browser's unsigned long, not checked literally like an image's", async () => {
+    const widthOf = async (w: string) => (await parse(`<video src="/api/uploads/${ID}" width="${w}"></video>`))[0]!.props!.previewWidth;
+    for (const w of ["300.5", "0300", "300px", " 300", "+300"]) expect(await widthOf(w)).toBe(300);
+    for (const w of ["abc", "0", "-5", "", "2147483648"]) expect(await widthOf(w)).toBeUndefined();
+    for (const w of ["31", "4001", "1e3", "2147483647"]) expect(await parseError(`<video src="/api/uploads/${ID}" width="${w}"></video>`)).toBe("unsupported_size");
+  });
+
   it("an ordinary link to an upload stays a link in a paragraph", async () => {
     const bs = await parse(`[a.pdf](/api/uploads/${ID})`);
     expect(bs.map(b => b.type)).toEqual(["paragraph"]);
@@ -109,5 +117,7 @@ describe("buildMediaElement", () => {
   it("width is for video only and is clamped; a caption wraps the element in a figure", () => {
     expect(html("audio", { previewWidth: 100 })).toBe('<audio src="/api/uploads/u"></audio>');
     expect(html("video", { previewWidth: 9000, caption: "c" })).toBe('<figure><video src="/api/uploads/u" width="4000"></video><figcaption>c</figcaption></figure>');
+    expect(html("video", { previewWidth: 300.5 })).toBe('<video src="/api/uploads/u" width="301"></video>');
+    expect(html("video", { previewWidth: 0 })).toBe('<video src="/api/uploads/u"></video>');
   });
 });
