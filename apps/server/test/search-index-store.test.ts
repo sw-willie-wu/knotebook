@@ -199,8 +199,23 @@ describe("failure isolation", () => {
     await store.onStoreDocument(n.id, doc);
     const w = warns.filter(x => x.msg.startsWith("全文索引更新失敗"));
     expect(w).toHaveLength(1);
-    expect(w[0]!.obj).toEqual({ code: "23505", constraint: "search_idx_key", noteId: n.id });
+    expect(w[0]!.obj).toEqual({ code: "23505", constraint: "search_idx_key", name: "Error", noteId: n.id });
     expect(JSON.stringify(warns)).not.toContain(secret);
+  });
+
+  it("a non-database error from the index write is logged by name only, never with its message or stack", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedNote(db, { ownerId: u.id });
+    const { log, warns } = captureLog();
+    const store = createNoteStore({ db, log, indexer: async () => { throw new Error("index boom: note text"); } });
+    const doc = new Y.Doc();
+    await store.onLoadDocument(n.id, doc);
+    writeParagraph(doc, "p", "x");
+    await store.onStoreDocument(n.id, doc);
+    const w = warns.filter(x => x.msg.startsWith("全文索引更新失敗"));
+    expect(w).toHaveLength(1);
+    expect(w[0]!.obj).toEqual({ code: null, constraint: null, name: "Error", noteId: n.id });
   });
 
   it("extraction and logger both throw -> onStoreDocument still resolves, persist as usual", async () => {

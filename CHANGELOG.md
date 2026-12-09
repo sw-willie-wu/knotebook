@@ -47,6 +47,10 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **The in-app AI no longer works on a block the selection only touches.** A selection that ended at the very start of the next line, or started at the very end of a line, included that block though none of its text was selected, so the action also rewrote the paragraph next to the selection — or a whole row of columns when that block was in one. See [AI quick actions](docs/ai.md).
 
+- **A file dragged in from your computer and dropped on a heading's "#" button now goes into the note.** With the cursor in a heading, the "#" link button stayed on screen during the drag and took the drop, so the browser opened the file instead of adding it. The button now hides while something is being dragged over the page, and the file lands where you dropped it.
+
+- **A failing search index update no longer writes the error's message or stack to the server log.** The warning now keeps only the error's SQLSTATE `code`, its `constraint` and its name, as the knowledge index's warning already did; an error that wasn't a database error used to be logged whole, and its message could hold note text.
+
 ### Upgrade notes
 
 - **Rolling back past migration 0053 needs a cleanup first.** An earlier version lists the new notifications as comment notifications; run `delete from notifications where kind in ('note_shared', 'note_access_removed')` before rolling back.

@@ -8,7 +8,7 @@ import { YDOC_FRAGMENT } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { noteStateBackups, noteStates, notes } from "../db/schema.js";
 import { isForeignKeyViolation } from "../db/pg-errors.js";
-import { errorLogFields, errorSummaryFields } from "../lib/redact-db-error.js";
+import { errorSummaryFields } from "../lib/redact-db-error.js";
 import { extractKnowledgeForIndex, type KnowledgeIndexExtract } from "../knowledge/extract.js";
 import { bumpKnowledgeIndexVersion, writeKnowledgeIndex, type KnowledgeIndexOutcome } from "../knowledge/index-write.js";
 import { bumpSearchIndexVersion, extractForIndex, writeSearchIndex, type SearchIndexOutcome } from "../notes/search-index.js";
@@ -318,7 +318,7 @@ export function createNoteStore(deps: NoteStoreDeps): NoteStore {
         }
       } catch (err) {
         try {
-          log.warn({ ...errorLogFields(err), noteId }, "全文索引更新失敗（不影響落盤/備份；下次內容變更落盤或重啟回填時重試）");
+          log.warn({ ...errorSummaryFields(err), noteId }, "全文索引更新失敗（不影響落盤/備份；下次內容變更落盤或重啟回填時重試）");
         } catch {
           /* logger threw: nowhere to log */
         }

@@ -106,6 +106,7 @@ export function HeadingAnchorButtons({ container, linkBase }: { container: HTMLE
     <button
       ref={buttonRef}
       type="button"
+      data-kb-heading-anchor=""
       aria-label={t("note.blockLink.copyHeading")}
       title={t("note.blockLink.copyHeading")}
       className="absolute z-10 rounded px-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
