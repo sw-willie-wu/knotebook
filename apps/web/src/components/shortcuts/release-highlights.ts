@@ -21,7 +21,7 @@ export interface ReleaseHighlights {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlights = {
   version: "0.20.0",
-  items: [{ id: "math" }],
+  items: [{ id: "math" }, { id: "tableImages" }, { id: "shareNotifications" }],
 };
 
 export function visibleHighlightItems(items: readonly HighlightItem[], isSiteAdmin: boolean): HighlightItem[] {
