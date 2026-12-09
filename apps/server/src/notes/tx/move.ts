@@ -13,6 +13,7 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";
 import { groupMembers, groupRoles, groups, noteCommentReads, noteComments, noteShares, notes, notifications, uploads } from "../../db/schema.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../../folders/messages.js";
+import { folderPermissions } from "../../folders/permissions.js";
 import { lockFolderInTx } from "../../folders/tx/lock.js";
 import type { GroupTestHook } from "../../groups/test-hook.js";
 import { TxAbort } from "../../http/tx-abort.js";
@@ -53,7 +54,7 @@ export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: G
 
   const [target] = await tx.select({ id: groups.id }).from(groups).where(eq(groups.id, input.groupId)).for("key share");
   const [member] = await tx
-    .select({ canCreate: groupRoles.canCreate, canEdit: groupRoles.canEdit })
+    .select({ canRead: groupRoles.canRead, canCreate: groupRoles.canCreate, canEdit: groupRoles.canEdit, canDelete: groupRoles.canDelete })
     .from(groupMembers)
     .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
     .where(and(eq(groupMembers.groupId, input.groupId), eq(groupMembers.userId, input.userId)))
@@ -61,7 +62,7 @@ export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: G
   if (!target && input.folderId !== null) throw new TxAbort(404, "folder_not_found", FOLDER_NOT_FOUND_MESSAGE);
   if (!target || !member || !member.canCreate) throw new TxAbort(404, "group_not_found", "No group with that id.");
   if (input.folderId !== null) {
-    if (!member.canEdit) throw new TxAbort(403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
+    if (folderPermissions({ kind: "group", groupId: input.groupId }, input.userId, member)?.createNote !== true) throw new TxAbort(403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
     const folder = await lockFolderInTx(tx, input.folderId, "key share");
     if (!folder || folder.kind !== "group" || folder.groupId !== input.groupId) throw new TxAbort(404, "folder_not_found", FOLDER_NOT_FOUND_MESSAGE);
   }

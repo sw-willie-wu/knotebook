@@ -10,6 +10,7 @@ import { docClock } from "../collab/store.js";
 import type { Db } from "../db/index.js";
 import { foreignKeyViolationConstraint, isForeignKeyViolation, isNoteFolderSpaceViolation, isRetryableTxError } from "../db/pg-errors.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_CROSS_SPACE_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../folders/messages.js";
+import { folderPermissions } from "../folders/permissions.js";
 import { resolveFolderAccess } from "../folders/queries.js";
 import { newNoteFolderConsistent } from "../folders/space.js";
 import { notes, uploads } from "../db/schema.js";
@@ -93,7 +94,7 @@ export async function copyNote(
     // Fast 404 only: the DTO must not use this result (a demotion can land before the in-transaction recheck).
     const m = await loadCreateTarget(deps.db, userId, groupId);
     if (!m || !m.canCreate) return { kind: "group_not_found" };
-    if (groupFolder && !m.canEdit) return { kind: "aborted", err: new TxAbort(403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE) };
+    if (groupFolder && folderPermissions({ kind: "group", groupId }, userId, m)?.createNote !== true) return { kind: "aborted", err: new TxAbort(403, "forbidden", NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE) };
     scope = { groupId };
   }
   // Edit limiter first; refunded if the size cap rejects (a 413 copy costs no quota).

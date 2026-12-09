@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FolderPermissionsDto } from "@knotebook/shared";
 import { folderPermissions, type FolderRoleFlags } from "../../src/folders/permissions.js";
 
@@ -56,5 +59,40 @@ describe("personal/shared: only the owner matters, not flags", () => {
   });
   it("shared non-owner -> null", () => {
     expect(folderPermissions({ kind: "shared", ownerId: OTHER }, ME, allTrue)).toBeNull();
+  });
+});
+
+describe("putting a note in a group folder agrees with folderPermissions().createNote", () => {
+  // Every flag combination `group_roles_read_implied_chk` allows.
+  const storable: FolderRoleFlags[] = [];
+  for (let bits = 0; bits < 16; bits++) {
+    const f = flags({ canRead: (bits & 1) !== 0, canCreate: (bits & 2) !== 0, canEdit: (bits & 4) !== 0, canDelete: (bits & 8) !== 0 });
+    if (f.canRead || !(f.canCreate || f.canEdit || f.canDelete)) storable.push(f);
+  }
+  it.each(storable.map(f => [JSON.stringify(f), f] as const))("%s", (_label, f) => {
+    // The call sites only reach the folder check after the create flag passed.
+    const before = f.canCreate && f.canEdit;
+    const after = f.canCreate && folderPermissions({ kind: "group", groupId: G }, ME, f)?.createNote === true;
+    expect(after).toBe(before);
+  });
+
+  it("single-line `if (…)` rejections with a folder-role message call folderPermissions, and no `if (` reading `.canEdit` has one on its line or the next three", () => {
+    const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src");
+    const files = readdirSync(srcRoot, { recursive: true, encoding: "utf8" }).filter(f => f.endsWith(".ts"));
+    const hasMessage = (s: string) => s.includes("NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE") || s.includes("FOLDER_NEEDS_EDIT_MESSAGE");
+    const guards: string[] = [];
+    const directReads: string[] = [];
+    for (const rel of files) {
+      const lines = readFileSync(path.join(srcRoot, rel), "utf8").split(/\r?\n/);
+      lines.forEach((line, i) => {
+        if (!/\bif \(/.test(line) || line.includes("errCode")) return;
+        if (hasMessage(line)) guards.push(`${rel}: ${line.trim()}`);
+        if (/\.canEdit\b/.test(line) && lines.slice(i, i + 4).some(hasMessage)) directReads.push(`${rel}:${i + 1}: ${line.trim()}`);
+      });
+    }
+    expect(directReads).toEqual([]);
+    // REST create, MCP create, copy pre-check, copy in-transaction, move-to-group, bulk transfer create.
+    expect(guards).toHaveLength(6);
+    for (const g of guards) expect(g).toContain("folderPermissions(");
   });
 });

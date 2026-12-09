@@ -2,6 +2,7 @@
 import type { BulkRange } from "../auth/transfer-token.js";
 import type { Db } from "../db/index.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../folders/messages.js";
+import { folderPermissions } from "../folders/permissions.js";
 import { resolveFolderAccess } from "../folders/queries.js";
 import { loadCreateTarget } from "../notes/create-target.js";
 import type { SlugScope } from "../notes/slug.js";
@@ -54,7 +55,7 @@ export async function resolveCreateDest(
     if (access.space.kind === "group") {
       const m = await loadCreateTarget(db, userId, access.space.groupId);
       if (!m || !m.canCreate) return forbidden(GROUP_CREATE_FORBIDDEN_MESSAGE);
-      if (!m.canEdit) return forbidden(NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
+      if (folderPermissions(access.space, userId, m)?.createNote !== true) return forbidden(NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE);
       scope = { groupId: access.space.groupId };
     } else {
       scope = { ownerId: userId };

@@ -867,9 +867,11 @@ input[name="share-access"] {
 .kb-dragging .kb-column-dividers [role="separator"],
 .kb-dragging .kb-column-dividers *,
 .kb-dragging [data-kb-zoom-layer],
-.kb-dragging [data-kb-zoom-layer] * { pointer-events: none; }
+.kb-dragging [data-kb-zoom-layer] *,
+.kb-dragging [data-kb-heading-anchor] { pointer-events: none; }
 
-.kb-dragging [data-kb-zoom-layer] { visibility: hidden; }
+.kb-dragging [data-kb-zoom-layer],
+.kb-dragging [data-kb-heading-anchor] { visibility: hidden; }
 
 .bn-editor img[data-kb-zoomable] { cursor: zoom-in; }
 

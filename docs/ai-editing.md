@@ -367,7 +367,8 @@ Audio, video and file blocks read as HTML, one block each, so that they come bac
 | Audio or video whose preview is turned off | `data-show-preview="false"` after `data-name` |
 
 - **`URL` is the block's address**: the relative `/api/uploads/<id>` for an upload, or the external address of a block filled from the Embed tab. `data-name` is left out when the block has no name.
-- **`W` follows the rule for image widths** under [Sizes](#sizes): a whole number of pixels from 32 to 4000. A stored width outside that range reads back brought into it, and a written one outside it is refused with `400 unsupported_size`.
+- **`W` is a whole number of pixels from 32 to 4000**, as for images under [Sizes](#sizes). A stored width outside 32–4000, or with a fraction, reads back rounded and brought into that range; a stored width of 0 or less reads without `width`. A video whose preview is turned off keeps its `width`, unlike an image.
+- **A written `width` is read the way a browser reads a video's width, not checked as strictly as an image's**: only the digits at its start, after any spaces and an optional `+`, count, so `300.5`, `0300`, `300px` and `+300` all give 300. A width that reads as a number outside 32–4000, such as `31`, `4001` or `1e3` (which reads as 1), is refused with `400 unsupported_size` (over MCP, the tool error `unsupported_size`), and nothing is written. A `width` with no digit there, `0`, a negative number, or a number above 2147483647 gives a video without a set width, with no error.
 - **A block with no URL** reads as it did before: nothing. That includes one whose upload is still running, so writing its section back removes it.
 - **A background color on one of these blocks isn't kept** in the Markdown, and neither is a video's text alignment.
 - **A plain link, `[NAME](/api/uploads/<id>)`, stays a link** in a paragraph. Only the HTML above makes a block.
