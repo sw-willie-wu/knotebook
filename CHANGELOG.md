@@ -15,6 +15,10 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **Sharees are told when a note is shared with them and when they lose it.** The bell gets a notification the first time someone shares a note with you (changing your role doesn't send one), and one when you lose a note you could read through a share: it was moved to the trash (also by deleting its folder, and over MCP, where it names the agent, or the person over the web app's sign-in session), the person stopped sharing it, or it was moved into a group you can't read it in. Restoring a note from the trash sends nothing, and its notification opens the note again. A note in a group sends none, and MCP's `list_notifications` doesn't list them. See [Notifications](docs/comments.md#notifications), [Sharing](docs/sharing.md), the [API contract summary](docs/api.md), [MCP](docs/mcp.md) and [Known limitations](docs/known-limitations/sharing-and-groups.md).
 
+### Changed
+
+- **A video's `width` written by an agent, the API, an AI edit or files sent back with bulk transfer is now checked like an image's.** It must be a plain whole number from 32 to 4000; `300px`, `300.5`, `0300`, `+300`, `abc` or `0` used to be read loosely (some as a width, some as no width) and are now refused with `unsupported_size`, and nothing is written. A video with no `width` is unchanged. See [AI editing](docs/ai-editing.md).
+
 ### Fixed
 
 - **Ctrl+Shift+Z with nothing to redo no longer undoes.** On Windows and Linux with Caps Lock on, the shortcut undid your last change when there was nothing to redo; it now does nothing.
@@ -53,6 +57,7 @@ Releases before 0.17 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ### Upgrade notes
 
+- **A `<video>` `width` that isn't a whole number from 32 to 4000 is now refused.** A value such as `300px` used to be read loosely; writing it now fails with `unsupported_size`, so send plain digits (`300`).
 - **Rolling back past migration 0053 needs a cleanup first.** An earlier version lists the new notifications as comment notifications; run `delete from notifications where kind in ('note_shared', 'note_access_removed')` before rolling back.
 - **Notes you have open in a tab ask to be reloaded after the upgrade** (**Reload required** in the note's header), because table cells can now hold images. Changes in that tab that hadn't synced are lost; reload the tab.
 - **Rolling back to an earlier version deletes images in table cells.** An earlier version doesn't know about them, so the first time a note with images in its table cells is opened there, the images are removed from the cells and the note is saved that way; the tables and their text stay. Back up before rolling back.

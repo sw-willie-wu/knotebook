@@ -58,12 +58,18 @@ describe("agent-written media markdown", () => {
     expect(await parseError(`<video src="/api/uploads/${ID}" width="20"></video>`)).toBe("unsupported_size");
   });
 
-  // BlockNote's video parse reads `HTMLVideoElement.width`, not the attribute literal; docs/ai-editing.md documents the result.
-  it("a written video width is read as the browser's unsigned long, not checked literally like an image's", async () => {
-    const widthOf = async (w: string) => (await parse(`<video src="/api/uploads/${ID}" width="${w}"></video>`))[0]!.props!.previewWidth;
-    for (const w of ["300.5", "0300", "300px", " 300", "+300"]) expect(await widthOf(w)).toBe(300);
-    for (const w of ["abc", "0", "-5", "", "2147483648"]) expect(await widthOf(w)).toBeUndefined();
-    for (const w of ["31", "4001", "1e3", "2147483647"]) expect(await parseError(`<video src="/api/uploads/${ID}" width="${w}"></video>`)).toBe("unsupported_size");
+  it("a written video width is checked exactly like an image's: only a plain whole number from 32 to 4000", async () => {
+    const video = (w: string) => `<video src="/api/uploads/${ID}" width="${w}"></video>`;
+    for (const w of ["32", "300", "4000"]) expect((await parse(video(w)))[0]!.props!.previewWidth).toBe(Number(w));
+    for (const w of ["300.5", "0300", "300px", " 300", "300 ", "+300", "abc", "0", "-5", "", "31", "4001", "1e3", "2147483647", "2147483648"]) {
+      expect(await parseError(video(w)), `width="${w}"`).toBe("unsupported_size");
+      expect(await parseError(`<img src="/api/uploads/${ID}" width="${w}">`), `img width="${w}"`).toBe("unsupported_size");
+    }
+  });
+
+  it("a video without a width has no previewWidth", async () => {
+    const [b] = await parse(`<video src="/api/uploads/${ID}"></video>`);
+    expect(b!.props!.previewWidth).toBeUndefined();
   });
 
   it("an ordinary link to an upload stays a link in a paragraph", async () => {
