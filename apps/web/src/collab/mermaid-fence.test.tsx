@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -202,6 +202,126 @@ describe("typed mermaid fence", () => {
     manager.undo();
     expect(editor.document.map((b: { type: string }) => b.type)).toEqual(["paragraph"]);
     expect(textOf(editor.document[0]!)).toBe("```mermaid");
+  });
+
+  // Typed quickly, the fence and its conversion used to be one undo step (Yjs merges changes within `captureTimeout`), so one Ctrl+Z lost the typed text.
+  // `captureTimeout` is set to infinity so every change merges unless something stops capturing: the outcome doesn't depend on how fast the test runs.
+  describe("is its own undo step", () => {
+    const types = (editor: AnyEditor) => editor.document.map((b: { type: string }) => b.type);
+    function fastNote(): { editor: AnyEditor; view: AnyView; manager: Y.UndoManager } {
+      const { editor, view } = emptyNote();
+      const manager = collabUndoManager(editor)!;
+      manager.captureTimeout = Number.POSITIVE_INFINITY;
+      // The note's setup is a step of its own.
+      manager.stopCapturing();
+      return { editor, view, manager };
+    }
+
+    it("```mermaid + Enter: the first undo brings the typed text back, the second clears it, and redo replays both", () => {
+      const { editor, view, manager } = fastNote();
+      typeString(view, "```mermaid");
+      pressEnter(view);
+      expect(types(editor)).toEqual(["mermaid", "paragraph"]);
+
+      manager.undo();
+      expect(types(editor)).toEqual(["paragraph"]);
+      expect(textOf(editor.document[0]!)).toBe("```mermaid");
+      manager.undo();
+      expect(types(editor)).toEqual(["paragraph"]);
+      expect(textOf(editor.document[0]!)).toBe("");
+
+      manager.redo();
+      expect(types(editor)).toEqual(["paragraph"]);
+      expect(textOf(editor.document[0]!)).toBe("```mermaid");
+      manager.redo();
+      expect(types(editor)).toEqual(["mermaid", "paragraph"]);
+    });
+
+    it("```mermaid + space: the first undo brings the typed text back, without the space that triggered it", () => {
+      const { editor, view, manager } = fastNote();
+      typeString(view, "```mermaid ");
+      expect(types(editor)[0]).toBe("mermaid");
+      manager.undo();
+      expect(types(editor)).toEqual(["paragraph"]);
+      expect(textOf(editor.document[0]!)).toBe("```mermaid");
+    });
+
+    it("typing right after the conversion is a step of its own", async () => {
+      const { editor, view, manager } = fastNote();
+      typeString(view, "```mermaid ");
+      // A real keystroke is a separate task; the boundary after the conversion is set in a microtask.
+      await Promise.resolve();
+      typeString(view, "abc");
+      expect(types(editor)).toEqual(["mermaid", "paragraph"]);
+      manager.undo();
+      expect(types(editor)[0]).toBe("mermaid");
+      expect(editor.document.map(textOf).join("")).toBe("");
+      manager.undo();
+      expect(types(editor)).toEqual(["paragraph"]);
+      expect(textOf(editor.document[0]!)).toBe("```mermaid");
+    });
+
+    it("a peer's plain text that completes the fence under the local caret does not stop capturing", async () => {
+      const docA = new Y.Doc();
+      const docB = new Y.Doc();
+      const a = mount(docA);
+      a.replaceBlocks(a.document, [{ type: "paragraph" }]);
+      a.setTextCursorPosition(a.document[0]!, "start");
+      const viewA = a.prosemirrorView;
+      viewA.dispatch(viewA.state.tr.insertText("```mermaid"));
+      const b = mount(docB, false);
+      Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+      b.setTextCursorPosition(b.document[0]!, "end");
+      const viewB = b.prosemirrorView;
+      viewB.dispatch(viewB.state.tr.insertText(" "));
+      const stop = vi.spyOn(collabUndoManager(a)!, "stopCapturing");
+      Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB), "remote");
+      await Promise.resolve();
+      expect(a.prosemirrorView.state.doc.textContent).toBe("```mermaid ");
+      expect(stop).not.toHaveBeenCalled();
+    });
+
+    it("a codeBlock(mermaid) from a peer does not stop capturing", async () => {
+      const docA = new Y.Doc();
+      const docB = new Y.Doc();
+      const a = mount(docA);
+      const b = mount(docB, false);
+      b.replaceBlocks(b.document, [{ type: "codeBlock", props: { language: "mermaid" } }]);
+      const stop = vi.spyOn(collabUndoManager(a)!, "stopCapturing");
+      Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB), "remote");
+      await Promise.resolve();
+      expect(types(a)).not.toContain("mermaid");
+      expect(stop).not.toHaveBeenCalled();
+    });
+
+    it("a code block switched to mermaid through the language menu does not stop capturing", async () => {
+      const { editor, view, manager } = fastNote();
+      typeString(view, "```js ");
+      const stop = vi.spyOn(manager, "stopCapturing");
+      editor.updateBlock(editor.document[0]!, { props: { language: "mermaid" } });
+      typeString(view, "x");
+      await Promise.resolve();
+      expect(editor.document[0]!.type).toBe("codeBlock");
+      expect(stop).not.toHaveBeenCalled();
+    });
+
+    it("a non-collaborative editor (no UndoManager) still converts", async () => {
+      const editor = BlockNoteEditor.create({
+        schema: noteSchema,
+        _tiptapOptions: { extensions: [createMermaidFenceExtension()] },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the schema generic triple, as in `mount()`
+      } as any) as AnyEditor;
+      editors.push(editor);
+      editor.mount(document.body.appendChild(document.createElement("div")));
+      editor.replaceBlocks(editor.document, [{ type: "paragraph" }]);
+      editor.setTextCursorPosition(editor.document[0]!, "start");
+      expect(collabUndoManager(editor)).toBeUndefined();
+      const view = editor.prosemirrorView;
+      typeString(view, "```mermaid");
+      pressEnter(view);
+      await Promise.resolve();
+      expect(types(editor)[0]).toBe("mermaid");
+    });
   });
 
   // `mount()` uses the test element renderer, which unmounts React blocks right away, so these only check the one-shot request; the rendered behaviour is in "MermaidBlock opens its source editor" below.
