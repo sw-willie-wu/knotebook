@@ -59,7 +59,7 @@ Copying and pasting a formula inside Knotebook keeps it a formula block.
 ## Presentations and search
 
 Formulas are drawn in presentation mode too (see [Presentations](./known-limitations/presentations.md)), and on a
-touch screen a formula wider than the slide scrolls instead of changing slides when you swipe on it.
+touch screen a formula wider or taller than its block scrolls instead of changing slides when you swipe on it.
 
 Search looks at a formula's source: searching for text that is in a formula finds the note, and clicking the result
 jumps to that block ([Search](./known-limitations/search.md)).

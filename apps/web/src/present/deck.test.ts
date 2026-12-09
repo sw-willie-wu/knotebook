@@ -183,6 +183,35 @@ describe("data-prevent-swipe", () => {
     expect(narrow.hasAttribute("data-prevent-swipe")).toBe(false);
   });
 
+  it("a math block taller than its cap gets data-prevent-swipe even when it is not wider than the slide", () => {
+    const section = sized(600, 600);
+    const tall = document.createElement("div");
+    const short = document.createElement("div");
+    tall.className = short.className = "kn-present-math";
+    for (const [el, scrollHeight] of [[tall, 5000], [short, 200]] as const) {
+      Object.defineProperty(el, "scrollWidth", { configurable: true, get: () => 200 });
+      Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 300 });
+      Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => scrollHeight });
+      Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 450 });
+    }
+    section.append(tall, short);
+    updateSwipeGuard(section);
+    expect(tall.hasAttribute("data-prevent-swipe")).toBe(true);
+    expect(short.hasAttribute("data-prevent-swipe")).toBe(false);
+  });
+
+  it("a <pre> taller than itself does not count: only math blocks are judged vertically", () => {
+    const section = sized(600, 600);
+    const pre = document.createElement("pre");
+    Object.defineProperty(pre, "scrollWidth", { configurable: true, get: () => 200 });
+    Object.defineProperty(pre, "clientWidth", { configurable: true, get: () => 300 });
+    Object.defineProperty(pre, "scrollHeight", { configurable: true, get: () => 5000 });
+    Object.defineProperty(pre, "clientHeight", { configurable: true, get: () => 450 });
+    section.append(pre);
+    updateSwipeGuard(section);
+    expect(pre.hasAttribute("data-prevent-swipe")).toBe(false);
+  });
+
   it("ResizeObserver, img load, loadedmetadata and details toggle all trigger a recompute", () => {
     const observed: Element[] = [];
     let callback: ResizeObserverCallback = () => {};

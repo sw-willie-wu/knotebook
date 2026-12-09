@@ -343,7 +343,7 @@ test("desktop width: a formula that fits has no fading edge", async ({ page }) =
 });
 
 /**
- * Willie's review of #596: KaTeX's maxSize caps only positive sizes, so a negative \raisebox or \rule depth makes the block
+ * KaTeX's maxSize caps only positive sizes, so a negative \raisebox or \rule depth makes the block
  * about 1.9 million px (\raisebox{-100000em}) or 9,700 px (\rule[-500em]) tall. The scroller's max-height keeps it on screen and what
  * follows it reachable. Measured in the browser: unit tests see only the class and the CSS rule.
  */
@@ -548,7 +548,7 @@ test("presentation mode draws formulas with zero CSP violations (with positive c
 test("presentation mode: a tall formula is capped at 75vh, as in the editor, and scrolls; a formula that fits does not scroll; what follows stays reachable", async ({ page }) => {
   test.setTimeout(120_000);
   await loginAs(page, ADMIN.email, ADMIN.password);
-  const content = ["## Tall formula slide", "", "```math", "a + b", "```", "", "```math", TALL_FORMULAS[0], "```", "", "After the formulas", ""].join("\n");
+  const content = ["## Tall formula slide", "", "```math", String.raw`\sum_{i=1}^{n} \frac{a_i}{b_i}`, "```", "", "```math", TALL_FORMULAS[0], "```", "", "After the formulas", ""].join("\n");
   const note = await createNoteViaApi(page, `E2E math tall present ${Date.now()}`, content);
   await openNote(page, note);
   await expect(mathBlocks(page)).toHaveCount(2, { timeout: 15_000 });
@@ -579,10 +579,13 @@ test("presentation mode: a tall formula is capped at 75vh, as in the editor, and
   expect(m.slideScrollHeight, `the slide itself is not stretched by the formula ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.slideHeight * 3);
   await formulas.nth(1).evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
   expect(await formulas.nth(1).evaluate((el) => el.scrollTop), "the formula scrolls up and down inside its block").toBeGreaterThan(m.height);
+  // A swipe on a formula taller than its block must scroll it, not change slides.
+  await expect(formulas.nth(1)).toHaveAttribute("data-prevent-swipe", "");
 
   // overflow-y:auto must not give an ordinary formula a vertical scrollbar.
   const fits = await formulas.first().evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
   expect(fits.scrollHeight, JSON.stringify(fits)).toBeLessThanOrEqual(fits.clientHeight);
+  await expect(formulas.first()).not.toHaveAttribute("data-prevent-swipe");
 
   const after = page.locator(".reveal .slides section.present").getByText("After the formulas", { exact: true });
   await after.scrollIntoViewIfNeeded();
