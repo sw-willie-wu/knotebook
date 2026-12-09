@@ -982,6 +982,8 @@ function expectAlignedWithMenu(list: ListMetrics, menuX: number, label: string):
   for (const [i, row] of list.rows.entries()) expect(Math.abs(row.textLeft - menuX), `${label}：列 ${i} 文字與選單文字同 x`).toBeLessThanOrEqual(1);
 }
 
+// `heading` must carry the section's name: the content layer shows as soon as a section is picked, so until the lazy page commits
+// it still holds the previous section's title, which an unnamed locator matches and which is then detached under the next read.
 async function expectPhoneContentHeading(dialog: Locator, heading: Locator, label: string): Promise<void> {
   await expect(heading).toBeVisible();
   // The title node may be replaced when a section page loads (the old node measures an empty string): poll until a number is measured.
@@ -1045,7 +1047,7 @@ test("58-16 phone (390) the admin panel is a nearly full-height sheet: opened fr
     await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
     const contentBack = await box(toList);
     await expectCardEdgeToEdge(page, dialog, "內容層");
-    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1 }), "Settings 第二層");
+    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1, name: "Sign-in", exact: true }), "Settings 第二層");
     expect(Math.abs(contentBack.x - listBack.x), "兩層「‹」的 x").toBeLessThanOrEqual(1);
     expect(Math.abs(contentBack.y - listBack.y), "兩層「‹」的 y").toBeLessThanOrEqual(1);
     const contentArea = await tapAreaOf(toList);
@@ -1093,7 +1095,7 @@ test("58-16 phone (390) the admin panel is a nearly full-height sheet: opened fr
     expectPhoneList(darkList, "深色 Settings 清單");
     expectAlignedWithMenu(darkList, darkMenuX, "深色");
     await dialog.getByRole("link", { name: "Sign-in", exact: true }).click();
-    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1 }), "深色 Settings 第二層");
+    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1, name: "Sign-in", exact: true }), "深色 Settings 第二層");
     await page.emulateMedia({ colorScheme: "light" });
     await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
     await page.keyboard.press("Escape");
@@ -1453,7 +1455,7 @@ test("58-21 phone (390 touch): site admin and the shortcuts page opened from the
     await expect(dialog.getByRole("navigation", { name: "Site admin" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
     await dialog.getByRole("link", { name: "Groups", exact: true }).click();
-    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1 }), "Site admin 第二層");
+    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1, name: "Groups", exact: true }), "Site admin 第二層");
     await dialog.getByRole("button", { name: "Back to sections", exact: true }).click();
     await dialog.getByRole("button", { name: "Back to menu", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Site admin" })).toHaveCount(0);
@@ -1507,7 +1509,7 @@ test("58-21 phone (390 touch): site admin and the shortcuts page opened from the
     expectPhoneList(groupList, "群組清單");
     expectAlignedWithMenu(groupList, groupX, "群組");
     await dialog.getByRole("link", { name: "About", exact: true }).click();
-    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1 }), "群組第二層");
+    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1, name: "About", exact: true }), "群組第二層");
     await dialog.getByRole("button", { name: "Back to sections", exact: true }).click();
     await dialog.getByRole("button", { name: "Back to menu", exact: true }).click();
     await expect(page.getByRole("dialog", { name: groupName })).toHaveCount(0);
@@ -1539,12 +1541,14 @@ test("58-22 phone list (390): the document scrolls (the list container doesn't);
   test.setTimeout(180_000);
   const { context, page } = await openList(browser, 390, false);
   try {
-    for (let i = 0; i < 24; i++) await createNoteVia(page, `E2E page scroll row ${RUN} ${String(i).padStart(2, "0")}`);
+    // Enough rows of its own to scroll past 400 below: with only 24, the range came from notes earlier cases left, and fell to
+    // 296 px when the case ran alone or after a failed case (the retried worker signs in a fresh account).
+    for (let i = 0; i < 40; i++) await createNoteVia(page, `E2E page scroll row ${RUN} ${String(i).padStart(2, "0")}`);
     await page.reload();
     await showSidebarTab(page, "My notes");
     const list = page.locator("[data-sidebar-list]").first();
     const rows = list.locator('[data-node-kind="note"]');
-    await expect(rows.nth(23)).toBeAttached({ timeout: 15_000 });
+    await expect(rows.nth(39)).toBeAttached({ timeout: 15_000 });
 
     expect(await scrollRange(page), "文件要能捲").toBeGreaterThan(300);
     expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), "清單容器不自己捲").toBeLessThanOrEqual(1);
@@ -2034,7 +2038,7 @@ test("58-30 phone (390) dark: the table card's main column cells have the card's
     const cellBg = await cell.evaluate((el) => getComputedStyle(el).backgroundColor);
     console.log(`MEASURE table cell dark card ${surface.bg} cell ${cellBg}`);
     expect(alphaOf(cellBg) === 0 || cellBg === surface.bg, "主欄格透明或與卡同色").toBe(true);
-    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1 }), "深色 Site admin Users");
+    await expectPhoneContentHeading(dialog, dialog.getByRole("heading", { level: 1, name: "User management", exact: true }), "深色 Site admin Users");
   } finally {
     await context.close();
   }

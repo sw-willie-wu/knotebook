@@ -182,6 +182,17 @@ export async function waitForEditorSelection(page: Page, timeout = 2_000): Promi
 }
 
 /**
+ * Waits until a just-opened Radix dialog closes on a press outside it. Radix adds its document `pointerdown` listener in a
+ * `setTimeout(0)` scheduled by the layer's mount effect, so a press right after the dialog becomes visible goes unnoticed and
+ * the dialog stays open. The dialog's open auto-focus runs in an effect after that one in the same mount, so once focus is
+ * inside the dialog the listener's timer is queued, and a zero-delay timer queued after it runs after it.
+ */
+export async function waitForOutsidePressArmed(page: Page, dialog: Locator): Promise<void> {
+  await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
+/**
  * Clicks `target` (a single-line paragraph in the editor), presses End, and confirms the caret is at the end of **that** paragraph
  * (both PM state and DOM); otherwise retries the whole sequence. Only for single-line plain-text paragraphs: End moves to the visual
  * line end, and the comparison uses textContent, which can differ when the paragraph has inline atoms such as wikilinks.
@@ -198,14 +209,23 @@ export async function waitForEditorSelection(page: Page, timeout = 2_000): Promi
  * holds PM has read the paragraph end (currentSelection equals DOM), so a late firing is a no-op.
  */
 export async function clickEndOfParagraph(page: Page, target: Locator, timeout = 10_000): Promise<void> {
+  await clickToParagraphEdge(page, target, "end", timeout);
+}
+
+/** Same as `clickEndOfParagraph`, with Home and the caret at the paragraph start. */
+export async function clickStartOfParagraph(page: Page, target: Locator, timeout = 10_000): Promise<void> {
+  await clickToParagraphEdge(page, target, "start", timeout);
+}
+
+async function clickToParagraphEdge(page: Page, target: Locator, edge: "start" | "end", timeout: number): Promise<void> {
   const expected = (await target.textContent()) ?? "";
   await expect(async () => {
     await target.click();
-    await page.keyboard.press("End");
+    await page.keyboard.press(edge === "end" ? "End" : "Home");
     await expect
       .poll(
         () =>
-          editorLocator(page).evaluate((el, expected) => {
+          editorLocator(page).evaluate((el, { expected, edge }) => {
             type View = {
               state: {
                 selection: {
@@ -228,12 +248,13 @@ export async function clickEndOfParagraph(page: Page, target: Locator, timeout =
               dom = `posAtDOM threw: ${String(err)}`;
             }
             const parentText = $head.parent.textContent;
-            if (empty && dom === head && $head.parentOffset === $head.parent.content.size && parentText === expected) return "at-end";
+            const edgeOffset = edge === "end" ? $head.parent.content.size : 0;
+            if (empty && dom === head && $head.parentOffset === edgeOffset && parentText === expected) return "at-edge";
             return { pm: head, dom, parentOffset: $head.parentOffset, parentSize: $head.parent.content.size, parentText: parentText.slice(0, 40) };
-          }, expected),
-        { timeout: 1_000, message: "游標要停在目標段尾端且 PM 與 DOM 對齊（值：no-editor／focus-outside／{pm, dom, parentOffset, parentSize, parentText}）" },
+          }, { expected, edge }),
+        { timeout: 1_000, message: "游標要停在目標段的頭或尾且 PM 與 DOM 對齊（值：no-editor／focus-outside／{pm, dom, parentOffset, parentSize, parentText}）" },
       )
-      .toBe("at-end");
+      .toBe("at-edge");
   }).toPass({ timeout });
 }
 

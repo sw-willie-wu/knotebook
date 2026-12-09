@@ -228,6 +228,8 @@ test("E2: A presenting and B editing - A sees the change within 3 s and stays on
     // paragraph end.
     await clickEndOfParagraph(pageB, editorLocator(pageB).getByText("alpha text"));
     await pageB.keyboard.type(" plus");
+    // The 3 s budget is for A's live update, so it starts once B's own editor shows the edit; typing in the wrong place fails here.
+    await expect(editorLocator(pageB).getByText("alpha text plus")).toBeVisible();
     await expect(pageA.locator(".reveal .slides").getByText("alpha text plus")).toBeAttached({ timeout: 3_000 });
     expect(await currentSlideId(pageA)).toBe(b2);
 

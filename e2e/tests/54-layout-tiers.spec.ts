@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
+import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection, waitForOutsidePressArmed } from "./helpers.js";
 
 /**
  * The three layout tiers of the sidebar and version panel (real-browser measurement):
@@ -127,6 +127,7 @@ test("L1 768 and 1024: no fixed sidebar; the sidebar button opens the drawer, an
 
     await opener.click();
     await expect(drawerOf(page)).toBeVisible();
+    await waitForOutsidePressArmed(page, drawerOf(page));
     await page.mouse.click(vw - 10, 450); // the backdrop showing to the right of the drawer
     await expect(drawerOf(page)).toBeHidden();
     await expect(opener, `${vw}：點遮罩關閉後焦點回側欄鈕`).toBeFocused();
@@ -306,6 +307,7 @@ test("L9 with the panel open, Ctrl+K opens the drawer and clicking the backdrop 
   const panel = await openPanel(page);
   await page.keyboard.press("Control+k");
   await expect(drawerOf(page)).toBeVisible();
+  await waitForOutsidePressArmed(page, drawerOf(page));
   await page.mouse.click(1024 - 10, 450);
   await expect(drawerOf(page)).toBeHidden();
   await expect(panel).toBeVisible();

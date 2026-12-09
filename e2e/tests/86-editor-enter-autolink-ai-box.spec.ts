@@ -212,10 +212,14 @@ test("typing a URL followed by a space still makes a link, and undo and redo kee
   expect((await probe(page)).texts).toEqual([""]);
   const redoStates = await walkStack(page, "redo");
   expect(redoStates.filter(unlinked)).toEqual([]);
-  const end = await probe(page);
-  expect(end).toMatchObject({ texts: ["see <https://example.org> more"], yLink: true, redo: 0 });
+  expect(await probe(page)).toMatchObject({ texts: ["see <https://example.org> more"], yLink: true });
+  // Redo with nothing to redo: the marker typed after it shows the key was handled, and that it took nothing back.
+  await clickEndOfParagraph(page, inlineOf(page, "see https://example.org more"));
+  expect(await probe(page)).toMatchObject({ redo: 0 });
   await page.keyboard.press("Control+Shift+z");
-  expect(await probe(page)).toEqual(end);
+  await page.keyboard.type("!");
+  await expect.poll(async () => (await probe(page)).texts).toEqual(["see <https://example.org> more!"]);
+  expect(await probe(page)).toMatchObject({ pmLink: true, yLink: true });
 });
 
 async function walkStack(page: Page, stack: "undo" | "redo"): Promise<string[][]> {

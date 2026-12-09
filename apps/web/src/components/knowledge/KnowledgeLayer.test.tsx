@@ -342,6 +342,28 @@ describe("KnowledgeLayer", () => {
     expect(document.querySelector("[data-kb-knowledge-card]")).toBeNull();
   });
 
+  it("a pointer that comes back as the close delay runs out still reopens the card", async () => {
+    render(<Host entries={knowledgeEntries(two)} />);
+    await waitFor(() => expect(icons()).toHaveLength(2));
+    fireEvent.pointerEnter(icons()[0]!);
+    await screen.findByText("when alice");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.pointerLeave(icons()[0]!);
+      // One act scope: the close timer fires and the pointer re-enters before React re-renders the closed card.
+      act(() => {
+        vi.advanceTimersByTime(150);
+        fireEvent.pointerEnter(icons()[0]!);
+      });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await screen.findByText("when alice");
+  });
+
   it("icons announce that they open a dialog and whether it is open", async () => {
     render(<Host entries={knowledgeEntries(two)} />);
     await waitFor(() => expect(icons()).toHaveLength(2));
