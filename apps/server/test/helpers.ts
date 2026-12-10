@@ -21,7 +21,9 @@ import { hashPassword } from "../src/auth/password.js";
 import { noopCollabHooks, type CollabHooks } from "../src/collab/hooks.js";
 import type { CollabHooksLogger } from "../src/collab/hooks-impl.js";
 import { createNotificationHub, type NotificationHubDeps } from "../src/notifications/hub.js";
-import { createPushService, type PushServiceDeps } from "../src/push/service.js";
+import { createPushService, type PushService, type PushServiceDeps } from "../src/push/service.js";
+import { createPushDeliveryLog, noNetworkTransport } from "../src/push/transport.js";
+import { createViewingRegistry, type ViewingRegistry } from "../src/push/viewing.js";
 import { COLLAB_PATH, createCollabServer, type CollabDeps, type CollabServer } from "../src/collab/server.js";
 import { notes, noteShares, users } from "../src/db/schema.js";
 import { createAiRuntime } from "../src/ai/runtime.js";
@@ -270,6 +272,27 @@ export interface TestApp {
 
 const silentLog: SiteLimitsLog = { warn: () => {}, error: () => {} };
 
+/** A real push service with no network and a delivery log; `viewing` is the registry it consults unless the override brings its own lookup. */
+function testPushService(
+  db: Db,
+  config: AppConfig,
+  log: PushServiceDeps["log"],
+  overrides: Partial<PushServiceDeps>,
+): { push: PushService; viewing: ViewingRegistry } {
+  const viewing = createViewingRegistry();
+  const push = createPushService({
+    db,
+    config,
+    endpointAllowed: () => true,
+    viewing,
+    transport: noNetworkTransport,
+    log,
+    deliveries: createPushDeliveryLog(),
+    ...overrides,
+  });
+  return { push, viewing };
+}
+
 /** Test-only probe routes, not part of any production route module; `/__test/protected` returns `request.user`. */
 export function withTestRoutes(app: FastifyInstance): FastifyInstance {
   app.get("/__test/protected", { preHandler: app.authenticate }, async req => req.user);
@@ -340,7 +363,7 @@ export async function buildTestApp(overrides: Omit<Partial<AppDeps>, "push"> & {
     config,
     db,
     siteLimits,
-    ...(pushOverride ? { push: createPushService({ db, config, endpointAllowed: () => true, ...pushOverride }) } : {}),
+    ...(pushOverride ? { push: testPushService(db, config, { warn: () => {} }, pushOverride).push } : {}),
   };
   const app = buildApp(deps, { logger: false, ...options });
   // Return deps.uploadsDir (not the default): if the caller replaced it via overrides, the returned value must match what the app really uses.
@@ -393,6 +416,10 @@ export interface CollabLogLine {
 export const COLLAB_TOKEN_INIT = { method: "POST", body: JSON.stringify({ noteSchemaVersion: NOTE_SCHEMA_VERSION }) } as const;
 
 export interface CollabTestCtx {
+  /** Present only when the harness was built with a `push` option. */
+  push?: PushService;
+  /** The registry `push` consults unless its options replaced `viewing`. */
+  viewing?: ViewingRegistry;
   baseUrl: string;
   app: FastifyInstance;
   collab: CollabServer;
@@ -491,7 +518,8 @@ export async function buildCollabTestApp(
     warn: (obj: object, msg: string) => collabLogs.push({ level: "warn", obj: { ...obj }, msg }),
     error: (obj: object, msg: string) => collabLogs.push({ level: "error", obj: { ...obj }, msg }),
   };
-  const notifications = createNotificationHub({ config, gate, log: collabLog, ...opts.notificationHub });
+  const pushParts = opts.push ? testPushService(db, config, collabLog, opts.push) : undefined;
+  const notifications = createNotificationHub({ config, gate, log: collabLog, push: pushParts?.push, ...opts.notificationHub });
   const collab = createCollabServer({ db, config, gate, log: collabLog, notifications, storeSearchHooks: opts.storeSearchHooks, versionAutoWaitMs: opts.versionAutoWaitMs, lastActiveOptions: opts.lastActiveOptions });
 
   const uploadsDir = freshUploadsDir();
@@ -504,7 +532,7 @@ export async function buildCollabTestApp(
     collabHooks: opts.collabHooks ? opts.collabHooks(collab, collabLog) : noopCollabHooks,
     collab,
     notifications,
-    ...(opts.push ? { push: createPushService({ db, config, endpointAllowed: () => true, ...opts.push }) } : {}),
+    ...(pushParts ? { push: pushParts.push } : {}),
     editing,
     editingFollowsSiteLimits: opts.editingFollowsSiteLimits === true,
     limiters: freshLimiters(opts.limiters),
@@ -688,7 +716,7 @@ export async function buildCollabTestApp(
     return session;
   }
 
-  return { baseUrl, app, collab, collabLogs, breakGate, gate, db, siteLimits, uploadsDir, createUser, createNote, share, loginAs, destroy };
+  return { baseUrl, app, collab, collabLogs, breakGate, gate, db, siteLimits, uploadsDir, createUser, createNote, share, loginAs, destroy, push: pushParts?.push, viewing: pushParts?.viewing };
 }
 
 /**

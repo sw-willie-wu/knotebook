@@ -17,6 +17,8 @@ import { createNotificationHub } from "./notifications/hub.js";
 import { SCAN_STOP_GRACE_MS } from "./collab/versions.js";
 import { buildApp } from "./app.js";
 import { createPushService } from "./push/service.js";
+import { createPushDeliveryLog, fetchTransport, noNetworkTransport } from "./push/transport.js";
+import { createViewingRegistry } from "./push/viewing.js";
 import { createAiRuntime, selfCheckAiKeys } from "./ai/runtime.js";
 import { backfillSearchIndex } from "./notes/search-index.js";
 import { startKnowledgeIndexSweep } from "./knowledge/index-write.js";
@@ -131,7 +133,18 @@ async function main(): Promise<void> {
   const throttle = new LoginThrottle();
 
   // `collabHooks` must wrap this same instance: it finds the connections affected by a permission change through its index.
-  const notifications = createNotificationHub({ config, gate, log: logger });
+  const viewing = createViewingRegistry();
+  const push = config.pushAvailable
+    ? createPushService({
+        db,
+        config,
+        viewing,
+        transport: config.testHooks ? noNetworkTransport : fetchTransport,
+        deliveries: config.testHooks ? createPushDeliveryLog() : undefined,
+        log: logger,
+      })
+    : undefined;
+  const notifications = createNotificationHub({ config, gate, log: logger, push });
   const collab = createCollabServer({ db, config, gate, log: logger, notifications });
 
   const webDistCandidate = path.resolve(process.cwd(), "web-dist");
@@ -146,8 +159,6 @@ async function main(): Promise<void> {
   // Self-check before serving, so keys broken by an APP_SECRET change are degraded up front; never blocks startup.
   const ai = createAiRuntime();
   await selfCheckAiKeys(db, config.appSecret, ai, logger);
-
-  const push = config.pushAvailable ? createPushService({ db, config }) : undefined;
 
   const app = buildApp(
     {

@@ -627,7 +627,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(pushRoutes({ db: deps.db, push: deps.push }));
   void app.register(adminLimitsRoutes({ db: deps.db, siteLimits: deps.siteLimits }));
   // Only with KNOTEBOOK_E2E_TEST_HOOKS=1 and a loopback PUBLIC_URL (config.ts).
-  if (deps.config.testHooks) void app.register(testHookRoutes({ versions }));
+  if (deps.config.testHooks) void app.register(testHookRoutes({ versions, push: deps.push }));
   // Same oneTimeLink* instances as passwordResetRoutes, so invite and reset attempts share one budget.
   void app.register(
     accountRoutes({

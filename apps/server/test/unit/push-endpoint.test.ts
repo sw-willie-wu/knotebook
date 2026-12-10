@@ -16,6 +16,7 @@ describe("isAllowedPushEndpoint", () => {
     "https://fcm.googleapis.com.evil.test/x",
     "https://evilfcm.googleapis.com/x",
     "https://notify.windows.com.evil.test/x",
+    "https://evilnotify.windows.com/x",
     "https://user:pw@fcm.googleapis.com/x",
     "https://fcm.googleapis.com:8443/x",
     "https://127.0.0.1/x",
