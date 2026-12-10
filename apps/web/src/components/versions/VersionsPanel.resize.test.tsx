@@ -91,11 +91,11 @@ describe("versions panel width handle (#274)", () => {
     expect(panel.querySelector(":scope > .overflow-hidden")).not.toBeNull();
   });
 
-  it("the handle shows in both the floating and the fixed section (class contract); in the fixed section (xl) the panel is relative and takes its width from the CSS variable, and in the floating section the width is clamped to card width - 3rem", async () => {
+  it("the handle shows in both the floating and the fixed section (class contract); in the fixed section (xl) the panel is relative and takes its width from the CSS variable, and in the floating section the width is clamped to card width - (3rem + 36px), room for the corner bubbles", async () => {
     const { panel, handle } = await renderPanel();
     expect(handle).not.toHaveClass("max-md:hidden");
     expect(handle).not.toHaveClass("max-xl:hidden");
-    expect(panel).toHaveClass("xl:relative", "xl:w-[var(--versions-panel-width)]", "w-[min(var(--versions-panel-width),calc(100%_-_3rem))]");
+    expect(panel).toHaveClass("xl:relative", "xl:w-[var(--versions-panel-width)]", "w-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]");
     expect(panel).not.toHaveClass("md:w-80");
     expect(panel).not.toHaveClass("xl:w-80");
   });
@@ -111,7 +111,7 @@ describe("versions panel width handle (#274)", () => {
   it("the error frame and the panel share one width source (the same CSS variable and the same two-section positioning), with no hard-coded md:w-80", async () => {
     const { panel } = await renderPanel();
     const frame = screen.getByTestId("error-frame");
-    expect(frame).toHaveClass("xl:w-[var(--versions-panel-width)]", "w-[min(var(--versions-panel-width),calc(100%_-_3rem))]", "absolute", "xl:relative");
+    expect(frame).toHaveClass("xl:w-[var(--versions-panel-width)]", "w-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]", "absolute", "xl:relative");
     expect(frame).not.toHaveClass("md:w-80");
     expect(frame).not.toHaveClass("xl:w-80");
     for (const cls of ["absolute", "z-20", "shadow-lg", "xl:relative", "xl:z-30", "xl:shadow-none", "top-[var(--note-header-h,0px)]"]) {

@@ -97,7 +97,7 @@ describe("CommentsPanel", () => {
     renderPanel();
     const panel = await screen.findByTestId("comments-panel");
     expect(panel).toHaveAttribute("aria-label", "Comments");
-    expect(panel).toHaveClass("absolute", "right-0", "bottom-[var(--corner-stack-clearance,0px)]", "z-20", "xl:relative", "xl:w-[var(--versions-panel-width)]");
+    expect(panel).toHaveClass("absolute", "right-0", "bottom-0", "z-20", "xl:relative", "xl:w-[var(--versions-panel-width)]");
     expect(within(panel).getByRole("separator", { name: "Resize comments panel" })).toHaveAttribute("aria-valuenow", "320");
     expect(await screen.findByText("No comments yet.")).toBeInTheDocument();
     // The bubble that opened it is gone, so focus goes to the composer.

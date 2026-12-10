@@ -8,7 +8,8 @@ import { stubLayoutTier, type LayoutTier } from "@/test/layout-tier";
 import { vid, vtarget } from "@/test/version-fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { ThemeProvider } from "@/theme";
-import { cornerStackFootprint } from "./corner-stack-geometry";
+import { CORNER_STACK_RIGHT_INSET_PX, CORNER_STACK_SIZE_PX } from "./corner-stack-geometry";
+import { CORNER_STACK_BESIDE_PANEL, FLOATING_PANEL_PREVIEW_MARGIN, VERSIONS_PANEL_PLACEMENT } from "./versions/versions-panel-width";
 import { CORNER_STACK_COLLAPSED_STORAGE_KEY, __resetCornerStackForTests } from "./corner-stack-state";
 import { NoteEditor } from "./NoteEditor";
 
@@ -133,9 +134,9 @@ describe("NoteEditor versions panel: floating and fixed", () => {
     expect(slot).toHaveAttribute("data-versions-panel-slot");
     expect(slot).toHaveClass("contents");
     expect(slot.parentElement).toBe(row);
-    expect(panel).toHaveClass("absolute", "right-0", "bottom-[var(--corner-stack-clearance,0px)]", "z-20", "shadow-lg", "top-[var(--note-header-h,0px)]");
+    expect(panel).toHaveClass("absolute", "right-0", "bottom-0", "z-20", "shadow-lg", "top-[var(--note-header-h,0px)]");
     expect(panel).toHaveClass("xl:relative", "xl:inset-auto", "xl:shadow-none", "xl:w-[var(--versions-panel-width)]");
-    expect(panel).toHaveClass("w-[min(var(--versions-panel-width),calc(100%_-_3rem))]");
+    expect(panel).toHaveClass("w-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]");
     expect(panel).not.toHaveClass("fixed");
     doc.destroy();
   });
@@ -180,93 +181,40 @@ describe("NoteEditor versions panel: floating and fixed", () => {
     doc.destroy();
   });
 
-  /** Row, anchor (the scroll area's bottom edge) and header boxes; the clearance is row bottom - anchor top + 12 + the stack's footprint. */
-  function stubBoxes(row: HTMLElement, box: { rowHeight: number; anchorTop: number; header: number }) {
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      if (this === row) return new DOMRect(0, 0, 900, box.rowHeight);
-      if ((this as HTMLElement).dataset.testid === "corner-anchor") return new DOMRect(0, box.anchorTop, 900, 0);
-      if (this.hasAttribute("data-note-header-slot")) return new DOMRect(0, 0, 900, box.header);
-      return new DOMRect(0, 0, 0, 0);
-    });
-  }
-
-  /** ResizeObserver whose callbacks for the row container run only when asked. */
-  function controllableResize(isRow: (el: Element) => boolean) {
-    const callbacks = new Set<() => void>();
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(private readonly cb: (entries: unknown[], observer: unknown) => void) {}
-        observe(target: Element) {
-          if (isRow(target)) callbacks.add(() => this.cb([], this));
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    return () => act(() => callbacks.forEach((fire) => fire()));
-  }
-
-  it("640-1279: while the panel floats, its bottom edge keeps clear of the corner stack (row bottom - anchor top + gap + the toggle and bubble); not at 1280+, and gone once closed", async () => {
-    const { row, doc, setLayoutTier } = await renderAt("overlay");
-    await screen.findByTestId("corner-stack");
-    stubBoxes(row, { rowHeight: 700, anchorTop: 600, header: 57 });
-    const expected = `${700 - 600 + 12 + cornerStackFootprint(2)}px`;
-    await openPanel();
-    expect(row.style.getPropertyValue("--corner-stack-clearance")).toBe(expected);
-    act(() => setLayoutTier("docked"));
-    expect(row.style.getPropertyValue("--corner-stack-clearance")).toBe("");
-    act(() => setLayoutTier("overlay"));
-    expect(row.style.getPropertyValue("--corner-stack-clearance")).toBe(expected);
-    fireEvent.click(within(screen.getByTestId("versions-panel")).getByRole("button", { name: "Close version history" }));
-    expect(row.style.getPropertyValue("--corner-stack-clearance")).toBe("");
+  it("640-1279: the panel reaches the row's bottom; while it is open the corner stack moves to its left (only below xl, so the third column keeps the corner), and back once closed", async () => {
+    const { row, doc } = await renderAt("overlay");
+    expect(await screen.findByTestId("corner-stack")).not.toHaveClass(CORNER_STACK_BESIDE_PANEL);
+    const panel = await openPanel();
+    expect(panel).toHaveClass("bottom-0", "top-[var(--note-header-h,0px)]");
+    expect(screen.getByTestId("corner-stack")).toHaveClass(CORNER_STACK_BESIDE_PANEL);
+    expect(CORNER_STACK_BESIDE_PANEL).toMatch(/^max-xl:right-\[/);
+    expect(row.getAttribute("style") ?? "").not.toContain("--corner-stack");
+    fireEvent.click(within(panel).getByRole("button", { name: "Close version history" }));
+    expect(screen.getByTestId("corner-stack")).not.toHaveClass(CORNER_STACK_BESIDE_PANEL);
     doc.destroy();
   });
 
-  it("640-1279, a window too short for the panel above the expanded stack: only the toggle shows (not saved); pressing it shows the bubble for now; with room again the stack is back", async () => {
-    let rowEl: Element | null = null;
-    const fireResize = controllableResize((el) => el === rowEl);
-    const { row, doc } = await renderAt("overlay");
-    rowEl = row;
+  it("narrow card: the floating panel's width cap leaves a bubble's width plus 18px on each side of it, and the panel, the preview margin and the stack offset share that cap", () => {
+    const cap = "min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))";
+    expect(VERSIONS_PANEL_PLACEMENT.split(" ")).toContain(`w-[${cap}]`);
+    expect(FLOATING_PANEL_PREVIEW_MARGIN).toBe(`max-xl:mr-[${cap}]`);
+    expect(CORNER_STACK_BESIDE_PANEL).toBe(`max-xl:right-[calc(${cap}_+_18px)]`);
+    // 3rem is the bubble's `w-12`; the two 18px are its inset from the card's left edge and its gap to the panel.
+    expect(CORNER_STACK_SIZE_PX).toBe(48);
+    expect(CORNER_STACK_RIGHT_INSET_PX).toBe(18);
+  });
+
+  it("640-1279: the expanded stack stays while the panel floats; the toggle folds and saves as usual", async () => {
+    const { doc } = await renderAt("overlay");
     await screen.findByTestId("versions-bubble");
-    const box = { rowHeight: 390, anchorTop: 330, header: 57 };
-    stubBoxes(row, box);
     await openPanel();
     const toggle = screen.getByTestId("corner-toggle");
-    expect(screen.queryByTestId("versions-bubble")).toBeNull();
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(row.style.getPropertyValue("--corner-stack-clearance")).toBe(`${390 - 330 + 12 + cornerStackFootprint(1)}px`);
-    expect(window.localStorage.getItem(CORNER_STACK_COLLAPSED_STORAGE_KEY)).toBeNull();
-
-    toggle.focus();
-    fireEvent.click(toggle);
-    expect(screen.getByTestId("versions-bubble")).toHaveAttribute("aria-pressed", "true");
-    expect(toggle).toHaveFocus();
-    expect(row.style.getPropertyValue("--corner-stack-clearance")).toBe(`${390 - 330 + 12 + cornerStackFootprint(2)}px`);
-    expect(window.localStorage.getItem(CORNER_STACK_COLLAPSED_STORAGE_KEY)).toBeNull();
-    fireEvent.click(toggle);
-    expect(screen.queryByTestId("versions-bubble")).toBeNull();
-
-    Object.assign(box, { rowHeight: 800, anchorTop: 700 });
-    fireResize();
-    expect(screen.getByTestId("versions-bubble")).toBeInTheDocument();
-    expect(row.style.getPropertyValue("--corner-stack-clearance")).toBe(`${800 - 700 + 12 + cornerStackFootprint(2)}px`);
-    expect(screen.getByTestId("versions-panel")).toBeInTheDocument();
-    doc.destroy();
-  });
-
-  it("640-1279, a window too short with the stack saved as collapsed: the first press of the toggle shows the bubble for now and saves nothing", async () => {
-    window.localStorage.setItem(CORNER_STACK_COLLAPSED_STORAGE_KEY, "1");
-    const { row, doc } = await renderAt("overlay");
-    await screen.findByTestId("corner-toggle");
-    stubBoxes(row, { rowHeight: 390, anchorTop: 330, header: 57 });
-    await openPanel();
-    const toggle = screen.getByTestId("corner-toggle");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("versions-bubble")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId("versions-bubble")).toBeNull();
     expect(window.localStorage.getItem(CORNER_STACK_COLLAPSED_STORAGE_KEY)).toBe("1");
+    expect(screen.getByTestId("versions-panel")).toBeInTheDocument();
     doc.destroy();
   });
 
@@ -318,12 +266,12 @@ describe("NoteEditor versions panel: floating and fixed", () => {
     await openPanel();
     fireEvent.click(screen.getByText("host-preview"));
     const slot = await screen.findByTestId("preview-slot");
-    expect(slot).toHaveClass("max-xl:mr-[min(var(--versions-panel-width),calc(100%_-_3rem))]");
+    expect(slot).toHaveClass("max-xl:mr-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]");
     fireEvent.click(screen.getByRole("button", { name: "Close version history" }));
     // Closing the panel takes the preview with it; a preview with the panel closed can't normally exist, so open a preview again directly to verify there is no yielding without a panel.
     fireEvent.click(screen.getByText("host-preview"));
     expect(screen.queryByTestId("versions-panel")).not.toBeInTheDocument();
-    expect(screen.getByTestId("preview-slot")).not.toHaveClass("max-xl:mr-[min(var(--versions-panel-width),calc(100%_-_3rem))]");
+    expect(screen.getByTestId("preview-slot")).not.toHaveClass("max-xl:mr-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]");
     doc.destroy();
   });
 
