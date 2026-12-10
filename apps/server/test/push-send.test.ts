@@ -4,7 +4,6 @@ import type { PushLocale } from "@knotebook/shared";
 import type { Db } from "../src/db/index.js";
 import { insertSession } from "../src/auth/sessions.js";
 import { notes, noteShares, notifications, pushSubscriptions, sessions, users } from "../src/db/schema.js";
-import type { CreatedNotification } from "../src/notifications/created.js";
 import { listNotifications } from "../src/notifications/queries.js";
 import { createPushService, type PushServiceDeps } from "../src/push/service.js";
 import { createPushDeliveryLog, fetchTransport } from "../src/push/transport.js";

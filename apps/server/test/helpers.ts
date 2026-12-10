@@ -490,7 +490,7 @@ export async function buildCollabTestApp(
     editingFollowsSiteLimits?: boolean;
     siteLimits?: SiteLimits;
     /** Timing overrides for the notification socket hub (always built, as in production). */
-    notificationHub?: Pick<NotificationHubDeps, "pingIntervalMs" | "shutdownDeadlineMs">;
+    notificationHub?: Pick<NotificationHubDeps, "pingIntervalMs" | "shutdownDeadlineMs" | "viewing">;
     /** Omitted means the site has no push service. */
     push?: Partial<PushServiceDeps>;
   } = {}
@@ -519,7 +519,7 @@ export async function buildCollabTestApp(
     error: (obj: object, msg: string) => collabLogs.push({ level: "error", obj: { ...obj }, msg }),
   };
   const pushParts = opts.push ? testPushService(db, config, collabLog, opts.push) : undefined;
-  const notifications = createNotificationHub({ config, gate, log: collabLog, push: pushParts?.push, ...opts.notificationHub });
+  const notifications = createNotificationHub({ config, gate, log: collabLog, push: pushParts?.push, viewing: pushParts?.viewing, ...opts.notificationHub });
   const collab = createCollabServer({ db, config, gate, log: collabLog, notifications, storeSearchHooks: opts.storeSearchHooks, versionAutoWaitMs: opts.versionAutoWaitMs, lastActiveOptions: opts.lastActiveOptions });
 
   const uploadsDir = freshUploadsDir();
