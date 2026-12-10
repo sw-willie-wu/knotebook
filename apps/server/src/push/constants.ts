@@ -1,0 +1,3 @@
+export const PUSH_TTL_SECONDS = 43_200;
+export const PUSH_SEND_CONCURRENCY = 4;
+export const PUSH_REQUEST_TIMEOUT_MS = 10_000;

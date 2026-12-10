@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { COMMENT_MENTIONS_MAX, MENTION_CANDIDATES_MAX } from "@knotebook/shared";
 import { resolveMentionCandidates } from "../src/comments/mentions.js";
 import type { Db } from "../src/db/index.js";
+import { recipientIds } from "../src/notifications/created.js";
 import { apiTokens, users } from "../src/db/schema.js";
 import { actorOf, edit, mentionsOf, notificationsOf, post, seedAgentToken, seedNamedUser, spanOf, type NamedUser } from "./comment-helpers.js";
 import { seedGroup, seedNote, seedRole, seedShare, setMemberRole } from "./group-helpers.js";
@@ -114,7 +115,7 @@ describe("mention resolution", () => {
     const rows = await mentionsOf(db, out.comment.id);
     expect(rows.map(m => spanOf(body, m))).toEqual(["@bob", "@bob/claude", ...people.slice(0, COMMENT_MENTIONS_MAX - 2).map(p => `@${p.handle}`), "@bob"]);
     expect(await notificationsOf(db)).toHaveLength(COMMENT_MENTIONS_MAX);
-    expect(new Set(out.newNotificationUserIds)).toEqual(new Set([bob.id, ...people.slice(0, COMMENT_MENTIONS_MAX - 2).map(p => p.id)]));
+    expect(new Set(recipientIds(out.newNotifications))).toEqual(new Set([bob.id, ...people.slice(0, COMMENT_MENTIONS_MAX - 2).map(p => p.id)]));
   });
 
   it("the writer can mention their own agents", async () => {
@@ -140,7 +141,7 @@ describe("mentions on edit", () => {
       ["@BOB", bob.id],
       ["@bob", impostor.id],
     ]);
-    expect(out.newNotificationUserIds).toEqual([impostor.id]);
+    expect(recipientIds(out.newNotifications)).toEqual([impostor.id]);
   });
 
   it("a new span matching only by handle doesn't take the mention of an unchanged span after it", async () => {
@@ -193,7 +194,7 @@ describe("mentions on edit", () => {
     const body = "Again: @bob/claude.";
     const out = await edit(db, { commentId: c.id, actor: actorOf(alice), body });
     expect((await mentionsOf(db, c.id)).map(m => [spanOf(body, m), m.agentLabel])).toEqual([["@bob/claude", "claude"]]);
-    expect(out.newNotificationUserIds).toEqual([]);
+    expect(recipientIds(out.newNotifications)).toEqual([]);
   });
 });
 

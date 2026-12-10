@@ -39,7 +39,7 @@ async function accessRowsFor(db: DbOrTx, userId: string, noteIds: string[]) {
  * carries the actor, kind and time only; an upload row, the file name, kind and time. A shared row shows the current title while the note
  * can be opened; an access-removed row always shows the title it had then, and either opens again if access comes back.
  */
-export async function listNotifications(db: DbOrTx, input: { userId: string; before: CommentCursor | null; limit: number }): Promise<NotificationListDto> {
+export async function listNotifications(db: DbOrTx, input: { userId: string; before: CommentCursor | null; limit: number; ids?: readonly string[] }): Promise<NotificationListDto> {
   const { userId, limit } = input;
   const rows = await db
     .select({
@@ -68,6 +68,7 @@ export async function listNotifications(db: DbOrTx, input: { userId: string; bef
     .where(
       and(
         eq(notifications.userId, userId),
+        input.ids === undefined ? undefined : inArray(notifications.id, [...input.ids]),
         input.before === null ? undefined : sql`(${notifications.createdAt}, ${notifications.id}) < (${input.before.ts}::timestamptz, ${input.before.id}::uuid)`,
       ),
     )

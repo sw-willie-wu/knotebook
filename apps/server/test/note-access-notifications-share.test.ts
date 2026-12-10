@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { noteShares } from "../src/db/schema.js";
+import { noteShares, notifications } from "../src/db/schema.js";
 import { writeNoteAccessNotificationsInTx } from "../src/notifications/tx/note-access.js";
-import { removeShareInTx } from "../src/notes/tx/shares.js";
+import { removeShareInTx, upsertShareInTx } from "../src/notes/tx/shares.js";
 import { buildTestApp } from "./helpers.js";
 import { cookieOf, seedNote, seedShare, seedUser } from "./group-helpers.js";
 import { accessRowsOf, failNotificationInserts, recordingHub } from "./note-access-helpers.js";
@@ -31,6 +31,13 @@ describe("note shared and unshared notifications", () => {
       { kind: "note_shared", userId: bob.id, noteId: note.id, actorId: owner.id, actorAgentLabel: null, noteTitle: "Plan", reason: null },
     ]);
     expect(calls).toEqual([[bob.id]]);
+  });
+
+  it("returns the id of the row it wrote", async () => {
+    const { db, owner, bob, note } = await scene();
+    const out = await db.transaction(tx => upsertShareInTx(tx, { noteId: note.id, targetUserId: bob.id, role: "viewer", actorId: owner.id }));
+    const rows = await db.select({ id: notifications.id }).from(notifications);
+    expect(out.newNotifications).toEqual([{ id: rows[0]!.id, userId: bob.id, agentLabel: null }]);
   });
 
   it("changing the role notifies nobody", async () => {
@@ -131,7 +138,7 @@ describe("note shared and unshared notifications", () => {
         ],
       }),
     );
-    expect(out).toEqual([bob.id]);
+    expect(out).toEqual([{ id: expect.any(String), userId: bob.id, agentLabel: null }]);
     expect((await accessRowsOf(db)).map(r => r.userId)).toEqual([bob.id]);
   });
 });

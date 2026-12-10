@@ -1,17 +1,25 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { fastifyCookie } from "@fastify/cookie";
-import { NOTIFICATIONS_CLOSE_TOO_MANY, NOTIFICATIONS_CLOSE_UNAUTHORIZED } from "@knotebook/shared";
+import {
+  NOTIFICATIONS_CLOSE_TOO_MANY,
+  NOTIFICATIONS_CLOSE_UNAUTHORIZED,
+  PUSH_ENDPOINT_MAX_LENGTH,
+  type NotificationFocusReport,
+  type NotificationSocketServerMessage,
+} from "@knotebook/shared";
 import { WebSocketServer, type WebSocket } from "ws";
 import { resolveSessionUser, type UserGate } from "../auth/session.js";
 import type { CollabHooks } from "../collab/hooks.js";
 import type { AppConfig } from "../config.js";
 import { notificationSocketOriginAllowed } from "../http/origin.js";
+import type { ViewingRegistry } from "../push/viewing.js";
+import { recipientIds, type CreatedNotification, type PushSink } from "./created.js";
 
 export const NOTIFICATION_SOCKETS_PER_USER = 20;
 export const NOTIFICATION_PING_INTERVAL_MS = 25_000;
-/** The client sends nothing, so this only bounds what a misbehaving peer can make the server buffer. */
-export const NOTIFICATION_MAX_PAYLOAD_BYTES = 1024;
+/** Fits a focus report carrying a push endpoint of up to PUSH_ENDPOINT_MAX_LENGTH characters. */
+export const NOTIFICATION_MAX_PAYLOAD_BYTES = 4096;
 export const NOTIFICATION_SHUTDOWN_DEADLINE_MS = 2_000;
 
 export interface NotificationHubLogger {
@@ -22,6 +30,8 @@ export interface NotificationHubDeps {
   config: Pick<AppConfig, "appSecret" | "publicUrl">;
   gate: UserGate;
   log?: NotificationHubLogger;
+  push?: PushSink;
+  viewing?: ViewingRegistry;
   /** Test overrides. */
   pingIntervalMs?: number;
   shutdownDeadlineMs?: number;
@@ -30,6 +40,8 @@ export interface NotificationHubDeps {
 export interface NotificationHub {
   /** Tells the users' open sockets to refetch. Call only after the transaction committed; carries no content. */
   notify(userIds: readonly string[]): void;
+  /** Pings the recipients' sockets (plus `alsoRefresh`) once each, then hands the rows to push. Call only after commit. */
+  notifyCreated(created: readonly CreatedNotification[], alsoRefresh?: readonly string[]): void;
   /** Handles a `/collab/notifications` upgrade; the caller has already matched the path. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   /** Re-checks the user's sockets against the gate now instead of at the next ping; with `sessionId`, only that session's. */
@@ -46,7 +58,22 @@ interface Entry {
   alive: boolean;
 }
 
-const MESSAGE = JSON.stringify({ type: "notification" });
+const MESSAGE = JSON.stringify({ type: "notification" } satisfies NotificationSocketServerMessage);
+const READY = JSON.stringify({ type: "ready" } satisfies NotificationSocketServerMessage);
+
+function parseFocusReport(data: unknown): NotificationFocusReport | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(String(data));
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const { type, endpoint, viewing } = value as Record<string, unknown>;
+  if (type !== "focus" || typeof viewing !== "boolean") return null;
+  if (endpoint !== null && (typeof endpoint !== "string" || endpoint.length > PUSH_ENDPOINT_MAX_LENGTH)) return null;
+  return { type, endpoint, viewing };
+}
 const noopLog: NotificationHubLogger = { warn: () => {} };
 
 export function createNotificationHub(deps: NotificationHubDeps): NotificationHub {
@@ -101,7 +128,15 @@ export function createNotificationHub(deps: NotificationHubDeps): NotificationHu
     ws.on("pong", () => {
       entry.alive = true;
     });
-    ws.on("close", () => remove(entry));
+    ws.on("message", data => {
+      const report = parseFocusReport(data);
+      if (report !== null) deps.viewing?.report(entry, { userId: entry.userId, endpoint: report.endpoint, viewing: report.viewing });
+    });
+    ws.on("close", () => {
+      remove(entry);
+      deps.viewing?.drop(entry);
+    });
+    ws.send(READY);
   }
 
   const timer = setInterval(() => {
@@ -119,12 +154,25 @@ export function createNotificationHub(deps: NotificationHubDeps): NotificationHu
   }, deps.pingIntervalMs ?? NOTIFICATION_PING_INTERVAL_MS);
   timer.unref();
 
+  function notify(userIds: readonly string[]): void {
+    for (const userId of new Set(userIds)) {
+      for (const entry of byUser.get(userId) ?? []) {
+        if (entry.ws.readyState === entry.ws.OPEN) entry.ws.send(MESSAGE);
+      }
+    }
+  }
+
   return {
-    notify(userIds: readonly string[]): void {
-      for (const userId of new Set(userIds)) {
-        for (const entry of byUser.get(userId) ?? []) {
-          if (entry.ws.readyState === entry.ws.OPEN) entry.ws.send(MESSAGE);
-        }
+    notify,
+
+    notifyCreated(created: readonly CreatedNotification[], alsoRefresh: readonly string[] = []): void {
+      notify([...recipientIds(created), ...alsoRefresh]);
+      if (created.length === 0 || deps.push === undefined) return;
+      // Push must never affect the bell or the write that already committed.
+      try {
+        deps.push.send(created);
+      } catch (err) {
+        log.warn({ err }, "Push hand-off failed");
       }
     },
 

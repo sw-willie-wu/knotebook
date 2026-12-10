@@ -47,6 +47,8 @@ import { adminLimitsRoutes } from "./routes/admin-limits.js";
 import { adminTrashRoutes } from "./routes/admin-trash.js";
 import { adminNotificationsRoutes } from "./routes/admin-notifications.js";
 import { notificationsRoutes } from "./routes/notifications.js";
+import { pushRoutes } from "./routes/push.js";
+import type { PushService } from "./push/service.js";
 import { testHookRoutes } from "./routes/test-hooks.js";
 import { accountRoutes } from "./routes/account.js";
 import { avatarsRoutes } from "./routes/avatars.js";
@@ -137,6 +139,8 @@ export interface AppDeps {
   collab?: CollabServer;
   /** The same instance `collab` was built with, or its `/collab/notifications` upgrades never reach it. */
   notifications?: NotificationHub;
+  /** Absent when the site cannot serve browser push (see `config.pushAvailable`). */
+  push?: PushService;
   /** Ignored without `collab`; content routes are then not registered, so REST-only apps don't pay for jsdom. */
   editing?: EditingRuntime;
   /** An injected `editing` follows this app's siteLimits only when true (the injector owns it); a self-built one always does. */
@@ -620,9 +624,10 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(adminTrashRoutes({ db: deps.db }));
   void app.register(adminNotificationsRoutes({ db: deps.db }));
   void app.register(notificationsRoutes({ db: deps.db }));
+  void app.register(pushRoutes({ db: deps.db, push: deps.push }));
   void app.register(adminLimitsRoutes({ db: deps.db, siteLimits: deps.siteLimits }));
   // Only with KNOTEBOOK_E2E_TEST_HOOKS=1 and a loopback PUBLIC_URL (config.ts).
-  if (deps.config.testHooks) void app.register(testHookRoutes({ versions }));
+  if (deps.config.testHooks) void app.register(testHookRoutes({ versions, push: deps.push }));
   // Same oneTimeLink* instances as passwordResetRoutes, so invite and reset attempts share one budget.
   void app.register(
     accountRoutes({

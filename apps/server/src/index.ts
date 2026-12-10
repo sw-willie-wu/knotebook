@@ -16,6 +16,9 @@ import { createCollabServer } from "./collab/server.js";
 import { createNotificationHub } from "./notifications/hub.js";
 import { SCAN_STOP_GRACE_MS } from "./collab/versions.js";
 import { buildApp } from "./app.js";
+import { createPushService } from "./push/service.js";
+import { createPushDeliveryLog, fetchTransport, noNetworkTransport } from "./push/transport.js";
+import { createViewingRegistry } from "./push/viewing.js";
 import { createAiRuntime, selfCheckAiKeys } from "./ai/runtime.js";
 import { backfillSearchIndex } from "./notes/search-index.js";
 import { startKnowledgeIndexSweep } from "./knowledge/index-write.js";
@@ -130,7 +133,18 @@ async function main(): Promise<void> {
   const throttle = new LoginThrottle();
 
   // `collabHooks` must wrap this same instance: it finds the connections affected by a permission change through its index.
-  const notifications = createNotificationHub({ config, gate, log: logger });
+  const viewing = createViewingRegistry();
+  const push = config.pushAvailable
+    ? createPushService({
+        db,
+        config,
+        viewing,
+        transport: config.testHooks ? noNetworkTransport : fetchTransport,
+        deliveries: config.testHooks ? createPushDeliveryLog() : undefined,
+        log: logger,
+      })
+    : undefined;
+  const notifications = createNotificationHub({ config, gate, log: logger, push, viewing });
   const collab = createCollabServer({ db, config, gate, log: logger, notifications });
 
   const webDistCandidate = path.resolve(process.cwd(), "web-dist");
@@ -156,6 +170,7 @@ async function main(): Promise<void> {
       collabHooks: createCollabHooks(collab, logger),
       collab,
       notifications,
+      push,
       uploadsDir,
       ai,
       startVersionJobs: true,
