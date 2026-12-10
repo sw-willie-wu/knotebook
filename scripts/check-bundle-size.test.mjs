@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize } from './check-bundle-size.mjs';
+import { AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
 
 // pins the default cap of 750 KiB (reason in the constant's comment in check-bundle-size.mjs; the next two cases pass 700 * 1024 explicitly to test the judgement itself, independent of the default).
 test('default entry size cap is 750 KiB', () => {
@@ -1300,3 +1300,56 @@ test('UPLOAD_RUNNER_MARKER is a string literal in upload-runner.ts and appears i
   const others = walk(fileURLToPath(src)).filter(p => /\.(tsx?|json)$/.test(p) && !/\.test\.tsx?$/.test(p) && !p.endsWith(join('uploads', 'upload-runner.ts')));
   for (const path of others) assert.doesNotMatch(readFileSync(path, 'utf8'), literal, path);
 });
+
+function fakeDist(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'sw-check-'));
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+const SW_OK = '(function(){"use strict";self.addEventListener("push",function(){});self.addEventListener("notificationclick",function(){})})();';
+
+test('checkServiceWorker: a classic script with only push and notificationclick passes', () => {
+  const { dir, cleanup } = fakeDist({ 'sw.js': SW_OK });
+  try {
+    assert.doesNotThrow(() => checkServiceWorker(dir));
+  } finally {
+    cleanup();
+  }
+});
+
+test('checkServiceWorker: importScripts( and identifiers starting with import/export are not imports', () => {
+  const { dir, cleanup } = fakeDist({ 'sw.js': SW_OK + 'importScripts("x.js");importantX();exportList();a.export=1;' });
+  try {
+    assert.doesNotThrow(() => checkServiceWorker(dir));
+  } finally {
+    cleanup();
+  }
+});
+
+test('checkServiceWorker: a missing sw.js is rejected', () => {
+  const { dir, cleanup } = fakeDist({});
+  try {
+    assert.throws(() => checkServiceWorker(dir), /sw\.js/);
+  } finally {
+    cleanup();
+  }
+});
+
+for (const [label, source] of [
+  ['a top-level import', 'import{a}from"./x.js";' + SW_OK],
+  ['a top-level export', SW_OK + 'export{};'],
+  ['a double-quoted fetch listener', SW_OK + 'self.addEventListener("fetch",function(){});'],
+  ['a single-quoted fetch listener with spacing', SW_OK + "self.addEventListener( 'fetch' ,function(){});"],
+  ['an onfetch assignment', SW_OK + 'self.onfetch = function(){};'],
+  ['process.env', SW_OK + 'if(process.env.NODE_ENV!=="production"){}'],
+]) {
+  test(`checkServiceWorker: ${label} is rejected`, () => {
+    const { dir, cleanup } = fakeDist({ 'sw.js': source });
+    try {
+      assert.throws(() => checkServiceWorker(dir));
+    } finally {
+      cleanup();
+    }
+  });
+}

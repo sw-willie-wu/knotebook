@@ -617,11 +617,33 @@ export function checkNotePageStringPacks(assetsDir, notePageChunks) {
   }
 }
 
+// Looks at the dist root, not assets/: the worker is served at a fixed URL so its scope is the whole site.
+// Never add a fetch handler: it would let a stale worker serve old pages after a deploy.
+export function checkServiceWorker(distDir) {
+  let source;
+  try {
+    source = readFileSync(join(distDir, 'sw.js'), 'utf8');
+  } catch {
+    throw new Error(`dist 根目錄沒有 sw.js（${distDir}）——service worker 沒建出來，或建到別處去了`);
+  }
+  if (/(^|[;}])\s*(import\s*[{*"']|import\s+\w|export\b)/m.test(source)) {
+    throw new Error('sw.js 含頂層 import／export：它必須是 classic script（iife），不能是 ES module');
+  }
+  const compact = source.replace(/\s+/g, '');
+  if (/addEventListener\((["'`])fetch\1/.test(compact) || /\bonfetch\b/.test(compact)) {
+    throw new Error('sw.js 含 fetch handler：service worker 不能攔截 fetch（舊頁面會在部署後被釘住）');
+  }
+  if (source.includes('process.env')) {
+    throw new Error('sw.js 含 process.env：worker 裡沒有 process，建置時要 define 掉');
+  }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const assetsDir = join(process.cwd(), 'apps', 'web', 'dist', 'assets');
   try {
     const result = checkBundleSize(assetsDir);
     checkNotePageStringPacks(assetsDir, result.notePageChunks);
+    checkServiceWorker(join(process.cwd(), 'apps', 'web', 'dist'));
     console.log(
       `bundle OK：entry ${result.entryName} = ${result.entryBytes} bytes（上限 ${MAX_ENTRY_BYTES}）；` +
         `lazy chunk：${result.notePageChunks.join(', ')}、${result.mermaidChunks.join(', ')}、${result.shikiChunks.join(', ')}、` +

@@ -10,6 +10,7 @@ import { Avatar } from "@/components/Avatar";
 import { authorName, fullTime, relativeTime } from "@/components/comments/comment-format";
 import { Button } from "@/components/ui/button";
 import { Check, X } from "@/components/ui/icons";
+import { notificationTarget } from "@/lib/notification-target";
 import { cn } from "@/lib/utils";
 
 interface NotificationListProps {
@@ -55,7 +56,7 @@ export function NotificationList({ userId, onNavigate, layout }: NotificationLis
   }, [settled, newestAt, queryClient, userId]);
 
   function open(n: NotificationDto): void {
-    const to = targetOf(n);
+    const to = notificationTarget(n);
     if (to === null) return;
     void navigate(to);
     onNavigate();
@@ -158,14 +159,6 @@ export function NotificationList({ userId, onNavigate, layout }: NotificationLis
       </div>
     </div>
   );
-}
-
-function targetOf(n: NotificationDto): string | null {
-  if (!n.canOpen || n.noteId === null) return null;
-  const note = `/notes/${encodeURIComponent(n.noteId)}`;
-  if (n.kind === "note_shared" || n.kind === "note_access_removed") return note;
-  if (n.kind === "upload_finished") return n.blockId === null ? null : `${note}#b-${n.blockId}`;
-  return n.commentId === null ? null : `${note}?comment=${encodeURIComponent(n.commentId)}`;
 }
 
 interface RowProps<N> {

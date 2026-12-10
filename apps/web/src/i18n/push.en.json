@@ -1,0 +1,29 @@
+{
+  "push": {
+    "prompt": {
+      "question": "Show notifications in your browser?",
+      "enable": "Turn on",
+      "dismiss": "No thanks",
+      "failed": "Notifications couldn't be turned on."
+    },
+    "settings": {
+      "title": "Browser notifications",
+      "description": "Show new notifications on this device, even when knotebook isn't open.",
+      "switch": "Show notifications on this device",
+      "needsHttps": "Browser notifications need this site to be served over HTTPS.",
+      "addToHomeScreen": "Add knotebook to your Home Screen first, then turn notifications on from there.",
+      "unsupported": "This browser can't show notifications from knotebook.",
+      "denied": "Notifications are blocked for this site. Allow them in your browser's site settings, then come back here.",
+      "needsReenable": "Notifications were turned off on this device. Turn them on again.",
+      "failed": "Notifications couldn't be changed.",
+      "agentSwitch": "Also notify me about comments for my agents",
+      "agentDescription": "Applies to all your devices."
+    },
+    "sw": {
+      "untitled": "Untitled",
+      "uploadBody": "{{file}} was added to {{note}}",
+      "appName": "knotebook",
+      "summary": "{{count}} new notifications"
+    }
+  }
+}

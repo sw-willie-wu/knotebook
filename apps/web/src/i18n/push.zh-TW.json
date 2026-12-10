@@ -1,0 +1,29 @@
+{
+  "push": {
+    "prompt": {
+      "question": "要在瀏覽器顯示通知嗎？",
+      "enable": "開啟",
+      "dismiss": "不用",
+      "failed": "無法開啟通知。"
+    },
+    "settings": {
+      "title": "瀏覽器通知",
+      "description": "即使沒有開著 knotebook，也在這台裝置上顯示新通知。",
+      "switch": "在這台裝置顯示通知",
+      "needsHttps": "瀏覽器通知需要這個網站使用 HTTPS。",
+      "addToHomeScreen": "請先把 knotebook 加到主畫面，再從主畫面開啟通知。",
+      "unsupported": "這個瀏覽器無法顯示 knotebook 的通知。",
+      "denied": "這個網站的通知已被封鎖。請到瀏覽器的網站設定重新允許，再回到這裡。",
+      "needsReenable": "這台裝置的通知已關閉，需要重新開啟。",
+      "failed": "無法變更通知設定。",
+      "agentSwitch": "也通知給我的 agent 的留言",
+      "agentDescription": "套用到你所有的裝置。"
+    },
+    "sw": {
+      "untitled": "無標題",
+      "uploadBody": "{{file}} 已加入「{{note}}」",
+      "appName": "knotebook",
+      "summary": "{{count}} 則新通知"
+    }
+  }
+}
