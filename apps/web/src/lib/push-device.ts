@@ -55,3 +55,34 @@ export function applicationServerKeyMatches(sub: PushSubscription, publicKey: st
   const b = base64UrlToBytes(publicKey);
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
+
+export type PushToggleReason = "needsHttps" | "addToHomeScreen" | "unsupported" | "serverOff" | "denied" | "needsReenable" | null;
+
+export function pushToggleState(input: {
+  env: PushEnvironment;
+  available: boolean;
+  permission: NotificationPermission;
+  enabledLocal: boolean;
+  hasSubscription: boolean;
+}): { checked: boolean; disabled: boolean; reason: PushToggleReason } {
+  const { env } = input;
+  // The order matters: an iPhone over http reports no PushManager, and "add to Home Screen" would not help there.
+  if (!env.secure) return { checked: false, disabled: true, reason: "needsHttps" };
+  if (env.iosNotStandalone) return { checked: false, disabled: true, reason: "addToHomeScreen" };
+  if (!env.supported) return { checked: false, disabled: true, reason: "unsupported" };
+  if (!input.available) return { checked: false, disabled: true, reason: "serverOff" };
+  if (input.permission === "denied") return { checked: false, disabled: true, reason: "denied" };
+  if (input.enabledLocal && !input.hasSubscription) return { checked: false, disabled: false, reason: "needsReenable" };
+  return { checked: input.enabledLocal && input.hasSubscription, disabled: false, reason: null };
+}
+
+export async function readPushDeviceState(): Promise<{ permission: NotificationPermission; hasSubscription: boolean }> {
+  if (typeof Notification === "undefined") return { permission: "denied", hasSubscription: false };
+  try {
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    const subscription = registration ? await registration.pushManager.getSubscription() : null;
+    return { permission: Notification.permission, hasSubscription: subscription !== null };
+  } catch {
+    return { permission: Notification.permission, hasSubscription: false };
+  }
+}

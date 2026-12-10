@@ -1,11 +1,10 @@
-import "@/i18n/push-strings";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toPushLocale } from "@knotebook/shared";
 import { Button } from "@/components/ui/button";
-import { enablePush, loadPushRuntime, shouldShowPushPrompt } from "@/lib/push-enable";
 import { cn } from "@/lib/utils";
 
+const loadPushRuntime = () => import("@/lib/push-runtime");
 type Runtime = Awaited<ReturnType<typeof loadPushRuntime>>;
 interface CardProps {
   userId: string;
@@ -29,7 +28,7 @@ export function PushPromptCard(props: CardProps) {
 }
 
 function Card({ runtime, userId, layout = "popover" }: CardProps & { runtime: Runtime }) {
-  const { readPushAnswered, readPushEnvironment, markPushAnswered, usePushSettings } = runtime;
+  const { readPushAnswered, readPushEnvironment, markPushAnswered, usePushSettings, enablePush, shouldShowPushPrompt } = runtime;
   const { t, i18n } = useTranslation();
   const [env] = useState(readPushEnvironment);
   // A snapshot: granting changes Notification.permission mid-flight, and a failed attempt must keep the card on screen.

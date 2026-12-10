@@ -1,12 +1,26 @@
 import { PUSH_FOCUS_RESEND_MS, toPushLocale, type PushLocale } from "@knotebook/shared";
 import i18n from "@/i18n";
+// Loaded here so the prompt card and the settings group, which both wait for this chunk, share one copy of the strings.
+import "@/i18n/push-strings";
 import { fetchPushSettings, putPushSubscription } from "@/api/push";
 import { applicationServerKeyMatches, base64UrlToBytes, readPushEnabled } from "./push-device";
 
 // The bell's prompt card reads these through loadPushRuntime(): a static import from the card would split them into a shared chunk
 // whose path adds a preload entry to the entry bundle.
-export { base64UrlToBytes, markPushAnswered, readPushAnswered, readPushEnvironment, writePushEnabled, type PushEnvironment } from "./push-device";
-export { fetchPushSettings, usePushSettings } from "@/api/push";
+export {
+  base64UrlToBytes,
+  markPushAnswered,
+  pushToggleState,
+  readPushAnswered,
+  readPushDeviceState,
+  readPushEnabled,
+  readPushEnvironment,
+  writePushEnabled,
+  type PushEnvironment,
+} from "./push-device";
+export { fetchPushSettings, usePushSettings, useUpdatePushSettings } from "@/api/push";
+// Exposed here so the prompt card and the settings group don't both import push-enable statically, which would split it into a shared chunk.
+export { disablePush, enablePush, shouldShowPushPrompt } from "./push-enable";
 
 export interface PushSyncResult {
   endpoint: string | null;

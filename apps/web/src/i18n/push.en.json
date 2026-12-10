@@ -13,6 +13,7 @@
       "needsHttps": "Browser notifications need this site to be served over HTTPS.",
       "addToHomeScreen": "Add knotebook to your Home Screen first, then turn notifications on from there.",
       "unsupported": "This browser can't show notifications from knotebook.",
+      "serverOff": "Browser notifications aren't available on this site.",
       "denied": "Notifications are blocked for this site. Allow them in your browser's site settings, then come back here.",
       "needsReenable": "Notifications were turned off on this device. Turn them on again.",
       "failed": "Notifications couldn't be changed.",

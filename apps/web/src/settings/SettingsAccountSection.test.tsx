@@ -11,7 +11,7 @@ import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 
 // Three password forms (#187; since #247 on the sign-in page `/settings/login` = `SettingsLoginSection`): `hasPassword === false`
 // -> `ChangePasswordForm` isn't rendered; when password sign-in is effectively on, an "add a password" form renders instead, when off only the explanation.
-// The account info page (`SettingsAccountSection`) has only three blocks: avatar, display name and URL name.
+// The account info page (`SettingsAccountSection`) has only four blocks: avatar, display name, URL name and browser notifications.
 // Runs through the real `AppRoutes` (same convention as SettingsModal.test.tsx / SettingsUsersSection.test.tsx,
 // not rebuilding an equivalent tree) - it verifies the wiring. The fetch stub follows `SettingsUsersSection.test.tsx`.
 
@@ -218,7 +218,7 @@ describe("SettingsAccountSection - URL name field (#122)", () => {
     expect(input).not.toBeDisabled();
   });
 
-  it("account info page has three blocks in order: avatar, display name, URL name (password, sign-in methods, tokens and usage moved elsewhere, #247)", async () => {
+  it("account info page has four blocks in order: avatar, display name, URL name, browser notifications (password, sign-in methods, tokens and usage moved elsewhere, #247)", async () => {
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const res = baseFetchHandlers(PASSWORD_USER)(String(input), (init?.method ?? "GET").toUpperCase());
       if (res) return Promise.resolve(res);
@@ -236,7 +236,9 @@ describe("SettingsAccountSection - URL name field (#122)", () => {
     const h1 = await screen.findByRole("heading", { level: 1, name: "Account info" });
     // Scope to the page itself (SettingsPage root = the parent of the header with the h1): Radix DialogTitle is also an h2, and scanning the whole page would pick it up.
     const page = h1.closest("header")!.parentElement!;
-    expect(within(page).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Profile picture", "Display name", "URL name"]);
+    // The browser notifications block waits for the lazy push runtime.
+    await within(page).findByRole("heading", { level: 2, name: "Browser notifications" });
+    expect(within(page).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Profile picture", "Display name", "URL name", "Browser notifications"]);
   });
 
   it("rename success: PATCH body sent normalized, invalidateQueries clears **everything** (no filter), after the clear-all refetch the screen shows the new value plus a success toast", async () => {

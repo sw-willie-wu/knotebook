@@ -5,9 +5,12 @@ import {
   pushAnsweredKey,
   pushEnabledKey,
   readPushAnswered,
+  pushToggleState,
+  readPushDeviceState,
   readPushEnabled,
   readPushEnvironment,
   writePushEnabled,
+  type PushEnvironment,
 } from "./push-device";
 import { fakeSubscription, installFakePush, PUSH_KEY_A, PUSH_KEY_B } from "@/test/push-fixtures";
 
@@ -78,5 +81,79 @@ describe("applicationServerKeyMatches", () => {
   it("a subscription without a key never matches", () => {
     const sub = fakeSubscription();
     expect(applicationServerKeyMatches(sub as unknown as PushSubscription, PUSH_KEY_A)).toBe(false);
+  });
+});
+
+describe("pushToggleState", () => {
+  const ok: PushEnvironment = { secure: true, iosNotStandalone: false, supported: true };
+  const base = { env: ok, available: true, permission: "default" as NotificationPermission, enabledLocal: false, hasSubscription: false };
+
+  it("a plain default state is operable and unchecked", () => {
+    expect(pushToggleState(base)).toEqual({ checked: false, disabled: false, reason: null });
+  });
+
+  it("an insecure context needs HTTPS", () => {
+    expect(pushToggleState({ ...base, env: { ...ok, secure: false } })).toEqual({ checked: false, disabled: true, reason: "needsHttps" });
+  });
+
+  it("http wins over iOS-not-standalone", () => {
+    const env = { secure: false, iosNotStandalone: true, supported: false };
+    expect(pushToggleState({ ...base, env }).reason).toBe("needsHttps");
+  });
+
+  it("iOS outside the home screen asks for the home screen even without PushManager", () => {
+    const env = { secure: true, iosNotStandalone: true, supported: false };
+    expect(pushToggleState({ ...base, env })).toEqual({ checked: false, disabled: true, reason: "addToHomeScreen" });
+  });
+
+  it("an unsupported browser is disabled", () => {
+    expect(pushToggleState({ ...base, env: { ...ok, supported: false } })).toEqual({ checked: false, disabled: true, reason: "unsupported" });
+  });
+
+  it("a server without push says the site has it off", () => {
+    expect(pushToggleState({ ...base, available: false })).toEqual({ checked: false, disabled: true, reason: "serverOff" });
+  });
+
+  it("denied is disabled and unchecked even when the flag is on", () => {
+    expect(pushToggleState({ ...base, permission: "denied", enabledLocal: true, hasSubscription: true })).toEqual({
+      checked: false,
+      disabled: true,
+      reason: "denied",
+    });
+  });
+
+  it("the flag without a subscription needs re-enabling and stays operable", () => {
+    expect(pushToggleState({ ...base, permission: "granted", enabledLocal: true, hasSubscription: false })).toEqual({
+      checked: false,
+      disabled: false,
+      reason: "needsReenable",
+    });
+  });
+
+  it("is checked only with both the flag and a subscription", () => {
+    expect(pushToggleState({ ...base, permission: "granted", enabledLocal: true, hasSubscription: true })).toEqual({ checked: true, disabled: false, reason: null });
+    expect(pushToggleState({ ...base, permission: "granted", enabledLocal: false, hasSubscription: true }).checked).toBe(false);
+  });
+});
+
+describe("readPushDeviceState", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reports the permission and the actual browser subscription", async () => {
+    const fake = installFakePush({ permission: "granted", subscription: fakeSubscription({ key: PUSH_KEY_A }) });
+    expect(await readPushDeviceState()).toEqual({ permission: "granted", hasSubscription: true });
+    fake.state.subscription = null;
+    expect(await readPushDeviceState()).toEqual({ permission: "granted", hasSubscription: false });
+    fake.restore();
+  });
+
+  it("without a registration there is no subscription", async () => {
+    const fake = installFakePush({ permission: "default", registration: false });
+    expect(await readPushDeviceState()).toEqual({ permission: "default", hasSubscription: false });
+    fake.restore();
+  });
+
+  it("a browser without the APIs reads as denied with no subscription", async () => {
+    expect(await readPushDeviceState()).toEqual({ permission: "denied", hasSubscription: false });
   });
 });

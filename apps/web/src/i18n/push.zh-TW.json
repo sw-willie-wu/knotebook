@@ -13,6 +13,7 @@
       "needsHttps": "瀏覽器通知需要這個網站使用 HTTPS。",
       "addToHomeScreen": "請先把 knotebook 加到主畫面，再從主畫面開啟通知。",
       "unsupported": "這個瀏覽器無法顯示 knotebook 的通知。",
+      "serverOff": "這個站台沒有開放瀏覽器通知。",
       "denied": "這個網站的通知已被封鎖。請到瀏覽器的網站設定重新允許，再回到這裡。",
       "needsReenable": "這台裝置的通知已關閉，需要重新開啟。",
       "failed": "無法變更通知設定。",

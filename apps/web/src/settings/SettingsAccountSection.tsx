@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { useSession } from "@/auth/useSession";
 import { AvatarSection } from "./AvatarSection";
+import { BrowserNotificationsGroup } from "./BrowserNotificationsGroup";
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
 import "@/i18n/management-strings";
 
@@ -146,11 +147,13 @@ function HandleSection() {
 
 export function SettingsAccountSection() {
   const { t } = useTranslation();
+  const { user } = useSession();
   return (
     <SettingsPage title={t("settings.nav.account")} description={t("settings.account.description")}>
       <AvatarSection />
       <DisplayNameSection />
       <HandleSection />
+      {user && <BrowserNotificationsGroup userId={user.id} />}
     </SettingsPage>
   );
 }
