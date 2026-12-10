@@ -11,6 +11,8 @@ export interface NotificationSocketHandlers {
   onMessage: () => void;
   onConnected: () => void;
   onFocus: () => void;
+  onReady?: (send: (data: string) => void) => void;
+  onClosed?: () => void;
   /** One cheap authenticated REST call, made after a 4401 to tell "re-login replaced the session" from "signed out". */
   probe: () => Promise<SessionProbe>;
 }
@@ -20,6 +22,8 @@ export interface SocketLike {
   onmessage: ((event: { data: unknown }) => void) | null;
   onclose: ((event: { code: number }) => void) | null;
   onerror: ((event: unknown) => void) | null;
+  send(data: string): void;
+  readyState: number;
   close: () => void;
 }
 
@@ -67,14 +71,20 @@ export function startNotificationSocket(handlers: NotificationSocketHandlers, op
       try {
         const message = JSON.parse(String(event.data)) as { type?: unknown };
         if (message.type === "notification") handlers.onMessage();
+        else if (message.type === "ready") {
+          handlers.onReady?.((data) => {
+            if (ws.readyState === 1) ws.send(data);
+          });
+        }
       } catch {
-        // The server only ever sends the one message; anything else is ignored.
+        // Unknown or malformed messages are ignored so an older client survives a newer server.
       }
     };
     ws.onerror = () => {};
     ws.onclose = (event) => {
       if (socket !== ws) return;
       socket = null;
+      handlers.onClosed?.();
       const lived = openedAt === null ? 0 : now() - openedAt;
       openedAt = null;
       if (stopped) return;
@@ -114,6 +124,7 @@ export function startNotificationSocket(handlers: NotificationSocketHandlers, op
       ws.onclose = null;
       ws.onmessage = null;
       ws.close();
+      handlers.onClosed?.();
     }
   }
 

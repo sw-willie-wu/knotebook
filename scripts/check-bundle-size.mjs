@@ -68,6 +68,9 @@ export const NOTIFICATIONSLAZY_RE = /^NotificationsLazy-[A-Za-z0-9_-]+\.js$/;
 // A notifications.* key that lives only in notifications.en.json: in entry or NotePage means notifications-strings is statically imported there,
 // and it must stay reachable from the NotificationsLazy chunk or the list would render raw keys.
 export const NOTIFICATIONS_I18N_MARKER = 'cantOpen';
+// The push runtime is the only entry-side import of push code; PUSH_I18N_MARKER catches the push strings or the settings/prompt UI being pulled into the entry.
+export const PUSH_RUNTIME_RE = /^push-runtime-[A-Za-z0-9_-]+\.js$/;
+export const PUSH_I18N_MARKER = 'needsReenable';
 // Presence only catches the whole group merging back or a rename; UPLOAD_LIST_I18N_MARKER catches a static import of the list or its strings.
 export const UPLOADSLAZY_RE = /^UploadsLazy-[A-Za-z0-9_-]+\.js$/;
 // An uploadList.* key that lives only in upload-list.en.json: in entry or NotePage means upload-list-strings is statically imported there,
@@ -425,6 +428,19 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     );
   }
 
+  if (!names.some(name => PUSH_RUNTIME_RE.test(name))) {
+    throw new Error(
+      `找不到瀏覽器通知同步的 lazy chunk（push-runtime-<hash>.js）——最可能的原因是 \`@/lib/push-runtime\` 被 \`import()\` 以外的地方靜態 import、整組併回 entry；` +
+        `若是 rollup 改了 chunk 命名慣例，請更新本檢查的 pattern，不要刪檢查`
+    );
+  }
+  if (entrySource.includes(PUSH_I18N_MARKER)) {
+    throw new Error(
+      `entry chunk ${entryName} 含瀏覽器通知字串包的鍵名 ${PUSH_I18N_MARKER}——\`@/i18n/push-strings\`（或 import 它的詢問卡／設定區模組）被首包靜態 import；` +
+        `瀏覽器通知的字串與介面只能經 lazy chunk 載入`
+    );
+  }
+
   if (readFileSync(join(assetsDir, entryName), 'utf8').includes(UPLOAD_RUNNER_MARKER)) {
     throw new Error(
       `entry chunk ${entryName} 含上傳執行模組的字串 ${JSON.stringify(UPLOAD_RUNNER_MARKER)}——\`@/uploads/upload-runner\` 被首包靜態 import；` +
@@ -617,11 +633,33 @@ export function checkNotePageStringPacks(assetsDir, notePageChunks) {
   }
 }
 
+// Looks at the dist root, not assets/: the worker is served at a fixed URL so its scope is the whole site.
+// Never add a fetch handler: it would let a stale worker serve old pages after a deploy.
+export function checkServiceWorker(distDir) {
+  let source;
+  try {
+    source = readFileSync(join(distDir, 'sw.js'), 'utf8');
+  } catch {
+    throw new Error(`dist 根目錄沒有 sw.js（${distDir}）——service worker 沒建出來，或建到別處去了`);
+  }
+  if (/(^|[;}])\s*(import\s*[{*"']|import\s+\w|export\b)/m.test(source)) {
+    throw new Error('sw.js 含頂層 import／export：它必須是 classic script（iife），不能是 ES module');
+  }
+  const compact = source.replace(/\s+/g, '');
+  if (/addEventListener\((["'`])fetch\1/.test(compact) || /\bonfetch\b/.test(compact)) {
+    throw new Error('sw.js 含 fetch handler：service worker 不能攔截 fetch（舊頁面會在部署後被釘住）');
+  }
+  if (source.includes('process.env')) {
+    throw new Error('sw.js 含 process.env：worker 裡沒有 process，建置時要 define 掉');
+  }
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const assetsDir = join(process.cwd(), 'apps', 'web', 'dist', 'assets');
   try {
     const result = checkBundleSize(assetsDir);
     checkNotePageStringPacks(assetsDir, result.notePageChunks);
+    checkServiceWorker(join(process.cwd(), 'apps', 'web', 'dist'));
     console.log(
       `bundle OK：entry ${result.entryName} = ${result.entryBytes} bytes（上限 ${MAX_ENTRY_BYTES}）；` +
         `lazy chunk：${result.notePageChunks.join(', ')}、${result.mermaidChunks.join(', ')}、${result.shikiChunks.join(', ')}、` +

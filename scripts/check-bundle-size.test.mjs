@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize } from './check-bundle-size.mjs';
+import { AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
 
 // pins the default cap of 750 KiB (reason in the constant's comment in check-bundle-size.mjs; the next two cases pass 700 * 1024 explicitly to test the judgement itself, independent of the default).
 test('default entry size cap is 750 KiB', () => {
@@ -21,6 +21,9 @@ const COMMENTS_PACK = { 'CommentsLazy-Ccc000.js': `const c={${COMMENTS_I18N_MARK
 
 // Fake chunk for the notification list, carrying its string pack's marker (NotificationsLazy-<hash>.js in a real build).
 const NOTIFICATIONS_PACK = { 'NotificationsLazy-Nnn000.js': `const n={${NOTIFICATIONS_I18N_MARKER}:"x"}` };
+
+// Fake chunk for the push runtime (push-runtime-<hash>.js in a real build).
+const PUSH_PACK = { 'push-runtime-Ppp000.js': 'export const syncPush=1' };
 
 // Fake chunk for the upload indicator's list, carrying its string pack's marker (UploadsLazy-<hash>.js in a real build).
 const UPLOADS_PACK = { 'UploadsLazy-Uuu000.js': `const u={${UPLOAD_LIST_I18N_MARKER}:"x"}` };
@@ -38,7 +41,7 @@ const MATH_PACK = {
 };
 
 const MARKER_BASE = {
-  ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...UPLOADS_PACK,
+  ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK,
   ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   'index-Abc123.js': 100, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10, 'AdminSections-Mno345.js': 10,
   'PresentationOverlay-Pqr678.js': 10, 'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10,
@@ -72,7 +75,7 @@ test('entry within the cap and a NotePage chunk present -> passes and reports a 
     'ShortcutsLazy-Kkk000.js': 10_000,
     'TourLazy-Tou000.js': 12_000,
     'BodySearchLazy-Bbb000.js': 8_000,
-    ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...UPLOADS_PACK,
+    ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK,
     ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
     'index-Abc123.css': 50_000, // css is not an entry chunk; the pattern only matches .js
   });
@@ -714,7 +717,7 @@ test('entry CSS contains .reveal-viewport (reveal.css entered the entry) -> thro
   const base = {
     'index-Abc123.js': 100, 'NotePage-Def456.js': 10, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10,
     'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10, 'PresentationOverlay-Pqr678.js': 10, 'TrashLazy-Ttt000.js': 10,
-    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
+    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   };
   const bad = fakeAssets({ ...base, 'index-Css111.css': '.x{}.reveal-viewport{color:#000}' });
   try {
@@ -733,7 +736,7 @@ test('entry CSS contains .reveal-viewport (reveal.css entered the entry) -> thro
 test('the reveal-viewport string is only allowed in PresentationOverlay-*.js: inside the overlay passes, inside NotePage throws (reveal.js statically imported into NotePage)', () => {
   const base = {
     'index-Abc123.js': 100, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10, 'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10,
-    'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
+    'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   };
   const ok = fakeAssets({ ...base, 'NotePage-Def456.js': 'x', 'PresentationOverlay-Pqr678.js': 'e.classList.add("reveal-viewport")' });
   try {
@@ -753,7 +756,7 @@ test('the static import closure (including indirect) of the presentation chunk r
   const base = {
     'index-Abc123.js': 100, 'NotePage-Def456.js': 10, 'mermaid.core-Ghi789.js': 10, 'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10,
     'shiki-Jkl012.js': 'export const s=1', 'bundle-full-Zz9.js': 'export const b=1', 'TrashLazy-Ttt000.js': 10,
-    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
+    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   };
   const indirect = fakeAssets({ ...base, 'PresentationOverlay-Pqr678.js': 'import{a}from"./mid-Q1.js";', 'mid-Q1.js': 'import{b}from"./bundle-full-Zz9.js";export const a=1' });
   try {
@@ -1234,6 +1237,31 @@ test('NOTIFICATIONS_I18N_MARKER is a notifications.* key in notifications.en.jso
   assert.equal(read('en.json').notifications, undefined);
 });
 
+test('push runtime chunk missing -> throws', () => {
+  const files = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
+  delete files['push-runtime-Ppp000.js'];
+  const { assets, cleanup } = fakeAssets(files);
+  try {
+    assert.throws(() => checkBundleSize(assets), /push-runtime/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('push string pack key in the entry chunk -> throws', () => {
+  const { assets, cleanup } = fakeAssets({ ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x', 'index-Abc123.js': `const s={${PUSH_I18N_MARKER}:"x"}` });
+  try {
+    assert.throws(() => checkBundleSize(assets), (err) => err.message.includes('index-Abc123.js') && err.message.includes(PUSH_I18N_MARKER));
+  } finally {
+    cleanup();
+  }
+});
+
+test('PUSH_I18N_MARKER is a settings key in push.en.json', () => {
+  const pack = JSON.parse(readFileSync(fileURLToPath(new URL('../apps/web/src/i18n/push.en.json', import.meta.url)), 'utf8'));
+  assert.equal(typeof pack.push?.settings?.[PUSH_I18N_MARKER], 'string');
+});
+
 test('upload list chunk missing -> throws', () => {
   const files = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
   delete files['UploadsLazy-Uuu000.js'];
@@ -1300,3 +1328,56 @@ test('UPLOAD_RUNNER_MARKER is a string literal in upload-runner.ts and appears i
   const others = walk(fileURLToPath(src)).filter(p => /\.(tsx?|json)$/.test(p) && !/\.test\.tsx?$/.test(p) && !p.endsWith(join('uploads', 'upload-runner.ts')));
   for (const path of others) assert.doesNotMatch(readFileSync(path, 'utf8'), literal, path);
 });
+
+function fakeDist(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'sw-check-'));
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+const SW_OK = '(function(){"use strict";self.addEventListener("push",function(){});self.addEventListener("notificationclick",function(){})})();';
+
+test('checkServiceWorker: a classic script with only push and notificationclick passes', () => {
+  const { dir, cleanup } = fakeDist({ 'sw.js': SW_OK });
+  try {
+    assert.doesNotThrow(() => checkServiceWorker(dir));
+  } finally {
+    cleanup();
+  }
+});
+
+test('checkServiceWorker: importScripts( and identifiers starting with import/export are not imports', () => {
+  const { dir, cleanup } = fakeDist({ 'sw.js': SW_OK + 'importScripts("x.js");importantX();exportList();a.export=1;' });
+  try {
+    assert.doesNotThrow(() => checkServiceWorker(dir));
+  } finally {
+    cleanup();
+  }
+});
+
+test('checkServiceWorker: a missing sw.js is rejected', () => {
+  const { dir, cleanup } = fakeDist({});
+  try {
+    assert.throws(() => checkServiceWorker(dir), /sw\.js/);
+  } finally {
+    cleanup();
+  }
+});
+
+for (const [label, source] of [
+  ['a top-level import', 'import{a}from"./x.js";' + SW_OK],
+  ['a top-level export', SW_OK + 'export{};'],
+  ['a double-quoted fetch listener', SW_OK + 'self.addEventListener("fetch",function(){});'],
+  ['a single-quoted fetch listener with spacing', SW_OK + "self.addEventListener( 'fetch' ,function(){});"],
+  ['an onfetch assignment', SW_OK + 'self.onfetch = function(){};'],
+  ['process.env', SW_OK + 'if(process.env.NODE_ENV!=="production"){}'],
+]) {
+  test(`checkServiceWorker: ${label} is rejected`, () => {
+    const { dir, cleanup } = fakeDist({ 'sw.js': source });
+    try {
+      assert.throws(() => checkServiceWorker(dir));
+    } finally {
+      cleanup();
+    }
+  });
+}
