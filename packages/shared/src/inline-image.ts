@@ -118,6 +118,11 @@ const isTinyDimension = (v: string | null): boolean => {
   return Number.isFinite(n) && n <= 2;
 };
 
+/** A spacer or tracking pixel: a `width` or `height` attribute of 2 or less. */
+export function isTinyImage(img: Element): boolean {
+  return isTinyDimension(img.getAttribute("width")) || isTinyDimension(img.getAttribute("height"));
+}
+
 // Spacer and tracking pixels would otherwise become 32px blank cell images. An address writes would refuse (`file:` from a
 // desktop app's HTML, `javascript:`) is left unmarked, so the parse rule drops the image instead of storing a broken one.
 // `base` resolves relative addresses, as for isSafeMediaUrl.
@@ -127,7 +132,7 @@ export function markCellImagesInHtml(html: string, base: string): string {
   body.innerHTML = html;
   let changed = false;
   for (const img of body.querySelectorAll(CELL_IMG_SELECTOR)) {
-    if (isTinyDimension(img.getAttribute("width")) || isTinyDimension(img.getAttribute("height"))) continue;
+    if (isTinyImage(img)) continue;
     if (!isSafeMediaUrl(img.getAttribute("src") ?? "", base)) continue;
     if (mark(img)) changed = true;
   }

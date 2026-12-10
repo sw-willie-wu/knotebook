@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { BlockNoteEditor, defaultBlockSpecs, defaultInlineContentSpecs, type PartialBlock } from "@blocknote/core";
 import { createHeadlessNoteSchema } from "@knotebook/shared";
-import { classifyMediaTransfer, containsMediaDataUrl, noteSchema } from "./schema";
+import { classifyMediaTransfer, containsMediaDataUrl, htmlHasTextBeyondImages, imageDataUrlMime, noteSchema } from "./schema";
 import { integrity, mountEditor, P, row, type AnyEditor, type PartialBlockLike } from "@/test/columns-fixtures";
 
 /**
@@ -112,6 +112,34 @@ describe("containsMediaDataUrl", () => {
   });
 });
 
+describe("imageDataUrlMime", () => {
+  it("returns the lower-cased image type of a data URL, base64 or not", () => {
+    expect(imageDataUrlMime("data:image/png;base64,AAA")).toBe("image/png");
+    expect(imageDataUrlMime(" DATA:Image/SVG+xml,%3Csvg/%3E")).toBe("image/svg+xml");
+  });
+
+  it("anything else is null", () => {
+    expect(imageDataUrlMime("data:video/mp4;base64,AAA")).toBeNull();
+    expect(imageDataUrlMime("https://example.com/a.png")).toBeNull();
+    expect(imageDataUrlMime("")).toBeNull();
+    expect(imageDataUrlMime(null)).toBeNull();
+  });
+});
+
+describe("htmlHasTextBeyondImages", () => {
+  it("images alone, with alt text, whitespace, comments or a style sheet: no", () => {
+    expect(htmlHasTextBeyondImages('<meta charset="utf-8"><img src="https://example.com/a.png" alt="A photo">')).toBe(false);
+    expect(htmlHasTextBeyondImages("<html><body>\r\n<!--StartFragment--><img src=a.png>&nbsp;\u200b<!--EndFragment--></body></html>")).toBe(false);
+    expect(htmlHasTextBeyondImages("<style>p { color: red }</style><img src=a.png>")).toBe(false);
+    expect(htmlHasTextBeyondImages("")).toBe(false);
+  });
+
+  it("any visible text: yes", () => {
+    expect(htmlHasTextBeyondImages('<p>Caption</p><img src="a.png">')).toBe(true);
+    expect(htmlHasTextBeyondImages("<p>只有文字</p>")).toBe(true);
+  });
+});
+
 describe("classifyMediaTransfer (four rules)", () => {
   describe("data URL -> \"dataUrl\"", () => {
     it("text/html fragment carrying a data URL (the common shape when copying an image from a web page)", () => {
@@ -153,6 +181,38 @@ describe("classifyMediaTransfer (four rules)", () => {
       ).toBe("dataUrl");
     });
 
+    describe("uploadHtmlDataImages (paste)", () => {
+      const options = { uploadHtmlDataImages: true };
+
+      it("image data URLs that are all <img> sources in text/html pass: the paste handler uploads them", () => {
+        expect(classifyMediaTransfer(transfer({ html: '<p>a</p><img src="data:image/png;base64,AAA">', text: "a" }), options)).toBeNull();
+      });
+
+      it("a data URL anywhere else in the HTML still blocks", () => {
+        expect(classifyMediaTransfer(transfer({ html: '<video src="data:video/mp4;base64,AAA"></video>' }), options)).toBe("dataUrl");
+        expect(classifyMediaTransfer(transfer({ html: '<img src="data:image/png;base64,AAA"><img srcset="data:image/png;base64,BBB 2x">' }), options)).toBe(
+          "dataUrl",
+        );
+        expect(classifyMediaTransfer(transfer({ html: '<img src="data:video/mp4;base64,AAA">' }), options)).toBe("dataUrl");
+      });
+
+      it("text/plain, text/markdown and blocknote/html still block", () => {
+        expect(classifyMediaTransfer(transfer({ html: '<img src="data:image/png;base64,AAA">', text: "data:image/png;base64,AAA" }), options)).toBe("dataUrl");
+        expect(classifyMediaTransfer(transfer({ markdown: "![a](data:image/png;base64,AAA)" }), options)).toBe("dataUrl");
+        expect(classifyMediaTransfer(transfer({ blocknoteHtml: '<img src="data:image/png;base64,AAA">' }), options)).toBe("dataUrl");
+      });
+
+      it("with a file the data URL rule is unchanged", () => {
+        expect(
+          classifyMediaTransfer(transfer({ files: [file("a.png", "image/png")], types: ["text/html", "Files"], html: '<img src="data:image/png;base64,AAA">' }), options),
+        ).toBe("dataUrl");
+      });
+
+      it("without the option (drops) the HTML data URL blocks", () => {
+        expect(classifyMediaTransfer(transfer({ html: '<img src="data:image/png;base64,AAA">' }))).toBe("dataUrl");
+      });
+    });
+
     it("vscode-editor-data is deliberately not scanned for data URLs: even a data URL inside it doesn't count as dataUrl", () => {
       expect(
         classifyMediaTransfer(
@@ -162,7 +222,7 @@ describe("classifyMediaTransfer (four rules)", () => {
     });
   });
 
-  describe("File present and types contain any of the first five acceptedMIMETypes -> \"textRepresentation\"", () => {
+  describe("File present and types contain a format BlockNote ranks before Files -> \"textRepresentation\" unless image files come with only HTML or plain text", () => {
     const image = () => [file("a.png", "image/png")];
 
     it("vscode-editor-data", () => {
@@ -183,24 +243,31 @@ describe("classifyMediaTransfer (four rules)", () => {
       );
     });
 
-    it("text/html", () => {
-      expect(classifyMediaTransfer(transfer({ files: image(), types: ["text/html"] }))).toBe("textRepresentation");
+    it("image files + image-only text/html (a browser's Copy image) -> pasteFiles", () => {
+      expect(classifyMediaTransfer(transfer({ files: image(), types: ["text/html", "Files"], html: '<img src="https://example.com/photo.png" alt="photo">' }))).toBe(
+        "pasteFiles",
+      );
     });
 
-    it("text/plain", () => {
-      expect(classifyMediaTransfer(transfer({ files: image(), types: ["text/plain"] }))).toBe("textRepresentation");
+    it("image files + text/plain (a file manager's file name, a chat app's link) -> pasteFiles", () => {
+      expect(classifyMediaTransfer(transfer({ files: image(), types: ["text/plain", "Files"], text: "a.png" }))).toBe("pasteFiles");
+      expect(classifyMediaTransfer(transfer({ files: image(), types: ["text/plain", "text/uri-list", "Files"], text: "a.png" }))).toBe("pasteFiles");
     });
 
-    it("all-image files + text/html with an ordinary https src (not a data URL) -> still textRepresentation (this rule takes priority over the image-file rule)", () => {
+    it("image files + text/html carrying text beyond its images (Word adds a picture of the selection) -> pasteText", () => {
       expect(
-        classifyMediaTransfer(
-          transfer({
-            files: image(),
-            types: ["text/html"],
-            html: '<img src="https://example.com/photo.png">',
-          }),
-        ),
-      ).toBe("textRepresentation");
+        classifyMediaTransfer(transfer({ files: image(), types: ["text/plain", "text/html", "Files"], html: '<p>Paragraph one.</p><img src="file:///C:/x.png">', text: "Paragraph one." })),
+      ).toBe("pasteText");
+    });
+
+    it("an image file mixed with another accepted file + text/html -> still textRepresentation", () => {
+      expect(classifyMediaTransfer(transfer({ files: [file("a.png", "image/png"), file("b.pdf", "application/pdf")], types: ["text/html"], html: "<img src=a.png>" }))).toBe(
+        "textRepresentation",
+      );
+    });
+
+    it("image files + text/html + one of the other formats -> still textRepresentation", () => {
+      expect(classifyMediaTransfer(transfer({ files: image(), types: ["text/html", "blocknote/html"], html: "<img src=a.png>" }))).toBe("textRepresentation");
     });
 
     it("without a File it doesn't count even if types contain these formats: a File is required first", () => {

@@ -9,7 +9,11 @@ Releases before 0.18 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- **Copied images paste and drop as uploads** (#632). An image copied with a browser's or chat app's **Copy image**, an image file copied in a file manager, and an image dragged off a web page are uploaded, in a paragraph or a table cell, instead of being refused with "save it as a file first"; text that comes with the image is ignored. When the copied HTML has text of its own (Word can add a picture of the selection as a file), the text is pasted and the file is ignored.
+
+- **Pasted text keeps its images** (#635). Text with images no longer loses them when it contains `snake_case` words or backticks; an image embedded in the copied HTML as a `data:` URL is uploaded instead of blocking the whole paste; and images that point at the copying computer (`file:` addresses, as Word's do, or `blob:`) are left out with a toast instead of saving a broken block with a local path. See [Uploads](docs/known-limitations/uploads.md) for what is still left out.
 
 ## [0.20.0] - 2026-12-09
 

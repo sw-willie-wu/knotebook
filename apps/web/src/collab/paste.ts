@@ -8,9 +8,13 @@
  * hand back unchanged for in-app copies, files, non-markdown VS Code pastes, the cursor inside a code block, and HTML whose text has no markdown structure.
  */
 
+import { isTinyImage } from "@knotebook/shared";
 import { collectBlockIds, convertPastedMermaidBlocks, type MermaidPasteEditor } from "./mermaid-paste";
 import { pasteImageBlockIntoCell } from "./cell-image/image-block-paste";
 import { htmlHasCellImages, withCellImageMarking } from "./cell-image/paste-marking";
+import { IMAGE_TAG_RE, parseDetachedHtml } from "./detached-html";
+import { createPastedImages, type PastedImageEditor } from "./pasted-images";
+import { imageDataUrlMime } from "./schema";
 
 // `mode` is a VS Code languageId (`.md` gives `markdown`); `md` doesn't occur in practice and `mdx` only with the MDX extension, but both are harmless.
 // Not covered, so still code blocks: `quarto`, `rmd`, `mdc`, and `plaintext` when there is no language association.
@@ -45,11 +49,44 @@ export function hasMarkdownStructure(text: string): boolean {
 export function isSingleCodeBlockHtml(html: string): boolean {
   if (!html.includes("<pre")) return false;
 
-  const body = new DOMParser().parseFromString(html, "text/html").body;
+  const body = parseDetachedHtml(html).body;
   const codeBlocks = body.querySelectorAll("pre > code");
   if (codeBlocks.length !== 1) return false;
 
   return body.textContent?.trim() === codeBlocks[0]?.textContent?.trim();
+}
+
+// `data:` images count: the paste handler uploads them. `file:`/`blob:` ones count too: only the HTML path removes them
+// with a toast, the markdown path would lose them silently. Spacer pixels carry nothing.
+function needsHtmlPath(img: Element): boolean {
+  if (isTinyImage(img)) return false;
+  const src = img.getAttribute("src") ?? "";
+  if (imageDataUrlMime(src) !== null) return true;
+  try {
+    const protocol = new URL(src, document.baseURI).protocol;
+    return ["http:", "https:", "file:", "blob:"].includes(protocol);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * #635: the HTML wins when it has an image to keep: `text/plain` has only the images' alt text, and BlockNote's markdown
+ * detection fires on incidental `_…_` or backtick pairs. Unless the plain text has markdown structure that the HTML
+ * doesn't carry as elements (a raw markdown viewer's literal `# Title` lines).
+ */
+export function imagesPreferHtml(data: DataTransfer | null): boolean {
+  if (!data || !Array.from(data.types ?? []).includes("text/html")) return false;
+  try {
+    const html = data.getData("text/html");
+    if (!IMAGE_TAG_RE.test(html)) return false;
+    const body = parseDetachedHtml(html).body;
+    if (!Array.from(body.querySelectorAll("img[src]")).some(needsHtmlPath)) return false;
+    if (!hasMarkdownStructure(normalizeLineEndings(data.getData("text/plain")))) return true;
+    return body.querySelector("h1,h2,h3,h4,h5,h6,ul,ol,pre,table,blockquote") !== null;
+  } catch {
+    return false;
+  }
 }
 
 function shouldForceHtmlPaste(data: DataTransfer | null): boolean {
@@ -101,6 +138,7 @@ export function decideMarkdownPaste(data: DataTransfer | null, isInCodeBlock: bo
 
   if (types.includes("text/html")) {
     if (htmlHasCellImages(data)) return null;
+    if (imagesPreferHtml(data)) return null;
     if (shouldForceHtmlPaste(data)) return null;
     if (!hasMarkdownStructure(source)) return null;
   }
@@ -123,6 +161,8 @@ export interface PasteTargetEditor extends MermaidPasteEditor {
   pasteMarkdown: (markdown: string) => void;
   tryParseHTMLToBlocks(html: string): Array<{ type: string; props?: Record<string, unknown>; children?: unknown[] }>;
   transact: <T>(callback: (tr: PasteTransaction) => T) => T;
+  uploadFile?: PastedImageEditor["uploadFile"];
+  removeBlocks?: PastedImageEditor["removeBlocks"];
 }
 
 type DefaultPasteHandler = (options?: {
@@ -170,8 +210,13 @@ export function combinePasteHooks(...hooks: PasteConversionHook[]): PasteConvers
   };
 }
 
+export interface PasteImageOptions {
+  /** Called once per paste that had to leave images out (local addresses, data URLs that can't be uploaded). */
+  onImagesDropped?: () => void;
+}
+
 // BlockNote calls `event.preventDefault()` before this handler, so an uncaught exception makes the paste do nothing: the body is wrapped in try/catch and falls back to the default flow.
-export function createMarkdownPasteHandler(hook?: PasteConversionHook) {
+export function createMarkdownPasteHandler(hook?: PasteConversionHook, imageOptions: PasteImageOptions = {}) {
   return ({
     event,
     editor,
@@ -218,24 +263,35 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook) {
       }
     };
 
+    const images = createPastedImages(editor, document.baseURI);
+    const prepareHtml = (html: string): string => images.prepare(html);
+    const finishImages = (): void => {
+      try {
+        if (images.finish() > 0) imageOptions.onImagesDropped?.();
+      } catch {
+      }
+    };
+
     // `defaultPasteHandler()` must stay outside the try and be called exactly once: it can throw itself (BlockNote runs an unguarded `JSON.parse` on `vscode-editor-data`);
     // inside the try the catch would call it a second time, throw again, and the paste would do nothing.
     if (markdown === null) {
       // If the HTML is itself a code block, prefer HTML, otherwise markdown-looking plain text wins and a `# comment` becomes a big heading.
       // HTML with cell images too: BlockNote's markdown branch pastes `text/plain` and drops the HTML with its images.
-      const force = shouldForceHtmlPaste(event.clipboardData) || htmlHasCellImages(event.clipboardData);
+      const force = shouldForceHtmlPaste(event.clipboardData) || htmlHasCellImages(event.clipboardData) || imagesPreferHtml(event.clipboardData);
       const options = force ? { prioritizeMarkdownOverHTML: false } : undefined;
-      const handled = withCellImageMarking(editor, () => defaultPasteHandler(options));
+      const handled = withCellImageMarking(editor, () => defaultPasteHandler(options), prepareHtml);
+      finishImages();
       convertFenceBlocks(); // the default flow can also insert ```mermaid or ```math (it parses plain text as markdown itself)
       convertSiteLinks();
       return handled;
     }
 
     try {
-      withCellImageMarking(editor, () => editor.pasteMarkdown(markdown));
+      withCellImageMarking(editor, () => editor.pasteMarkdown(markdown), prepareHtml);
     } catch {
       // Some content may already be inserted, so don't fall back to the default flow (it would paste again on top); report handled.
     }
+    finishImages();
     convertFenceBlocks();
     convertSiteLinks();
     return true;

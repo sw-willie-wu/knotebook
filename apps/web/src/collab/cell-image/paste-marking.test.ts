@@ -537,3 +537,47 @@ describe("cell images in pasted content", () => {
     });
   });
 });
+
+describe("withCellImageMarking when it doesn't wrap the prototype methods", () => {
+  const prepare = (html: string) => html.replace(/<img[^>]*>/g, "");
+
+  function plainEditor() {
+    const pasteHTML = vi.fn();
+    const pasteMarkdown = vi.fn();
+    return { editor: { pasteHTML, pasteMarkdown }, pasteHTML, pasteMarkdown };
+  }
+
+  it("HTML still goes through prepare, raw HTML doesn't, and the methods are put back", () => {
+    const { editor, pasteHTML, pasteMarkdown } = plainEditor();
+    withCellImageMarking(
+      editor,
+      () => {
+        editor.pasteHTML('<p>a</p><img src="file:///a.png">');
+        editor.pasteHTML('<img src="file:///raw.png">', true);
+      },
+      prepare,
+    );
+    expect(pasteHTML.mock.calls).toEqual([
+      ["<p>a</p>", false],
+      ['<img src="file:///raw.png">', true],
+    ]);
+    expect(editor.pasteHTML).toBe(pasteHTML);
+    expect(editor.pasteMarkdown).toBe(pasteMarkdown);
+  });
+
+  it("markdown that prepare changes is pasted as the prepared HTML; other markdown keeps the editor's own path", () => {
+    const { editor, pasteHTML, pasteMarkdown } = plainEditor();
+    withCellImageMarking(
+      editor,
+      () => {
+        editor.pasteMarkdown("text ![x](file:///a.png)");
+        editor.pasteMarkdown("- plain");
+      },
+      prepare,
+    );
+    expect(pasteHTML).toHaveBeenCalledTimes(1);
+    expect(pasteHTML.mock.calls[0]![0]).toBe(prepare(markdownToHTML("text ![x](file:///a.png)")));
+    expect(pasteHTML.mock.calls[0]![0]).not.toContain("<img");
+    expect(pasteMarkdown.mock.calls).toEqual([["- plain"]]);
+  });
+});

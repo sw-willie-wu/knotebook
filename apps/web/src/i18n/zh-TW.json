@@ -218,6 +218,7 @@
     "lastEditedDeletedUser": "已刪除的帳號",
     "transferDataUrl": "不支援直接貼上內嵌圖片，請改用拖曳圖片檔案。",
     "transferSaveFirst": "無法直接插入此項目，請先另存為檔案再拖曳進來。",
+    "transferImagesDropped": "部分圖片無法加入，請先另存為檔案再拖曳進來。",
     "wikilinkBroken": "已連結的筆記不存在。",
     "outline": {
       "label": "標題導覽",

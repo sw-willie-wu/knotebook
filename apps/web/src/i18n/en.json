@@ -218,6 +218,7 @@
     "lastEditedDeletedUser": "a deleted account",
     "transferDataUrl": "Pasting embedded images isn't supported. Try dragging the image file instead.",
     "transferSaveFirst": "This item can't be inserted directly here. Save it as a file first, then drag it in.",
+    "transferImagesDropped": "Some images couldn't be added. Save them as files and drag them in.",
     "wikilinkBroken": "This linked note no longer exists.",
     "outline": {
       "label": "Heading outline",
