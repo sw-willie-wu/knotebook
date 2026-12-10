@@ -13,6 +13,12 @@ Releases before 0.18 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **MCP points whole-note rewrites to `open_notes_as_files`.** `replace_all` needs the whole note's fingerprint, which only an earlier `edit_note` reply carries, so an assistant rewriting a note it hadn't just edited fell back to rewriting it section by section. `edit_note`'s description now sends it to `open_notes_as_files` when it has that tool and a shell. That tool's `next` instructions now say to fetch a note right before rewriting it, that changes made with `edit_note` since the fetch, the assistant's own included, make the copy refuse changes to the note's text or title, and to save files as UTF-8 (by default Windows PowerShell's `Out-File` and `>` write UTF-16, and its `Set-Content` the system's ANSI code page). See [MCP](docs/mcp.md#edit_note).
 
+### Fixed
+
+- **Copied images paste and drop as uploads** (#632). An image copied with a browser's or chat app's **Copy image**, an image file copied in a file manager, and an image dragged off a web page are uploaded, in a paragraph or a table cell, instead of being refused with "save it as a file first"; text that comes with the image is ignored. When the copied HTML has text of its own (Word can add a picture of the selection as a file), the text is pasted and the file is ignored.
+
+- **Pasted text keeps its images** (#635). Text with images no longer loses them when it contains `snake_case` words or backticks; an image embedded in the copied HTML as a `data:` URL is uploaded instead of blocking the whole paste; and images that point at the copying computer (`file:` addresses, as Word's do, or `blob:`) are left out with a toast instead of saving a broken block with a local path. See [Uploads](docs/known-limitations/uploads.md) for what is still left out.
+
 ### Upgrade notes
 
 - **Restart your MCP clients.** `edit_note`'s description changed; a client that cached the tool list keeps the old one until it is restarted. `open_notes_as_files`'s `next` comes with each reply, so it needs no restart.

@@ -18,12 +18,13 @@ import { wikilinkSpec } from "@/components/wikilink/spec";
 import { inlineImageSpec } from "./cell-image/spec";
 import { withCaseInsensitiveCodeHighlight } from "./code-block-highlight";
 import { withColumnsLayout } from "./columns/layout-extension";
+import { parseDetachedHtml } from "./detached-html";
 import { withUploadStatus } from "./upload-block-status";
 
 // Media data URLs must never reach block props: BlockNote turns pasted images into data URLs
 // when there is no `uploadFile`, and that base64 would bloat the Y.Doc, `note_states` and backups.
-// Accepted files go through `uploadFile` (never base64); `classifyMediaTransfer` blocks the
-// rest (data URLs with no real `File`, e.g. an image copied from a web page).
+// Accepted files go through `uploadFile` (never base64); image data URLs in pasted HTML are decoded
+// and uploaded by the paste handler (`pasted-images.ts`); `classifyMediaTransfer` blocks the rest.
 
 /**
  * #43: file-type blocks' `toExternalHTML` (clipboard copy, drag `text/html`, markdown export)
@@ -100,7 +101,32 @@ export function containsMediaDataUrl(text: string | null | undefined): boolean {
   return typeof text === "string" && MEDIA_DATA_URL_RE.test(text);
 }
 
+const IMAGE_DATA_URL_RE = /^\s*data:(image\/[a-z0-9.+-]+)[;,]/i;
+
+export function imageDataUrlMime(src: string | null | undefined): string | null {
+  const match = typeof src === "string" ? IMAGE_DATA_URL_RE.exec(src) : null;
+  return match ? match[1]!.toLowerCase() : null;
+}
+
+/** Text a reader would see, with images and their `alt` ignored; whitespace and zero-width characters don't count. */
+export function htmlHasTextBeyondImages(html: string): boolean {
+  if (html.trim() === "") return false;
+  const body = parseDetachedHtml(html).body;
+  for (const hidden of body.querySelectorAll("style, script, template, noscript, title")) hidden.remove();
+  return /[^\s\u200b-\u200d\ufeff]/.test(body.textContent ?? "");
+}
+
+/** Every media data URL in the HTML is the `src` of an `<img>` holding an image: the paste handler can turn those into uploads. */
+function htmlDataUrlsAreImageSources(html: string): boolean {
+  const doc = parseDetachedHtml(html);
+  for (const img of doc.querySelectorAll("img")) if (imageDataUrlMime(img.getAttribute("src")) !== null) img.removeAttribute("src");
+  return !containsMediaDataUrl(doc.documentElement.outerHTML);
+}
+
 export type BlockedTransferReason = "dataUrl" | "textRepresentation" | "unsupportedFile";
+
+/** `"pasteFiles"`: insert the files and ignore the text formats. `"pasteText"`: paste the text formats and ignore the files. */
+export type TransferDecision = BlockedTransferReason | "pasteFiles" | "pasteText" | null;
 
 // `vscode-editor-data` is left out: it only uses `text/plain` to build a code block and never carries a media data URL.
 const MEDIA_DATA_URL_TEXT_FORMATS = ["text/html", "text/plain", "text/markdown", "blocknote/html"] as const;
@@ -119,32 +145,53 @@ export const TEXT_REPRESENTATION_MIME_TYPES = [
   "text/plain",
 ] as const;
 
+// What a browser's "Copy image", a chat app or a file manager puts next to an image file. The other formats are in-app
+// copies, code editors and markdown sources, whose text is the content.
+const IMAGE_COMPANION_TYPES: readonly string[] = ["text/html", "text/plain"];
+
+export interface ClassifyOptions {
+  /** Paste only: the paste handler uploads image data URLs in `text/html`, so they don't block a transfer without files. */
+  uploadHtmlDataImages?: boolean;
+}
+
 /**
  * Rules in order, first match wins; `null` = allow:
  * - A media data URL in any scanned text format → `"dataUrl"`, checked before the file rules:
  *   even with a file entry, an embedded data URL makes BlockNote put it in block props.
- * - A `File` plus any `TEXT_REPRESENTATION_MIME_TYPES` type → `"textRepresentation"`:
- *   BlockNote's `handleFileInsertion` abandons the file path when these rank before `"Files"`;
- *   same criterion, blocked uniformly.
+ *   With `uploadHtmlDataImages` and no file, data URLs that are all `<img>` image sources in `text/html` don't count.
+ * - A `File` plus any `TEXT_REPRESENTATION_MIME_TYPES` type: BlockNote's `handleFileInsertion` abandons the file path
+ *   when these rank before `"Files"`, so the caller has to drop one side.
+ *   - Files all `image/*` with only `text/html`/`text/plain` beside them (#632) → `"pasteText"` when the HTML has text
+ *     beyond its images (Word can add a picture of a copied selection as a file), otherwise `"pasteFiles"`.
+ *   - Anything else → `"textRepresentation"`.
  * - Files that are all `image/*` (empty `File.type` isn't) or named with an accepted extension → allow: they create
  *   no data URL and go through `uploadFile`, whose pre-check uses the same rule.
  * - Any other file → `"unsupportedFile"`.
  */
-export function classifyMediaTransfer(data: DataTransfer | null | undefined): BlockedTransferReason | null {
+export function classifyMediaTransfer(data: DataTransfer | null | undefined, options: ClassifyOptions = {}): TransferDecision {
   if (!data) return null;
-
-  for (const format of MEDIA_DATA_URL_TEXT_FORMATS) {
-    if (containsMediaDataUrl(data.getData(format))) return "dataUrl";
-  }
 
   const files = data.files;
   const hasFiles = !!files && files.length > 0;
+
+  for (const format of MEDIA_DATA_URL_TEXT_FORMATS) {
+    const text = data.getData(format);
+    if (!containsMediaDataUrl(text)) continue;
+    if (format === "text/html" && options.uploadHtmlDataImages && !hasFiles && htmlDataUrlsAreImageSources(text)) continue;
+    return "dataUrl";
+  }
+
   if (!hasFiles) return null;
 
-  const types = Array.from(data.types ?? []);
-  if (TEXT_REPRESENTATION_MIME_TYPES.some((mimeType) => types.includes(mimeType))) return "textRepresentation";
-
   const fileList = Array.from(files as unknown as ArrayLike<File>);
+  const types = Array.from(data.types ?? []);
+  const textTypes = TEXT_REPRESENTATION_MIME_TYPES.filter((mimeType) => types.includes(mimeType));
+  if (textTypes.length > 0) {
+    const allImages = fileList.every((file) => file.type.startsWith("image/"));
+    if (!allImages || !textTypes.every((type) => IMAGE_COMPANION_TYPES.includes(type))) return "textRepresentation";
+    return textTypes.includes("text/html") && htmlHasTextBeyondImages(data.getData("text/html")) ? "pasteText" : "pasteFiles";
+  }
+
   const allAccepted = fileList.every((file) => file.type.startsWith("image/") || uploadCategoryOfName(file.name) !== null);
   return allAccepted ? null : "unsupportedFile";
 }

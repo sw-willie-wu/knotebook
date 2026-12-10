@@ -51,18 +51,47 @@ export function htmlHasCellImages(data: DataTransfer | null): boolean {
   }
 }
 
+// Leaves out the marking an outer wrapper already does, and puts back exactly what was there (own or inherited), so the
+// outer wrappers are still in place when this returns.
+function withPrepareOnly<T>(editor: MarkablePasteEditor, run: () => T, prepare: (html: string) => string): T {
+  const pasteHTML = editor.pasteHTML;
+  const pasteMarkdown = editor.pasteMarkdown;
+  if (typeof pasteHTML !== "function") return run();
+  const ownHTML = Object.getOwnPropertyDescriptor(editor, "pasteHTML");
+  const ownMarkdown = Object.getOwnPropertyDescriptor(editor, "pasteMarkdown");
+  editor.pasteHTML = (html: string, raw?: boolean) => (raw ? pasteHTML.call(editor, html, true) : pasteHTML.call(editor, prepare(html), false));
+  editor.pasteMarkdown = (markdown: string) => {
+    const html = markdownToHTML(markdown);
+    const prepared = prepare(html);
+    // Only a changed paste has to go through `pasteHTML`; otherwise the editor's own markdown method still runs.
+    return prepared === html ? pasteMarkdown.call(editor, markdown) : pasteHTML.call(editor, prepared, false);
+  };
+  try {
+    return run();
+  } finally {
+    const target = editor as Partial<MarkablePasteEditor>;
+    if (ownHTML) Object.defineProperty(editor, "pasteHTML", ownHTML);
+    else delete target.pasteHTML;
+    if (ownMarkdown) Object.defineProperty(editor, "pasteMarkdown", ownMarkdown);
+    else delete target.pasteMarkdown;
+  }
+}
+
 // Only valid because BlockNote's default paste is synchronous and calls these methods on this same instance.
-export function withCellImageMarking<T>(editor: MarkablePasteEditor, run: () => T): T {
+// `prepare` rewrites the HTML just before the marking, so it too sees every non-raw paste and only those.
+export function withCellImageMarking<T>(editor: MarkablePasteEditor, run: () => T, prepare: (html: string) => string = (html) => html): T {
   const proto = Object.getPrototypeOf(editor) as Partial<MarkablePasteEditor> | null;
   const origPasteHTML = proto?.pasteHTML;
   // Own methods mean an outer call is already wrapping: wrapping again would delete the outer wrappers on return, unmarking the rest of its paste.
-  if (typeof origPasteHTML !== "function" || Object.hasOwn(editor, "pasteHTML") || Object.hasOwn(editor, "pasteMarkdown")) return run();
+  if (typeof origPasteHTML !== "function" || Object.hasOwn(editor, "pasteHTML") || Object.hasOwn(editor, "pasteMarkdown")) {
+    return withPrepareOnly(editor, run, prepare);
+  }
 
   // BlockNote parses pasted HTML and markdown into blocks before ProseMirror's paste hooks run, so table-cell images must be marked here.
   // The prototype methods read `this._exportManager`, hence `.call(editor, …)`; `pasteMarkdown` doesn't go through `editor.pasteHTML`, so it is wrapped too.
   editor.pasteHTML = (html: string, raw?: boolean) =>
-    raw ? origPasteHTML.call(editor, html, true) : origPasteHTML.call(editor, markOrKeep(html), false);
-  editor.pasteMarkdown = (markdown: string) => origPasteHTML.call(editor, markOrKeep(markdownToHTML(markdown)), false);
+    raw ? origPasteHTML.call(editor, html, true) : origPasteHTML.call(editor, markOrKeep(prepare(html)), false);
+  editor.pasteMarkdown = (markdown: string) => origPasteHTML.call(editor, markOrKeep(prepare(markdownToHTML(markdown))), false);
   try {
     return run();
   } finally {

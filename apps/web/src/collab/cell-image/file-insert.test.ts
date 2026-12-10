@@ -337,6 +337,35 @@ describe("image files pasted into a table cell", () => {
     expect(JSON.stringify(editor.document)).toBe(before);
   });
 
+  // Configurable like the prototype getter of a real event: the media blocking leaves only the files on it (#632).
+  const narrowable = (event: Event, key: string, dt: unknown) => Object.defineProperty(event, key, { value: dt, configurable: true });
+
+  it("FI8 image files pasted with a browser's text/html or a file name: placeholders and uploads, as for the files alone", () => {
+    const { editor, view } = mount();
+    caretAt(view, textPos(editor, "c1", 2));
+    const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+    narrowable(event, "clipboardData", transfer([png()], { "text/html": '<img src="https://img.example.test/a.png">', "text/plain": "shot.png" }));
+    view.dom.dispatchEvent(event);
+
+    expect(cells(editor)).toEqual([[[text("c1"), placeholder("shot.png")], [text("c2")]]]);
+    expect(upload.start).toHaveBeenCalledTimes(1);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it("FI8 the same files dropped on a cell with text/uri-list and text/html", () => {
+    const { editor, view } = mount();
+    view.posAtCoords = () => ({ pos: textPos(editor, "c1", 1), inside: -1 });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    narrowable(event, "dataTransfer", transfer([png()], { "text/uri-list": "https://img.example.test/a.png", "text/html": '<img src="https://img.example.test/a.png">' }));
+    Object.defineProperty(event, "clientX", { value: 300 });
+    Object.defineProperty(event, "clientY", { value: 150 });
+    view.dom.dispatchEvent(event);
+
+    expect(cells(editor)).toEqual([[[text("c"), placeholder("shot.png"), text("1")], [text("c2")]]]);
+    expect(upload.start).toHaveBeenCalledTimes(1);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
   it("FI7 read-only: a paste in a cell and a drop on a cell are not taken", () => {
     const { editor, view } = mount();
     caretAt(view, textPos(editor, "c1", 2));
