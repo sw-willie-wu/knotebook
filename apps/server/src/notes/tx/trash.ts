@@ -12,6 +12,7 @@ import { lockFolderSpacesInTx, lockGroupsKeyShareInTx } from "../../folders/tx/l
 import { folderSpaceLockKey, noteFolderSpace, sortedSpaceLockKeys, type FolderSpace } from "../../folders/space.js";
 import { folderPathJsonSql, NOTES_FOLDER_ID } from "../../folders/sql.js";
 import type { GroupTestHook } from "../../groups/test-hook.js";
+import type { CreatedNotification } from "../../notifications/created.js";
 import { writeTrashedNoteNotificationsInTx } from "../../notifications/tx/note-access.js";
 import { accessQuery, noteAccessFromRow, trashedAccessQuery, trashRightFromRow } from "../service.js";
 import { deleteNotesInTx } from "./delete-notes.js";
@@ -19,7 +20,7 @@ import { deleteNotesInTx } from "./delete-notes.js";
 /** `ids`: UUID-checked, lowercased and deduped by the caller. */
 export interface TrashIdsInput { ids: readonly string[]; by: string }
 export interface TrashNotesInput extends TrashIdsInput { agentLabel?: string | null }
-export interface TrashNotesOutcome { trashed: string[]; notFound: string[]; forbidden: string[]; notifyUserIds: string[] }
+export interface TrashNotesOutcome { trashed: string[]; notFound: string[]; forbidden: string[]; newNotifications: CreatedNotification[] }
 export interface TrashBatchOutcome { done: string[]; skipped: TrashSkipDto[] }
 export interface TrashRestoreInput extends TrashIdsInput {
   groupIds: readonly string[]; spaces: readonly FolderSpace[]; lockTimeoutMs: number;
@@ -42,7 +43,7 @@ type LockedNote = Awaited<ReturnType<typeof lockNotes>> extends Map<string, infe
 
 /** Callers must authorize and open each note's collab gate (`beforeNoteDeleted`) outside the transaction; this only re-judges after locking. The classification isn't an existence oracle (invisible and missing are both `notFound`). Classification: none (trashed or missing included) → `notFound`, no delete right → `forbidden`; empty ids issue nothing. */
 export async function trashNotesInTx(tx: Tx, input: TrashNotesInput, hook?: GroupTestHook): Promise<TrashNotesOutcome> {
-  const out: TrashNotesOutcome = { trashed: [], notFound: [], forbidden: [], notifyUserIds: [] };
+  const out: TrashNotesOutcome = { trashed: [], notFound: [], forbidden: [], newNotifications: [] };
   if (input.ids.length === 0) return out;
   await lockNotes(tx, input.ids);
   await hook?.("note-trash-locked", { noteId: input.ids[0]! });
@@ -65,7 +66,7 @@ export async function trashNotesInTx(tx: Tx, input: TrashNotesInput, hook?: Grou
   out.trashed = ok.filter(id => hit.has(id));
   // Group notes can carry leftover share rows; the group, not a share, grants access there, so they stay silent.
   const personal = rows.filter(r => r.groupId === null).map(r => ({ id: r.id, title: r.title }));
-  out.notifyUserIds = await writeTrashedNoteNotificationsInTx(tx, { actor: { userId: input.by, agentLabel: input.agentLabel ?? null }, notes: personal });
+  out.newNotifications = await writeTrashedNoteNotificationsInTx(tx, { actor: { userId: input.by, agentLabel: input.agentLabel ?? null }, notes: personal });
   return out;
 }
 

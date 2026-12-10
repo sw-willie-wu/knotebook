@@ -1,9 +1,12 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { NOTIFICATIONS_CLOSE_TOO_MANY, NOTIFICATIONS_CLOSE_UNAUTHORIZED, NOTIFICATIONS_SOCKET_PATH } from "@knotebook/shared";
 import { apiTokens, sessions, uploads, users } from "../src/db/schema.js";
-import { NOTIFICATION_SOCKETS_PER_USER } from "../src/notifications/hub.js";
+import type { CreatedNotification, PushSink } from "../src/notifications/created.js";
+import { createNotificationHub, NOTIFICATION_SOCKETS_PER_USER } from "../src/notifications/hub.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { seedGroup, sleep } from "./group-helpers.js";
 import { buildCollabTestApp, signTestSession, testConfig, type CollabTestCtx } from "./helpers.js";
@@ -314,6 +317,58 @@ describe("notifications socket: history-clearing move", () => {
     expect((await aliceSession.fetch(`/api/notes/${note.id}/move`, { method: "POST", body: JSON.stringify({ groupId: group.id }) })).status).toBe(200);
     await sleep(400);
     expect(forAlice.messages).toEqual([]);
+  });
+});
+
+describe("notifications socket: notifyCreated", () => {
+  async function standalone(push: PushSink) {
+    const { ctx, bob, bobSession } = await setup();
+    const hub = createNotificationHub({ config: testConfig, gate: ctx.gate, push });
+    const server = http.createServer();
+    server.on("upgrade", (req, socket, head) => hub.handleUpgrade(req, socket, head));
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const ws = new WebSocket(origin.replace("http", "ws") + NOTIFICATIONS_SOCKET_PATH, { headers: { origin, cookie: bobSession.cookie } });
+    const messages: string[] = [];
+    ws.on("message", data => messages.push(data.toString()));
+    await new Promise<void>(resolve => ws.on("open", () => resolve()));
+    await sleep(100);
+    const stop = async () => {
+      await hub.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    };
+    return { hub, bob, messages, stop };
+  }
+
+  it("pings each recipient once and hands the rows to push", async () => {
+    const calls: CreatedNotification[][] = [];
+    const { hub, bob, messages, stop } = await standalone({ send: rows => calls.push([...rows]) });
+    const rows: CreatedNotification[] = [
+      { id: "n1", userId: bob.id, agentLabel: null },
+      { id: "n2", userId: bob.id, agentLabel: "helper" },
+    ];
+    hub.notifyCreated(rows);
+    await until(() => messages.length === 1, "one ping");
+    await sleep(200);
+    expect(messages.map(m => JSON.parse(m))).toEqual([{ type: "notification" }]);
+    expect(calls).toEqual([rows]);
+    await stop();
+  });
+
+  it("still pings when push throws, and does not call push for an empty list", async () => {
+    let sends = 0;
+    const { hub, bob, messages, stop } = await standalone({
+      send: () => {
+        sends += 1;
+        throw new Error("push down");
+      },
+    });
+    hub.notifyCreated([{ id: "n1", userId: bob.id, agentLabel: null }]);
+    await until(() => messages.length === 1, "ping despite the failure");
+    hub.notifyCreated([], [bob.id]);
+    await until(() => messages.length === 2, "refresh without rows");
+    expect(sends).toBe(1);
+    await stop();
   });
 });
 

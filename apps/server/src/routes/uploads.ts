@@ -443,11 +443,11 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
         return sendError(reply, 400, "invalid_body", "Invalid request body.");
       }
       const userId = request.user!.id;
-      const outcome = await recordUploadFinished(deps.db, { userId, uploadId: id, blockId: body.data.blockId });
+      const { outcome, created } = await recordUploadFinished(deps.db, { userId, uploadId: id, blockId: body.data.blockId });
       if (outcome === "not_found") return sendError(reply, 404, "not_found", "No file with that id.");
       if (outcome === "not_uploader") return sendError(reply, 403, "forbidden", "You didn't upload this file.");
       if (outcome === "no_access") return sendError(reply, 403, "forbidden", "You don't have access to this file.");
-      if (outcome === "created") deps.notifications?.notify([userId]);
+      if (outcome === "created") deps.notifications?.notifyCreated(created);
       return reply.code(204).send();
     });
   };

@@ -43,7 +43,7 @@ export async function trashNote(deps: TrashServiceDeps, input: { noteId: string;
     throw err;
   }
   if (out.trashed.includes(noteId)) {
-    if (out.notifyUserIds.length > 0) deps.notifications?.notify(out.notifyUserIds);
+    deps.notifications?.notifyCreated(out.newNotifications);
     return "trashed";
   }
   // The in-tx recheck failed: release the gate, or new connections are told "deleted" for two minutes.

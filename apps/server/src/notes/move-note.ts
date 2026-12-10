@@ -72,7 +72,7 @@ export async function moveNoteToGroup(
   deps.versions.relocated([noteId]);
   deps.collabHooks.onGroupAccessChanged([noteId], [...new Set([...moved.removedShareUserIds, input.userId])]);
   if (input.keepHistory !== true) broadcastCommentsCleared(deps.collab, noteId);
-  const notify = [...new Set([...moved.accessRemovedUserIds, ...(input.keepHistory === true ? [] : moved.clearedNotificationUserIds)])];
-  if (notify.length > 0) deps.notifications?.notify(notify);
+  // Cleared comment notifications were deleted, so they only refresh the bell; nothing is left to push.
+  deps.notifications?.notifyCreated(moved.accessRemoved, input.keepHistory === true ? [] : moved.clearedNotificationUserIds);
   return { kind: "moved" };
 }
