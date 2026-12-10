@@ -144,7 +144,7 @@ async function main(): Promise<void> {
         log: logger,
       })
     : undefined;
-  const notifications = createNotificationHub({ config, gate, log: logger, push });
+  const notifications = createNotificationHub({ config, gate, log: logger, push, viewing });
   const collab = createCollabServer({ db, config, gate, log: logger, notifications });
 
   const webDistCandidate = path.resolve(process.cwd(), "web-dist");
