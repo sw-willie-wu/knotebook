@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 const renderMathMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/katex", () => ({ renderMath: renderMathMock }));
+const copyTextMock = vi.hoisted(() => vi.fn<(text: string) => Promise<boolean>>());
+vi.mock("@/lib/clipboard", () => ({ copyText: copyTextMock }));
 
 const i18n = (await import("@/i18n")).default;
 const { MathView } = await import("./MathView");
@@ -279,5 +281,32 @@ describe("MathView source safety", () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.keyDown(area, { key: "Escape" });
     expect(onChange).toHaveBeenCalledExactlyOnceWith("a+b");
+  });
+});
+
+describe("MathView copy button (#634)", () => {
+  it.each([
+    ["editable", true, "Edit"],
+    ["read-only", false, "Show source"],
+  ])("%s: the last button of the control group copies the LaTeX source, not the drawn formula", async (_label, editable, name) => {
+    copyTextMock.mockReset();
+    copyTextMock.mockResolvedValue(true);
+    render(<MathView tex={"\\frac{a}{b}"} editable={editable} onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId("formula")).toBeInTheDocument());
+    const source = screen.getByRole("button", { name });
+    const copy = screen.getByRole("button", { name: "Copy" });
+    expect(copy.parentElement).toBe(source.parentElement);
+    expect(copy.parentElement!.lastElementChild).toBe(copy);
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    expect(copyTextMock).toHaveBeenCalledExactlyOnceWith("\\frac{a}{b}");
+    expect(screen.queryByRole("textbox"), "copying doesn't open the source").toBeNull();
+  });
+
+  it("not shown while the source is open", async () => {
+    render(<MathView tex="a" editable onChange={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit formula source" }));
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 });

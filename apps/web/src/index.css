@@ -548,6 +548,45 @@ input[name="share-access"] {
   cursor: default;
 }
 
+/* #634: in an editor the picker's wrapper is also the group of the copy button (collab/code-block-copy.ts), which takes
+   the corner with the picker to its left. The group lets presses through, so the hidden picker's area still places the
+   caret; the copy button takes them back. */
+.bn-editor .bn-block-content[data-content-type=codeBlock] > .block-control-group {
+  pointer-events: none;
+}
+
+.bn-editor .bn-block-content[data-content-type=codeBlock] > .block-control-group > select {
+  position: static;
+}
+
+/* Clickable while invisible, like the mermaid buttons: a mouse reveals it on the way, and touch keeps it dimly visible. */
+.bn-editor .bn-block-content[data-content-type=codeBlock] > .block-control-group > .block-control {
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+@media (hover: none) {
+  .bn-editor .bn-block-content[data-content-type=codeBlock] > .block-control-group > .block-control {
+    opacity: 0.6;
+  }
+}
+
+.bn-editor .bn-block-content[data-content-type=codeBlock]:hover > .block-control-group > .block-control,
+.bn-editor .bn-block-content[data-content-type=codeBlock][data-caret-inside] > .block-control-group > .block-control,
+.bn-editor .bn-block-content[data-content-type=codeBlock] > .block-control-group > .block-control:focus-visible {
+  opacity: 1;
+}
+
+/* A selected block shows its controls, as the caret does in code. Unlayered, so it beats the mermaid and math groups'
+   opacity utilities. Both forms because ProseMirror-selectednode can sit on .bn-block-content or its parent. */
+.bn-editor .bn-block-content.ProseMirror-selectednode .block-control-group,
+.bn-editor .ProseMirror-selectednode > .bn-block-content .block-control-group,
+.bn-editor .bn-block-content.ProseMirror-selectednode .block-control-group > .block-control,
+.bn-editor .ProseMirror-selectednode > .bn-block-content .block-control-group > .block-control {
+  opacity: 1;
+}
+
 /* The native list honors only option colors and color-scheme; the built-in option{color:#000} is invisible on a
    dark list. color-scheme not on :root, which would change every native control. */
 .bn-editor .bn-block-content[data-content-type=codeBlock] > div > select {

@@ -52,6 +52,11 @@ These stay as they are:
 
 ## Copying and exporting
 
+**Copy a formula's LaTeX** with the copy button in the block's top-right corner, after **Edit** (or **Show
+source**): it puts the source, such as `\frac{a}{b}`, on the clipboard and shows **Copied** for a moment. Readers
+have it too. It appears with the other buttons, when you point at the formula, and on a touch screen it is always
+shown, faintly.
+
 Exporting a note, and reading it over MCP or the API, gives each formula as a ```` ```math ```` fenced block with
 the LaTeX source, and writing that back keeps the formula (see [AI editing](./ai-editing.md#markdown-round-trip)).
 Copying and pasting a formula inside Knotebook keeps it a formula block.

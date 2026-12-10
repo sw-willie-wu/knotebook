@@ -1,6 +1,7 @@
 import "@/i18n/math-strings";
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { BlockCopyButton } from "@/components/block-copy/BlockCopyButton";
 import { renderMath, type MathRenderResult } from "@/lib/katex";
 import { MATH_SCROLL_ATTR } from "@/lib/table-scroll-hint";
 import { cn } from "@/lib/utils";
@@ -94,8 +95,8 @@ export function MathView({ tex, editable, onChange, initiallyEditing = false, on
     );
   })();
 
-  // The toolbar has a single button with a single direction: into the source. The way out is Esc or
-  // clicking elsewhere (both go through `commit`), so while editing a hint is shown instead of a second button.
+  // The source button has a single direction: into the source (the copy button beside it doesn't change state). The way
+  // out is Esc or clicking elsewhere (both go through `commit`), so while editing a hint is shown instead of a second button.
   // The viewer (`editable=false`) keeps this button, labelled "Show source": it is their only way to see
   // the source (a read-only textarea).
   //
@@ -124,6 +125,7 @@ export function MathView({ tex, editable, onChange, initiallyEditing = false, on
           <button type="button" onClick={startEditing} className="block-control">
             {editable ? t("note.math.edit") : t("note.math.showSource")}
           </button>
+          <BlockCopyButton text={source} />
         </div>
       )}
 

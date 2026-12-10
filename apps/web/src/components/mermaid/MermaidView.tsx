@@ -5,6 +5,7 @@ import { useMediaZoom } from "@/components/media-zoom/context";
 import { svgIntrinsicSize } from "@/components/media-zoom/svg-size";
 import { prefetchMediaLightbox } from "@/components/media-zoom/lightbox-chunk";
 import { ZoomButton } from "@/components/media-zoom/ZoomButton";
+import { BlockCopyButton } from "@/components/block-copy/BlockCopyButton";
 import { tourTarget } from "@/lib/tour-targets";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { cn } from "@/lib/utils";
@@ -278,6 +279,7 @@ export function MermaidView({ code, editable, theme, onChange, initiallyEditing 
               className={editable ? undefined : "[@media(hover:none)]:hidden"}
             />
           ) : null}
+          <BlockCopyButton text={code} />
         </div>
       )}
 

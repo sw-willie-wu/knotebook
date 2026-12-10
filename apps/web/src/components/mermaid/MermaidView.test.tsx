@@ -19,6 +19,9 @@ vi.mock("@/lib/mermaid", () => ({
   nextMermaidId: () => "mermaid-test",
 }));
 
+const copyTextMock = vi.hoisted(() => vi.fn<(text: string) => Promise<boolean>>());
+vi.mock("@/lib/clipboard", () => ({ copyText: copyTextMock }));
+
 const i18n = (await import("@/i18n")).default;
 const { MERMAID_ROOT_MARGIN, MermaidView } = await import("./MermaidView");
 
@@ -760,5 +763,39 @@ describe("MermaidView initiallyEditing", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     rerender(<MermaidView code="" editable={false} theme="light" onChange={vi.fn()} initiallyEditing />);
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("MermaidView copy button (#634)", () => {
+  const SOURCE = "graph TD; A-->B;";
+
+  it.each([
+    ["editable", true, "Edit"],
+    ["read-only", false, "Show source"],
+  ])("%s: the last button of the control group (after Zoom in) copies the Mermaid source, not the image", async (_label, editable, name) => {
+    copyTextMock.mockReset();
+    copyTextMock.mockResolvedValue(true);
+    render(
+      <MediaZoomContext.Provider value={{ open: vi.fn(), isOpen: false }}>
+        <MermaidView code={SOURCE} editable={editable} theme="light" onChange={vi.fn()} />
+      </MediaZoomContext.Provider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("diagram")).toBeInTheDocument());
+    const group = screen.getByRole("button", { name }).parentElement!;
+    const copy = screen.getByRole("button", { name: "Copy" });
+    expect(copy.parentElement).toBe(group);
+    expect(group.lastElementChild).toBe(copy);
+    await act(async () => {
+      fireEvent.click(copy);
+    });
+    expect(copyTextMock).toHaveBeenCalledExactlyOnceWith(SOURCE);
+    expect(screen.queryByRole("textbox"), "copying doesn't open the source").toBeNull();
+  });
+
+  it("not shown while the source is open", async () => {
+    render(<MermaidView code={SOURCE} editable theme="light" onChange={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId("diagram")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   });
 });

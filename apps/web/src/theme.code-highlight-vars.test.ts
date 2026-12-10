@@ -213,7 +213,7 @@ describe("codeBlock background override", () => {
     ).toBe(true);
   });
 
-  it("the language dropdown overlays the **inside** top-right corner of the block: position comes from the shared .block-control (top/right), not the outer-top-edge bottom:100%", () => {
+  it("the language dropdown overlays the **inside** top-right corner of the block: position comes from the shared .block-control (top/right), not the outer-top-edge bottom:100% (in an editor its wrapper is a .block-control-group, see the copy button guard)", () => {
     const idle = baseSelectRule();
     expect(idle, "缺語言下拉的基底覆寫（opacity:0 那條）").toBeDefined();
     expect(idle!.selector, `少了 .bn-editor 錨：${idle!.selector}`).toMatch(/^\.bn-editor\s/);
@@ -505,5 +505,47 @@ describe("codeBlock background override", () => {
     // The background **must not** be removed: the label overlaps the code, and muted text directly over the light
     // `--code-background` is only 4.45:1 (< 4.5); keeping `.block-control`'s solid background is what passes.
     expect(disabled!.body, "唯讀標籤疊在程式碼上，不得拆掉實底").not.toMatch(/background(?:-color)?:/);
+  });
+});
+
+describe("code block copy button (#634)", () => {
+  const BUTTON = String.raw`\[data-content-type=codeBlock\]((?::hover|\[[^\]]+\])*)\s*>\s*\.block-control-group\s*>\s*\.block-control`;
+
+  function rules(): { selector: string; body: string }[] {
+    // Media blocks are unwrapped first, so a rule inside one is matched on its own selector.
+    const css = readIndexCss().replace(/@media[^{]*\{((?:[^{}]*\{[^}]*\})*)\s*\}/g, "$1");
+    return [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
+  }
+  const parts = (selector: string) => selector.split(",").map((s) => s.trim());
+  const find = (re: RegExp, body: RegExp) => rules().find((r) => parts(r.selector).some((p) => re.test(p)) && body.test(r.body));
+
+  it("the picker's wrapper becomes the group: it lets presses through, and the picker drops its own absolute position inside it", () => {
+    const group = find(/^\.bn-editor\s[^,]*\[data-content-type=codeBlock\]\s*>\s*\.block-control-group$/, /(?:^|[;{])\s*pointer-events:\s*none/);
+    expect(group, "the group must let presses through, or the hidden picker's area stops placing the caret").toBeDefined();
+    expect(find(/\[data-content-type=codeBlock\]\s*>\s*\.block-control-group\s*>\s*select$/, /(?:^|[;{])\s*position:\s*static/), "the picker must be static inside the group").toBeDefined();
+
+    const shared = rules().find((r) => parts(r.selector).includes(".block-control-group"));
+    const apply = (shared!.body.match(/@apply\s+([^;]*);/)?.[1] ?? "").trim().split(/\s+/);
+    for (const token of ["absolute", "flex"]) expect(apply).toContain(token);
+    expect(apply.some((t) => /^top-\d/.test(t)) && apply.some((t) => /^right-\d/.test(t)), apply.join(" ")).toBe(true);
+  });
+
+  it("hidden with opacity and still clickable; shown on hover, with the caret inside and on keyboard focus; dimly visible on touch", () => {
+    const base = find(new RegExp(`^\\.bn-editor\\s[^,]*\\[data-content-type=codeBlock\\]\\s*>\\s*\\.block-control-group\\s*>\\s*\\.block-control$`), /(?:^|[;{])\s*opacity:\s*0\s*;/);
+    expect(base, "base rule with opacity: 0").toBeDefined();
+    expect(base!.body).toMatch(/(?:^|[;{])\s*pointer-events:\s*auto/);
+
+    const raised = find(new RegExp(BUTTON), /(?:^|[;{])\s*opacity:\s*1\b/);
+    expect(raised).toBeDefined();
+    const shown = parts(raised!.selector);
+    expect(shown.some((p) => /\[data-content-type=codeBlock\]:hover\s*>/.test(p)), shown.join(" | ")).toBe(true);
+    expect(shown.some((p) => new RegExp(`\\[data-content-type=codeBlock\\]\\[${CARET_INSIDE_ATTR}\\]\\s*>`).test(p)), shown.join(" | ")).toBe(true);
+    expect(shown.some((p) => /\.block-control:focus-visible$/.test(p)), shown.join(" | ")).toBe(true);
+
+    const css = readIndexCss();
+    const touch = [...css.matchAll(/@media\s*\(hover:\s*none\)\s*\{((?:[^{}]*\{[^}]*\})*)\s*\}/g)].map((m) => m[1]!).join("\n");
+    expect(touch, "touch has no hover: the button must stay visible there").toMatch(
+      /\[data-content-type=codeBlock\]\s*>\s*\.block-control-group\s*>\s*\.block-control\s*\{[^}]*opacity:\s*0?\.[1-9]/,
+    );
   });
 });

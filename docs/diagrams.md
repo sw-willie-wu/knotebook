@@ -45,6 +45,12 @@ any size.
 
 ## Copying diagrams out
 
+**Copy the source** with the copy button, the last one in the block's top-right corner (after the zoom button):
+it puts the diagram's Mermaid source on the clipboard, not a picture, and shows **Copied** for a moment. It is
+there for readers too. It appears with the other buttons, when you point at the diagram, and on a touch screen it
+is always shown, faintly. Code blocks and [formulas](./math.md#copying-and-exporting) have the same button; on a
+code block it copies the code without the language name, and it also appears while the caret is in the code.
+
 Copying a diagram out of Knotebook (or exporting a note) produces the ```` ```mermaid ```` source, not
 an SVG. So it renders as a diagram on GitHub, Obsidian, and anywhere else that understands Mermaid,
 and it remains editable there. Somewhere that doesn't understand Mermaid shows the source, which is

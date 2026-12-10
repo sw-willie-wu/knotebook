@@ -235,6 +235,11 @@
       "copied": "已複製段落連結",
       "copyFailed": "無法複製連結。"
     },
+    "blockCopy": {
+      "copy": "複製",
+      "copied": "已複製",
+      "failed": "無法複製到剪貼簿。"
+    },
     "wikilink": {
       "createAndLink": "建立「{{query}}」並連結",
       "createFailed": "建立筆記失敗，請再試一次。",
