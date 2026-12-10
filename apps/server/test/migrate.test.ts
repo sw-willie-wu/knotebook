@@ -15,7 +15,7 @@ import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, no
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0053_snapshot.json";
+const SNAPSHOT_FILE = "meta/0054_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -32,7 +32,7 @@ describe("runMigrations", () => {
     await runMigrations(db); // freshDb already ran it once; this is the second run
     const r = await pool.query(`select table_name from information_schema.tables where table_schema='public'`);
     const tableNames = r.rows.map(x => x.table_name);
-    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads"])
+    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys"])
       expect(tableNames).toContain(t);
   });
 
@@ -1472,7 +1472,7 @@ describe("0009_api-tokens", () => {
       users: [
         "id", "email", "handle", "password_hash", "oidc_issuer", "oidc_sub", "display_name", "avatar_url", "is_admin",
         "disabled_at", "token_version", "must_change_password", "created_at", "storage_plan_id", "auto_versions",
-        "last_login_at", "last_active_at", "avatar_auto",
+        "last_login_at", "last_active_at", "avatar_auto", "push_agent_notifications",
       ],
       storage_plans: ["id", "name", "quota_bytes", "created_at", "updated_at"],
       note_versions: ["id", "note_id", "seq", "ydoc", "kind", "name", "editors", "base_seq", "base_version_id", "created_at"],
@@ -4688,5 +4688,37 @@ describe("0053_note-access-notifications", () => {
     await pool.query(`insert into notifications (user_id, kind, note_id, note_title, reason, actor_id) values ($1, 'note_access_removed', $2, 'Plan', 'trashed', $3)`, [owner, noteId, other]);
     await pool.query(`delete from notes where id = $1`, [noteId]);
     expect((await pool.query(`select count(*)::int as n from notifications`)).rows[0].n).toBe(0);
+  });
+});
+
+describe("0054_browser-notifications", () => {
+  const TAG = "0054_browser-notifications";
+  const PREV_TAG = "0053_note-access-notifications";
+
+  it("adds the push tables and a false-by-default agent flag without touching existing users", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    await pool.query(`insert into users (email, display_name) values ('alice-push@example.com', 'A')`);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select push_agent_notifications from users`)).rows).toEqual([{ push_agent_notifications: false }]);
+    const tables = (await pool.query(`select table_name from information_schema.tables where table_schema = 'public' and table_name like 'push\\_%' order by 1`)).rows.map(r => r.table_name);
+    expect(tables).toEqual(["push_subscriptions", "push_vapid_keys"]);
+  });
+
+  it("subscriptions follow their session and reject unknown locales; the key table holds one row", async () => {
+    const { pool } = await freshDb();
+    const userId = (await pool.query(`insert into users (email, display_name) values ('bob-push@example.com', 'B') returning id`)).rows[0].id as string;
+    const sessionId = (await pool.query(`insert into sessions (user_id, expires_at) values ($1, now() + interval '1 day') returning id`, [userId])).rows[0].id as string;
+    const insert = (locale: string, endpoint = "https://fcm.googleapis.com/x") =>
+      pool.query(`insert into push_subscriptions (user_id, session_id, endpoint, p256dh, auth, locale) values ($1, $2, $3, 'k', 'a', $4)`, [userId, sessionId, endpoint, locale]);
+    await expect(insert("fr")).rejects.toMatchObject({ constraint: "push_subscriptions_locale_chk" });
+    await insert("en");
+    await expect(insert("zh-TW")).rejects.toMatchObject({ constraint: "push_subscriptions_endpoint_unique" });
+    await pool.query(`delete from sessions where id = $1`, [sessionId]);
+    expect((await pool.query(`select count(*)::int as n from push_subscriptions`)).rows[0].n).toBe(0);
+    await pool.query(`insert into push_vapid_keys (public_key, private_key) values ('p', 'q')`);
+    await expect(pool.query(`insert into push_vapid_keys (singleton, public_key, private_key) values (false, 'p', 'q')`)).rejects.toMatchObject({ constraint: "push_vapid_keys_singleton_chk" });
+    await expect(pool.query(`insert into push_vapid_keys (public_key, private_key) values ('p', 'q')`)).rejects.toMatchObject({ code: "23505" });
   });
 });
