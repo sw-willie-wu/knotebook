@@ -216,7 +216,8 @@ describe("#108 tools/list", () => {
       "`insert_after` puts new markdown after a section, `append` adds to the end, and `rename` changes its title. Every operation except " +
       "`append` needs `if_match`, the fingerprint of what you are replacing — a section's from read_note_section (once you have " +
       "read to its end) or from a previous edit_note reply; the whole note's from a previous edit_note reply; the title's (`titleFingerprint`) " +
-      "from read_note_outline or a previous rename's reply. A change to the content is " +
+      "from read_note_outline or a previous rename's reply. To rewrite all of a note whose whole-note fingerprint you don't have, " +
+      "use open_notes_as_files if you have it and a shell, rather than rewriting the note section by section. A change to the content is " +
       "recorded in the note's history, where anyone who can edit the note can usually undo it. A rename is not recorded: " +
       "to undo it, rename the note back. Unless the note has a custom URL, its URL follows the new title and the old URL " +
       "usually stops working. A rename's reply has `title`, `titleFingerprint` and `url` instead of `editId`, `fingerprint`, `outline` and `unboundWikilinks`.";

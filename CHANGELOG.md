@@ -9,7 +9,13 @@ Releases before 0.18 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- **MCP points whole-note rewrites to `open_notes_as_files`.** `replace_all` needs the whole note's fingerprint, which only an earlier `edit_note` reply carries, so an assistant rewriting a note it hadn't just edited fell back to rewriting it section by section. `edit_note`'s description now sends it to `open_notes_as_files` when it has that tool and a shell. That tool's `next` instructions now say to fetch a note right before rewriting it, that changes made with `edit_note` since the fetch, the assistant's own included, make the copy refuse changes to the note's text or title, and to save files as UTF-8 (by default Windows PowerShell's `Out-File` and `>` write UTF-16, and its `Set-Content` the system's ANSI code page). See [MCP](docs/mcp.md#edit_note).
+
+### Upgrade notes
+
+- **Restart your MCP clients.** `edit_note`'s description changed; a client that cached the tool list keeps the old one until it is restarted. `open_notes_as_files`'s `next` comes with each reply, so it needs no restart.
 
 ## [0.20.0] - 2026-12-09
 

@@ -43,6 +43,9 @@ export const EDIT_NOTE_DESCRIPTION =
   // that isn't this tool's behavior). Don't make "can undo it" unconditional: the full conditions
   // are in `editId`'s `.describe()`.
   "edit_note reply; the title's (`titleFingerprint`) from read_note_outline or a previous rename's reply. " +
+  // Conditional because open_notes_as_files is registered only for token auth (`hasOpenNotesAsFiles`), and this tool is offered over a session too.
+  "To rewrite all of a note whose whole-note fingerprint you don't have, use open_notes_as_files if you have it and a " +
+  "shell, rather than rewriting the note section by section. " +
   "A change to the content is recorded in the note's history, where anyone who can edit the " +
   "note can usually undo it. A rename is not recorded: to undo it, rename the " +
   "note back. Unless the note has a custom URL, its URL follows the new title and the old URL usually stops " +
