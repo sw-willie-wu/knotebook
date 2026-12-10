@@ -1707,16 +1707,17 @@ test("58-25 pull to refresh: blocked on the list and on a note being edited (ove
   try {
     const overscroll = () => page.evaluate(() => ({ html: getComputedStyle(document.documentElement).overscrollBehaviorY, body: getComputedStyle(document.body).overscrollBehaviorY }));
     await expect(editorLocator(page).getByText("paragraph number 0", { exact: true })).toBeVisible({ timeout: 15_000 });
-    expect(await overscroll()).toEqual({ html: "auto", body: "auto" });
+    await expect.poll(overscroll).toEqual({ html: "auto", body: "auto" });
     // Editing (toolbar present); the editor can't be clicked into before it connects to collab, so keep clicking until the toolbar appears.
     await expect(async () => {
       await editorLocator(page).getByText("paragraph number 0", { exact: true }).tap({ position: { x: 2, y: 4 } });
       await expect(page.locator("[data-mobile-edit-toolbar]")).toBeVisible({ timeout: 1_500 });
     }).toPass({ timeout: 15_000 });
-    expect(await overscroll()).toEqual({ html: "contain", body: "contain" });
+    await expect.poll(overscroll).toEqual({ html: "contain", body: "contain" });
     await page.getByRole("button", { name: "Back to notes", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
-    expect(await overscroll()).toEqual({ html: "contain", body: "contain" });
+    await expect(page.locator("[data-mobile-edit-toolbar]")).toHaveCount(0);
+    await expect.poll(overscroll).toEqual({ html: "contain", body: "contain" });
   } finally {
     await context.close();
   }
