@@ -25,6 +25,10 @@ Releases before 0.18 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **Pasted text keeps its images** (#635). Text with images no longer loses them when it contains `snake_case` words or backticks; an image embedded in the copied HTML as a `data:` URL is uploaded instead of blocking the whole paste; and images that point at the copying computer (`file:` addresses, as Word's do, or `blob:`) are left out with a toast instead of saving a broken block with a local path. See [Uploads](docs/known-limitations/uploads.md) for what is still left out.
 
+- **Unchecked radio buttons are no longer white in the dark theme** (#628). The access options in the share dialog, the group delete options and the provider icon choices now follow the dark theme instead of showing a white circle.
+
+- **Searching for text inside a Mermaid diagram jumps to the diagram** (#627). The result used to flash the section heading; it now scrolls to and highlights the diagram whose source holds the word, as it does for a formula.
+
 ### Upgrade notes
 
 - **Restart your MCP clients.** `edit_note`'s description changed; a client that cached the tool list keeps the old one until it is restarted. `open_notes_as_files`'s `next` comes with each reply, so it needs no restart.
