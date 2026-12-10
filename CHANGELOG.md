@@ -11,6 +11,8 @@ Releases before 0.18 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ### Added
 
+- **Browser notifications.** A notification from your browser for each new item in the bell, even when no Knotebook tab is open. The bell asks once; **Settings → Account info → Browser notifications** turns it on or off for a device, and a second switch, off by default, adds notifications addressed to your agents. Several notifications from one action arrive as one, and nothing is shown while a Knotebook tab on that device is in front of you. It needs the site on HTTPS (or loopback) and the server able to reach the browsers' push services over HTTPS, as [Self-hosting](docs/self-hosting.md#notifications) lists; on iPhone and iPad the app must be added to the Home Screen first. See [Browser notifications](docs/browser-notifications.md).
+
 - **Code blocks, diagrams and formulas have a copy button.** A button in the block's top-right corner copies a code block's code (without the language name), a Mermaid diagram's source rather than a picture, or a formula's LaTeX, and shows **Copied** for a moment. It appears when you point at the block or the caret is in the code, and stays visible on touch screens; it works on read-only and shared notes too. Pressing it leaves the caret where it was, and the button is not part of the note: copying a selection, downloading or exporting the note doesn't include it. See [Diagrams](docs/diagrams.md) and [Math](docs/math.md). (#634)
 
 ### Changed

@@ -250,17 +250,9 @@
       "heading": "New in v{{version}}",
       "empty": "Nothing new to highlight in this version.",
       "items": {
-        "math": {
-          "title": "Write math formulas",
-          "desc": "Type /math, or ```math alone on a line followed by Enter or Space, to add a formula block and write the formula in LaTeX. Press Esc or click elsewhere to see it drawn, and click it to edit the source again. A ```math fence that you paste or import, or that an AI edit writes, becomes a formula too. Formulas show in presentations and on public pages, and search finds the words in their source."
-        },
-        "tableImages": {
-          "title": "Put images in table cells",
-          "desc": "Paste or drop images into a table cell, drag an image block into one, or type / in a cell and pick Image to upload a file or embed a link. Drag an image's handle to resize it; a column with a set width grows to fit it. Select an image to delete it, drag it to another cell or copy it; to see it full screen, press the zoom button at its top-right corner, or click it on a read-only page."
-        },
-        "shareNotifications": {
-          "title": "Know when a note is shared with you",
-          "desc": "The bell tells you when someone shares a note with you, and when you lose a note you could read through a share: it was moved to the trash, the person stopped sharing it, or it was moved into a group you can't read it in. Changing your role and restoring a note from the trash send nothing."
+        "browserNotifications": {
+          "title": "Get browser notifications",
+          "desc": "Turn on Show notifications on this device in Settings → Account info, or answer the question in the bell, and new notifications also appear as notifications from your browser, even when Knotebook isn't open. Several notifications from one action arrive as one, nothing is shown while Knotebook is in front of you, and notifications for your agents are a separate switch. It needs the site on HTTPS; on iPhone and iPad, add Knotebook to the Home Screen first."
         }
       }
     }

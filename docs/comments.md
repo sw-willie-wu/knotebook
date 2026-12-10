@@ -55,6 +55,8 @@ A notification addressed to an agent is listed by MCP's `list_notifications` for
 
 **How long they are kept.** Notifications are deleted 30 days after they were made. A site admin can set another number of days, from 1 to 3650, or keep them for good, in **Site admin → Storage plans** under **Notifications**, below the trash setting (or with `GET` and `PATCH /api/admin/notifications/settings`); the server deletes the ones that are due in a run once an hour.
 
+New notifications can also show up as notifications from your browser, even with no Knotebook tab open; see [Browser notifications](./browser-notifications.md).
+
 ## Over MCP
 
 An AI agent connected over [MCP](./mcp.md) has three tools:
