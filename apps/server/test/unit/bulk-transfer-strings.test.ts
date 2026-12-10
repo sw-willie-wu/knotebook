@@ -148,7 +148,7 @@ describe("open_notes_as_files model-facing strings", () => {
   // `read_note_outline` drops the whole-note fingerprint, so without these an agent rewriting a note it hasn't just edited falls back to section-by-section rewrites.
   it("whole-note rewrites: edit_note points to open_notes_as_files only conditionally; RW next says to fetch right before editing, that edit_note changes count, and to save as UTF-8", () => {
     expect(EDIT_NOTE_DESCRIPTION).toContain(
-      "To rewrite all of a note whose whole-note fingerprint you don't have, use open_notes_as_files if you have it and a shell, rather than rewriting the note section by section."
+      "To rewrite all of a note whose whole-note fingerprint you don't have, use open_notes_as_files if you have it and a shell; otherwise rewrite the note section by section."
     );
     expect(BULK_NEXT_RW).toContain("To rewrite a whole note, fetch it this way right before you edit it.");
     expect(BULK_NEXT_RW).toContain("has changed since your download, even by your own edit_note calls,");
