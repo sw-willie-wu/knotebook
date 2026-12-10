@@ -48,8 +48,9 @@ describe("PATCH /api/tags/:tagId", () => {
     const work = await seedTag(db, { ownerId: alice.id }, "work");
     const bystander = await seedTag(db, { ownerId: alice.id }, "home", "green");
     await attach(db, a.id, work);
-    await attach(db, b.id, work);
-    await attach(db, b.id, bystander);
+    // created_at has millisecond resolution, so attach times must differ for the order to be defined.
+    await attach(db, b.id, work, new Date(1_700_000_000_000));
+    await attach(db, b.id, bystander, new Date(1_700_000_001_000));
 
     const res = await patchTag(app, alice.id, work.toUpperCase(), { name: "  Projects " });
     expect(res.statusCode, res.body).toBe(200);
