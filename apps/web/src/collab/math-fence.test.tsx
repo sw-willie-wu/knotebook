@@ -292,7 +292,7 @@ describe("MathBlock opens its source editor", () => {
     await waitFor(() => expect(document.querySelector("textarea")).not.toBeNull());
     fireEvent.blur(document.querySelector("textarea")!);
     expect(document.querySelector("textarea")).toBeNull();
-    fireEvent.click(document.querySelector("button[aria-label]")!);
+    fireEvent.click(document.querySelector('button[aria-label="Edit formula source"]')!);
     const area = await waitFor(() => {
       const found = document.querySelector("textarea");
       expect(found).not.toBeNull();

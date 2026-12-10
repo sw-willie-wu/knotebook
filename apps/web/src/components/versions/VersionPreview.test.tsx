@@ -872,8 +872,10 @@ describe("VersionPreview", () => {
       </ThemeProvider>,
     );
     const pane = screen.getByTestId("diff-pane");
-    await waitFor(() => expect(pane.querySelector("svg")).not.toBeNull());
-    const box = pane.querySelector("svg")!.closest("div.py-2")!;
+    // The copy button's icon is an svg too; the diagram is the one outside any button.
+    const diagram = () => [...pane.querySelectorAll("svg")].find((svg) => svg.closest("button") === null) ?? null;
+    await waitFor(() => expect(diagram()).not.toBeNull());
+    const box = diagram()!.closest("div.py-2")!;
     expect(box).not.toHaveAttribute("role");
     expect(box).not.toHaveAttribute("tabindex");
   });

@@ -235,6 +235,11 @@
       "copied": "Block link copied",
       "copyFailed": "Couldn't copy the link."
     },
+    "blockCopy": {
+      "copy": "Copy",
+      "copied": "Copied",
+      "failed": "Couldn't copy to the clipboard."
+    },
     "wikilink": {
       "createAndLink": "Create \"{{query}}\" and link",
       "createFailed": "Couldn't create the note. Please try again.",
