@@ -18,9 +18,11 @@ interface NotificationListProps {
   /** Called after navigating to a comment or a block, so the panel closes without taking focus back from the note. */
   onNavigate: () => void;
   layout: "popover" | "sheet";
+  /** Rendered between the header row and the list. */
+  banner?: ReactNode;
 }
 
-export function NotificationList({ userId, onNavigate, layout }: NotificationListProps) {
+export function NotificationList({ userId, onNavigate, layout, banner }: NotificationListProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -80,6 +82,8 @@ export function NotificationList({ userId, onNavigate, layout }: NotificationLis
           {t("notifications.clearAll")}
         </Button>
       </div>
+
+      {banner}
 
       {confirmingClear && (
         <div role="group" aria-label={t("notifications.clearTitle")} className={cn("space-y-2 border-b border-border bg-muted px-3 py-2", layout === "popover" && "-mx-1")}>

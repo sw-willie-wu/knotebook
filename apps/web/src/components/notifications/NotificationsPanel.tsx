@@ -7,6 +7,7 @@ import { SAFE_INSETS } from "@/components/ui/safe-area";
 import { SidebarPanel } from "@/components/ui/sidebar-panel";
 import { cn } from "@/lib/utils";
 import { NotificationList } from "./NotificationList";
+import { PushPromptCard } from "./PushPromptCard";
 
 export interface NotificationsPanelProps {
   /** The bell button: the popover hangs off it and focus goes back to it. */
@@ -45,7 +46,7 @@ export function NotificationsPanel({ anchorRef, phone, userId, onClose }: Notifi
               </Button>
               <DialogPrimitive.Title className="text-sm font-semibold">{t("notifications.title")}</DialogPrimitive.Title>
             </header>
-            <NotificationList userId={userId} onNavigate={handleNavigate} layout="sheet" />
+            <NotificationList userId={userId} onNavigate={handleNavigate} layout="sheet" banner={<PushPromptCard userId={userId} layout="sheet" />} />
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
@@ -60,7 +61,7 @@ export function NotificationsPanel({ anchorRef, phone, userId, onClose }: Notifi
       data-testid="notifications-popover"
       aria-label={t("notifications.title")}
     >
-      <NotificationList userId={userId} onNavigate={handleNavigate} layout="popover" />
+      <NotificationList userId={userId} onNavigate={handleNavigate} layout="popover" banner={<PushPromptCard userId={userId} />} />
     </SidebarPanel>
   );
 }

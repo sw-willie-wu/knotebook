@@ -3,6 +3,11 @@ import i18n from "@/i18n";
 import { fetchPushSettings, putPushSubscription } from "@/api/push";
 import { applicationServerKeyMatches, base64UrlToBytes, readPushEnabled } from "./push-device";
 
+// The bell's prompt card reads these through loadPushRuntime(): a static import from the card would split them into a shared chunk
+// whose path adds a preload entry to the entry bundle.
+export { base64UrlToBytes, markPushAnswered, readPushAnswered, readPushEnvironment, writePushEnabled, type PushEnvironment } from "./push-device";
+export { fetchPushSettings, usePushSettings } from "@/api/push";
+
 export interface PushSyncResult {
   endpoint: string | null;
   bound: boolean;
