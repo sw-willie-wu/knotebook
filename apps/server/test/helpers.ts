@@ -21,6 +21,7 @@ import { hashPassword } from "../src/auth/password.js";
 import { noopCollabHooks, type CollabHooks } from "../src/collab/hooks.js";
 import type { CollabHooksLogger } from "../src/collab/hooks-impl.js";
 import { createNotificationHub, type NotificationHubDeps } from "../src/notifications/hub.js";
+import { createPushService, type PushServiceDeps } from "../src/push/service.js";
 import { COLLAB_PATH, createCollabServer, type CollabDeps, type CollabServer } from "../src/collab/server.js";
 import { notes, noteShares, users } from "../src/db/schema.js";
 import { createAiRuntime } from "../src/ai/runtime.js";
@@ -320,9 +321,9 @@ const SHARED_RUNTIME_FOLLOW_ERROR = "testEditingRuntime is shared; pass your own
  * #397: decide the `config` and `db` the app actually uses first, then `SiteLimits.load` once with them (`overrides.siteLimits` wins if given); these three are placed
  * after the remaining `overrides`, so they can't be overwritten - the lock state (`config.limitEnv`) and the DB each have a single source.
  */
-export async function buildTestApp(overrides: Partial<AppDeps> = {}, options: BuildAppOptions = {}): Promise<TestApp> {
+export async function buildTestApp(overrides: Omit<Partial<AppDeps>, "push"> & { push?: Partial<PushServiceDeps> } = {}, options: BuildAppOptions = {}): Promise<TestApp> {
   if (overrides.editing === testEditingRuntime && overrides.editingFollowsSiteLimits === true) throw new Error(SHARED_RUNTIME_FOLLOW_ERROR);
-  const { config: configOverride, db: dbOverride, siteLimits: siteLimitsOverride, ...rest } = overrides;
+  const { config: configOverride, db: dbOverride, siteLimits: siteLimitsOverride, push: pushOverride, ...rest } = overrides;
   const config = configOverride ?? testConfig;
   const fresh = dbOverride ? null : await freshDb();
   const db = dbOverride ?? fresh!.db;
@@ -339,6 +340,7 @@ export async function buildTestApp(overrides: Partial<AppDeps> = {}, options: Bu
     config,
     db,
     siteLimits,
+    ...(pushOverride ? { push: createPushService({ db, config, endpointAllowed: () => true, ...pushOverride }) } : {}),
   };
   const app = buildApp(deps, { logger: false, ...options });
   // Return deps.uploadsDir (not the default): if the caller replaced it via overrides, the returned value must match what the app really uses.
@@ -462,6 +464,8 @@ export async function buildCollabTestApp(
     siteLimits?: SiteLimits;
     /** Timing overrides for the notification socket hub (always built, as in production). */
     notificationHub?: Pick<NotificationHubDeps, "pingIntervalMs" | "shutdownDeadlineMs">;
+    /** Omitted means the site has no push service. */
+    push?: Partial<PushServiceDeps>;
   } = {}
 ): Promise<CollabTestCtx> {
   const editing = opts.editing ?? testEditingRuntime;
@@ -500,6 +504,7 @@ export async function buildCollabTestApp(
     collabHooks: opts.collabHooks ? opts.collabHooks(collab, collabLog) : noopCollabHooks,
     collab,
     notifications,
+    ...(opts.push ? { push: createPushService({ db, config, endpointAllowed: () => true, ...opts.push }) } : {}),
     editing,
     editingFollowsSiteLimits: opts.editingFollowsSiteLimits === true,
     limiters: freshLimiters(opts.limiters),

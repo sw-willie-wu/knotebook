@@ -16,6 +16,7 @@ import { createCollabServer } from "./collab/server.js";
 import { createNotificationHub } from "./notifications/hub.js";
 import { SCAN_STOP_GRACE_MS } from "./collab/versions.js";
 import { buildApp } from "./app.js";
+import { createPushService } from "./push/service.js";
 import { createAiRuntime, selfCheckAiKeys } from "./ai/runtime.js";
 import { backfillSearchIndex } from "./notes/search-index.js";
 import { startKnowledgeIndexSweep } from "./knowledge/index-write.js";
@@ -146,6 +147,8 @@ async function main(): Promise<void> {
   const ai = createAiRuntime();
   await selfCheckAiKeys(db, config.appSecret, ai, logger);
 
+  const push = config.pushAvailable ? createPushService({ db, config }) : undefined;
+
   const app = buildApp(
     {
       config,
@@ -156,6 +159,7 @@ async function main(): Promise<void> {
       collabHooks: createCollabHooks(collab, logger),
       collab,
       notifications,
+      push,
       uploadsDir,
       ai,
       startVersionJobs: true,
