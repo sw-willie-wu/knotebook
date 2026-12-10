@@ -5,6 +5,7 @@
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { FolderDeleteResultDto } from "@knotebook/shared";
 import type { Tx } from "../../db/tx.js";
+import type { CreatedNotification } from "../../notifications/created.js";
 import { folders, notePlacements, notes } from "../../db/schema.js";
 import type { GroupHookCtx, GroupTestHook } from "../../groups/test-hook.js";
 import { TxAbort } from "../../http/tx-abort.js";
@@ -37,7 +38,7 @@ export async function deleteFolderInTx(
   tx: Tx,
   input: DeleteFolderInput,
   hook?: GroupTestHook,
-): Promise<{ result: FolderDeleteResultDto; notifyUserIds: string[] }> {
+): Promise<{ result: FolderDeleteResultDto; newNotifications: CreatedNotification[] }> {
   const { space } = input;
   const notFound = (): TxAbort => new TxAbort(404, "folder_not_found", FOLDER_NOT_FOUND_MESSAGE);
   const changed = (): TxAbort => new TxAbort(409, "conflict", FOLDER_CONTENT_CHANGED_MESSAGE);
@@ -72,7 +73,7 @@ export async function deleteFolderInTx(
       if (placed.length > 0) throw notEmpty();
     }
     await tx.delete(folders).where(eq(folders.id, root.id));
-    return { result: { trashedNoteIds: [], deletedFolderIds }, notifyUserIds: [] };
+    return { result: { trashedNoteIds: [], deletedFolderIds }, newNotifications: [] };
   }
 
   // The WHERE is re-evaluated after lock waits, so a note just moved out of the subtree isn't locked.
@@ -90,10 +91,10 @@ export async function deleteFolderInTx(
   // Entered the subtree after the pre-read: trashing it would let connected users keep writing, so the whole delete is rejected (409).
   if (live.some(id => !gated.has(id))) throw changed();
 
-  const notify = new Set<string>();
+  const newNotifications: CreatedNotification[] = [];
   for (let i = 0; i < live.length; i += DELETE_FOLDER_TRASH_CHUNK) {
     const out = await trashNotesInTx(tx, { ids: live.slice(i, i + DELETE_FOLDER_TRASH_CHUNK), by: input.by, agentLabel: input.agentLabel ?? null });
-    for (const id of out.notifyUserIds) notify.add(id);
+    newNotifications.push(...out.newNotifications);
     if (out.forbidden.length > 0) throw new TxAbort(403, "folder_delete_blocked", FOLDER_DELETE_BLOCKED_MESSAGE);
     // Already locked, so notFound can only mean a role changed after the recheck; skipping would let the DELETE SET NULL a live note to the root.
     if (out.notFound.length > 0) throw changed();
@@ -105,5 +106,5 @@ export async function deleteFolderInTx(
     .set({ trashFolderPath: folderPathJsonSql(NOTES_FOLDER_ID()) })
     .where(and(sql`${notes.folderId} in (${subtreeFolderIdsSql(root.id)})`, isNotNull(notes.deletedAt)));
   await tx.delete(folders).where(eq(folders.id, root.id));
-  return { result: { trashedNoteIds: live, deletedFolderIds }, notifyUserIds: [...notify] };
+  return { result: { trashedNoteIds: live, deletedFolderIds }, newNotifications };
 }

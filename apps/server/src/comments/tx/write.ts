@@ -28,6 +28,7 @@ import {
   INVALID_COMMENT_REPLY_MESSAGE,
 } from "../messages.js";
 import { resolveMentions, targetKey, type MentionTarget, type StoredMention } from "../mentions.js";
+import type { CreatedNotification } from "../../notifications/created.js";
 import { writeCommentNotifications } from "../notify.js";
 
 export interface CommentActor {
@@ -43,8 +44,8 @@ export type NoteCommentRow = typeof noteComments.$inferSelect;
 export interface CommentWriteResult {
   comment: NoteCommentRow;
   noteId: string;
-  /** Distinct recipients of the notification rows this write created. */
-  newNotificationUserIds: string[];
+  /** The notification rows this write created; one user can appear twice. */
+  newNotifications: CreatedNotification[];
 }
 
 const codePointLength = (s: string): number => [...s].length;
@@ -142,7 +143,7 @@ export async function postCommentInTx(
     })
     .returning();
   await insertMentions(tx, comment!.id, mentions);
-  const newNotificationUserIds = await writeCommentNotifications(tx, {
+  const newNotifications = await writeCommentNotifications(tx, {
     commentId: comment!.id,
     noteId,
     space,
@@ -150,7 +151,7 @@ export async function postCommentInTx(
     mentionTargets: distinctTargets(mentions),
     replyTarget,
   });
-  return { comment: comment!, noteId: comment!.noteId, newNotificationUserIds };
+  return { comment: comment!, noteId: comment!.noteId, newNotifications };
 }
 
 interface LockedComment {
@@ -195,7 +196,7 @@ export async function editCommentInTx(
     r => (r.authorId === input.actor.userId ? null : COMMENT_EDIT_FORBIDDEN_MESSAGE),
     hook,
   );
-  if (row.body === input.body) return { comment: row, noteId: row.noteId, newNotificationUserIds: [] };
+  if (row.body === input.body) return { comment: row, noteId: row.noteId, newNotifications: [] };
 
   const previous = { body: row.body, mentions: await loadMentions(tx, row.id) };
   const mentions = await resolveMentions(tx, { body: input.body, space, noteId: row.noteId, previous });
@@ -207,7 +208,7 @@ export async function editCommentInTx(
   await tx.delete(noteCommentMentions).where(eq(noteCommentMentions.commentId, row.id));
   await insertMentions(tx, row.id, mentions);
   // Only mentions: the comment it answers can't change on edit, and its author was considered when the comment was posted.
-  const newNotificationUserIds = await writeCommentNotifications(tx, {
+  const newNotifications = await writeCommentNotifications(tx, {
     commentId: row.id,
     noteId: row.noteId,
     space,
@@ -215,7 +216,7 @@ export async function editCommentInTx(
     mentionTargets: distinctTargets(mentions),
     replyTarget: null,
   });
-  return { comment: comment!, noteId: row.noteId, newNotificationUserIds };
+  return { comment: comment!, noteId: row.noteId, newNotifications };
 }
 
 /** Mentions, notified rows and notifications go with the comment (FK cascade). */
@@ -228,5 +229,5 @@ export async function deleteCommentInTx(tx: Tx, input: { commentId: string; acto
     hook,
   );
   await tx.delete(noteComments).where(eq(noteComments.id, row.id));
-  return { comment: row, noteId: row.noteId, newNotificationUserIds: [] };
+  return { comment: row, noteId: row.noteId, newNotifications: [] };
 }

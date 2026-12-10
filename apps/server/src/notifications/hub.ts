@@ -7,6 +7,7 @@ import { resolveSessionUser, type UserGate } from "../auth/session.js";
 import type { CollabHooks } from "../collab/hooks.js";
 import type { AppConfig } from "../config.js";
 import { notificationSocketOriginAllowed } from "../http/origin.js";
+import { recipientIds, type CreatedNotification, type PushSink } from "./created.js";
 
 export const NOTIFICATION_SOCKETS_PER_USER = 20;
 export const NOTIFICATION_PING_INTERVAL_MS = 25_000;
@@ -22,6 +23,7 @@ export interface NotificationHubDeps {
   config: Pick<AppConfig, "appSecret" | "publicUrl">;
   gate: UserGate;
   log?: NotificationHubLogger;
+  push?: PushSink;
   /** Test overrides. */
   pingIntervalMs?: number;
   shutdownDeadlineMs?: number;
@@ -30,6 +32,8 @@ export interface NotificationHubDeps {
 export interface NotificationHub {
   /** Tells the users' open sockets to refetch. Call only after the transaction committed; carries no content. */
   notify(userIds: readonly string[]): void;
+  /** Pings the recipients' sockets (plus `alsoRefresh`) once each, then hands the rows to push. Call only after commit. */
+  notifyCreated(created: readonly CreatedNotification[], alsoRefresh?: readonly string[]): void;
   /** Handles a `/collab/notifications` upgrade; the caller has already matched the path. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void;
   /** Re-checks the user's sockets against the gate now instead of at the next ping; with `sessionId`, only that session's. */
@@ -119,12 +123,25 @@ export function createNotificationHub(deps: NotificationHubDeps): NotificationHu
   }, deps.pingIntervalMs ?? NOTIFICATION_PING_INTERVAL_MS);
   timer.unref();
 
+  function notify(userIds: readonly string[]): void {
+    for (const userId of new Set(userIds)) {
+      for (const entry of byUser.get(userId) ?? []) {
+        if (entry.ws.readyState === entry.ws.OPEN) entry.ws.send(MESSAGE);
+      }
+    }
+  }
+
   return {
-    notify(userIds: readonly string[]): void {
-      for (const userId of new Set(userIds)) {
-        for (const entry of byUser.get(userId) ?? []) {
-          if (entry.ws.readyState === entry.ws.OPEN) entry.ws.send(MESSAGE);
-        }
+    notify,
+
+    notifyCreated(created: readonly CreatedNotification[], alsoRefresh: readonly string[] = []): void {
+      notify([...recipientIds(created), ...alsoRefresh]);
+      if (created.length === 0 || deps.push === undefined) return;
+      // Push must never affect the bell or the write that already committed.
+      try {
+        deps.push.send(created);
+      } catch (err) {
+        log.warn({ err }, "Push hand-off failed");
       }
     },
 

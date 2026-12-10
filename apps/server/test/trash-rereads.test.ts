@@ -54,7 +54,7 @@ const slugSeam = (s: Seam): SlugPatchTestHook => async (p, ctx) => {
 function expectSeam(s: Seam, noteId: string, trashed: boolean, notify: string[] = []): void {
   expect(s.hits).toBe(1);
   expect(s.ctxNoteId).toBe(noteId);
-  if (trashed) expect(s.trashed).toEqual({ trashed: [noteId], notFound: [], forbidden: [], notifyUserIds: notify });
+  if (trashed) expect(s.trashed).toEqual({ trashed: [noteId], notFound: [], forbidden: [], newNotifications: notify.map(userId => ({ id: expect.any(String), userId, agentLabel: null })) });
 }
 
 const noteCount = async (db: Db) => (await db.select({ n: sql<number>`count(*)::int` }).from(notes))[0]!.n;
@@ -212,7 +212,7 @@ describe("#181 in-transaction liveness re-read: moved to trash after authorizati
 });
 
 async function trashNow(db: Db, id: string, by: string, notify: string[] = []): Promise<void> {
-  expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [id], by }))).toEqual({ trashed: [id], notFound: [], forbidden: [], notifyUserIds: notify });
+  expect(await db.transaction(tx => trashNotesInTx(tx, { ids: [id], by }))).toEqual({ trashed: [id], notFound: [], forbidden: [], newNotifications: notify.map(userId => ({ id: expect.any(String), userId, agentLabel: null })) });
 }
 const titleOf = async (db: Db, id: string) => (await db.select({ title: notes.title }).from(notes).where(eq(notes.id, id)))[0]!.title;
 const publicCols = async (db: Db, id: string) =>
@@ -240,7 +240,7 @@ describe("#181 in-transaction liveness re-read (second half): title, public link
 
       expect(s.hits).toBe(1);
       if (trash) {
-        expect(s.trashed).toEqual({ trashed: [n.id], notFound: [], forbidden: [], notifyUserIds: [] });
+        expect(s.trashed).toEqual({ trashed: [n.id], notFound: [], forbidden: [], newNotifications: [] });
         expect(res.statusCode).toBe(404);
         expect(res.json()).toEqual(NOT_FOUND);
         expect(await titleOf(db, n.id)).toBe("舊");

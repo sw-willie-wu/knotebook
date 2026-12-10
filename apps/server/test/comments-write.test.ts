@@ -4,6 +4,7 @@ import { COMMENT_BODY_MAX, COMMENT_QUOTE_MAX } from "@knotebook/shared";
 import { deleteCommentInTx, postCommentInTx } from "../src/comments/tx/write.js";
 import type { Db } from "../src/db/index.js";
 import { commentNotified, groupMembers, noteCommentMentions, noteComments, noteShares, notes, notifications } from "../src/db/schema.js";
+import { recipientIds } from "../src/notifications/created.js";
 import { deleteNotesInTx } from "../src/notes/tx/delete-notes.js";
 import { moveNoteToGroupInTx } from "../src/notes/tx/move.js";
 import {
@@ -214,11 +215,23 @@ describe("validation", () => {
 });
 
 describe("notifications", () => {
+  it("returns the rows it wrote", async () => {
+    const { db } = await freshDb();
+    const { alice, bob, noteId } = await personalScene(db);
+    await seedAgentToken(db, bob.id, { label: "label" });
+    const plain = await say(db, alice, noteId, "@bob hi");
+    const [row] = await db.select({ id: notifications.id }).from(notifications);
+    expect(plain.newNotifications).toEqual([{ id: row!.id, userId: bob.id, agentLabel: null }]);
+    const labelled = await say(db, alice, noteId, "@bob/label hi");
+    const stored = await db.select({ id: notifications.id, agentLabel: notifications.agentLabel }).from(notifications).where(isNotNull(notifications.agentLabel));
+    expect(labelled.newNotifications).toEqual([{ id: stored[0]!.id, userId: bob.id, agentLabel: "label" }]);
+  });
+
   it("a mention notifies the person mentioned once, with the writer as actor", async () => {
     const { db } = await freshDb();
     const { alice, bob, noteId } = await personalScene(db);
     const out = await say(db, alice, noteId, "@bob look, @bob");
-    expect(out.newNotificationUserIds).toEqual([bob.id]);
+    expect(recipientIds(out.newNotifications)).toEqual([bob.id]);
     expect(await notificationsOf(db)).toEqual([
       { userId: bob.id, agentLabel: null, kind: "mention", commentId: out.comment.id, actorId: alice.id, actorAgentLabel: null },
     ]);
@@ -240,7 +253,7 @@ describe("notifications", () => {
     await db.delete(noteShares).where(eq(noteShares.userId, carol.id));
     const r5 = await post(db, { noteId, actor: actorOf(alice), body: "answer", replyToId: byCarol.id });
 
-    expect([r1, r2, r3, r4, r5].map(r => r.newNotificationUserIds)).toEqual([[bob.id], [bob.id], [bob.id], [], []]);
+    expect([r1, r2, r3, r4, r5].map(r => recipientIds(r.newNotifications))).toEqual([[bob.id], [bob.id], [bob.id], [], []]);
     const rows = await notificationsOf(db);
     expect(rows.map(r => [r.commentId, r.userId, r.agentLabel, r.kind])).toEqual([
       [r1.comment.id, bob.id, null, "reply"],
@@ -257,9 +270,9 @@ describe("notifications", () => {
 
     const own = await say(db, alice, noteId, "note to @alice");
     expect(await mentionsOf(db, own.comment.id)).toEqual([{ userId: alice.id, agentLabel: null, start: 8, length: 6 }]);
-    expect(own.newNotificationUserIds).toEqual([]);
+    expect(recipientIds(own.newNotifications)).toEqual([]);
     const ownAgent = await post(db, { noteId, actor: agent, body: "@alice/claude self" });
-    expect(ownAgent.newNotificationUserIds).toEqual([]);
+    expect(recipientIds(ownAgent.newNotifications)).toEqual([]);
 
     const toAgent = await say(db, alice, noteId, "@alice/claude please");
     const toPerson = await post(db, { noteId, actor: agent, body: "@alice done" });
@@ -274,11 +287,11 @@ describe("notifications", () => {
     const { alice, bob, carol, noteId } = await personalScene(db);
     const c = (await say(db, alice, noteId, "@bob")).comment;
     const e1 = await edit(db, { commentId: c.id, actor: actorOf(alice), body: "@bob and @carol" });
-    expect(e1.newNotificationUserIds).toEqual([carol.id]);
+    expect(recipientIds(e1.newNotifications)).toEqual([carol.id]);
     const e2 = await edit(db, { commentId: c.id, actor: actorOf(alice), body: "only @bob" });
-    expect(e2.newNotificationUserIds).toEqual([]);
+    expect(recipientIds(e2.newNotifications)).toEqual([]);
     const e3 = await edit(db, { commentId: c.id, actor: actorOf(alice), body: "@carol @bob again" });
-    expect(e3.newNotificationUserIds).toEqual([]);
+    expect(recipientIds(e3.newNotifications)).toEqual([]);
     expect((await notificationsOf(db)).map(r => r.userId)).toEqual([bob.id, carol.id]);
     expect(await mentionsOf(db, c.id)).toEqual([
       { userId: carol.id, agentLabel: null, start: 0, length: 6 },
@@ -296,7 +309,7 @@ describe("notifications", () => {
     const r = (await post(db, { noteId, actor: actorOf(alice), body: "a", replyToId: q.id })).comment;
     await db.delete(notifications);
     await db.delete(commentNotified);
-    expect((await edit(db, { commentId: r.id, actor: actorOf(alice), body: "a2" })).newNotificationUserIds).toEqual([]);
+    expect((await edit(db, { commentId: r.id, actor: actorOf(alice), body: "a2" })).newNotifications).toEqual([]);
   });
 
   it("deleting a comment deletes its mentions, notified rows and notifications", async () => {
@@ -417,7 +430,7 @@ describe("races", () => {
 
     const retry = await say(db, alice, noteId, "retry @bob");
     expect(await mentionsOf(db, retry.comment.id)).toEqual([]);
-    expect(retry.newNotificationUserIds).toEqual([]);
+    expect(recipientIds(retry.newNotifications)).toEqual([]);
     await expectAbort(say(db, bob, noteId), 404, "not_found");
     expect((await db.select().from(noteComments)).map(r => r.body).sort()).toEqual(["early @bob", "retry @bob"]);
     expect(await mentionsOf(db, early.comment.id)).toHaveLength(1);
@@ -447,7 +460,7 @@ describe("races", () => {
 
     await expectAbort(edit(db, { commentId: bobs.id, actor: actorOf(bob), body: "bobs 2" }), 404, "comment_not_found");
     const retry = await edit(db, { commentId: mine.id, actor: actorOf(alice), body: "mine @carol" });
-    expect(retry.newNotificationUserIds).toEqual([]);
+    expect(recipientIds(retry.newNotifications)).toEqual([]);
     expect(await mentionsOf(db, mine.id)).toEqual([]);
   });
 
@@ -466,7 +479,7 @@ describe("races", () => {
       seen.interleave = await waitForBlockedOrSettled(pool, seen.move);
     });
     expect(seen.interleave).toBe("blocked");
-    expect(out.newNotificationUserIds).toEqual([bob.id]);
+    expect(recipientIds(out.newNotifications)).toEqual([bob.id]);
     await seen.move;
 
     expect(await db.select().from(noteComments).where(eq(noteComments.noteId, noteId))).toEqual([]);

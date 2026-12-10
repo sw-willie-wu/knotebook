@@ -17,6 +17,7 @@ import { folderPermissions } from "../../folders/permissions.js";
 import { lockFolderInTx } from "../../folders/tx/lock.js";
 import type { GroupTestHook } from "../../groups/test-hook.js";
 import { TxAbort } from "../../http/tx-abort.js";
+import type { CreatedNotification } from "../../notifications/created.js";
 import { writeNoteAccessNotificationsInTx } from "../../notifications/tx/note-access.js";
 import { sumUploadSizeSql } from "../../storage/space.js";
 import { assertSpaceRoomInTx } from "../../storage/tx/quota.js";
@@ -42,7 +43,7 @@ export interface MoveNoteInput {
   agentLabel?: string | null;
 }
 
-export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: GroupTestHook): Promise<{ removedShareUserIds: string[]; clearedNotificationUserIds: string[]; accessRemovedUserIds: string[] }> {
+export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: GroupTestHook): Promise<{ removedShareUserIds: string[]; clearedNotificationUserIds: string[]; accessRemoved: CreatedNotification[] }> {
   const [row] = await tx
     .select({ ownerId: notes.ownerId, slug: notes.slug, title: notes.title })
     .from(notes)
@@ -83,7 +84,7 @@ export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: G
       .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
       .where(and(eq(groupMembers.groupId, input.groupId), eq(groupRoles.canRead, true), inArray(groupMembers.userId, removed.map(r => r.userId))))
   ).map(r => r.userId);
-  const accessRemovedUserIds = await writeNoteAccessNotificationsInTx(tx, {
+  const accessRemoved = await writeNoteAccessNotificationsInTx(tx, {
     event: { kind: "note_access_removed", reason: "moved_to_group" },
     actor: { userId: input.userId, agentLabel: input.agentLabel ?? null },
     targets: removed.filter(r => !keepsAccess.includes(r.userId)).map(r => ({ noteId: input.noteId, userId: r.userId, title: row.title })),
@@ -120,5 +121,5 @@ export async function moveNoteToGroupInTx(tx: Tx, input: MoveNoteInput, hook?: G
     await tx.delete(noteComments).where(eq(noteComments.noteId, input.noteId));
     await tx.delete(noteCommentReads).where(eq(noteCommentReads.noteId, input.noteId));
   }
-  return { removedShareUserIds: removed.map(r => r.userId), clearedNotificationUserIds, accessRemovedUserIds };
+  return { removedShareUserIds: removed.map(r => r.userId), clearedNotificationUserIds, accessRemoved };
 }

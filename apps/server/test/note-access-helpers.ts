@@ -2,15 +2,19 @@ import { asc, inArray } from "drizzle-orm";
 import type { Pool } from "pg";
 import type { Db } from "../src/db/index.js";
 import { notifications } from "../src/db/schema.js";
+import { recipientIds } from "../src/notifications/created.js";
 import type { NotificationHub } from "../src/notifications/hub.js";
 
-/** A hub that records each `notify` call's user ids, sorted, so expectations don't depend on random id order. */
+/** A hub that records each ping's user ids, sorted, so expectations don't depend on random id order; a ping with no recipients is not recorded. */
 export function recordingHub(): { hub: NotificationHub; calls: string[][] } {
   const calls: string[][] = [];
+  const ping = (userIds: readonly string[]): void => {
+    const ids = [...new Set(userIds)].sort();
+    if (ids.length > 0) calls.push(ids);
+  };
   const hub: NotificationHub = {
-    notify: userIds => {
-      calls.push([...userIds].sort());
-    },
+    notify: ping,
+    notifyCreated: (created, alsoRefresh = []) => ping([...recipientIds(created), ...alsoRefresh]),
     handleUpgrade: () => {},
     reverify: () => {},
     close: () => Promise.resolve(),
