@@ -320,6 +320,12 @@ input[name="share-access"] {
   accent-color: var(--color-brand);
 }
 
+/* Native radios take their look from color-scheme, which is not set on :root (it would change every native control), so in the dark theme
+   an unchecked radio is drawn white. */
+.dark input[type="radio"] {
+  color-scheme: dark;
+}
+
 /* Backlinks strip (36px row). Must be a top-level rule after the global scrollbar rules: a Tailwind arbitrary variant
    lands in @layer utilities, which loses to unlayered rules. Geometry: BACKLINKS_SCROLL_ROW in components/ui/rows.ts. */
 .scrollbar-x-thin::-webkit-scrollbar {

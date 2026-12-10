@@ -870,6 +870,31 @@ describe("math in a real mounted editor", () => {
     }
   });
 
+  it("a search for the mermaid source finds the diagram when it is the only match", async () => {
+    const editor = BlockNoteEditor.create({
+      schema: noteSchema,
+      initialContent: [
+        { id: "h1", type: "heading", props: { level: 1 }, content: "One" },
+        { id: "mm", type: "mermaid", props: { code: "graph TD; A-->Needle" } },
+      ] as never,
+    });
+    const { container, unmount } = render(
+      <ThemeProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <BlockNoteView editor={editor} editable={false} />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ThemeProvider>,
+    );
+    try {
+      await waitFor(() => expect(container.querySelector('[data-content-type="mermaid"][data-code]')).not.toBeNull());
+      expect(idOf(findMatchBlock(container, "h1", "needle"))).toBe("mm");
+    } finally {
+      unmount();
+    }
+  });
+
   it("a math child block is matched as itself, not counted on its parent list item", async () => {
     const editor = BlockNoteEditor.create({
       schema: noteSchema,
@@ -902,6 +927,7 @@ describe("search jump while a math block's node view has not rendered yet", () =
   const shell = (id: string, type = "math") =>
     `<div class="bn-block-outer" data-node-type="blockOuter" data-id="${id}"><div class="bn-block" data-node-type="blockContainer" data-id="${id}"><div class="react-renderer node-${type} bn-react-node-view-renderer" contenteditable="false"></div></div></div>`;
   const filled = (tex: string) => `<div class="bn-block-content" data-content-type="math" data-tex="${tex}"><span class="katex"></span></div>`;
+  const filledMermaid = (code: string) => `<div class="bn-block-content" data-content-type="mermaid" data-code="${code}"><svg></svg></div>`;
   const build = (units: string[]) => {
     root = document.createElement("div");
     root.innerHTML = `<div class="bn-editor"><div class="bn-block-group">${units.join("")}</div></div>`;
@@ -982,14 +1008,20 @@ describe("search jump while a math block's node view has not rendered yet", () =
     expect(flashed()).toBeNull();
   });
 
-  it("only math is waited for: an unrendered mermaid shell and plain anchors behave as before (immediate)", () => {
+  it("waits for a mermaid diagram to render, then highlights the diagram, not the section heading", async () => {
+    const r = build([heading("h1", "One"), shell("mm", "mermaid"), outerHtml(P("p", "after"))]);
+    const cancel = scrollToBlock(r, "h1", "needle");
+    expect(flashed()).toBeNull();
+    r.querySelector('[data-id="mm"] .react-renderer')!.innerHTML = filledMermaid("graph TD; A--&gt;Needle");
+    await flushObservers();
+    expect(flashed()).toBe("mm");
+    cancel();
+  });
+
+  it("plain anchors without findText are not delayed by an unrendered shell (immediate)", () => {
     const r = build([heading("h1", "One"), shell("mm", "mermaid"), shell("mt")]);
     const plain = scrollToBlock(r, "h1");
     expect(flashed()).toBe("h1"); // no findText: no waiting
     plain();
-    r.querySelector('[data-id="mt"]')!.remove();
-    const cancel = scrollToBlock(r, "h1", "needle");
-    expect(flashed()).toBe("h1");
-    cancel();
   });
 });
