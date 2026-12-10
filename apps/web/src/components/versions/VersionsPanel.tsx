@@ -94,7 +94,7 @@ export function VersionsPanel({
   const id = noteId ?? "";
   const list = useVersionList(id, true, kindFilter);
   const rowsRef = useRef<Array<HTMLButtonElement | null>>([]);
-  // The floating segment's real width can be clamped by CSS to card width − 3rem (smaller than the setting in narrow windows): report the real width for aria-valuenow and drag start.
+  // The floating segment's real width can be clamped by CSS to leave room for the corner bubbles (smaller than the setting in narrow windows): report the real width for aria-valuenow and drag start.
   const asideRef = useRef<HTMLElement>(null);
   const [renderedWidth, setRenderedWidth] = useState(0);
   useEffect(() => {

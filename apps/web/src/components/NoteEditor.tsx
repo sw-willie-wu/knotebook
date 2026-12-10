@@ -76,7 +76,7 @@ import { withCellImageFiles } from "@/collab/cell-image/file-insert";
 import { CellImagePanel } from "@/components/editor/CellImagePanel";
 import { AiSessionProvider } from "@/components/ai/AiSession";
 import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } from "@/lib/note-size-guard";
-import { CornerStack, useCornerStackBubbles, useCornerStackRoom } from "@/components/CornerStack";
+import { CornerStack, useCornerStackBubbles } from "@/components/CornerStack";
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
 import { ViewerCommentToolbar } from "@/components/comments/ViewerCommentToolbar";
 import { useComments } from "@/lib/comments-context";
@@ -85,7 +85,7 @@ import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { notifyEditorEditable, registerEditor } from "@/lib/tour-bridge";
 import { tourTarget } from "@/lib/tour-targets";
 import { VERSIONS_ERROR_FRAME, VersionsLazyBoundary } from "@/components/versions/VersionsLazyBoundary";
-import { useVersionsPanelWidth } from "@/components/versions/versions-panel-width";
+import { FLOATING_PANEL_PREVIEW_MARGIN, useVersionsPanelWidth } from "@/components/versions/versions-panel-width";
 import { useFloatingPanelDismiss, useNoteHeaderHeight } from "@/components/versions/floating-panel";
 import { PHONE_EDIT_TOOLBAR_CLEARANCE_PX, SelectionAiController } from "@/components/ai/SelectionAiController";
 import { cornerStackFootprint } from "@/components/corner-stack-geometry";
@@ -464,7 +464,7 @@ export function NoteEditor({
     VersionsPanel.preload();
     CommentsPanel.preload();
   }, [panelOpen, versionsEnabled, commentsEnabled]);
-  const corner = useCornerStackBubbles();
+  const cornerBubbles = useCornerStackBubbles().count;
   const panelWidth = useVersionsPanelWidth();
   // floating panel (640-1279: the versions panel floats over the note): top edge leaves room for the header (`floating-panel.ts`)
   const rowRef = useRef<HTMLDivElement>(null);
@@ -613,8 +613,6 @@ export function NoteEditor({
   // Phones have their own entry. Outline is hidden during version preview (it maps only the live document) and when the floating version panel would cover it (768-1279). Layout is measured only when it may appear: a changed measurement re-renders this layer, once per frame while resizing.
   const outlineHeadings = useOutlineHeadings(editor);
   const overlay = useIsOverlay();
-  const cornerRoom = useCornerStackRoom(rowRef, scrollEl, panelOpen && overlay && !phone, corner.bubbles, corner.preferExpanded);
-  const cornerBubbles = useCornerStackBubbles(cornerRoom).count;
   const outlineCompact = useIsOutlineCompact();
   const outlineCanShow = !outlineCompact && !hasPreview && !(panelOpen && overlay) && outlineHeadings.length > 0;
   const outlineBox = useOutlineBox(outlineCanShow ? scrollEl : null, outlineCanShow ? columnEl : null);
@@ -806,14 +804,14 @@ export function NoteEditor({
               data-testid="preview-slot"
               className={cn(
                 "min-h-0 min-w-0 flex-1 overflow-y-auto",
-                panelOpen && "max-xl:mr-[min(var(--versions-panel-width),calc(100%_-_3rem))]",
+                panelOpen && FLOATING_PANEL_PREVIEW_MARGIN,
               )}
             >
               {previewSlot}
             </div>
           )}
           {/* history bubble anchor */}
-          <CornerStack scrollRef={scrollRootRef} room={cornerRoom} />
+          <CornerStack scrollRef={scrollRootRef} />
           {!footerInScroll && footerSlot}
         </div>
         {versionsPanelOpen && (

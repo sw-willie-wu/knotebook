@@ -10,6 +10,7 @@ import { COMMENT_NOTE, createLiveSource, json, stubCommentFetch } from "@/test/c
 import { CornerStack } from "./CornerStack";
 import { __resetCornerStackForTests } from "./corner-stack-state";
 import { CORNER_STACK_FOOTPRINT_PX, cornerStackFootprint } from "./corner-stack-geometry";
+import { CORNER_STACK_BESIDE_PANEL } from "./versions/versions-panel-width";
 
 const UNREAD = `/api/notes/${COMMENT_NOTE}/comments/unread-count`;
 const READ = `POST /api/notes/${COMMENT_NOTE}/comments/read`;
@@ -94,24 +95,28 @@ describe("CornerStack comments bubble", () => {
     expect(screen.queryByTestId("corner-stack")).toBeNull();
   });
 
-  it("the bubbles switch panels both ways while one is open; the open panel's bubble is pressed and closes it", async () => {
+  it("the bubbles switch panels both ways while one is open, sitting left of whichever panel is open; the open panel's bubble is pressed and closes it", async () => {
     stubCommentFetch({ [UNREAD]: json({ count: 0 }), [READ]: json(null, 204) });
     renderStack(true);
     const pressed = () => ({
       versions: screen.getByTestId("versions-bubble").getAttribute("aria-pressed"),
       comments: screen.getByTestId("comments-bubble").getAttribute("aria-pressed"),
     });
+    const stack = () => screen.getByTestId("corner-stack");
     fireEvent.click(await screen.findByTestId("comments-bubble"));
     expect(open()).toEqual({ versions: false, comments: true });
     expect(pressed()).toEqual({ versions: "false", comments: "true" });
+    expect(stack()).toHaveClass(CORNER_STACK_BESIDE_PANEL);
     fireEvent.click(screen.getByTestId("versions-bubble"));
     expect(open()).toEqual({ versions: true, comments: false });
     expect(pressed()).toEqual({ versions: "true", comments: "false" });
+    expect(stack()).toHaveClass(CORNER_STACK_BESIDE_PANEL);
     fireEvent.click(screen.getByTestId("comments-bubble"));
     expect(open()).toEqual({ versions: false, comments: true });
     fireEvent.click(screen.getByTestId("comments-bubble"));
     expect(open()).toEqual({ versions: false, comments: false });
     expect(pressed()).toEqual({ versions: "false", comments: "false" });
+    expect(stack()).not.toHaveClass(CORNER_STACK_BESIDE_PANEL);
     fireEvent.click(screen.getByText("probe-open-versions"));
     fireEvent.click(screen.getByTestId("versions-bubble"));
     expect(open()).toEqual({ versions: false, comments: false });
