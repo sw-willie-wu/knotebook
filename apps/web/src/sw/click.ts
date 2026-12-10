@@ -7,7 +7,7 @@ export interface ClientInfo {
 /** The payload's `data` is attacker-shaped as far as this code can tell: only a same-origin path survives. */
 export function clickUrl(data: unknown): string {
   const url = typeof data === "object" && data !== null ? (data as { url?: unknown }).url : undefined;
-  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
+  return typeof url === "string" && /^\/(?![\/\\\x00-\x20])/.test(url) ? url : "/";
 }
 
 export function pickClient(clients: readonly ClientInfo[], origin: string): number | null {

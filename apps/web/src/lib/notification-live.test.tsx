@@ -14,6 +14,9 @@ vi.mock("./notification-socket", () => ({
   },
 }));
 
+const push = { capable: true, load: vi.fn() };
+vi.mock("./push-entry", () => ({ pushCapable: () => push.capable, loadPushRuntime: () => push.load() }));
+
 import { useNotificationLive } from "./notification-live";
 
 function setup(userId: string | undefined) {
@@ -27,6 +30,8 @@ function setup(userId: string | undefined) {
 describe("useNotificationLive", () => {
   beforeEach(() => {
     started.length = 0;
+    push.capable = true;
+    push.load = vi.fn();
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -66,5 +71,49 @@ describe("useNotificationLive", () => {
     await expect(probe()).resolves.toBe("unreachable");
     stubNotificationFetch({});
     await expect(probe()).resolves.toBe("unreachable");
+  });
+
+  describe("push runtime", () => {
+    it("detaches a socket that closes before the runtime import resolves", async () => {
+      const off = vi.fn();
+      const attachSocket = vi.fn(() => off);
+      let resolveLoad!: (runtime: { attachSocket: typeof attachSocket }) => void;
+      push.load = vi.fn(() => new Promise((resolve) => (resolveLoad = resolve)));
+      setup("u-alice");
+      const send = vi.fn();
+      started[0]!.handlers.onReady?.(send);
+      started[0]!.handlers.onClosed?.();
+      resolveLoad({ attachSocket });
+      await vi.waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+      expect(attachSocket).toHaveBeenCalledWith(send, "u-alice");
+    });
+
+    it("detaches an attached socket when it closes", async () => {
+      const off = vi.fn();
+      push.load = vi.fn(() => Promise.resolve({ attachSocket: () => off }));
+      setup("u-alice");
+      started[0]!.handlers.onReady?.(vi.fn());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(off).not.toHaveBeenCalled();
+      started[0]!.handlers.onClosed?.();
+      await vi.waitFor(() => expect(off).toHaveBeenCalledTimes(1));
+    });
+
+    it("never loads the runtime when the browser cannot push", () => {
+      push.capable = false;
+      setup("u-alice");
+      started[0]!.handlers.onReady?.(vi.fn());
+      started[0]!.handlers.onClosed?.();
+      expect(push.load).not.toHaveBeenCalled();
+    });
+
+    it("survives a failed runtime import", async () => {
+      push.load = vi.fn(() => Promise.reject(new Error("chunk")));
+      setup("u-alice");
+      expect(() => started[0]!.handlers.onReady?.(vi.fn())).not.toThrow();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(() => started[0]!.handlers.onClosed?.()).not.toThrow();
+      await new Promise((r) => setTimeout(r, 0));
+    });
   });
 });

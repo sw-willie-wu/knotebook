@@ -8,6 +8,8 @@ describe("clickUrl", () => {
 
   it("falls back to the root for anything else", () => {
     expect(clickUrl({ url: "//evil.test" })).toBe("/");
+    expect(clickUrl({ url: "/\\evil.test" })).toBe("/");
+    expect(clickUrl({ url: "/\t/evil.test" })).toBe("/");
     expect(clickUrl({ url: "https://evil.test" })).toBe("/");
     expect(clickUrl({ url: 5 })).toBe("/");
     expect(clickUrl(null)).toBe("/");

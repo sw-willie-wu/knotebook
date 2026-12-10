@@ -19,6 +19,7 @@ import { ThemeProvider } from "./theme";
 import { Toaster } from "./components/ui/toast";
 import { ChangePasswordGate, RequireAdmin, RequireAuth } from "./auth/guards";
 import { SESSION_QUERY_KEY } from "./auth/useSession";
+import { useNotificationClickNavigation } from "./lib/push-entry";
 import { clearUploadQueue, setUploadSessionExpiredHandler, setUploadUserSource } from "./uploads/upload-queue-store";
 import { AppErrorBoundary, ChunkLoadBeacon, LazyRouteErrorBoundary, LazyRouteLoading, NoteRouteErrorBoundary } from "./components/ErrorBoundary";
 import { NotePageFallback } from "./components/NotePageFallback";
@@ -209,6 +210,7 @@ function useUploadQueueSession() {
  */
 export function AppRoutes() {
   useUploadQueueSession();
+  useNotificationClickNavigation();
   const location = useLocation();
   const navigationType = useNavigationType();
   const realLocation = useMemo(() => ({ location, navigationType }), [location, navigationType]);

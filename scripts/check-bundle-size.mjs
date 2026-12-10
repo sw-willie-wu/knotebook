@@ -68,6 +68,9 @@ export const NOTIFICATIONSLAZY_RE = /^NotificationsLazy-[A-Za-z0-9_-]+\.js$/;
 // A notifications.* key that lives only in notifications.en.json: in entry or NotePage means notifications-strings is statically imported there,
 // and it must stay reachable from the NotificationsLazy chunk or the list would render raw keys.
 export const NOTIFICATIONS_I18N_MARKER = 'cantOpen';
+// The push runtime is the only entry-side import of push code; PUSH_I18N_MARKER catches the push strings or the settings/prompt UI being pulled into the entry.
+export const PUSH_RUNTIME_RE = /^push-runtime-[A-Za-z0-9_-]+\.js$/;
+export const PUSH_I18N_MARKER = 'needsReenable';
 // Presence only catches the whole group merging back or a rename; UPLOAD_LIST_I18N_MARKER catches a static import of the list or its strings.
 export const UPLOADSLAZY_RE = /^UploadsLazy-[A-Za-z0-9_-]+\.js$/;
 // An uploadList.* key that lives only in upload-list.en.json: in entry or NotePage means upload-list-strings is statically imported there,
@@ -422,6 +425,19 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     throw new Error(
       `通知清單的 chunk [${notificationsChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${NOTIFICATIONS_I18N_MARKER}——通知字串包沒跟著清單載入` +
         `（或鍵改名了，請同步更新 NOTIFICATIONS_I18N_MARKER）`
+    );
+  }
+
+  if (!names.some(name => PUSH_RUNTIME_RE.test(name))) {
+    throw new Error(
+      `找不到瀏覽器通知同步的 lazy chunk（push-runtime-<hash>.js）——最可能的原因是 \`@/lib/push-runtime\` 被 \`import()\` 以外的地方靜態 import、整組併回 entry；` +
+        `若是 rollup 改了 chunk 命名慣例，請更新本檢查的 pattern，不要刪檢查`
+    );
+  }
+  if (entrySource.includes(PUSH_I18N_MARKER)) {
+    throw new Error(
+      `entry chunk ${entryName} 含瀏覽器通知字串包的鍵名 ${PUSH_I18N_MARKER}——\`@/i18n/push-strings\`（或 import 它的詢問卡／設定區模組）被首包靜態 import；` +
+        `瀏覽器通知的字串與介面只能經 lazy chunk 載入`
     );
   }
 
