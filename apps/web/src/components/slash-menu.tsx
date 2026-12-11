@@ -44,6 +44,9 @@ export const PHONE_SLASH_MENU_FLOATING_OPTIONS: FloatingUIOptions = {
   useFloatingOptions: { placement: "bottom-start", middleware: slashMenuPhoneMiddleware() },
 };
 
+/** Built-in items usable in a table cell, which holds only inline content: every other built-in item inserts a block, which lands below the whole table. An allowlist so blocks added by later BlockNote versions stay hidden. */
+const CELL_DEFAULT_ITEM_KEYS: ReadonlySet<string> = new Set(["image", "emoji"]);
+
 /** Not listed with the caret in a column, table or child block (recomputed per query). Must spread the default items: returning only custom items silently replaces the built-in menu with no type error. `NoteEditorView` must also set `slashMenu={false}` or two controllers stack. */
 export function buildSlashMenuItems(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote editor has three generic parameters; repo convention is any (as in wikilink/menu.ts)
@@ -58,9 +61,9 @@ export function buildSlashMenuItems(
   const inCell = isInTableParagraph(editor.prosemirrorState.selection.$from);
   // The default image item inserts an image block after the table; inside a cell the image goes into the cell instead.
   // The React item type drops `key`, but the built-in items still carry it.
-  const defaults = getDefaultReactSlashMenuItems(editor).map((item) =>
-    inCell && "key" in item && item.key === "image" ? { ...item, onItemClick: () => openCellImagePanel(editor) } : item,
-  );
+  const defaults = getDefaultReactSlashMenuItems(editor)
+    .filter((item) => !inCell || ("key" in item && typeof item.key === "string" && CELL_DEFAULT_ITEM_KEYS.has(item.key)))
+    .map((item) => (inCell && "key" in item && item.key === "image" ? { ...item, onItemClick: () => openCellImagePanel(editor) } : item));
   const group = translate(SLASH_EXTRA_GROUP_KEY);
   const mermaidItem: DefaultReactSuggestionItem = {
     title: translate("note.mermaid.slashTitle"),
@@ -131,7 +134,8 @@ export function buildSlashMenuItems(
       : [];
 
   // Cannot just push: the menu draws a group heading only when the group differs from the previous item, so appending would add a second heading; insert after the last item of the same group.
+  const blockItems = inCell ? [] : [mermaidItem, mathItem];
   const lastInGroup = defaults.map((entry) => entry.group).lastIndexOf(group);
-  if (lastInGroup === -1) return [...defaults, mermaidItem, mathItem, linkItem, ...columnItems, ...tagItems, ...knowledgeItems];
-  return [...defaults.slice(0, lastInGroup + 1), mermaidItem, mathItem, linkItem, ...columnItems, ...tagItems, ...knowledgeItems, ...defaults.slice(lastInGroup + 1)];
+  if (lastInGroup === -1) return [...defaults, ...blockItems, linkItem, ...columnItems, ...tagItems, ...knowledgeItems];
+  return [...defaults.slice(0, lastInGroup + 1), ...blockItems, linkItem, ...columnItems, ...tagItems, ...knowledgeItems, ...defaults.slice(lastInGroup + 1)];
 }

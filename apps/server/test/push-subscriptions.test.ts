@@ -105,6 +105,20 @@ describe("PUT /api/push/subscription", () => {
     expect(await rows(db)).toHaveLength(0);
   });
 
+  it("answers 401 when the session row is deleted after the gate cached it, before the subscription is stored", async () => {
+    const { app, db, alice, put } = await scene();
+    const sid = await insertSession(db, alice.id, TEST_SESSION_TTL);
+    const cookies = { [SESSION_COOKIE]: await signTestSessionWithSid(alice.id, sid) };
+    expect((await put(app, cookies, sub(endpointOf("warm")))).statusCode).toBe(200);
+    await db.delete(sessions).where(eq(sessions.id, sid));
+    // A gate that no longer serves the cached row would also answer 401, without reaching the foreign-key branch.
+    expect((await app.inject({ method: "GET", url: "/api/push/settings", cookies })).statusCode).toBe(200);
+    const res = await put(app, cookies, sub(endpointOf("a")));
+    expect(res.statusCode, res.body).toBe(401);
+    expect((res.json() as { error: { code: string } }).error.code).toBe("unauthorized");
+    expect(await rows(db)).toHaveLength(0);
+  });
+
   it("keeps at most twenty subscriptions per user, dropping the oldest", async () => {
     const { app, db, alice, put } = await scene();
     const cookies = await cookieOf(alice.id);

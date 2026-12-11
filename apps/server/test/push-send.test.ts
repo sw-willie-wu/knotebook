@@ -11,7 +11,7 @@ import { createViewingRegistry } from "../src/push/viewing.js";
 import { loadOrCreateVapidKeys } from "../src/push/vapid.js";
 import { actorOf, post, seedAgentToken, seedNamedUser, type NamedUser } from "./comment-helpers.js";
 import { seedFolder } from "./folder-helpers.js";
-import { cookieOf, seedNote, seedShare } from "./group-helpers.js";
+import { cookieOf, seedGroup, seedNote, seedShare } from "./group-helpers.js";
 import { buildCollabTestApp, freshDb, testConfig, testSessionId, TEST_SESSION_TTL } from "./helpers.js";
 import { decryptPush, newBrowserKeys, startFakePushService, type BrowserKeys, type FakePushService } from "./push-helpers.js";
 import { inject } from "./trash-helpers.js";
@@ -326,6 +326,30 @@ describe("push after a route write", () => {
     expect(decryptPush(requestsTo(fake, "bob-1")[0]!.body, bobPhone.keys)).toEqual({ v: 1, locale: "en", count: 3 });
     expect(decryptPush(requestsTo(fake, "carol-1")[0]!.body, carolPhone.keys)).toMatchObject({ notification: { kind: "note_access_removed" } });
     expect(ctx.push!.deliveries!.list(bobPhone.endpoint)[0]!.notificationIds).toHaveLength(3);
+  });
+});
+
+describe("push after a move into a group", () => {
+  it("does not push a notification the move cleared, only the access removal it created", async () => {
+    const ctx = await buildCollabTestApp({ push: { transport: fetchTransport } });
+    const alice = await seedNamedUser(ctx.db, "alice");
+    const bob = await seedNamedUser(ctx.db, "bob");
+    const note = await seedNote(ctx.db, { ownerId: alice.id });
+    await seedShare(ctx.db, note.id, bob.id, "viewer");
+    const group = await seedGroup(ctx.db, "Garden", [{ userId: alice.id, role: "admin" }]);
+    const fake = await startFakePushService();
+    const { keys } = await subscribe(ctx.db, fake, bob, "b");
+    const mention = await post(ctx.db, { noteId: note.id, actor: actorOf(alice), body: "hi @bob" }).then(out => out.newNotifications);
+    expect(mention).toHaveLength(1);
+
+    const res = await inject(ctx.app, "POST", `/api/notes/${note.id}/move`, alice.id, { groupId: group.id });
+    expect(res.statusCode, res.body).toBe(200);
+    await until(() => fake.requests.length === 1, "the access-removed push");
+    await ctx.push!.dispatch(mention);
+    await sleep(300);
+
+    expect(fake.requests).toHaveLength(1);
+    expect(decryptPush(fake.requests[0]!.body, keys)).toMatchObject({ notification: { kind: "note_access_removed" } });
   });
 });
 
