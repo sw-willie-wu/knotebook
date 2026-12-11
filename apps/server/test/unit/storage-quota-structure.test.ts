@@ -4,7 +4,8 @@
  * behaviour is covered by storage-quota-race.test.ts.
  * - `insert(uploads)` appears only in upload (`insertUploadInTx`) and copy (`copyNoteInTx`); any new path that adds `uploads` rows
  *   must join the whitelist.
- * - `assertSpaceRoomInTx(` calls appear only in the five whitelisted files, once each except avatars/tx/avatars.ts (three). The
+ * - `assertSpaceRoomInTx(` calls appear only in the six whitelisted files, once each except avatars/tx/avatars.ts (three) and
+ *   space-items/tx/insert-file.ts (two: one in `insertNoteSpaceFileInTx`, one in `insertLibraryFileInTx`). The
  *   delete-group.ts call is inside the `transferGroupInTx` body; the three in avatars/tx/avatars.ts are one each inside
  *   `insertAvatarInTx` (shared by the upload and OIDC forms), `replaceOidcAvatarInTx` (only in the branch that replaces the original
  *   image; with no candidate found it calls `insertAvatarInTx` instead) and `updateAvatarDisplayInTx`; `selectAvatarInTx` and
@@ -70,7 +71,7 @@ function fnBody(src: string, name: string): { start: number; end: number } {
   return { start: brace, end: balanced(src, brace).end };
 }
 
-const WHITELIST = ["uploads/tx/insert-upload.ts", "notes/tx/copy.ts", "notes/tx/move.ts", "groups/tx/delete-group.ts", "avatars/tx/avatars.ts"];
+const WHITELIST = ["uploads/tx/insert-upload.ts", "notes/tx/copy.ts", "notes/tx/move.ts", "groups/tx/delete-group.ts", "avatars/tx/avatars.ts", "space-items/tx/insert-file.ts"];
 const CALL = /(?<!function\s+)\bassertSpaceRoomInTx\(/g;
 const DECL = /\bfunction\s+assertSpaceRoomInTx\(/g;
 
@@ -83,13 +84,13 @@ describe("storage quota structure guard", () => {
     expect(hits).toEqual(["notes/tx/copy.ts", "uploads/tx/insert-upload.ts"]);
   });
 
-  it("assertSpaceRoomInTx calls: five whitelisted files (avatars three, the rest one each), none elsewhere; quota.ts has one declaration; delete-group's call is in transferGroupInTx, avatars' three are in insertAvatarInTx, replaceOidcAvatarInTx and updateAvatarDisplayInTx", () => {
+  it("assertSpaceRoomInTx calls: six whitelisted files (avatars three, insert-file two, the rest one each), none elsewhere; quota.ts has one declaration; delete-group's call is in transferGroupInTx, avatars' three are in insertAvatarInTx, replaceOidcAvatarInTx and updateAvatarDisplayInTx; insert-file's two are one each in insertNoteSpaceFileInTx and insertLibraryFileInTx", () => {
     const counts: Record<string, number> = {};
     for (const p of files) {
       const n = [...code(p).matchAll(CALL)].length;
       if (n > 0) counts[rel(p)] = n;
     }
-    expect(counts).toEqual(Object.fromEntries(WHITELIST.map(f => [f, f === "avatars/tx/avatars.ts" ? 3 : 1])));
+    expect(counts).toEqual(Object.fromEntries(WHITELIST.map(f => [f, f === "avatars/tx/avatars.ts" ? 3 : f === "space-items/tx/insert-file.ts" ? 2 : 1])));
     expect([...at("storage/tx/quota.ts").matchAll(DECL)]).toHaveLength(1);
     expect([...at("storage/tx/quota.ts").matchAll(CALL)]).toHaveLength(0);
     const dg = at("groups/tx/delete-group.ts");
@@ -106,6 +107,13 @@ describe("storage quota structure guard", () => {
     expect(callsIn("replaceOidcAvatarInTx")).toBe(1);
     expect(callsIn("selectAvatarInTx")).toBe(0);
     expect(callsIn("deleteAvatarInTx")).toBe(0);
+    const ins = at("space-items/tx/insert-file.ts");
+    const insCallsIn = (name: string): number => {
+      const { start, end } = fnBody(ins, name);
+      return [...ins.slice(start, end).matchAll(CALL)].length;
+    };
+    expect(insCallsIn("insertNoteSpaceFileInTx")).toBe(1);
+    expect(insCallsIn("insertLibraryFileInTx")).toBe(1);
   });
 
   it("pg_advisory appears only in storage/tx/quota.ts and folders/tx/lock.ts (folder structure lock, different key prefix)", () => {

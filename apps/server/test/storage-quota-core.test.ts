@@ -233,6 +233,25 @@ describe("space files", () => {
     await db.transaction(tx => lockSpaceInTx(tx, space, opts));
   });
 
+  it("lockSpaceRowInTx on a user space conflicts with a FOR UPDATE on the users row", async () => {
+    const { db } = await buildTestApp();
+    const u = await seedUser(db);
+    const holder = await db.$client.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select id from users where id = $1 for update", [u.id]);
+      const err = await db.transaction(async tx => {
+        await tx.execute(sql`set local lock_timeout = '50ms'`);
+        return lockSpaceRowInTx(tx, { kind: "user", id: u.id });
+      }).catch(e => e);
+      expect((err?.cause?.code ?? err?.code)).toBe("55P03");
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    expect(await db.transaction(tx => lockSpaceRowInTx(tx, { kind: "user", id: u.id }))).toBe(true);
+  });
+
   it("lockSpaceRowInTx conflicts with lockGroup; a missing group -> false", async () => {
     const { db } = await buildTestApp();
     const g = await seedGroup(db, "G", []);

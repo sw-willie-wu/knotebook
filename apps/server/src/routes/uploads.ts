@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import type { MultipartFile } from "@fastify/multipart";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { UserGate } from "../auth/session.js";
 import { createTransferAuth } from "../auth/transfer-auth.js";
@@ -19,10 +15,7 @@ import {
   BLOCK_ANCHOR_RE,
   TOP_SECTION_ID,
   UPLOAD_FRAMING_ALLOWANCE_BYTES,
-  sanitizeUploadFileName,
   uploadKindOfMime,
-  uploadLimitClass,
-  type UploadCategory,
   type UploadResponseDto,
 } from "@knotebook/shared";
 import { transferTokens, uploads } from "../db/schema.js";
@@ -34,9 +27,11 @@ import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { spaceOfNote, type StorageSpace } from "../storage/space.js";
 import { StorageQuotaExceeded } from "../storage/tx/quota.js";
 import { precheckDetail, quotaErrorDetail, readSpaceUsage, remainingRoom, type SpaceUsage } from "../storage/usage.js";
-import { classifyUploadHead, HEAD_BYTES, verifyWholeFile, type HeadVerdict, type SvgRefusal } from "../uploads/detect.js";
+import { declaredLength, receiveUploadPart } from "../uploads/receive.js";
 import { deleteUploadFilesAnyName, sendUploadFile, uploadFilePath, uploadTempPath } from "../uploads/service.js";
 import { insertUploadInTx } from "../uploads/tx/insert-upload.js";
+
+export { echoablePrefix, undeclaredPrefixMessage, uploadDrainCap, UNSUPPORTED_UPLOAD_MESSAGE } from "../uploads/receive.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -45,129 +40,6 @@ declare module "fastify" {
     /** Set with a non-null `uploadRoom`: what a refusal for room reports. */
     uploadSpace?: { space: StorageSpace; usage: SpaceUsage };
   }
-}
-
-const MIB = 1_048_576;
-
-export const UNSUPPORTED_UPLOAD_MESSAGE =
-  "Unsupported file type. Upload an image (PNG, JPEG, GIF, WebP or SVG), audio, video, a PDF, an Office or OpenDocument file, or a text file.";
-
-function svgRefusalMessage(refusal: SvgRefusal): string {
-  if (refusal.svg === "missing_xmlns") return 'SVG files must declare xmlns="http://www.w3.org/2000/svg" on the root <svg> element.';
-  if (refusal.svg === "undeclared_prefix") return undeclaredPrefixMessage(refusal.prefix);
-  return "Unsupported image format. Upload a PNG, JPEG, GIF, WebP or SVG image.";
-}
-
-function uploadLimitBytes(siteLimits: SiteLimits, category: UploadCategory): number {
-  return uploadLimitClass(category) === "media" ? siteLimits.get("uploadMediaMaxMib") * MIB : siteLimits.get("uploadMaxBytes");
-}
-
-function largestUploadLimit(siteLimits: SiteLimits): number {
-  return Math.max(siteLimits.get("uploadMaxBytes"), siteLimits.get("uploadMediaMaxMib") * MIB);
-}
-
-/** Larger of the two live upload limits, doubled: the most a legitimate body can still be sending when the handler refuses it. */
-export function uploadDrainCap(siteLimits: SiteLimits): number {
-  return 2 * largestUploadLimit(siteLimits);
-}
-
-/** Declared body length, or null when absent (chunked) or malformed. */
-function declaredLength(request: FastifyRequest): number | null {
-  const raw = request.headers["content-length"];
-  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
-  return Number(raw);
-}
-
-class UploadRefusal extends Error {
-  constructor(readonly reason: "empty" | "unsupported" | "too_large" | "no_room") {
-    super(reason);
-  }
-}
-
-interface ReceivedFile {
-  verdict: HeadVerdict;
-  size: number;
-}
-
-/**
- * Streams one file part into `tempPath`. Nothing is written before the head is classified; past `min(type limit, room)` the stream stops with an `UploadRefusal`,
- * which also destroys the part, so @fastify/multipart ends the parts() loop and stops reading the request.
- */
-async function receiveFile(
-  part: MultipartFile,
-  tempPath: string,
-  opts: { fileName: string | null; limitOf: (c: UploadCategory) => number; room: number | null; log: FastifyBaseLogger },
-): Promise<ReceivedFile> {
-  const state: { verdict: HeadVerdict | null; size: number; limit: number; cap: number } = { verdict: null, size: 0, limit: 0, cap: 0 };
-  const head: Buffer[] = [];
-  let headLength = 0;
-
-  // Decided by which bound is the cap, not by `size`: one chunk can cross both.
-  const overCap = (): UploadRefusal | null =>
-    state.size <= state.cap ? null : new UploadRefusal(state.cap < state.limit ? "no_room" : "too_large");
-
-  const decide = async (): Promise<Buffer> => {
-    const buffered = Buffer.concat(head);
-    head.length = 0;
-    let found: HeadVerdict | null;
-    try {
-      found = await classifyUploadHead(buffered.subarray(0, HEAD_BYTES), opts.fileName);
-    } catch (err) {
-      // file-type can throw on crafted input; such a file is simply not a supported type.
-      opts.log.warn({ err }, "upload type detection failed");
-      found = null;
-    }
-    if (found === null) throw new UploadRefusal("unsupported");
-    state.verdict = found;
-    state.limit = opts.limitOf(found.category);
-    state.cap = opts.room === null ? state.limit : Math.min(state.limit, opts.room);
-    const refusal = overCap();
-    if (refusal !== null) throw refusal;
-    return buffered;
-  };
-
-  const gate = new Transform({
-    transform(chunk: Buffer, _encoding, callback) {
-      state.size += chunk.length;
-      if (state.verdict !== null) {
-        const refusal = overCap();
-        if (refusal !== null) callback(refusal);
-        else callback(null, chunk);
-        return;
-      }
-      head.push(chunk);
-      headLength += chunk.length;
-      if (headLength < HEAD_BYTES) {
-        callback();
-        return;
-      }
-      decide().then(buffered => callback(null, buffered), callback);
-    },
-    flush(callback) {
-      if (state.verdict !== null) {
-        callback();
-        return;
-      }
-      if (headLength === 0) {
-        callback(new UploadRefusal("empty"));
-        return;
-      }
-      decide().then(buffered => callback(null, buffered), callback);
-    },
-  });
-  // busboy truncates a file past the larger of the two limits and drops the rest; without this the parts() loop would go on reading the body to its end.
-  part.file.once("limit", () => gate.destroy(new UploadRefusal("too_large")));
-
-  const out = createWriteStream(tempPath, { flags: "wx" });
-  // A destroyed write stream may still be opening its file: unlinking before `close` could leave an empty temp file behind.
-  const closed = new Promise<void>(resolve => out.once("close", () => resolve()));
-  try {
-    await pipeline(part.file, gate, out);
-  } finally {
-    await closed;
-  }
-  if (state.verdict === null) throw new UploadRefusal("unsupported");
-  return { verdict: state.verdict, size: state.size };
 }
 
 export interface UploadsRouteDeps {
@@ -183,29 +55,6 @@ export interface UploadsRouteDeps {
 }
 
 const finishedBodySchema = z.object({ blockId: z.string() }).strict();
-
-const MAX_ECHOED_PREFIX_CHARS = 64;
-
-/** The prefix comes from an untrusted file and is echoed to clients that may render it: bound its length and drop invisible direction/format characters. */
-export function echoablePrefix(prefix: string | undefined): string {
-  let out = "";
-  let kept = 0;
-  for (const ch of prefix ?? "") {
-    if (/[\p{Cc}\p{Cf}]/u.test(ch)) continue;
-    if (kept === MAX_ECHOED_PREFIX_CHARS) return `${out}…`;
-    out += ch;
-    kept++;
-  }
-  return out;
-}
-
-/** An empty echoable prefix (all invisible characters) would read as `the prefix ""`, so the message leaves it out. */
-export function undeclaredPrefixMessage(prefix: string | undefined): string {
-  const shown = echoablePrefix(prefix);
-  return shown === ""
-    ? "SVG files must declare every namespace prefix they use."
-    : `SVG files must declare every namespace prefix they use: the prefix "${shown}" has no matching xmlns declaration.`;
-}
 
 /**
  * Multipart parsing and its CSRF exemption are done by the global onRequest in app.ts; @fastify/multipart must be registered on the top-level app (not an encapsulated plugin).
@@ -295,89 +144,18 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
     app.post("/api/notes/:id/uploads", { preHandler: authAndAuthorize }, async (request, reply) => {
       const { id: noteId } = request.params as { id: string };
       const userId = request.user!.id;
-      const drainCap = (): number => uploadDrainCap(deps.siteLimits);
-      const limitOf = (c: UploadCategory): number => uploadLimitBytes(deps.siteLimits, c);
       const room = request.uploadRoom ?? null;
 
       const id = randomUUID();
       const finalPath = uploadFilePath(deps.uploadsDir, id);
       const tempPath = uploadTempPath(deps.uploadsDir, id);
 
-      // Running the loop to the end is what drains the multipart body (file backpressure is released only by consuming; drainWithCap only helps before multipart parsing started).
-      // limits.files is deliberately not set: the plugin would throw FilesLimitError (413) outside our error classification.
-      let received: ReceivedFile | undefined;
-      let fileName: string | null = null;
-      let refusal: UploadRefusal | undefined;
-      let sawFile = false;
-
-      try {
-        for await (const part of request.parts({ limits: { fileSize: largestUploadLimit(deps.siteLimits) } })) {
-          if (part.type !== "file") continue;
-          if (sawFile) {
-            part.file.resume();
-            continue;
-          }
-          sawFile = true;
-          fileName = sanitizeUploadFileName(part.filename ?? "");
-          try {
-            received = await receiveFile(part, tempPath, { fileName, limitOf, room, log: request.log });
-          } catch (err) {
-            if (!(err instanceof UploadRefusal)) throw err;
-            refusal = err;
-            break;
-          }
-        }
-      } catch (err) {
+      const received = await receiveUploadPart(request, { tempPath, siteLimits: deps.siteLimits, room });
+      if (!received.ok) {
         await deleteUploadFilesAnyName(deps.uploadsDir, [id], request.log);
-        if (typeof (err as NodeJS.ErrnoException).syscall === "string") {
-          request.log.error({ err }, "writing an upload to disk failed");
-          return sendError(refuse(reply), 500, "internal", "Internal server error.");
-        }
-        // busboy's cleanup only unpipes; once request.pipe(bb) ran, Node considers the request consumed and skips its automatic _dump(), so the rest of the body stays paused and app.close()
-        // waits forever for the connection (pinned by "real socket: parts over the limit" in test/uploads.test.ts).
-        drainWithCap(request, drainCap());
-        // All other plugin errors (missing boundary, FST_PARTS_LIMIT, FST_FIELDS_LIMIT) map to 400 invalid_body; rethrowing would reach the global handler's clientErrorCode with a wrong code.
-        request.log.warn({ err }, "multipart 解析失敗");
-        return sendError(reply, 400, "invalid_body", "The upload isn't valid multipart/form-data.");
+        return received.reply(reply, { quotaDetail: () => precheckDetail(deps.db, request.user!, request.uploadSpace!.space, request.uploadSpace!.usage) });
       }
-
-      if (refusal !== undefined) {
-        await deleteUploadFilesAnyName(deps.uploadsDir, [id], request.log);
-        // The rest of the body is never read, so the connection can't be reused.
-        refuse(reply);
-        switch (refusal.reason) {
-          case "empty":
-            return sendError(reply, 400, "invalid_body", "The upload has no file.");
-          case "unsupported":
-            return sendError(reply, 415, "unsupported_media_type", UNSUPPORTED_UPLOAD_MESSAGE);
-          case "too_large":
-            return sendError(reply, 413, "file_too_large", "The file is over the size limit.");
-          case "no_room":
-            return sendStorageQuotaExceeded(reply, await precheckDetail(deps.db, request.user!, request.uploadSpace!.space, request.uploadSpace!.usage));
-        }
-      }
-
-      if (!sawFile || received === undefined) {
-        // Defensive and idempotent: the loop above should already have drained the body.
-        drainWithCap(request, drainCap());
-        return sendError(reply, 400, "invalid_body", "The upload has no file.");
-      }
-
-      let mime: string;
-      let refusalMessage = UNSUPPORTED_UPLOAD_MESSAGE;
-      try {
-        const whole = await verifyWholeFile(tempPath, received.verdict);
-        if (whole === null) throw new UploadRefusal("unsupported");
-        if ("svg" in whole) {
-          refusalMessage = svgRefusalMessage(whole);
-          throw new UploadRefusal("unsupported");
-        }
-        mime = whole.mime;
-      } catch (err) {
-        if (!(err instanceof UploadRefusal)) request.log.warn({ err }, "upload whole-file check failed");
-        await deleteUploadFilesAnyName(deps.uploadsDir, [id], request.log);
-        return sendError(reply, 415, "unsupported_media_type", refusalMessage);
-      }
+      const { fileName, mime } = received;
 
       const input = {
         id, noteId: noteId.toLowerCase(), uploaderId: userId, mime, size: received.size, fileName, tempPath, finalPath, lockTimeoutMs: deps.storageLockTimeoutMs,
