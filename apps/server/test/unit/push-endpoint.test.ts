@@ -6,6 +6,8 @@ describe("isAllowedPushEndpoint", () => {
     "https://fcm.googleapis.com/fcm/send/abc",
     "https://updates.push.services.mozilla.com/wpush/v2/abc",
     "https://web.push.apple.com/abc",
+    "https://api.sandbox.push.apple.com/abc",
+    "https://a.b.push.services.mozilla.com/abc",
     "https://wns2-par02p.notify.windows.com/w/?token=abc",
   ])("allows %s", url => {
     expect(isAllowedPushEndpoint(url)).toBe(true);
@@ -21,6 +23,12 @@ describe("isAllowedPushEndpoint", () => {
     "https://fcm.googleapis.com:8443/x",
     "https://127.0.0.1/x",
     "https://push.services.mozilla.com/x",
+    "https://push.apple.com/x",
+    "https://evilpush.apple.com/x",
+    "https://evilpush.services.mozilla.com/x",
+    "https://push.apple.com.evil.test/x",
+    "https://updates.push.services.mozilla.com.evil.test/x",
+    "http://web.push.apple.com/x",
     `https://fcm.googleapis.com/${"a".repeat(2049)}`,
     "not a url",
     "",
