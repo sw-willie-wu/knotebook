@@ -429,7 +429,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Pasting a right-click-copied image is blocked.](./known-limitations/uploads.md)
 - [Uploaded file cleanup is not automatic.](./known-limitations/uploads.md)
 - [An image block copied and pasted into another note still points at the note it was originally uploaded to, not the note displaying it.](./known-limitations/uploads.md)
-- [Storage quotas count attachments and profile pictures only, per space.](./known-limitations/uploads.md)
+- [Storage quotas count attachments, library files and profile pictures, per space.](./known-limitations/uploads.md)
 - [Removing an image from a note doesn't free its space.](./known-limitations/uploads.md)
 - [Storage usage is the recorded size, not disk usage.](./known-limitations/uploads.md)
 - [The notes and history sizes are display only.](./known-limitations/uploads.md)
@@ -448,6 +448,13 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Audio and video are stored as uploaded, and playback depends on the viewer's browser.](./known-limitations/uploads.md)
 - [Text that isn't UTF-8 can only be downloaded.](./known-limitations/uploads.md)
 - [Some formats are refused.](./known-limitations/uploads.md)
+- [A note's references don't change when a version is restored.](./known-limitations/uploads.md)
+- [After a note moves or is copied to another space, its references can become unreadable.](./known-limitations/uploads.md)
+- [The server doesn't fetch the web pages that links point to.](./known-limitations/uploads.md)
+- [Adding an address the library already has shows the title it already has.](./known-limitations/uploads.md)
+- [Someone who can edit a note can fill its space with up to 10,000 links.](./known-limitations/uploads.md)
+- [The change log shows that a target was deleted, even to someone who can't see what it was.](./known-limitations/uploads.md)
+- [A group's By member leaves out library files.](./known-limitations/uploads.md)
 - [A refused upload may show as a network error.](./known-limitations/uploads.md)
 - [A dropped upload starts again from the beginning.](./known-limitations/uploads.md)
 - [A restart in the middle of an upload leaves a temporary file until the next start.](./known-limitations/uploads.md)
@@ -731,6 +738,8 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A very large note can't be read over MCP or the API, or downloaded.](./known-limitations/limits.md)
 - [Most `429` responses have no `Retry-After` header or wait time at all.](./known-limitations/limits.md)
 - [Copying many notes at once from the sidebar stops after about 30 in a minute — sooner if you've made other writes in that minute, or, when the notes have attachments, copied or uploaded many attachments in the last 10 minutes.](./known-limitations/limits.md)
+- [A note can have at most 200 references, and a space at most 10,000 links.](./known-limitations/limits.md)
+- [A note keeps its last 500 reference changes.](./known-limitations/limits.md)
 
 ## Running a server
 
