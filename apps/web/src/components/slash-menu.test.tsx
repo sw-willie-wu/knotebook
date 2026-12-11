@@ -457,14 +457,33 @@ describe("image item in a table cell", () => {
     expect(shape(editor)).toBe(before);
   });
 
-  it("CP1 the other default items keep their own action in a cell (#607), and the list keeps its order", () => {
-    caretInCell();
-    expect(byKey("table").onItemClick).toBe(tableClick);
-    expect(buildSlashMenuItems(editor, translate, noopInsertLink).filter((item) => !item.title.startsWith("note.")).map((item) => item.title)).toEqual([
-      "Paragraph",
-      "Table",
-      "Image",
+  it("with the caret in a cell, block items are hidden and Image, Emoji, Link, Tag stay, in order (#607)", () => {
+    defaultItemsMock.mockReturnValue([
+      { key: "paragraph", title: "Paragraph", group: "Basic blocks", onItemClick: vi.fn() },
+      { key: "heading", title: "Heading 1", group: "Basic blocks", onItemClick: vi.fn() },
+      { key: "table", title: "Table", group: "Advanced", onItemClick: tableClick },
+      { key: "image", title: "Image", group: "Media", onItemClick: imageClick },
+      { key: "emoji", title: "Emoji", group: "Others", onItemClick: vi.fn() },
     ]);
+    caretInCell();
+    expect(buildSlashMenuItems(editor, translate, noopInsertLink, vi.fn()).map((item) => item.title)).toEqual([
+      "Image",
+      "Emoji",
+      "note.link.slashTitle",
+      "tags.entry.slashTitle",
+    ]);
+  });
+
+  it("the cell allowlist keys still exist in BlockNote's real default items (an upgrade that renames them would silently drop Image and Emoji from cells)", async () => {
+    const real = await vi.importActual<typeof import("@blocknote/react")>("@blocknote/react");
+    const keys = real.getDefaultReactSlashMenuItems(editor).map((item) => (item as { key?: string }).key);
+    expect(keys).toEqual(expect.arrayContaining(["image", "emoji"]));
+  });
+
+  it("with the caret outside a cell, block items stay listed", () => {
+    editor.setTextCursorPosition("p0", "end");
+    const titles = buildSlashMenuItems(editor, translate, noopInsertLink).map((item) => item.title);
+    expect(titles).toEqual(expect.arrayContaining(["Paragraph", "Table", "Image", "note.mermaid.slashTitle", "note.math.slashTitle", "note.link.slashTitle"]));
   });
 
   it("CP6 with the caret in a top-level paragraph, Image keeps the built-in action and no panel opens", () => {
