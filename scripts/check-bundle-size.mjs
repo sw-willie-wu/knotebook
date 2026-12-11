@@ -28,6 +28,9 @@ export const TRASHLAZY_RE = /^TrashLazy-[A-Za-z0-9_-]+\.js$/;
 export const SELECTLAZY_RE = /^SelectLazy-[A-Za-z0-9_-]+\.js$/;
 // A select.*.json key in entry means the string pack (or a module importing it by value, e.g. lib/select-batch.ts) is statically imported.
 export const SELECT_I18N_MARKER = 'deleteSelected_one';
+// Keys that exist only in the string packs of the lazy sign-in/consent pages; in entry means a page or its strings pack is statically imported there.
+export const AUTHORIZE_I18N_MARKER = 'errorTokenLimit';
+export const AUTH_PAGES_I18N_MARKER = 'proveWith';
 // A groups.storage.* key that lives only in groups-admin.en.json (lazy group settings strings); in entry means groups-admin-strings is statically imported.
 export const GROUPS_ADMIN_I18N_MARKER = 'byMemberEmpty';
 // Presence only catches the whole group merging back or a rename; FOLDER_I18N_MARKER catches a single static import.
@@ -250,6 +253,11 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
       `entry chunk ${entryName} 含選取字串包的鍵名 ${SELECT_I18N_MARKER}——\`@/i18n/select-strings\`（或 import 它的選取模組）` +
         `被首包靜態 import；選取 UI 只能經 SelectLazy 載入（#181 PR-2c）`
     );
+  }
+  for (const [marker, pack] of [[AUTHORIZE_I18N_MARKER, 'authorize-strings'], [AUTH_PAGES_I18N_MARKER, 'auth-pages-strings']]) {
+    if (readFileSync(join(assetsDir, entryName), 'utf8').includes(marker)) {
+      throw new Error(`entry chunk ${entryName} 含字串包的鍵名 ${marker}——\`@/i18n/${pack}\`（或 import 它的 lazy 頁面）被首包靜態 import`);
+    }
   }
   const entrySource = readFileSync(join(assetsDir, entryName), 'utf8');
   const managementHit = MANAGEMENT_I18N_MARKERS.find(marker => entrySource.includes(marker));

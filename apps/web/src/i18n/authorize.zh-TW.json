@@ -1,0 +1,26 @@
+{
+  "authorize": {
+    "titleSuffix": " 想存取你的 Knotebook",
+    "unverifiedName": "應用程式名稱由它自己宣告，未經驗證。",
+    "replacesExisting": "你先前已授權過此應用程式，允許將取代舊授權。",
+    "redirectTo": "授權後會跳回 {{host}}",
+    "loopbackWarning": "只有在你自己剛剛在這台電腦啟動的程式要求時才按允許。",
+    "scopesTitle": "這個應用程式將可以：",
+    "scopesTitleChoose": "選擇這個應用程式可以做的事：",
+    "scopeRead": "讀取你的所有筆記",
+    "currentlyGranted": "目前已授予",
+    "replacesWithLess": "這個應用程式目前的權限比這次要求的多；按允許後只會保留你在這裡勾選的權限。",
+    "replacesWithLessReadOnly": "這個應用程式目前的權限比這次要求的多；按允許後它只能讀取筆記。",
+    "signedInAs": "目前登入身分：{{handle}}",
+    "notYou": "不是你？先登出",
+    "allow": "允許",
+    "deny": "拒絕",
+    "denyHint": "拒絕後如需重試，請從應用程式重新發起。",
+    "loading": "載入授權請求中…",
+    "errorTitle": "無法完成授權",
+    "errorInvalidRequest": "這個授權請求已使用或已過期，請從應用程式重新發起。",
+    "errorMissingReq": "網址缺少授權請求編號，請從應用程式重新發起。",
+    "errorGeneric": "無法讀取這個授權請求，請從應用程式重新發起。",
+    "errorTokenLimit": "有效 token 已達上限。撤銷一個之後，請從應用程式重新發起授權。"
+  }
+}

@@ -363,40 +363,6 @@
     "register": "註冊新帳號",
     "noMethods": "目前沒有可用的登入方式，請聯絡站長。"
   },
-  "register": {
-    "title": "建立帳號",
-    "email": "Email",
-    "displayName": "顯示名稱（選填）",
-    "password": "密碼",
-    "confirmPassword": "確認密碼",
-    "mismatch": "兩次輸入的密碼不一致。",
-    "submit": "建立帳號",
-    "submitting": "建立中…",
-    "backToLogin": "回登入頁",
-    "haveAccount": "已經有帳號？登入",
-    "emailTooLong": "Email 最多 {{max}} 個字元。",
-    "displayNameTooLong": "顯示名稱最多 {{max}} 個字。",
-    "invite": {
-      "checking": "正在確認邀請…",
-      "notice": "這個邀請只能使用一次，{{when}} 到期。",
-      "signedIn": "你目前以 {{email}} 登入。要使用這個邀請，請先登出。",
-      "signOut": "登出",
-      "passwordLoginOff": "本站目前關閉帳號密碼登入，這個邀請暫時不能使用，請聯絡站長。"
-    }
-  },
-  "linkAccount": {
-    "title": "連結登入方式",
-    "body": "這個 email（{{email}}）已有帳號。要把 {{provider}} 連結到這個帳號，請先證明你是該帳號的主人。",
-    "unknownProvider": "這個登入服務",
-    "passwordLabel": "該帳號的密碼",
-    "confirmWithPassword": "以密碼確認並連結",
-    "confirming": "連結中…",
-    "proveWith": "以 {{name}} 登入確認",
-    "cancel": "取消",
-    "cancelled": "這個 email 已被使用；請改用帳號密碼或該帳號已連結的登入服務登入，或用另一個登入服務帳號。",
-    "backToLogin": "回登入頁",
-    "loading": "載入中…"
-  },
   "changePassword": {
     "title": "修改密碼",
     "description": "為你的帳號設定新密碼。",
@@ -409,20 +375,6 @@
     "submitting": "修改密碼中…",
     "successMessage": "密碼已更新。",
     "ssoOnlyNote": "本站目前只允許 SSO 登入；這個密碼暫時不會用來登入，但仍須換掉站長代設的臨時密碼。"
-  },
-  "resetPassword": {
-    "title": "設定新密碼",
-    "checking": "正在確認連結…",
-    "forAccount": "帳號：{{email}}。這個連結只能使用一次，{{when}} 到期。",
-    "notice": "設定完成後，其他瀏覽器的登入都會被登出；個人存取權杖與已連線的應用程式不受影響。",
-    "newPassword": "新密碼",
-    "confirmPassword": "確認新密碼",
-    "submit": "設定密碼",
-    "submitting": "儲存中…",
-    "signedIn": "你目前以 {{email}} 登入。要使用這個連結，請先登出。",
-    "signOut": "登出",
-    "passwordLoginOff": "本站目前關閉帳號密碼登入，這個連結暫時不能使用，請聯絡站長。",
-    "backToLogin": "回登入頁"
   },
   "notificationBell": {
     "label": "通知",
@@ -615,30 +567,6 @@
     "exitFullscreen": "離開全螢幕",
     "mermaidError": "圖表無法繪製，以下是原始碼",
     "configRefused": "簡報設定異常，已停止播放"
-  },
-  "authorize": {
-    "titleSuffix": " 想存取你的 Knotebook",
-    "unverifiedName": "應用程式名稱由它自己宣告，未經驗證。",
-    "replacesExisting": "你先前已授權過此應用程式，允許將取代舊授權。",
-    "redirectTo": "授權後會跳回 {{host}}",
-    "loopbackWarning": "只有在你自己剛剛在這台電腦啟動的程式要求時才按允許。",
-    "scopesTitle": "這個應用程式將可以：",
-    "scopesTitleChoose": "選擇這個應用程式可以做的事：",
-    "scopeRead": "讀取你的所有筆記",
-    "currentlyGranted": "目前已授予",
-    "replacesWithLess": "這個應用程式目前的權限比這次要求的多；按允許後只會保留你在這裡勾選的權限。",
-    "replacesWithLessReadOnly": "這個應用程式目前的權限比這次要求的多；按允許後它只能讀取筆記。",
-    "signedInAs": "目前登入身分：{{handle}}",
-    "notYou": "不是你？先登出",
-    "allow": "允許",
-    "deny": "拒絕",
-    "denyHint": "拒絕後如需重試，請從應用程式重新發起。",
-    "loading": "載入授權請求中…",
-    "errorTitle": "無法完成授權",
-    "errorInvalidRequest": "這個授權請求已使用或已過期，請從應用程式重新發起。",
-    "errorMissingReq": "網址缺少授權請求編號，請從應用程式重新發起。",
-    "errorGeneric": "無法讀取這個授權請求，請從應用程式重新發起。",
-    "errorTokenLimit": "有效 token 已達上限。撤銷一個之後，請從應用程式重新發起授權。"
   },
   "versions": {
     "bubble": "版本歷史",

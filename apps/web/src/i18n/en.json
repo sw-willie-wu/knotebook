@@ -363,40 +363,6 @@
     "register": "Create an account",
     "noMethods": "There's no way to sign in right now. Please contact the site administrator."
   },
-  "register": {
-    "title": "Create an account",
-    "email": "Email",
-    "displayName": "Display name (optional)",
-    "password": "Password",
-    "confirmPassword": "Confirm password",
-    "mismatch": "The passwords don't match.",
-    "submit": "Create account",
-    "submitting": "Creating account…",
-    "backToLogin": "Back to sign in",
-    "haveAccount": "Already have an account? Sign in",
-    "emailTooLong": "Email can be at most {{max}} characters.",
-    "displayNameTooLong": "Display name can be at most {{max}} characters.",
-    "invite": {
-      "checking": "Checking the invitation…",
-      "notice": "This invitation works once and expires {{when}}.",
-      "signedIn": "You're signed in as {{email}}. Sign out to use this invitation.",
-      "signOut": "Sign out",
-      "passwordLoginOff": "Password sign-in is turned off on this site right now, so this invitation can't be used. Ask the site administrator."
-    }
-  },
-  "linkAccount": {
-    "title": "Link your sign-in",
-    "body": "This email ({{email}}) already has an account. To link {{provider}} to it, prove that the account is yours.",
-    "unknownProvider": "this sign-in service",
-    "passwordLabel": "Password for this account",
-    "confirmWithPassword": "Confirm with password and link",
-    "confirming": "Linking…",
-    "proveWith": "Confirm by signing in with {{name}}",
-    "cancel": "Cancel",
-    "cancelled": "This email is already in use. Sign in with its password or with a sign-in service already linked to it, or use a different sign-in account.",
-    "backToLogin": "Back to sign in",
-    "loading": "Loading…"
-  },
   "changePassword": {
     "title": "Change your password",
     "description": "Choose a new password for your account.",
@@ -409,20 +375,6 @@
     "submitting": "Changing password…",
     "successMessage": "Password updated.",
     "ssoOnlyNote": "This site only allows signing in through a sign-in service right now. This password won't be used to sign in for now, but you still need to replace the temporary password the site administrator set."
-  },
-  "resetPassword": {
-    "title": "Set a new password",
-    "checking": "Checking the link…",
-    "forAccount": "For {{email}}. This link works once and expires {{when}}.",
-    "notice": "Setting it signs you out of every other browser. API tokens and connected apps keep working.",
-    "newPassword": "New password",
-    "confirmPassword": "Confirm new password",
-    "submit": "Set password",
-    "submitting": "Saving…",
-    "signedIn": "You're signed in as {{email}}. Sign out to use this link.",
-    "signOut": "Sign out",
-    "passwordLoginOff": "Password sign-in is turned off on this site right now, so this link can't be used. Ask the site administrator.",
-    "backToLogin": "Back to sign in"
   },
   "notificationBell": {
     "label": "Notifications",
@@ -615,30 +567,6 @@
     "exitFullscreen": "Exit full screen",
     "mermaidError": "This diagram couldn't be drawn — here is its source",
     "configRefused": "Presentation settings were unexpected, so playback stopped"
-  },
-  "authorize": {
-    "titleSuffix": " wants to access your Knotebook",
-    "unverifiedName": "The application's name is self-reported and is not verified.",
-    "replacesExisting": "You have authorized this application before — allowing will replace the previous authorization.",
-    "redirectTo": "After you allow, you'll be sent back to {{host}}",
-    "loopbackWarning": "Only allow this if a program you just started on this computer is asking.",
-    "scopesTitle": "This application will be able to:",
-    "scopesTitleChoose": "Choose what this application will be able to do:",
-    "scopeRead": "Read all of your notes",
-    "currentlyGranted": "Currently granted",
-    "replacesWithLess": "This application currently has more access than it is asking for now. If you allow, it will keep only what you choose here.",
-    "replacesWithLessReadOnly": "This application currently has more access than it is asking for now. If you allow, it will only be able to read notes.",
-    "signedInAs": "Signed in as {{handle}}",
-    "notYou": "Not you? Sign out",
-    "allow": "Allow",
-    "deny": "Deny",
-    "denyHint": "If you deny and want to retry, start again from the application.",
-    "loading": "Loading the authorization request…",
-    "errorTitle": "Can't complete the authorization",
-    "errorInvalidRequest": "This authorization request has already been used or has expired. Start again from the application.",
-    "errorMissingReq": "The URL is missing the authorization request id. Start again from the application.",
-    "errorGeneric": "Couldn't load this authorization request. Start again from the application.",
-    "errorTokenLimit": "Token limit reached. Revoke one, then start again from the application."
   },
   "versions": {
     "bubble": "Version history",

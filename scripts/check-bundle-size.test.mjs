@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
+import { AUTHORIZE_I18N_MARKER, AUTH_PAGES_I18N_MARKER, AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
 
 // pins the default cap of 750 KiB (reason in the constant's comment in check-bundle-size.mjs; the next two cases pass 700 * 1024 explicitly to test the judgement itself, independent of the default).
 test('default entry size cap is 750 KiB', () => {
@@ -259,6 +259,39 @@ test('key names only inside SelectLazy -> passes, returns selectChunks', () => {
   } finally {
     cleanup();
   }
+});
+
+for (const [name, marker, pack] of [['authorize', AUTHORIZE_I18N_MARKER, 'authorize-strings'], ['auth pages', AUTH_PAGES_I18N_MARKER, 'auth-pages-strings']]) {
+  test(`entry contains the ${name} string bundle's key names -> throws`, () => {
+    const { assets, cleanup } = fakeAssets({
+      ...MARKER_BASE, 'index-Abc123.js': `const s={${marker}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
+    });
+    try {
+      assert.throws(() => checkBundleSize(assets), (err) => err.message.startsWith('entry chunk index-Abc123.js') && err.message.includes(marker) && err.message.includes(pack));
+    } finally {
+      cleanup();
+    }
+  });
+
+  test(`${name} key names only in a lazy chunk -> passes`, () => {
+    const { assets, cleanup } = fakeAssets({
+      ...MARKER_BASE, 'AuthLazy-Aaa000.js': `const s={${marker}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
+    });
+    try {
+      assert.doesNotThrow(() => checkBundleSize(assets));
+    } finally {
+      cleanup();
+    }
+  });
+}
+
+test('AUTHORIZE_I18N_MARKER and AUTH_PAGES_I18N_MARKER are keys in their string packs, not in the main en.json', () => {
+  const read = (name) => JSON.parse(readFileSync(fileURLToPath(new URL(`../apps/web/src/i18n/${name}`, import.meta.url)), 'utf8'));
+  assert.equal(typeof read('authorize.en.json').authorize?.[AUTHORIZE_I18N_MARKER], 'string');
+  const pages = read('auth-pages.en.json');
+  assert.ok(['register', 'resetPassword', 'linkAccount'].some((k) => typeof pages[k]?.[AUTH_PAGES_I18N_MARKER] === 'string'));
+  const main = JSON.stringify(read('en.json'));
+  assert.ok(!main.includes(`"${AUTHORIZE_I18N_MARKER}"`) && !main.includes(`"${AUTH_PAGES_I18N_MARKER}"`));
 });
 
 // A renamed marker silently stops working - bind it back to select.en.json (as VERSIONS_MARKERS below is bound to en.json).

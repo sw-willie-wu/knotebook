@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { SESSION_QUERY_KEY, useSession, type UseSessionResult } from "@/auth/useSession";
 import { RESET_TOKEN_KEY } from "@/auth/oneTimeTokenStorage";
 import { useOneTimeLinkToken } from "@/auth/useOneTimeLinkToken";
+import "@/i18n/auth-pages-strings";
 
 type InspectState =
   | { kind: "ok"; email: string; expiresAt: string }
