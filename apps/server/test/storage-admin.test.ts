@@ -6,7 +6,7 @@ import { siteSettings, uploads } from "../src/db/schema.js";
 import { readSpaceUsage, readSpaceUsageByKind } from "../src/storage/usage.js";
 import { adminApp, captureLogs, expectAdminOnly } from "./helpers/admin-auth.js";
 import { cookieOf, runGroupAuthMatrix, seedGroup, seedNote, seedRole, seedUser, setMemberRole } from "./group-helpers.js";
-import { basicPlanId, giveUserQuota, seedAttachment, seedPlan, setGroupPlan, setUserPlan, upload } from "./storage-helpers.js";
+import { basicPlanId, giveGroupQuota, giveUserQuota, seedAttachment, seedPlan, seedSpaceItem, setGroupPlan, setUserPlan, upload } from "./storage-helpers.js";
 
 type B = Awaited<ReturnType<typeof adminApp>>;
 const req = (b: B, method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: object) =>
@@ -113,6 +113,21 @@ describe("GET/POST/PATCH/DELETE /api/admin/storage-plans", () => {
     const en = await seedNote(b.db, { ownerId: atLimit.id });
     await seedAttachment(b.db, b.uploadsDir, en.id, atLimit.id, 500);
     expect((await req(b, "GET", "/api/admin/storage-plans")).json().plans.find((x: { id: string }) => x.id === pe).overQuotaCount).toBe(0);
+    // Space-library files count toward the limit, for personal and group spaces alike; links carry no bytes.
+    const overByFiles = await seedUser(b.db);
+    const pf = await giveUserQuota(b.db, overByFiles.id, 100);
+    await seedSpaceItem(b.db, { kind: "user", id: overByFiles.id }, { size: 101 });
+    const gOver = await seedGroup(b.db, "FilesOnly", []);
+    const pg = await giveGroupQuota(b.db, gOver.id, 100);
+    await seedSpaceItem(b.db, { kind: "group", id: gOver.id }, { size: 60 });
+    await seedSpaceItem(b.db, { kind: "group", id: gOver.id }, { size: 41 });
+    const gLinks = await seedGroup(b.db, "LinksOnly", []);
+    const pl = await giveGroupQuota(b.db, gLinks.id, 1);
+    await seedSpaceItem(b.db, { kind: "group", id: gLinks.id }, { url: "https://example.com/a" });
+    const plans = (await req(b, "GET", "/api/admin/storage-plans")).json().plans as Array<{ id: string; overQuotaCount: number }>;
+    expect(plans.find(x => x.id === pf)!.overQuotaCount).toBe(1);
+    expect(plans.find(x => x.id === pg)!.overQuotaCount).toBe(1);
+    expect(plans.find(x => x.id === pl)!.overQuotaCount).toBe(0);
     expect((await req(b, "PATCH", `/api/admin/storage-plans/${p}`, { quotaBytes: 900 })).statusCode).toBe(200);
     expect((await upload(b.app, n.id, u.id, 100)).statusCode).toBe(201);
   });
@@ -237,7 +252,7 @@ describe("usage view", () => {
     const n = await seedNote(b.db, { ownerId: u.id });
     await seedAttachment(b.db, b.uploadsDir, n.id, u.id, 12);
     const r = await b.app.inject({ method: "GET", url: "/api/storage", cookies: await cookieOf(u.id) });
-    expect(r.json()).toEqual({ usedBytes: 12, quotaBytes: 999, planName: "Mine", byKind: { ...ZERO, image: 12 }, content: { noteBytes: 0, historyBytes: 0 } });
+    expect(r.json()).toEqual({ usedBytes: 12, quotaBytes: 999, planName: "Mine", byKind: { ...ZERO, image: 12 }, spaceFileBytes: 0, content: { noteBytes: 0, historyBytes: 0 } });
     expect((await b.app.inject({ method: "GET", url: "/api/storage" })).statusCode).toBe(401);
   });
 
@@ -250,7 +265,7 @@ describe("usage view", () => {
     const pid = await seedPlan(b.db, "GP", null);
     await setGroupPlan(b.db, g.id, pid);
     const get = async (userId: string, id = g.id) => b.app.inject({ method: "GET", url: `/api/groups/${id}/storage`, cookies: await cookieOf(userId) });
-    const expected = { usedBytes: 0, quotaBytes: null, planName: "GP", byKind: ZERO, byMember: [], content: { noteBytes: 0, historyBytes: 0 } };
+    const expected = { usedBytes: 0, quotaBytes: null, planName: "GP", byKind: ZERO, spaceFileBytes: 0, byMember: [], content: { noteBytes: 0, historyBytes: 0 } };
     expect((await get(gMember.id)).json()).toEqual(expected);
     expect((await get(plain.id)).json()).toEqual(expected);
     expect((await get(gAdmin.id)).json()).toEqual(expected);

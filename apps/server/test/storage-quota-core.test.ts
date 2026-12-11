@@ -5,10 +5,12 @@ import { sql } from "drizzle-orm";
 import { createDb } from "../src/db/index.js";
 import { buildTestApp, freshDb } from "./helpers.js";
 import { seedGroup, seedNote, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
-import { giveGroupQuota, giveUserQuota, seedAttachment, seedPlan, setUserPlan, usedOf } from "./storage-helpers.js";
-import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS, StorageQuotaExceeded, assertSpaceRoomInTx } from "../src/storage/tx/quota.js";
-import { canViewSpaceUsage, listSpaceUsage, readSpaceUsage } from "../src/storage/usage.js";
+import { giveGroupQuota, giveUserQuota, seedAttachment, seedPlan, seedSpaceItem, setUserPlan, usedOf } from "./storage-helpers.js";
+import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS, StorageQuotaExceeded, assertSpaceRoomInTx, lockSpaceInTx, lockSpaceRowInTx } from "../src/storage/tx/quota.js";
+import { canViewSpaceUsage, listSpaceUsage, readSpaceFileBytes, readSpaceUsage } from "../src/storage/usage.js";
 import { spaceLockKey } from "../src/storage/space.js";
+import { isRetryableTxError } from "../src/db/pg-errors.js";
+import { lockGroup } from "../src/groups/queries.js";
 
 const opts = { lockTimeoutMs: 60_000 };
 const lockTimeoutOf = async (pool: Pool) => (await pool.query<{ lock_timeout: string }>("show lock_timeout")).rows[0]!.lock_timeout;
@@ -172,6 +174,87 @@ describe("assertSpaceRoomInTx", () => {
       await expect(db.transaction(tx => assertSpaceRoomInTx(tx, { kind: "user", id: u.id }, 1, { lockTimeoutMs: bad })), String(bad)).rejects.toThrow(/lockTimeoutMs/);
     }
     expect(DEFAULT_STORAGE_LOCK_TIMEOUT_MS).toBe(5000);
+  });
+});
+
+describe("space files", () => {
+  it("space files count toward the space; links count 0", async () => {
+    const { db, uploadsDir } = await buildTestApp();
+    const u = await seedUser(db);
+    await giveUserQuota(db, u.id, 1000);
+    const n = await seedNote(db, { ownerId: u.id });
+    await seedAttachment(db, uploadsDir, n.id, u.id, 300);
+    await seedSpaceItem(db, { kind: "user", id: u.id }, { size: 600 });
+    await seedSpaceItem(db, { kind: "user", id: u.id }, { url: "https://example.com/a" });
+    const space = { kind: "user", id: u.id } as const;
+    expect((await readSpaceUsage(db, space))?.usedBytes).toBe(900);
+    expect(await readSpaceFileBytes(db, space)).toBe(600);
+    expect((await listSpaceUsage(db, "user")).get(u.id)).toBe(900);
+    await db.transaction(tx => assertSpaceRoomInTx(tx, space, 100, opts));
+    const err = await db.transaction(tx => assertSpaceRoomInTx(tx, space, 101, opts)).catch(e => e);
+    expect(err).toBeInstanceOf(StorageQuotaExceeded);
+    expect(err).toMatchObject({ usedBytes: 900, quotaBytes: 1000, incomingBytes: 101 });
+
+    const g = await seedGroup(db, "G", [{ userId: u.id, role: "admin" }]);
+    await giveGroupQuota(db, g.id, 1000);
+    const gn = await seedNote(db, { groupId: g.id });
+    await seedAttachment(db, uploadsDir, gn.id, u.id, 300);
+    await seedSpaceItem(db, { kind: "group", id: g.id }, { size: 600 });
+    await seedSpaceItem(db, { kind: "group", id: g.id }, { url: "https://example.com/b" });
+    const gspace = { kind: "group", id: g.id } as const;
+    expect((await readSpaceUsage(db, gspace))?.usedBytes).toBe(900);
+    expect((await listSpaceUsage(db, "group")).get(g.id)).toBe(900);
+    await db.transaction(tx => assertSpaceRoomInTx(tx, gspace, 100, opts));
+    await expect(db.transaction(tx => assertSpaceRoomInTx(tx, gspace, 101, opts))).rejects.toMatchObject({ usedBytes: 900 });
+  });
+
+  it("a space with only space files is listed by listSpaceUsage", async () => {
+    const { db } = await buildTestApp();
+    const u = await seedUser(db);
+    await seedSpaceItem(db, { kind: "user", id: u.id }, { size: 77 });
+    expect((await listSpaceUsage(db, "user")).get(u.id)).toBe(77);
+  });
+
+  it("lockSpaceInTx takes the same advisory key as assertSpaceRoomInTx", async () => {
+    const { db } = await buildTestApp();
+    const u = await seedUser(db);
+    const space = { kind: "user", id: u.id } as const;
+    const holder = await db.$client.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended($1::text, 0))", [spaceLockKey(space)]);
+      const err = await db.transaction(tx => lockSpaceInTx(tx, space, { lockTimeoutMs: 50 })).catch(e => e);
+      expect(err?.cause?.code ?? err?.code).toBe("55P03");
+      expect(isRetryableTxError(err)).toBe(true);
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    await db.transaction(tx => lockSpaceInTx(tx, space, opts));
+  });
+
+  it("lockSpaceRowInTx conflicts with lockGroup; a missing group -> false", async () => {
+    const { db } = await buildTestApp();
+    const g = await seedGroup(db, "G", []);
+    const u = await seedUser(db);
+    const holder = await db.$client.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select id from groups where id = $1 for update", [g.id]);
+      const err = await db.transaction(async tx => {
+        await tx.execute(sql`set local lock_timeout = '50ms'`);
+        return lockSpaceRowInTx(tx, { kind: "group", id: g.id });
+      }).catch(e => e);
+      expect((err?.cause?.code ?? err?.code)).toBe("55P03");
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    expect(await db.transaction(tx => lockSpaceRowInTx(tx, { kind: "group", id: g.id }))).toBe(true);
+    expect(await db.transaction(tx => lockSpaceRowInTx(tx, { kind: "group", id: "00000000-0000-4000-8000-000000000000" }))).toBe(false);
+    expect(await db.transaction(tx => lockSpaceRowInTx(tx, { kind: "user", id: u.id }))).toBe(true);
+    // lockGroup (FOR UPDATE) is blocked by a KEY SHARE holder in the other direction too.
+    expect(await db.transaction(tx => lockGroup(tx, g.id))).toBe(true);
   });
 });
 

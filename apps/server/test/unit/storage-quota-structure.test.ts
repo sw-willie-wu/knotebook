@@ -124,6 +124,18 @@ describe("storage quota structure guard", () => {
     expect(q.slice(end)).toMatch(/sumUploadSizeSql\(\)/);
   });
 
+  it("quota.ts: assertSpaceRoomInTx takes the lock through lockSpaceInTx, before the SUM, and the advisory lock lives only in lockSpaceInTx", () => {
+    const q = at("storage/tx/quota.ts");
+    const lock = fnBody(q, "lockSpaceInTx");
+    expect(q.slice(lock.start, lock.end)).toContain("pg_advisory_xact_lock");
+    expect([...q.matchAll(/pg_advisory_xact_lock/g)]).toHaveLength(1);
+    const a = fnBody(q, "assertSpaceRoomInTx");
+    const body = q.slice(a.start, a.end);
+    const lockAt = body.search(/\bawait lockSpaceInTx\(/);
+    expect(lockAt).toBeGreaterThan(-1);
+    expect(lockAt).toBeLessThan(body.search(/sumUploadSizeSql\(\)/));
+  });
+
   it("space lock precedes the slug write in the same function", () => {
     const cases: Array<[string, string, RegExp]> = [
       ["notes/tx/copy.ts", "copyNoteInTx", /\binsertNoteWithAutoSlug\(/],

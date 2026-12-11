@@ -4,7 +4,7 @@ import type { Db } from "../src/db/index.js";
 import { noteStateBackups, noteStates, noteVersions, notes } from "../src/db/schema.js";
 import { adminApp } from "./helpers/admin-auth.js";
 import { cookieOf, seedGroup, seedNote, seedUser } from "./group-helpers.js";
-import { giveGroupQuota, giveUserQuota, seedAttachment, seedPlan, upload } from "./storage-helpers.js";
+import { giveGroupQuota, giveUserQuota, seedAttachment, seedPlan, seedSpaceItem, upload } from "./storage-helpers.js";
 
 type B = Awaited<ReturnType<typeof adminApp>>;
 
@@ -154,5 +154,34 @@ describe("content bytes stay out of the limit", () => {
     expect(usage.content.noteBytes).toBe(5000);
     expect((await upload(b.app, pn.id, u.id, 600)).statusCode).toBe(201);
     expect((await upload(b.app, gn.id, u.id, 600)).statusCode).toBe(201);
+  });
+});
+
+describe("space files in the usage routes", () => {
+  it("GET /api/storage and the group route: spaceFileBytes, byKind and byMember add up to usedBytes; links add nothing", async () => {
+    const b = await adminApp();
+    const alice = await seedUser(b.db);
+    const g = await seedGroup(b.db, "G", [{ userId: alice.id, role: "admin" }]);
+    const pn = await seedNote(b.db, { ownerId: alice.id });
+    const gn = await seedNote(b.db, { groupId: g.id });
+    await seedAttachment(b.db, b.uploadsDir, pn.id, alice.id, 300);
+    await seedAttachment(b.db, b.uploadsDir, gn.id, alice.id, 200);
+    await seedSpaceItem(b.db, { kind: "user", id: alice.id }, { size: 250 });
+    await seedSpaceItem(b.db, { kind: "user", id: alice.id }, { size: 350 });
+    await seedSpaceItem(b.db, { kind: "user", id: alice.id }, { url: "https://example.com/a" });
+    await seedSpaceItem(b.db, { kind: "group", id: g.id }, { size: 40 });
+    await seedSpaceItem(b.db, { kind: "group", id: g.id }, { url: "https://example.com/b" });
+
+    const me = await get(b, "/api/storage", alice.id);
+    expect(me.spaceFileBytes).toBe(600);
+    expect(me.usedBytes).toBe(900);
+    const kinds = Object.values(me.byKind as Record<string, number>).reduce((a, n) => a + n, 0);
+    expect(kinds + me.spaceFileBytes).toBe(me.usedBytes);
+
+    const grp = await get(b, `/api/groups/${g.id}/storage`, alice.id);
+    expect(grp.spaceFileBytes).toBe(40);
+    expect(grp.usedBytes).toBe(240);
+    const members = (grp.byMember as Array<{ bytes: number }>).reduce((a, m) => a + m.bytes, 0);
+    expect(members + grp.spaceFileBytes).toBe(grp.usedBytes);
   });
 });

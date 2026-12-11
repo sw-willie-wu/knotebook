@@ -1,5 +1,5 @@
 import { eq, sql, type SQL } from "drizzle-orm";
-import { notes, uploads, userAvatars } from "../db/schema.js";
+import { notes, spaceItems, uploads, userAvatars } from "../db/schema.js";
 
 export type StorageSpace = { kind: "user"; id: string } | { kind: "group"; id: string };
 
@@ -25,6 +25,12 @@ export function sumUploadSizeSql(): SQL<number> {
 /** Personal space only: a group space's usage excludes avatars. */
 export function sumAvatarBytesSql(userId: string): SQL<number> {
   return sql<number>`(select coalesce(sum(${userAvatars.originalSize} + ${userAvatars.displaySize}), 0)::bigint from ${userAvatars} where ${userAvatars.userId} = ${userId})`.mapWith(Number);
+}
+
+/** Links carry no size, so only `kind = 'file'` rows count. A scalar subquery so it composes into any select; built per call like the other fragments. */
+export function sumSpaceFileBytesSql(space: StorageSpace): SQL<number> {
+  const col = space.kind === "user" ? spaceItems.ownerId : spaceItems.groupId;
+  return sql<number>`(select coalesce(sum(${spaceItems.size}), 0)::bigint from ${spaceItems} where ${spaceItems.kind} = 'file' and ${col} = ${space.id})`.mapWith(Number);
 }
 
 export function spaceNotesWhere(space: StorageSpace): SQL {

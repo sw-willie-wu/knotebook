@@ -56,9 +56,11 @@ function planRowsQuery(db: Db) {
         case when storage_plans.quota_bytes is null then 0 else
           (select count(*)::int from users u where u.storage_plan_id = storage_plans.id
              and (select coalesce(sum(up.size), 0) from uploads up join notes n on n.id = up.note_id where n.owner_id = u.id)
-               + (select coalesce(sum(av.original_size + av.display_size), 0) from user_avatars av where av.user_id = u.id) > storage_plans.quota_bytes)
+               + (select coalesce(sum(av.original_size + av.display_size), 0) from user_avatars av where av.user_id = u.id)
+               + (select coalesce(sum(si.size), 0) from space_items si where si.kind = 'file' and si.owner_id = u.id) > storage_plans.quota_bytes)
         + (select count(*)::int from groups g where g.storage_plan_id = storage_plans.id
-             and (select coalesce(sum(up.size), 0) from uploads up join notes n on n.id = up.note_id where n.group_id = g.id) > storage_plans.quota_bytes)
+             and (select coalesce(sum(up.size), 0) from uploads up join notes n on n.id = up.note_id where n.group_id = g.id)
+               + (select coalesce(sum(si.size), 0) from space_items si where si.kind = 'file' and si.group_id = g.id) > storage_plans.quota_bytes)
         end)`,
     })
     .from(storagePlans);
