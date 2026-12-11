@@ -168,7 +168,8 @@ export function groupsRoutes(deps: GroupsRouteDeps) {
           const sent = replyTxAbort(reply, err);
           if (sent) return sent;
           if (isForeignKeyViolation(err)) return groupNotEmpty(reply);
-          if (isRetryableTxError(err)) return serverBusy(reply);
+          // The link merge repoints references onto the recipient's link; a concurrent add of that same link to one of those notes makes the repoint collide.
+          if (isRetryableTxError(err) || uniqueViolationConstraint(err) === "note_references_note_target_item_idx") return serverBusy(reply);
           throw err;
         }
         if (out.noteIds.length > 0) {

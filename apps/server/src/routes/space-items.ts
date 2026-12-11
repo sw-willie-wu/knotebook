@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { normalizeLinkTitle } from "@knotebook/shared";
+import { normalizeLinkTitle, type SpaceLibraryFileUploadResultDto, type SpaceLibraryLinkAddResultDto } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { isRetryableTxError } from "../db/pg-errors.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
@@ -156,8 +156,9 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
           return sendTxFailure(reply, err);
         }
         const item = await readSpaceItem(deps.db, request.user!.id, out.itemId);
-        if (item === null) return sendError(reply, 404, "not_found", SPACE_ITEM_NOT_FOUND_MESSAGE);
-        return reply.code(out.created ? 201 : 200).send({ item, created: out.created });
+        if (item === null || item.kind !== "link") return sendError(reply, 404, "not_found", SPACE_ITEM_NOT_FOUND_MESSAGE);
+        const result: SpaceLibraryLinkAddResultDto = { item, created: out.created };
+        return reply.code(out.created ? 201 : 200).send(result);
       });
 
       app.post(`${base}/files`, { preHandler: libraryUploadGate }, async (request, reply) => {
@@ -187,8 +188,9 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
           throw err;
         }
         const item = await readSpaceItem(deps.db, userId, id);
-        if (item === null) return sendError(reply, 404, "not_found", SPACE_ITEM_NOT_FOUND_MESSAGE);
-        return reply.code(201).send({ item });
+        if (item === null || item.kind !== "file") return sendError(reply, 404, "not_found", SPACE_ITEM_NOT_FOUND_MESSAGE);
+        const result: SpaceLibraryFileUploadResultDto = { item };
+        return reply.code(201).send(result);
       });
     }
 

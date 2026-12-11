@@ -3,9 +3,10 @@
  * group note (a new `space_items` row's foreign key takes the same lock, and group deletion takes the group FOR UPDATE and then its
  * notes, so taking the note first would run the opposite way round); (2) the note row FOR NO KEY UPDATE, which queues writers of the
  * same note so the reference limit is counted exactly and conflicts with the FOR UPDATE that trashing takes; (3) the space advisory
- * lock, only when a link may be created. Content saves also take FOR NO KEY UPDATE on the note row and so queue with these writes;
- * uploads take KEY SHARE, which doesn't conflict. None of them takes a lock on another note's row beyond KEY SHARE, so no path
- * waits on another in a cycle.
+ * lock, taken by link adds and by uploads (quota). Content saves also take FOR NO KEY UPDATE on the note row and so queue with these writes;
+ * attachment uploads take KEY SHARE, which doesn't conflict. Adding a reference holds the source note NO KEY UPDATE and the insert's foreign key then takes KEY SHARE on each target note;
+ * folder delete (the only caller that trashes several notes at once) locks notes FOR UPDATE in ascending id, so when the target id is lower the two can deadlock (40P01 →
+ * 409 `server_busy`, the same as the note-links writer).
  * `*InTx` bodies here take only `tx`, plain data and the test hook (see test/unit/tx-nested-pool-borrow-structure.test.ts).
  */
 import { and, eq, isNull } from "drizzle-orm";
@@ -57,7 +58,7 @@ export function dedupeReferenceTargets(targets: readonly ReferenceTargetInput[])
   return out;
 }
 
-/** Steps 1-3 of the lock order. `noteId` must already pass `UUID_RE` and be lowercased. */
+/** Steps 1-2 of the lock order. `noteId` must already pass `UUID_RE` and be lowercased. */
 export async function lockNoteForReferencesInTx(tx: Tx, noteId: string, userId: string): Promise<{ space: StorageSpace }> {
   const [peek] = await tx.select({ groupId: notes.groupId }).from(notes).where(and(eq(notes.id, noteId), isNull(notes.deletedAt)));
   if (!peek) throw notFound();

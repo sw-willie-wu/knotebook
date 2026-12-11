@@ -140,5 +140,14 @@ export interface AddLinkReferenceResultDto {
 
 export interface SpaceFileUploadResultDto {
   item: SpaceFileDto;
-  reference: { id: string } | null;
+  reference: { id: string };
+}
+
+export interface SpaceLibraryFileUploadResultDto {
+  item: SpaceFileDto;
+}
+
+export interface SpaceLibraryLinkAddResultDto {
+  item: SpaceLinkDto;
+  created: boolean;
 }

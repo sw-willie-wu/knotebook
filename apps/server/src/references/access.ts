@@ -96,7 +96,7 @@ export async function loadSpaceItem(db: DbOrTx, itemId: string): Promise<SpaceIt
   return (await db.select().from(spaceItems).where(eq(spaceItems.id, itemId)).limit(1))[0];
 }
 
-/** Rule 2 only, never library membership: transfer tokens are bound to a note and must stop working when the note stops referencing the item, even for a member. */
+/** Only the via-note rule, never library membership: transfer tokens are bound to a note and must stop working when the note stops referencing the item, even for a member. */
 export async function canReadSpaceItemViaNote(db: DbOrTx, userId: string, itemId: string, noteId: string): Promise<ItemReadResult> {
   const item = await loadSpaceItem(db, itemId);
   return item === undefined ? "not_found" : readViaNote(db, userId, item, noteId);

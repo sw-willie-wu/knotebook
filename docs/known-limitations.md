@@ -453,6 +453,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [The server doesn't fetch the web pages that links point to.](./known-limitations/uploads.md)
 - [Adding an address the library already has shows the title it already has.](./known-limitations/uploads.md)
 - [Someone who can edit a note can fill its space with up to 10,000 links.](./known-limitations/uploads.md)
+- [Deleting a folder while someone adds a reference between two notes inside it can fail with "server busy".](./known-limitations/uploads.md)
 - [The change log shows that a target was deleted, even to someone who can't see what it was.](./known-limitations/uploads.md)
 - [A group's By member leaves out library files.](./known-limitations/uploads.md)
 - [A refused upload may show as a network error.](./known-limitations/uploads.md)

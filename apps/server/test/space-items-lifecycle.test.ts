@@ -13,7 +13,7 @@ import type { GroupHookCtx, GroupRacePoint } from "../src/groups/test-hook.js";
 import { uploadFilePath } from "../src/uploads/service.js";
 import { buildTestApp } from "./helpers.js";
 import { seedFolder, setNoteFolder } from "./folder-helpers.js";
-import { cookieOf, seedGroup, seedNote, seedShare, seedUser, spyCollabHooks, waitForBlockedOrSettled } from "./group-helpers.js";
+import { cookieOf, seedGroup, seedNote, seedShare, seedUser, spyCollabHooks, waitForBlockedOrSettled, waitForLockWaiters } from "./group-helpers.js";
 import { giveUserQuota, seedAttachment, seedSpaceItem } from "./storage-helpers.js";
 
 type Handler = (p: GroupRacePoint, ctx: GroupHookCtx) => Promise<void>;
@@ -159,6 +159,34 @@ describe("group deletion x library items", () => {
     const rows = await db.select({ ownerId: spaceItems.ownerId }).from(spaceItems).where(eq(spaceItems.url, url));
     expect(rows).toEqual([{ ownerId: bob.id }]);
     expect(await refsOf(db, bobNote.id)).toHaveLength(1);
+  });
+
+  it("transfer whose link merge collides with a concurrent add of the recipient's link to the same note answers 409 server_busy and changes nothing", async () => {
+    const { app, db, box, pool } = await build();
+    const [alice, bob] = await Promise.all([seedUser(db), seedUser(db)]);
+    const g = await seedGroup(db, "G", [{ userId: alice.id, role: "admin" }, { userId: bob.id, role: "admin" }]);
+    const url = "https://collide.example/";
+    const [mine] = await db.insert(spaceItems).values({ ownerId: bob.id, kind: "link", url }).returning({ id: spaceItems.id });
+    const [theirs] = await db.insert(spaceItems).values({ groupId: g.id, kind: "link", url }).returning({ id: spaceItems.id });
+    const bobNote = await seedNote(db, { ownerId: bob.id });
+    await db.insert(noteReferences).values({ noteId: bobNote.id, targetItemId: theirs!.id });
+    const concurrent = await pool.connect();
+    let committed: Promise<void> | undefined;
+    box.handler = async (p, ctx) => {
+      if (p !== "storage-space-locked" || ctx.groupId !== g.id || committed) return;
+      await concurrent.query("begin");
+      await concurrent.query("insert into note_references (note_id, target_item_id) values ($1, $2)", [bobNote.id, mine!.id]);
+      committed = waitForLockWaiters(pool, 1).then(() => concurrent.query("commit")).then(() => undefined);
+    };
+
+    const res = await transfer(app, g.id, alice.id, bob.id);
+    await committed;
+    concurrent.release();
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("server_busy");
+    expect((await refsOf(db, bobNote.id)).map(r => r.targetItemId)).toEqual(expect.arrayContaining([theirs!.id, mine!.id]));
+    expect(await db.select({ id: spaceItems.id }).from(spaceItems).where(eq(spaceItems.groupId, g.id))).toHaveLength(1);
   });
 });
 
