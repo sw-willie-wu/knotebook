@@ -981,6 +981,8 @@
     "comment_not_found": "這則留言已經不存在。",
     "invalid_comment": "這則留言無法儲存。請檢查內容、引用的段落和回覆的留言。",
     "notification_not_found": "這則通知已經不存在。",
+    "reference_limit_reached": "這篇已有 200 筆參考，先移除再加。",
+    "link_limit_reached": "這個空間已有 10,000 個連結，先移除再加。",
     "fallback": "發生未預期的錯誤。"
   }
 }

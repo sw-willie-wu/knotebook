@@ -981,6 +981,8 @@
     "comment_not_found": "That comment no longer exists.",
     "invalid_comment": "That comment can't be saved. Check its text, the passage and the comment it answers.",
     "notification_not_found": "That notification no longer exists.",
+    "reference_limit_reached": "This note already has 200 references. Remove one before adding another.",
+    "link_limit_reached": "This space already has 10,000 links. Remove one before adding another.",
     "fallback": "An unexpected error occurred."
   }
 }

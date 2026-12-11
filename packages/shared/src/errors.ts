@@ -147,5 +147,7 @@ export const ERROR_CODES = [
   "comment_not_found",
   "invalid_comment",
   "notification_not_found",
+  "reference_limit_reached",
+  "link_limit_reached",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
