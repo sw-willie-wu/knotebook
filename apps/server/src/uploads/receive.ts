@@ -3,11 +3,25 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { MultipartFile } from "@fastify/multipart";
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
-import { sanitizeUploadFileName, uploadLimitClass, type StorageQuotaErrorDetail, type UploadCategory } from "@knotebook/shared";
+import {
+  sanitizeUploadFileName, UPLOAD_FRAMING_ALLOWANCE_BYTES, uploadLimitClass, type StorageQuotaErrorDetail, type UploadCategory,
+} from "@knotebook/shared";
+import type { Db } from "../db/index.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError, sendStorageQuotaExceeded } from "../http/errors.js";
 import type { SiteLimits } from "../site-limits/store.js";
+import type { StorageSpace } from "../storage/space.js";
+import { precheckDetail, readSpaceUsage, remainingRoom, type SpaceUsage } from "../storage/usage.js";
 import { classifyUploadHead, HEAD_BYTES, verifyWholeFile, type HeadVerdict, type SvgRefusal } from "./detect.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    /** Set by `precheckUploadRoom`: bytes left in the space, `null` = no limit. */
+    uploadRoom?: number | null;
+    /** Set with a non-null `uploadRoom`: what a refusal for room reports. */
+    uploadSpace?: { space: StorageSpace; usage: SpaceUsage };
+  }
+}
 
 const MIB = 1_048_576;
 
@@ -155,9 +169,32 @@ async function receiveFile(
   return { verdict: state.verdict, size: state.size };
 }
 
-// An unread body would hang the socket (@fastify/multipart doesn't read it), so a refusal either drains (before authentication) or closes the connection.
-function refuse(reply: FastifyReply): FastifyReply {
+// An unread body would hang the socket (@fastify/multipart doesn't read it), so a refusal after authentication closes the connection.
+export function refuse(reply: FastifyReply): FastifyReply {
   return reply.header("connection", "close");
+}
+
+/**
+ * Lock-free room check before the body is read; the authoritative fit check is the transaction's `assertSpaceRoomInTx`. The declared length includes multipart
+ * framing, hence the allowance. False means the 409 has been sent.
+ */
+export async function precheckUploadRoom(db: Db, request: FastifyRequest, reply: FastifyReply, space: StorageSpace): Promise<boolean> {
+  const usage = await readSpaceUsage(db, space);
+  const room = remainingRoom(usage);
+  request.uploadRoom = room;
+  if (room === null) return true;
+  request.uploadSpace = { space, usage: usage! };
+  const declared = declaredLength(request);
+  if (room <= 0 || (declared !== null && declared - UPLOAD_FRAMING_ALLOWANCE_BYTES > room)) {
+    sendStorageQuotaExceeded(refuse(reply), await precheckDetail(db, request.user!, space, usage!));
+    return false;
+  }
+  return true;
+}
+
+/** What a refusal for room while streaming reports; only reachable after `precheckUploadRoom` set a non-null room. */
+export function precheckQuotaDetail(db: Db, request: FastifyRequest): Promise<StorageQuotaErrorDetail> {
+  return precheckDetail(db, request.user!, request.uploadSpace!.space, request.uploadSpace!.usage);
 }
 
 export type UploadPartResult =

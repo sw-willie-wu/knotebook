@@ -1,8 +1,8 @@
 /**
  * Lock order, both paths. From a note: the group row FOR KEY SHARE (group notes only), the note row FOR NO KEY UPDATE, then the space
  * advisory lock; this is the order every reference write uses. From the library page: the users/groups row FOR KEY SHARE, then the
- * space advisory lock. The file is renamed into place before commit so a committed row always has its file; callers delete the temp
- * and the final file when either function throws.
+ * space advisory lock. The file is renamed into place before commit so a committed row always has its file; callers must let the
+ * transaction fail if either function throws, and delete both files when it does.
  */
 import { rename } from "node:fs/promises";
 import { eq, sql } from "drizzle-orm";

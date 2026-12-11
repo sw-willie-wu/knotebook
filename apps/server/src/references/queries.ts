@@ -18,6 +18,7 @@ import {
 import { agentLabelOf } from "../auth/agent-label.js";
 import { readAvatarRefs } from "../avatars/read.js";
 import { escapeLike } from "../db/like.js";
+import { isOutOfRangeCast } from "../db/pg-errors.js";
 import type { Db } from "../db/index.js";
 import { apiTokens, groupMembers, groupRoles, noteReferenceEvents, noteReferences, noteShares, notes, spaceItems, users } from "../db/schema.js";
 import { visibleNoteTargets } from "../notes/editing/candidates.js";
@@ -161,9 +162,51 @@ function decodeCursor(cursor: string, valuePattern: RegExp): { value: string; id
   return { value, id };
 }
 
+/** The format checks in `decodeCursor` can't see every out-of-range value (bigint overflow, 2026-02-30, offset +99): PostgreSQL's cast decides, and its refusal is the cursor's fault. */
+async function withCursorCast<T>(cursor: string | undefined, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (cursor !== undefined && isOutOfRangeCast(err)) throw new InvalidCursorError();
+    throw err;
+  }
+}
+
 const TIMESTAMP_CURSOR = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?([+-]\d\d(:?\d\d)?)?$/;
 const INTEGER_CURSOR = /^\d+$/;
 const ANY_CURSOR = /^[\s\S]*$/;
+
+const itemColumns = {
+  id: spaceItems.id, kind: spaceItems.kind, fileName: spaceItems.fileName, mime: spaceItems.mime, size: spaceItems.size,
+  url: spaceItems.url, title: spaceItems.title, createdAt: spaceItems.createdAt, createdBy: spaceItems.createdBy, handle: users.handle,
+};
+
+type ItemRow = { id: string; kind: string; fileName: string | null; mime: string | null; size: number | null; url: string | null; title: string | null; createdAt: Date; handle: string | null };
+
+function toSpaceItemDto(r: ItemRow, canDelete: boolean): SpaceItemDto {
+  const common = { id: r.id, createdAt: r.createdAt.toISOString(), createdByHandle: r.handle, canDelete };
+  return r.kind === "link"
+    ? { ...common, kind: "link", url: r.url!, title: r.title }
+    : { ...common, kind: "file", fileName: r.fileName, mime: r.mime!, size: r.size! };
+}
+
+/** No access check: the caller has decided the viewer may see this item. */
+export async function readSpaceItem(db: Db, viewerId: string, itemId: string): Promise<SpaceItemDto | null> {
+  if (!UUID_RE.test(itemId)) return null;
+  const [r] = await db
+    .select({ ...itemColumns, ownerId: spaceItems.ownerId, groupId: spaceItems.groupId })
+    .from(spaceItems)
+    .leftJoin(users, eq(users.id, spaceItems.createdBy))
+    .where(eq(spaceItems.id, itemId))
+    .limit(1);
+  if (r === undefined) return null;
+  return toSpaceItemDto(r, (await deleteRightForSpace(db, viewerId, spaceOfNote(r)))(r.createdBy));
+}
+
+export async function countNoteReferences(db: Db, noteId: string): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(noteReferences).where(eq(noteReferences.noteId, noteId));
+  return row?.n ?? 0;
+}
 
 export async function listSpaceItems(
   db: Db,
@@ -209,25 +252,16 @@ export async function listSpaceItems(
     const typed = opts.sort === "created" ? sql`${c.value}::timestamptz` : opts.sort === "size" ? sql`${c.value}::bigint` : sql`${c.value}::text`;
     conds.push(descending ? sql`(${sortExpr}, ${spaceItems.id}) < (${typed}, ${c.id}::uuid)` : sql`(${sortExpr}, ${spaceItems.id}) > (${typed}, ${c.id}::uuid)`);
   }
-  const rows = await db
-    .select({
-      id: spaceItems.id, kind: spaceItems.kind, fileName: spaceItems.fileName, mime: spaceItems.mime, size: spaceItems.size,
-      url: spaceItems.url, title: spaceItems.title, createdAt: spaceItems.createdAt, createdBy: spaceItems.createdBy,
-      handle: users.handle, sortValue: sql<string>`(${sortExpr})::text`,
-    })
+  const rows = await withCursorCast(opts.cursor, () => db
+    .select({ ...itemColumns, sortValue: sql<string>`(${sortExpr})::text` })
     .from(spaceItems)
     .leftJoin(users, eq(users.id, spaceItems.createdBy))
     .where(and(...conds))
     .orderBy(descending ? desc(sortExpr) : asc(sortExpr), descending ? desc(spaceItems.id) : asc(spaceItems.id))
-    .limit(opts.limit + 1);
+    .limit(opts.limit + 1));
   const page = rows.slice(0, opts.limit);
   const canDelete = await deleteRightForSpace(db, viewerId, space);
-  const items: SpaceItemDto[] = page.map(r => {
-    const common = { id: r.id, createdAt: r.createdAt.toISOString(), createdByHandle: r.handle, canDelete: canDelete(r.createdBy) };
-    return r.kind === "link"
-      ? { ...common, kind: "link", url: r.url!, title: r.title }
-      : { ...common, kind: "file", fileName: r.fileName, mime: r.mime!, size: r.size! };
-  });
+  const items = page.map(r => toSpaceItemDto(r, canDelete(r.createdBy)));
   const last = page[page.length - 1];
   return { items, nextCursor: rows.length > opts.limit && last !== undefined ? encodeCursor(last.sortValue, last.id) : null };
 }
@@ -343,7 +377,7 @@ export async function listReferenceEvents(
     const c = decodeCursor(opts.cursor, TIMESTAMP_CURSOR);
     conds.push(sql`(${noteReferenceEvents.createdAt}, ${noteReferenceEvents.id}) < (${c.value}::timestamptz, ${c.id}::uuid)`);
   }
-  const rows = await db
+  const rows = await withCursorCast(opts.cursor, () => db
     .select({
       id: noteReferenceEvents.id, userId: noteReferenceEvents.userId, tokenId: noteReferenceEvents.tokenId, agentLabelSnapshot: noteReferenceEvents.agentLabel,
       action: noteReferenceEvents.action, source: noteReferenceEvents.source, targetKind: noteReferenceEvents.targetKind, targetId: noteReferenceEvents.targetId,
@@ -355,7 +389,7 @@ export async function listReferenceEvents(
     .leftJoin(apiTokens, eq(apiTokens.id, noteReferenceEvents.tokenId))
     .where(and(...conds))
     .orderBy(desc(noteReferenceEvents.createdAt), desc(noteReferenceEvents.id))
-    .limit(opts.limit + 1);
+    .limit(opts.limit + 1));
   const page = rows.slice(0, opts.limit);
   const avatars = await readAvatarRefs(db, page.map(r => r.userId));
   const lookup = await loadReferenceTargetLookup(db, viewerId, noteId, page.map(r => ({ kind: r.targetKind as ReferenceKind, id: r.targetId })));

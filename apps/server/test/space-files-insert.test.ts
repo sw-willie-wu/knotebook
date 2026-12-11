@@ -63,7 +63,7 @@ describe("space file inserts", () => {
     expect(await db.select().from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, note.id))).toHaveLength(1);
   });
 
-  it("note path refuses at 200 references before taking the space lock; nothing on disk", async () => {
+  it("note path refuses at 200 references before taking the space lock; no final file", async () => {
     const { db } = await freshDb();
     const uploadsDir = freshUploadsDir();
     const alice = await seedUser(db);
@@ -175,6 +175,35 @@ describe("space file inserts", () => {
     await expect(
       db.transaction(tx => insertLibraryFileInTx(tx, { ...fileInput(foreign), space: { kind: "user", id: alice.id }, userId: bob.id })),
     ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("library upload rechecks membership after the space row lock: a demotion committed while it waited is a 403", async () => {
+    const { db, pool } = await freshDb();
+    const uploadsDir = freshUploadsDir();
+    const alice = await seedUser(db);
+    const group = await seedGroup(db, "G", [{ userId: alice.id, role: "member" }]);
+    const readOnly = await seedRole(db, group.id, "reader", { canRead: true });
+    const space: StorageSpace = { kind: "group", id: group.id };
+    const staged = await stage(uploadsDir);
+
+    // The holder does what a role change does: lockGroup (FOR UPDATE on the groups row), then the change, then commit.
+    const holder = await db.$client.connect();
+    let outcome: Promise<unknown>;
+    try {
+      await holder.query("begin");
+      await holder.query("select id from groups where id = $1 for update", [group.id]);
+      outcome = db.transaction(tx => insertLibraryFileInTx(tx, { ...fileInput(staged), space, userId: alice.id })).catch(e => e);
+      expect(await waitForBlockedOrSettled(pool, outcome)).toBe("blocked");
+      await holder.query("update group_members set role_id = $1 where group_id = $2 and user_id = $3", [readOnly, group.id, alice.id]);
+      await holder.query("commit");
+    } finally {
+      holder.release();
+    }
+    const err = await outcome;
+    expect(err).toBeInstanceOf(TxAbort);
+    expect(err).toMatchObject({ status: 403, errCode: "forbidden" });
+    expect(existsSync(staged.finalPath)).toBe(false);
+    expect(await itemsOf(db, space)).toHaveLength(0);
   });
 
   it("library upload waits for a group being deleted and then 404s", async () => {

@@ -128,6 +128,7 @@ export async function sendUploadFile(
   reply: FastifyReply,
   row: { id: string; mime: string; fileName: string | null },
   uploadsDir: string,
+  logIdField = "uploadId",
 ): Promise<FastifyReply> {
   // send reads only `method` and `headers`; a copy lets onFile rewrite the Range header without touching the incoming request.
   const sendRequest = { method: request.raw.method, headers: { ...request.raw.headers } };
@@ -160,10 +161,10 @@ export async function sendUploadFile(
   }
   if (result.statusCode === 404) {
     // A row without a file (volume wiped, manual deletion) isn't user-fixable: log for ops, return the uniform 404.
-    request.log.error({ uploadId: row.id }, "upload row has no file on disk");
+    request.log.error({ [logIdField]: row.id }, "upload row has no file on disk");
   } else {
     request.log.error(
-      { uploadId: row.id, status: result.statusCode, err: result.type === "error" ? result.metadata.error : undefined },
+      { [logIdField]: row.id, status: result.statusCode, err: result.type === "error" ? result.metadata.error : undefined },
       "serving an upload file failed",
     );
   }

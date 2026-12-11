@@ -24,7 +24,7 @@ import {
 } from "./tx/write.js";
 
 export interface ReferenceServiceDeps { db: Db; storageLockTimeoutMs: number; groupTestHook?: GroupTestHook }
-export type ReferenceWriteOutcome<T> = { ok: true; value: T } | { ok: false; status: number; code: string; message: string };
+export type ReferenceWriteOutcome<T> = { ok: true; value: T } | { ok: false; status: number; code: ErrorCode; message: string };
 
 const fail = (status: number, code: ErrorCode, message: string): ReferenceWriteOutcome<never> => ({ ok: false, status, code, message });
 

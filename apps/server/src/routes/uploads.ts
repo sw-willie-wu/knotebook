@@ -14,7 +14,6 @@ import { isForeignKeyViolation, isRetryableTxError } from "../db/pg-errors.js";
 import {
   BLOCK_ANCHOR_RE,
   TOP_SECTION_ID,
-  UPLOAD_FRAMING_ALLOWANCE_BYTES,
   uploadKindOfMime,
   type UploadResponseDto,
 } from "@knotebook/shared";
@@ -24,23 +23,14 @@ import { resolveNoteAccess, resolveRole, UUID_RE } from "../notes/service.js";
 import type { NotificationHub } from "../notifications/hub.js";
 import { recordUploadFinished } from "../notifications/upload-finished.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
-import { spaceOfNote, type StorageSpace } from "../storage/space.js";
+import { spaceOfNote } from "../storage/space.js";
 import { StorageQuotaExceeded } from "../storage/tx/quota.js";
-import { precheckDetail, quotaErrorDetail, readSpaceUsage, remainingRoom, type SpaceUsage } from "../storage/usage.js";
-import { declaredLength, receiveUploadPart } from "../uploads/receive.js";
+import { quotaErrorDetail } from "../storage/usage.js";
+import { precheckQuotaDetail, precheckUploadRoom, receiveUploadPart, refuse } from "../uploads/receive.js";
 import { deleteUploadFilesAnyName, sendUploadFile, uploadFilePath, uploadTempPath } from "../uploads/service.js";
 import { insertUploadInTx } from "../uploads/tx/insert-upload.js";
 
 export { echoablePrefix, undeclaredPrefixMessage, uploadDrainCap, UNSUPPORTED_UPLOAD_MESSAGE } from "../uploads/receive.js";
-
-declare module "fastify" {
-  interface FastifyRequest {
-    /** Set by the upload preHandler: bytes left in the space, `null` = no limit. */
-    uploadRoom?: number | null;
-    /** Set with a non-null `uploadRoom`: what a refusal for room reports. */
-    uploadSpace?: { space: StorageSpace; usage: SpaceUsage };
-  }
-}
 
 export interface UploadsRouteDeps {
   db: Db;
@@ -75,11 +65,6 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
     const uploadAuth = transferAuth.require("upload");
     const downloadAuth = transferAuth.require("download");
 
-    // An unread body would hang the socket (@fastify/multipart doesn't read it), so a refusal either drains (before authentication) or closes the connection.
-    function refuse(reply: FastifyReply): FastifyReply {
-      return reply.header("connection", "close");
-    }
-
     async function authAndAuthorize(request: FastifyRequest, reply: FastifyReply): Promise<void> {
       await uploadAuth(request, reply);
       if (reply.sent) {
@@ -113,19 +98,8 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
         return;
       }
 
-      // Lock-free room check before reading the body and consuming the token; the authoritative fit check is in insertUploadInTx. The declared length includes multipart framing, hence the allowance.
-      const space = spaceOfNote(access);
-      const usage = await readSpaceUsage(deps.db, space);
-      const room = remainingRoom(usage);
-      request.uploadRoom = room;
-      if (room !== null) request.uploadSpace = { space, usage: usage! };
-      if (room !== null) {
-        const declared = declaredLength(request);
-        if (room <= 0 || (declared !== null && declared - UPLOAD_FRAMING_ALLOWANCE_BYTES > room)) {
-          sendStorageQuotaExceeded(refuse(reply), await precheckDetail(deps.db, request.user!, space, usage!));
-          return;
-        }
-      }
+      // Before consuming the token, so a refusal for room doesn't burn it.
+      if (!(await precheckUploadRoom(deps.db, request, reply, spaceOfNote(access)))) return;
 
       // Two concurrent uses of one token: the row lock makes the later UPDATE see consumed_at set → 0 rows → 401, before any body is read. Expiry uses DB now() like the authentication query.
       if (transfer !== undefined) {
@@ -153,7 +127,7 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
       const received = await receiveUploadPart(request, { tempPath, siteLimits: deps.siteLimits, room });
       if (!received.ok) {
         await deleteUploadFilesAnyName(deps.uploadsDir, [id], request.log);
-        return received.reply(reply, { quotaDetail: () => precheckDetail(deps.db, request.user!, request.uploadSpace!.space, request.uploadSpace!.usage) });
+        return received.reply(reply, { quotaDetail: () => precheckQuotaDetail(deps.db, request) });
       }
       const { fileName, mime } = received;
 

@@ -11,6 +11,16 @@ export type ItemReadResult = "ok" | "forbidden" | "not_found";
 type SpaceItemRow = typeof spaceItems.$inferSelect;
 
 /** Only the role's own flags count: a site admin who is not a member is never a library member. */
+async function memberRole(db: DbOrTx, groupId: string, userId: string) {
+  const [role] = await db
+    .select({ read: groupRoles.canRead, edit: groupRoles.canEdit, delete: groupRoles.canDelete, manageGroup: groupRoles.canManageGroup })
+    .from(groupMembers)
+    .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
+    .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)))
+    .limit(1);
+  return role;
+}
+
 export async function librarySpaceKeys(db: DbOrTx, userId: string, spaces: readonly StorageSpace[]): Promise<Set<string>> {
   const out = new Set<string>();
   const groupIds = new Set<string>();
@@ -20,12 +30,7 @@ export async function librarySpaceKeys(db: DbOrTx, userId: string, spaces: reado
     } else groupIds.add(s.id.toLowerCase());
   }
   for (const groupId of groupIds) {
-    const [role] = await db
-      .select({ read: groupRoles.canRead, edit: groupRoles.canEdit, manageGroup: groupRoles.canManageGroup })
-      .from(groupMembers)
-      .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
-      .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)))
-      .limit(1);
+    const role = await memberRole(db, groupId, userId);
     if (role !== undefined && isSpaceLibraryMember(role)) out.add(spaceLockKey({ kind: "group", id: groupId }));
   }
   return out;
@@ -35,18 +40,22 @@ export async function isLibraryMember(db: DbOrTx, userId: string, space: Storage
   return (await librarySpaceKeys(db, userId, [space])).has(spaceLockKey(space));
 }
 
+/** "not_found" for anyone outside the space, a site admin who isn't a group member included; "forbidden" for a group member whose role isn't a library role. `space.id` may be unvalidated input. */
+export async function libraryAccess(db: DbOrTx, userId: string, space: StorageSpace): Promise<ItemReadResult> {
+  if (space.kind === "user") return space.id.toLowerCase() === userId.toLowerCase() ? "ok" : "not_found";
+  if (!UUID_RE.test(space.id)) return "not_found";
+  const role = await memberRole(db, space.id, userId);
+  if (role === undefined) return "not_found";
+  return isSpaceLibraryMember(role) ? "ok" : "forbidden";
+}
+
 /** A role that can only delete, without edit or manage, has no right here. One query per space, so a list can ask once and test each row's creator. */
 export async function deleteRightForSpace(db: DbOrTx, userId: string, space: StorageSpace): Promise<(createdBy: string | null) => boolean> {
   if (space.kind === "user") {
     const own = space.id.toLowerCase() === userId.toLowerCase();
     return () => own;
   }
-  const [role] = await db
-    .select({ read: groupRoles.canRead, edit: groupRoles.canEdit, delete: groupRoles.canDelete, manageGroup: groupRoles.canManageGroup })
-    .from(groupMembers)
-    .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
-    .where(and(eq(groupMembers.groupId, space.id), eq(groupMembers.userId, userId)))
-    .limit(1);
+  const role = await memberRole(db, space.id, userId);
   if (role === undefined) return () => false;
   // Both branches imply library membership (manage+read, or edit), so no separate membership check is needed.
   const manages = role.manageGroup && role.read;
@@ -82,19 +91,19 @@ async function readViaNote(db: DbOrTx, userId: string, item: SpaceItemRow, noteI
   return readable ? "ok" : "forbidden";
 }
 
-async function loadItem(db: DbOrTx, itemId: string): Promise<SpaceItemRow | undefined> {
+export async function loadSpaceItem(db: DbOrTx, itemId: string): Promise<SpaceItemRow | undefined> {
   if (!UUID_RE.test(itemId)) return undefined;
   return (await db.select().from(spaceItems).where(eq(spaceItems.id, itemId)).limit(1))[0];
 }
 
 /** Rule 2 only, never library membership: transfer tokens are bound to a note and must stop working when the note stops referencing the item, even for a member. */
 export async function canReadSpaceItemViaNote(db: DbOrTx, userId: string, itemId: string, noteId: string): Promise<ItemReadResult> {
-  const item = await loadItem(db, itemId);
+  const item = await loadSpaceItem(db, itemId);
   return item === undefined ? "not_found" : readViaNote(db, userId, item, noteId);
 }
 
 export async function canReadSpaceItem(db: DbOrTx, userId: string, itemId: string, via: ItemReadVia): Promise<ItemReadResult> {
-  const item = await loadItem(db, itemId);
+  const item = await loadSpaceItem(db, itemId);
   if (item === undefined) return "not_found";
   if (await isLibraryMember(db, userId, spaceOfNote(item))) return "ok";
   return via === null ? "forbidden" : readViaNote(db, userId, item, via.noteId);
