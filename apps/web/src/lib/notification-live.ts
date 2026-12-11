@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiFail } from "@/api/client";
 import { fetchNotificationCount, notificationsKey } from "@/api/notifications";
 import { startNotificationSocket, type SessionProbe } from "./notification-socket";
+import { loadPushRuntime, pushCapable } from "./push-entry";
 
 async function probeSession(): Promise<SessionProbe> {
   try {
@@ -24,6 +25,19 @@ export function useNotificationLive(userId: string | undefined): void {
     const refetch = () => {
       void queryClient.invalidateQueries({ queryKey: notificationsKey(userId) });
     };
-    return startNotificationSocket({ onMessage: refetch, onConnected: refetch, onFocus: refetch, probe: probeSession });
+    let detach: (() => void) | undefined;
+    return startNotificationSocket({
+      onMessage: refetch,
+      onConnected: refetch,
+      onFocus: refetch,
+      onReady: (send) => {
+        if (!pushCapable()) return;
+        // Chained on the load so a socket that closes before the chunk arrives is detached right after it attaches.
+        const attached = loadPushRuntime().then((runtime) => runtime.attachSocket(send, userId)).catch(() => () => {});
+        detach = () => void attached.then((off) => off());
+      },
+      onClosed: () => detach?.(),
+      probe: probeSession,
+    });
   }, [userId, queryClient]);
 }

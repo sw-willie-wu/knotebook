@@ -10,6 +10,7 @@ import { Avatar } from "@/components/Avatar";
 import { authorName, fullTime, relativeTime } from "@/components/comments/comment-format";
 import { Button } from "@/components/ui/button";
 import { Check, X } from "@/components/ui/icons";
+import { notificationTarget } from "@/lib/notification-target";
 import { cn } from "@/lib/utils";
 
 interface NotificationListProps {
@@ -17,9 +18,11 @@ interface NotificationListProps {
   /** Called after navigating to a comment or a block, so the panel closes without taking focus back from the note. */
   onNavigate: () => void;
   layout: "popover" | "sheet";
+  /** Rendered between the header row and the list. */
+  banner?: ReactNode;
 }
 
-export function NotificationList({ userId, onNavigate, layout }: NotificationListProps) {
+export function NotificationList({ userId, onNavigate, layout, banner }: NotificationListProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -55,7 +58,7 @@ export function NotificationList({ userId, onNavigate, layout }: NotificationLis
   }, [settled, newestAt, queryClient, userId]);
 
   function open(n: NotificationDto): void {
-    const to = targetOf(n);
+    const to = notificationTarget(n);
     if (to === null) return;
     void navigate(to);
     onNavigate();
@@ -79,6 +82,8 @@ export function NotificationList({ userId, onNavigate, layout }: NotificationLis
           {t("notifications.clearAll")}
         </Button>
       </div>
+
+      {banner}
 
       {confirmingClear && (
         <div role="group" aria-label={t("notifications.clearTitle")} className={cn("space-y-2 border-b border-border bg-muted px-3 py-2", layout === "popover" && "-mx-1")}>
@@ -158,14 +163,6 @@ export function NotificationList({ userId, onNavigate, layout }: NotificationLis
       </div>
     </div>
   );
-}
-
-function targetOf(n: NotificationDto): string | null {
-  if (!n.canOpen || n.noteId === null) return null;
-  const note = `/notes/${encodeURIComponent(n.noteId)}`;
-  if (n.kind === "note_shared" || n.kind === "note_access_removed") return note;
-  if (n.kind === "upload_finished") return n.blockId === null ? null : `${note}#b-${n.blockId}`;
-  return n.commentId === null ? null : `${note}?comment=${encodeURIComponent(n.commentId)}`;
 }
 
 interface RowProps<N> {

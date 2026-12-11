@@ -7,6 +7,15 @@ import { loadConfig, parsePasswordLoginForceEnable, parseTrustProxy, publicUrlIs
 import { oidcRedirectUri } from "../../src/auth/oidc-client.js";
 const valid = { DATABASE_URL: "postgres://u:p@localhost:5432/db", APP_SECRET: "a".repeat(64), PUBLIC_URL: "https://notes.example.com" };
 describe("loadConfig", () => {
+  it.each([
+    ["https://notes.example.test", true],
+    ["http://localhost:3000", true],
+    ["http://127.0.0.1:3000", true],
+    ["http://[::1]:3000", true],
+    ["http://notes.example.test", false],
+  ])("pushAvailable for %s is %s", (publicUrl, expected) => {
+    expect(loadConfig({ ...valid, PUBLIC_URL: publicUrl }).pushAvailable).toBe(expected);
+  });
   it("valid config; cookieSecure follows the PUBLIC_URL scheme", () => {
     expect(loadConfig(valid).cookieSecure).toBe(true);
     expect(loadConfig({ ...valid, PUBLIC_URL: "http://localhost:3000" }).cookieSecure).toBe(false);
@@ -19,6 +28,7 @@ describe("loadConfig", () => {
       publicUrl: new URL("https://notes.example.com"),
       cookieSecure: true,
       insecureHttpWarning: false,
+      pushAvailable: true,
       trustProxy: false,
       passwordLoginForceEnable: false,
       databasePoolMax: 10,

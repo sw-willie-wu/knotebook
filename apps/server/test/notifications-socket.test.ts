@@ -1,9 +1,15 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { NOTIFICATIONS_CLOSE_TOO_MANY, NOTIFICATIONS_CLOSE_UNAUTHORIZED, NOTIFICATIONS_SOCKET_PATH } from "@knotebook/shared";
-import { apiTokens, sessions, uploads, users } from "../src/db/schema.js";
-import { NOTIFICATION_SOCKETS_PER_USER } from "../src/notifications/hub.js";
+import { NOTIFICATIONS_CLOSE_TOO_MANY, NOTIFICATIONS_CLOSE_UNAUTHORIZED, NOTIFICATIONS_SOCKET_PATH, PUSH_ENDPOINT_MAX_LENGTH } from "@knotebook/shared";
+import { apiTokens, pushSubscriptions, sessions, uploads, users } from "../src/db/schema.js";
+import type { CreatedNotification, PushSink } from "../src/notifications/created.js";
+import { createNotificationHub, NOTIFICATION_MAX_PAYLOAD_BYTES, NOTIFICATION_SOCKETS_PER_USER } from "../src/notifications/hub.js";
+import { createPushDeliveryLog } from "../src/push/transport.js";
+import { createViewingRegistry } from "../src/push/viewing.js";
+import { newBrowserKeys } from "./push-helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { seedGroup, sleep } from "./group-helpers.js";
 import { buildCollabTestApp, signTestSession, testConfig, type CollabTestCtx } from "./helpers.js";
@@ -13,23 +19,32 @@ const PASSWORD = "correct-horse-battery";
 
 interface Client {
   ws: WebSocket;
+  /** Everything except the one-time `ready`. */
   messages: string[];
+  /** Every message, `ready` included. */
+  raw: string[];
   closed: Promise<{ code: number }>;
   /** Resolves once the upgrade was refused with an HTTP status instead. */
   refused: Promise<number>;
   opened: Promise<void>;
 }
 
+const isReady = (m: string): boolean => (JSON.parse(m) as { type: string }).type === "ready";
+
 function connect(ctx: CollabTestCtx, headers: { origin?: string; cookie?: string }): Client {
   const url = ctx.baseUrl.replace("http", "ws") + NOTIFICATIONS_SOCKET_PATH;
   const ws = new WebSocket(url, { headers });
   const messages: string[] = [];
-  ws.on("message", data => messages.push(data.toString()));
+  const raw: string[] = [];
+  ws.on("message", data => {
+    raw.push(data.toString());
+    if (!isReady(data.toString())) messages.push(data.toString());
+  });
   const refused = new Promise<number>(resolve => ws.on("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0)));
   const closed = new Promise<{ code: number }>(resolve => ws.on("close", code => resolve({ code })));
   const opened = new Promise<void>(resolve => ws.on("open", () => resolve()));
   ws.on("error", () => {});
-  return { ws, messages, closed, refused, opened };
+  return { ws, messages, raw, closed, refused, opened };
 }
 
 async function until(check: () => boolean, what: string, ms = 5_000): Promise<void> {
@@ -125,7 +140,7 @@ describe("notifications socket: connect", () => {
     const { ctx, bobSession } = await setup();
     const c = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
     await c.opened;
-    c.ws.send("x".repeat(2048));
+    c.ws.send("x".repeat(NOTIFICATION_MAX_PAYLOAD_BYTES + 1));
     expect((await c.closed).code).toBe(1009);
   });
 
@@ -135,6 +150,113 @@ describe("notifications socket: connect", () => {
     await sock.opened;
     const client = await bobSession.connect(note.id);
     expect(client.provider.synced).toBe(true);
+  });
+});
+
+describe("notifications socket: ready and focus reports", () => {
+  const focus = (endpoint: string | null, viewing: boolean) => JSON.stringify({ type: "focus", endpoint, viewing });
+  const EP = "https://push.example/ep-1";
+
+  it("sends ready once the socket is authenticated, and never to a refused one", async () => {
+    const { ctx, bobSession } = await setup();
+    const good = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
+    await until(() => good.raw.length === 1, "ready");
+    expect(JSON.parse(good.raw[0]!)).toEqual({ type: "ready" });
+    await sleep(150);
+    expect(good.raw).toHaveLength(1);
+
+    const anonymous = connect(ctx, { origin: ctx.baseUrl });
+    expect((await anonymous.closed).code).toBe(NOTIFICATIONS_CLOSE_UNAUTHORIZED);
+    expect(anonymous.raw).toEqual([]);
+  });
+
+  it("records focus reports under the socket's own user", async () => {
+    const { ctx, alice, bob, aliceSession, bobSession } = await setup({ push: {} });
+    const viewing = ctx.viewing!;
+    const forAlice = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
+    const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
+    await until(() => forAlice.raw.length === 1 && forBob.raw.length === 1, "ready");
+
+    forAlice.ws.send(focus(EP, true));
+    await until(() => viewing.isViewing(EP, alice.id), "alice's report");
+    expect(viewing.isViewing(EP, bob.id)).toBe(false);
+    forBob.ws.send(focus(EP, true));
+    await until(() => viewing.isViewing(EP, bob.id), "bob's report");
+    forAlice.ws.send(focus(EP, false));
+    await until(() => !viewing.isViewing(EP, alice.id), "alice stops viewing");
+    expect(viewing.isViewing(EP, bob.id)).toBe(true);
+  });
+
+  it("two tabs on one endpoint: one watching is enough, and it stops counting when that tab closes", async () => {
+    const { ctx, alice, aliceSession } = await setup({ push: {} });
+    const viewing = ctx.viewing!;
+    const watching = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
+    const background = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
+    await until(() => watching.raw.length === 1 && background.raw.length === 1, "ready");
+    watching.ws.send(focus(EP, true));
+    background.ws.send(focus(EP, false));
+    await until(() => viewing.isViewing(EP, alice.id), "the watching tab");
+    await sleep(100);
+    expect(viewing.isViewing(EP, alice.id)).toBe(true);
+    watching.ws.close();
+    await watching.closed;
+    await until(() => !viewing.isViewing(EP, alice.id), "the watching tab to drop");
+  });
+
+  it("a report that is not repeated expires", async () => {
+    const viewing = createViewingRegistry({ ttlMs: 200 });
+    const { ctx, alice, aliceSession } = await setup({ push: { viewing }, notificationHub: { viewing } });
+    const c = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
+    await until(() => c.raw.length === 1, "ready");
+    c.ws.send(focus(EP, true));
+    await until(() => viewing.isViewing(EP, alice.id), "the report");
+    await sleep(300);
+    expect(viewing.isViewing(EP, alice.id)).toBe(false);
+  });
+
+  it("ignores malformed reports and keeps the socket open", async () => {
+    const { ctx, alice, aliceSession } = await setup({ push: {} });
+    const viewing = ctx.viewing!;
+    const c = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
+    await until(() => c.raw.length === 1, "ready");
+    const tooLong = `https://push.example/${"a".repeat(PUSH_ENDPOINT_MAX_LENGTH)}`;
+    for (const bad of ["not json", JSON.stringify({ type: "focus" }), JSON.stringify({ type: "focus", endpoint: 5, viewing: true }), focus(tooLong, true)]) c.ws.send(bad);
+    await sleep(300);
+    expect(c.ws.readyState).toBe(WebSocket.OPEN);
+    expect(viewing.isViewing(tooLong, alice.id)).toBe(false);
+    expect(viewing.isViewing(EP, alice.id)).toBe(false);
+
+    const exact = `https://push.example/${"a".repeat(PUSH_ENDPOINT_MAX_LENGTH - "https://push.example/".length)}`;
+    expect(exact).toHaveLength(PUSH_ENDPOINT_MAX_LENGTH);
+    c.ws.send(focus(exact, true));
+    await until(() => viewing.isViewing(exact, alice.id), "the report at the limit");
+  });
+
+  it("suppresses push for the tab that is watching", async () => {
+    const sent: string[] = [];
+    const { ctx, bob, aliceSession, bobSession, note } = await setup({
+      push: { transport: async req => (sent.push(req.endpoint), { status: 201 }), deliveries: createPushDeliveryLog() },
+    });
+    const keys = newBrowserKeys();
+    const [session] = await ctx.db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, bob.id));
+    await ctx.db.insert(pushSubscriptions).values({ userId: bob.id, sessionId: session!.id, endpoint: EP, p256dh: keys.p256dh, auth: keys.auth, locale: "en" });
+    const comment = () => aliceSession.fetch(`/api/notes/${note.id}/comments`, { method: "POST", body: JSON.stringify({ body: "hi @bob" }) });
+
+    const watching = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
+    await until(() => watching.raw.length === 1, "ready");
+    watching.ws.send(focus(EP, true));
+    await until(() => ctx.viewing!.isViewing(EP, bob.id), "the report");
+    expect((await comment()).status).toBe(201);
+    await until(() => ctx.push!.deliveries!.list(EP).length === 1, "the delivery record");
+    expect(ctx.push!.deliveries!.list(EP).map(d => d.outcome)).toEqual(["viewing"]);
+    expect(sent).toEqual([]);
+
+    watching.ws.close();
+    await watching.closed;
+    await until(() => !ctx.viewing!.isViewing(EP, bob.id), "the tab to drop");
+    expect((await comment()).status).toBe(201);
+    await until(() => sent.length === 1, "the push request");
+    expect(sent).toEqual([EP]);
   });
 });
 
@@ -314,6 +436,60 @@ describe("notifications socket: history-clearing move", () => {
     expect((await aliceSession.fetch(`/api/notes/${note.id}/move`, { method: "POST", body: JSON.stringify({ groupId: group.id }) })).status).toBe(200);
     await sleep(400);
     expect(forAlice.messages).toEqual([]);
+  });
+});
+
+describe("notifications socket: notifyCreated", () => {
+  async function standalone(push: PushSink) {
+    const { ctx, bob, bobSession } = await setup();
+    const hub = createNotificationHub({ config: testConfig, gate: ctx.gate, push });
+    const server = http.createServer();
+    server.on("upgrade", (req, socket, head) => hub.handleUpgrade(req, socket, head));
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const ws = new WebSocket(origin.replace("http", "ws") + NOTIFICATIONS_SOCKET_PATH, { headers: { origin, cookie: bobSession.cookie } });
+    const messages: string[] = [];
+    ws.on("message", data => {
+      if (!isReady(data.toString())) messages.push(data.toString());
+    });
+    await new Promise<void>(resolve => ws.on("open", () => resolve()));
+    await sleep(100);
+    const stop = async () => {
+      await hub.close();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    };
+    return { hub, bob, messages, stop };
+  }
+
+  it("pings each recipient once and hands the rows to push", async () => {
+    const calls: CreatedNotification[][] = [];
+    const { hub, bob, messages, stop } = await standalone({ send: rows => calls.push([...rows]) });
+    const rows: CreatedNotification[] = [
+      { id: "n1", userId: bob.id, agentLabel: null },
+      { id: "n2", userId: bob.id, agentLabel: "helper" },
+    ];
+    hub.notifyCreated(rows);
+    await until(() => messages.length === 1, "one ping");
+    await sleep(200);
+    expect(messages.map(m => JSON.parse(m))).toEqual([{ type: "notification" }]);
+    expect(calls).toEqual([rows]);
+    await stop();
+  });
+
+  it("still pings when push throws, and does not call push for an empty list", async () => {
+    let sends = 0;
+    const { hub, bob, messages, stop } = await standalone({
+      send: () => {
+        sends += 1;
+        throw new Error("push down");
+      },
+    });
+    hub.notifyCreated([{ id: "n1", userId: bob.id, agentLabel: null }]);
+    await until(() => messages.length === 1, "ping despite the failure");
+    hub.notifyCreated([], [bob.id]);
+    await until(() => messages.length === 2, "refresh without rows");
+    expect(sends).toBe(1);
+    await stop();
   });
 });
 

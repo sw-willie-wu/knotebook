@@ -57,6 +57,8 @@ export const users = pgTable("users", {
   lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
   // true = the user never chose an avatar, so an OIDC picture may be auto-selected; any avatar choice by the user clears it.
   avatarAuto: boolean("avatar_auto").notNull().default(true),
+  // Account-level opt-in for browser pushes of notifications that carry an agent label.
+  pushAgentNotifications: boolean("push_agent_notifications").notNull().default(false),
 }, t => [
   uniqueIndex("users_oidc_idx").on(t.oidcIssuer, t.oidcSub),
   // Deliberately not unique: OIDC's `oidc_conflict` detection relies on case-variant duplicates being possible
@@ -1052,6 +1054,40 @@ export const sessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   t => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
+);
+
+// Rows die with their session (FK cascade), so every path that replaces or deletes sessions also drops the device's subscription.
+// `endpoint` is unique: a browser that re-subscribes under another session re-binds the same row.
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+    endpoint: text().notNull().unique("push_subscriptions_endpoint_unique"),
+    p256dh: text().notNull(),
+    auth: text().notNull(),
+    locale: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [
+    check("push_subscriptions_locale_chk", sql`${t.locale} in ('en','zh-TW')`),
+    index("push_subscriptions_user_idx").on(t.userId),
+    index("push_subscriptions_session_idx").on(t.sessionId),
+  ],
+);
+
+// Single row, created on first use.
+export const pushVapidKeys = pgTable(
+  "push_vapid_keys",
+  {
+    singleton: boolean().primaryKey().default(true),
+    publicKey: text("public_key").notNull(),
+    privateKey: text("private_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [check("push_vapid_keys_singleton_chk", sql`${t.singleton}`)],
 );
 
 // #397: no row = default/auto, so "reset" deletes it. Ranges are validated in `SiteLimits.update` and `resolveSnapshot`, not the

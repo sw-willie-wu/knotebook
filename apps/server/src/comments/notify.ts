@@ -1,5 +1,6 @@
 import type { Tx } from "../db/tx.js";
 import { commentNotified, notifications } from "../db/schema.js";
+import type { CreatedNotification } from "../notifications/created.js";
 import type { TagSpace } from "../tags/space.js";
 import { readableUserIds, targetKey, type MentionTarget } from "./mentions.js";
 
@@ -14,7 +15,7 @@ export async function writeCommentNotifications(
     mentionTargets: readonly MentionTarget[];
     replyTarget: MentionTarget | null;
   },
-): Promise<string[]> {
+): Promise<CreatedNotification[]> {
   const wanted = new Map<string, MentionTarget & { kind: "mention" | "reply" }>();
   for (const t of input.mentionTargets) if (!wanted.has(targetKey(t))) wanted.set(targetKey(t), { ...t, kind: "mention" });
   if (input.replyTarget !== null && !wanted.has(targetKey(input.replyTarget))) {
@@ -36,16 +37,18 @@ export async function writeCommentNotifications(
   const rows = targets.filter(t => freshKeys.has(targetKey(t)));
   if (rows.length === 0) return [];
 
-  await tx.insert(notifications).values(
-    rows.map(t => ({
-      userId: t.userId,
-      agentLabel: t.agentLabel,
-      kind: t.kind,
-      noteId: input.noteId,
-      commentId: input.commentId,
-      actorId: input.actor.userId,
-      actorAgentLabel: input.actor.agentLabel,
-    })),
-  );
-  return [...new Set(rows.map(t => t.userId))];
+  return tx
+    .insert(notifications)
+    .values(
+      rows.map(t => ({
+        userId: t.userId,
+        agentLabel: t.agentLabel,
+        kind: t.kind,
+        noteId: input.noteId,
+        commentId: input.commentId,
+        actorId: input.actor.userId,
+        actorAgentLabel: input.actor.agentLabel,
+      })),
+    )
+    .returning({ id: notifications.id, userId: notifications.userId, agentLabel: notifications.agentLabel });
 }

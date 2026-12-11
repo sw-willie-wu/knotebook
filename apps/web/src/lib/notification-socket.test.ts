@@ -15,9 +15,15 @@ class FakeSocket implements SocketLike {
   onclose: ((event: { code: number }) => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   closed = false;
+  readyState = 1;
+  sent: string[] = [];
   constructor(readonly url: string) {}
+  send(data: string) {
+    this.sent.push(data);
+  }
   close() {
     this.closed = true;
+    this.readyState = 3;
   }
   open() {
     this.onopen?.({});
@@ -26,6 +32,7 @@ class FakeSocket implements SocketLike {
     this.onmessage?.({ data });
   }
   serverClose(code: number) {
+    this.readyState = 3;
     this.onclose?.({ code });
   }
 }
@@ -205,5 +212,48 @@ describe("startNotificationSocket", () => {
     live.serverClose(1006);
     vi.advanceTimersByTime(120_000);
     expect(sockets).toHaveLength(2);
+  });
+
+  describe("ready", () => {
+    it("calls onReady only for a ready message, handing over a send bound to this socket", () => {
+      const onReady = vi.fn();
+      handlers.onReady = onReady;
+      start();
+      last().open();
+      last().message(JSON.stringify({ type: "notification" }));
+      expect(onReady).not.toHaveBeenCalled();
+      last().message(JSON.stringify({ type: "ready" }));
+      expect(onReady).toHaveBeenCalledTimes(1);
+      expect(handlers.onMessage).toHaveBeenCalledTimes(1);
+      const send = onReady.mock.calls[0]![0] as (data: string) => void;
+      send("hello");
+      expect(last().sent).toEqual(["hello"]);
+    });
+
+    it("a send kept past the socket's close neither throws nor sends", () => {
+      const onReady = vi.fn();
+      handlers.onReady = onReady;
+      start();
+      const ws = last();
+      ws.open();
+      ws.message(JSON.stringify({ type: "ready" }));
+      const send = onReady.mock.calls[0]![0] as (data: string) => void;
+      ws.serverClose(1006);
+      expect(() => send("late")).not.toThrow();
+      expect(ws.sent).toEqual([]);
+    });
+
+    it("calls onClosed when the socket closes and when stop closes it", () => {
+      const onClosed = vi.fn();
+      handlers.onClosed = onClosed;
+      start();
+      last().open();
+      last().serverClose(1006);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(120_000);
+      expect(sockets).toHaveLength(2);
+      stop();
+      expect(onClosed).toHaveBeenCalledTimes(2);
+    });
   });
 });

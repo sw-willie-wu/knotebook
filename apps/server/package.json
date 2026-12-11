@@ -37,6 +37,7 @@
     "openid-client": "^6.8.5",
     "pg": "^8",
     "pino": "^10",
+    "web-push": "^3.6.7",
     "ws": "^8.21.2",
     "yjs": "^13.6.32",
     "zod": "^3"
@@ -47,8 +48,10 @@
     "@types/jsdom": "^30",
     "@types/node": "^24",
     "@types/pg": "^8",
+    "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.1",
     "drizzle-kit": "^0.31",
+    "http_ece": "^1.2.1",
     "tsx": "^4",
     "typescript": "^5.6.0",
     "vitest": "^3"

@@ -186,7 +186,7 @@ export function commentsRoutes(deps: CommentsRouteDeps) {
         throw err;
       }
       broadcastCommentChange(deps.collab, out.noteId, "created", out.comment.id);
-      deps.notifications?.notify(out.newNotificationUserIds);
+      deps.notifications?.notifyCreated(out.newNotifications);
       const dto = await getComment(deps.db, out.comment.id, viewerOf(request, access));
       // Deleted again between the commit and this read.
       if (dto === null) return commentNotFound(reply);
@@ -213,7 +213,7 @@ export function commentsRoutes(deps: CommentsRouteDeps) {
         throw err;
       }
       broadcastCommentChange(deps.collab, out.noteId, "edited", out.comment.id);
-      deps.notifications?.notify(out.newNotificationUserIds);
+      deps.notifications?.notifyCreated(out.newNotifications);
       const dto = await getComment(deps.db, out.comment.id, viewerOf(request, found.access));
       if (dto === null) return commentNotFound(reply);
       return reply.send(dto satisfies CommentDto);

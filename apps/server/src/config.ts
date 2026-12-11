@@ -90,6 +90,8 @@ export interface AppConfig {
   databasePoolMax: number;
   databasePoolConnectionTimeoutMs: number;
   insecureHttpWarning: boolean;
+  /** Browsers only offer push on secure origins, loopback included. */
+  pushAvailable: boolean;
   /** Both admin fields are set or both undefined (enforced by loadConfig). */
   adminEmail?: string;
   adminPassword?: string;
@@ -149,6 +151,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cpuProbe?: CpuProbe): AppConf
 
   return { databaseUrl: r.data.DATABASE_URL, appSecret: r.data.APP_SECRET, publicUrl,
            cookieSecure: publicUrl.protocol === "https:", insecureHttpWarning,
+           pushAvailable: publicUrl.protocol === "https:" || isLocalHttp,
            trustProxy: parseTrustProxy(r.data.TRUST_PROXY),
            passwordLoginForceEnable: parsePasswordLoginForceEnable(r.data.PASSWORD_LOGIN_FORCE_ENABLE),
            databasePoolMax, databasePoolConnectionTimeoutMs,

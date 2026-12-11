@@ -5,6 +5,7 @@ import { agentLabelOf } from "../src/auth/agent-label.js";
 import type { Db } from "../src/db/index.js";
 import { notes } from "../src/db/schema.js";
 import { DELETE_FOLDER_TRASH_CHUNK, deleteFolderInTx } from "../src/folders/tx/delete-folder.js";
+import { recipientIds } from "../src/notifications/created.js";
 import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS } from "../src/storage/tx/quota.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { seedFolder, seedManyNotesInFolder, seedPlacement, setNoteFolder } from "./folder-helpers.js";
@@ -71,7 +72,8 @@ describe("deleting a folder notifies the sharees of the notes it trashes", () =>
     const out = await logged.transaction(tx => deleteFolderInTx(tx, {
       by: alice.id, folderId: folder, space: { kind: "personal", ownerId: alice.id }, gatedNoteIds: ids, lockTimeoutMs: DEFAULT_STORAGE_LOCK_TIMEOUT_MS,
     }));
-    expect(out.notifyUserIds.slice().sort()).toEqual([bob.id, carol.id].sort());
+    expect(recipientIds(out.newNotifications).sort()).toEqual([bob.id, carol.id].sort());
+    expect(new Set(out.newNotifications.map(n => n.id)).size).toBe(out.newNotifications.length);
     expect(queries.filter(q => /^\s*insert\s+into\s+"?notifications"?[\s(]/i.test(q))).toHaveLength(2);
     expect(maxParams).toBeLessThanOrEqual(DELETE_FOLDER_TRASH_CHUNK + 10);
     expect(await accessRowsOf(db)).toHaveLength(1200);

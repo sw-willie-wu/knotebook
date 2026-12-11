@@ -30,6 +30,7 @@ import { normalizeFolderName, type FolderNameResult } from "./names.js";
 import { folderPermissions } from "./permissions.js";
 import { listVisibleFolders, resolveFolderAccess, toFolderDto } from "./queries.js";
 import { sameFolderSpace, type FolderSpace } from "./space.js";
+import type { CreatedNotification } from "../notifications/created.js";
 import type { NotificationHub } from "../notifications/hub.js";
 import { subtreeFolderIdsSql } from "./sql.js";
 import { createFolderInTx, type CreateFolderInput } from "./tx/create-folder.js";
@@ -212,7 +213,7 @@ export async function deleteFolder(
     by: input.by, folderId, space: access.space, gatedNoteIds: liveIds, lockTimeoutMs: deps.storageLockTimeoutMs, onlyIfEmpty,
     ...(input.agentLabel !== undefined ? { agentLabel: input.agentLabel } : {}),
   };
-  let outcome: { result: FolderDeleteResultDto; notifyUserIds: string[] };
+  let outcome: { result: FolderDeleteResultDto; newNotifications: CreatedNotification[] };
   try {
     // Inside the try so a throwing hook still reaches the finally's releaseAll.
     await deps.groupTestHook?.("folder-delete-gated", hookCtx);
@@ -224,7 +225,7 @@ export async function deleteFolder(
   } finally {
     releaseAll();
   }
-  if (outcome.notifyUserIds.length > 0) deps.notifications?.notify(outcome.notifyUserIds);
+  deps.notifications?.notifyCreated(outcome.newNotifications);
   return { kind: "ok", result: outcome.result };
 }
 
