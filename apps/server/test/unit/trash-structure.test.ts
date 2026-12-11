@@ -141,6 +141,9 @@ const REGISTRY: Record<string, Disposition> = {
   "notes/tx/write-links.ts": { includes: 4, why: "links are recorded even when the target is trashed; the CAS adds no condition" },
   // excludes: the access read for a page of notifications (live notes only, with deleted_at IS NULL); a trashed note shows as not openable.
   "notifications/queries.ts": { excludes: 1 },
+  "references/access.ts": { includes: 1, why: "the note's space and trash state are read to decide access; trashed notes are handled by the trash-right branch" },
+  // includes: the note space lookup, the space read of a batch of notes, the existence check for log targets and the referrer join (all states, the viewer's rights are applied afterwards); trashOnly: the trash-right check of trashed referrers.
+  "references/queries.ts": { includes: 4, trashOnly: 1, why: "a reference or log row can point at a note in any state; what the viewer may see is decided per row after the read" },
   "routes/admin-storage.ts": { includes: 2, why: "storage usage still counts trashed notes" },
   // excludes: GET public-link; write: the five public-link routes (token PUT/DELETE, width PUT, alias PUT/DELETE).
   // GET public-link and the pre-read in routes/notes.ts are both "after authorization, statement carries no condition": the former is a pure read, equivalent to "read, then move to trash" under TOCTOU, so it counts as excludes;
