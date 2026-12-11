@@ -205,7 +205,7 @@ export function groupsRoutes(deps: GroupsRouteDeps) {
         if (isRetryableTxError(err)) return serverBusy(reply);
         throw err;
       }
-      await deleteUploadFiles(deps.uploadsDir, out.uploadIds, request.log);
+      await deleteUploadFiles(deps.uploadsDir, [...out.uploadIds, ...out.spaceFileIds], request.log);
       const gated = new Set(p0);
       const late = out.noteIds.filter(n => !gated.has(n));
       if (late.length > 0 && out.memberIds.length > 0) deps.collabHooks.onGroupAccessChanged(late, out.memberIds);

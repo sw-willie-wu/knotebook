@@ -186,7 +186,7 @@ describe("#175 DELETE /api/groups/:id: transfer", () => {
     expect(hooks.onGroupAccessChanged).toHaveBeenCalledTimes(2);
     expect(sorted(hooks.onGroupAccessChanged.mock.calls[0]![1])).toEqual(sorted([a.id, c.id]));
     expect(hooks.onGroupAccessChanged.mock.calls[1]![1]).toEqual([b.id]);
-    expect(ctxs).toEqual([{ point: "group-delete-locked", groupId: g.id }, { point: "folder-structure-locked", groupId: g.id }, { point: "group-transfer-slug-candidate", groupId: g.id }]);
+    expect(ctxs).toEqual([{ point: "group-delete-locked", groupId: g.id }, { point: "folder-structure-locked", groupId: g.id }, { point: "storage-space-locked", groupId: g.id }, { point: "group-transfer-slug-candidate", groupId: g.id }]);
 
     ctxs.length = 0;
     const h = await seedGroup(db, "H", [{ userId: a.id, role: "admin" }]);
