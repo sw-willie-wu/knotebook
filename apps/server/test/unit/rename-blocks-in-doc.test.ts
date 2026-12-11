@@ -192,12 +192,12 @@ describe("renameBlocksInDoc cost (#551)", () => {
     },
   ];
 
-  /** Three interleaved runs per arm on fresh forks of the same state; the min of each. */
+  /** Three interleaved runs per arm on fresh forks of the same state; the min of each. The arm order alternates so garbage left by the first arm of a round does not always land on the same arm. */
   async function compare(state: Uint8Array, oldIds: string[], blocks: unknown[], map: (ins: { id: string }[]) => Map<string, string>): Promise<[number, number]> {
     let minFresh = Infinity;
     let minKeep = Infinity;
     for (let r = 0; r < 3; r++) {
-      for (const keep of [false, true]) {
+      for (const keep of r % 2 === 0 ? [false, true] : [true, false]) {
         const { fork, sv } = forkFrom(state);
         let w!: Awaited<ReturnType<typeof write>>;
         const ms = await cpuTimeIt(async () => {
@@ -242,28 +242,84 @@ describe("renameBlocksInDoc cost (#551)", () => {
       w = await write(fork, sv, oldIds, rewrite, null);
     });
     const map = new Map(w.ins.map((b, k) => [b.id, oldIds[k]!] as const));
-    await yieldToLoop();
-    const [applied, renameMs] = cpuTimed(() => renameBlocksInDoc(fork, map));
+    const written = Y.encodeStateAsUpdate(fork);
+    // Minimum of three renames on fresh forks: one GC pause or parallel test cannot decide the ratio.
+    let renameMs = Infinity;
+    let applied!: Map<string, string>;
+    let last!: Y.Doc;
+    for (let r = 0; r < 3; r++) {
+      const f = forkFrom(written).fork;
+      await yieldToLoop();
+      const [a, ms] = cpuTimed(() => renameBlocksInDoc(f, map));
+      renameMs = Math.min(renameMs, ms);
+      applied = a;
+      last = f;
+    }
     console.log(`[probe] writeMs=${Math.round(writeMs)} renameMs=${Math.round(renameMs)}`);
     expect(renameMs).toBeLessThanOrEqual(0.1 * writeMs + 100);
     expect(applied.size).toBe(2_000);
-    expect(topIds(fork).slice(0, 2_000)).toEqual(oldIds);
-    expect(new Set(allBlockIds(fork)).size).toBe(20_000);
+    expect(topIds(last).slice(0, 2_000)).toEqual(oldIds);
+    expect(new Set(allBlockIds(last)).size).toBe(20_000);
   }, 360_000);
 
-  it("renameBlocksInDoc of 5,000/40,000 pairs is linear", async () => {
-    // The state after a whole-note rewrite is n fresh blocks with the old ones already deleted; the n fresh blocks are built directly, so only the rename is timed.
-    const states = new Map<number, Uint8Array>();
-    for (const n of [5_000, 40_000]) states.set(n, Y.encodeStateAsUpdate(await docOf(Array.from({ length: n }, (_, i) => P(`q${i}`, `p${i}`)))));
-    await expectLinear("#551 rename count", async n => {
-      const { fork } = forkFrom(states.get(n)!);
+  it("renameBlocksInDoc of 5,000/40,000 pairs does linear work", async () => {
+    // Node-call counts are exact, so they bound the work done through the Yjs tree API. Plain-JS lookups (a Set or Map turned into an array scan) make no such calls, which is what the same-size CPU backstop below is for.
+    const calls = { getAttribute: 0, getAttributes: 0, setAttribute: 0, toArray: 0, get: 0 };
+    const el = Y.XmlElement.prototype;
+    const frag = Y.XmlFragment.prototype;
+    const orig = { getAttribute: el.getAttribute, getAttributes: el.getAttributes, setAttribute: el.setAttribute, toArray: frag.toArray, get: frag.get };
+    const counted = <A extends unknown[], R>(name: keyof typeof calls, f: (...a: A) => R) =>
+      function (this: unknown, ...a: A): R {
+        calls[name]++;
+        return f.apply(this, a);
+      };
+    const renameCounted = (fork: Y.Doc, map: Map<string, string>) => {
+      el.getAttribute = counted("getAttribute", orig.getAttribute) as typeof orig.getAttribute;
+      el.getAttributes = counted("getAttributes", orig.getAttributes) as typeof orig.getAttributes;
+      el.setAttribute = counted("setAttribute", orig.setAttribute) as typeof orig.setAttribute;
+      frag.toArray = counted("toArray", orig.toArray) as typeof orig.toArray;
+      frag.get = counted("get", orig.get) as typeof orig.get;
+      for (const k of Object.keys(calls) as Array<keyof typeof calls>) calls[k] = 0;
+      try {
+        return renameBlocksInDoc(fork, map);
+      } finally {
+        el.getAttribute = orig.getAttribute;
+        el.getAttributes = orig.getAttributes;
+        el.setAttribute = orig.setAttribute;
+        frag.toArray = orig.toArray;
+        frag.get = orig.get;
+      }
+    };
+    for (const n of [5_000, 40_000]) {
+      const state = Y.encodeStateAsUpdate(await docOf(Array.from({ length: n }, (_, i) => P(`q${i}`, `p${i}`))));
       const map = new Map(Array.from({ length: n }, (_, i) => [`q${i}`, `o${i}`] as const));
+      const fork = forkFrom(state).fork;
       await yieldToLoop();
-      const [applied, ms] = cpuTimed(() => renameBlocksInDoc(fork, map));
+      const applied = renameCounted(fork, map);
       expect(applied.size).toBe(n);
       expect(topIds(fork)).toEqual(Array.from({ length: n }, (_, i) => `o${i}`));
       expect(new Set(allBlockIds(fork)).size).toBe(n);
-      return ms;
-    }, 40_000);
+      expect(calls.setAttribute).toBe(n);
+      expect(calls.getAttribute).toBeLessThanOrEqual(n + 10);
+      expect(calls.toArray).toBeLessThanOrEqual(n + 10);
+      expect(calls.getAttributes).toBe(0);
+      // `get(i)` is O(i) on XML types, so the walk must never use it.
+      expect(calls.get).toBe(0);
+      if (n === 40_000) {
+        // Same-size CPU backstop against the cost of a linear pass over the same document (encoding it), taken back to back on fresh forks.
+        let renameMs = Infinity;
+        let baseMs = Infinity;
+        for (let r = 0; r < 3; r++) {
+          const f = forkFrom(state).fork;
+          await yieldToLoop();
+          const [, b] = cpuTimed(() => Y.encodeStateAsUpdate(f));
+          const [, ms] = cpuTimed(() => renameBlocksInDoc(f, map));
+          baseMs = Math.min(baseMs, b);
+          renameMs = Math.min(renameMs, ms);
+        }
+        console.log(`[probe] renameMs=${Math.round(renameMs)} baseMs=${Math.round(baseMs)} counts=${JSON.stringify(calls)}`);
+        expect(renameMs).toBeLessThanOrEqual(10 * baseMs + 250);
+      }
+    }
   }, 240_000);
 });
