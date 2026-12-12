@@ -16,6 +16,12 @@ export function useAiOverlayHost(blockIds: readonly string[]): HTMLElement | nul
     const view = (editor as any)._tiptapEditor?.view;
     if (view === undefined) return;
     const created = showAiOverlay(view, blockKey.split("\n"));
+    // The anchored blocks were not found, so the host never reached the DOM: keep the preview in the box instead of losing it.
+    if (created !== null && !created.isConnected) {
+      hideAiOverlay(view, created);
+      setHost(null);
+      return;
+    }
     setHost(created);
     return () => {
       setHost(null);

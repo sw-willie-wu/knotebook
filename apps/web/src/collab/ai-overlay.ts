@@ -35,7 +35,8 @@ function buildDecorations(doc: Any, { blockIds, host }: OverlayState): Decoratio
   const decorations: Decoration[] = [];
   let lastEnd = -1;
   doc.descendants((node: Any, pos: number) => {
-    if (node.type.name === "blockContainer" && wanted.has(node.attrs.id as string)) {
+    // Side-by-side rows are `columnList` nodes, which carry the block id instead of a `blockContainer`.
+    if ((node.type.name === "blockContainer" || node.type.name === "columnList") && wanted.has(node.attrs.id as string)) {
       decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: AI_OVERLAY_TARGET_CLASS }));
       lastEnd = Math.max(lastEnd, pos + node.nodeSize);
       return false;

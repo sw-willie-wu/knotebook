@@ -1298,4 +1298,4 @@ input[name="share-access"] {
 
 /* In-note AI preview overlay (decoration only, collab/ai-overlay.ts): anchored blocks dimmed, the diff sits right below them. */
 .kb-ai-overlay-target { opacity: 0.45; }
-.kb-ai-overlay-host { margin: 0.25rem 0; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--popover); }
+.kb-ai-overlay-host { margin: 0.25rem 0 3.5rem; /* room for the floating action row (SelectionAiBox) below the preview */ border-radius: 0.5rem; border: 1px solid var(--border); background: var(--popover); }

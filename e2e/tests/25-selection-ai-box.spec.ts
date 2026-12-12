@@ -59,7 +59,7 @@ async function scrollContainerRect(page: Page): Promise<{ top: number; bottom: n
 
 /** The `.bn-block-outer` in the main editor that contains that text (the notes in this file are all flat paragraphs, so a nested outer cannot match too). */
 function mainBlock(page: Page, text: string): Locator {
-  return editorLocator(page).locator(".bn-block-outer").filter({ hasText: text });
+  return editorLocator(page).locator(".bn-block-outer:not(.kb-ai-overlay-host *)").filter({ hasText: text });
 }
 
 /** Offsets of the box from the block in viewport coordinates: box top - block top (dy), box left - block left (dx). */
@@ -68,11 +68,11 @@ async function boxVsBlock(box: Locator, block: Locator): Promise<{ dy: number; d
   return { dy: b.y - r.y, dx: b.x - r.x };
 }
 
-async function runInstruction(box: Locator): Promise<void> {
+async function runInstruction(page: Page, box: Locator): Promise<void> {
   const input = box.getByRole("textbox", { name: "Instruction for the selected text" });
   await input.fill("Shorten it");
   await input.press("Enter");
-  await expect(box.getByTestId("selection-ai-preview")).toContainText(REWRITTEN_TEXT, { timeout: 15_000 });
+  await expect(page.getByTestId("selection-ai-preview")).toContainText(REWRITTEN_TEXT, { timeout: 15_000 });
 }
 
 async function scrollContainerScrollTop(page: Page): Promise<number> {
@@ -210,8 +210,8 @@ test("box opened after Ctrl+A, and box opened with only the first block selected
     const firstOnly = await openSelectionAiBox(page, paragraphs[0]!);
     expect((await firstOnly.boundingBox())!.y).toBeGreaterThanOrEqual(containerTop);
     expect(await boxContentFits(firstOnly)).toBe(true);
-    await runInstruction(firstOnly);
-    await expect.poll(async () => Math.abs((await boxVsBlock(firstOnly, mainBlock(page, paragraphs[0]!))).dy)).toBeLessThanOrEqual(1);
+    await runInstruction(page, firstOnly);
+    await expect.poll(async () => Math.abs((await boxBelowHost(page, firstOnly)) - 4)).toBeLessThanOrEqual(2); // result row sits right below the in-note preview
     expect((await firstOnly.boundingBox())!.y).toBeGreaterThanOrEqual(containerTop);
   } finally {
     await context.close();
@@ -232,8 +232,8 @@ test("consistent wrapping: the same long paragraph renders within 1px of the sam
     await writeParagraphs(page, [long]);
 
     const box = await openSelectionAiBox(page, long);
-    await runInstruction(box);
-    const preview = box.getByTestId("selection-ai-preview");
+    await runInstruction(page, box);
+    const preview = page.getByTestId("selection-ai-preview");
     expect(await boxContentFits(box)).toBe(true); // precondition: no scrolling inside the box
 
     // The original and the stub output do not pair up (low similarity) -> in the preview the original is one whole deleted block whose content equals the body verbatim
@@ -251,7 +251,15 @@ test("consistent wrapping: the same long paragraph renders within 1px of the sam
   }
 });
 
-test("result state covers the changed block: box top = first block top within 1px, left edges aligned, extends down over following paragraphs; a block near the container bottom does not flip and the box height is clamped to the available height below the box top", async ({ browser }) => {
+const overlayHost = (page: Page) => page.locator(".kb-ai-overlay-host");
+
+/** Box top minus the preview host's bottom edge (the box's action row sits right below the in-note preview, #265). */
+async function boxBelowHost(page: Page, box: Locator): Promise<number> {
+  const [b, h] = [(await box.boundingBox())!, (await overlayHost(page).boundingBox())!];
+  return b.y - (h.y + h.height);
+}
+
+test("result state: the in-note preview sits right after the anchored block and the action row right below the preview, not over the dimmed block; a preview running past the container bottom pins the row inside the container", async ({ browser }) => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -264,33 +272,37 @@ test("result state covers the changed block: box top = first block top within 1p
     const box = await openSelectionAiBox(page, paragraphs[4]!);
     const block = mainBlock(page, paragraphs[4]!);
     expect((await boxVsBlock(box, block)).dy).toBeLessThan(-10); // precondition: the input state floats above the block (position unchanged)
-    await runInstruction(box);
-    await expect.poll(async () => Math.abs((await boxVsBlock(box, block)).dy)).toBeLessThanOrEqual(1);
-    expect(Math.abs((await boxVsBlock(box, block)).dx)).toBeLessThanOrEqual(1);
-    const boxRect = (await box.boundingBox())!;
+    await runInstruction(page, box);
+    const blockRect = (await block.boundingBox())!;
+    const hostRect = (await overlayHost(page).boundingBox())!;
+    expect(hostRect.y).toBeGreaterThanOrEqual(blockRect.y + blockRect.height); // the preview is after the anchored block
+    expect(hostRect.y - (blockRect.y + blockRect.height)).toBeLessThanOrEqual(8);
+    await expect.poll(async () => Math.abs((await boxBelowHost(page, box)) - 4)).toBeLessThanOrEqual(2);
+    expect((await box.boundingBox())!.y).toBeGreaterThanOrEqual(blockRect.y + blockRect.height); // the box does not cover the dimmed block
+    expect(Math.abs((await box.boundingBox())!.x - hostRect.x)).toBeLessThanOrEqual(3);
+    // The next paragraph is not covered by the row: the host's bottom margin leaves room for it.
     const nextRect = (await mainBlock(page, paragraphs[5]!).boundingBox())!;
-    expect(boxRect.y + boxRect.height).toBeGreaterThan(nextRect.y + 1);
+    const boxRect = (await box.boundingBox())!;
+    expect(boxRect.y + boxRect.height).toBeLessThanOrEqual(nextRect.y + 1);
     await box.press("Escape");
     await expect(box).toBeHidden();
 
-    // Near the container bottom: the block top is only 60px from the container bottom, so the whole result does not fit - no flip above the block, the box top still = the block top, scrolling inside the box
+    // Near the container bottom: the preview does not fit below the block, so the row is pinned inside the container (Apply stays reachable)
     const target = mainBlock(page, paragraphs[20]!);
     const container = await scrollContainerRect(page);
     await scrollContainerBy(page, (await target.boundingBox())!.y - (container.bottom - 60));
     await expect.poll(async () => Math.abs((await target.boundingBox())!.y - (container.bottom - 60))).toBeLessThanOrEqual(1);
     const low = await openSelectionAiBox(page, paragraphs[20]!);
-    await runInstruction(low);
-    await expect.poll(async () => Math.abs((await target.boundingBox())!.y - (container.bottom - 60))).toBeLessThanOrEqual(1); // open / submit / completion all did not scroll
-    await expect.poll(async () => Math.abs((await boxVsBlock(low, target)).dy)).toBeLessThanOrEqual(1);
-    const lowRect = (await low.boundingBox())!;
-    expect(lowRect.y + lowRect.height).toBeLessThanOrEqual(container.bottom + 1);
-    expect(await boxContentFits(low)).toBe(false); // precondition: it really does not fit (otherwise flip would not trigger and "no flip" proves nothing)
+    await runInstruction(page, low);
+    await expect.poll(async () => Math.abs((await target.boundingBox())!.y - (container.bottom - 60))).toBeLessThanOrEqual(1); // open / submit / completion did not scroll
+    await expect.poll(async () => { const r = (await low.boundingBox())!; return r.y + r.height <= container.bottom + 1; }).toBe(true);
+    await expect(low.getByRole("button", { name: "Apply", exact: true })).toBeInViewport();
   } finally {
     await context.close();
   }
 });
 
-test("result state follows the block when scrolling; when the block top scrolls above the container top the box top is clamped to the container top", async ({ browser }) => {
+test("result state follows the block when scrolling; when the preview scrolls above the container top the action row is clamped to the container top", async ({ browser }) => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -302,17 +314,18 @@ test("result state follows the block when scrolling; when the block top scrolls 
 
     const box = await openSelectionAiBox(page, paragraphs[8]!);
     const block = mainBlock(page, paragraphs[8]!);
-    await runInstruction(box);
-    await expect.poll(async () => Math.abs((await boxVsBlock(box, block)).dy)).toBeLessThanOrEqual(1);
+    await runInstruction(page, box);
+    await expect.poll(async () => Math.abs((await boxBelowHost(page, box)) - 4)).toBeLessThanOrEqual(2);
 
     const startY = (await block.boundingBox())!.y;
     await scrollContainerBy(page, 50);
     await expect.poll(async () => (await block.boundingBox())!.y).toBeLessThan(startY - 40);
-    await expect.poll(async () => Math.abs((await boxVsBlock(box, block)).dy)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => Math.abs((await boxBelowHost(page, box)) - 4)).toBeLessThanOrEqual(2);
 
     const containerTop = await scrollContainerTop(page);
-    await scrollContainerBy(page, (await block.boundingBox())!.y - containerTop + 40);
-    await expect.poll(async () => (await block.boundingBox())!.y).toBeLessThan(containerTop - 30);
+    const host = overlayHost(page);
+    await scrollContainerBy(page, (await host.boundingBox())!.y + (await host.boundingBox())!.height - containerTop + 40);
+    await expect.poll(async () => { const h = (await host.boundingBox())!; return h.y + h.height; }).toBeLessThan(containerTop - 30);
     await expect.poll(async () => Math.abs((await box.boundingBox())!.y - containerTop)).toBeLessThanOrEqual(1);
     expect((await box.boundingBox())!.y).toBeGreaterThanOrEqual(containerTop - 0.5);
   } finally {
@@ -346,7 +359,7 @@ test("opening, submitting and completing do not change the note's scroll positio
     await input.fill("Shorten it");
     await input.press("Enter");
     await stays();
-    await expect(box.getByTestId("selection-ai-preview")).toContainText(REWRITTEN_TEXT, { timeout: 15_000 });
+    await expect(page.getByTestId("selection-ai-preview")).toContainText(REWRITTEN_TEXT, { timeout: 15_000 });
     await expect(box).toBeFocused();
     await stays();
   } finally {

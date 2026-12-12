@@ -59,4 +59,24 @@ describe("AI overlay decoration", () => {
     ({ editor, container } = mount(false));
     expect(showAiOverlay(editor._tiptapEditor.view, ["b"])).toBeNull();
   });
+
+  it("anchors on a side-by-side row (columnList) too", () => {
+    ({ editor, container } = mount());
+    const view = editor._tiptapEditor.view;
+    editor.replaceBlocks(editor.document, [
+      { id: "p", type: "paragraph", content: "before" },
+      {
+        id: "row",
+        type: "columnList",
+        children: [
+          { id: "c1", type: "column", props: { width: 1 }, children: [{ id: "x", type: "paragraph", content: "left" }] },
+          { id: "c2", type: "column", props: { width: 1 }, children: [{ id: "y", type: "paragraph", content: "right" }] },
+        ],
+      },
+      { id: "q", type: "paragraph", content: "after" },
+    ] as never);
+    const host = showAiOverlay(view, ["row"])!;
+    expect(host.isConnected).toBe(true);
+    expect(host.previousElementSibling?.textContent).toContain("right");
+  });
 });

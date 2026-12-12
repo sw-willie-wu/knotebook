@@ -141,7 +141,7 @@ test("create provider/model -> select -> instruct -> stream does not leak reason
     await input.press("Enter");
 
     // /fast finishes almost synchronously, so the intermediate "Generating..." is not pinned; the reasoning-leak check is made here.
-    const preview = box.getByTestId("selection-ai-preview");
+    const preview = page.getByTestId("selection-ai-preview");
     await expect(preview).toContainText(REWRITTEN_TEXT, { timeout: 15_000 });
     await expect(box).not.toContainText(REASONING_MARKER);
     const apply = box.getByRole("button", { name: "Apply", exact: true });
@@ -191,7 +191,10 @@ test("chip (direct Rewrite): auto-applies after the stream and the box stays wit
 
     await revert.click();
     await expect(editor).toContainText(original);
-    await expect(editor).not.toContainText(REWRITTEN_TEXT);
+    // The diff preview now sits inside the editor DOM (in-note overlay), so look at the note's own blocks only.
+    await expect
+      .poll(() => editor.evaluate((el) => Array.from(el.querySelectorAll(":scope .bn-block-outer")).filter((b) => !b.closest(".kb-ai-overlay-host")).map((b) => b.textContent).join("|")))
+      .not.toContain(REWRITTEN_TEXT);
     await expect(box).toBeVisible();
     await expect(revert).toHaveCount(0);
     for (const name of ["Apply", "Discard", "Retry"]) await expect(box.getByRole("button", { name, exact: true })).toBeVisible();
@@ -256,14 +259,22 @@ test("guard: provider switched to /slow -> second context edits the anchor mid-s
     await expect(box.getByText("Generating…", { exact: true })).toBeVisible(); // precondition: the scroll happened before the stream finished
     expect(scrolled.boxBottom).not.toBeNull();
     expect(scrolled.boxBottom!).toBeLessThan(scrolled.scrollerTop);
+    const lastBlock = ownerEditor.locator(".bn-block-outer").last();
+    const lastTopBefore = (await lastBlock.boundingBox())!.y;
     await expect(ownerPage.getByText(GUARD_TOAST, { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(box).toBeFocused(); // focus really moved into the box container (otherwise "no scroll" proves nothing)
-    expect(await noteScroll(ownerPage)).toMatchObject({ scrollTop: scrolled.scrollTop, windowScrollY: scrolled.windowScrollY });
+    // The in-note overlay inserts the preview above the viewport, and Chrome's scroll anchoring then raises scrollTop by the preview's
+    // height so what the user sees does not move. So assert that the visible content stayed put (the last block) instead of scrollTop itself.
+    const after = await noteScroll(ownerPage);
+    expect(after.windowScrollY).toBe(scrolled.windowScrollY);
+    expect(Math.abs((await lastBlock.boundingBox())!.y - lastTopBefore)).toBeLessThanOrEqual(2);
     await expect(box.getByRole("button", { name: "Apply", exact: true })).toHaveCount(0);
     await expect(box.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0); // the anchor changed, so Retry is removed too
     await expect(box.getByRole("button", { name: "Discard", exact: true })).toBeVisible();
     await expect(ownerEditor).toContainText(editedMarker);
-    await expect(ownerEditor).not.toContainText(REWRITTEN_TEXT);
+    await expect
+      .poll(() => ownerEditor.evaluate((el) => Array.from(el.querySelectorAll(".bn-block-outer")).filter((b) => !b.closest(".kb-ai-overlay-host")).map((b) => b.textContent).join("|")))
+      .not.toContain(REWRITTEN_TEXT); // the preview sits inside the editor DOM, so only the note's own blocks count
   } finally {
     await ownerContext.close();
     await otherContext.close();

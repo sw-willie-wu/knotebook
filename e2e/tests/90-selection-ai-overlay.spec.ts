@@ -1,0 +1,288 @@
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { ADMIN, chooseSelectOption, adminNav, createNote, editorLocator, loginAs, openSiteAdmin, selectionAiBox, waitForEditorSelection } from "./helpers.js";
+
+/**
+ * #265: the selection-AI diff preview is an in-note overlay (ProseMirror decoration): the anchored blocks are dimmed and the preview
+ * sits right after them, inside the editor DOM but never in the Y.Doc. Setup creates its own /fast provider with Default model ticked.
+ */
+
+const RUN_ID = Date.now();
+const PROVIDER_NAME = `E2E Overlay Provider ${RUN_ID}`;
+const REWRITTEN_TEXT = "E2E rewritten text"; // FINAL_CONTENT of e2e/stubs/ai-stub.mjs
+const SHOTS = process.env.OVERLAY_SHOTS ?? "";
+
+test.describe.configure({ mode: "serial" });
+
+const para = (n: number) => `Overlay paragraph ${n} for the in-note preview check.`;
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
+}
+
+async function writeParagraphs(page: Page, paragraphs: string[]): Promise<void> {
+  const editor = editorLocator(page);
+  await editor.waitFor({ timeout: 15_000 });
+  await editor.click();
+  for (let i = 0; i < paragraphs.length; i += 1) {
+    await editor.pressSequentially(paragraphs[i]!);
+    if (i < paragraphs.length - 1) {
+      await waitForEditorSelection(page);
+      await page.keyboard.press("Enter");
+    }
+  }
+}
+
+/** The note's own blocks (outside the preview host), as text. */
+async function noteBlocks(page: Page): Promise<string[]> {
+  return editorLocator(page).evaluate((el) =>
+    Array.from(el.querySelectorAll(":scope > .bn-block-group > .bn-block-outer")).map((b) => (b.textContent ?? "").trim()),
+  );
+}
+
+const host = (page: Page) => page.locator(".kb-ai-overlay-host");
+const preview = (page: Page) => page.getByTestId("selection-ai-preview");
+
+/** Drag-free multi-block selection: click the first block, then Shift+Down/End over the next ones. */
+async function selectBlocks(page: Page, first: string, count: number): Promise<void> {
+  await editorLocator(page).getByText(first, { exact: true }).click();
+  await waitForEditorSelection(page);
+  await page.keyboard.press("Home");
+  for (let i = 0; i < count - 1; i += 1) await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+End");
+}
+
+async function openBox(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "AI", exact: true }).click();
+  const box = selectionAiBox(page);
+  await expect(box).toBeVisible();
+  return box;
+}
+
+async function run(page: Page, box: Locator): Promise<void> {
+  const input = box.getByRole("textbox", { name: "Instruction for the selected text" });
+  await input.fill("Shorten it");
+  await input.press("Enter");
+  await expect(preview(page)).toContainText(REWRITTEN_TEXT, { timeout: 15_000 });
+}
+
+test("create provider (/fast, Default model ticked) and set apply mode to preview", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await openSiteAdmin(page);
+    await adminNav(page, "AI agents");
+    await page.getByRole("button", { name: "Add provider", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: "Add provider" });
+    await dlg.locator("#ai-provider-name").fill(PROVIDER_NAME);
+    await chooseSelectOption(page, dlg.locator("#ai-provider-type"), "OpenAI-compatible");
+    await dlg.locator("#ai-provider-base-url").fill("http://ai-stub:9500/fast");
+    await dlg.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(dlg).not.toBeVisible();
+    await page.getByRole("row", { name: `${PROVIDER_NAME} details`, exact: true }).getByRole("button", { name: "Add model", exact: true }).click();
+    const m = page.getByRole("dialog", { name: "Add model" });
+    await m.getByLabel("Model ID", { exact: true }).fill("e2e-overlay-model");
+    await m.getByLabel("Display name", { exact: true }).fill(`E2E Overlay Model ${RUN_ID}`);
+    await m.getByLabel("Default model", { exact: true }).check();
+    await m.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(m).not.toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/$/);
+  } finally {
+    await context.close();
+  }
+});
+
+test("preview appears in place after the anchored blocks, blocks dimmed, doc unchanged until Apply; Discard restores everything", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await createNote(page, `E2E overlay ${RUN_ID} a`);
+    const paragraphs = Array.from({ length: 6 }, (_, i) => para(i));
+    await writeParagraphs(page, paragraphs);
+    const before = await noteBlocks(page);
+
+    await selectBlocks(page, paragraphs[1]!, 2);
+    const box = await openBox(page);
+    await shot(page, "01-box-open");
+    await run(page, box);
+    await shot(page, "02-result");
+
+    // Placement: host is inside the editor, directly after the last anchored block, before paragraph 3.
+    await expect(host(page)).toHaveCount(1);
+    await expect(editorLocator(page).locator(".kb-ai-overlay-target")).toHaveCount(2);
+    const order = await editorLocator(page).evaluate((el) => {
+      const kids = Array.from(el.querySelectorAll(":scope > .bn-block-group > *"));
+      return kids.map((k) => (k.classList.contains("kb-ai-overlay-host") ? "HOST" : (k.textContent ?? "").slice(0, 20)));
+    });
+    expect(order.indexOf("HOST")).toBe(3); // blocks 0,1,2 then host
+    expect(order.filter((x) => x === "HOST")).toHaveLength(1);
+    const op = await editorLocator(page).locator(".kb-ai-overlay-target").first().evaluate((e) => getComputedStyle(e).opacity);
+    expect(Number(op)).toBeLessThan(0.9);
+
+    // The Y.Doc / document is untouched while the preview shows (no preview text in the note's own blocks).
+    expect(await noteBlocks(page)).toEqual(before);
+    expect(await noteBlocks(page)).not.toContain(REWRITTEN_TEXT);
+
+    // Discard: everything back, no leftover decoration.
+    await box.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(box).toBeHidden();
+    await expect(host(page)).toHaveCount(0);
+    await expect(editorLocator(page).locator(".kb-ai-overlay-target")).toHaveCount(0);
+    expect(await noteBlocks(page)).toEqual(before);
+    await shot(page, "03-after-discard");
+
+    // Typing still works afterwards.
+    await editorLocator(page).getByText(paragraphs[5]!, { exact: true }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" typed after");
+    await expect(editorLocator(page)).toContainText("typed after");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Apply replaces the anchored blocks, removes the overlay, and one undo restores", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await createNote(page, `E2E overlay ${RUN_ID} b`);
+    const paragraphs = Array.from({ length: 5 }, (_, i) => para(i));
+    await writeParagraphs(page, paragraphs);
+    const before = await noteBlocks(page);
+
+    await selectBlocks(page, paragraphs[1]!, 2);
+    const box = await openBox(page);
+    await run(page, box);
+    await box.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(box).toBeHidden();
+    await expect(host(page)).toHaveCount(0);
+    await expect(editorLocator(page).locator(".kb-ai-overlay-target")).toHaveCount(0);
+    await expect.poll(async () => (await noteBlocks(page)).join("|")).toContain(REWRITTEN_TEXT);
+    const after = await noteBlocks(page);
+    expect(after).not.toContain(paragraphs[1]!);
+    expect(after).toContain(paragraphs[0]!);
+    expect(after).toContain(paragraphs[4]!);
+    await shot(page, "04-after-apply");
+
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(async () => noteBlocks(page)).toEqual(before);
+  } finally {
+    await context.close();
+  }
+});
+
+test("other blocks stay usable while the preview shows; Escape closes it; a collaborator never sees the preview in the doc", async ({ browser }) => {
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext();
+  try {
+    const page = await ctxA.newPage();
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await createNote(page, `E2E overlay ${RUN_ID} c`);
+    const noteUrl = page.url();
+    const paragraphs = Array.from({ length: 12 }, (_, i) => para(i));
+    await writeParagraphs(page, paragraphs);
+
+    const other = await ctxB.newPage();
+    await loginAs(other, ADMIN.email, ADMIN.password);
+    await other.goto(noteUrl);
+    await expect(editorLocator(other)).toContainText(paragraphs[11]!, { timeout: 15_000 });
+
+    await selectBlocks(page, paragraphs[2]!, 2);
+    const box = await openBox(page);
+    await run(page, box);
+    await expect(host(page)).toHaveCount(1);
+
+    // Collaborator: no preview, no dimming, no host, doc identical.
+    await expect(host(other)).toHaveCount(0);
+    await expect(other.locator(".kb-ai-overlay-target")).toHaveCount(0);
+    await expect(editorLocator(other)).not.toContainText(REWRITTEN_TEXT);
+    // ... and edits made by the collaborator elsewhere arrive while the preview is open, and the overlay survives them.
+    await editorLocator(other).getByText(paragraphs[9]!, { exact: true }).click();
+    await waitForEditorSelection(other);
+    await other.keyboard.press("End");
+    await other.keyboard.type(" REMOTE");
+    await expect(editorLocator(page)).toContainText("REMOTE", { timeout: 10_000 });
+    await expect(host(page)).toHaveCount(1);
+    await expect(preview(page)).toContainText(REWRITTEN_TEXT);
+
+    // Own typing in another block while the preview is up.
+    await editorLocator(page).getByText(paragraphs[6]!, { exact: true }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" LOCAL");
+    await expect(editorLocator(page)).toContainText(`${paragraphs[6]} LOCAL`);
+    await expect(editorLocator(other)).toContainText(`${paragraphs[6]} LOCAL`, { timeout: 10_000 });
+    await shot(page, "05-typing-elsewhere");
+    // The box may or may not stay after clicking into the body; the overlay must be consistent with it.
+    const boxVisible = await box.isVisible();
+    expect(await host(page).count()).toBe(boxVisible ? 1 : 0);
+
+    if (!boxVisible) {
+      await expect(editorLocator(page).locator(".kb-ai-overlay-target")).toHaveCount(0);
+    } else {
+      await box.focus();
+      await page.keyboard.press("Escape");
+      await expect(box).toBeHidden();
+      await expect(host(page)).toHaveCount(0);
+    }
+    // Scrolling works with the note.
+    await page.evaluate(() => document.querySelector('[data-testid="note-editor"]')?.closest(".overflow-y-auto")?.scrollBy(0, 200));
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+  }
+});
+
+test("keyboard: Tab from the box does not get trapped in the preview, and the preview is read-only", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await createNote(page, `E2E overlay ${RUN_ID} d`);
+    const paragraphs = Array.from({ length: 4 }, (_, i) => para(i));
+    await writeParagraphs(page, paragraphs);
+    await selectBlocks(page, paragraphs[1]!, 1);
+    const box = await openBox(page);
+    await run(page, box);
+    await expect(preview(page).locator('[contenteditable="true"]')).toHaveCount(0);
+    // Typing into the preview must not change anything.
+    const before = await noteBlocks(page);
+    await preview(page).click();
+    await page.keyboard.type("zzz");
+    expect(await noteBlocks(page)).toEqual(before);
+    await expect(preview(page)).not.toContainText("zzz");
+  } finally {
+    await context.close();
+  }
+});
+
+for (const [label, viewport, colorScheme] of [
+  ["narrow", { width: 390, height: 844 }, "light"],
+  ["dark", { width: 1280, height: 720 }, "dark"],
+] as const) {
+  test(`${label}: preview is visible and inside the viewport`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport, colorScheme });
+    try {
+      const page = await context.newPage();
+      await loginAs(page, ADMIN.email, ADMIN.password);
+      await createNote(page, `E2E overlay ${RUN_ID} ${label}`);
+      const paragraphs = Array.from({ length: 4 }, (_, i) => para(i));
+      await writeParagraphs(page, paragraphs);
+      await selectBlocks(page, paragraphs[1]!, 2);
+      const box = await openBox(page);
+      await run(page, box);
+      await shot(page, `06-${label}`);
+      const r = (await host(page).boundingBox())!;
+      expect(r.x).toBeGreaterThanOrEqual(-1);
+      expect(r.x + r.width).toBeLessThanOrEqual(viewport.width + 1);
+      const br = (await box.boundingBox())!;
+      expect(br.x + br.width).toBeLessThanOrEqual(viewport.width + 1);
+      await box.getByRole("button", { name: "Discard", exact: true }).click();
+      await expect(host(page)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+}

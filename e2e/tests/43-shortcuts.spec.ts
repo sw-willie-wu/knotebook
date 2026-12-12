@@ -741,9 +741,9 @@ test.describe.serial("ai facts", () => {
     await input.press("Shift+Enter");
     await input.pressSequentially("second");
     expect(await input.inputValue()).toBe("first\nsecond"); // Shift+Enter breaks the line and does not send
-    await expect(selectionAiBox(page).getByTestId("selection-ai-preview")).toHaveCount(0);
+    await expect(page.getByTestId("selection-ai-preview")).toHaveCount(0);
     await input.press("Enter"); // Enter sends
-    await expect(selectionAiBox(page).getByTestId("selection-ai-preview")).toContainText("E2E rewritten text", { timeout: 15_000 });
+    await expect(page.getByTestId("selection-ai-preview")).toContainText("E2E rewritten text", { timeout: 15_000 });
   });
 });
 

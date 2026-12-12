@@ -275,9 +275,9 @@ test.describe("in-app AI (ai-stub /echo)", () => {
     }
   });
 
-  async function rewriteAndApply(box: Locator, expected: string): Promise<void> {
+  async function rewriteAndApply(page: Page, box: Locator, expected: string): Promise<void> {
     await box.getByRole("button", { name: "Rewrite", exact: true }).click();
-    await expect(box.getByTestId("selection-ai-preview")).toContainText(expected, { timeout: 15_000 });
+    await expect(page.getByTestId("selection-ai-preview")).toContainText(expected, { timeout: 15_000 });
     const apply = box.getByRole("button", { name: "Apply", exact: true });
     await expect(apply).toBeEnabled();
     await apply.click();
@@ -298,7 +298,7 @@ test.describe("in-app AI (ai-stub /echo)", () => {
     await page.getByRole("button", { name: "AI", exact: true }).click();
     const box = selectionAiBox(page);
     await expect(box).toBeVisible();
-    await rewriteAndApply(box, "Rewritten words");
+    await rewriteAndApply(page, box, "Rewritten words");
 
     await expect(editor.getByText("Rewritten words", { exact: true })).toBeVisible();
     await expect(editor).not.toContainText("Original words");
@@ -330,7 +330,7 @@ test.describe("in-app AI (ai-stub /echo)", () => {
     await aiButton.click();
     const box = selectionAiBox(page);
     await expect(box).toBeVisible();
-    await rewriteAndApply(box, "Rewritten left");
+    await rewriteAndApply(page, box, "Rewritten left");
 
     await expect.poll(() => rows.first().getAttribute("data-id")).not.toBe(rowIdBefore);
     await expect(rows).toHaveCount(1);
