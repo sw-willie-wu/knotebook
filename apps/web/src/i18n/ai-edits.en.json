@@ -1,0 +1,20 @@
+{
+  "aiEdits": {
+    "title": "AI edits on this note",
+    "empty": "No AI edits yet.",
+    "revert": "Revert",
+    "reverted": "Already reverted",
+    "stale": "Can't revert: this content has changed since, or the note was switched to another version",
+    "revertRecord": "A revert can't itself be reverted",
+    "retentionNote": "Each note keeps up to its {{count}} most recent AI edits",
+    "revertOk": "Edit reverted.",
+    "referenceGone": "The reference has already been removed",
+    "cannotRestore": "Can't add back (no access, at the limit, or already referenced)",
+    "target": {
+      "hiddenNote": "Note you can't access",
+      "hiddenFile": "Item you can't access",
+      "hiddenLink": "Link you can't access",
+      "deleted": "Deleted item"
+    }
+  }
+}

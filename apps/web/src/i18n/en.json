@@ -549,16 +549,6 @@
       "stale": "The original text has changed since this was opened."
     }
   },
-  "aiEdits": {
-    "title": "AI edits on this note",
-    "empty": "No AI edits yet.",
-    "revert": "Revert",
-    "reverted": "Already reverted",
-    "stale": "Can't revert: this content has changed since, or the note was switched to another version",
-    "revertRecord": "A revert can't itself be reverted",
-    "retentionNote": "Each note keeps up to its {{count}} most recent AI edits",
-    "revertOk": "Edit reverted."
-  },
   "public": {
     "readonly": "Read-only",
     "invalidLink": "This link doesn't exist or is no longer active.",
@@ -917,6 +907,8 @@
     "link_limit_reached": "This space already has 10,000 links. Remove one before adding another.",
     "invalid_url": "That link can't be added. Use an http or https address without a user name or password, up to 2,000 characters.",
     "invalid_title": "Link titles can be at most 200 characters.",
+    "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
+    "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has 200 references.",
     "fallback": "An unexpected error occurred."
   }
 }

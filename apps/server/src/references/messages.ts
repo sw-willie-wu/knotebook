@@ -11,6 +11,17 @@ export const REFERENCE_EDIT_FORBIDDEN_MESSAGE = "You don't have edit access to t
 export const REFERENCE_LIMIT_MESSAGE = `This note already has ${MAX_NOTE_REFERENCES} references. Remove one before adding another.`;
 export const LINK_LIMIT_MESSAGE = `This space already has ${MAX_SPACE_LINKS.toLocaleString("en-US")} links. Remove one before adding another.`;
 export const REFERENCE_BUSY_MESSAGE = "The server is busy. Try again in a moment.";
+// Same wording as the content-edit revert route, which answers for both kinds of edit.
+export const EDIT_NOT_FOUND_MESSAGE = "No edit with that id.";
+export const EDIT_ALREADY_REVERTED_MESSAGE = "This edit has already been reverted.";
+export const REFERENCE_GONE_MESSAGE = "The reference this change added has already been removed, so there is nothing to revert.";
+// None of these name the target: the reverter may not be allowed to see it.
+export const CANNOT_RESTORE_MESSAGES = {
+  unavailable: "The target this change removed no longer exists or isn't in this note's space anymore, so it can't be added back.",
+  no_right: "You can't add the target this change removed back: a note has to be one you can read and not in the trash, and a file or link needs membership in the space's library.",
+  already_referenced: "This note already references the target this change removed, so there is nothing to add back.",
+  limit: `This note already has ${MAX_NOTE_REFERENCES} references, so the target this change removed can't be added back. Remove one first.`,
+} as const;
 // A personal space row can only be missing for a deleted user, who has no session; group library routes answer a missing group, a non-member and a lost membership alike.
 export const LIBRARY_SPACE_NOT_FOUND_MESSAGE = GROUP_NOT_FOUND_MESSAGE;
 export const LIBRARY_UPLOAD_FORBIDDEN_MESSAGE = "You can't add files to this space's library.";

@@ -1,9 +1,11 @@
+import "@/i18n/ai-edits-strings";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { AI_EDITS_RETENTION, type NoteDto, type NoteEditDto } from "@knotebook/shared";
+import { AI_EDITS_RETENTION, type NoteDto, type NoteEditDto, type ReferenceTargetView } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import { useNoteEdits, useRevertEdit } from "@/api/noteEdits";
 import { invalidateNoteQueries } from "@/api/notes";
+import { referencesKey } from "@/api/references";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +19,16 @@ function errorMessage(t: (key: string, opts?: Record<string, unknown>) => string
 function notRevertableReason(t: (key: string) => string, edit: NoteEditDto): string {
   if (edit.revertedAt !== null) return t("aiEdits.reverted");
   if (edit.op === "revert") return t("aiEdits.revertRecord");
+  if (edit.op === "remove_note_reference") return t("aiEdits.cannotRestore");
+  if (edit.op === "add_note_reference" || edit.op === "add_link_reference" || edit.op === "space_file_upload") return t("aiEdits.referenceGone");
   return t("aiEdits.stale");
+}
+
+const HIDDEN_TARGET_KEYS = { note: "aiEdits.target.hiddenNote", file: "aiEdits.target.hiddenFile", link: "aiEdits.target.hiddenLink" } as const;
+
+function targetText(t: (key: string) => string, target: ReferenceTargetView): string {
+  if (target.state === "visible") return target.label;
+  return t(target.state === "deleted" ? "aiEdits.target.deleted" : HIDDEN_TARGET_KEYS[target.kind]);
 }
 
 function EditRow({ note, edit }: { note: NoteDto; edit: NoteEditDto }) {
@@ -32,6 +43,8 @@ function EditRow({ note, edit }: { note: NoteDto; edit: NoteEditDto }) {
       await revert.mutateAsync(edit.id);
       // Reverting changes the note body, so `last_edited_*` changes too. `ref` is `note.id`: this dialog only has a `NoteDto`; `NotePage` passes the route ref through its own remote-update path.
       invalidateNoteQueries(queryClient, note, note.id);
+      // Also covers the references' change log, which lives under the same key.
+      void queryClient.invalidateQueries({ queryKey: referencesKey(note.id) });
       toast({ title: t("aiEdits.revertOk") });
     } catch (err) {
       toast({ title: errorMessage(t, err), variant: "destructive" });
@@ -52,6 +65,15 @@ function EditRow({ note, edit }: { note: NoteDto; edit: NoteEditDto }) {
           {/* op is the raw API literal on purpose: the list mirrors the op the caller sent, and a translation would hide that. Exception: `revert` is synthesized by the revert endpoint (apps/server/src/notes/editing/revert.ts), not sendable by callers */}
           <code>{edit.op}</code>
           {edit.heading !== "" && ` · ${edit.heading}`}
+          {edit.target !== undefined && (
+            <>
+              {" · "}
+              {/* a visible label is a file name, link title or note title: bidi-isolate */}
+              <span dir="auto" className="[unicode-bidi:isolate]">
+                {targetText(t, edit.target)}
+              </span>
+            </>
+          )}
         </p>
       </div>
       {edit.revertable ? (

@@ -51,8 +51,10 @@ export const COMMENT_TOOLBAR_I18N_MARKER = 'commentToolbar';
 export const UPLOAD_PRECHECK_I18N_MARKER = 'uploadPrecheck';
 // An uploadBlock.* key that lives only in upload-block.en.json: the upload states drawn in note blocks and the file panel.
 export const UPLOAD_BLOCK_I18N_MARKER = 'startsOver';
+// An aiEdits.* key that lives only in ai-edits.en.json: the "AI edits on this note" dialog, which NotePage imports statically.
+export const AI_EDITS_I18N_MARKER = 'revertRecord';
 // Packs read by the note page's own modules: they must be reachable from the NotePage chunk, or its blocks render raw keys.
-export const NOTEPAGE_STRING_MARKERS = [UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER];
+export const NOTEPAGE_STRING_MARKERS = [UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, AI_EDITS_I18N_MARKER];
 // Presence only catches the whole group merging back or a rename; TOUR_I18N_MARKER catches a static import of a single tour module or the string pack.
 export const TOURLAZY_RE = /^TourLazy-[A-Za-z0-9_-]+\.js$/;
 // Chosen over keys like next/back, which already appear in entry.
@@ -386,6 +388,12 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     throw new Error(
       `entry chunk ${entryName} 含上傳區塊字串包的鍵名 ${UPLOAD_BLOCK_I18N_MARKER}——\`@/i18n/upload-block-strings\`（或 import 它的區塊／檔案面板模組）` +
         `被首包靜態 import；上傳區塊只能放在 NotePage chunk`
+    );
+  }
+  if (entrySource.includes(AI_EDITS_I18N_MARKER)) {
+    throw new Error(
+      `entry chunk ${entryName} 含 AI 修改紀錄字串包的鍵名 ${AI_EDITS_I18N_MARKER}——\`@/i18n/ai-edits-strings\`（或 import 它的 AiEditsDialog）` +
+        `被首包靜態 import；AI 修改紀錄只能放在 NotePage chunk`
     );
   }
   if (entrySource.includes(COMMENT_TOOLBAR_I18N_MARKER)) {
