@@ -9,7 +9,7 @@ import { retryAfterSeconds, type FixedWindowLimiter } from "../http/rate-limit.j
 import { hashToken, isAccessTokenShape, parseAuthorizationHeader } from "./api-token.js";
 import { buildTransferChallenge } from "./challenge.js";
 import type { UserGate } from "./session.js";
-import { isTransferTokenShape, type BulkAccess, type BulkRange, type TransferPurpose } from "./transfer-token.js";
+import { isTransferTokenShape, isUploadPurpose, type BulkAccess, type BulkRange, type TransferPurpose } from "./transfer-token.js";
 
 /** Same text for every invalid case, so the response doesn't leak which one it was (timing side channel). */
 export const TRANSFER_INVALID_MESSAGE = "The transfer token is invalid, expired or already used.";
@@ -19,6 +19,7 @@ export const BULK_TRANSFER_REQUIRED_MESSAGE = "A transfer token is required.";
 /** Omits "already used": bulk tokens are reusable until expiry. */
 export const BULK_TRANSFER_INVALID_MESSAGE = "The transfer token is invalid, expired or revoked. Get a new one from the MCP tool open_notes_as_files.";
 export const TRANSFER_PURPOSE_MESSAGE = "This transfer token can't be used for this action.";
+export const TRANSFER_OTHER_NOTE_MESSAGE = "This transfer token is for a different note.";
 
 export interface TransferAuthDeps {
   db: Db;
@@ -91,8 +92,8 @@ export function createTransferAuth(deps: TransferAuthDeps) {
         )
         .limit(1);
       if (row === undefined) return rejectInvalid(request, reply);
-      // Fast path only: the real one-shot guard is the POST's atomic consume (routes/uploads.ts).
-      if (row.purpose === "upload" && row.consumedAt !== null) return rejectInvalid(request, reply);
+      // Fast path only: the real one-shot guard is the POST's atomic `consumeTransferToken`.
+      if (isUploadPurpose(row.purpose) && row.consumedAt !== null) return rejectInvalid(request, reply);
 
       if (row.purpose !== purpose) {
         drainWithCap(request);
@@ -104,7 +105,7 @@ export function createTransferAuth(deps: TransferAuthDeps) {
       if (gateResult.status !== "ok" || gateResult.user.mustChangePassword) return rejectInvalid(request, reply);
 
       // Reachable: the parent can be downgraded in place (PATCH), so scope is re-checked on every use. No `insufficient_scope` challenge: there is no scope to request.
-      if (!hasScope(row.scope as TokenScope, purpose === "upload" ? "notes:write" : "notes:read")) {
+      if (!hasScope(row.scope as TokenScope, isUploadPurpose(purpose) ? "notes:write" : "notes:read")) {
         drainWithCap(request);
         sendError(reply, 403, "insufficient_scope", "This token's scope doesn't allow this action.");
         return;

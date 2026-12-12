@@ -998,9 +998,10 @@ export const transferTokens = pgTable(
     spaceItemId: uuid("space_item_id").references(() => spaceItems.id, { onDelete: "cascade" }),
   },
   t => [
-    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk','space_file_download')`),
+    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk','space_file_download','space_file_upload')`),
     check("transfer_tokens_space_item_chk", sql`(${t.purpose} = 'space_file_download') = (${t.spaceItemId} is not null)`),
-    check("transfer_tokens_consumed_chk", sql`${t.purpose} = 'upload' or ${t.consumedAt} is null`),
+    // Same two purposes as `UPLOAD_PURPOSES` in auth/transfer-token.ts.
+    check("transfer_tokens_consumed_chk", sql`${t.purpose} in ('upload','space_file_upload') or ${t.consumedAt} is null`),
     check("transfer_tokens_expiry_chk", sql`${t.expiresAt} > ${t.createdAt}`),
     check("transfer_tokens_bulk_note_chk", sql`(${t.purpose} = 'bulk') = (${t.noteId} is null)`),
     check("transfer_tokens_bulk_access_chk", sql`(${t.purpose} = 'bulk') = (${t.access} is not null)`),

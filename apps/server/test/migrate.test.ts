@@ -15,7 +15,7 @@ import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, no
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0056_snapshot.json";
+const SNAPSHOT_FILE = "meta/0057_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -4880,5 +4880,51 @@ describe("0056_space-file-download-tokens", () => {
     const download = (await insertTok(pool, p.tokenId, p.noteId, "download", null)).rows[0].id as string;
     await pool.query(`delete from space_items where id = $1`, [item]);
     expect((await pool.query(`select id from transfer_tokens order by id`)).rows.map(r => r.id).sort()).toEqual([kept, download].sort());
+  });
+});
+
+describe("0057_space-file-upload-tokens", () => {
+  const TAG = "0057_space-file-upload-tokens";
+  const PREV_TAG = "0056_space-file-download-tokens";
+
+  const seed = async (pool: Pool) => {
+    const userId = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-sfu-${randomUUID()}@example.com`])).rows[0].id as string;
+    const noteId = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [userId])).rows[0].id as string;
+    const tokenId = (await pool.query(
+      `insert into api_tokens (user_id, kind, name, scope, access_token_hash) values ($1, 'pat', 'n', 'notes:read notes:write', $2) returning id`,
+      [userId, `h-${randomUUID()}`],
+    )).rows[0].id as string;
+    return { userId, noteId, tokenId };
+  };
+  const insertTok = (pool: Pool, tokenId: string, noteId: string, purpose: string, opts: { spaceItemId?: string; consumed?: boolean } = {}) =>
+    pool.query(
+      `insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at, space_item_id, consumed_at) values ($1, $2, $3, $4, now() + interval '10 minutes', $5, $6) returning id`,
+      [`sfu-${randomUUID()}`, tokenId, noteId, purpose, opts.spaceItemId ?? null, opts.consumed ? new Date() : null],
+    );
+
+  it("existing tokens survive; before it, space_file_upload is refused by the purpose CHECK", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const p = await seed(pool);
+    await expect(insertTok(pool, p.tokenId, p.noteId, "space_file_upload")).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_purpose_chk" });
+    const old = (await insertTok(pool, p.tokenId, p.noteId, "upload", { consumed: true })).rows[0].id as string;
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select id, purpose, consumed_at is not null as consumed from transfer_tokens`)).rows).toEqual([{ id: old, purpose: "upload", consumed: true }]);
+  });
+
+  it("space_file_upload needs a note, carries no space item and can be consumed; downloads still can't", async () => {
+    const { pool } = await freshDb();
+    const p = await seed(pool);
+    const item = (await pool.query(`insert into space_items (owner_id, kind, file_name, mime, size) values ($1, 'file', 'a.txt', 'text/plain', 3) returning id`, [p.userId])).rows[0].id as string;
+    await insertTok(pool, p.tokenId, p.noteId, "space_file_upload", { consumed: true });
+    await insertTok(pool, p.tokenId, p.noteId, "upload", { consumed: true });
+    await expect(insertTok(pool, p.tokenId, p.noteId, "space_file_upload", { spaceItemId: item })).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_space_item_chk" });
+    for (const [purpose, spaceItemId] of [["download", undefined], ["space_file_download", item]] as const) {
+      await expect(insertTok(pool, p.tokenId, p.noteId, purpose, { spaceItemId, consumed: true }), purpose).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_consumed_chk" });
+    }
+    await expect(
+      pool.query(`insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at) values ($1, $2, null, 'space_file_upload', now() + interval '10 minutes')`, [`sfu-${randomUUID()}`, p.tokenId]),
+    ).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_bulk_note_chk" });
   });
 });

@@ -1,7 +1,7 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";
 import { apiTokens, transferTokens } from "../../db/schema.js";
-import type { TransferPurpose } from "../transfer-token.js";
+import { isUploadPurpose, UPLOAD_PURPOSES, type TransferPurpose } from "../transfer-token.js";
 
 export interface IssueTransferTokenInput {
   tokenHash: string;
@@ -13,7 +13,7 @@ export interface IssueTransferTokenInput {
   maxPendingUploads: number;
 }
 
-/** Test seam. `beforeLock` holds no lock, so a test can delete the parent to produce `revoked`; `afterCount` runs after the count (only upload counts, every purpose calls it) and before the INSERT, so a test can interleave two issuers. */
+/** Test seam. `beforeLock` holds no lock, so a test can delete the parent to produce `revoked`; `afterCount` runs after the count (only the upload purposes count, every purpose calls it) and before the INSERT, so a test can interleave two issuers. */
 export interface IssueTransferTokenSeam {
   beforeLock?: () => Promise<void>;
   afterCount?: () => Promise<void>;
@@ -27,7 +27,7 @@ export type IssueTransferTokenResult =
 /**
  * Locking the parent `FOR NO KEY UPDATE` serializes issuance per parent (the count can't read 4 on both sides; compatible with the
  * INSERT's FK `KEY SHARE`) and makes a concurrent revoke wait and cascade the new row afterwards, removing the FK race. 0 rows: revoked
- * after authentication. Only unconsumed, unexpired uploads count, per parent (not per note). A NULL parent expiry (PAT default) means
+ * after authentication. Only unconsumed, unexpired tokens of either upload purpose count, per parent (not per note). A NULL parent expiry (PAT default) means
  * 10 min. Left to the caller: the note and space item FK violations and `transfer_tokens_expiry_chk`.
  */
 export async function issueTransferTokenInTx(
@@ -43,14 +43,14 @@ export async function issueTransferTokenInTx(
     .for("no key update");
   if (parent === undefined) return { kind: "revoked" };
 
-  if (input.purpose === "upload") {
+  if (isUploadPurpose(input.purpose)) {
     const [pending] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(transferTokens)
       .where(
         and(
           eq(transferTokens.parentTokenId, input.parentTokenId),
-          eq(transferTokens.purpose, "upload"),
+          inArray(transferTokens.purpose, [...UPLOAD_PURPOSES]),
           isNull(transferTokens.consumedAt),
           sql`${transferTokens.expiresAt} > now()`
         )

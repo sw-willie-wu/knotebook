@@ -1,12 +1,19 @@
 /**
- * Session only, so every change made here is recorded as a person's (source `web`). Reads count against `contentRead`, writes against
- * `edit`, uploads against `upload`; each limiter is consumed after the access check, so a 404 or 403 costs nothing. The file upload
- * preHandler refuses before the body is read (closing the connection) for access, rate, room and the reference limit, in that order.
+ * Session only, so every change made here is recorded as a person's (source `web`), except the file upload, which also takes a
+ * `space_file_upload` transfer token and then records source `transfer` with the parent token. Reads count against `contentRead`,
+ * writes against `edit`, uploads against `upload`; each limiter is consumed after the access check, so a 404 or 403 costs nothing.
+ * The file upload preHandler order is the contract of `routes/uploads.ts`: authentication → token's note = path note → role → rate →
+ * room → the reference limit → atomic token consumption; every refusal up to there comes before the body is read (closing the
+ * connection) and leaves the token unused.
  */
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { MAX_NOTE_REFERENCES, type AddLinkReferenceResultDto, type SpaceFileUploadResultDto } from "@knotebook/shared";
+import { currentAgentLabel } from "../auth/agent-label.js";
+import { consumeTransferToken } from "../auth/consume-transfer-token.js";
+import type { UserGate } from "../auth/session.js";
+import { createTransferAuth, TRANSFER_OTHER_NOTE_MESSAGE } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
@@ -48,7 +55,8 @@ export interface ReferencesRouteDeps {
   siteLimits: SiteLimits;
   uploadsDir: string;
   storageLockTimeoutMs: number;
-  limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter };
+  gate: UserGate;
+  limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
 }
 
@@ -164,14 +172,23 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
       return reply.code(out.value.alreadyReferenced ? 200 : 201).send(result);
     });
 
+    const transferAuth = createTransferAuth({ db: deps.db, gate: deps.gate, authenticate: app.authenticate, limiters: { bearerMiss: deps.limiters.bearerMiss } });
+    const fileAuth = transferAuth.require("space_file_upload");
+
     async function fileUploadGate(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-      await app.authenticate(request, reply);
+      await fileAuth(request, reply);
       if (reply.sent) {
         drainWithCap(request);
         return;
       }
       const userId = request.user!.id;
       const { id } = request.params as { id: string };
+      const transfer = request.transfer;
+      // Before the role check, so a token used on another note can't tell whether that note exists.
+      if (transfer !== undefined && transfer.noteId !== id.toLowerCase()) {
+        sendError(refuse(reply), 403, "forbidden", TRANSFER_OTHER_NOTE_MESSAGE);
+        return;
+      }
       const access = await resolveNoteAccess(deps.db, userId, id);
       if (access.role === "none") {
         sendError(refuse(reply), 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
@@ -189,7 +206,17 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
       // Lock-free; the transaction counts again under the note lock.
       if ((await countNoteReferences(deps.db, noteIdOf(request))) >= MAX_NOTE_REFERENCES) {
         sendError(refuse(reply), 409, "reference_limit_reached", REFERENCE_LIMIT_MESSAGE);
+        return;
       }
+      if (transfer !== undefined && !(await consumeTransferToken(deps.db, transfer.id))) {
+        transferAuth.rejectInvalid(request, reply);
+      }
+    }
+
+    async function actorOf(request: FastifyRequest): Promise<ReferenceActor> {
+      const transfer = request.transfer;
+      if (transfer === undefined) return webActor(request.user!.id);
+      return { userId: request.user!.id, tokenId: transfer.parentTokenId, agentLabel: await currentAgentLabel(deps.db, transfer.parentTokenId), source: "transfer" };
     }
 
     app.post("/api/notes/:id/references/files", { preHandler: fileUploadGate }, async (request, reply) => {
@@ -204,12 +231,13 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
         await deleteUploadFilesAnyName(deps.uploadsDir, [id], request.log);
         return received.reply(reply, { quotaDetail: () => precheckQuotaDetail(deps.db, request) });
       }
-      const input = {
-        id, noteId, actor: webActor(userId), mime: received.mime, size: received.size, fileName: received.fileName,
-        tempPath, finalPath, lockTimeoutMs: deps.storageLockTimeoutMs,
-      };
       let referenceId: string;
       try {
+        // Inside the try: the temp file is already on disk, and the catch is what deletes it.
+        const input = {
+          id, noteId, actor: await actorOf(request), mime: received.mime, size: received.size, fileName: received.fileName,
+          tempPath, finalPath, lockTimeoutMs: deps.storageLockTimeoutMs,
+        };
         await deps.groupTestHook?.("upload-received", { noteId });
         ({ referenceId } = await deps.db.transaction(tx => insertNoteSpaceFileInTx(tx, input, deps.groupTestHook)));
       } catch (err) {

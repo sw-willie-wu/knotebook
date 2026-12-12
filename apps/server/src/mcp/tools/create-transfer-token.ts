@@ -1,13 +1,15 @@
 /**
  * A short-lived, single-note, single-purpose token so a shell `curl` can upload or download a
  * file: an MCP credential can't be sent from a shell and file bytes don't fit in tool
- * arguments. The order is a contract: `space_item_id` given with the wrong purpose, or missing
- * → invalid_body (nothing charged) → upload → `requireWriteScope` (charges `tokenWrite`) →
- * `resolveNoteAccess` (none → the same not_found string; upload + viewer → forbidden) →
- * either download → charge `contentRead` (no presence: signing isn't reading) →
- * space_file_download → the item must be a file that passes `canReadSpaceItemViaNote` (else one
- * not_found string) → upload → storage-full pre-check (full → storage_quota_exceeded, nothing
- * signed) → transaction (only those three statements) → cleanup outside it. Token path only: a
+ * arguments. "Either upload" means `upload` or `space_file_upload`. The order is a contract:
+ * `space_item_id` given with the wrong purpose, or missing → invalid_body (nothing charged) →
+ * either upload → `requireWriteScope` (charges `tokenWrite`) → `resolveNoteAccess` (none → the
+ * same not_found string; either upload + viewer → forbidden) → either download → charge
+ * `contentRead` (no presence: signing isn't reading) → space_file_download → the item must be a
+ * file that passes `canReadSpaceItemViaNote` (else one not_found string) → either upload →
+ * storage-full pre-check (full → storage_quota_exceeded, nothing signed) → space_file_upload →
+ * reference-limit pre-check (lock-free; the upload checks again) → transaction (only those
+ * three statements) → cleanup outside it. Token path only: a
  * session is a same-origin browser that can already upload and view with its cookie. The
  * plaintext appears only in the response body; SQL parameters carry only the hash; `runTool`
  * logs only `{err, tool}` on exceptions.
@@ -15,7 +17,7 @@
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { formatBytes } from "@knotebook/shared";
+import { formatBytes, MAX_NOTE_REFERENCES } from "@knotebook/shared";
 import { hashToken } from "../../auth/api-token.js";
 import { deleteExpiredTransferTokens } from "../../auth/transfer-cleanup.js";
 import {
@@ -24,6 +26,7 @@ import {
   TRANSFER_TOKENS_NOTE_FK,
   TRANSFER_TOKENS_SPACE_ITEM_FK,
   generateTransferToken,
+  isUploadPurpose,
   type TransferPurpose,
 } from "../../auth/transfer-token.js";
 import {
@@ -37,6 +40,8 @@ import { redactDbError } from "../../lib/redact-db-error.js";
 import { NOTE_ID, noNul } from "../../notes/schemas.js";
 import { resolveNoteAccess, UUID_RE } from "../../notes/service.js";
 import { canReadSpaceItemViaNote, loadSpaceItem } from "../../references/access.js";
+import { REFERENCE_LIMIT_MESSAGE } from "../../references/messages.js";
+import { countNoteReferences } from "../../references/queries.js";
 import { spaceOfNote } from "../../storage/space.js";
 import { canViewSpaceUsage, isSpaceFull, readSpaceUsage } from "../../storage/usage.js";
 import { NOTE_NOT_FOUND_MESSAGE, READ_RATE_LIMITED_MESSAGE } from "../note-read.js";
@@ -52,7 +57,9 @@ const DOWNLOAD_PURPOSES_SENTENCE =
 export const CREATE_TRANSFER_TOKEN_DESCRIPTION_RW =
   "Get a short-lived token that lets a shell command upload a file to a note or download a file from it — your MCP " +
   "credential can't be sent that way, and file bytes don't fit in tool arguments. An upload can be an image (PNG, JPEG, GIF, WebP or SVG), audio, video, " +
-  "a PDF, an Office or OpenDocument file, or a text file. `upload` needs edit access and is good for one file. " +
+  "a PDF, an Office or OpenDocument file, or a text file. `upload` stores it as an attachment of the note, to be put in the note's " +
+  "content with edit_note; `space_file_upload` stores it in the library of the space the note is in when the file is sent and adds " +
+  "it to the note's references, with no edit_note needed. Both need edit access to the note and are good for one file. " +
   DOWNLOAD_PURPOSES_SENTENCE +
   " Tokens expire within 10 minutes (see `expiresAt`). The result has a ready `curl` " +
   "command: send the token only to that address, in the `Authorization` header.";
@@ -77,8 +84,13 @@ const SPACE_ITEM_ID = z.string().regex(UUID_RE).refine(noNul).transform(s => s.t
 export const createTransferTokenInputRw = {
   note_id: NOTE_ID.describe(NOTE_ID_DESCRIBE),
   purpose: z
-    .enum(["upload", "download", "space_file_download"])
-    .describe("`upload` stores one file for the note (then reference it with edit_note); " + DOWNLOAD_PURPOSES_DESCRIBE),
+    .enum(["upload", "space_file_upload", "download", "space_file_download"])
+    .describe(
+      "`upload` stores one file as an attachment of the note (then put it in the note's content with edit_note); " +
+        "`space_file_upload` stores one file in the library of the note's space and adds it to the note's references, with no " +
+        "edit_note needed; " +
+        DOWNLOAD_PURPOSES_DESCRIBE
+    ),
   space_item_id: SPACE_ITEM_ID.optional().describe(SPACE_ITEM_ID_DESCRIBE),
 };
 export const createTransferTokenInputRo = {
@@ -88,7 +100,7 @@ export const createTransferTokenInputRo = {
 };
 
 export const createTransferTokenOutput = {
-  purpose: z.enum(["upload", "download", "space_file_download"]),
+  purpose: z.enum(["upload", "space_file_upload", "download", "space_file_download"]),
   noteId: z.string(),
   token: z.string(),
   expiresAt: z.string().describe("When the token stops working (ISO 8601)."),
@@ -117,6 +129,35 @@ export const UPLOAD_NEXT =
   "A 409 `server_busy` means the server was busy and the token is used up: ask for a new token and retry. Once the server has started reading the file, a " +
   "rejection (for example 413: over the size limit, 415: not a supported type — an image (PNG, JPEG, GIF, WebP or SVG), audio, video, a PDF, an Office or OpenDocument file, or a text file) still uses the token up. If curl reports a connection error (a reset or a failed send) instead of a status, the server most likely refused the file — too large, not a supported type, or no room in the space — and the token is used up: check the file's size, type and the space's room before asking for a new token.";
 
+/**
+ * Wording is pinned by `test/mcp-transfer.test.ts`; the statuses are those of `POST /api/notes/:id/references/files` for the address as
+ * given, checked in `test/transfer-tokens.test.ts`. Before consumption (token unused): 403 (role, scope), 404 (role none), 429 (upload
+ * limiter, or bearerMiss in place of a 401), the 409s for no room and for 200 references. After it (token used up): anything once the
+ * body is read, including the transaction's 409 `reference_limit_reached` (references added while uploading), 404 (note trashed
+ * meanwhile, or moved to another space while the transaction waited for the note lock; a move earlier in the upload just stores the
+ * file in the new space; the one 404 not named in the text is the new file deleted before the reply was built) and 403 (role lost
+ * meanwhile). The connection-error advice says "retry with the same
+ * token" because a pre-check refusal closes the connection without consuming it, while a refusal mid-stream has already consumed it.
+ */
+export const SPACE_FILE_UPLOAD_NEXT =
+  "The reply is JSON `{item, reference}`: `item` is the file as stored in the library of the space the note is in (its `id`, " +
+  "`fileName`, `mime`, `size` and a few more fields) and `reference.id` is the note's new reference to it; list_note_references " +
+  "shows them as `itemId` and `referenceId`. The file is already among the note's references, so there is nothing to add with " +
+  "edit_note. The token is good for one upload until `expiresAt`. A 401 means the token can't be used (expired, already used, " +
+  "or revoked) — ask for a new one. A 403 or 429 doesn't use the token up (after a 429, wait a moment and retry), unless the " +
+  "403 is for a role lost while the file was uploading; a 404 means the note is gone or you can no longer see it, or it was " +
+  "moved to another space just as the server was storing the file, and one that comes while the file is uploading comes after " +
+  "the token was used up. A 409 `reference_limit_reached` means the note already " +
+  `has ${MAX_NOTE_REFERENCES} references, the most it can have: it doesn't use the token up unless the ${MAX_NOTE_REFERENCES}th was added while the file was ` +
+  "uploading, so once one has been removed, retry with the same token, and ask for a new one if that answers 401. A 409 " +
+  "`storage_quota_exceeded` means the note's storage space has no room for this file: don't retry until space has been freed, " +
+  "and then ask for a new token. A 409 `server_busy` means the server was busy and the token is used up: ask for a new token " +
+  "and retry. Once the server has started reading the file, a rejection (for example 413: over the size limit, 415: not a " +
+  "supported type — an image (PNG, JPEG, GIF, WebP or SVG), audio, video, a PDF, an Office or OpenDocument file, or a text " +
+  "file) still uses the token up. If curl reports a connection error (a reset or a failed send) instead of a status, the " +
+  `server most likely refused the file — too large, not a supported type, no room in the space, or the note already has ${MAX_NOTE_REFERENCES} ` +
+  "references: check those before retrying with the same token, and ask for a new one if that answers 401.";
+
 export const DOWNLOAD_NEXT =
   "Replace `<upload_id>` with the id from `/api/uploads/<id>` in the note's markdown. This token fetches the note's " +
   "attachments, any number of times until `expiresAt`; for a file from its space's library that the note references, " +
@@ -143,7 +184,7 @@ export const VIEWER_UPLOAD_MESSAGE = "You can read this note but not edit it, so
 export const REVOKED_MESSAGE = "This credential was revoked or expired while the request was being handled.";
 /** The "5" is a literal kept in step with `MAX_PENDING_UPLOAD_TOKENS` by assertions in `mcp-transfer.test.ts`. */
 export const TOO_MANY_PENDING_MESSAGE =
-  "This credential already has 5 unused upload tokens. Use them, or wait for them to expire (within 10 minutes), before asking for another.";
+  "This credential already has 5 unused upload tokens (of either upload purpose). Use them, or wait for them to expire (within 10 minutes), before asking for another.";
 
 /** Visible only to those who may view the space's usage (owner, manageGroup, site admin). */
 export function storageFullVisibleMessage(usedBytes: number, quotaBytes: number): string {
@@ -170,16 +211,17 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
   if (spaceFile && args.space_item_id === undefined) return toolError("invalid_body", SPACE_ITEM_ID_REQUIRED_MESSAGE);
   if (!spaceFile && args.space_item_id !== undefined) return toolError("invalid_body", SPACE_ITEM_ID_UNEXPECTED_MESSAGE);
 
-  if (args.purpose === "upload") {
+  const upload = isUploadPurpose(args.purpose);
+  if (upload) {
     const denied = requireWriteScope(ctx);
     if (denied !== null) return denied;
   }
 
   const access = await resolveNoteAccess(ctx.db, ctx.userId, args.note_id);
   if (access.role === "none") return toolError("not_found", NOTE_NOT_FOUND_MESSAGE);
-  if (args.purpose === "upload" && access.role === "viewer") return toolError("forbidden", VIEWER_UPLOAD_MESSAGE);
+  if (upload && access.role === "viewer") return toolError("forbidden", VIEWER_UPLOAD_MESSAGE);
 
-  if (args.purpose !== "upload" && !ctx.limiters.contentRead.consume(ctx.userId)) {
+  if (!upload && !ctx.limiters.contentRead.consume(ctx.userId)) {
     return toolError("too_many_requests", READ_RATE_LIMITED_MESSAGE);
   }
 
@@ -191,7 +233,7 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
     }
   }
 
-  if (args.purpose === "upload") {
+  if (upload) {
     const space = spaceOfNote(access);
     const usage = await readSpaceUsage(ctx.db, space);
     if (isSpaceFull(usage)) {
@@ -203,6 +245,10 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
           })
         : toolError("storage_quota_exceeded", STORAGE_FULL_HIDDEN_MESSAGE);
     }
+  }
+
+  if (args.purpose === "space_file_upload" && (await countNoteReferences(ctx.db, args.note_id)) >= MAX_NOTE_REFERENCES) {
+    return toolError("reference_limit_reached", REFERENCE_LIMIT_MESSAGE);
   }
 
   const token = generateTransferToken();
@@ -235,12 +281,19 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
     ctx.log.warn({ ...pgErrorSummary(err) }, "清理過期 transfer token 失敗");
   });
 
-  const upload = args.purpose === "upload";
-  const url = upload
-    ? `${ctx.publicOrigin}/api/notes/${result.noteId}/uploads`
-    : spaceFile
-      ? `${ctx.publicOrigin}/api/space-items/${args.space_item_id!}/file`
-      : `${ctx.publicOrigin}/api/uploads/<upload_id>`;
+  const path: Record<TransferPurpose, () => string> = {
+    upload: () => `/api/notes/${result.noteId}/uploads`,
+    space_file_upload: () => `/api/notes/${result.noteId}/references/files`,
+    download: () => "/api/uploads/<upload_id>",
+    space_file_download: () => `/api/space-items/${args.space_item_id!}/file`,
+  };
+  const next: Record<TransferPurpose, string> = {
+    upload: UPLOAD_NEXT,
+    space_file_upload: SPACE_FILE_UPLOAD_NEXT,
+    download: DOWNLOAD_NEXT,
+    space_file_download: SPACE_FILE_DOWNLOAD_NEXT,
+  };
+  const url = `${ctx.publicOrigin}${path[args.purpose]()}`;
   const curl = upload
     ? `curl -sS -X POST -H "Authorization: Bearer ${token}" -F "file=@<path-to-file>" "${url}"`
     : `curl -sS -H "Authorization: Bearer ${token}" -o <output-file> "${url}"`;
@@ -252,6 +305,6 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
     url,
     method: upload ? "POST" : "GET",
     curl,
-    next: upload ? UPLOAD_NEXT : spaceFile ? SPACE_FILE_DOWNLOAD_NEXT : DOWNLOAD_NEXT,
+    next: next[args.purpose],
   });
 }

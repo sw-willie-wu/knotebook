@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { consumeTransferToken } from "../auth/consume-transfer-token.js";
 import type { UserGate } from "../auth/session.js";
-import { createTransferAuth } from "../auth/transfer-auth.js";
+import { createTransferAuth, TRANSFER_OTHER_NOTE_MESSAGE } from "../auth/transfer-auth.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError, sendStorageQuotaExceeded } from "../http/errors.js";
 import { TxAbort } from "../http/tx-abort.js";
@@ -17,7 +18,7 @@ import {
   uploadKindOfMime,
   type UploadResponseDto,
 } from "@knotebook/shared";
-import { transferTokens, uploads } from "../db/schema.js";
+import { uploads } from "../db/schema.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { resolveNoteAccess, resolveRole, UUID_RE } from "../notes/service.js";
 import type { NotificationHub } from "../notifications/hub.js";
@@ -78,7 +79,7 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
 
       // Before the role check: a token for note A used on note B always gets the same 403, so B's existence isn't leaked. DB ids are lowercase, UUID_RE accepts uppercase.
       if (transfer !== undefined && transfer.noteId !== noteId.toLowerCase()) {
-        sendError(refuse(reply), 403, "forbidden", "This transfer token is for a different note.");
+        sendError(refuse(reply), 403, "forbidden", TRANSFER_OTHER_NOTE_MESSAGE);
         return;
       }
 
@@ -101,17 +102,9 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
       // Before consuming the token, so a refusal for room doesn't burn it.
       if (!(await precheckUploadRoom(deps.db, request, reply, spaceOfNote(access)))) return;
 
-      // Two concurrent uses of one token: the row lock makes the later UPDATE see consumed_at set → 0 rows → 401, before any body is read. Expiry uses DB now() like the authentication query.
-      if (transfer !== undefined) {
-        const consumed = await deps.db
-          .update(transferTokens)
-          .set({ consumedAt: sql`now()` })
-          .where(and(eq(transferTokens.id, transfer.id), isNull(transferTokens.consumedAt), sql`${transferTokens.expiresAt} > now()`))
-          .returning({ id: transferTokens.id });
-        if (consumed.length === 0) {
-          transferAuth.rejectInvalid(request, reply);
-          return;
-        }
+      if (transfer !== undefined && !(await consumeTransferToken(deps.db, transfer.id))) {
+        transferAuth.rejectInvalid(request, reply);
+        return;
       }
     }
 
