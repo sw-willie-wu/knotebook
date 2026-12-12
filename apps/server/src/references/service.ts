@@ -6,6 +6,7 @@ import type { GroupTestHook } from "../groups/test-hook.js";
 import { TxAbort } from "../http/tx-abort.js";
 import { UUID_RE } from "../notes/service.js";
 import {
+  EDIT_NOT_FOUND_MESSAGE,
   REFERENCE_BUSY_MESSAGE,
   REFERENCE_NOT_FOUND_MESSAGE,
   REFERENCE_NOTE_NOT_FOUND_MESSAGE,
@@ -22,6 +23,7 @@ import {
   type ReferenceActor,
   type ReferenceTargetInput,
 } from "./tx/write.js";
+import { revertReferenceEventInTx } from "./tx/revert.js";
 
 export interface ReferenceServiceDeps { db: Db; storageLockTimeoutMs: number; groupTestHook?: GroupTestHook }
 export type ReferenceWriteOutcome<T> = { ok: true; value: T } | { ok: false; status: number; code: ErrorCode; message: string };
@@ -87,4 +89,15 @@ export async function addLinkReference(
     lockTimeoutMs: deps.storageLockTimeoutMs,
   };
   return runWithRetry(() => deps.db.transaction(tx => addLinkReferenceInTx(tx, txInput, deps.groupTestHook)));
+}
+
+/** The caller checks edit access first, as for a content-edit revert; the transaction checks it again under the note lock. */
+export async function revertReferenceEvent(
+  deps: Pick<ReferenceServiceDeps, "db">,
+  input: { noteId: string; eventId: string; actor: ReferenceActor },
+): Promise<ReferenceWriteOutcome<{ editId: string }>> {
+  if (!UUID_RE.test(input.noteId)) return fail(404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+  if (!UUID_RE.test(input.eventId)) return fail(404, "not_found", EDIT_NOT_FOUND_MESSAGE);
+  const txInput = { noteId: input.noteId.toLowerCase(), eventId: input.eventId.toLowerCase(), actor: input.actor };
+  return runWithRetry(() => deps.db.transaction(tx => revertReferenceEventInTx(tx, txInput)));
 }

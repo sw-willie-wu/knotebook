@@ -151,6 +151,7 @@ describe("transaction structure guard (#175)", () => {
         "storage/tx/quota.ts",
         "references/tx/write.ts",
         "references/tx/events.ts",
+        "references/tx/revert.ts",
         "space-items/tx/links.ts",
         "space-items/tx/insert-file.ts",
         "space-items/tx/library.ts",
@@ -226,7 +227,7 @@ describe("transaction structure guard (#175)", () => {
       { f: "mcp/tools/post-comment.ts", all: 1, inTx: 1 }, // post a comment (postCommentInTx)
       { f: "knowledge/index-query.ts", all: 1, inTx: 1 }, // knowledge index snapshot read
       { f: "routes/knowledge-fields.ts", all: 1, inTx: 1 }, // site knowledge field settings (writeSiteKnowledgeFieldsInTx)
-      { f: "references/service.ts", all: 3, inTx: 3 }, // note references: add (addReferencesInTx), remove (removeReferenceInTx), add link (addLinkReferenceInTx)
+      { f: "references/service.ts", all: 4, inTx: 4 }, // note references: add (addReferencesInTx), remove (removeReferenceInTx), add link (addLinkReferenceInTx), revert an agent change (revertReferenceEventInTx)
       { f: "routes/references.ts", all: 1, inTx: 1 }, // upload a file into the note's space library and reference it (insertNoteSpaceFileInTx)
       { f: "routes/space-items.ts", all: 4, inTx: 4 }, // library page: add a link (addLibraryLinkInTx), upload (insertLibraryFileInTx), rename a link (renameLinkInTx), delete an item (deleteSpaceItemInTx)
     ]);

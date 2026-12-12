@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import type { NoteEditDto, NoteEditResultDto } from "@knotebook/shared";
+import type { NoteEditDto, NoteEditResultDto, NoteReferenceRevertResultDto } from "@knotebook/shared";
 import { api } from "./client";
 
 export const NOTE_EDITS_QUERY_KEY = (noteId: string) => ["note-edits", noteId] as const;
@@ -20,7 +20,7 @@ export function useRevertEdit(noteId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (editId: string) =>
-      api<NoteEditResultDto>(
+      api<NoteEditResultDto | NoteReferenceRevertResultDto>(
         `/api/notes/${encodeURIComponent(noteId)}/edits/${encodeURIComponent(editId)}/revert`,
         { method: "POST" },
       ),

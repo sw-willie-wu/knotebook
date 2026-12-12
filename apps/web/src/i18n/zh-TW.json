@@ -549,16 +549,6 @@
       "stale": "原文已變更。"
     }
   },
-  "aiEdits": {
-    "title": "這篇筆記的 AI 修改",
-    "empty": "尚無 AI 修改紀錄。",
-    "revert": "撤回",
-    "reverted": "已撤回過",
-    "stale": "無法撤回：這段內容已被修改，或已切到其他版本",
-    "revertRecord": "撤回紀錄本身無法撤回",
-    "retentionNote": "僅保留最近 {{count}} 筆",
-    "revertOk": "撤回完成。"
-  },
   "public": {
     "readonly": "唯讀",
     "invalidLink": "連結不存在或已失效",
@@ -917,6 +907,8 @@
     "link_limit_reached": "這個空間已有 10,000 個連結，先移除再加。",
     "invalid_url": "無法加入這個連結。請用 http 或 https 網址，不要帶帳號密碼，長度不超過 2,000 字元。",
     "invalid_title": "連結標題最多 200 字元。",
+    "reference_gone": "這筆變更加入的參考已經被移除，沒有東西可以撤回。",
+    "cannot_restore": "無法加回被移除的參考：項目已不存在或不在這個空間、你沒有權限、這篇已參考它，或已達 200 筆參考。",
     "fallback": "發生未預期的錯誤。"
   }
 }
