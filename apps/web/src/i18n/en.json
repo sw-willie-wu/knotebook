@@ -146,6 +146,7 @@
       "moveRemovesPeople_other": "Per-person sharing with {{count}} people is removed: {{names}}. Anyone not in the group loses access.",
       "moveClosesPublicLink": "Its public link will be turned off.",
       "moveUrlChange": "Its address changes to /g/…; the old address forwards to the new one for a month.",
+      "moveSpaceFiles": "If other notes use this note's attachments, people without access after the move can't see them there. The notes, files and links it references don't move with it.",
       "moveOwnership": "You will no longer own it — what you can do with it then depends on your role in the group.",
       "moveClearsVersions": "Its version history and comments are cleared and don't come back.",
       "keepVersions": "Bring its version history and comments along",

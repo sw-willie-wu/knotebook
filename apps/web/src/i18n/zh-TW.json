@@ -146,6 +146,7 @@
       "moveRemovesPeople_other": "{{count}} 位分享對象的逐人分享會被移除：{{names}}；不在這個群組裡的人會失去存取。",
       "moveClosesPublicLink": "公開連結會被關閉。",
       "moveUrlChange": "網址會改為 /g/…，舊網址一個月內自動轉到新網址。",
+      "moveSpaceFiles": "這篇的附件若被其他筆記引用，搬移後沒有權限的人會看不到；參考的筆記、檔案與連結不會跟著搬移。",
       "moveOwnership": "你將不再是擁有者，權限改由你在群組的角色決定。",
       "moveClearsVersions": "版本歷史和留言會被清空，且無法復原。",
       "keepVersions": "連同版本歷史和留言一起搬",

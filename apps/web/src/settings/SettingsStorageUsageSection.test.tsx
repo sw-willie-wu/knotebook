@@ -82,6 +82,19 @@ describe("SettingsStorageUsageSection (#247)", () => {
     expect(barWidth("audio")).toBe("0%");
   });
 
+  it("space files get their own row last in by-type, and the bar shares sum to 100%", async () => {
+    renderPage({ usedBytes: 4 * MiB, quotaBytes: null, planName: "Big", byKind: { image: 2 * MiB, audio: 0, video: 0, document: 0, other: 0 }, spaceFileBytes: 2 * MiB, content: { noteBytes: 0, historyBytes: 0 } });
+    const spaceRow = await screen.findByTestId("by-kind-spaceFiles");
+    expect(within(spaceRow).getByText("Space files")).toBeInTheDocument();
+    expect(within(spaceRow).getByText("2 MB")).toBeInTheDocument();
+    expect(barWidth("spaceFiles")).toBe("50%");
+    expect(barWidth("image")).toBe("50%");
+    const rows = screen.getAllByTestId(/^by-kind-(?!bar)/);
+    expect(rows[rows.length - 1]).toBe(spaceRow);
+    const sum = ["note", "image", "audio", "video", "document", "spaceFiles"].reduce((acc, kind) => acc + parseFloat(barWidth(kind)!), 0);
+    expect(sum).toBeCloseTo(100, 5);
+  });
+
   it("kinds sum to 0 -> all five shown rows are 0% (must not be NaN)", async () => {
     renderPage({ usedBytes: 0, quotaBytes: 2048 * MiB, planName: "Basic", byKind: { image: 0, audio: 0, video: 0, document: 0, other: 0 }, spaceFileBytes: 0, content: { noteBytes: 0, historyBytes: 0 } });
     await screen.findByTestId("by-kind-image");

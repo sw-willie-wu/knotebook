@@ -585,7 +585,8 @@
         "audio": "音訊",
         "video": "影片",
         "document": "文件",
-        "other": "其他"
+        "other": "其他",
+        "spaceFiles": "空間資料"
       },
       "currentBackups": "目前備份",
       "versionsTitle": "版本歷史",
