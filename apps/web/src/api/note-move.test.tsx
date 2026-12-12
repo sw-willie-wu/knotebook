@@ -233,6 +233,13 @@ describe("applyMovedNote / refetchAfterFailure (shared by batch)", () => {
     expect(keysOf(invSpy as never)).toContainEqual(["notes"]);
   });
 
+  it("applyMovedNote: invalidates the note's references (a group to group move keeps the page mounted)", () => {
+    const client = makeClient();
+    const invSpy = vi.spyOn(client, "invalidateQueries");
+    applyMovedNote(client, ID, noteDto({ groupId: GID }));
+    expect(keysOf(invSpy as never)).toContainEqual(["references", ID]);
+  });
+
   it("refetchAfterFailure: note is invalidated only after both the shares and public-link invalidations resolve", async () => {
     const client = makeClient();
     const releases: Record<string, () => void> = {};

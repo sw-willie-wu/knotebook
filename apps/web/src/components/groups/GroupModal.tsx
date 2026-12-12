@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { isSpaceLibraryMember } from "@knotebook/shared";
 import { Navigate, Outlet, useLocation, useNavigate, useParams, type Location } from "react-router";
 import { ApiFail } from "@/api/client";
 import { useGroups } from "@/api/groups";
@@ -56,6 +57,8 @@ export function GroupModal() {
     { to: base, label: t("groups.nav.members"), end: true },
     { to: `${base}/roles`, label: t("groups.nav.roles") },
     ...(group?.canManageGroup === true ? [{ to: `${base}/tags`, label: t("tags.manage.nav") }] : []),
+    // Not `canManageGroup`: it includes site admins, who aren't library members unless they hold the group permissions themselves.
+    ...(group?.myRole && isSpaceLibraryMember(group.myRole.permissions) ? [{ to: `${base}/references`, label: t("groups.nav.references") }] : []),
     { to: `${base}/storage`, label: t("groups.nav.storage") },
     { to: `${base}/about`, label: t("groups.nav.about") },
   ];

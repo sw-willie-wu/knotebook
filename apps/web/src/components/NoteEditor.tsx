@@ -78,8 +78,10 @@ import { AiSessionProvider } from "@/components/ai/AiSession";
 import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } from "@/lib/note-size-guard";
 import { CornerStack, useCornerStackBubbles } from "@/components/CornerStack";
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
+import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
 import { ViewerCommentToolbar } from "@/components/comments/ViewerCommentToolbar";
 import { useComments } from "@/lib/comments-context";
+import { useReferences } from "@/lib/references-context";
 import { useVersions } from "@/lib/versions-context";
 import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { notifyEditorEditable, registerEditor } from "@/lib/tour-bridge";
@@ -116,6 +118,7 @@ import { useOutlineHeadings } from "@/components/outline/use-outline-headings";
 
 const VersionsPanel = preloadableLazy(() => import("@/components/versions/VersionsLazy").then((m) => m.VersionsPanel));
 const CommentsPanel = preloadableLazy(() => import("@/components/comments/CommentsLazy").then((m) => m.CommentsPanel));
+const ReferencesPanel = preloadableLazy(() => import("@/components/references/ReferencesLazy").then((m) => m.ReferencesPanel));
 
 export { collabUserColor };
 
@@ -456,14 +459,16 @@ export function NoteEditor({
   const { resolvedTheme } = useTheme();
   const { panelOpen: versionsPanelOpen, enabled: versionsEnabled } = useVersions();
   const { panelOpen: commentsPanelOpen, enabled: commentsEnabled } = useComments();
-  // Both panels share the right-hand slot, its width setting and its floating rules; at most one is open.
-  const panelOpen = versionsPanelOpen || commentsPanelOpen;
+  const { panelOpen: referencesPanelOpen, enabled: referencesEnabled } = useReferences();
+  // The panels share the right-hand slot, its width setting and its floating rules; at most one is open.
+  const panelOpen = versionsPanelOpen || commentsPanelOpen || referencesPanelOpen;
   useEffect(() => {
-    if (!panelOpen || !versionsEnabled || !commentsEnabled) return;
-    // A bubble switches to the other panel: unloaded, the slot would stay empty while its chunk loads.
-    VersionsPanel.preload();
-    CommentsPanel.preload();
-  }, [panelOpen, versionsEnabled, commentsEnabled]);
+    if (!panelOpen) return;
+    // A bubble switches to another panel: unloaded, the slot would stay empty while its chunk loads.
+    if (versionsEnabled) VersionsPanel.preload();
+    if (commentsEnabled) CommentsPanel.preload();
+    if (referencesEnabled) ReferencesPanel.preload();
+  }, [panelOpen, versionsEnabled, commentsEnabled, referencesEnabled]);
   const cornerBubbles = useCornerStackBubbles().count;
   const panelWidth = useVersionsPanelWidth();
   // floating panel (640-1279: the versions panel floats over the note): top edge leaves room for the header (`floating-panel.ts`)
@@ -827,6 +832,13 @@ export function NoteEditor({
             <CommentsLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
               <CommentsPanel doc={doc} width={panelWidth.width} onWidthChange={panelWidth.onChange} />
             </CommentsLazyBoundary>
+          </div>
+        )}
+        {referencesPanelOpen && (
+          <div data-references-panel-slot="" className="contents">
+            <ReferencesLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
+              <ReferencesPanel width={panelWidth.width} onWidthChange={panelWidth.onChange} />
+            </ReferencesLazyBoundary>
           </div>
         )}
         {mobileToolbar && <MobileEditToolbar editor={editor} onCreateLink={openLinkDialog} />}

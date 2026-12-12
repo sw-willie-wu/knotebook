@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filePreviewKind, isPlainClick, isSiteUploadUrl } from "./file-preview-target";
+import { filePreviewKind, isPlainClick, isSiteUploadUrl, previewNameOf } from "./file-preview-target";
 
 const BASE = "https://notes.example/notes/n1";
 
@@ -27,6 +27,9 @@ describe("isSiteUploadUrl", () => {
     "/api/public/notes/TOKEN/uploads/u1",
     "/api/public/notes/alice/my-note/uploads/u1",
     "/api/trash/n1/uploads/u1",
+    "/api/space-items/i1/file",
+    "/api/space-items/i1/file?note=n1",
+    "https://notes.example/api/space-items/i1/file?note=n1",
   ])("%s is one of this site's upload URLs", (href) => {
     expect(isSiteUploadUrl(href, BASE)).toBe(true);
   });
@@ -43,6 +46,10 @@ describe("isSiteUploadUrl", () => {
     "/api/trash/a/b/uploads/u1",
     "/api/trash/uploads/u1",
     "/uploads/u1",
+    "https://other.example/api/space-items/i1/file",
+    "/api/space-items/i1/referrers",
+    "/api/space-items/i1",
+    "/api/space-items/i1/file/x",
     "javascript:alert(1)",
     "",
   ])("%s is not", (href) => {
@@ -66,5 +73,20 @@ describe("isPlainClick", () => {
     ["middle button", { button: 1 }],
   ] as const)("%s keeps the browser's default", (_label, init) => {
     expect(isPlainClick(click({ button: 0, ...init }))).toBe(false);
+  });
+});
+
+describe("previewNameOf", () => {
+  it("prefers the name attribute over the link text", () => {
+    const a = document.createElement("a");
+    a.setAttribute("data-file-preview-name", "plan.pdf");
+    a.textContent = "plan.pdf 1.2 MB";
+    expect(previewNameOf(a)).toBe("plan.pdf");
+  });
+
+  it("falls back to the link text", () => {
+    const a = document.createElement("a");
+    a.textContent = "plan.pdf";
+    expect(previewNameOf(a)).toBe("plan.pdf");
   });
 });

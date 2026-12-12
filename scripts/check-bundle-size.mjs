@@ -66,6 +66,13 @@ export const COMMENTSLAZY_RE = /^CommentsLazy-[A-Za-z0-9_-]+\.js$/;
 // A comments.* key that lives only in comments.en.json: in entry or NotePage means comments-strings is statically imported there, and it must
 // stay reachable from the CommentsLazy chunk or the panel would render raw keys.
 export const COMMENTS_I18N_MARKER = 'answeredDeleted';
+// Presence only catches the whole group merging back or a rename; REFERENCES_I18N_MARKER catches a static import of one panel module or the strings.
+export const REFERENCESLAZY_RE = /^ReferencesLazy-[A-Za-z0-9_-]+\.js$/;
+// A references.* key that lives only in references.en.json: in entry or NotePage means references-strings is statically imported there, and it
+// must stay reachable from the ReferencesLazy chunk or the panel would render raw keys.
+export const REFERENCES_I18N_MARKER = 'removeOnlyHint';
+// A spaceLibrary.* key that lives only in space-library.en.json: in entry or NotePage means space-library-strings is statically imported there.
+export const SPACE_LIBRARY_I18N_MARKER = 'referrersLoading';
 // Presence only catches the whole group merging back or a rename; NOTIFICATIONS_I18N_MARKER catches a static import of the list or its strings.
 export const NOTIFICATIONSLAZY_RE = /^NotificationsLazy-[A-Za-z0-9_-]+\.js$/;
 // A notifications.* key that lives only in notifications.en.json: in entry or NotePage means notifications-strings is statically imported there,
@@ -412,6 +419,38 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     );
   }
 
+  const referencesChunks = names.filter(name => REFERENCESLAZY_RE.test(name));
+  if (referencesChunks.length === 0) {
+    throw new Error(
+      `找不到參考資料面板的 lazy chunk（ReferencesLazy-<hash>.js）——最可能的原因是參考資料面板被 ` +
+        `\`lazy(() => import("@/components/references/ReferencesLazy"))\` 以外的地方靜態 import、整組併回 NotePage／entry；` +
+        `若是 rollup 改了 chunk 命名慣例，請更新本檢查的 pattern，不要刪檢查`
+    );
+  }
+  for (const name of [entryName, ...notePageChunks]) {
+    if (readFileSync(join(assetsDir, name), 'utf8').includes(REFERENCES_I18N_MARKER)) {
+      throw new Error(
+        `${name} 含參考資料字串包的鍵名 ${REFERENCES_I18N_MARKER}——\`@/i18n/references-strings\`（或 import 它的參考資料模組）被靜態 import；` +
+          `參考資料面板與字串包只能經 ReferencesLazy 載入`
+      );
+    }
+  }
+  const referencesReach = referencesChunks.flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]);
+  if (!referencesReach.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(REFERENCES_I18N_MARKER))) {
+    throw new Error(
+      `參考資料面板的 chunk [${referencesChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${REFERENCES_I18N_MARKER}——參考資料字串包沒跟著面板載入` +
+        `（或鍵改名了，請同步更新 REFERENCES_I18N_MARKER）`
+    );
+  }
+
+  for (const name of [entryName, ...notePageChunks]) {
+    if (readFileSync(join(assetsDir, name), 'utf8').includes(SPACE_LIBRARY_I18N_MARKER)) {
+      throw new Error(
+        `${name} 含空間資料庫字串包的鍵名 ${SPACE_LIBRARY_I18N_MARKER}——\`@/i18n/space-library-strings\` 被 entry 或 NotePage 靜態 import；空間資料庫字串包只能由管理頁的 lazy chunk 載入`
+      );
+    }
+  }
+
   const notificationsChunks = names.filter(name => NOTIFICATIONSLAZY_RE.test(name));
   if (notificationsChunks.length === 0) {
     throw new Error(
@@ -624,7 +663,7 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     throw new Error(`沒有任何 lazy chunk 含數學式字串包的鍵值 ${MATH_I18N_PACK_SHAPE}——math.*.json 的內容沒進包（或鍵改名了，請同步更新 MATH_I18N_MARKER）`);
   }
 
-  return { entryName, entryBytes, notePageChunks, mermaidChunks, shikiChunks, adminSectionsChunks, versionsChunks, presentationChunks, trashChunks, selectChunks, folderChunks, shortcutsChunks, tourChunks, managementChunks, bodySearchChunks, commentsChunks, notificationsChunks, uploadsChunks, avatarEncodeChunks, groupDialogChunks, katexChunks };
+  return { entryName, entryBytes, notePageChunks, mermaidChunks, shikiChunks, adminSectionsChunks, versionsChunks, presentationChunks, trashChunks, selectChunks, folderChunks, shortcutsChunks, tourChunks, managementChunks, bodySearchChunks, commentsChunks, referencesChunks, notificationsChunks, uploadsChunks, avatarEncodeChunks, groupDialogChunks, katexChunks };
 }
 
 // Separate from checkBundleSize: its fixtures stand in for NotePage with a bare chunk.
@@ -679,6 +718,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         `${result.managementChunks.join(', ')}（entry 不含 ${MANAGEMENT_I18N_MARKERS.join('、')}）、` +
         `${result.bodySearchChunks.join(', ')}（entry 不含 ${BODY_SEARCH_MARKER}）、` +
         `${result.commentsChunks.join(', ')}（entry 與 NotePage 不含 ${COMMENTS_I18N_MARKER}）、` +
+        `${result.referencesChunks.join(', ')}（entry 與 NotePage 不含 ${REFERENCES_I18N_MARKER}）、` +
         `${result.notificationsChunks.join(', ')}（entry 與 NotePage 不含 ${NOTIFICATIONS_I18N_MARKER}）、` +
         `${result.uploadsChunks.join(', ')}（entry 與 NotePage 不含 ${UPLOAD_LIST_I18N_MARKER}；entry 不含 ${JSON.stringify(UPLOAD_RUNNER_MARKER)}）、` +
         `NotePage 帶著 ${NOTEPAGE_STRING_MARKERS.join('、')}（entry 不含）、` +

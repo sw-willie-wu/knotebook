@@ -4,6 +4,7 @@ import i18n from "@/i18n";
 import { selectedValue } from "@/test/ui-select";
 import type { Location } from "react-router";
 import { dismissAllToasts } from "@/components/ui/toast";
+import { customRole, groupDto } from "@/test/fixtures";
 import {
   BG_NOTE,
   GROUP_ADMIN,
@@ -33,7 +34,7 @@ describe("GroupModal (/groups/:id/*, #247)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("five-item navigation for a role that can manage the group (nav accessible name = group name): Members/Roles/Tags/Storage/About, hrefs in order; at /groups/:id Members is aria-current", async () => {
+  it("six-item navigation for a role that can manage the group (nav accessible name = group name): Members/Roles/Tags/References/Storage/About, hrefs in order; at /groups/:id Members is aria-current", async () => {
     renderGroupRoute(`/groups/${GROUP_ADMIN.id}`, groupFetch(() => [GROUP_ADMIN], () => [member(ME.id, ME.email, "Me", ADMIN_ROLE)]));
     const dialog = await screen.findByRole("dialog", { name: "Team Alpha" });
     const nav = within(dialog).getByRole("navigation", { name: "Team Alpha" });
@@ -42,10 +43,31 @@ describe("GroupModal (/groups/:id/*, #247)", () => {
       ["Members", `/groups/${GROUP_ADMIN.id}`],
       ["Roles", `/groups/${GROUP_ADMIN.id}/roles`],
       ["Tags", `/groups/${GROUP_ADMIN.id}/tags`],
+      ["References", `/groups/${GROUP_ADMIN.id}/references`],
       ["Storage", `/groups/${GROUP_ADMIN.id}/storage`],
       ["About", `/groups/${GROUP_ADMIN.id}/about`],
     ]);
     expect(within(nav).getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("group nav shows References only for library members; hidden for read-only, manage-without-read and non-member site admins", async () => {
+    const perms = (over: Partial<ReturnType<typeof customRole>["permissions"]>) => customRole({ permissions: { ...customRole().permissions, ...over } });
+    const cases: Array<[string, ReturnType<typeof groupDto>, boolean]> = [
+      ["editor", groupDto({ id: GROUP_ADMIN.id, name: "Team Alpha" }, perms({ read: true, edit: true })), true],
+      ["manage with read", groupDto({ id: GROUP_ADMIN.id, name: "Team Alpha" }, perms({ read: true, manageGroup: true })), true],
+      ["read only", groupDto({ id: GROUP_ADMIN.id, name: "Team Alpha" }, perms({ read: true })), false],
+      ["manage without read", groupDto({ id: GROUP_ADMIN.id, name: "Team Alpha" }, perms({ read: false, manageGroup: true })), false],
+      ["non-member site admin", { ...groupDto({ id: GROUP_ADMIN.id, name: "Team Alpha" }, null), canManageGroup: true }, false],
+    ];
+    for (const [label, group, shown] of cases) {
+      const view = renderGroupRoute(`/groups/${group.id}`, groupFetch(() => [group]));
+      const dialog = await screen.findByRole("dialog", { name: "Team Alpha" });
+      await within(dialog).findByRole("heading", { level: 1, name: "Members" });
+      const nav = within(dialog).getByRole("navigation", { name: "Team Alpha" });
+      expect(within(nav).queryByRole("link", { name: "References" }) !== null, label).toBe(shown);
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("Members carries end: at /groups/:id/roles Members is not aria-current (Roles is)", async () => {
@@ -188,7 +210,7 @@ describe("GroupAboutSection (/groups/:id/about, #247)", () => {
     expect(del.className).not.toMatch(/(^|\s)(bg-destructive|text-destructive)(\s|$)/);
   });
 
-  it("without canManageGroup: the name is read-only (plain text, no input, no Save name); no Delete group; the four nav items are unchanged (not hidden)", async () => {
+  it("without canManageGroup: the name is read-only (plain text, no input, no Save name); no Delete group; the nav items are unchanged (not hidden)", async () => {
     const dialog = await openAbout(
       `/groups/${GROUP_MEMBER.id}/about`,
       groupFetch(() => [GROUP_MEMBER], () => [member("u-a", "a@example.com", "A", ADMIN_ROLE), member(ME.id, ME.email, "Me", MEMBER_ROLE)]),
@@ -199,7 +221,7 @@ describe("GroupAboutSection (/groups/:id/about, #247)", () => {
     // `:not(.sr-only)`: the shell's sr-only DialogDescription defaults to the title and is also a <p> whose content is the group name (ManagementShell)
     expect(within(dialog).getByText("Team Beta", { selector: "p:not(.sr-only)" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Delete group" })).not.toBeInTheDocument();
-    expect(within(within(dialog).getByRole("navigation", { name: "Team Beta" })).getAllByRole("link")).toHaveLength(4);
+    expect(within(within(dialog).getByRole("navigation", { name: "Team Beta" })).getAllByRole("link")).toHaveLength(5);
   });
 
   it("where to go after leaving (three cases): background is another page -> back to the background; background is this group's note (including an uppercase id) -> /; no background -> /; never to /settings/*", async () => {

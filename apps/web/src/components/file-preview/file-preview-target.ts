@@ -12,8 +12,18 @@ export interface FilePreviewRequest {
 /** The name link `collab/upload-block-status.ts` puts on file blocks; its text is the block's name. */
 export const FILE_NAME_LINK = '.bn-block-content[data-content-type="file"] .bn-file-name a[href]';
 
-// Same shapes as the member, public and trash-preview upload routes; one segment per path part, so nothing else under /api/ matches.
-const UPLOAD_PATH = /^\/api\/(?:uploads|public\/notes\/[^/]+(?:\/[^/]+)?\/uploads|trash\/[^/]+\/uploads)\/[^/]+$/;
+export const PREVIEW_LINK_ATTR = "data-file-preview";
+const PREVIEW_NAME_ATTR = "data-file-preview-name";
+
+export const FILE_PREVIEW_LINK = `${FILE_NAME_LINK}, a[href][${PREVIEW_LINK_ATTR}]`;
+
+/** The name attribute exists because a link's text can carry more than the name (a size line). */
+export function previewNameOf(link: HTMLAnchorElement): string {
+  return link.getAttribute(PREVIEW_NAME_ATTR) ?? link.textContent ?? "";
+}
+
+// Same shapes as the member, public and trash-preview upload routes and the space-item file route; one segment per path part, so nothing else under /api/ matches.
+const UPLOAD_PATH = /^\/api\/(?:uploads|public\/notes\/[^/]+(?:\/[^/]+)?\/uploads|trash\/[^/]+\/uploads)\/[^/]+$|^\/api\/space-items\/[^/]+\/file$/;
 
 export function isSiteUploadUrl(href: string, base: string = window.location.href): boolean {
   if (href === "") return false;

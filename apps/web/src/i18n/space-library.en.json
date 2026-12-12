@@ -1,0 +1,84 @@
+{
+  "spaceLibrary": {
+    "description": "Files and links that notes in this space can reference. Removing a reference from a note never deletes anything here.",
+    "tabs": {
+      "label": "Library",
+      "files": "Files",
+      "links": "Links"
+    },
+    "files": {
+      "upload": "Upload files",
+      "search": "Search file names",
+      "searchLabel": "Search files",
+      "typeLabel": "Type",
+      "sortLabel": "Sort by",
+      "empty": "No files yet.",
+      "noMatch": "No files match.",
+      "uploadFailed": "{{name}}: {{reason}}",
+      "dismiss": "Dismiss",
+      "uploading": "Uploading {{name}}",
+      "queued": "Waiting",
+      "unnamed": "Unnamed file",
+      "types": {
+        "all": "All types",
+        "document": "Documents",
+        "image": "Images",
+        "media": "Audio and video",
+        "other": "Other"
+      },
+      "sorts": {
+        "created": "Newest first",
+        "size": "Largest first"
+      }
+    },
+    "links": {
+      "add": "Add a link",
+      "url": "Address",
+      "title": "Title (optional)",
+      "titlePlaceholder": "Shows the address if left empty",
+      "hint": "Links are only stored; the page's content isn't fetched. An address that is already in the library is reused.",
+      "submit": "Add",
+      "cancel": "Cancel",
+      "reused": "That address is already in the library, so the existing link was kept.",
+      "added": "Link added.",
+      "invalid": "That isn't a valid web address.",
+      "scheme": "Only http and https links can be added.",
+      "credentials": "Links can't contain a user name or password.",
+      "tooLong": "Links can be at most 2,000 characters.",
+      "titleInvalid": "Titles can be at most 200 characters and can't contain unsupported characters.",
+      "search": "Search titles and addresses",
+      "searchLabel": "Search links",
+      "sortLabel": "Sort by",
+      "empty": "No links yet.",
+      "noMatch": "No links match.",
+      "rename": "Edit title",
+      "renameLabel": "Title of {{name}}",
+      "save": "Save",
+      "sorts": {
+        "created": "Newest first",
+        "title": "Title"
+      }
+    },
+    "item": {
+      "open": "Open",
+      "openNewTab": "Open in new tab",
+      "referrers": "Referenced by",
+      "hideReferrers": "Hide referencing notes",
+      "referrersLoading": "Loading…",
+      "referrersNone": "No note references this.",
+      "hidden_one": "{{count}} more note you can't access",
+      "hidden_other": "{{count}} more notes you can't access",
+      "trashBadge": "Trash",
+      "uploadedBy": "{{handle}}",
+      "delete": "Delete"
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "description": "Deleting doesn't move it to the trash and can't be undone. Notes that reference it lose that reference.",
+      "referrersTitle": "Notes that reference it",
+      "confirm": "Delete",
+      "cancel": "Cancel"
+    },
+    "more": "Show more"
+  }
+}

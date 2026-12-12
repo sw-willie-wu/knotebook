@@ -1,11 +1,14 @@
 import { useId, useLayoutEffect, useState, type CSSProperties, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useCommentUnreadCount } from "@/api/comments";
+import { useNoteReferences } from "@/api/references";
 import { Button } from "@/components/ui/button";
 import { FROSTED_SURFACE } from "@/components/ui/frosted";
 import { ChevronDown, ChevronUp, History, MessageSquare } from "@/components/ui/icons";
+import { BookMarked } from "@/components/ui/icon-book-marked";
 import { useComments } from "@/lib/comments-context";
 import { useIsPhone } from "@/lib/layout-tiers";
+import { useReferences } from "@/lib/references-context";
 import { cn } from "@/lib/utils";
 import { useVersions } from "@/lib/versions-context";
 import { tourTarget } from "@/lib/tour-targets";
@@ -23,33 +26,38 @@ const BUBBLE_PRESSED = "aria-pressed:bg-brand-soft-strong supports-[backdrop-fil
 export function useCornerStackBubbles(): {
   versions: boolean;
   comments: boolean;
+  references: boolean;
   expanded: boolean;
   count: number;
 } {
   const versions = useVersions();
   const comments = useComments();
+  const references = useReferences();
   const phone = useIsPhone();
   const [expanded] = useCornerStackExpanded();
   const v = !phone && versions.enabled;
   const c = !phone && comments.enabled;
-  const bubbles = (v ? 1 : 0) + (c ? 1 : 0);
-  return { versions: v, comments: c, expanded, count: bubbles === 0 ? 0 : 1 + (expanded ? bubbles : 0) };
+  const r = !phone && references.enabled;
+  const bubbles = (v ? 1 : 0) + (c ? 1 : 0) + (r ? 1 : 0);
+  return { versions: v, comments: c, references: r, expanded, count: bubbles === 0 ? 0 : 1 + (expanded ? bubbles : 0) };
 }
 
 /**
  * Pinned to the scroll area bottom (zero-height anchor), not the window corner. Hidden below 640 (reads the same `useIsPhone()` as the ⋮ versions and comments items, so each width has exactly one entry). 18px above the scroll area bottom and 18px left of the scrollbar gutter (the scroll area reserves one from 640 up, `scrollbar-gutter: stable`). Does not fade on scroll.
- * Stays while a panel is open, so the bubbles also switch between the two panels; from 640 to 1279 the panel floats over this corner, so the stack moves to its left.
+ * Stays while a panel is open, so the bubbles also switch between the three panels; from 640 to 1279 the panel floats over this corner, so the stack moves to its left.
  */
 export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation();
   const versions = useVersions();
   const comments = useComments();
+  const references = useReferences();
   const bubbles = useCornerStackBubbles();
   const [, toggle] = useCornerStackExpanded();
   const { expanded } = bubbles;
   const show = bubbles.count > 0;
   const groupId = useId();
   const unread = useCommentUnreadCount(comments.noteId, bubbles.comments).data?.count ?? 0;
+  const referenceCount = useNoteReferences(references.noteId, bubbles.references).data?.references.length ?? 0;
   // The gutter width is measured because Firefox thin scrollbars are narrower than `--scrollbar-size`; falls back to it when unmeasurable (jsdom, hidden).
   const [gutter, setGutter] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -66,14 +74,14 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
 
   const commentsLabel = t("note.menu.comments");
   const dot = !expanded && unread > 0;
-  // `flex-col-reverse`: the first child is the bottom one, so the toggle is at the bottom and the comments bubble sits above the version history bubble.
+  // `flex-col-reverse`: the first child is the bottom one, so the toggle is at the bottom, the comments bubble sits above the version history bubble and the references bubble above that.
   return (
     <div data-testid="corner-anchor" className="pointer-events-none relative z-20 h-0 shrink-0">
       <div
         data-testid="corner-stack"
         className={cn(
           "pointer-events-auto absolute bottom-[18px] right-[calc(18px+var(--bubble-gutter,var(--scrollbar-size)))] flex flex-col-reverse gap-3",
-          (versions.panelOpen || comments.panelOpen) && CORNER_STACK_BESIDE_PANEL,
+          (versions.panelOpen || comments.panelOpen || references.panelOpen) && CORNER_STACK_BESIDE_PANEL,
         )}
         style={gutter !== null && gutter > 0 ? ({ "--bubble-gutter": `${gutter}px` } as CSSProperties) : undefined}
       >
@@ -130,6 +138,21 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
                     {unread > 9 ? "9+" : unread}
                   </span>
                 )}
+              </Button>
+            )}
+            {bubbles.references && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="references-bubble"
+                // The count is in the name only, like the comments bubble; it is not an unread count, so there is no dot.
+                aria-label={referenceCount > 0 ? `${t("note.menu.references")} (${referenceCount})` : t("note.menu.references")}
+                aria-pressed={references.panelOpen}
+                onClick={() => (references.panelOpen ? references.close() : references.open())}
+                className={`${BUBBLE} ${BUBBLE_PRESSED}`}
+              >
+                <BookMarked aria-hidden="true" className="h-5 w-5" />
               </Button>
             )}
           </div>

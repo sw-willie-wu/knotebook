@@ -9,6 +9,8 @@ function writeMovedNote(queryClient: QueryClient, note: NoteDto): void {
   void queryClient.invalidateQueries({ queryKey: ["note-by-path"] });
   void queryClient.invalidateQueries({ queryKey: ["note-by-group-path"] });
   void queryClient.invalidateQueries({ queryKey: ["backlinks"] });
+  // A group to group move keeps the page mounted, so the panel would otherwise keep showing the old space.
+  void queryClient.invalidateQueries({ queryKey: ["references", note.id] });
 }
 
 /** Writes `['shares']` and `['public-link']` before `['note']`, synchronously: a group note's ShareDialog reads
