@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteTags, noteVersions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0057_snapshot.json";
+const SNAPSHOT_FILE = "meta/0058_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -4926,5 +4926,85 @@ describe("0057_space-file-upload-tokens", () => {
     await expect(
       pool.query(`insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at) values ($1, $2, null, 'space_file_upload', now() + interval '10 minutes')`, [`sfu-${randomUUID()}`, p.tokenId]),
     ).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_bulk_note_chk" });
+  });
+});
+
+describe("0058_reference-event-indexes", () => {
+  const TAG = "0058_reference-event-indexes";
+  const PREV_TAG = "0057_space-file-upload-tokens";
+  const INDEXES = [
+    ["note_reference_events", noteReferenceEvents, "note_reference_events_revert_of_idx", "revert_of", "(revert_of IS NOT NULL)"],
+    ["note_reference_events", noteReferenceEvents, "note_reference_events_target_idx", "target_id", null],
+    ["note_references", noteReferences, "note_references_note_idx", "note_id", null],
+  ] as const;
+
+  const seed = async (pool: Pool) => {
+    const alice = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-rei-${randomUUID()}@example.com`])).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    return { alice, note };
+  };
+
+  it("existing events are kept", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const { alice, note } = await seed(pool);
+    const target = randomUUID();
+    await pool.query(`insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id) values ($1, $2, 'add_link', 'mcp', 'link', $3)`, [note, alice, target]);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select target_id from note_reference_events`)).rows).toEqual([{ target_id: target }]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the three indexes", async () => {
+    const { pool } = await freshDb();
+    for (const [table, decl, name, column, dbWhere] of INDEXES) {
+      const cfg = getTableConfig(decl);
+      const snap = snapshotLatest.tables[`public.${table}`]!.indexes!;
+      const idx = cfg.indexes.find(i => i.config.name === name);
+      expect(idx, name).toBeDefined();
+      expect(idx!.config.unique, name).toBe(false);
+      expect(idx!.config.columns.map(c => (c as { name?: string }).name), name).toEqual([column]);
+      expect(snap[name]?.isUnique, name).toBe(false);
+      if (dbWhere === null) {
+        expect(idx!.config.where, name).toBeUndefined();
+      } else {
+        expect(pgDialect.sqlToQuery(idx!.config.where!).sql, name).toBe(snap[name]!.where);
+      }
+      const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = $1 and indexname = $2`, [table, name]);
+      expect(rows[0]?.indexdef, name).toBe(`CREATE INDEX ${name} ON public.${table} USING btree (${column})${dbWhere === null ? "" : ` WHERE ${dbWhere}`}`);
+    }
+  });
+
+  it("the revert_of cascade lookup and the transfer merge's repoint can use them", async () => {
+    const { pool } = await freshDb();
+    const { alice, note } = await seed(pool);
+    await pool.query(
+      `insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id)
+       select $1, $2, 'add_link', 'mcp', 'link', gen_random_uuid() from generate_series(1, 5000)`,
+      [note, alice],
+    );
+    const [first] = (await pool.query(`select id, target_id from note_reference_events limit 1`)).rows as Array<{ id: string; target_id: string }>;
+    await pool.query(`insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id, revert_of) values ($1, $2, 'revert', 'mcp', 'link', $3, $4)`, [note, alice, first!.target_id, first!.id]);
+    await pool.query(`analyze note_reference_events`);
+    const plan = async (where: string, params: unknown[]) =>
+      (await pool.query(`explain (costs off) select id from note_reference_events where ${where}`, params)).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
+    expect(await plan(`revert_of = $1`, [first!.id])).toContain("note_reference_events_revert_of_idx");
+    expect(await plan(`target_id = $1 and target_kind = 'link'`, [first!.target_id])).toContain("note_reference_events_target_idx");
+  });
+
+  it("counting and deleting a note's references by note_id can use note_references_note_idx", async () => {
+    const { pool } = await freshDb();
+    const { alice, note } = await seed(pool);
+    await pool.query(
+      `with n as (insert into notes (owner_id) select $1 from generate_series(1, 2000) returning id)
+       insert into note_references (note_id, target_note_id) select n.id, $2 from n`,
+      [alice, note],
+    );
+    const [one] = (await pool.query(`select note_id from note_references limit 1`)).rows as Array<{ note_id: string }>;
+    await pool.query(`analyze note_references`);
+    const plan = async (statement: string) =>
+      (await pool.query(`explain (costs off) ${statement}`, [one!.note_id])).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
+    expect(await plan(`select count(*) from note_references where note_id = $1`)).toContain("note_references_note_idx");
+    expect(await plan(`delete from note_references where note_id = $1`)).toContain("note_references_note_idx");
   });
 });

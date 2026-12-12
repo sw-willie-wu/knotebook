@@ -22,7 +22,7 @@ import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { TxAbort } from "../http/tx-abort.js";
 import { noNul } from "../notes/schemas.js";
 import { resolveNoteAccess, UUID_RE } from "../notes/service.js";
-import { canReadSpaceItem, canReadSpaceItemViaNote, deleteRightForSpace, libraryAccess, loadSpaceItem, type ItemReadResult } from "../references/access.js";
+import { canDeleteSpaceItem, canReadSpaceItem, canReadSpaceItemViaNote, libraryAccess, loadSpaceItem, type ItemReadResult } from "../references/access.js";
 import { parseLinkInput } from "../references/link-input.js";
 import {
   INVALID_CURSOR_MESSAGE,
@@ -240,7 +240,7 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
     app.delete("/api/space-items/:id", { preHandler: app.authenticate }, async (request, reply) => {
       const item = await memberItem(request, reply);
       if (item === null) return reply;
-      if (!(await deleteRightForSpace(deps.db, request.user!.id, spaceOfNote(item)))(item.createdBy)) {
+      if (!(await canDeleteSpaceItem(deps.db, request.user!.id, item))) {
         return sendError(reply, 403, "forbidden", SPACE_ITEM_DELETE_FORBIDDEN_MESSAGE);
       }
       if (!allowWrite(request, reply)) return reply;

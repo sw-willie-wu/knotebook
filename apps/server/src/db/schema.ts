@@ -796,6 +796,8 @@ export const noteReferences = pgTable("note_references", {
   check("note_references_not_self_chk", sql`${t.targetNoteId} is distinct from ${t.noteId}`),
   uniqueIndex("note_references_note_target_note_idx").on(t.noteId, t.targetNoteId).where(sql`${t.targetNoteId} is not null`),
   uniqueIndex("note_references_note_target_item_idx").on(t.noteId, t.targetItemId).where(sql`${t.targetItemId} is not null`),
+  // The two (note_id, …) unique indexes above are partial, so they can't serve a lookup by note_id alone (count, purge, the FK cascade).
+  index("note_references_note_idx").on(t.noteId),
   index("note_references_target_note_idx").on(t.targetNoteId),
   index("note_references_target_item_idx").on(t.targetItemId),
 ]);
@@ -823,6 +825,9 @@ export const noteReferenceEvents = pgTable("note_reference_events", {
   check("note_reference_events_reference_chk", sql`${t.action} in ('add','upload','add_link') or ${t.referenceId} is null`),
   index("note_reference_events_note_created_idx").on(t.noteId, t.createdAt.desc(), t.id.desc()),
   index("note_reference_events_reference_idx").on(t.referenceId),
+  // The revert_of cascade looks up referencing rows for every deleted event (log trim, purge, group delete), a full scan without this.
+  index("note_reference_events_revert_of_idx").on(t.revertOf).where(sql`${t.revertOf} is not null`),
+  index("note_reference_events_target_idx").on(t.targetId),
 ]);
 
 export const aiProviders = pgTable("ai_providers", {
