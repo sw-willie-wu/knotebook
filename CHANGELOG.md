@@ -19,6 +19,8 @@ Releases before 0.18 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ### Changed
 
+- **A slide that scrolls can be changed by swiping left or right on a touch screen** (#573). Up and down swipes still scroll the slide, two-finger zoom is unchanged, and tables, wide code blocks and video or audio players keep their own horizontal swipes. See [Known limitations](docs/known-limitations.md).
+
 - **MCP points whole-note rewrites to `open_notes_as_files`.** `replace_all` needs the whole note's fingerprint, which only an earlier `edit_note` reply carries, so an assistant rewriting a note it hadn't just edited fell back to rewriting it section by section. `edit_note`'s description now sends it to `open_notes_as_files` when it has that tool and a shell. That tool's `next` instructions now say to fetch a note right before rewriting it, that changes made with `edit_note` since the fetch, the assistant's own included, make the copy refuse changes to the note's text or title, and to save files as UTF-8 (by default Windows PowerShell's `Out-File` and `>` write UTF-16, and its `Set-Content` the system's ANSI code page). See [MCP](docs/mcp.md#edit_note).
 
 - **The floating comments and version history panels reach the bottom of the note.** From 640 to 1279 pixels wide, the panel now runs from just under the note's header to the bottom of the note instead of stopping above the round buttons, and the buttons move to the panel's left, so one press still switches between the two panels or closes the open one. The panel stays narrow enough to leave room for them on a narrow window, and a short window no longer hides the bubbles behind the arrow button while a panel is open. See [Version history](docs/versions.md#previewing-and-comparing).

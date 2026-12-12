@@ -10,6 +10,7 @@ import type { PublicNoteRef } from "@/lib/public-note-ref";
 import type { PresentationShellContextValue } from "./PresentationShell";
 import { restackSlideBody } from "./columns";
 import { createDebouncer } from "./debounce";
+import { watchSlideSwipe } from "./swipe";
 import { applyRenderedDeck, createDeckDom, playingMedia, SLIDE_ID_ATTR, watchSwipeGuards, withoutTransition, type SwipeGuards } from "./deck";
 import type { HashWriter } from "./hash-writer";
 import {
@@ -90,6 +91,7 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
   let reveal: RevealApi | null = null;
   let editor: ExportEditor | null = null;
   let swipe: SwipeGuards | null = null;
+  let stopSlideSwipe: (() => void) | null = null;
   let unsubscribeSource: (() => void) | null = null;
   let lastSource: { doc: Y.Doc; title: string } | null = null;
   let currentId = COVER_ID;
@@ -243,6 +245,8 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     debouncer.cancel();
     unsubscribeSource?.();
     swipe?.disconnect();
+    stopSlideSwipe?.();
+    stopSlideSwipe = null;
     reveal?.off("slidechanged", onSlideChanged);
     reveal?.destroy();
     dom.revealEl.remove();
@@ -304,6 +308,7 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
         }
         instance.on("slidechanged", onSlideChanged);
         swipe = watchSwipeGuards(dom.slidesEl);
+        stopSlideSwipe = watchSlideSwipe(dom.slidesEl, (direction) => (direction === "next" ? instance.right() : instance.left()));
         for (const els of dom.els.values()) swipe.observe(els);
         const target = slideIdFromHash(env().hash);
         const position = target === null ? null : locateSlide(dom.sections, target);

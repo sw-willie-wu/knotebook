@@ -53,6 +53,10 @@
 .kn-present .reveal .slides section[data-kn-slide-id]:not([data-prevent-swipe]) .kn-present-math:not([data-prevent-swipe]) {
   touch-action: pinch-zoom;
 }
+/* An overflowing slide: vertical pan scrolls the content, pinch zooms, and horizontal swipes are handled by swipe.ts. */
+.kn-present .reveal .slides section[data-kn-slide-id][data-prevent-swipe] {
+  touch-action: pan-y pinch-zoom;
+}
 .kn-present .reveal .slides section.kn-present-stack {
   padding: 0;
   overflow: visible;
