@@ -18,7 +18,7 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { formatBytes, MAX_NOTE_REFERENCES } from "@knotebook/shared";
-import { hashToken } from "../../auth/api-token.js";
+import { hashToken, REVOKED_MESSAGE } from "../../auth/api-token.js";
 import { deleteExpiredTransferTokens } from "../../auth/transfer-cleanup.js";
 import {
   MAX_PENDING_UPLOAD_TOKENS,
@@ -181,7 +181,7 @@ export const SPACE_ITEM_ID_REQUIRED_MESSAGE =
 export const SPACE_ITEM_ID_UNEXPECTED_MESSAGE = "`space_item_id` is only taken with `space_file_download`.";
 
 export const VIEWER_UPLOAD_MESSAGE = "You can read this note but not edit it, so you can't upload files to it.";
-export const REVOKED_MESSAGE = "This credential was revoked or expired while the request was being handled.";
+export { REVOKED_MESSAGE };
 /** The "5" is a literal kept in step with `MAX_PENDING_UPLOAD_TOKENS` by assertions in `mcp-transfer.test.ts`. */
 export const TOO_MANY_PENDING_MESSAGE =
   "This credential already has 5 unused upload tokens (of either upload purpose). Use them, or wait for them to expire (within 10 minutes), before asking for another.";

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { MAX_NOTE_REFERENCES, normalizeLinkUrl, type NoteEditDto } from "@knotebook/shared";
@@ -9,6 +10,7 @@ import type { ReferenceActor } from "../src/references/tx/write.js";
 import { bearer, seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedShare, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 import { buildCollabTestApp, freshDb, type CollabTestCtx } from "./helpers.js";
+import { fileBody, issueDirect, MULTIPART, PNG_BYTES } from "./transfer-helpers.js";
 
 const NO_RIGHT = {
   code: "cannot_restore",
@@ -243,6 +245,77 @@ describe("reverting agent reference changes", () => {
     const res = await revert(ctx, { userId: bob.id }, host.id, removal.id);
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toEqual(NO_RIGHT);
+  });
+
+  it("revert remove is unavailable once the target is in another space, even for someone who could still add it there", async () => {
+    const ctx = await buildCollabTestApp();
+    const alice = await seedUser(ctx.db);
+    const host = await seedNote(ctx.db, { ownerId: alice.id });
+    const target = await seedNote(ctx.db, { ownerId: alice.id }, { title: "Moved away" });
+    const file = await seedFile(ctx.db, { ownerId: alice.id });
+    const group = await seedGroup(ctx.db, `g-${randomUUID().slice(0, 8)}`, [{ userId: alice.id, role: "admin" }]);
+    const { actor } = await agentOf(ctx.db, alice.id);
+    const added = await addReferences(depsOf(ctx.db), {
+      noteId: host.id, actor: webActor(alice.id), targets: [{ kind: "note", noteId: target.id }, { kind: "item", itemId: file }],
+    });
+    if (!added.ok) throw new Error("seed failed");
+    for (const r of added.value.added) expect((await removeReference(depsOf(ctx.db), { noteId: host.id, referenceId: r.referenceId, actor })).ok).toBe(true);
+    const removals = (await eventsOf(ctx.db, host.id)).filter(e => e.action === "remove");
+    const noteRemoval = removals.find(e => e.targetId === target.id)!;
+    const fileRemoval = removals.find(e => e.targetId === file)!;
+    const move = async (noteId: string) =>
+      expect((await ctx.app.inject({ method: "POST", url: `/api/notes/${noteId}/move`, cookies: await cookieOf(alice.id), payload: { groupId: group.id } })).statusCode).toBe(200);
+    const listed = async (eventId: string) => (await listEdits(ctx, { userId: alice.id }, host.id)).edits.find(e => e.id === eventId)!;
+
+    // alice can still read the note in the group, so only the space keeps it from coming back.
+    await move(target.id);
+    expect(await listed(noteRemoval.id)).toMatchObject({ revertable: false, target: { kind: "note", state: "visible", id: target.id, label: "Moved away" } });
+    const noteRes = await revert(ctx, { userId: alice.id }, host.id, noteRemoval.id);
+    expect(noteRes.statusCode).toBe(409);
+    expect(noteRes.json().error).toEqual(UNAVAILABLE);
+    expect((await listed(fileRemoval.id)).revertable).toBe(true);
+
+    // Moving the host instead leaves the file in alice's own library, which she is a member of, but in another space than the note.
+    await move(host.id);
+    expect(await listed(fileRemoval.id)).toMatchObject({ revertable: false, target: { kind: "file", state: "visible", id: file } });
+    const fileRes = await revert(ctx, { userId: alice.id }, host.id, fileRemoval.id);
+    expect(fileRes.statusCode).toBe(409);
+    expect(fileRes.json().error).toEqual(UNAVAILABLE);
+    expect(await refsOf(ctx.db, host.id)).toEqual([]);
+
+    // Same space again: the note removal comes back.
+    expect((await listed(noteRemoval.id)).revertable).toBe(true);
+    expect((await revert(ctx, { userId: alice.id }, host.id, noteRemoval.id)).statusCode).toBe(201);
+    expect((await refsOf(ctx.db, host.id)).map(r => r.targetNoteId)).toEqual([target.id]);
+  });
+
+  it("a file uploaded over HTTP with a space_file_upload token is listed and reverted from REST; the file stays in the library", async () => {
+    const ctx = await buildCollabTestApp();
+    const alice = await seedUser(ctx.db);
+    const host = await seedNote(ctx.db, { ownerId: alice.id });
+    const { actor } = await agentOf(ctx.db, alice.id);
+    const t = await issueDirect(ctx.db, actor.tokenId!, host.id, "space_file_upload");
+    const up = await ctx.app.inject({
+      method: "POST",
+      url: `/api/notes/${host.id}/references/files`,
+      payload: fileBody(PNG_BYTES, { filename: "scan.png" }),
+      headers: { "content-type": MULTIPART, authorization: `Bearer ${t.token}` },
+    });
+    expect(up.statusCode, up.body).toBe(201);
+    const { item, reference } = up.json() as { item: { id: string }; reference: { id: string } };
+    const event = await lastEvent(ctx.db, host.id, "upload");
+    expect(event).toMatchObject({ source: "transfer", tokenId: actor.tokenId, referenceId: reference.id, targetId: item.id });
+
+    const listed = (await listEdits(ctx, { userId: alice.id }, host.id)).edits;
+    expect(listed.map(e => e.id)).toEqual([event.id]);
+    expect(listed[0]).toMatchObject({ op: "space_file_upload", revertable: true, agentLabel: "helper", target: { kind: "file", state: "visible", id: item.id, label: "scan.png" } });
+
+    const res = await revert(ctx, { userId: alice.id }, host.id, event.id);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(await refsOf(ctx.db, host.id)).toEqual([]);
+    expect(await ctx.db.select({ id: spaceItems.id }).from(spaceItems).where(eq(spaceItems.id, item.id))).toHaveLength(1);
+    expect(readdirSync(ctx.uploadsDir)).toContain(item.id);
+    expect((await listEdits(ctx, { userId: alice.id }, host.id)).edits.find(e => e.id === event.id)).toMatchObject({ revertable: false, revertedAt: expect.any(String) });
   });
 
   it("a library item deleted while its add is being reverted: reference_gone, nothing marked reverted", async () => {

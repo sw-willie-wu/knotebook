@@ -6,6 +6,7 @@ import { MAX_NOTE_REFERENCES, MAX_SPACE_LINKS, SESSION_COOKIE } from "@knotebook
 import type { Db } from "../src/db/index.js";
 import { noteReferenceEvents, noteReferences, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
+import { REVOKED_MESSAGE } from "../src/mcp/tools/create-transfer-token.js";
 import { spaceLockKey } from "../src/storage/space.js";
 import { buildCollabTestApp, buildTestApp, freshLimiters } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
@@ -358,6 +359,33 @@ const RNR_4B =
   "The removal is recorded in the note's history: a person who can edit the note and could add that reference themselves (for a " +
   `file or link, a library member) ${UNDO_IN_APP}`;
 const RNR_5 = "A `reference_id` that isn't on this note answers not_found.";
+
+describe("credential revoked during a reference write", () => {
+  it("answers like create_transfer_token does, not server_busy, and writes nothing", async () => {
+    let revoke: (() => Promise<void>) | null = null;
+    const { app, db } = await buildTestApp({
+      groupTestHook: async point => {
+        if (point !== "storage-space-locked" || revoke === null) return;
+        const run = revoke;
+        revoke = null;
+        await run();
+      },
+    });
+    const alice = await seedUser(db);
+    const host = await seedNote(db, { ownerId: alice.id });
+    const { token, tokenId } = await seedTokenForUser(db, alice.id, "notes:read notes:write");
+    revoke = async () => {
+      const res = await app.inject({ method: "DELETE", url: `/api/auth/tokens/${tokenId}`, cookies: await cookieOf(alice.id) });
+      expect(res.statusCode).toBeLessThan(300);
+    };
+
+    expect(await failure(app, { token }, "add_link_reference", { note_id: host.id, url: "https://revoked.example/" })).toEqual({ code: "unauthorized", message: REVOKED_MESSAGE });
+    expect(revoke).toBeNull();
+    expect(await refsOf(db, host.id)).toEqual([]);
+    expect(await eventsOf(db, host.id)).toEqual([]);
+    expect(await db.select().from(spaceItems).where(eq(spaceItems.ownerId, alice.id))).toEqual([]);
+  });
+});
 
 describe("descriptions", () => {
   it("add_note_reference: the token description points at space_file_upload; the session one mentions neither create_transfer_token nor tokens", async () => {

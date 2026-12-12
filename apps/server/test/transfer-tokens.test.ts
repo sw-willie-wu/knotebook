@@ -994,4 +994,24 @@ describe("POST /api/notes/:id/references/files x space_file_upload token", () =>
     expect(readdirSync(uploadsDir)).toHaveLength(0);
     expect(await fileItems(db)).toEqual([]);
   });
+
+  it("the parent credential revoked while the file is uploading → the same 401 as a revoked token, nothing stored", async () => {
+    let revoke: (() => Promise<void>) | null = null;
+    const { app, db, uploadsDir } = await buildTestApp({ groupTestHook: async point => { if (point === "upload-received") await revoke?.(); } });
+    const o = await ownerWithPat(db);
+    revoke = async () => {
+      const res = await app.inject({ method: "DELETE", url: `/api/auth/tokens/${o.patId}`, cookies: await cookieOf(o.userId) });
+      expect(res.statusCode).toBeLessThan(300);
+    };
+    const t = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+
+    const res = await sendFile(app, o.noteId, t.token);
+    expect(res.statusCode, res.body).toBe(401);
+    expect(res.json()).toEqual({ error: { code: "unauthorized", message: TRANSFER_INVALID_MESSAGE } });
+    expect(res.headers["www-authenticate"]).toBe('Bearer realm="knotebook-transfer", error="invalid_token"');
+    expect(readdirSync(uploadsDir)).toHaveLength(0);
+    expect(await fileItems(db)).toEqual([]);
+    expect(await db.select().from(noteReferences).where(eq(noteReferences.noteId, o.noteId))).toEqual([]);
+    expect(await db.select().from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, o.noteId))).toEqual([]);
+  });
 });

@@ -42,6 +42,7 @@ import {
   readSpaceItem,
 } from "../references/queries.js";
 import { addLinkReference, addReferences, removeReference, type ReferenceServiceDeps } from "../references/service.js";
+import { isActorTokenRevoked } from "../references/tx/events.js";
 import type { ReferenceActor } from "../references/tx/write.js";
 import type { SiteLimits } from "../site-limits/store.js";
 import { insertNoteSpaceFileInTx } from "../space-items/tx/insert-file.js";
@@ -243,6 +244,11 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
       } catch (err) {
         // The rename may have run before a failed commit, so either name can be on disk.
         await deleteUploadFilesAnyName(deps.uploadsDir, [id], request.log);
+        // The parent credential was revoked during the upload, which also deleted the transfer token: answer as for a revoked one.
+        if (isActorTokenRevoked(err)) {
+          transferAuth.rejectInvalid(request, reply);
+          return reply;
+        }
         const sent = await sendSpaceFileInsertFailure(deps.db, request, reply, err);
         if (sent !== null) return sent;
         throw err;

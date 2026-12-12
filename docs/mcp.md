@@ -699,7 +699,7 @@ The four commands call REST endpoints, so a failure there is an HTTP status with
 - A target that doesn't exist, is in another space, is the note itself, is a note you can't read or that is in the trash, or — for a library item — one you aren't a library member for, answers the same `not_found` as a target that doesn't exist, so a target's existence can't be probed.
 - To reference a file that isn't in the library yet, or when you aren't a library member, upload it with [`create_transfer_token`](#create_transfer_token) and `space_file_upload`. A sign-in session connected to `/api/mcp` doesn't have that tool; its description of this tool says to ask the user to upload the file in the note's **References** panel instead.
 
-**Errors** `not_found`, `forbidden` (you can read the note but not edit it), `invalid_body`, `reference_limit_reached`, `server_busy` (a lock or serialization conflict; nothing changed — retry), `too_many_requests`.
+**Errors** `not_found`, `forbidden` (you can read the note but not edit it), `invalid_body`, `reference_limit_reached`, `server_busy` (a lock or serialization conflict; nothing changed — retry), `too_many_requests`, `unauthorized` (the credential was revoked while the request was being handled).
 
 ### `add_link_reference`
 
@@ -711,7 +711,7 @@ The four commands call REST endpoints, so a failure there is an HTTP status with
 - When the note already references that link, nothing is added or recorded and `alreadyReferenced` is `true`.
 - Only the address and title are stored; the server never fetches the page. Reverting the change takes the link off the note but leaves it in the library.
 
-**Errors** `not_found`, `forbidden`, `invalid_url` (the message says which check failed), `invalid_title`, `reference_limit_reached`, `link_limit_reached` (a new address while the space already holds 10,000 links; an address already in the library is reused, not refused), `server_busy`, `too_many_requests`.
+**Errors** `not_found`, `forbidden`, `invalid_url` (the message says which check failed), `invalid_title`, `reference_limit_reached`, `link_limit_reached` (a new address while the space already holds 10,000 links; an address already in the library is reused, not refused), `server_busy`, `too_many_requests`, `unauthorized` (the credential was revoked while the request was being handled).
 
 ### `remove_note_reference`
 
@@ -722,7 +722,7 @@ The four commands call REST endpoints, so a failure there is an HTTP status with
 - It takes that reference off the note and deletes nothing else: the note, file or link it pointed to stays. Any reference on the note can be removed, including one you can't access.
 - The removal is recorded, and reverting it adds the reference back (with a new id) only for someone who could add that target now — for a file or link, a library member — so if you aren't a library member, a file or link you remove is one you can't put back yourself.
 
-**Errors** `not_found` (also a `reference_id` that isn't on this note, so a second call for the same reference answers it), `forbidden`, `server_busy`, `too_many_requests`.
+**Errors** `not_found` (also a `reference_id` that isn't on this note, so a second call for the same reference answers it), `forbidden`, `server_busy`, `too_many_requests`, `unauthorized` (the credential was revoked while the request was being handled).
 
 ## Images
 

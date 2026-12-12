@@ -1,5 +1,6 @@
 /** Each operation is one `.transaction(` callback that is a single `xInTx(tx, …)` call (`test/unit/tx-nested-pool-borrow-structure.test.ts`); everything that needs the pool runs before it. */
 import type { ErrorCode } from "@knotebook/shared";
+import { REVOKED_MESSAGE } from "../auth/api-token.js";
 import type { Db } from "../db/index.js";
 import { isForeignKeyViolation, isRetryableTxError } from "../db/pg-errors.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
@@ -23,6 +24,7 @@ import {
   type ReferenceActor,
   type ReferenceTargetInput,
 } from "./tx/write.js";
+import { isActorTokenRevoked } from "./tx/events.js";
 import { revertReferenceEventInTx } from "./tx/revert.js";
 
 export interface ReferenceServiceDeps { db: Db; storageLockTimeoutMs: number; groupTestHook?: GroupTestHook }
@@ -37,6 +39,8 @@ async function runWithRetry<T>(run: () => Promise<T>): Promise<ReferenceWriteOut
       return { ok: true, value: await run() };
     } catch (err) {
       if (err instanceof TxAbort) return fail(err.status, err.errCode, err.message);
+      // Before the retry below: a second attempt would fail the same way, and "busy" would tell the caller to retry.
+      if (isActorTokenRevoked(err)) return fail(401, "unauthorized", REVOKED_MESSAGE);
       if (isForeignKeyViolation(err)) {
         if (attempt === 0) continue;
         return fail(409, "server_busy", REFERENCE_BUSY_MESSAGE);

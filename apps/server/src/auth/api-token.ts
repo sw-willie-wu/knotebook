@@ -4,6 +4,8 @@ import { createHash, randomBytes } from "node:crypto";
 export const ACCESS_TOKEN_PREFIX = "knb_";
 export const REFRESH_TOKEN_PREFIX = "knbr_";
 
+export const REVOKED_MESSAGE = "This credential was revoked or expired while the request was being handled.";
+
 export function generateAccessToken(): string {
   return ACCESS_TOKEN_PREFIX + randomBytes(32).toString("base64url");
 }
