@@ -73,6 +73,7 @@ export function createTransferAuth(deps: TransferAuthDeps) {
         .select({
           id: transferTokens.id,
           noteId: transferTokens.noteId,
+          spaceItemId: transferTokens.spaceItemId,
           purpose: transferTokens.purpose,
           consumedAt: transferTokens.consumedAt,
           parentId: apiTokens.id,
@@ -112,7 +113,8 @@ export function createTransferAuth(deps: TransferAuthDeps) {
       request.user = gateResult.user;
       request.authKind = "transfer";
       // CHECK `transfer_tokens_bulk_note_chk`: purpose != bulk implies note_id is set, and bulk rows got a 403 above.
-      request.transfer = { id: row.id, noteId: row.noteId!, purpose, parentTokenId: row.parentId };
+      // CHECK `transfer_tokens_space_item_chk`: spaceItemId is set exactly when purpose is space_file_download.
+      request.transfer = { id: row.id, noteId: row.noteId!, spaceItemId: row.spaceItemId, purpose, parentTokenId: row.parentId };
       request.tokenId = row.parentId;
     };
   }

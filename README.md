@@ -47,7 +47,7 @@ Each of these tools does something well that Knotebook doesn't try to do. Knoteb
 - **Your server**: one app container and PostgreSQL with `docker compose` ([Self-hosting guide](docs/self-hosting.md)).
 - **Co-editing**: everyone edits at once and sees each other's cursors and who has the note open.
 - **Any number of people**: MIT-licensed, with no seat limits or license gate.
-- **Agents**: a built-in MCP endpoint with up to twenty-three tools, and notes as Markdown files for agents with a shell ([MCP](docs/mcp.md)).
+- **Agents**: a built-in MCP endpoint with up to twenty-five tools, and notes as Markdown files for agents with a shell ([MCP](docs/mcp.md)).
 - **Agent edits**: each one goes into the note's AI edit history and can usually be reverted on its own ([Revert](docs/ai-editing.md#revert)).
 - **AI in the editor**: a site admin points it at a model you host through any OpenAI-compatible API (Ollama, vLLM and others), or at Anthropic ([AI quick actions](docs/ai.md)).
 
@@ -89,7 +89,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 **Works today**
 
-- **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-three tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, and list the mentions and replies addressed to them ([MCP](docs/mcp.md)).
+- **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-five tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, list the mentions and replies addressed to them, and list a note's references and its space's library ([MCP](docs/mcp.md)).
 - **Notes as files**: with `open_notes_as_files`, an assistant that has a shell downloads many notes as Markdown files and sends the changed files back; only the parts a file changed are written ([MCP](docs/mcp.md#open_notes_as_files)).
 - **Comments, @mentions and notifications**: anyone who can read a note can comment on it or on a passage, in a panel beside the note; `@handle` notifies a person and `@handle/label` one of their agents, with a bell in the app and `read_comments`, `post_comment` and `list_notifications` for agents; the bell also tells you when a note is shared with you and when you lose one that was shared with you ([Comments](docs/comments.md), [Notifications](docs/comments.md#notifications)).
 - **Browser notifications**: a notification from your browser for each new item in the bell, even with no tab open; needs HTTPS ([Browser notifications](docs/browser-notifications.md)).

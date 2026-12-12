@@ -1,15 +1,18 @@
 /**
- * The library page. Session only. 403 versus 404 follows routes/groups.ts, except that being a site admin grants nothing here: anyone
+ * The library page. Session only, except the file download (below). 403 versus 404 follows routes/groups.ts, except that being a site admin grants nothing here: anyone
  * outside the space (a missing or malformed group, a non-member, a site admin who isn't a member, another user's personal space) gets
  * the same 404 as a missing group or item; a group member whose role isn't a library role, or who lacks the delete right, gets 403.
  * The file download is the exception: like attachment downloads it answers 403 for an item that exists but can't be read, and it also
- * serves non-members through a same-space note that references the file (`?note=`).
+ * serves non-members through a same-space note that references the file (`?note=`). Besides the session it takes a `space_file_download`
+ * transfer token, which is bound to one file and one note and accepts no query parameters.
  * Writes count against `edit`, uploads against `upload`, each after the access check.
  */
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { normalizeLinkTitle, type SpaceLibraryFileUploadResultDto, type SpaceLibraryLinkAddResultDto } from "@knotebook/shared";
+import type { UserGate } from "../auth/session.js";
+import { createTransferAuth } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
 import { isRetryableTxError } from "../db/pg-errors.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
@@ -19,7 +22,7 @@ import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { TxAbort } from "../http/tx-abort.js";
 import { noNul } from "../notes/schemas.js";
 import { resolveNoteAccess, UUID_RE } from "../notes/service.js";
-import { canReadSpaceItem, deleteRightForSpace, libraryAccess, loadSpaceItem } from "../references/access.js";
+import { canReadSpaceItem, canReadSpaceItemViaNote, deleteRightForSpace, libraryAccess, loadSpaceItem, type ItemReadResult } from "../references/access.js";
 import { parseLinkInput } from "../references/link-input.js";
 import {
   INVALID_CURSOR_MESSAGE,
@@ -48,9 +51,10 @@ import { deleteUploadFiles, deleteUploadFilesAnyName, sendUploadFile, uploadFile
 export interface SpaceItemsRouteDeps {
   db: Db;
   siteLimits: SiteLimits;
+  gate: UserGate;
   uploadsDir: string;
   storageLockTimeoutMs: number;
-  limiters: { edit: FixedWindowLimiter; upload: FixedWindowLimiter };
+  limiters: { edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
 }
 
@@ -71,6 +75,7 @@ const listQuerySchema = z
   .strict();
 const renameBodySchema = z.object({ title: z.string().nullable() }).strict();
 const fileQuerySchema = z.object({ note: z.string().optional() }).strict();
+const tokenFileQuerySchema = z.object({}).strict();
 
 const INVALID_BODY = "Invalid request body.";
 const INVALID_QUERY = "Invalid query parameters.";
@@ -81,6 +86,9 @@ type LoadedItem = NonNullable<Awaited<ReturnType<typeof loadSpaceItem>>>;
 
 export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
   return async function register(app: FastifyInstance): Promise<void> {
+    const fileAuth = createTransferAuth({ db: deps.db, gate: deps.gate, authenticate: app.authenticate, limiters: { bearerMiss: deps.limiters.bearerMiss } })
+      .require("space_file_download");
+
     function spaceOfRequest(request: FastifyRequest): StorageSpace {
       const { groupId } = request.params as { groupId?: string };
       return groupId === undefined ? { kind: "user", id: request.user!.id } : { kind: "group", id: groupId.toLowerCase() };
@@ -253,15 +261,31 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
       return reply.send(await listItemReferrers(deps.db, request.user!.id, item.id));
     });
 
-    app.get("/api/space-items/:id/file", { preHandler: app.authenticate }, async (request, reply) => {
+    app.get("/api/space-items/:id/file", { preHandler: fileAuth }, async (request, reply) => {
       const { id } = request.params as { id: string };
+      const userId = request.user!.id;
+      const transfer = request.transfer;
+      if (transfer !== undefined && id.toLowerCase() !== transfer.spaceItemId) {
+        return sendError(reply, 403, "forbidden", "This transfer token is for a different file.");
+      }
       const item = await loadSpaceItem(deps.db, id);
       if (item === undefined || item.kind !== "file") return sendError(reply, 404, "not_found", SPACE_FILE_NOT_FOUND_MESSAGE);
-      const query = fileQuerySchema.safeParse(request.query ?? {});
-      if (!query.success) return sendError(reply, 400, "invalid_body", INVALID_QUERY);
-      const access = await canReadSpaceItem(deps.db, request.user!.id, item.id, query.data.note === undefined ? null : { noteId: query.data.note });
+      let access: ItemReadResult;
+      if (transfer !== undefined) {
+        if (!tokenFileQuerySchema.safeParse(request.query ?? {}).success) return sendError(reply, 400, "invalid_body", INVALID_QUERY);
+        // Not canReadSpaceItem: library membership must not keep a token working once its note stops referencing the file.
+        access = await canReadSpaceItemViaNote(deps.db, userId, item.id, transfer.noteId);
+      } else {
+        const query = fileQuerySchema.safeParse(request.query ?? {});
+        if (!query.success) return sendError(reply, 400, "invalid_body", INVALID_QUERY);
+        access = await canReadSpaceItem(deps.db, userId, item.id, query.data.note === undefined ? null : { noteId: query.data.note });
+      }
       if (access === "not_found") return sendError(reply, 404, "not_found", SPACE_FILE_NOT_FOUND_MESSAGE);
       if (access === "forbidden") return sendError(reply, 403, "forbidden", SPACE_FILE_FORBIDDEN_MESSAGE);
+      // Same key and instance as auth/bearer.ts.
+      if (transfer !== undefined && !deps.limiters.tokenRead.consume(`token:${userId}`)) {
+        return sendError(reply, 429, "too_many_requests", TOO_MANY_REQUESTS_MESSAGE);
+      }
       return sendUploadFile(request, reply, { id: item.id, mime: item.mime!, fileName: item.fileName }, deps.uploadsDir, "spaceItemId");
     });
   };

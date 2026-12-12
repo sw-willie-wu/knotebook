@@ -208,20 +208,29 @@ export async function countNoteReferences(db: Db, noteId: string): Promise<numbe
   return row?.n ?? 0;
 }
 
-export async function listSpaceItems(
+export interface ListSpaceItemsOptions {
+  kind: "file" | "link";
+  q?: string;
+  type?: "document" | "image" | "media" | "other";
+  sort: "created" | "size" | "title";
+  cursor?: string;
+  limit: number;
+  referencedBy?: string;
+}
+
+export async function listSpaceItems(db: Db, viewerId: string, space: StorageSpace, opts: ListSpaceItemsOptions): Promise<SpaceItemsPageDto> {
+  const page = await listSpaceItemsWithCursors(db, viewerId, space, opts);
+  const last = page.items[page.items.length - 1];
+  return { items: page.items.map(i => i.item), nextCursor: page.hasMore && last !== undefined ? last.cursor : null };
+}
+
+/** Each item's `cursor` resumes right after it, so a caller that keeps only a prefix of the page can still continue. */
+export async function listSpaceItemsWithCursors(
   db: Db,
   viewerId: string,
   space: StorageSpace,
-  opts: {
-    kind: "file" | "link";
-    q?: string;
-    type?: "document" | "image" | "media" | "other";
-    sort: "created" | "size" | "title";
-    cursor?: string;
-    limit: number;
-    referencedBy?: string;
-  },
-): Promise<SpaceItemsPageDto> {
+  opts: ListSpaceItemsOptions,
+): Promise<{ items: Array<{ item: SpaceItemDto; cursor: string }>; hasMore: boolean }> {
   const conds: SQL[] = [eq(spaceItems.kind, opts.kind), space.kind === "user" ? eq(spaceItems.ownerId, space.id) : eq(spaceItems.groupId, space.id)];
   if (opts.q !== undefined && opts.q !== "") {
     const pattern = `%${escapeLike(opts.q)}%`;
@@ -259,11 +268,11 @@ export async function listSpaceItems(
     .where(and(...conds))
     .orderBy(descending ? desc(sortExpr) : asc(sortExpr), descending ? desc(spaceItems.id) : asc(spaceItems.id))
     .limit(opts.limit + 1));
-  const page = rows.slice(0, opts.limit);
   const canDelete = await deleteRightForSpace(db, viewerId, space);
-  const items = page.map(r => toSpaceItemDto(r, canDelete(r.createdBy)));
-  const last = page[page.length - 1];
-  return { items, nextCursor: rows.length > opts.limit && last !== undefined ? encodeCursor(last.sortValue, last.id) : null };
+  return {
+    items: rows.slice(0, opts.limit).map(r => ({ item: toSpaceItemDto(r, canDelete(r.createdBy)), cursor: encodeCursor(r.sortValue, r.id) })),
+    hasMore: rows.length > opts.limit,
+  };
 }
 
 export async function listItemReferrers(db: Db, viewerId: string, itemId: string): Promise<SpaceItemReferrersDto> {

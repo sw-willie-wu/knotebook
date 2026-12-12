@@ -29,6 +29,9 @@ const pkg = readPackageVersion();
 export const MCP_SERVER_VERSION = pkg.version;
 export const versionReadFailed = pkg.failed;
 
+/** Both bases carry it: list_folders and list_note_references are registered for every credential, collab or not. */
+const FOLDERS_AND_REFERENCES = "Notes can sit in folders (list_folders) and cite references (list_note_references).";
+
 /**
  * Describes only what this credential can use. English, since it goes into model context (not the UI, no i18n). Six shapes (read-write/read-only, with or
  * without `open_notes_as_files`, plus the two without collab), each must stay ≤ 1000 characters: when over, shorten the
@@ -38,13 +41,12 @@ export const versionReadFailed = pkg.failed;
  * sections" because `open_notes_as_files` can return whole files.
  */
 const BASE_INSTRUCTIONS = `Knotebook notes over MCP. Tools read notes in sections: none returns a whole
-note. Call read_note_outline first for a note's sections, then
-read_note_section for one section, 4000 characters per call — page with \`offset\`
-until \`truncated\` is false.
+note. Call read_note_outline, then read_note_section per section in 4000-character pages:
+pass \`offset\` until \`truncated\` is false.
 Headings and titles are cut at 200 characters as written in JSON. Notes you can see include ones shared with you and your groups' notes: each
 result carries \`owner\` and \`role\` so you can tell whose content you are reading.
 Only list_trash lists notes in the trash.
-Notes can sit in folders; list_folders shows their paths.`;
+${FOLDERS_AND_REFERENCES}`;
 
 /** One line per form; the read-only one names only read tools. "poll": nothing is pushed to an agent, it has to call again. */
 const COMMENTS_WRITE = "Comments: read_comments, post_comment; poll list_notifications for mentions.";
@@ -80,7 +82,7 @@ const NO_READ_BASE = `Knotebook notes over MCP. Reading a note section by sectio
 Headings and titles are cut at 200 characters as written in JSON. Notes you can see include ones shared with you and your groups' notes: each
 result carries \`owner\` and \`role\` so you can tell whose content you are reading.
 Only list_trash lists notes in the trash.
-Notes can sit in folders; list_folders shows their paths. Poll list_notifications for mentions.`;
+${FOLDERS_AND_REFERENCES} Poll list_notifications for mentions.`;
 const NO_READ_WRITE = "Writing needs the notes:write scope. create_note makes a new note without content.";
 
 /** `canRead` is whether the collab-backed read tools are registered. */

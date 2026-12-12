@@ -995,18 +995,21 @@ export const transferTokens = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     access: text(),
     range: jsonb().$type<BulkRange>(),
+    spaceItemId: uuid("space_item_id").references(() => spaceItems.id, { onDelete: "cascade" }),
   },
   t => [
-    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk')`),
+    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk','space_file_download')`),
+    check("transfer_tokens_space_item_chk", sql`(${t.purpose} = 'space_file_download') = (${t.spaceItemId} is not null)`),
     check("transfer_tokens_consumed_chk", sql`${t.purpose} = 'upload' or ${t.consumedAt} is null`),
     check("transfer_tokens_expiry_chk", sql`${t.expiresAt} > ${t.createdAt}`),
     check("transfer_tokens_bulk_note_chk", sql`(${t.purpose} = 'bulk') = (${t.noteId} is null)`),
     check("transfer_tokens_bulk_access_chk", sql`(${t.purpose} = 'bulk') = (${t.access} is not null)`),
     check("transfer_tokens_bulk_range_chk", sql`(${t.purpose} = 'bulk') = (${t.range} is not null)`),
     check("transfer_tokens_access_chk", sql`${t.access} in ('read','write')`),
-    // FK cascades on parent revoke and note delete; parent_idx also serves the unconsumed count at issuance.
+    // FK cascades on parent revoke, note delete and space item delete; parent_idx also serves the unconsumed count at issuance.
     index("transfer_tokens_parent_idx").on(t.parentTokenId),
     index("transfer_tokens_note_idx").on(t.noteId),
+    index("transfer_tokens_space_item_idx").on(t.spaceItemId).where(sql`${t.spaceItemId} is not null`),
     index("transfer_tokens_expires_idx").on(t.expiresAt),
   ]
 );

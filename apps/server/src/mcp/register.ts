@@ -86,6 +86,8 @@ import { DELETE_FOLDER_DESCRIPTION, deleteFolderInput, deleteFolderOutput, delet
 import { READ_COMMENTS_DESCRIPTION, readComments, readCommentsInput, readCommentsOutput } from "./tools/read-comments.js";
 import { POST_COMMENT_DESCRIPTION, postCommentInput, postCommentOutput, postCommentTool } from "./tools/post-comment.js";
 import { listNotificationsDescription, listNotificationsInput, listNotificationsOutput, listNotificationsTool } from "./tools/list-notifications.js";
+import { listNoteReferencesDescription, listNoteReferencesInput, listNoteReferencesOutput, listNoteReferencesTool } from "./tools/list-note-references.js";
+import { LIST_SPACE_ITEMS_DESCRIPTION, listSpaceItemsInput, listSpaceItemsOutput, listSpaceItemsTool } from "./tools/list-space-items.js";
 import { canDeleteNotes, canMoveNotes, canWriteNotes } from "./write-scope.js";
 
 /** Token path only (the signed token binds to a parent credential). Shared with `routes/mcp.ts` so instructions never mention a tool that isn't listed. */
@@ -356,5 +358,21 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
     "list_notifications",
     { description: listNotificationsDescription(canRead), inputSchema: z.object(listNotificationsInput).strict(), outputSchema: listNotificationsOutput },
     async args => runTool("list_notifications", ctx, () => listNotificationsTool(args, ctx))
+  );
+
+  server.registerTool(
+    "list_note_references",
+    {
+      description: listNoteReferencesDescription(ctx.authKind === "token", canRead),
+      inputSchema: z.object(listNoteReferencesInput).strict(),
+      outputSchema: listNoteReferencesOutput,
+    },
+    async args => runTool("list_note_references", ctx, () => listNoteReferencesTool(args, ctx))
+  );
+
+  server.registerTool(
+    "list_space_items",
+    { description: LIST_SPACE_ITEMS_DESCRIPTION, inputSchema: z.object(listSpaceItemsInput).strict(), outputSchema: listSpaceItemsOutput },
+    async args => runTool("list_space_items", ctx, () => listSpaceItemsTool(args, ctx))
   );
 }
