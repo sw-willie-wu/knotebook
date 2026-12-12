@@ -59,6 +59,23 @@
       "failed": "加入失敗。",
       "searchHint": "只顯示前 50 篇筆記，請用搜尋縮小範圍。",
       "pickLimit": "一次最多加入 50 筆。"
+    },
+    "log": {
+      "deletedItem": "已刪除的項目",
+      "action": {
+        "add": "加入",
+        "remove": "移除",
+        "upload": "上傳",
+        "add_link": "新增連結",
+        "revert": "撤回"
+      },
+      "reverted": "已撤回",
+      "empty": "還沒有變更紀錄。",
+      "agentNote": "agent 的變更可在「這篇筆記的 AI 修改」撤回。",
+      "loadFailed": "變更紀錄載入失敗。",
+      "loadMore": "載入更多",
+      "loading": "載入中…",
+      "back": "返回參考資料"
     }
   }
 }

@@ -1,17 +1,23 @@
 import "@/i18n/references-strings";
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { ChangeLog } from "@/components/ui/icons-extra";
 import { SAFE_INSETS } from "@/components/ui/safe-area";
 import { useReferences } from "@/lib/references-context";
+import { ReferenceLog } from "./ReferenceLog";
 import { ReferencesContent, type ReferencesContentProps } from "./ReferencesContent";
 
 /** Phones (< 640): the references as a full page, opened from the ⋮ menu. Focus returns to the element focused at open, or to `returnFocusRef` (the ⋮ trigger) when that one went away with the menu. */
 export function ReferencesSheet({ returnFocusRef, ...contentProps }: { returnFocusRef?: RefObject<HTMLElement | null> } & ReferencesContentProps) {
   const { t } = useTranslation();
   const { close, view, showLog, showList } = useReferences();
+  const logButtonRef = useRef<HTMLButtonElement>(null);
+  const backToList = () => {
+    showList();
+    requestAnimationFrame(() => logButtonRef.current?.focus());
+  };
   const [returnFocus] = useState(() => {
     const active = document.activeElement;
     return active instanceof HTMLElement && active !== document.body ? active : null;
@@ -37,6 +43,7 @@ export function ReferencesSheet({ returnFocusRef, ...contentProps }: { returnFoc
             </Button>
             <DialogPrimitive.Title className="min-w-0 flex-1 text-sm font-semibold">{t("references.title")}</DialogPrimitive.Title>
             <Button
+              ref={logButtonRef}
               type="button"
               variant="ghost"
               size="icon"
@@ -50,7 +57,14 @@ export function ReferencesSheet({ returnFocusRef, ...contentProps }: { returnFoc
             </Button>
           </header>
           <p className="px-3 pt-2 text-[11px] leading-snug text-muted-foreground">{t("references.removeOnlyHint")}</p>
-          <ReferencesContent {...contentProps} />
+          {view === "log" ? (
+            <ReferenceLog onBack={backToList} touch />
+          ) : (
+            // `contents` keeps the content's own flex sizing; the marker enables the larger touch targets below it.
+            <div data-touch="" className="group/refs contents">
+              <ReferencesContent {...contentProps} />
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

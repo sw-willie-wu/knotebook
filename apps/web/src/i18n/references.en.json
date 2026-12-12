@@ -59,6 +59,23 @@
       "failed": "Could not add.",
       "searchHint": "Showing the first 50 notes. Search to narrow the list.",
       "pickLimit": "You can add up to 50 at a time."
+    },
+    "log": {
+      "deletedItem": "Deleted item",
+      "action": {
+        "add": "Added",
+        "remove": "Removed",
+        "upload": "Uploaded",
+        "add_link": "Added link",
+        "revert": "Reverted"
+      },
+      "reverted": "Reverted",
+      "empty": "No changes yet.",
+      "agentNote": "Agent changes can be reverted in \"AI edits on this note\".",
+      "loadFailed": "Couldn't load the change log.",
+      "loadMore": "Load more",
+      "loading": "Loading…",
+      "back": "Back to references"
     }
   }
 }

@@ -26,7 +26,7 @@ export function UploadRows({ rows, onDismiss }: { rows: SpaceFileUploadRow[]; on
             aria-label={t("references.uploadDismissNamed", { name: row.fileName })}
             title={t("references.uploadDismiss")}
             onClick={() => onDismiss(row.id)}
-            className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent"
+            className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent group-data-touch/refs:h-11 group-data-touch/refs:w-11"
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
