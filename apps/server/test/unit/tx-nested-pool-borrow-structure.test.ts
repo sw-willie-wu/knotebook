@@ -115,7 +115,7 @@ const ARG_BANNED: Array<[string, RegExp]> = [
   ["閉包 function", /\bfunction\b/],
   ...HELPERS,
 ];
-const ROUTE_FILES = ["routes/notes.ts", "routes/note-content.ts", "routes/note-sharing.ts", "routes/groups.ts", "notes/links.ts", "routes/oidc.ts", "routes/oidc-pending.ts", "routes/admin-auth.ts", "routes/account.ts", "notes/search-index.ts", "knowledge/index-write.ts", "notes/search-query.ts", "mcp/tools/create-transfer-token.ts", "mcp/tools/open-notes-as-files.ts", "routes/uploads.ts", "collab/versions.ts", "routes/admin-versions.ts", "notes/copy-note.ts", "notes/move-note.ts", "routes/admin-password-reset.ts", "routes/password-reset.ts", "trash/service.ts", "routes/admin-trash.ts", "routes/admin-notifications.ts", "trash/purge.ts", "folders/service.ts", "notes/editing/write-service.ts", "site-limits/store.ts", "routes/avatars.ts", "avatars/oidc-job.ts", "routes/tags.ts", "routes/comments.ts", "mcp/tools/post-comment.ts", "knowledge/index-query.ts", "routes/knowledge-fields.ts"];
+const ROUTE_FILES = ["routes/notes.ts", "routes/note-content.ts", "routes/note-sharing.ts", "routes/groups.ts", "notes/links.ts", "routes/oidc.ts", "routes/oidc-pending.ts", "routes/admin-auth.ts", "routes/account.ts", "notes/search-index.ts", "knowledge/index-write.ts", "notes/search-query.ts", "mcp/tools/create-transfer-token.ts", "mcp/tools/open-notes-as-files.ts", "routes/uploads.ts", "collab/versions.ts", "routes/admin-versions.ts", "notes/copy-note.ts", "notes/move-note.ts", "routes/admin-password-reset.ts", "routes/password-reset.ts", "trash/service.ts", "routes/admin-trash.ts", "routes/admin-notifications.ts", "trash/purge.ts", "folders/service.ts", "notes/editing/write-service.ts", "site-limits/store.ts", "routes/avatars.ts", "avatars/oidc-job.ts", "routes/tags.ts", "routes/comments.ts", "mcp/tools/post-comment.ts", "knowledge/index-query.ts", "routes/knowledge-fields.ts", "references/service.ts", "routes/references.ts", "routes/space-items.ts"];
 
 describe("transaction structure guard (#175)", () => {
   const files = walk(SRC);
@@ -149,6 +149,11 @@ describe("transaction structure guard (#175)", () => {
         "auth/tx/sessions.ts",
         "uploads/tx/insert-upload.ts",
         "storage/tx/quota.ts",
+        "references/tx/write.ts",
+        "references/tx/events.ts",
+        "space-items/tx/links.ts",
+        "space-items/tx/insert-file.ts",
+        "space-items/tx/library.ts",
         "transfer/tx/record-file-sync.ts",
         "auth/tx/admin-site-limits.ts",
       ]),
@@ -221,6 +226,9 @@ describe("transaction structure guard (#175)", () => {
       { f: "mcp/tools/post-comment.ts", all: 1, inTx: 1 }, // post a comment (postCommentInTx)
       { f: "knowledge/index-query.ts", all: 1, inTx: 1 }, // knowledge index snapshot read
       { f: "routes/knowledge-fields.ts", all: 1, inTx: 1 }, // site knowledge field settings (writeSiteKnowledgeFieldsInTx)
+      { f: "references/service.ts", all: 3, inTx: 3 }, // note references: add (addReferencesInTx), remove (removeReferenceInTx), add link (addLinkReferenceInTx)
+      { f: "routes/references.ts", all: 1, inTx: 1 }, // upload a file into the note's space library and reference it (insertNoteSpaceFileInTx)
+      { f: "routes/space-items.ts", all: 4, inTx: 4 }, // library page: add a link (addLibraryLinkInTx), upload (insertLibraryFileInTx), rename a link (renameLinkInTx), delete an item (deleteSpaceItemInTx)
     ]);
   });
 

@@ -1,11 +1,11 @@
 // Non-transactional reads that may borrow a pool connection: call them only outside a transaction.
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { emptyStorageByKind, kindOfMime, type ContentUsageDto, type GroupStorageMemberUsageDto, type StorageByKind, type StorageQuotaErrorDetail } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import type { DbOrTx } from "../db/tx.js";
-import { groups, notes, storagePlans, uploads, userAvatars, users } from "../db/schema.js";
+import { groups, notes, spaceItems, storagePlans, uploads, userAvatars, users } from "../db/schema.js";
 import { groupAccess } from "../groups/queries.js";
-import { spaceNotesWhere, sumAvatarBytesSql, sumUploadSizeSql, type StorageSpace } from "./space.js";
+import { spaceNotesWhere, sumAvatarBytesSql, sumSpaceFileBytesSql, sumUploadSizeSql, type StorageSpace } from "./space.js";
 import type { StorageQuotaExceeded } from "./tx/quota.js";
 
 export interface SpaceUsage {
@@ -23,8 +23,15 @@ export async function readSpaceUsage(db: DbOrTx, space: StorageSpace): Promise<S
     : await db.select(cols).from(groups).innerJoin(storagePlans, eq(storagePlans.id, groups.storagePlanId)).where(eq(groups.id, space.id));
   if (!plan) return null;
   const avatar = space.kind === "user" ? sumAvatarBytesSql(space.id) : sql<number>`0`.mapWith(Number);
-  const [row] = await db.select({ used: sumUploadSizeSql(), avatar }).from(uploads).innerJoin(notes, eq(notes.id, uploads.noteId)).where(spaceNotesWhere(space));
-  return { usedBytes: (row?.used ?? 0) + (row?.avatar ?? 0), quotaBytes: plan.quotaBytes, planId: plan.planId, planName: plan.planName };
+  const [row] = await db.select({ used: sumUploadSizeSql(), avatar, files: sumSpaceFileBytesSql(space) }).from(uploads).innerJoin(notes, eq(notes.id, uploads.noteId)).where(spaceNotesWhere(space));
+  return { usedBytes: (row?.used ?? 0) + (row?.avatar ?? 0) + (row?.files ?? 0), quotaBytes: plan.quotaBytes, planId: plan.planId, planName: plan.planName };
+}
+
+/** The space-library share of `usedBytes`; `readSpaceUsageByKind` does not include it. */
+export async function readSpaceFileBytes(db: DbOrTx, space: StorageSpace): Promise<number> {
+  const col = space.kind === "user" ? spaceItems.ownerId : spaceItems.groupId;
+  const [row] = await db.select({ bytes: sql<number>`coalesce(sum(${spaceItems.size}), 0)::bigint`.mapWith(Number) }).from(spaceItems).where(and(eq(spaceItems.kind, "file"), eq(col, space.id)));
+  return row?.bytes ?? 0;
 }
 
 /** Not folded into `readSpaceUsage`: that statement is the hot-path "full" precheck and must not GROUP BY. */
@@ -87,7 +94,7 @@ export function remainingRoom(usage: SpaceUsage | null): number | null {
   return usage.quotaBytes - usage.usedBytes;
 }
 
-/** A missing key means 0 (the caller fills it in). Avatar bytes come from a second GROUP BY summed in JS, so avatar-only users must still get an entry. */
+/** A missing key means 0 (the caller fills it in). Avatar and space-file bytes come from their own GROUP BY summed in JS, so a space with only those must still get an entry. */
 export async function listSpaceUsage(db: DbOrTx, kind: "user" | "group"): Promise<Map<string, number>> {
   const key = kind === "user" ? notes.ownerId : notes.groupId;
   const rows = await db.select({ id: key, used: sumUploadSizeSql() }).from(uploads).innerJoin(notes, eq(notes.id, uploads.noteId)).groupBy(key);
@@ -100,6 +107,13 @@ export async function listSpaceUsage(db: DbOrTx, kind: "user" | "group"): Promis
       .groupBy(userAvatars.userId);
     for (const r of avatarRows) m.set(r.id, (m.get(r.id) ?? 0) + r.bytes);
   }
+  const fileKey = kind === "user" ? spaceItems.ownerId : spaceItems.groupId;
+  const fileRows = await db
+    .select({ id: fileKey, bytes: sql<number>`coalesce(sum(${spaceItems.size}), 0)::bigint`.mapWith(Number) })
+    .from(spaceItems)
+    .where(eq(spaceItems.kind, "file"))
+    .groupBy(fileKey);
+  for (const r of fileRows) if (r.id !== null) m.set(r.id, (m.get(r.id) ?? 0) + r.bytes);
   return m;
 }
 

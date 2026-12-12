@@ -4,7 +4,7 @@ import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import type { Pool } from "pg";
 import { eq } from "drizzle-orm";
 import type { Db } from "../src/db/index.js";
-import { groups, storagePlans, uploads, users } from "../src/db/schema.js";
+import { groups, spaceItems, storagePlans, uploads, users } from "../src/db/schema.js";
 import { uploadFilePath } from "../src/uploads/service.js";
 import { cookieOf } from "./group-helpers.js";
 
@@ -71,6 +71,18 @@ export async function seedAttachment(
   const [u] = await db.insert(uploads).values({ noteId, uploaderId, mime: "image/png", size }).returning({ id: uploads.id });
   if (!opts.noFile) await writeFile(uploadFilePath(uploadsDir, u!.id), pngOf(12));
   return u!.id;
+}
+
+/** A space-library row: `size` set -> a file of that many bytes; `url` set -> a link (size-less). */
+export async function seedSpaceItem(
+  db: Db, space: { kind: "user" | "group"; id: string }, item: { size: number } | { url: string },
+): Promise<string> {
+  const owner = space.kind === "user" ? { ownerId: space.id } : { groupId: space.id };
+  const values = "size" in item
+    ? { ...owner, kind: "file", fileName: "f.bin", mime: "application/octet-stream", size: item.size }
+    : { ...owner, kind: "link", url: item.url };
+  const [r] = await db.insert(spaceItems).values(values).returning({ id: spaceItems.id });
+  return r!.id;
 }
 
 /** Live usage (raw SQL, independent of the code under test). */

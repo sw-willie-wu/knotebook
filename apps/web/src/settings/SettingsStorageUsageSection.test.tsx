@@ -50,7 +50,7 @@ describe("SettingsStorageUsageSection (#247)", () => {
   });
 
   it("the \"by type\" rows (notes first, then image/audio/video/document) are always present in a fixed order, and \"other\" only when nonzero", async () => {
-    renderPage({ usedBytes: 3 * MiB, quotaBytes: null, planName: "Big", byKind: { image: 3 * MiB, audio: 0, video: 0, document: 0, other: 0 }, content: { noteBytes: 0, historyBytes: 0 } });
+    renderPage({ usedBytes: 3 * MiB, quotaBytes: null, planName: "Big", byKind: { image: 3 * MiB, audio: 0, video: 0, document: 0, other: 0 }, spaceFileBytes: 0, content: { noteBytes: 0, historyBytes: 0 } });
     expect(await screen.findByRole("heading", { level: 2, name: "By type" })).toBeInTheDocument();
     // The section title renders while loading (the rows wait for /api/storage) - wait for the rows to appear before counting
     await screen.findByTestId("by-kind-image");
@@ -64,7 +64,7 @@ describe("SettingsStorageUsageSection (#247)", () => {
   });
 
   it("the \"other\" row appears once it has bytes and counts toward the percentage denominator", async () => {
-    renderPage({ usedBytes: 4 * MiB, quotaBytes: null, planName: "Big", byKind: { image: 3 * MiB, audio: 0, video: 0, document: 0, other: MiB }, content: { noteBytes: 0, historyBytes: 0 } });
+    renderPage({ usedBytes: 4 * MiB, quotaBytes: null, planName: "Big", byKind: { image: 3 * MiB, audio: 0, video: 0, document: 0, other: MiB }, spaceFileBytes: 0, content: { noteBytes: 0, historyBytes: 0 } });
     expect(await screen.findByTestId("by-kind-other")).toHaveTextContent("1 MB");
     expect(barWidth("other")).toBe("25%");
     expect(barWidth("image")).toBe("75%");
@@ -73,7 +73,7 @@ describe("SettingsStorageUsageSection (#247)", () => {
   it("the percentage denominator is the sum of notes and byKind, not usedBytes (when they differ)", async () => {
     renderPage({
       usedBytes: 99 * MiB, quotaBytes: 2048 * MiB, planName: "Basic",
-      byKind: { image: 3 * MiB, audio: 0, video: 0, document: 1 * MiB, other: 0 }, content: { noteBytes: 4 * MiB, historyBytes: 0 },
+      byKind: { image: 3 * MiB, audio: 0, video: 0, document: 1 * MiB, other: 0 }, spaceFileBytes: 0, content: { noteBytes: 4 * MiB, historyBytes: 0 },
     });
     await screen.findByTestId("by-kind-image");
     expect(barWidth("note")).toBe("50%");
@@ -83,13 +83,13 @@ describe("SettingsStorageUsageSection (#247)", () => {
   });
 
   it("kinds sum to 0 -> all five shown rows are 0% (must not be NaN)", async () => {
-    renderPage({ usedBytes: 0, quotaBytes: 2048 * MiB, planName: "Basic", byKind: { image: 0, audio: 0, video: 0, document: 0, other: 0 }, content: { noteBytes: 0, historyBytes: 0 } });
+    renderPage({ usedBytes: 0, quotaBytes: 2048 * MiB, planName: "Basic", byKind: { image: 0, audio: 0, video: 0, document: 0, other: 0 }, spaceFileBytes: 0, content: { noteBytes: 0, historyBytes: 0 } });
     await screen.findByTestId("by-kind-image");
     for (const kind of ["note", "image", "audio", "video", "document"]) expect(barWidth(kind)).toBe("0%");
   });
 
   it("header, usage section, version history section (including the \"versions don't count toward the quota\" sentence and the auto-save switch)", async () => {
-    renderPage({ usedBytes: MiB, quotaBytes: 2048 * MiB, planName: "Basic", byKind: { image: MiB, audio: 0, video: 0, document: 0, other: 0 }, content: { noteBytes: 0, historyBytes: 0 } });
+    renderPage({ usedBytes: MiB, quotaBytes: 2048 * MiB, planName: "Basic", byKind: { image: MiB, audio: 0, video: 0, document: 0, other: 0 }, spaceFileBytes: 0, content: { noteBytes: 0, historyBytes: 0 } });
     expect(screen.getByRole("heading", { level: 1, name: "Storage" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Usage" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Version history" })).toBeInTheDocument();
@@ -98,7 +98,7 @@ describe("SettingsStorageUsageSection (#247)", () => {
   });
 
   it("the notes row comes first in by-type; the backup size sits in the version history group and is not counted in usage", async () => {
-    renderPage({ usedBytes: MiB, quotaBytes: 2048 * MiB, planName: "Basic", byKind: { image: MiB, audio: 0, video: 0, document: 0, other: 0 }, content: { noteBytes: 2 * MiB, historyBytes: 5 * MiB } });
+    renderPage({ usedBytes: MiB, quotaBytes: 2048 * MiB, planName: "Basic", byKind: { image: MiB, audio: 0, video: 0, document: 0, other: 0 }, spaceFileBytes: 0, content: { noteBytes: 2 * MiB, historyBytes: 5 * MiB } });
     await waitFor(() => expect(within(screen.getByTestId("by-kind-note")).getByText("2 MB")).toBeInTheDocument());
     expect(within(screen.getByTestId("by-kind-note")).getByText("Notes")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 2, name: "Notes and history" })).not.toBeInTheDocument();

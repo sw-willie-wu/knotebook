@@ -55,6 +55,8 @@ import { avatarsRoutes } from "./routes/avatars.js";
 import { passwordResetRoutes } from "./routes/password-reset.js";
 import { aiRoutes } from "./routes/ai.js";
 import { uploadsRoutes } from "./routes/uploads.js";
+import { referencesRoutes } from "./routes/references.js";
+import { spaceItemsRoutes } from "./routes/space-items.js";
 import { transferRoutes, type TransferTestHooks } from "./routes/transfer.js";
 import type { BulkAccess, BulkRange } from "./auth/transfer-token.js";
 import { publicRoutes, redactPublicTokens } from "./routes/public.js";
@@ -199,7 +201,10 @@ export interface BuildAppOptions {
 const CHANGE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // Matched against the route pattern (`routeOptions.url`), so one `:id` entry covers every id.
-const MULTIPART_EXEMPT_ROUTES = new Set(["POST /api/notes/:id/uploads", "PUT /api/admin/auth/providers/:id/icon", "POST /api/auth/avatars", "PUT /api/auth/avatars/:id/display"]);
+const MULTIPART_EXEMPT_ROUTES = new Set([
+  "POST /api/notes/:id/uploads", "PUT /api/admin/auth/providers/:id/icon", "POST /api/auth/avatars", "PUT /api/auth/avatars/:id/display",
+  "POST /api/notes/:id/references/files", "POST /api/spaces/me/items/files", "POST /api/spaces/groups/:groupId/items/files",
+]);
 
 /** `is404` first: a 404 request has no route pattern. */
 function isMultipartExemptRoute(request: FastifyRequest): boolean {
@@ -677,6 +682,26 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       groupTestHook: deps.groupTestHook,
       storageLockTimeoutMs,
       notifications: deps.notifications,
+    })
+  );
+  void app.register(
+    referencesRoutes({
+      db: deps.db,
+      siteLimits: deps.siteLimits,
+      uploadsDir: deps.uploadsDir,
+      storageLockTimeoutMs,
+      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload },
+      groupTestHook: deps.groupTestHook,
+    })
+  );
+  void app.register(
+    spaceItemsRoutes({
+      db: deps.db,
+      siteLimits: deps.siteLimits,
+      uploadsDir: deps.uploadsDir,
+      storageLockTimeoutMs,
+      limiters: { edit: limiters.edit, upload: limiters.upload },
+      groupTestHook: deps.groupTestHook,
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));

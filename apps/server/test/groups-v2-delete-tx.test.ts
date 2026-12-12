@@ -252,13 +252,13 @@ describe("#175 deleteGroupWithNotesInTx", () => {
     expect(err).toMatchObject({ status: 404, errCode: "not_found", message: GROUP_NOT_FOUND_MESSAGE });
   });
 
-  it("delete all: empty group -> returns three empty arrays, group removed", async () => {
+  it("delete all: empty group -> returns four empty arrays, group removed", async () => {
     const { db } = await buildTestApp();
     const g = await seedGroup(db, "G", []);
 
     const out = await db.transaction(tx => deleteGroupWithNotesInTx(tx, { groupId: g.id, lockTimeoutMs: DEFAULT_STORAGE_LOCK_TIMEOUT_MS }));
 
-    expect(out).toEqual({ noteIds: [], memberIds: [], uploadIds: [] });
+    expect(out).toEqual({ noteIds: [], memberIds: [], uploadIds: [], spaceFileIds: [] });
     expect(await groupRows(db, g.id)).toEqual({ groups: 0, roles: 0, members: 0 });
   });
 });
@@ -301,6 +301,7 @@ describe("#175 delete-group test hooks", () => {
     expect(calls).toEqual([
       { point: "group-delete-locked", ctx: { groupId: g.id }, locks: { group: "locked", notes: "free" } },
       { point: "folder-structure-locked", ctx: { groupId: g.id }, locks: { group: "locked", notes: "free" } },
+      { point: "storage-space-locked", ctx: { groupId: g.id } },
       { point: "group-transfer-slug-candidate", ctx: { noteId: n3.id, groupId: g.id, slug: "y-3" } },
     ]);
 

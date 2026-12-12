@@ -15,7 +15,7 @@ import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, no
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0054_snapshot.json";
+const SNAPSHOT_FILE = "meta/0055_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -32,7 +32,7 @@ describe("runMigrations", () => {
     await runMigrations(db); // freshDb already ran it once; this is the second run
     const r = await pool.query(`select table_name from information_schema.tables where table_schema='public'`);
     const tableNames = r.rows.map(x => x.table_name);
-    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys"])
+    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events"])
       expect(tableNames).toContain(t);
   });
 
@@ -4720,5 +4720,105 @@ describe("0054_browser-notifications", () => {
     await pool.query(`insert into push_vapid_keys (public_key, private_key) values ('p', 'q')`);
     await expect(pool.query(`insert into push_vapid_keys (singleton, public_key, private_key) values (false, 'p', 'q')`)).rejects.toMatchObject({ constraint: "push_vapid_keys_singleton_chk" });
     await expect(pool.query(`insert into push_vapid_keys (public_key, private_key) values ('p', 'q')`)).rejects.toMatchObject({ code: "23505" });
+  });
+});
+
+describe("0055_space-files", () => {
+  const TAG = "0055_space-files";
+  const PREV_TAG = "0054_browser-notifications";
+
+  const seed = async (pool: Pool) => {
+    const mkUser = async (email: string) => (await pool.query(`insert into users (email, display_name) values ($1, 'U') returning id`, [email])).rows[0].id as string;
+    const alice = await mkUser("alice-sf@example.com");
+    const bob = await mkUser("bob-sf@example.com");
+    const mkNote = async (owner: string) => (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [owner])).rows[0].id as string;
+    return { alice, bob, mkNote };
+  };
+  const link = (pool: Pool, owner: string, url: string) =>
+    pool.query(`insert into space_items (owner_id, kind, url) values ($1, 'link', $2) returning id`, [owner, url]);
+  const file = (pool: Pool, owner: string, name = "a.txt") =>
+    pool.query(`insert into space_items (owner_id, kind, file_name, mime, size) values ($1, 'file', $2, 'text/plain', 3) returning id`, [owner, name]);
+
+  it("adds the three tables without touching existing rows", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    await pool.query(`insert into users (email, display_name) values ('alice-sf0@example.com', 'A')`);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select count(*)::int as n from users`)).rows[0].n).toBe(1);
+    const tables = (await pool.query(`select table_name from information_schema.tables where table_schema = 'public' and table_name in ('space_items', 'note_references', 'note_reference_events') order by 1`)).rows.map(r => r.table_name);
+    expect(tables).toEqual(["note_reference_events", "note_references", "space_items"]);
+  });
+
+  it("space_items CHECKs and per-space link uniqueness", async () => {
+    const { pool } = await freshDb();
+    const { alice, bob } = await seed(pool);
+    const g = (await pool.query(`insert into groups (name, created_by) values ('G', $1) returning id`, [alice])).rows[0].id as string;
+    await expect(pool.query(`insert into space_items (kind, url) values ('link', 'https://a.example/')`)).rejects.toMatchObject({ code: "23514", constraint: "space_items_space_chk" });
+    await expect(pool.query(`insert into space_items (owner_id, group_id, kind, url) values ($1, $2, 'link', 'https://a.example/')`, [alice, g])).rejects.toMatchObject({ code: "23514", constraint: "space_items_space_chk" });
+    await expect(pool.query(`insert into space_items (owner_id, kind, mime, size, url) values ($1, 'file', 'text/plain', 1, 'https://a.example/')`, [alice])).rejects.toMatchObject({ code: "23514", constraint: "space_items_file_chk" });
+    await expect(pool.query(`insert into space_items (owner_id, kind, url, size) values ($1, 'link', 'https://a.example/', 1)`, [alice])).rejects.toMatchObject({ code: "23514", constraint: "space_items_link_chk" });
+    await expect(link(pool, alice, "https://a.example/" + "x".repeat(2001 - 18))).rejects.toMatchObject({ code: "23514", constraint: "space_items_url_len_chk" });
+    await link(pool, alice, "https://a.example/" + "x".repeat(2000 - 19));
+    await link(pool, alice, "https://b.example/");
+    await expect(link(pool, alice, "https://b.example/")).rejects.toMatchObject({ code: "23505", constraint: "space_items_owner_url_idx" });
+    await link(pool, bob, "https://b.example/");
+    await pool.query(`insert into space_items (group_id, kind, url) values ($1, 'link', 'https://b.example/')`, [g]);
+    await expect(pool.query(`insert into space_items (group_id, kind, url) values ($1, 'link', 'https://b.example/')`, [g])).rejects.toMatchObject({ code: "23505", constraint: "space_items_group_url_idx" });
+    await file(pool, alice);
+    await file(pool, alice);
+  });
+
+  it("note_references: exactly one target, no self, no duplicates, cascades from both sides", async () => {
+    const { pool } = await freshDb();
+    const { alice, mkNote } = await seed(pool);
+    const [n1, n2, n3] = [await mkNote(alice), await mkNote(alice), await mkNote(alice)];
+    const item = (await file(pool, alice)).rows[0].id as string;
+    const ins = (note: string, tn: string | null, ti: string | null) =>
+      pool.query(`insert into note_references (note_id, target_note_id, target_item_id) values ($1, $2, $3)`, [note, tn, ti]);
+    await expect(ins(n1, null, null)).rejects.toMatchObject({ code: "23514", constraint: "note_references_target_chk" });
+    await expect(ins(n1, n2, item)).rejects.toMatchObject({ code: "23514", constraint: "note_references_target_chk" });
+    await expect(ins(n1, n1, null)).rejects.toMatchObject({ code: "23514", constraint: "note_references_not_self_chk" });
+    await ins(n1, n2, null);
+    await expect(ins(n1, n2, null)).rejects.toMatchObject({ code: "23505", constraint: "note_references_note_target_note_idx" });
+    await ins(n1, null, item);
+    await expect(ins(n1, null, item)).rejects.toMatchObject({ code: "23505", constraint: "note_references_note_target_item_idx" });
+    const count = async () => (await pool.query(`select count(*)::int as n from note_references`)).rows[0].n as number;
+    expect(await count()).toBe(2);
+    await pool.query(`delete from notes where id = $1`, [n2]);
+    expect(await count()).toBe(1);
+    await pool.query(`delete from space_items where id = $1`, [item]);
+    expect(await count()).toBe(0);
+    await ins(n1, n3, null);
+    await pool.query(`delete from notes where id = $1`, [n1]);
+    expect(await count()).toBe(0);
+  });
+
+  it("events keep target ids after the target is gone; reference_id goes NULL; revert_of cascades", async () => {
+    const { pool } = await freshDb();
+    const { alice, mkNote } = await seed(pool);
+    const [n1, n2] = [await mkNote(alice), await mkNote(alice)];
+    const ref = (await pool.query(`insert into note_references (note_id, target_note_id) values ($1, $2) returning id`, [n1, n2])).rows[0].id as string;
+    const ev = (action: string, refId: string | null, revertOf: string | null = null) =>
+      pool.query(`insert into note_reference_events (note_id, user_id, action, source, reference_id, target_kind, target_id, revert_of) values ($1, $2, $3, 'web', $4, 'note', $5, $6) returning id`, [n1, alice, action, refId, n2, revertOf]);
+    const add = (await ev("add", ref)).rows[0].id as string;
+    await expect(ev("remove", ref)).rejects.toMatchObject({ code: "23514", constraint: "note_reference_events_reference_chk" });
+    await expect(ev("revert", null)).rejects.toMatchObject({ code: "23514", constraint: "note_reference_events_revert_chk" });
+    await expect(ev("add", ref, add)).rejects.toMatchObject({ code: "23514", constraint: "note_reference_events_revert_chk" });
+    await ev("revert", null, add);
+    await pool.query(`delete from note_references where id = $1`, [ref]);
+    expect((await pool.query(`select reference_id, target_id from note_reference_events where id = $1`, [add])).rows).toEqual([{ reference_id: null, target_id: n2 }]);
+    await pool.query(`delete from note_reference_events where id = $1`, [add]);
+    expect((await pool.query(`select count(*)::int as n from note_reference_events`)).rows[0].n).toBe(0);
+  });
+
+  it("space FKs restrict deleting a group that still has items", async () => {
+    const { pool } = await freshDb();
+    const { alice } = await seed(pool);
+    const g = (await pool.query(`insert into groups (name, created_by) values ('G', $1) returning id`, [alice])).rows[0].id as string;
+    await pool.query(`insert into space_items (group_id, kind, url) values ($1, 'link', 'https://a.example/')`, [g]);
+    await expect(pool.query(`delete from groups where id = $1`, [g])).rejects.toMatchObject({ code: "23503" });
+    await link(pool, alice, "https://own.example/");
+    await expect(pool.query(`delete from users where id = $1`, [alice])).rejects.toMatchObject({ code: "23503" });
   });
 });

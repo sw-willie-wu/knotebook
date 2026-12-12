@@ -12,6 +12,10 @@ export type GroupRacePoint =
   | "note-move-slug-candidate"
   | "note-copy-target-locked"
   | "note-copy-locked"
+  /** Inside the copy transaction, after the source's group was read without a lock and before any copy lock is taken. */
+  | "note-copy-source-read"
+  /** Inside the copy transaction, after the source's references were read without a lock and before the source and their targets are locked. */
+  | "note-copy-references-read"
   /** Outside any transaction, after attachment files are copied to their temp files; `note-copy-authorized` follows. `ctx.noteId` is the source (the copy doesn't exist yet). Tests throw here to simulate a failure. */
   | "note-copy-files-copied"
   /** Window: note moved after the by-path fetch. */
