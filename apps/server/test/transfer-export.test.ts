@@ -3,16 +3,23 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { ERROR_CODES } from "@knotebook/shared";
-import { groupMembers, notes, transferBases, users } from "../src/db/schema.js";
+import { groupMembers, noteReferences, notes, transferBases, users } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { EXPORT_BUSY_MESSAGE, RANGE_GONE_MESSAGE, TOO_MANY_NOTES_MESSAGE, exportRateLimitedMessage } from "../src/routes/transfer.js";
-import { EXPORT_BUSY_RETRY_AFTER_S, TRANSFER_EXPORT_MAX_NOTES, type ExportOutcome, type ExportTestHooks } from "../src/transfer/export-stream.js";
+import {
+  EXPORT_BUSY_RETRY_AFTER_S,
+  MANIFEST_REFERENCES_BUDGET,
+  TRANSFER_EXPORT_MAX_NOTES,
+  type ExportOutcome,
+  type ExportTestHooks,
+} from "../src/transfer/export-stream.js";
 import { presenceClientId } from "../src/notes/editing/presence.js";
 import { TRANSFER_WRITE_BODY_LIMIT } from "../src/http/body-limits.js";
 import { buildCollabTestApp, testConfig } from "./helpers.js";
 import { seedContent, seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
 import { seedFolder, seedManyNotesInFolder, seedPlacement, setNoteFolder } from "./folder-helpers.js";
+import { seedSpaceItem } from "./storage-helpers.js";
 import { readTarGz, type TarEntry } from "./tar-read.js";
 import type { BulkRange } from "../src/auth/transfer-token.js";
 import { basesOf, callTool, exportRaw, gate, issueBulkDirect, parseNoteFile, seedBlocks, seedMd } from "./bulk-transfer-helpers.js";
@@ -90,8 +97,8 @@ describe("archive shape", () => {
     expect(m.folders).toContainEqual({ path: "My notes", id: null, space: null });
     expect(m.folders).toContainEqual({ path: "Groups/團隊", id: null, space: { kind: "group", groupId: g.id } });
     expect(m.folders).toContainEqual({ path: "My notes/空的", id: empty.id, space: { kind: "personal" } });
-    expect(m.notes).toContainEqual({ path: "Groups/團隊/群組筆記.md", id: gn.id, role: "editor", knowledgeFields: g.id });
-    expect(m.notes).toContainEqual({ path: "Shared with me/我放的/分享的.md", id: sh.id, role: "viewer", knowledgeFields: "personal" });
+    expect(m.notes).toContainEqual({ path: "Groups/團隊/群組筆記.md", id: gn.id, role: "editor", knowledgeFields: g.id, references: [] });
+    expect(m.notes).toContainEqual({ path: "Shared with me/我放的/分享的.md", id: sh.id, role: "viewer", knowledgeFields: "personal", references: [] });
     expect((await basesOf(ctx.db, { userId: u.id })).length).toBe(4);
   });
 
@@ -119,8 +126,8 @@ describe("archive shape", () => {
     const entries = readTarGz((await exportRaw(ctx.baseUrl, b.token)).body);
     const m = manifestOf(entries);
     expect(Object.keys(m.knowledgeFieldSets).sort()).toEqual(["personal", g.id].sort());
-    expect(m.notes).toContainEqual({ path: "My notes/mine.md", id: mine.id, role: "owner", knowledgeFields: "personal" });
-    expect(m.notes).toContainEqual({ path: "Groups/team/theirs.md", id: gn.id, role: "editor", knowledgeFields: g.id });
+    expect(m.notes).toContainEqual({ path: "My notes/mine.md", id: mine.id, role: "owner", knowledgeFields: "personal", references: [] });
+    expect(m.notes).toContainEqual({ path: "Groups/team/theirs.md", id: gn.id, role: "editor", knowledgeFields: g.id, references: [] });
     for (const set of Object.values(m.knowledgeFieldSets) as Array<{ status: string[]; fields: Array<{ key: string }> }>) {
       expect(set.status).toEqual(["verified", "needs-verify", "obsolete"]);
       expect(set.fields.map(f => f.key)).toEqual(["when", "evidence", "verified", "superseded_by"]);
@@ -544,8 +551,8 @@ describe("not mergeable, headers, presence, live", () => {
     target = n1.id;
     const entries = readTarGz((await exportRaw(ctx.baseUrl, b.token)).body);
     const m = manifestOf(entries);
-    expect(m.notes).toContainEqual({ path: "My notes/n1.md", id: n1.id, role: "owner", knowledgeFields: "personal", mergeable: false });
-    expect(m.notes).toContainEqual({ path: "My notes/n2.md", id: n2.id, role: "owner", knowledgeFields: "personal" });
+    expect(m.notes).toContainEqual({ path: "My notes/n1.md", id: n1.id, role: "owner", knowledgeFields: "personal", mergeable: false, references: [] });
+    expect(m.notes).toContainEqual({ path: "My notes/n2.md", id: n2.id, role: "owner", knowledgeFields: "personal", references: [] });
     expect(filesOf(entries).map(e => e.path)).toContain("My notes/n1.md");
     const [b1] = await basesOf(ctx.db, { noteId: n1.id });
     const [b2] = await basesOf(ctx.db, { noteId: n2.id });
@@ -569,9 +576,9 @@ describe("not mergeable, headers, presence, live", () => {
     expect(sizeOf("My notes/big.md")).toBeGreaterThan(TRANSFER_WRITE_BODY_LIMIT);
     expect(sizeOf("My notes/big.md")).toBeLessThan(1_048_576);
     expect(sizeOf("My notes/near.md")).toBeLessThanOrEqual(TRANSFER_WRITE_BODY_LIMIT);
-    expect(m.notes).toContainEqual({ path: "My notes/big.md", id: big.id, role: "owner", knowledgeFields: "personal", tooLargeToSend: true });
-    expect(m.notes).toContainEqual({ path: "My notes/near.md", id: near.id, role: "owner", knowledgeFields: "personal" });
-    expect(m.notes).toContainEqual({ path: "My notes/small.md", id: small.id, role: "owner", knowledgeFields: "personal" });
+    expect(m.notes).toContainEqual({ path: "My notes/big.md", id: big.id, role: "owner", knowledgeFields: "personal", tooLargeToSend: true, references: [] });
+    expect(m.notes).toContainEqual({ path: "My notes/near.md", id: near.id, role: "owner", knowledgeFields: "personal", references: [] });
+    expect(m.notes).toContainEqual({ path: "My notes/small.md", id: small.id, role: "owner", knowledgeFields: "personal", references: [] });
   });
 
   it("headers: application/gzip, content-disposition, nosniff", async () => {
@@ -704,4 +711,34 @@ describe("log does not leak content", () => {
     expect(infos[1]).toMatchObject({ outcome: "aborted" });
     console.log("[info line] " + JSON.stringify(first));
   }, 120_000);
+});
+
+describe("references in the manifest are capped in bytes", () => {
+  it("once the next note's references would pass the budget, it and every later note get references [] and referencesTruncated", async () => {
+    expect(MANIFEST_REFERENCES_BUDGET).toBe(32 * 1024 * 1024);
+    const hooks: ExportTestHooks = {};
+    const ctx = await buildCollabTestApp({ transferTestHooks: hooks });
+    const u = await seedUser(ctx.db);
+    const [a, b, c] = [await seedNote(ctx.db, { ownerId: u.id }, { title: "a" }), await seedNote(ctx.db, { ownerId: u.id }, { title: "b" }), await seedNote(ctx.db, { ownerId: u.id }, { title: "c" })];
+    const space = { kind: "user", id: u.id } as const;
+    for (const [note, url] of [[a, "https://example.com/a"], [b, "https://example.com/b-longer-than-c"], [c, "https://example.com/c"]] as const) {
+      await ctx.db.insert(noteReferences).values({ noteId: note.id, targetItemId: await seedSpaceItem(ctx.db, space, { url }) });
+    }
+    const manifestNotes = async () => {
+      const m = manifestOf(readTarGz((await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id))).body));
+      return new Map((m.notes as Array<{ id: string; references: unknown[]; referencesTruncated?: true }>).map(n => [n.id, n]));
+    };
+
+    const full = await manifestNotes();
+    for (const n of [a, b, c]) expect(full.get(n.id)!.references).toHaveLength(1);
+    for (const n of [a, b, c]) expect(full.get(n.id)!.referencesTruncated).toBeUndefined();
+
+    // Room for a's and c's but not b's, which are longer: c comes after the cut and stays cut although it would fit.
+    const bytes = (n: { id: string }) => Buffer.byteLength(JSON.stringify(full.get(n.id)!.references));
+    expect(bytes(b)).toBeGreaterThan(bytes(c));
+    hooks.referencesBudget = bytes(a) + bytes(c);
+    const cut = await manifestNotes();
+    expect(cut.get(a.id)).toEqual(full.get(a.id));
+    for (const n of [b, c]) expect(cut.get(n.id)).toMatchObject({ references: [], referencesTruncated: true });
+  });
 });

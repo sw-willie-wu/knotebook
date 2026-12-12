@@ -22,11 +22,12 @@ const HEAD =
 const READ_NOTE_SENTENCE = "Read a referenced note with read_note_outline and read_note_section, passing its `noteId`.";
 const FILE_SENTENCE_TOKEN =
   "To download a referenced file, call create_transfer_token with purpose `space_file_download`, this note's id as `note_id` " +
-  "and the file's `itemId` as `space_item_id`; that works only for a file from this note's own space's library.";
+  "and the file's `itemId` as `space_item_id`; that works only for a file from this note's own space's library. " +
+  "For a file from another space's library (after the note was moved or copied from another space), create_transfer_token answers not_found.";
 const FILE_SENTENCE_SESSION = "No tool on this connection returns the contents of a referenced file.";
 const TAIL =
   "For a link, only its `url` and `title` are stored, not the page itself. " +
-  "When the list is too long for one reply, `nextOffset` is a number: pass it back as `offset` for the rest.";
+  "When the list is too long for one reply, `nextOffset` is a number: pass it back as `offset` for the rest; it is null on the last page.";
 
 export function listNoteReferencesDescription(token: boolean, canRead: boolean): string {
   return [HEAD, ...(canRead ? [READ_NOTE_SENTENCE] : []), token ? FILE_SENTENCE_TOKEN : FILE_SENTENCE_SESSION, TAIL].join(" ");
@@ -70,14 +71,15 @@ export const listNoteReferencesOutput = {
     .describe("Pass this back as `offset` for the rest of the list; null means this was the last part."),
 };
 
-type ReferenceForModel = z.infer<typeof referenceForModelSchema>;
+export type ReferenceForModel = z.infer<typeof referenceForModelSchema>;
 
 function titleFields(title: string): { title: string; titleTruncated?: true } {
   const t = truncateText(title);
   return { title: t.text, ...(t.truncated ? { titleTruncated: true as const } : {}) };
 }
 
-function referenceForModel(r: NoteReferenceDto): ReferenceForModel {
+/** The export manifest uses this too, so its entries and this tool's agree field for field. */
+export function referenceForModel(r: NoteReferenceDto): ReferenceForModel {
   if (!r.accessible) return { referenceId: r.id, kind: r.kind, accessible: false };
   if (r.kind === "note") return { referenceId: r.id, kind: "note", accessible: true, noteId: r.noteId, ...titleFields(r.title) };
   if (r.kind === "file") return { referenceId: r.id, kind: "file", accessible: true, itemId: r.itemId, fileName: r.fileName, mime: r.mime, size: r.size };

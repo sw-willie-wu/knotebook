@@ -5,7 +5,7 @@ import { SESSION_COOKIE } from "@knotebook/shared";
 import { hashToken } from "../src/auth/api-token.js";
 import type { IssueBulkTransferTokenSeam } from "../src/auth/tx/issue-bulk-transfer-token.js";
 import { loadConfig } from "../src/config.js";
-import { apiTokens, transferTokens } from "../src/db/schema.js";
+import { apiTokens, noteReferences, notes, transferTokens } from "../src/db/schema.js";
 import { FOLDER_GROUP_NOT_FOUND_MESSAGE, FOLDER_NOT_FOUND_MESSAGE } from "../src/mcp/folder-messages.js";
 import {
   BULK_NEXT_RO,
@@ -24,6 +24,7 @@ import { seedFolder } from "./folder-helpers.js";
 import { INITIALIZE, mcpPost, rpc } from "./mcp-helpers.js";
 import { expireToken, issueDirect } from "./transfer-helpers.js";
 import { callTool, exportRaw, issueBulkDirect, liveMarkdown, seedMd } from "./bulk-transfer-helpers.js";
+import { seedSpaceItem } from "./storage-helpers.js";
 import { readTarGz } from "./tar-read.js";
 
 const ORIGIN = "https://kb.example.test:8443";
@@ -393,5 +394,71 @@ describe("strict", () => {
     expect(r.isError).toBe(true);
     expect(r.content[0]!.text).toContain("Input validation error");
     expect(await bulkCount(ctx.db, a.tokenId)).toBe(0);
+  });
+});
+
+describe("references in the export manifest", () => {
+  type Ref = { referenceId: string; kind: string; accessible: boolean } & Record<string, unknown>;
+
+  it("manifest lists references with the same visibility as list_note_references", async () => {
+    const ctx = await buildCollabTestApp({ config });
+    const alice = await seedUser(ctx.db);
+    const bob = await seedUser(ctx.db);
+    const g = await seedGroup(ctx.db, "G", [{ userId: alice.id, role: "member" }, { userId: bob.id, role: "member" }]);
+    await setMemberRole(ctx.db, g.id, bob.id, await seedRole(ctx.db, g.id, "reader", { canRead: true }));
+    const h = await seedGroup(ctx.db, "H", [{ userId: alice.id, role: "member" }, { userId: bob.id, role: "member" }]);
+    const main = await seedNote(ctx.db, { groupId: g.id }, { title: "Main" });
+    const target = await seedNote(ctx.db, { groupId: g.id }, { title: "Target" });
+    const priv = await seedNote(ctx.db, { ownerId: alice.id }, { title: "Private" });
+    const file = await seedSpaceItem(ctx.db, { kind: "group", id: g.id }, { size: 64 });
+    const link = await seedSpaceItem(ctx.db, { kind: "group", id: g.id }, { url: "https://example.com/spec" });
+    const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s));
+    const [rTarget, rPriv, rFile, rLink] = await ctx.db
+      .insert(noteReferences)
+      .values([
+        { noteId: main.id, targetNoteId: target.id, addedAt: at(1) },
+        { noteId: main.id, targetNoteId: priv.id, addedAt: at(2) },
+        { noteId: main.id, targetItemId: file, addedAt: at(3) },
+        { noteId: main.id, targetItemId: link, addedAt: at(4) },
+      ])
+      .returning({ id: noteReferences.id });
+    const aliceToken = (await seedTokenForUser(ctx.db, alice.id, RO)).token;
+    const bobToken = (await seedTokenForUser(ctx.db, bob.id, RO)).token;
+
+    async function exported(token: string) {
+      const sc = (await callTool(ctx.app, token, TOOL, {})).structuredContent as { token: string; export: { url: string } };
+      const ex = await exportRaw(ctx.baseUrl, sc.token, new URL(sc.export.url).pathname);
+      expect(ex.status).toBe(200);
+      const raw = readTarGz(ex.body).find(e => e.path === ".knotebook/manifest.json")!.data.toString("utf8");
+      const entries = (JSON.parse(raw) as { notes: Array<{ id: string; references: Ref[] }> }).notes;
+      const listed = (await callTool(ctx.app, token, "list_note_references", { note_id: main.id })).structuredContent as { references: Ref[] };
+      const refs = entries.find(n => n.id === main.id)!.references;
+      expect(refs).toEqual(listed.references);
+      expect(entries.find(n => n.id === target.id)!.references).toEqual([]);
+      return { refs, raw };
+    }
+
+    const noteRef = { referenceId: rTarget!.id, kind: "note", accessible: true, noteId: target.id, title: "Target" };
+    const fileRef = { referenceId: rFile!.id, kind: "file", accessible: true, itemId: file, fileName: "f.bin", mime: "application/octet-stream", size: 64 };
+    const linkRef = { referenceId: rLink!.id, kind: "link", accessible: true, itemId: link, url: "https://example.com/spec", title: null };
+    const hiddenPriv = { referenceId: rPriv!.id, kind: "note", accessible: false };
+
+    expect((await exported(aliceToken)).refs).toEqual([
+      noteRef, { referenceId: rPriv!.id, kind: "note", accessible: true, noteId: priv.id, title: "Private" }, fileRef, linkRef,
+    ]);
+    expect((await exported(bobToken)).refs).toEqual([noteRef, hiddenPriv, fileRef, linkRef]);
+
+    // After the move bob is no library member of the file's and link's space: only the id and kind are left.
+    await ctx.db.update(notes).set({ groupId: h.id }).where(eq(notes.id, main.id));
+    const after = await exported(bobToken);
+    expect(after.refs).toEqual([
+      noteRef, hiddenPriv, { referenceId: rFile!.id, kind: "file", accessible: false }, { referenceId: rLink!.id, kind: "link", accessible: false },
+    ]);
+    for (const r of after.refs.filter(r => !r.accessible)) expect(Object.keys(r).sort()).toEqual(["accessible", "kind", "referenceId"]);
+    for (const hidden of [file, link, priv.id, "f.bin", "example.com", "Private"]) expect(after.raw, hidden).not.toContain(hidden);
+
+    expect((await exported(aliceToken)).refs).toEqual([
+      noteRef, { referenceId: rPriv!.id, kind: "note", accessible: true, noteId: priv.id, title: "Private" }, fileRef, linkRef,
+    ]);
   });
 });
