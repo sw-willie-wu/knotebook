@@ -386,6 +386,34 @@
       "when": 1796906970429,
       "tag": "0054_browser-notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797015932340,
+      "tag": "0055_space-files",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797069907737,
+      "tag": "0056_space-file-download-tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797081815670,
+      "tag": "0057_space-file-upload-tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797093503443,
+      "tag": "0058_reference-event-indexes",
+      "breakpoints": true
     }
   ]
 }

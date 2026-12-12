@@ -15,6 +15,7 @@ import {
 } from "./mcp-snippets";
 import { SettingsGroup } from "./SettingsLayout";
 import "@/i18n/management-strings";
+import "@/i18n/authorize-strings";
 
 /** Built from REPO_URL like the About page; docs/mcp.md's How to connect covers the Windows Desktop `cmd /c` form. */
 const MCP_DOCS_URL = `${REPO_URL}/blob/main/docs/mcp.md#how-to-connect`;

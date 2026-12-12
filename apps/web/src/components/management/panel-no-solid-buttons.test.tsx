@@ -43,7 +43,7 @@ const TOKEN: ApiTokenDto = {
 };
 const STORAGE: StorageUsageDto = {
   usedBytes: 1048576, quotaBytes: 2147483648, planName: "Basic",
-  byKind: { image: 1048576, audio: 0, video: 0, document: 0, other: 0 }, content: { noteBytes: 0, historyBytes: 0 },
+  byKind: { image: 1048576, audio: 0, video: 0, document: 0, other: 0 }, spaceFileBytes: 0, content: { noteBytes: 0, historyBytes: 0 },
 };
 const GROUPS: GroupDto[] = [groupDto({ id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", name: "Team Alpha" }, adminRole())];
 const GROUP_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";

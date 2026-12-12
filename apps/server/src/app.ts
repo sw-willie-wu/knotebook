@@ -55,8 +55,10 @@ import { avatarsRoutes } from "./routes/avatars.js";
 import { passwordResetRoutes } from "./routes/password-reset.js";
 import { aiRoutes } from "./routes/ai.js";
 import { uploadsRoutes } from "./routes/uploads.js";
+import { referencesRoutes } from "./routes/references.js";
+import { spaceItemsRoutes } from "./routes/space-items.js";
 import { transferRoutes, type TransferTestHooks } from "./routes/transfer.js";
-import type { BulkAccess, BulkRange } from "./auth/transfer-token.js";
+import type { BulkAccess, BulkRange, TransferPurpose } from "./auth/transfer-token.js";
 import { publicRoutes, redactPublicTokens } from "./routes/public.js";
 import { oidcRoutes } from "./routes/oidc.js";
 import { oidcPendingRoutes } from "./routes/oidc-pending.js";
@@ -121,8 +123,8 @@ declare module "fastify" {
     tokenScope?: TokenScope;
     /** `api_tokens.id`, never the plaintext; on the transfer path, the parent token's id. */
     tokenId?: string;
-    /** `noteId` is lowercase (DB form). */
-    transfer?: { id: string; noteId: string; purpose: "upload" | "download"; parentTokenId: string };
+    /** `noteId` and `spaceItemId` are lowercase (DB form). */
+    transfer?: { id: string; noteId: string; spaceItemId: string | null; purpose: TransferPurpose; parentTokenId: string };
     /** Ids in `range` are lowercase. */
     bulkTransfer?: { id: string; parentTokenId: string; access: BulkAccess; range: BulkRange };
   }
@@ -199,7 +201,10 @@ export interface BuildAppOptions {
 const CHANGE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // Matched against the route pattern (`routeOptions.url`), so one `:id` entry covers every id.
-const MULTIPART_EXEMPT_ROUTES = new Set(["POST /api/notes/:id/uploads", "PUT /api/admin/auth/providers/:id/icon", "POST /api/auth/avatars", "PUT /api/auth/avatars/:id/display"]);
+const MULTIPART_EXEMPT_ROUTES = new Set([
+  "POST /api/notes/:id/uploads", "PUT /api/admin/auth/providers/:id/icon", "POST /api/auth/avatars", "PUT /api/auth/avatars/:id/display",
+  "POST /api/notes/:id/references/files", "POST /api/spaces/me/items/files", "POST /api/spaces/groups/:groupId/items/files",
+]);
 
 /** `is404` first: a 404 request has no route pattern. */
 function isMultipartExemptRoute(request: FastifyRequest): boolean {
@@ -677,6 +682,30 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       groupTestHook: deps.groupTestHook,
       storageLockTimeoutMs,
       notifications: deps.notifications,
+    })
+  );
+  void app.register(
+    referencesRoutes({
+      db: deps.db,
+      siteLimits: deps.siteLimits,
+      uploadsDir: deps.uploadsDir,
+      storageLockTimeoutMs,
+      gate: deps.gate,
+      // Same bearerMiss instance as the other transfer routes, so misses count against one budget.
+      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss },
+      groupTestHook: deps.groupTestHook,
+    })
+  );
+  void app.register(
+    spaceItemsRoutes({
+      db: deps.db,
+      siteLimits: deps.siteLimits,
+      gate: deps.gate,
+      uploadsDir: deps.uploadsDir,
+      storageLockTimeoutMs,
+      // bearerMiss and tokenRead are the same instances the uploads routes use, so one user has one budget.
+      limiters: { edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
+      groupTestHook: deps.groupTestHook,
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));

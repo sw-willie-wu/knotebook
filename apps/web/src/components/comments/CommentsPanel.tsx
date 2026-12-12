@@ -1,5 +1,5 @@
 import "@/i18n/comments-strings";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
@@ -12,9 +12,9 @@ import {
   VERSIONS_PANEL_WIDTH_MAX,
   VERSIONS_PANEL_WIDTH_MIN,
   VERSIONS_PANEL_WIDTH_STEP,
+  useSharedPanelWidth,
 } from "@/components/versions/versions-panel-width";
 import { useComments } from "@/lib/comments-context";
-import { useIsOverlay } from "@/lib/layout-tiers";
 import { cn } from "@/lib/utils";
 import { CommentThread } from "./CommentThread";
 
@@ -26,28 +26,12 @@ export function CommentsPanel({ doc, width, onWidthChange }: { doc: Y.Doc; width
     closeComments();
     requestAnimationFrame(() => focusCornerBubble("comments-bubble"));
   };
-  const asideRef = useRef<HTMLElement>(null);
-  const [renderedWidth, setRenderedWidth] = useState(0);
-  useEffect(() => {
-    const el = asideRef.current;
-    if (el === null || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setRenderedWidth(Math.round(el.getBoundingClientRect().width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
   // Opened from a bubble, or from the version history panel that just unmounted (focus is then on the page). The panel also remounts on
   // every note switch while it stays open: focus that is somewhere else stays there.
   useEffect(() => {
     if (focusFromCorner()) asideRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
-  }, []);
-  // As in the version history panel: the floating segment can be narrower than the setting, and widening up to the setting must not lower it.
-  const overlay = useIsOverlay();
-  const shownWidth = overlay && renderedWidth > 0 ? Math.min(width, renderedWidth) : width;
-  const handleWidthChange = (px: number, commit: boolean) => {
-    if (px >= shownWidth && px < width) return;
-    onWidthChange(px, commit);
-  };
-
+  }, [asideRef]);
   return (
     <aside ref={asideRef} data-testid="comments-panel" aria-label={t("comments.title")} className={cn(cardSurface, "flex shrink-0 flex-col", VERSIONS_PANEL_PLACEMENT)}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">

@@ -10,6 +10,7 @@ import { ApiFail } from "@/api/client";
 import { useOauthDecision, useOauthRequest } from "@/api/oauth";
 import { checksFromScope, scopeFromChecks, type ScopeChecks } from "@/lib/token-scope";
 import { ScopeChecksField } from "@/settings/ScopeChecksField";
+import "@/i18n/authorize-strings";
 
 /**
  * Only `req` is trusted, not loose authorization params (validated server-side and sealed into the pending request).

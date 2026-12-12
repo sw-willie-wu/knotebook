@@ -20,6 +20,8 @@ export interface StorageUsageDto {
   /** Separate query from `usedBytes`, so the by-type shares use the sum of the rows shown (notes plus kinds), not this. */
   byKind: StorageByKind;
   content: ContentUsageDto;
+  /** Space files get their own row: byKind values plus this equal usedBytes (for groups, byMember values plus this too). */
+  spaceFileBytes: number;
 }
 
 /** All five keys always present. Personal avatars count as `image`. */

@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteTags, noteVersions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0054_snapshot.json";
+const SNAPSHOT_FILE = "meta/0058_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -32,7 +32,7 @@ describe("runMigrations", () => {
     await runMigrations(db); // freshDb already ran it once; this is the second run
     const r = await pool.query(`select table_name from information_schema.tables where table_schema='public'`);
     const tableNames = r.rows.map(x => x.table_name);
-    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys"])
+    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events"])
       expect(tableNames).toContain(t);
   });
 
@@ -1446,7 +1446,7 @@ describe("0009_api-tokens", () => {
       ],
       note_search_sections: ["id", "note_id", "source_kind", "source_id", "section_id", "ord", "heading", "body"],
       note_search_state: ["note_id", "extractor_version", "source_version", "content_hash", "indexed_units", "capped", "indexed_at"],
-      transfer_tokens: ["id", "token_hash", "parent_token_id", "note_id", "purpose", "expires_at", "consumed_at", "created_at", "access", "range"],
+      transfer_tokens: ["id", "token_hash", "parent_token_id", "note_id", "purpose", "expires_at", "consumed_at", "created_at", "access", "range", "space_item_id"],
       transfer_bases: [
         "key", "user_id", "note_id", "salt", "key_id", "body_sha", "title_sha", "line_hashes", "line_kinds", "segments",
         "applied_body_sha", "applied_edit_ids", "applied_title_sha", "created_at", "last_used_at", "tags_sha", "applied_tags_sha",
@@ -4720,5 +4720,291 @@ describe("0054_browser-notifications", () => {
     await pool.query(`insert into push_vapid_keys (public_key, private_key) values ('p', 'q')`);
     await expect(pool.query(`insert into push_vapid_keys (singleton, public_key, private_key) values (false, 'p', 'q')`)).rejects.toMatchObject({ constraint: "push_vapid_keys_singleton_chk" });
     await expect(pool.query(`insert into push_vapid_keys (public_key, private_key) values ('p', 'q')`)).rejects.toMatchObject({ code: "23505" });
+  });
+});
+
+describe("0055_space-files", () => {
+  const TAG = "0055_space-files";
+  const PREV_TAG = "0054_browser-notifications";
+
+  const seed = async (pool: Pool) => {
+    const mkUser = async (email: string) => (await pool.query(`insert into users (email, display_name) values ($1, 'U') returning id`, [email])).rows[0].id as string;
+    const alice = await mkUser("alice-sf@example.com");
+    const bob = await mkUser("bob-sf@example.com");
+    const mkNote = async (owner: string) => (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [owner])).rows[0].id as string;
+    return { alice, bob, mkNote };
+  };
+  const link = (pool: Pool, owner: string, url: string) =>
+    pool.query(`insert into space_items (owner_id, kind, url) values ($1, 'link', $2) returning id`, [owner, url]);
+  const file = (pool: Pool, owner: string, name = "a.txt") =>
+    pool.query(`insert into space_items (owner_id, kind, file_name, mime, size) values ($1, 'file', $2, 'text/plain', 3) returning id`, [owner, name]);
+
+  it("adds the three tables without touching existing rows", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    await pool.query(`insert into users (email, display_name) values ('alice-sf0@example.com', 'A')`);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select count(*)::int as n from users`)).rows[0].n).toBe(1);
+    const tables = (await pool.query(`select table_name from information_schema.tables where table_schema = 'public' and table_name in ('space_items', 'note_references', 'note_reference_events') order by 1`)).rows.map(r => r.table_name);
+    expect(tables).toEqual(["note_reference_events", "note_references", "space_items"]);
+  });
+
+  it("space_items CHECKs and per-space link uniqueness", async () => {
+    const { pool } = await freshDb();
+    const { alice, bob } = await seed(pool);
+    const g = (await pool.query(`insert into groups (name, created_by) values ('G', $1) returning id`, [alice])).rows[0].id as string;
+    await expect(pool.query(`insert into space_items (kind, url) values ('link', 'https://a.example/')`)).rejects.toMatchObject({ code: "23514", constraint: "space_items_space_chk" });
+    await expect(pool.query(`insert into space_items (owner_id, group_id, kind, url) values ($1, $2, 'link', 'https://a.example/')`, [alice, g])).rejects.toMatchObject({ code: "23514", constraint: "space_items_space_chk" });
+    await expect(pool.query(`insert into space_items (owner_id, kind, mime, size, url) values ($1, 'file', 'text/plain', 1, 'https://a.example/')`, [alice])).rejects.toMatchObject({ code: "23514", constraint: "space_items_file_chk" });
+    await expect(pool.query(`insert into space_items (owner_id, kind, url, size) values ($1, 'link', 'https://a.example/', 1)`, [alice])).rejects.toMatchObject({ code: "23514", constraint: "space_items_link_chk" });
+    await expect(link(pool, alice, "https://a.example/" + "x".repeat(2001 - 18))).rejects.toMatchObject({ code: "23514", constraint: "space_items_url_len_chk" });
+    await link(pool, alice, "https://a.example/" + "x".repeat(2000 - 19));
+    await link(pool, alice, "https://b.example/");
+    await expect(link(pool, alice, "https://b.example/")).rejects.toMatchObject({ code: "23505", constraint: "space_items_owner_url_idx" });
+    await link(pool, bob, "https://b.example/");
+    await pool.query(`insert into space_items (group_id, kind, url) values ($1, 'link', 'https://b.example/')`, [g]);
+    await expect(pool.query(`insert into space_items (group_id, kind, url) values ($1, 'link', 'https://b.example/')`, [g])).rejects.toMatchObject({ code: "23505", constraint: "space_items_group_url_idx" });
+    await file(pool, alice);
+    await file(pool, alice);
+  });
+
+  it("note_references: exactly one target, no self, no duplicates, cascades from both sides", async () => {
+    const { pool } = await freshDb();
+    const { alice, mkNote } = await seed(pool);
+    const [n1, n2, n3] = [await mkNote(alice), await mkNote(alice), await mkNote(alice)];
+    const item = (await file(pool, alice)).rows[0].id as string;
+    const ins = (note: string, tn: string | null, ti: string | null) =>
+      pool.query(`insert into note_references (note_id, target_note_id, target_item_id) values ($1, $2, $3)`, [note, tn, ti]);
+    await expect(ins(n1, null, null)).rejects.toMatchObject({ code: "23514", constraint: "note_references_target_chk" });
+    await expect(ins(n1, n2, item)).rejects.toMatchObject({ code: "23514", constraint: "note_references_target_chk" });
+    await expect(ins(n1, n1, null)).rejects.toMatchObject({ code: "23514", constraint: "note_references_not_self_chk" });
+    await ins(n1, n2, null);
+    await expect(ins(n1, n2, null)).rejects.toMatchObject({ code: "23505", constraint: "note_references_note_target_note_idx" });
+    await ins(n1, null, item);
+    await expect(ins(n1, null, item)).rejects.toMatchObject({ code: "23505", constraint: "note_references_note_target_item_idx" });
+    const count = async () => (await pool.query(`select count(*)::int as n from note_references`)).rows[0].n as number;
+    expect(await count()).toBe(2);
+    await pool.query(`delete from notes where id = $1`, [n2]);
+    expect(await count()).toBe(1);
+    await pool.query(`delete from space_items where id = $1`, [item]);
+    expect(await count()).toBe(0);
+    await ins(n1, n3, null);
+    await pool.query(`delete from notes where id = $1`, [n1]);
+    expect(await count()).toBe(0);
+  });
+
+  it("events keep target ids after the target is gone; reference_id goes NULL; revert_of cascades", async () => {
+    const { pool } = await freshDb();
+    const { alice, mkNote } = await seed(pool);
+    const [n1, n2] = [await mkNote(alice), await mkNote(alice)];
+    const ref = (await pool.query(`insert into note_references (note_id, target_note_id) values ($1, $2) returning id`, [n1, n2])).rows[0].id as string;
+    const ev = (action: string, refId: string | null, revertOf: string | null = null) =>
+      pool.query(`insert into note_reference_events (note_id, user_id, action, source, reference_id, target_kind, target_id, revert_of) values ($1, $2, $3, 'web', $4, 'note', $5, $6) returning id`, [n1, alice, action, refId, n2, revertOf]);
+    const add = (await ev("add", ref)).rows[0].id as string;
+    await expect(ev("remove", ref)).rejects.toMatchObject({ code: "23514", constraint: "note_reference_events_reference_chk" });
+    await expect(ev("revert", null)).rejects.toMatchObject({ code: "23514", constraint: "note_reference_events_revert_chk" });
+    await expect(ev("add", ref, add)).rejects.toMatchObject({ code: "23514", constraint: "note_reference_events_revert_chk" });
+    await ev("revert", null, add);
+    await pool.query(`delete from note_references where id = $1`, [ref]);
+    expect((await pool.query(`select reference_id, target_id from note_reference_events where id = $1`, [add])).rows).toEqual([{ reference_id: null, target_id: n2 }]);
+    await pool.query(`delete from note_reference_events where id = $1`, [add]);
+    expect((await pool.query(`select count(*)::int as n from note_reference_events`)).rows[0].n).toBe(0);
+  });
+
+  it("space FKs restrict deleting a group that still has items", async () => {
+    const { pool } = await freshDb();
+    const { alice } = await seed(pool);
+    const g = (await pool.query(`insert into groups (name, created_by) values ('G', $1) returning id`, [alice])).rows[0].id as string;
+    await pool.query(`insert into space_items (group_id, kind, url) values ($1, 'link', 'https://a.example/')`, [g]);
+    await expect(pool.query(`delete from groups where id = $1`, [g])).rejects.toMatchObject({ code: "23503" });
+    await link(pool, alice, "https://own.example/");
+    await expect(pool.query(`delete from users where id = $1`, [alice])).rejects.toMatchObject({ code: "23503" });
+  });
+});
+
+describe("0056_space-file-download-tokens", () => {
+  const TAG = "0056_space-file-download-tokens";
+  const PREV_TAG = "0055_space-files";
+
+  const seed = async (pool: Pool) => {
+    const userId = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-sfd-${randomUUID()}@example.com`])).rows[0].id as string;
+    const noteId = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [userId])).rows[0].id as string;
+    const tokenId = (await pool.query(
+      `insert into api_tokens (user_id, kind, name, scope, access_token_hash) values ($1, 'pat', 'n', 'notes:read', $2) returning id`,
+      [userId, `h-${randomUUID()}`],
+    )).rows[0].id as string;
+    return { userId, noteId, tokenId };
+  };
+  const file = async (pool: Pool, owner: string) =>
+    (await pool.query(`insert into space_items (owner_id, kind, file_name, mime, size) values ($1, 'file', 'a.txt', 'text/plain', 3) returning id`, [owner])).rows[0].id as string;
+  const insertTok = (pool: Pool, tokenId: string, noteId: string | null, purpose: string, spaceItemId: string | null) =>
+    pool.query(
+      `insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at, space_item_id) values ($1, $2, $3, $4, now() + interval '10 minutes', $5) returning id`,
+      [`sfd-${randomUUID()}`, tokenId, noteId, purpose, spaceItemId],
+    );
+
+  it("adds a nullable space_item_id; existing tokens keep NULL", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const p = await seed(pool);
+    await pool.query(
+      `insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at) values ('old', $1, $2, 'download', now() + interval '10 minutes')`,
+      [p.tokenId, p.noteId],
+    );
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select purpose, space_item_id from transfer_tokens`)).rows).toEqual([{ purpose: "download", space_item_id: null }]);
+  });
+
+  it("space_item_id is set exactly for space_file_download, which still needs a note; deleting the item cascades its tokens only", async () => {
+    const { pool } = await freshDb();
+    const p = await seed(pool);
+    const [item, other] = [await file(pool, p.userId), await file(pool, p.userId)];
+    const cases: Array<[string | null, string, string | null, string]> = [
+      [p.noteId, "space_file_download", null, "transfer_tokens_space_item_chk"],
+      [p.noteId, "download", item, "transfer_tokens_space_item_chk"],
+      [p.noteId, "upload", item, "transfer_tokens_space_item_chk"],
+      [null, "space_file_download", item, "transfer_tokens_bulk_note_chk"],
+      [p.noteId, "other", null, "transfer_tokens_purpose_chk"],
+    ];
+    for (const [noteId, purpose, spaceItemId, constraint] of cases) {
+      await expect(insertTok(pool, p.tokenId, noteId, purpose, spaceItemId), `${purpose}/${String(spaceItemId)}`).rejects.toMatchObject({ code: "23514", constraint });
+    }
+    await expect(insertTok(pool, p.tokenId, p.noteId, "space_file_download", randomUUID())).rejects.toMatchObject({
+      code: "23503",
+      constraint: "transfer_tokens_space_item_id_space_items_id_fk",
+    });
+    await insertTok(pool, p.tokenId, p.noteId, "space_file_download", item);
+    const kept = (await insertTok(pool, p.tokenId, p.noteId, "space_file_download", other)).rows[0].id as string;
+    const download = (await insertTok(pool, p.tokenId, p.noteId, "download", null)).rows[0].id as string;
+    await pool.query(`delete from space_items where id = $1`, [item]);
+    expect((await pool.query(`select id from transfer_tokens order by id`)).rows.map(r => r.id).sort()).toEqual([kept, download].sort());
+  });
+});
+
+describe("0057_space-file-upload-tokens", () => {
+  const TAG = "0057_space-file-upload-tokens";
+  const PREV_TAG = "0056_space-file-download-tokens";
+
+  const seed = async (pool: Pool) => {
+    const userId = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-sfu-${randomUUID()}@example.com`])).rows[0].id as string;
+    const noteId = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [userId])).rows[0].id as string;
+    const tokenId = (await pool.query(
+      `insert into api_tokens (user_id, kind, name, scope, access_token_hash) values ($1, 'pat', 'n', 'notes:read notes:write', $2) returning id`,
+      [userId, `h-${randomUUID()}`],
+    )).rows[0].id as string;
+    return { userId, noteId, tokenId };
+  };
+  const insertTok = (pool: Pool, tokenId: string, noteId: string, purpose: string, opts: { spaceItemId?: string; consumed?: boolean } = {}) =>
+    pool.query(
+      `insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at, space_item_id, consumed_at) values ($1, $2, $3, $4, now() + interval '10 minutes', $5, $6) returning id`,
+      [`sfu-${randomUUID()}`, tokenId, noteId, purpose, opts.spaceItemId ?? null, opts.consumed ? new Date() : null],
+    );
+
+  it("existing tokens survive; before it, space_file_upload is refused by the purpose CHECK", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const p = await seed(pool);
+    await expect(insertTok(pool, p.tokenId, p.noteId, "space_file_upload")).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_purpose_chk" });
+    const old = (await insertTok(pool, p.tokenId, p.noteId, "upload", { consumed: true })).rows[0].id as string;
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select id, purpose, consumed_at is not null as consumed from transfer_tokens`)).rows).toEqual([{ id: old, purpose: "upload", consumed: true }]);
+  });
+
+  it("space_file_upload needs a note, carries no space item and can be consumed; downloads still can't", async () => {
+    const { pool } = await freshDb();
+    const p = await seed(pool);
+    const item = (await pool.query(`insert into space_items (owner_id, kind, file_name, mime, size) values ($1, 'file', 'a.txt', 'text/plain', 3) returning id`, [p.userId])).rows[0].id as string;
+    await insertTok(pool, p.tokenId, p.noteId, "space_file_upload", { consumed: true });
+    await insertTok(pool, p.tokenId, p.noteId, "upload", { consumed: true });
+    await expect(insertTok(pool, p.tokenId, p.noteId, "space_file_upload", { spaceItemId: item })).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_space_item_chk" });
+    for (const [purpose, spaceItemId] of [["download", undefined], ["space_file_download", item]] as const) {
+      await expect(insertTok(pool, p.tokenId, p.noteId, purpose, { spaceItemId, consumed: true }), purpose).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_consumed_chk" });
+    }
+    await expect(
+      pool.query(`insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at) values ($1, $2, null, 'space_file_upload', now() + interval '10 minutes')`, [`sfu-${randomUUID()}`, p.tokenId]),
+    ).rejects.toMatchObject({ code: "23514", constraint: "transfer_tokens_bulk_note_chk" });
+  });
+});
+
+describe("0058_reference-event-indexes", () => {
+  const TAG = "0058_reference-event-indexes";
+  const PREV_TAG = "0057_space-file-upload-tokens";
+  const INDEXES = [
+    ["note_reference_events", noteReferenceEvents, "note_reference_events_revert_of_idx", "revert_of", "(revert_of IS NOT NULL)"],
+    ["note_reference_events", noteReferenceEvents, "note_reference_events_target_idx", "target_id", null],
+    ["note_references", noteReferences, "note_references_note_idx", "note_id", null],
+  ] as const;
+
+  const seed = async (pool: Pool) => {
+    const alice = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-rei-${randomUUID()}@example.com`])).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    return { alice, note };
+  };
+
+  it("existing events are kept", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const { alice, note } = await seed(pool);
+    const target = randomUUID();
+    await pool.query(`insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id) values ($1, $2, 'add_link', 'mcp', 'link', $3)`, [note, alice, target]);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select target_id from note_reference_events`)).rows).toEqual([{ target_id: target }]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the three indexes", async () => {
+    const { pool } = await freshDb();
+    for (const [table, decl, name, column, dbWhere] of INDEXES) {
+      const cfg = getTableConfig(decl);
+      const snap = snapshotLatest.tables[`public.${table}`]!.indexes!;
+      const idx = cfg.indexes.find(i => i.config.name === name);
+      expect(idx, name).toBeDefined();
+      expect(idx!.config.unique, name).toBe(false);
+      expect(idx!.config.columns.map(c => (c as { name?: string }).name), name).toEqual([column]);
+      expect(snap[name]?.isUnique, name).toBe(false);
+      if (dbWhere === null) {
+        expect(idx!.config.where, name).toBeUndefined();
+      } else {
+        expect(pgDialect.sqlToQuery(idx!.config.where!).sql, name).toBe(snap[name]!.where);
+      }
+      const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = $1 and indexname = $2`, [table, name]);
+      expect(rows[0]?.indexdef, name).toBe(`CREATE INDEX ${name} ON public.${table} USING btree (${column})${dbWhere === null ? "" : ` WHERE ${dbWhere}`}`);
+    }
+  });
+
+  it("the revert_of cascade lookup and the transfer merge's repoint can use them", async () => {
+    const { pool } = await freshDb();
+    const { alice, note } = await seed(pool);
+    await pool.query(
+      `insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id)
+       select $1, $2, 'add_link', 'mcp', 'link', gen_random_uuid() from generate_series(1, 5000)`,
+      [note, alice],
+    );
+    const [first] = (await pool.query(`select id, target_id from note_reference_events limit 1`)).rows as Array<{ id: string; target_id: string }>;
+    await pool.query(`insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id, revert_of) values ($1, $2, 'revert', 'mcp', 'link', $3, $4)`, [note, alice, first!.target_id, first!.id]);
+    await pool.query(`analyze note_reference_events`);
+    const plan = async (where: string, params: unknown[]) =>
+      (await pool.query(`explain (costs off) select id from note_reference_events where ${where}`, params)).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
+    expect(await plan(`revert_of = $1`, [first!.id])).toContain("note_reference_events_revert_of_idx");
+    expect(await plan(`target_id = $1 and target_kind = 'link'`, [first!.target_id])).toContain("note_reference_events_target_idx");
+  });
+
+  it("counting and deleting a note's references by note_id can use note_references_note_idx", async () => {
+    const { pool } = await freshDb();
+    const { alice, note } = await seed(pool);
+    await pool.query(
+      `with n as (insert into notes (owner_id) select $1 from generate_series(1, 2000) returning id)
+       insert into note_references (note_id, target_note_id) select n.id, $2 from n`,
+      [alice, note],
+    );
+    const [one] = (await pool.query(`select note_id from note_references limit 1`)).rows as Array<{ note_id: string }>;
+    await pool.query(`analyze note_references`);
+    const plan = async (statement: string) =>
+      (await pool.query(`explain (costs off) ${statement}`, [one!.note_id])).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
+    expect(await plan(`select count(*) from note_references where note_id = $1`)).toContain("note_references_note_idx");
+    expect(await plan(`delete from note_references where note_id = $1`)).toContain("note_references_note_idx");
   });
 });

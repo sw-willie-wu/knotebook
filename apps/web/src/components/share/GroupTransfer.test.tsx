@@ -351,6 +351,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     );
     expect(dialog).toHaveTextContent("Its public link will be turned off.");
     expect(dialog).toHaveTextContent("Its address changes to /g/…");
+    expect(dialog).toHaveTextContent("If other notes use this note's attachments, people without access after the move can't see them there. The notes, files and links it references don't move with it.");
     expect(dialog).toHaveTextContent("You will no longer own it");
     expect(dialog).toHaveTextContent("Its version history and comments are cleared and don't come back.");
     expect(dialog).not.toHaveTextContent("The group's editors will see");

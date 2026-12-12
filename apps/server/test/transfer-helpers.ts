@@ -37,10 +37,16 @@ export async function ownerWithPat(
 }
 
 /** Runs the issuing transaction directly (not via MCP; charges no bucket, no gate). Throws if rejected - the test wants a really issued token. */
-export async function issueDirect(db: Db, parentTokenId: string, noteId: string, purpose: TransferPurpose): Promise<{ token: string; id: string }> {
+export async function issueDirect(
+  db: Db,
+  parentTokenId: string,
+  noteId: string,
+  purpose: TransferPurpose,
+  spaceItemId?: string,
+): Promise<{ token: string; id: string }> {
   const token = generateTransferToken();
   const r = await db.transaction(tx =>
-    issueTransferTokenInTx(tx, { tokenHash: hashToken(token), parentTokenId, noteId, purpose, maxPendingUploads: MAX_PENDING_UPLOAD_TOKENS }),
+    issueTransferTokenInTx(tx, { tokenHash: hashToken(token), parentTokenId, noteId, purpose, spaceItemId, maxPendingUploads: MAX_PENDING_UPLOAD_TOKENS }),
   );
   if (r.kind !== "issued") throw new Error(`issueDirect 被拒：${r.kind}`);
   return { token, id: r.id };

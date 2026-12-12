@@ -146,6 +146,7 @@
       "moveRemovesPeople_other": "Per-person sharing with {{count}} people is removed: {{names}}. Anyone not in the group loses access.",
       "moveClosesPublicLink": "Its public link will be turned off.",
       "moveUrlChange": "Its address changes to /g/…; the old address forwards to the new one for a month.",
+      "moveSpaceFiles": "If other notes use this note's attachments, people without access after the move can't see them there. The notes, files and links it references don't move with it.",
       "moveOwnership": "You will no longer own it — what you can do with it then depends on your role in the group.",
       "moveClearsVersions": "Its version history and comments are cleared and don't come back.",
       "keepVersions": "Bring its version history and comments along",
@@ -188,6 +189,7 @@
       "labelFor": "Note actions for {{title}}",
       "versions": "Version history",
       "comments": "Comments",
+      "references": "References",
       "aiEdits": "AI edit history",
       "present": "Present",
       "moveTo": "Move to…",
@@ -363,40 +365,6 @@
     "register": "Create an account",
     "noMethods": "There's no way to sign in right now. Please contact the site administrator."
   },
-  "register": {
-    "title": "Create an account",
-    "email": "Email",
-    "displayName": "Display name (optional)",
-    "password": "Password",
-    "confirmPassword": "Confirm password",
-    "mismatch": "The passwords don't match.",
-    "submit": "Create account",
-    "submitting": "Creating account…",
-    "backToLogin": "Back to sign in",
-    "haveAccount": "Already have an account? Sign in",
-    "emailTooLong": "Email can be at most {{max}} characters.",
-    "displayNameTooLong": "Display name can be at most {{max}} characters.",
-    "invite": {
-      "checking": "Checking the invitation…",
-      "notice": "This invitation works once and expires {{when}}.",
-      "signedIn": "You're signed in as {{email}}. Sign out to use this invitation.",
-      "signOut": "Sign out",
-      "passwordLoginOff": "Password sign-in is turned off on this site right now, so this invitation can't be used. Ask the site administrator."
-    }
-  },
-  "linkAccount": {
-    "title": "Link your sign-in",
-    "body": "This email ({{email}}) already has an account. To link {{provider}} to it, prove that the account is yours.",
-    "unknownProvider": "this sign-in service",
-    "passwordLabel": "Password for this account",
-    "confirmWithPassword": "Confirm with password and link",
-    "confirming": "Linking…",
-    "proveWith": "Confirm by signing in with {{name}}",
-    "cancel": "Cancel",
-    "cancelled": "This email is already in use. Sign in with its password or with a sign-in service already linked to it, or use a different sign-in account.",
-    "backToLogin": "Back to sign in",
-    "loading": "Loading…"
-  },
   "changePassword": {
     "title": "Change your password",
     "description": "Choose a new password for your account.",
@@ -409,20 +377,6 @@
     "submitting": "Changing password…",
     "successMessage": "Password updated.",
     "ssoOnlyNote": "This site only allows signing in through a sign-in service right now. This password won't be used to sign in for now, but you still need to replace the temporary password the site administrator set."
-  },
-  "resetPassword": {
-    "title": "Set a new password",
-    "checking": "Checking the link…",
-    "forAccount": "For {{email}}. This link works once and expires {{when}}.",
-    "notice": "Setting it signs you out of every other browser. API tokens and connected apps keep working.",
-    "newPassword": "New password",
-    "confirmPassword": "Confirm new password",
-    "submit": "Set password",
-    "submitting": "Saving…",
-    "signedIn": "You're signed in as {{email}}. Sign out to use this link.",
-    "signOut": "Sign out",
-    "passwordLoginOff": "Password sign-in is turned off on this site right now, so this link can't be used. Ask the site administrator.",
-    "backToLogin": "Back to sign in"
   },
   "notificationBell": {
     "label": "Notifications",
@@ -517,6 +471,7 @@
       "label": "Group",
       "members": "Members",
       "roles": "Roles",
+      "references": "References",
       "storage": "Storage",
       "about": "About"
     },
@@ -561,6 +516,7 @@
       "login": "Sign-in",
       "authorization": "Authorization",
       "groups": "Groups",
+      "references": "References",
       "storage": "Storage",
       "about": "About"
     }
@@ -593,16 +549,6 @@
       "stale": "The original text has changed since this was opened."
     }
   },
-  "aiEdits": {
-    "title": "AI edits on this note",
-    "empty": "No AI edits yet.",
-    "revert": "Revert",
-    "reverted": "Already reverted",
-    "stale": "Can't revert: this content has changed since, or the note was switched to another version",
-    "revertRecord": "A revert can't itself be reverted",
-    "retentionNote": "Each note keeps up to its {{count}} most recent AI edits",
-    "revertOk": "Edit reverted."
-  },
   "public": {
     "readonly": "Read-only",
     "invalidLink": "This link doesn't exist or is no longer active.",
@@ -615,30 +561,6 @@
     "exitFullscreen": "Exit full screen",
     "mermaidError": "This diagram couldn't be drawn — here is its source",
     "configRefused": "Presentation settings were unexpected, so playback stopped"
-  },
-  "authorize": {
-    "titleSuffix": " wants to access your Knotebook",
-    "unverifiedName": "The application's name is self-reported and is not verified.",
-    "replacesExisting": "You have authorized this application before — allowing will replace the previous authorization.",
-    "redirectTo": "After you allow, you'll be sent back to {{host}}",
-    "loopbackWarning": "Only allow this if a program you just started on this computer is asking.",
-    "scopesTitle": "This application will be able to:",
-    "scopesTitleChoose": "Choose what this application will be able to do:",
-    "scopeRead": "Read all of your notes",
-    "currentlyGranted": "Currently granted",
-    "replacesWithLess": "This application currently has more access than it is asking for now. If you allow, it will keep only what you choose here.",
-    "replacesWithLessReadOnly": "This application currently has more access than it is asking for now. If you allow, it will only be able to read notes.",
-    "signedInAs": "Signed in as {{handle}}",
-    "notYou": "Not you? Sign out",
-    "allow": "Allow",
-    "deny": "Deny",
-    "denyHint": "If you deny and want to retry, start again from the application.",
-    "loading": "Loading the authorization request…",
-    "errorTitle": "Can't complete the authorization",
-    "errorInvalidRequest": "This authorization request has already been used or has expired. Start again from the application.",
-    "errorMissingReq": "The URL is missing the authorization request id. Start again from the application.",
-    "errorGeneric": "Couldn't load this authorization request. Start again from the application.",
-    "errorTokenLimit": "Token limit reached. Revoke one, then start again from the application."
   },
   "versions": {
     "bubble": "Version history",
@@ -981,6 +903,12 @@
     "comment_not_found": "That comment no longer exists.",
     "invalid_comment": "That comment can't be saved. Check its text, the passage and the comment it answers.",
     "notification_not_found": "That notification no longer exists.",
+    "reference_limit_reached": "This note already has 200 references. Remove one before adding another.",
+    "link_limit_reached": "This space already has 10,000 links. Remove one before adding another.",
+    "invalid_url": "That link can't be added. Use an http or https address without a user name or password, up to 2,000 characters.",
+    "invalid_title": "Link titles can be at most 200 characters.",
+    "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
+    "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has 200 references.",
     "fallback": "An unexpected error occurred."
   }
 }

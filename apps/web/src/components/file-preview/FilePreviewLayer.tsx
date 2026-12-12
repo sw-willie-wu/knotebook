@@ -2,13 +2,13 @@ import { useEffect, useState, type JSX } from "react";
 import { SidebarLazyBoundary } from "@/components/sidebar/SidebarLazyBoundary";
 import { isPhone } from "@/lib/layout-tiers";
 import { loadedFilePreview, loadFilePreview, prefetchFilePreview } from "./file-preview-chunk";
-import { FILE_NAME_LINK, filePreviewKind, isPlainClick, isSiteUploadUrl, type FilePreviewRequest } from "./file-preview-target";
+import { FILE_PREVIEW_LINK, filePreviewKind, isPlainClick, isSiteUploadUrl, previewNameOf, type FilePreviewRequest } from "./file-preview-target";
 
 function requestFor(target: EventTarget | null): FilePreviewRequest | null {
-  const link = target instanceof Element ? target.closest<HTMLAnchorElement>(FILE_NAME_LINK) : null;
+  const link = target instanceof Element ? target.closest<HTMLAnchorElement>(FILE_PREVIEW_LINK) : null;
   if (!link) return null;
   const url = link.getAttribute("href") ?? "";
-  const name = link.textContent ?? "";
+  const name = previewNameOf(link);
   const kind = filePreviewKind(name);
   return kind !== null && isSiteUploadUrl(url) ? { kind, url, name, origin: link } : null;
 }

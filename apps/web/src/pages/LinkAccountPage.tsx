@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { SESSION_QUERY_KEY } from "@/auth/useSession";
 import { ProviderIcon } from "@/components/ProviderIcon";
+import "@/i18n/auth-pages-strings";
 
 /** `?error=` allowlist (#187): codes the prove round-trip returns; anything else falls back (arbitrary query values must never reach i18next). */
 const LINK_ERROR_CODES = new Set<string>([

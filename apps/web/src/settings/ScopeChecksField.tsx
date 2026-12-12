@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ScopeChecks } from "@/lib/token-scope";
 import "@/i18n/management-strings";
+import "@/i18n/authorize-strings";
 
 /**
  * Only the OAuth consent page uses this; the token dialog and inline edit use `ScopeTogglesField`. Both share the labels

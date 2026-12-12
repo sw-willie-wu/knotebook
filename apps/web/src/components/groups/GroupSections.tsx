@@ -6,5 +6,6 @@
 export { GroupMembersSection } from "./GroupMembersSection";
 export { SettingsGroupRolesSection as GroupRolesSection } from "@/settings/SettingsGroupRolesSection";
 export { GroupTagsSection } from "@/settings/TagsSection";
+export { GroupReferencesSection } from "@/settings/SpaceLibrarySection";
 export { GroupStorageSection } from "./GroupStorageSection";
 export { GroupAboutSection } from "./GroupAboutSection";

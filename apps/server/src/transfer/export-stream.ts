@@ -23,7 +23,9 @@ import { pgErrorSummary } from "../db/pg-errors.js";
 import { TRANSFER_WRITE_BODY_LIMIT } from "../http/body-limits.js";
 import { loadKnowledgeFieldView } from "../knowledge/fields/queries.js";
 import { KNOWLEDGE_FIELDS_OUTLINE_BUDGET, knowledgeFieldsForModel } from "../mcp/knowledge-fields-output.js";
+import { referenceForModel, type ReferenceForModel } from "../mcp/tools/list-note-references.js";
 import { ParserBusyError } from "../notes/editing/parse-core.js";
+import { listReferencesForNotes } from "../references/queries.js";
 import { insertBases, pruneBases, type TransferBaseInsert } from "./bases.js";
 import { buildNoteFile, type NoteFile, type NoteFileDeps } from "./note-file.js";
 import type { Layout, LayoutFolder, LayoutGroup } from "./paths.js";
@@ -35,6 +37,11 @@ export const EXPORT_BATCH = 50;
 export const EXPORT_BUSY_RETRY_AFTER_S = 30;
 /** The `knowledgeFieldSets` key of personal notes, own or shared; a group note's key is its group id. */
 export const PERSONAL_FIELD_SET = "personal";
+/**
+ * Serialized bytes of all notes' `references` in one manifest, which is built in memory. 3000 notes with 20 references of
+ * about 300 bytes each come to about 18 MB, already far beyond real use; crafted 2000-character links could reach about 1 GB.
+ */
+export const MANIFEST_REFERENCES_BUDGET = 32 * 1024 * 1024;
 
 export type ExportOutcome = "done" | "aborted" | "client_closed";
 
@@ -47,6 +54,7 @@ export interface ExportTestHooks {
   forceFailNote?(noteId: string): string | undefined;
   onClientClose?(): void;
   beforeStream?(): void;
+  referencesBudget?: number;
 }
 
 export interface StreamExportParams {
@@ -102,7 +110,12 @@ export async function streamExport(p: StreamExportParams): Promise<void> {
   };
 
   const order = [...p.layout.files.entries()].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-  const manifestNotes: Array<{ path: string; id: string; role: string; knowledgeFields: string; mergeable?: false; tooLargeToSend?: true }> = [];
+  const manifestNotes: Array<{
+    path: string; id: string; role: string; knowledgeFields: string; mergeable?: false; tooLargeToSend?: true;
+    references: ReferenceForModel[]; referencesTruncated?: true;
+  }> = [];
+  let referenceBytes = 0;
+  let referencesCut = false;
   // One settings lookup per space for the whole export. The same view writes the files and the manifest, so the two always agree.
   const fieldViews = new Map<string, KnowledgeFieldView>();
   const fieldViewOf = async (groupId: string | null): Promise<{ key: string; view: KnowledgeFieldView }> => {
@@ -134,6 +147,9 @@ export async function streamExport(p: StreamExportParams): Promise<void> {
       const rows = await visibleNotes(p.db, p.userId, { ids: batch.map(([id]) => id) });
       const still = inRangeIds(rows, p.tree, p.range);
       const byId = new Map<string, RangeNoteRow>(rows.map(r => [r.id, r]));
+      const references = referencesCut
+        ? new Map<string, never[]>()
+        : await listReferencesForNotes(p.db, p.userId, batch.flatMap(([id]) => (byId.has(id) && still.has(id) ? [id] : [])));
       const bases: TransferBaseInsert[] = [];
       for (const [id, path] of batch) {
         if (outcome !== null) break;
@@ -159,10 +175,20 @@ export async function streamExport(p: StreamExportParams): Promise<void> {
         written++;
         bases.push(nf.base);
         if (!nf.mergeable) notMergeable++;
+        let refs = referencesCut ? [] : (references.get(id.toLowerCase()) ?? []).map(referenceForModel);
+        if (refs.length > 0) {
+          const bytes = Buffer.byteLength(JSON.stringify(refs));
+          if (referenceBytes + bytes > (p.hooks?.referencesBudget ?? MANIFEST_REFERENCES_BUDGET)) {
+            referencesCut = true;
+            refs = [];
+          } else referenceBytes += bytes;
+        }
         manifestNotes.push({
           path, id, role: row.role, knowledgeFields: fieldSet,
           ...(nf.mergeable ? {} : { mergeable: false as const }),
           ...(nf.file.length > TRANSFER_WRITE_BODY_LIMIT ? { tooLargeToSend: true as const } : {}),
+          references: refs,
+          ...(referencesCut ? { referencesTruncated: true as const } : {}),
         });
         await p.hooks?.afterNote?.(id);
         await setImmediateP();

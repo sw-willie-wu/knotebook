@@ -23,10 +23,12 @@ import { GROUP_NO_CREATE_MESSAGE, WRITE_RATE_LIMITED_MESSAGE } from "../write-me
 import { requireMoveScope, requireWriteScope } from "../write-scope.js";
 import type { McpToolCtx } from "../context.js";
 
+// References are copied without a space filter (`copyReferencesInTx`), so a copy in another space still points at the source space's library.
 export const COPY_NOTE_DESCRIPTION =
   "Copy a note you can read into a new note — yours, or in one of your groups when you pass `group_id`. The copy gets the note's " +
   "title and its current content, and usually its own copies of the files uploaded to that note; from then on the two notes change " +
-  "separately. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
+  "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even when " +
+  "the copy is in another space. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
   "note's history. The reply is the new note in the shape list_notes returns; in a group, its `role` can be `viewer`.";
 
 export const COPY_GROUP_ID_DESCRIBE =
@@ -49,7 +51,8 @@ export const copyNoteInput = {
 export const COPY_NOTE_DESCRIPTION_NO_MOVE =
   "Copy a note you can read into a new note of your own; copying into a group needs the notes:move scope (see `group_id`). The copy gets the note's " +
   "title and its current content, and usually its own copies of the files uploaded to that note; from then on the two notes change " +
-  "separately. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
+  "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even when " +
+  "the copy is in another space. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
   "note's history. The reply is the new note in the shape list_notes returns.";
 
 export const COPY_GROUP_ID_DESCRIBE_NO_MOVE =

@@ -7,9 +7,9 @@ export interface XhrUploadOptions {
 }
 
 /** XHR rather than fetch: fetch exposes no upload progress. */
-export function xhrUpload(path: string, form: FormData, opts: XhrUploadOptions = {}): Promise<UploadResponseDto> {
+export function xhrUpload<T = UploadResponseDto>(path: string, form: FormData, opts: XhrUploadOptions = {}): Promise<T> {
   const { onProgress, signal } = opts;
-  return new Promise<UploadResponseDto>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException("Upload aborted", "AbortError"));
       return;
@@ -33,7 +33,7 @@ export function xhrUpload(path: string, form: FormData, opts: XhrUploadOptions =
         body = undefined;
       }
       if (xhr.status >= 200 && xhr.status < 300 && typeof body === "object" && body !== null) {
-        resolve(body as UploadResponseDto);
+        resolve(body as T);
         return;
       }
       reject(apiFailFromBody(xhr.status, body));

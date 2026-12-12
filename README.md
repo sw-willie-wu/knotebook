@@ -47,7 +47,7 @@ Each of these tools does something well that Knotebook doesn't try to do. Knoteb
 - **Your server**: one app container and PostgreSQL with `docker compose` ([Self-hosting guide](docs/self-hosting.md)).
 - **Co-editing**: everyone edits at once and sees each other's cursors and who has the note open.
 - **Any number of people**: MIT-licensed, with no seat limits or license gate.
-- **Agents**: a built-in MCP endpoint with up to twenty-three tools, and notes as Markdown files for agents with a shell ([MCP](docs/mcp.md)).
+- **Agents**: a built-in MCP endpoint with up to twenty-eight tools, and notes as Markdown files for agents with a shell ([MCP](docs/mcp.md)).
 - **Agent edits**: each one goes into the note's AI edit history and can usually be reverted on its own ([Revert](docs/ai-editing.md#revert)).
 - **AI in the editor**: a site admin points it at a model you host through any OpenAI-compatible API (Ollama, vLLM and others), or at Anthropic ([AI quick actions](docs/ai.md)).
 
@@ -89,7 +89,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 **Works today**
 
-- **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-three tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, and list the mentions and replies addressed to them ([MCP](docs/mcp.md)).
+- **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-eight tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, list the mentions and replies addressed to them, list a note's references and its space's library, and add and remove references ([MCP](docs/mcp.md)).
 - **Notes as files**: with `open_notes_as_files`, an assistant that has a shell downloads many notes as Markdown files and sends the changed files back; only the parts a file changed are written ([MCP](docs/mcp.md#open_notes_as_files)).
 - **Comments, @mentions and notifications**: anyone who can read a note can comment on it or on a passage, in a panel beside the note; `@handle` notifies a person and `@handle/label` one of their agents, with a bell in the app and `read_comments`, `post_comment` and `list_notifications` for agents; the bell also tells you when a note is shared with you and when you lose one that was shared with you ([Comments](docs/comments.md), [Notifications](docs/comments.md#notifications)).
 - **Browser notifications**: a notification from your browser for each new item in the bell, even with no tab open; needs HTTPS ([Browser notifications](docs/browser-notifications.md)).
@@ -109,7 +109,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 **Works today**
 
-- **AI edit history**: a write through the API or MCP that changes a note's content shows up live in open tabs and is recorded in the note's AI edit history (in the note's `⋮` menu), with whose account made it and the agent's name. Each note keeps up to its 100 most recent AI edits, and an edit can usually be reverted as long as the part of the note it wrote hasn't been changed again. Renaming a note and creating one aren't recorded ([Revert](docs/ai-editing.md#revert)).
+- **AI edit history**: a write through the API or MCP that changes a note's content shows up live in open tabs and is recorded in the note's AI edit history (in the note's `⋮` menu), with whose account made it and the agent's name. Each note keeps up to its 100 most recent AI edits and its 500 most recent reference changes, and an edit can usually be reverted as long as the part of the note it wrote hasn't been changed again. Renaming a note and creating one aren't recorded ([Revert](docs/ai-editing.md#revert)).
 - **Agents show up in the note**: while an agent connected with a token or an authorized app reads or writes a note that someone has open, it appears as a cursor labelled with your username and the agent's name, and in the note header's row of people as an AI agent ([Presence](docs/ai-editing.md#presence)). You can rename each credential's agent name ([Agent display name](docs/ai-editing.md#agent-display-name)).
 - **Version history** lists who changed the note between versions, an agent's changes shown as the person's name followed by the agent's name ([Version history](docs/versions.md)).
 - **Scoped access**: a token or app can read only, or also edit; moving notes into groups (which can't be undone) and moving notes to the trash (which can be restored) are separate permissions you turn on for each credential, and a token's access can be changed later ([Changing a token's access](docs/api-tokens.md#changing-a-tokens-access)).

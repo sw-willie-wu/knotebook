@@ -5,10 +5,12 @@
  * Every transaction touching group-space folders takes groups KEY SHARE first, so it conflicts with `lockGroup`: creates/moves/copies arriving after it wait,
  * then get 23503 or see the group gone → 404. Delete-all takes no quota lock. Roles and members go via FK CASCADE.
  * Tag rows come after the note locks, and only the recipient's personal tags are locked (the group's own tags are only read).
+ * The group's `space_items` are locked FOR UPDATE in ascending id right after the note locks and before any space lock, the order note copy uses for the items its references point at (KEY SHARE, before its space lock); the unordered DELETE/UPDATE would otherwise cycle with a copy locking two of them. Transfer always takes the recipient's space lock, even with nothing to charge: merging a same-URL link must exclude a concurrent
+ * add of that URL in the recipient's space. Reference writes take the group KEY SHARE before anything else, so `lockGroup` keeps them out and they can't wait on this transaction in reverse.
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";
-import { folders, groupMembers, groupRoles, groups, notes, uploads } from "../../db/schema.js";
+import { folders, groupMembers, groupRoles, groups, noteReferenceEvents, noteReferences, notes, spaceItems, uploads } from "../../db/schema.js";
 import { normalizeFolderNameLoose } from "../../folders/names.js";
 import { lockFolderSpacesInTx } from "../../folders/tx/lock.js";
 import { createSystemTopFolderInTx } from "../../folders/tx/system-top.js";
@@ -19,8 +21,9 @@ import { recordRedirectsInTx } from "../../notes/tx/redirects.js";
 import { resetNoteVersionsInTx } from "../../notes/tx/versions.js";
 import { writeSlugInTx } from "../../notes/tx/write-slug.js";
 import { moveGroupTagsToPersonalInTx } from "../../tags/tx/space-change.js";
-import { sumUploadSizeSql } from "../../storage/space.js";
-import { assertSpaceRoomInTx } from "../../storage/tx/quota.js";
+import { findSpaceLinkInTx } from "../../space-items/tx/links.js";
+import { sumSpaceFileBytesSql, sumUploadSizeSql } from "../../storage/space.js";
+import { assertSpaceRoomInTx, lockSpaceInTx } from "../../storage/tx/quota.js";
 import { GROUP_NOT_FOUND_MESSAGE, NOT_ADMIN_MESSAGE, lockGroup } from "../queries.js";
 import type { GroupTestHook } from "../test-hook.js";
 
@@ -30,6 +33,35 @@ export interface TransferGroupInput {
   by: string;
   fallbackFolderName: string;
   lockTimeoutMs: number;
+}
+
+async function lockGroupItemsInTx(tx: Tx, groupId: string): Promise<void> {
+  await tx.select({ id: spaceItems.id }).from(spaceItems).where(eq(spaceItems.groupId, groupId)).orderBy(asc(spaceItems.id)).for("update");
+}
+
+/** The caller holds the group row FOR UPDATE and the recipient's space lock; the recipient's links are only read through `findSpaceLinkInTx`, a transfer never creates one. */
+async function mergeAndMoveSpaceItemsInTx(tx: Tx, groupId: string, recipientId: string): Promise<void> {
+  const groupLinks = await tx
+    .select({ id: spaceItems.id, url: spaceItems.url })
+    .from(spaceItems)
+    .where(and(eq(spaceItems.groupId, groupId), eq(spaceItems.kind, "link")))
+    .orderBy(asc(spaceItems.id));
+  for (const g of groupLinks) {
+    const r = await findSpaceLinkInTx(tx, { kind: "user", id: recipientId }, g.url!);
+    if (!r) continue;
+    // A note holding both keeps the earlier row; equal timestamps fall back to id so exactly one survives.
+    await tx.execute(sql`
+      delete from ${noteReferences} x using ${noteReferences} y
+      where x.note_id = y.note_id
+        and ((x.target_item_id = ${g.id} and y.target_item_id = ${r.id}) or (x.target_item_id = ${r.id} and y.target_item_id = ${g.id}))
+        and (x.added_at, x.id) > (y.added_at, y.id)`);
+    await tx.update(noteReferences).set({ targetItemId: r.id }).where(eq(noteReferences.targetItemId, g.id));
+    // Reference rows before event rows, the order a revert and a note purge (`deleteNotesInTx`) lock them in; the reverse can deadlock
+    // with a revert or a purge of a note already moved out of this group, neither of which takes the group lock.
+    await tx.update(noteReferenceEvents).set({ targetId: r.id }).where(and(eq(noteReferenceEvents.targetId, g.id), eq(noteReferenceEvents.targetKind, "link")));
+    await tx.delete(spaceItems).where(eq(spaceItems.id, g.id));
+  }
+  await tx.update(spaceItems).set({ ownerId: recipientId, groupId: null }).where(eq(spaceItems.groupId, groupId));
 }
 
 export interface GroupDeletionResult {
@@ -74,14 +106,20 @@ export async function transferGroupInTx(tx: Tx, input: TransferGroupInput, hook?
   // The recipient's quota lock comes before the first writeSlugInTx (pinned by `storage-quota-race.test.ts`).
   // Rejection writes nothing. Incoming includes notes that entered after the gates (anything the group predicate locked).
   // SUM by group predicate, not `inArray(…, ids)`: a bind parameter per note exceeds the protocol limit (65535) for big groups.
+  await lockGroupItemsInTx(tx, input.groupId);
   const [sumRow] = await tx
     .select({ incoming: sumUploadSizeSql() })
     .from(uploads)
     .innerJoin(notes, eq(notes.id, uploads.noteId))
     .where(eq(notes.groupId, input.groupId));
-  await assertSpaceRoomInTx(tx, { kind: "user", id: input.transferTo }, sumRow?.incoming ?? 0, {
-    lockTimeoutMs: input.lockTimeoutMs, hook, hookCtx: { groupId: input.groupId },
-  });
+  const [filesRow] = await tx.select({ bytes: sumSpaceFileBytesSql({ kind: "group", id: input.groupId }) }).from(groups).where(eq(groups.id, input.groupId));
+  const recipient = { kind: "user", id: input.transferTo } as const;
+  const spaceOpts = { lockTimeoutMs: input.lockTimeoutMs, hook, hookCtx: { groupId: input.groupId } };
+  const incoming = (sumRow?.incoming ?? 0) + (filesRow?.bytes ?? 0);
+  await assertSpaceRoomInTx(tx, recipient, incoming, spaceOpts);
+  // `assertSpaceRoomInTx` only locks when something is incoming.
+  if (!(incoming > 0)) await lockSpaceInTx(tx, recipient, spaceOpts);
+  await mergeAndMoveSpaceItemsInTx(tx, input.groupId, recipient.id);
 
   // By group predicate, before group_id changes; the group's tag rows are removed with the group below.
   await moveGroupTagsToPersonalInTx(tx, { groupId: input.groupId, ownerId: input.transferTo, createdBy: input.by });
@@ -137,7 +175,7 @@ export async function deleteGroupWithNotesInTx(
   tx: Tx,
   input: { groupId: string; lockTimeoutMs: number },
   hook?: GroupTestHook,
-): Promise<GroupDeletionResult & { uploadIds: string[] }> {
+): Promise<GroupDeletionResult & { uploadIds: string[]; spaceFileIds: string[] }> {
   if (!(await lockGroup(tx, input.groupId))) throw new TxAbort(404, "not_found", GROUP_NOT_FOUND_MESSAGE);
   await hook?.("group-delete-locked", { groupId: input.groupId });
   await lockFolderSpacesInTx(tx, [{ kind: "group", groupId: input.groupId }], {
@@ -147,6 +185,8 @@ export async function deleteGroupWithNotesInTx(
   const members = await tx.select({ userId: groupMembers.userId }).from(groupMembers).where(eq(groupMembers.groupId, input.groupId));
   const noteIds = rows.map(r => r.id);
   const uploadIds = await deleteNotesInTx(tx, noteIds);
+  await lockGroupItemsInTx(tx, input.groupId);
+  const removed = await tx.delete(spaceItems).where(eq(spaceItems.groupId, input.groupId)).returning({ id: spaceItems.id, kind: spaceItems.kind });
   await tx.delete(groups).where(eq(groups.id, input.groupId));
-  return { noteIds, memberIds: members.map(m => m.userId), uploadIds };
+  return { noteIds, memberIds: members.map(m => m.userId), uploadIds, spaceFileIds: removed.filter(i => i.kind === "file").map(i => i.id) };
 }

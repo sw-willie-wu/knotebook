@@ -168,7 +168,8 @@ export function groupsRoutes(deps: GroupsRouteDeps) {
           const sent = replyTxAbort(reply, err);
           if (sent) return sent;
           if (isForeignKeyViolation(err)) return groupNotEmpty(reply);
-          if (isRetryableTxError(err)) return serverBusy(reply);
+          // The link merge repoints references onto the recipient's link; a concurrent add of that same link to one of those notes makes the repoint collide.
+          if (isRetryableTxError(err) || uniqueViolationConstraint(err) === "note_references_note_target_item_idx") return serverBusy(reply);
           throw err;
         }
         if (out.noteIds.length > 0) {
@@ -205,7 +206,7 @@ export function groupsRoutes(deps: GroupsRouteDeps) {
         if (isRetryableTxError(err)) return serverBusy(reply);
         throw err;
       }
-      await deleteUploadFiles(deps.uploadsDir, out.uploadIds, request.log);
+      await deleteUploadFiles(deps.uploadsDir, [...out.uploadIds, ...out.spaceFileIds], request.log);
       const gated = new Set(p0);
       const late = out.noteIds.filter(n => !gated.has(n));
       if (late.length > 0 && out.memberIds.length > 0) deps.collabHooks.onGroupAccessChanged(late, out.memberIds);

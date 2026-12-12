@@ -18,6 +18,14 @@ export function isUniqueViolation(err: unknown): boolean {
   return matchesCode(err, PG_UNIQUE_VIOLATION);
 }
 
+// numeric_value_out_of_range, invalid_datetime_format, datetime_field_overflow, invalid_time_zone_displacement_value.
+const OUT_OF_RANGE_CAST_CODES = ["22003", "22007", "22008", "22009"];
+
+/** A text value that matched a format check but still failed its `::bigint` / `::timestamptz` cast. */
+export function isOutOfRangeCast(err: unknown): boolean {
+  return OUT_OF_RANGE_CAST_CODES.some(c => matchesCode(err, c));
+}
+
 function constraintOf(e: unknown): string | null {
   const value =
     typeof e === "object" && e !== null && "constraint" in e ? (e as { constraint?: unknown }).constraint : undefined;

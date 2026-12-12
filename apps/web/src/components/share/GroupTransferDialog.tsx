@@ -148,6 +148,7 @@ function MoveDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
         {shares.length > 0 && <li>{t("share.move.moveRemovesPeople", { count: shares.length, names })}</li>}
         {token && <li>{t("share.move.moveClosesPublicLink")}</li>}
         <li>{t("share.move.moveUrlChange")}</li>
+        <li>{t("share.move.moveSpaceFiles")}</li>
         <li>{t("share.move.moveOwnership")}</li>
         <li>{keepHistory ? t("share.move.keepVersionsHint") : t("share.move.moveClearsVersions")}</li>
       </ul>

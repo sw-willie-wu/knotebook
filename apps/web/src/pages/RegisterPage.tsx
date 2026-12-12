@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { SESSION_QUERY_KEY, useSession } from "@/auth/useSession";
 import { INVITE_TOKEN_KEY } from "@/auth/oneTimeTokenStorage";
 import { useOneTimeLinkToken } from "@/auth/useOneTimeLinkToken";
+import "@/i18n/auth-pages-strings";
 
 /**
  * Outside `RequireAuth`, at the same level as `/login` (#187).

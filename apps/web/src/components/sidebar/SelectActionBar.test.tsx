@@ -435,7 +435,7 @@ describe("SelectActionBar", () => {
     expect(barButton("Move to")).toBeDisabled();
   });
 
-  it("move: tick p2 then p1, pick A: the confirm shows the note count and the four general sentences, requests are sent in order, then toast, selection ends and focus is on the same shell's Select", async () => {
+  it("move: tick p2 then p1, pick A: the confirm shows the note count and the general sentences, requests are sent in order, then toast, selection ends and focus is on the same shell's Select", async () => {
     const server = stubServer();
     renderShells();
     await enterSelecting();
@@ -448,6 +448,7 @@ describe("SelectActionBar", () => {
       "Any per-person sharing is removed; anyone not in the group loses access.",
       "Any public links are turned off.",
       "Their addresses change to /g/…; the old addresses forward to the new ones for a month.",
+      "If other notes use these notes' attachments, people without access after the move can't see them there. The notes, files and links they reference don't move with them.",
       "You will no longer own them — what you can do with them then depends on your role in the group.",
       "Their version history and comments are cleared and don't come back.",
     ]);

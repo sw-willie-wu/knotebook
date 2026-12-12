@@ -220,8 +220,8 @@ describe("#108 create_note", () => {
     expect(names).toContain("create_note");
     // The tools that read the live doc aren't advertised at all in this deployment shape; `create_note` is their counterexample, so this line also pins that it really is outside the gate.
     // Also outside the gate: create_transfer_token (token-specific), read_note_image (any token), copy_note and move_note_to_group, list_folders (DB only, any token),
-    // the three folder write tools and move_note_to_folder (notes:write), and list_notifications (DB only, any credential).
-    expect(names).toEqual(["copy_note", "create_folder", "create_note", "create_transfer_token", "list_folders", "list_notes", "list_notifications", "list_trash", "move_folder", "move_note_to_folder", "move_note_to_group", "read_note_image", "rename_folder", "search_notes"]);
+    // the three folder write tools and move_note_to_folder (notes:write), and list_notifications, list_note_references and list_space_items (DB only, any credential), and the three reference write tools (notes:write).
+    expect(names).toEqual(["add_link_reference", "add_note_reference", "copy_note", "create_folder", "create_note", "create_transfer_token", "list_folders", "list_note_references", "list_notes", "list_notifications", "list_space_items", "list_trash", "move_folder", "move_note_to_folder", "move_note_to_group", "read_note_image", "remove_note_reference", "rename_folder", "search_notes"]);
 
     // `inputSchema` **may only be a raw shape or a bare `ZodObject` (`.strict()` is fine)**: passing `ZodEffects`/a union makes the advertised JSON Schema silently
     // `{"type":"object","properties":{}}` (the model sees no fields), while the file's other tests (all sending correct params) stay green. This line is the only guard for that symptom

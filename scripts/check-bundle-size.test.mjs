@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
+import { AUTHORIZE_I18N_MARKER, AUTH_PAGES_I18N_MARKER, AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, REFERENCES_I18N_MARKER, SPACE_LIBRARY_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, AI_EDITS_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
 
 // pins the default cap of 750 KiB (reason in the constant's comment in check-bundle-size.mjs; the next two cases pass 700 * 1024 explicitly to test the judgement itself, independent of the default).
 test('default entry size cap is 750 KiB', () => {
@@ -18,6 +18,9 @@ const MGMT_PACK = { 'management-strings-Mgt000.js': `const m={${MANAGEMENT_I18N_
 
 // Fake chunk for the comments panel, carrying its string pack's marker (CommentsLazy-<hash>.js in a real build).
 const COMMENTS_PACK = { 'CommentsLazy-Ccc000.js': `const c={${COMMENTS_I18N_MARKER}:"x"}` };
+
+// Fake chunk for the references panel, carrying its string pack's marker (ReferencesLazy-<hash>.js in a real build).
+const REFERENCES_PACK = { 'ReferencesLazy-Rrr000.js': `const r={${REFERENCES_I18N_MARKER}:"x"}` };
 
 // Fake chunk for the notification list, carrying its string pack's marker (NotificationsLazy-<hash>.js in a real build).
 const NOTIFICATIONS_PACK = { 'NotificationsLazy-Nnn000.js': `const n={${NOTIFICATIONS_I18N_MARKER}:"x"}` };
@@ -41,7 +44,7 @@ const MATH_PACK = {
 };
 
 const MARKER_BASE = {
-  ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK,
+  ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK,
   ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   'index-Abc123.js': 100, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10, 'AdminSections-Mno345.js': 10,
   'PresentationOverlay-Pqr678.js': 10, 'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10,
@@ -75,7 +78,7 @@ test('entry within the cap and a NotePage chunk present -> passes and reports a 
     'ShortcutsLazy-Kkk000.js': 10_000,
     'TourLazy-Tou000.js': 12_000,
     'BodySearchLazy-Bbb000.js': 8_000,
-    ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK,
+    ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK,
     ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
     'index-Abc123.css': 50_000, // css is not an entry chunk; the pattern only matches .js
   });
@@ -261,6 +264,39 @@ test('key names only inside SelectLazy -> passes, returns selectChunks', () => {
   }
 });
 
+for (const [name, marker, pack] of [['authorize', AUTHORIZE_I18N_MARKER, 'authorize-strings'], ['auth pages', AUTH_PAGES_I18N_MARKER, 'auth-pages-strings']]) {
+  test(`entry contains the ${name} string bundle's key names -> throws`, () => {
+    const { assets, cleanup } = fakeAssets({
+      ...MARKER_BASE, 'index-Abc123.js': `const s={${marker}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
+    });
+    try {
+      assert.throws(() => checkBundleSize(assets), (err) => err.message.startsWith('entry chunk index-Abc123.js') && err.message.includes(marker) && err.message.includes(pack));
+    } finally {
+      cleanup();
+    }
+  });
+
+  test(`${name} key names only in a lazy chunk -> passes`, () => {
+    const { assets, cleanup } = fakeAssets({
+      ...MARKER_BASE, 'AuthLazy-Aaa000.js': `const s={${marker}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
+    });
+    try {
+      assert.doesNotThrow(() => checkBundleSize(assets));
+    } finally {
+      cleanup();
+    }
+  });
+}
+
+test('AUTHORIZE_I18N_MARKER and AUTH_PAGES_I18N_MARKER are keys in their string packs, not in the main en.json', () => {
+  const read = (name) => JSON.parse(readFileSync(fileURLToPath(new URL(`../apps/web/src/i18n/${name}`, import.meta.url)), 'utf8'));
+  assert.equal(typeof read('authorize.en.json').authorize?.[AUTHORIZE_I18N_MARKER], 'string');
+  const pages = read('auth-pages.en.json');
+  assert.ok(['register', 'resetPassword', 'linkAccount'].some((k) => typeof pages[k]?.[AUTH_PAGES_I18N_MARKER] === 'string'));
+  const main = JSON.stringify(read('en.json'));
+  assert.ok(!main.includes(`"${AUTHORIZE_I18N_MARKER}"`) && !main.includes(`"${AUTH_PAGES_I18N_MARKER}"`));
+});
+
 // A renamed marker silently stops working - bind it back to select.en.json (as VERSIONS_MARKERS below is bound to en.json).
 test('SELECT_I18N_MARKER is a select.* key in select.en.json', () => {
   const bundle = JSON.parse(readFileSync(fileURLToPath(new URL('../apps/web/src/i18n/select.en.json', import.meta.url)), 'utf8'));
@@ -343,9 +379,29 @@ test('UPLOAD_BLOCK_I18N_MARKER is an uploadBlock.* key in upload-block.en.json, 
   assert.equal(read('en.json').uploadBlock, undefined);
 });
 
+test('entry contains the AI edits string pack key -> throws; only inside NotePage -> passes', () => {
+  for (const [where, throws] of [['index-Abc123.js', true], ['NotePage-Def456.js', false]]) {
+    const { assets, cleanup } = fakeAssets({
+      ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x', [where]: `const s={aiEdits:{${AI_EDITS_I18N_MARKER}:"x"}}`,
+    });
+    try {
+      if (throws) assert.throws(() => checkBundleSize(assets), /index-Abc123\.js[\s\S]*revertRecord[\s\S]*NotePage chunk/);
+      else assert.doesNotThrow(() => checkBundleSize(assets));
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('AI_EDITS_I18N_MARKER is an aiEdits.* key in ai-edits.en.json, not in the main en.json', () => {
+  const read = name => JSON.parse(readFileSync(fileURLToPath(new URL(`../apps/web/src/i18n/${name}`, import.meta.url)), 'utf8'));
+  assert.equal(typeof read('ai-edits.en.json').aiEdits?.[AI_EDITS_I18N_MARKER], 'string');
+  assert.equal(JSON.stringify(read('en.json')).includes(AI_EDITS_I18N_MARKER), false);
+});
+
 test('note page string packs: reachable through a chunk NotePage imports -> passes; one missing -> throws naming it', () => {
-  assert.deepEqual(NOTEPAGE_STRING_MARKERS, [UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER]);
-  const packs = `const a={${UPLOAD_PRECHECK_I18N_MARKER}:{}},b={uploadBlock:{${UPLOAD_BLOCK_I18N_MARKER}:"x"}}`;
+  assert.deepEqual(NOTEPAGE_STRING_MARKERS, [UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, AI_EDITS_I18N_MARKER]);
+  const packs = `const a={${UPLOAD_PRECHECK_I18N_MARKER}:{}},b={uploadBlock:{${UPLOAD_BLOCK_I18N_MARKER}:"x"}},c={aiEdits:{${AI_EDITS_I18N_MARKER}:"x"}}`;
   let fixture = fakeAssets({ 'NotePage-Def456.js': 'import{a}from"./precheck-Ppp000.js";', 'precheck-Ppp000.js': packs });
   try {
     assert.doesNotThrow(() => checkNotePageStringPacks(fixture.assets, ['NotePage-Def456.js']));
@@ -717,7 +773,7 @@ test('entry CSS contains .reveal-viewport (reveal.css entered the entry) -> thro
   const base = {
     'index-Abc123.js': 100, 'NotePage-Def456.js': 10, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10,
     'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10, 'PresentationOverlay-Pqr678.js': 10, 'TrashLazy-Ttt000.js': 10,
-    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
+    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   };
   const bad = fakeAssets({ ...base, 'index-Css111.css': '.x{}.reveal-viewport{color:#000}' });
   try {
@@ -736,7 +792,7 @@ test('entry CSS contains .reveal-viewport (reveal.css entered the entry) -> thro
 test('the reveal-viewport string is only allowed in PresentationOverlay-*.js: inside the overlay passes, inside NotePage throws (reveal.js statically imported into NotePage)', () => {
   const base = {
     'index-Abc123.js': 100, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10, 'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10,
-    'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
+    'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   };
   const ok = fakeAssets({ ...base, 'NotePage-Def456.js': 'x', 'PresentationOverlay-Pqr678.js': 'e.classList.add("reveal-viewport")' });
   try {
@@ -756,7 +812,7 @@ test('the static import closure (including indirect) of the presentation chunk r
   const base = {
     'index-Abc123.js': 100, 'NotePage-Def456.js': 10, 'mermaid.core-Ghi789.js': 10, 'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10,
     'shiki-Jkl012.js': 'export const s=1', 'bundle-full-Zz9.js': 'export const b=1', 'TrashLazy-Ttt000.js': 10,
-    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
+    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK,
   };
   const indirect = fakeAssets({ ...base, 'PresentationOverlay-Pqr678.js': 'import{a}from"./mid-Q1.js";', 'mid-Q1.js': 'import{b}from"./bundle-full-Zz9.js";export const a=1' });
   try {
@@ -1191,6 +1247,67 @@ test('COMMENTS_I18N_MARKER is a comments.* key in comments.en.json, not in the m
   const read = name => JSON.parse(readFileSync(fileURLToPath(new URL(`../apps/web/src/i18n/${name}`, import.meta.url)), 'utf8'));
   assert.equal(typeof read('comments.en.json').comments?.[COMMENTS_I18N_MARKER], 'string');
   assert.equal(read('en.json').comments, undefined);
+});
+
+test('references panel chunk missing -> throws', () => {
+  const files = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
+  delete files['ReferencesLazy-Rrr000.js'];
+  const { assets, cleanup } = fakeAssets(files);
+  try {
+    assert.throws(() => checkBundleSize(assets), /ReferencesLazy/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('references string pack key in entry or NotePage -> throws', () => {
+  for (const at of ['index-Abc123.js', 'NotePage-Def456.js']) {
+    const { assets, cleanup } = fakeAssets({ ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x', [at]: `const s={${REFERENCES_I18N_MARKER}:"x"}` });
+    try {
+      assert.throws(() => checkBundleSize(assets), (err) => err.message.startsWith(at) && err.message.includes(REFERENCES_I18N_MARKER));
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('references string pack reachable only through a chunk the panel imports -> passes; not reachable at all -> throws', () => {
+  const shared = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
+  let fixture = fakeAssets({ ...shared, 'ReferencesLazy-Rrr000.js': 'import{a}from"./references-strings-Qqq000.js";', 'references-strings-Qqq000.js': `const c={${REFERENCES_I18N_MARKER}:"x"}` });
+  try {
+    assert.deepEqual(checkBundleSize(fixture.assets).referencesChunks, ['ReferencesLazy-Rrr000.js']);
+  } finally {
+    fixture.cleanup();
+  }
+  fixture = fakeAssets({ ...shared, 'ReferencesLazy-Rrr000.js': 'x' });
+  try {
+    assert.throws(() => checkBundleSize(fixture.assets), /ReferencesLazy-Rrr000\.js[\s\S]*removeOnlyHint/);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('space library string pack key in entry or NotePage -> throws', () => {
+  for (const at of ['index-Abc123.js', 'NotePage-Def456.js']) {
+    const { assets, cleanup } = fakeAssets({ ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x', [at]: `const s={${SPACE_LIBRARY_I18N_MARKER}:"x"}` });
+    try {
+      assert.throws(() => checkBundleSize(assets), (err) => err.message.startsWith(at) && err.message.includes(SPACE_LIBRARY_I18N_MARKER));
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('SPACE_LIBRARY_I18N_MARKER is a spaceLibrary.* key in space-library.en.json, not in the main en.json', () => {
+  const read = name => JSON.parse(readFileSync(fileURLToPath(new URL(`../apps/web/src/i18n/${name}`, import.meta.url)), 'utf8'));
+  assert.equal(typeof read('space-library.en.json').spaceLibrary?.item?.[SPACE_LIBRARY_I18N_MARKER], 'string');
+  assert.equal(JSON.stringify(read('en.json')).includes(SPACE_LIBRARY_I18N_MARKER), false);
+});
+
+test('REFERENCES_I18N_MARKER is a references.* key in references.en.json, not in the main en.json', () => {
+  const read = name => JSON.parse(readFileSync(fileURLToPath(new URL(`../apps/web/src/i18n/${name}`, import.meta.url)), 'utf8'));
+  assert.equal(typeof read('references.en.json').references?.[REFERENCES_I18N_MARKER], 'string');
+  assert.equal(read('en.json').references, undefined);
 });
 
 test('notification list chunk missing -> throws', () => {

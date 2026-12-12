@@ -26,7 +26,7 @@ import { WRITE_NOTE_LINK_SENTENCE } from "../note-link-strings.js";
 import { NOTE_NOT_FOUND_MESSAGE, SECTION_NOT_FOUND_MESSAGE, readOutlineForTool } from "../note-read.js";
 import { buildOutlinePage, outlineEntryWithFingerprintSchema } from "../outline-page.js";
 import { toolError, toolResult } from "../tool-result.js";
-import { NOTE_WRITE_TOO_COMPLEX_TOOL_MESSAGE, PARSER_BUSY_TOOL_MESSAGE, WRITE_RATE_LIMITED_MESSAGE, writeFailureMessage } from "../write-messages.js";
+import { NOTE_WRITE_TOO_COMPLEX_TOOL_MESSAGE, PARSER_BUSY_TOOL_MESSAGE, UNDO_IN_APP, WRITE_RATE_LIMITED_MESSAGE, writeFailureMessage } from "../write-messages.js";
 import { requireWriteScope } from "../write-scope.js";
 import type { McpToolCtx } from "../context.js";
 
@@ -46,8 +46,8 @@ export const EDIT_NOTE_DESCRIPTION =
   // Conditional because open_notes_as_files is registered only for token auth (`hasOpenNotesAsFiles`), and this tool is offered over a session too.
   "To rewrite all of a note whose whole-note fingerprint you don't have, use open_notes_as_files if you have it and a " +
   "shell; otherwise rewrite the note section by section. " +
-  "A change to the content is recorded in the note's history, where anyone who can edit the " +
-  "note can usually undo it. A rename is not recorded: to undo it, rename the " +
+  `A change to the content is recorded in the note's history: a person who can edit the note ${UNDO_IN_APP} ` +
+  "A rename is not recorded: to undo it, rename the " +
   "note back. Unless the note has a custom URL, its URL follows the new title and the old URL usually stops " +
   "working. A rename's reply has `title`, `titleFingerprint` and `url` instead of `editId`, `fingerprint`, `outline` and `unboundWikilinks`.";
 

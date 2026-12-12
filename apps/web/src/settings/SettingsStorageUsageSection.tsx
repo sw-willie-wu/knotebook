@@ -21,12 +21,24 @@ function errorMessage(t: (key: string, opts?: Record<string, unknown>) => string
  * Row spacing and dividers match the settings tables (spacing and borders only, not the table component).
  * "Other" shows only when nonzero. No rows while `byKind` is undefined (loading or error): `StorageUsageGroup` on the same page shows errors.
  */
-export function StorageByKindGroup({ byKind, noteBytes, pending }: { byKind: StorageByKind | undefined; noteBytes: number | undefined; pending: boolean }) {
+export function StorageByKindGroup({
+  byKind,
+  noteBytes,
+  spaceFileBytes,
+  pending,
+}: {
+  byKind: StorageByKind | undefined;
+  noteBytes: number | undefined;
+  spaceFileBytes: number | undefined;
+  pending: boolean;
+}) {
   const { t } = useTranslation();
   const rows =
     byKind === undefined
       ? []
-      : [{ kind: "note", bytes: noteBytes ?? 0 }, ...STORAGE_KINDS.map((kind) => ({ kind, bytes: byKind[kind] }))].filter((row) => row.kind !== "other" || row.bytes > 0);
+      : [{ kind: "note", bytes: noteBytes ?? 0 }, ...STORAGE_KINDS.map((kind) => ({ kind, bytes: byKind[kind] }))]
+          .filter((row) => row.kind !== "other" || row.bytes > 0)
+          .concat({ kind: "spaceFiles", bytes: spaceFileBytes ?? 0 });
   const total = rows.reduce((sum, row) => sum + row.bytes, 0);
   return (
     <SettingsGroup title={t("settings.storage.byKind")} description={t("settings.storage.byKindDescription")}>
@@ -93,7 +105,7 @@ export function SettingsStorageUsageSection() {
   return (
     <SettingsPage title={t("settings.nav.storage")} description={t("settings.storage.description")}>
       <StorageUsageGroup title={t("settings.storage.usageTitle")} query={storage} />
-      <StorageByKindGroup byKind={storage.data?.byKind} noteBytes={storage.data?.content?.noteBytes} pending={storage.isPending} />
+      <StorageByKindGroup byKind={storage.data?.byKind} noteBytes={storage.data?.content?.noteBytes} spaceFileBytes={storage.data?.spaceFileBytes} pending={storage.isPending} />
       <AutoVersionsGroup content={storage.data?.content} pending={storage.isPending} />
     </SettingsPage>
   );

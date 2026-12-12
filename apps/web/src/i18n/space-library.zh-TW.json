@@ -1,0 +1,83 @@
+{
+  "spaceLibrary": {
+    "description": "這個空間裡的筆記可以參考的檔案與連結。從筆記移除參考，不會刪除這裡的任何資料。",
+    "tabs": {
+      "label": "資料庫",
+      "files": "檔案",
+      "links": "外部連結"
+    },
+    "files": {
+      "upload": "上傳檔案",
+      "search": "搜尋檔名",
+      "searchLabel": "搜尋檔案",
+      "typeLabel": "種類",
+      "sortLabel": "排序",
+      "empty": "尚無檔案。",
+      "noMatch": "沒有符合的檔案。",
+      "uploadFailed": "{{name}}：{{reason}}",
+      "dismiss": "關閉",
+      "uploading": "正在上傳 {{name}}",
+      "queued": "等待中",
+      "unnamed": "未命名的檔案",
+      "types": {
+        "all": "所有種類",
+        "document": "文件",
+        "image": "圖片",
+        "media": "影音",
+        "other": "其他"
+      },
+      "sorts": {
+        "created": "最新的在前",
+        "size": "最大的在前"
+      }
+    },
+    "links": {
+      "add": "新增連結",
+      "url": "網址",
+      "title": "標題（選填）",
+      "titlePlaceholder": "沒填就顯示網址",
+      "hint": "只存連結，不抓網頁內容。資料庫已有同一個網址就直接沿用。",
+      "submit": "加入",
+      "cancel": "取消",
+      "reused": "資料庫已有同一個網址，沿用了原本的連結。",
+      "added": "已加入連結。",
+      "invalid": "這不是有效的網址。",
+      "scheme": "只能加入 http 或 https 連結。",
+      "credentials": "連結不能包含使用者名稱或密碼。",
+      "tooLong": "連結最多 2,000 個字元。",
+      "titleInvalid": "標題最多 200 個字元，且不能含不支援的字元。",
+      "search": "搜尋標題與網址",
+      "searchLabel": "搜尋連結",
+      "sortLabel": "排序",
+      "empty": "尚無連結。",
+      "noMatch": "沒有符合的連結。",
+      "rename": "修改標題",
+      "renameLabel": "{{name}} 的標題",
+      "save": "儲存",
+      "sorts": {
+        "created": "最新的在前",
+        "title": "標題"
+      }
+    },
+    "item": {
+      "open": "開啟",
+      "openNewTab": "在新分頁開啟",
+      "referrers": "被參考的筆記",
+      "hideReferrers": "收合參考它的筆記",
+      "referrersLoading": "載入中…",
+      "referrersNone": "沒有筆記參考它。",
+      "hidden_other": "另有 {{count}} 篇無法存取",
+      "trashBadge": "垃圾桶",
+      "uploadedBy": "{{handle}}",
+      "delete": "刪除"
+    },
+    "delete": {
+      "title": "刪除 {{name}}？",
+      "description": "刪除不進垃圾桶、不能復原；參考它的筆記會失去這個參考。",
+      "referrersTitle": "參考它的筆記",
+      "confirm": "刪除",
+      "cancel": "取消"
+    },
+    "more": "顯示更多"
+  }
+}

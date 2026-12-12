@@ -756,6 +756,80 @@ export const uploads = pgTable("uploads", {
   check("uploads_file_name_len_chk", sql`${t.fileName} is null or octet_length(${t.fileName}) between 1 and 200`),
 ]);
 
+// Space FKs use RESTRICT, not CASCADE: deleting a group or user must first remove or transfer the stored files,
+// otherwise the database would silently drop rows and leave orphan files on disk.
+export const spaceItems = pgTable("space_items", {
+  id: uuid().primaryKey().defaultRandom(),
+  ownerId: uuid("owner_id").references(() => users.id, { onDelete: "restrict" }),
+  groupId: uuid("group_id").references(() => groups.id, { onDelete: "restrict" }),
+  kind: text().notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  fileName: text("file_name"),
+  mime: text(),
+  size: bigint({ mode: "number" }),
+  url: text(),
+  title: text(),
+}, t => [
+  check("space_items_kind_chk", sql`${t.kind} in ('file','link')`),
+  check("space_items_space_chk", sql`(${t.ownerId} is null) <> (${t.groupId} is null)`),
+  check("space_items_file_chk", sql`${t.kind} <> 'file' or (${t.mime} is not null and ${t.size} is not null and ${t.size} >= 0 and ${t.url} is null and ${t.title} is null)`),
+  check("space_items_link_chk", sql`${t.kind} <> 'link' or (${t.url} is not null and ${t.mime} is null and ${t.size} is null and ${t.fileName} is null)`),
+  check("space_items_url_len_chk", sql`${t.url} is null or length(${t.url}) between 1 and 2000`),
+  check("space_items_title_len_chk", sql`${t.title} is null or length(${t.title}) between 1 and 200`),
+  check("space_items_file_name_len_chk", sql`${t.fileName} is null or octet_length(${t.fileName}) between 1 and 200`),
+  uniqueIndex("space_items_owner_url_idx").on(t.ownerId, t.url).where(sql`${t.kind} = 'link' and ${t.ownerId} is not null`),
+  uniqueIndex("space_items_group_url_idx").on(t.groupId, t.url).where(sql`${t.kind} = 'link' and ${t.groupId} is not null`),
+  index("space_items_owner_idx").on(t.ownerId, t.createdAt).where(sql`${t.ownerId} is not null`),
+  index("space_items_group_idx").on(t.groupId, t.createdAt).where(sql`${t.groupId} is not null`),
+]);
+
+export const noteReferences = pgTable("note_references", {
+  id: uuid().primaryKey().defaultRandom(),
+  noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
+  targetNoteId: uuid("target_note_id").references(() => notes.id, { onDelete: "cascade" }),
+  targetItemId: uuid("target_item_id").references(() => spaceItems.id, { onDelete: "cascade" }),
+  addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+  addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("note_references_target_chk", sql`(${t.targetNoteId} is null) <> (${t.targetItemId} is null)`),
+  check("note_references_not_self_chk", sql`${t.targetNoteId} is distinct from ${t.noteId}`),
+  uniqueIndex("note_references_note_target_note_idx").on(t.noteId, t.targetNoteId).where(sql`${t.targetNoteId} is not null`),
+  uniqueIndex("note_references_note_target_item_idx").on(t.noteId, t.targetItemId).where(sql`${t.targetItemId} is not null`),
+  // The two (note_id, …) unique indexes above are partial, so they can't serve a lookup by note_id alone (count, purge, the FK cascade).
+  index("note_references_note_idx").on(t.noteId),
+  index("note_references_target_note_idx").on(t.targetNoteId),
+  index("note_references_target_item_idx").on(t.targetItemId),
+]);
+
+export const noteReferenceEvents = pgTable("note_reference_events", {
+  id: uuid().primaryKey().defaultRandom(),
+  noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenId: uuid("token_id").references((): AnyPgColumn => apiTokens.id, { onDelete: "set null" }),
+  agentLabel: text("agent_label"),
+  action: text().notNull(),
+  source: text().notNull(),
+  referenceId: uuid("reference_id").references(() => noteReferences.id, { onDelete: "set null" }),
+  // No FK: the target may be deleted later and the log must still show it as deleted.
+  targetKind: text("target_kind").notNull(),
+  targetId: uuid("target_id").notNull(),
+  revertOf: uuid("revert_of").references((): AnyPgColumn => noteReferenceEvents.id, { onDelete: "cascade" }),
+  revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("note_reference_events_action_chk", sql`${t.action} in ('add','remove','upload','add_link','revert')`),
+  check("note_reference_events_source_chk", sql`${t.source} in ('web','mcp','transfer')`),
+  check("note_reference_events_target_kind_chk", sql`${t.targetKind} in ('note','file','link')`),
+  check("note_reference_events_revert_chk", sql`(${t.action} = 'revert') = (${t.revertOf} is not null)`),
+  check("note_reference_events_reference_chk", sql`${t.action} in ('add','upload','add_link') or ${t.referenceId} is null`),
+  index("note_reference_events_note_created_idx").on(t.noteId, t.createdAt.desc(), t.id.desc()),
+  index("note_reference_events_reference_idx").on(t.referenceId),
+  // The revert_of cascade looks up referencing rows for every deleted event (log trim, purge, group delete), a full scan without this.
+  index("note_reference_events_revert_of_idx").on(t.revertOf).where(sql`${t.revertOf} is not null`),
+  index("note_reference_events_target_idx").on(t.targetId),
+]);
+
 export const aiProviders = pgTable("ai_providers", {
   id: uuid().primaryKey().defaultRandom(),
   name: text().notNull(),
@@ -926,18 +1000,22 @@ export const transferTokens = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     access: text(),
     range: jsonb().$type<BulkRange>(),
+    spaceItemId: uuid("space_item_id").references(() => spaceItems.id, { onDelete: "cascade" }),
   },
   t => [
-    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk')`),
-    check("transfer_tokens_consumed_chk", sql`${t.purpose} = 'upload' or ${t.consumedAt} is null`),
+    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk','space_file_download','space_file_upload')`),
+    check("transfer_tokens_space_item_chk", sql`(${t.purpose} = 'space_file_download') = (${t.spaceItemId} is not null)`),
+    // Same two purposes as `UPLOAD_PURPOSES` in auth/transfer-token.ts.
+    check("transfer_tokens_consumed_chk", sql`${t.purpose} in ('upload','space_file_upload') or ${t.consumedAt} is null`),
     check("transfer_tokens_expiry_chk", sql`${t.expiresAt} > ${t.createdAt}`),
     check("transfer_tokens_bulk_note_chk", sql`(${t.purpose} = 'bulk') = (${t.noteId} is null)`),
     check("transfer_tokens_bulk_access_chk", sql`(${t.purpose} = 'bulk') = (${t.access} is not null)`),
     check("transfer_tokens_bulk_range_chk", sql`(${t.purpose} = 'bulk') = (${t.range} is not null)`),
     check("transfer_tokens_access_chk", sql`${t.access} in ('read','write')`),
-    // FK cascades on parent revoke and note delete; parent_idx also serves the unconsumed count at issuance.
+    // FK cascades on parent revoke, note delete and space item delete; parent_idx also serves the unconsumed count at issuance.
     index("transfer_tokens_parent_idx").on(t.parentTokenId),
     index("transfer_tokens_note_idx").on(t.noteId),
+    index("transfer_tokens_space_item_idx").on(t.spaceItemId).where(sql`${t.spaceItemId} is not null`),
     index("transfer_tokens_expires_idx").on(t.expiresAt),
   ]
 );

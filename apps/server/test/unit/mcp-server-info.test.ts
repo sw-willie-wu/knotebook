@@ -35,6 +35,16 @@ const READ_ONLY_FORMS = [false, true].map(files => mcpInstructions(false, files,
 
 const FILES_HINT_WRITE = "If you have a shell, use open_notes_as_files to change much of a note, or many notes.";
 const FILES_HINT_READ_ONLY = "If you have a shell, use open_notes_as_files to read many or whole notes.";
+const FOLDERS_AND_REFERENCES = "Notes can sit in folders (list_folders) and cite references (list_note_references).";
+const READING = "Call read_note_outline, then read_note_section per section in 4000-character pages: pass `offset` until `truncated` is false.";
+const SIX_SHAPES = [
+  ["read-write + files", true, true, true],
+  ["read-write", true, false, true],
+  ["read-write, no collab", true, false, false],
+  ["read-only + files", false, true, true],
+  ["read-only", false, false, true],
+  ["read-only, no collab", false, false, false],
+] as const;
 
 describe("#108 MCP server-info", () => {
   it("name is literally knotebook (the same as the config key name docs/mcp.md tells users to fill in)", () => {
@@ -139,11 +149,50 @@ describe("bulk transfer: the first sentence of instructions only talks about too
 describe("folders: the folder sentence in instructions", () => {
   it.each(ALL_FORMS)("%s form contains the folder sentence, not the outline-limit sentence, and doesn't mention folder write tools", (_label, canWrite, files) => {
     const text = mcpInstructions(canWrite, files, true);
-    expect(text).toContain("Notes can sit in folders; list_folders shows their paths.");
+    expect(text).toContain(FOLDERS_AND_REFERENCES);
+    expect(text).not.toContain("Notes can sit in folders; list_folders shows their paths.");
     expect(text).not.toContain("an outline at most 100 sections");
     expect(text).not.toContain("create_folder");
     expect(text).not.toContain("delete_folder");
     expect(text).not.toContain("move_note_to_folder");
+  });
+});
+
+// list_note_references is registered outside the collab gate for every credential, so every shape names it.
+describe("references: every shape names list_note_references", () => {
+  it.each(SIX_SHAPES)("%s: names list_note_references in the folder sentence and stays within 1000", (_label, canWrite, files, canRead) => {
+    const text = mcpInstructions(canWrite, files, canRead);
+    expect(text).toContain(FOLDERS_AND_REFERENCES);
+    expect(text.length).toBeLessThanOrEqual(1000);
+  });
+
+  // The reading sentence was shortened to make room; it must still give the order, the page size and how to page.
+  it.each(ALL_FORMS)("%s form keeps the reading sentence: outline first, sections in 4000-character pages, `offset` until `truncated` is false", (_label, canWrite, files) => {
+    const text = mcpInstructions(canWrite, files, true).replace(/\s+/g, " ");
+    expect(text).toContain(READING);
+    expect(text).not.toContain("4000 characters per call");
+  });
+});
+
+// The reference write tools record what they change and the edits list can revert it, so the read-write sentence names references too.
+// The old content-only sentence is pinned absent; the shapes without the revert route (no collab) and the read-only ones promise nothing.
+describe("references: the read-write instructions say reference changes are recorded", () => {
+  const RECORDED = "A successful write that changes a note's content or references is recorded, and can usually be undone.";
+  it.each([true, false])("read-write form (files sentence %s) has the sentence with references, not the content-only one", files => {
+    const text = mcpInstructions(true, files, true);
+    expect(text).toContain(RECORDED);
+    expect(text).not.toContain("A successful write that changes a note's content is recorded");
+  });
+
+  it.each([
+    ["read-only + files", false, true, true],
+    ["read-only", false, false, true],
+    ["read-write, no collab", true, false, false],
+    ["read-only, no collab", false, false, false],
+  ] as const)("%s promises no record or undo", (_label, canWrite, files, canRead) => {
+    const text = mcpInstructions(canWrite, files, canRead);
+    expect(text).not.toContain("is recorded");
+    expect(text).not.toContain("undone");
   });
 });
 
@@ -217,7 +266,8 @@ describe("instructions without collab", () => {
     expect(text).toContain("result carries `owner` and `role` so you can tell whose content you are reading.");
     expect(text).toContain("Headings and titles are cut at 200 characters as written in JSON.");
     expect(text).toContain("Only list_trash lists notes in the trash.");
-    expect(text).toContain("Notes can sit in folders; list_folders shows their paths.");
+    expect(text).toContain(FOLDERS_AND_REFERENCES);
+    expect(text).not.toContain("Notes can sit in folders; list_folders shows their paths.");
     expect(text).not.toContain("ownerHandle");
   });
 });

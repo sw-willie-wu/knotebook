@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { NoteContentDto, NoteEditDto, NoteEditResultDto, NoteSectionDto } from "@knotebook/shared";
+import type { NoteContentDto, NoteEditDto, NoteEditResultDto, NoteReferenceRevertResultDto, NoteSectionDto } from "@knotebook/shared";
 import { WRITE_BODY_LIMIT } from "../http/body-limits.js";
 import { sendError, sendNoteTooLarge } from "../http/errors.js";
 import { NOTE_WRITE_TOO_COMPLEX_MESSAGE, parseErrorMessage, sendDocReadError, sendParserBusy } from "../http/parse-errors.js";
@@ -15,6 +15,9 @@ import type { NoteWriteService } from "../notes/editing/write-service.js";
 import { editBodySchema, SEC } from "../notes/schemas.js";
 import { currentAgentLabel } from "../auth/agent-label.js";
 import { resolveRole, UUID_RE } from "../notes/service.js";
+import { isReferenceEventOf } from "../references/queries.js";
+import { revertReferenceEvent } from "../references/service.js";
+import type { ReferenceActor } from "../references/tx/write.js";
 
 const contentQuerySchema = z.object({ section: SEC.optional() }).strict();
 
@@ -128,7 +131,7 @@ export function noteContentRoutes(deps: NoteContentRouteDeps) {
         if (role === "none") return sendError(reply, 404, "not_found", "No note with that id.");
         if (!deps.limiters.contentRead.consume(userId)) return sendError(reply, 429, "too_many_requests", "Too many reads. Wait a moment and try again.");
         // Deliberately no presence touch: viewing history shouldn't refresh the AI's presence.
-        const edits = await listEdits({ db: deps.db, collab }, id) satisfies NoteEditDto[];
+        const edits = await listEdits({ db: deps.db, collab }, id, userId) satisfies NoteEditDto[];
         return reply.send({ edits });
       });
 
@@ -142,6 +145,16 @@ export function noteContentRoutes(deps: NoteContentRouteDeps) {
         if (role === "none") return sendError(reply, 404, "not_found", "No note with that id.");
         if (role === "viewer") return sendError(reply, 403, "forbidden", "You don't have edit access to this note.");
         if (!deps.limiters.edit.consume(userId)) return sendError(reply, 429, "too_many_requests", "Too many writes. Wait a moment and try again.");
+        // A reference change leaves the content alone, so it doesn't go through the note write queue.
+        if (await isReferenceEventOf(deps.db, id, editId)) {
+          const tokenId = request.tokenId ?? null;
+          const actor: ReferenceActor = tokenId === null
+            ? { userId, tokenId: null, agentLabel: null, source: "web" }
+            : { userId, tokenId, agentLabel: await currentAgentLabel(deps.db, tokenId), source: "mcp" };
+          const ref = await revertReferenceEvent({ db: deps.db }, { noteId: id, eventId: editId, actor });
+          if (!ref.ok) return sendError(reply, ref.status, ref.code, ref.message);
+          return reply.code(201).send({ editId: ref.value.editId } satisfies NoteReferenceRevertResultDto);
+        }
         const out = await deps.writes.revert(request.log, { noteId: id, editId, userId, userHandle: request.user!.handle, tokenId: request.tokenId ?? null });
         if (!out.ok) {
           if (out.kind === "busy") return sendError(reply, 503, "server_busy", "The note is being written right now. Try again in a moment.");

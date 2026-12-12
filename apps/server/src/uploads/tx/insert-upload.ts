@@ -1,4 +1,4 @@
-/** The note is locked `FOR KEY SHARE` explicitly (the same lock the INSERT's FK takes anyway, just earlier) before the space lock, and the space is the one read inside the transaction (the precheck may predate a move). The route unlinks both the temp and the final file if this throws. */
+/** The note is locked `FOR KEY SHARE` explicitly (the same lock the INSERT's FK takes anyway, just earlier) before the space lock, and the space is the one read inside the transaction (the precheck may predate a move). The route unlinks both the temp and the final file if this throws. Reference writes (`references/tx/write.ts`) are also note row lock then the same space lock; their NO KEY UPDATE on the note is compatible with this KEY SHARE, so the two paths never wait on each other in a cycle. */
 import { rename } from "node:fs/promises";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";

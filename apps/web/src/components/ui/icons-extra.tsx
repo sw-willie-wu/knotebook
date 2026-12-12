@@ -383,3 +383,15 @@ export function CircleSlash(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+/** A list with a pen: the reference change log. Not the version history's clock. */
+export function ChangeLog(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="change-log" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
+      <path d="M3 6h11" />
+      <path d="M3 12h7" />
+      <path d="M3 18h6" />
+      <path d="M21.17 11.83a2.1 2.1 0 0 0-2.97 0L13 17l-1 4 4-1 5.17-5.17a2.1 2.1 0 0 0 0-2.99z" />
+    </svg>
+  );
+}
