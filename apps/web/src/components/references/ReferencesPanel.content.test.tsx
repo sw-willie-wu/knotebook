@@ -74,9 +74,9 @@ describe("ReferencesPanel content", () => {
     await screen.findByText("Alpha");
     const sections = screen.getAllByTestId(/^references-category-/);
     expect(sections.map((s) => s.getAttribute("data-testid"))).toEqual(["references-category-note", "references-category-file", "references-category-link"]);
-    expect(category("note")).toHaveTextContent("筆記2");
-    expect(category("file")).toHaveTextContent("檔案1");
-    expect(category("link")).toHaveTextContent("外部連結0");
+    expect(category("note")).toHaveTextContent("筆記 2");
+    expect(category("file")).toHaveTextContent("檔案 1");
+    expect(category("link")).toHaveTextContent("外部連結 0");
     expect(within(category("link")).getByText("尚未參考")).toBeInTheDocument();
     expect(within(category("note")).queryByText("尚未參考")).toBeNull();
   });
@@ -113,27 +113,34 @@ describe("ReferencesPanel content", () => {
     expect(icon("上傳")).not.toBe(icon("新增連結"));
   });
 
-  it("pick and upload buttons call their callbacks with the category; without a callback they are disabled", async () => {
+  it("pick and upload buttons call their callbacks with the category", async () => {
     const onPickNotes = vi.fn();
     const onPickFromLibrary = vi.fn();
     const onUpload = vi.fn();
     await renderPanel(dto([]), { onPickNotes, onPickFromLibrary, onUpload });
-    fireEvent.click(await screen.findByRole("button", { name: "選取本空間的筆記" }));
-    fireEvent.click(screen.getByRole("button", { name: "上傳" }));
+    fireEvent.click(await screen.findByRole("button", { name: "上傳" }));
     const [filePick, linkPick] = screen.getAllByRole("button", { name: "從空間資料庫選取" });
+    const closeDialog = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    fireEvent.click(screen.getByRole("button", { name: "選取本空間的筆記" }));
+    await closeDialog();
     fireEvent.click(filePick!);
+    await closeDialog();
     fireEvent.click(linkPick!);
+    await closeDialog();
     expect(onPickNotes).toHaveBeenCalledTimes(1);
     expect(onUpload).toHaveBeenCalledTimes(1);
     expect(onPickFromLibrary.mock.calls).toEqual([["file"], ["link"]]);
   });
 
-  it("without callbacks the pick and upload buttons are disabled but add link works", async () => {
+  it("without an upload callback the upload button is disabled; the pickers and add link work on their own", async () => {
     await renderPanel(dto([]));
     await screen.findByTestId("references-category-link");
-    expect(screen.getByRole("button", { name: "選取本空間的筆記" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "上傳" })).toBeDisabled();
-    for (const b of screen.getAllByRole("button", { name: "從空間資料庫選取" })) expect(b).toBeDisabled();
+    expect(screen.getByRole("button", { name: "選取本空間的筆記" })).toBeEnabled();
+    for (const b of screen.getAllByRole("button", { name: "從空間資料庫選取" })) expect(b).toBeEnabled();
     expect(screen.getByRole("button", { name: "新增連結" })).toBeEnabled();
   });
 
@@ -221,7 +228,7 @@ describe("ReferencesPanel content", () => {
     expect(screen.getByText("Beta")).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([u, init]) => String(u) === `/api/notes/${REF_NOTE}/references/n1` && init?.method === "DELETE")).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
-    expect(category("note")).toHaveTextContent("筆記1");
+    expect(category("note")).toHaveTextContent("筆記 1");
   });
 
   it("add link opens the form inside the links category above the list", async () => {
@@ -233,10 +240,23 @@ describe("ReferencesPanel content", () => {
     expect(category("link").querySelector("form")).toBeNull();
   });
 
+  it("collapsing the links category while the add form is open closes the form, and the category stays collapsed", async () => {
+    await renderPanel(dto([linkRef("l1", "https://example.com/", "Example")]));
+    fireEvent.click(await screen.findByRole("button", { name: "新增連結" }));
+    const header = within(category("link")).getByRole("button", { name: /^外部連結 \d+$/ });
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(category("link").querySelector("form")).toBeNull();
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    expect(category("link").querySelector("form")).toBeNull();
+  });
+
   it("collapse state persists per category across notes; storage failure keeps it in memory", async () => {
     await renderPanel(dto([noteRef("n1", "Alpha"), fileRef("f1", "a.docx")]));
     await screen.findByText("Alpha");
-    const header = within(category("note")).getByRole("button", { name: /^筆記\d+$/ });
+    const header = within(category("note")).getByRole("button", { name: /^筆記 \d+$/ });
     expect(header).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(header);
     expect(header).toHaveAttribute("aria-expanded", "false");
@@ -254,7 +274,7 @@ describe("ReferencesPanel content", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("quota");
     });
-    fireEvent.click(within(category("file")).getByRole("button", { name: /^檔案\d+$/ }));
+    fireEvent.click(within(category("file")).getByRole("button", { name: /^檔案 \d+$/ }));
     expect(await screen.findByText("a.docx")).toBeInTheDocument();
   });
 });

@@ -39,6 +39,19 @@
       "tooLong": "Links can be at most 2,000 characters.",
       "titleInvalid": "Titles can be at most 200 characters and can't contain unsupported characters.",
       "failed": "Couldn't add the link."
+    },
+    "picker": {
+      "fileTitle": "Pick files from the space library",
+      "linkTitle": "Pick links from the space library",
+      "search": "Search",
+      "added": "Added",
+      "confirm": "Add ({{count}})",
+      "cancel": "Cancel",
+      "empty": "No matches",
+      "loadFailed": "Could not load the list.",
+      "loadMore": "Load more",
+      "unreadable": "Some items can no longer be read. Close this and pick again.",
+      "failed": "Could not add."
     }
   }
 }

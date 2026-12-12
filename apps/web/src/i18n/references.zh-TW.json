@@ -39,6 +39,19 @@
       "tooLong": "連結最多 2,000 個字元。",
       "titleInvalid": "標題最多 200 個字元，且不能含不支援的字元。",
       "failed": "連結加入失敗。"
+    },
+    "picker": {
+      "fileTitle": "從空間資料庫選取檔案",
+      "linkTitle": "從空間資料庫選取連結",
+      "search": "搜尋",
+      "added": "已加入",
+      "confirm": "加入（{{count}}）",
+      "cancel": "取消",
+      "empty": "沒有符合的項目",
+      "loadFailed": "清單載入失敗。",
+      "loadMore": "載入更多",
+      "unreadable": "有項目已無法讀取，請關閉後重新選取。",
+      "failed": "加入失敗。"
     }
   }
 }

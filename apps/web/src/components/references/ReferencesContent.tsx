@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/toast";
 import { useReferences } from "@/lib/references-context";
 import { setCategoryCollapsed } from "./collapse-state";
 import { AddLinkForm } from "./AddLinkForm";
+import { LibraryPickerDialog, NotePickerDialog } from "./ReferencePickers";
 import { ReferenceCategory } from "./ReferenceCategory";
 
 const KINDS: readonly ReferenceKind[] = ["note", "file", "link"];
@@ -19,13 +20,15 @@ export interface ReferencesContentProps {
 
 export function ReferencesContent({ onPickNotes, onPickFromLibrary, onUpload }: ReferencesContentProps) {
   const { t } = useTranslation();
-  const { noteId } = useReferences();
+  const { noteId, space } = useReferences();
   const references = useNoteReferences(noteId, noteId !== null);
   const remove = useRemoveReference(noteId ?? "");
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   // The form belongs to the note it was opened on.
   const addingHere = adding !== null && adding === noteId;
+  const [picker, setPicker] = useState<{ noteId: string; kind: "note" | "file" | "link" } | null>(null);
+  const pickerHere = picker !== null && picker.noteId === noteId ? picker.kind : null;
 
   if (noteId === null) return null;
   const data = references.data;
@@ -33,6 +36,7 @@ export function ReferencesContent({ onPickNotes, onPickFromLibrary, onUpload }: 
     return references.isError ? <p className="px-3 py-3 text-xs text-muted-foreground">{t("references.loadFailed")}</p> : null;
   }
 
+  const addedItemIds = new Set(data.references.flatMap((r) => (r.accessible && r.kind !== "note" ? [r.itemId] : [])));
   const byKind = (kind: ReferenceKind): NoteReferenceDto[] => data.references.filter((r) => r.kind === kind);
   const visible = KINDS.filter((kind) => data.canEdit || byKind(kind).length > 0);
   const onRemove = (refId: string) => {
@@ -52,8 +56,14 @@ export function ReferencesContent({ onPickNotes, onPickFromLibrary, onUpload }: 
           canEdit={data.canEdit}
           isLibraryMember={data.isLibraryMember}
           actions={{
-            onPickNotes,
-            onPickFromLibrary,
+            onPickNotes: () => {
+              onPickNotes?.();
+              setPicker({ noteId, kind: "note" });
+            },
+            onPickFromLibrary: (libraryKind) => {
+              onPickFromLibrary?.(libraryKind);
+              if (space !== null) setPicker({ noteId, kind: libraryKind });
+            },
             onUpload,
             onAddLink: () => {
               setCategoryCollapsed("link", false);
@@ -62,11 +72,15 @@ export function ReferencesContent({ onPickNotes, onPickFromLibrary, onUpload }: 
           }}
           onRemove={onRemove}
           removeDisabled={remove.isPending}
-          forceOpen={kind === "link" && addingHere}
+          onCollapse={kind === "link" ? () => setAdding(null) : undefined}
         >
           {kind === "link" && addingHere && <AddLinkForm noteId={noteId} onClose={() => setAdding(null)} />}
         </ReferenceCategory>
       ))}
+      {pickerHere === "note" && <NotePickerDialog noteId={noteId} onClose={() => setPicker(null)} />}
+      {(pickerHere === "file" || pickerHere === "link") && space !== null && (
+        <LibraryPickerDialog kind={pickerHere} space={space} noteId={noteId} addedItemIds={addedItemIds} onClose={() => setPicker(null)} />
+      )}
     </div>
   );
 }

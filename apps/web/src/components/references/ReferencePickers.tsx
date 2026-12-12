@@ -1,0 +1,214 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { formatBytes, linkHostLabel, type SpaceItemDto } from "@knotebook/shared";
+import { ApiFail } from "@/api/client";
+import { useAddReferences, useReferenceCandidates, type ReferenceTargetBody } from "@/api/references";
+import { useSpaceItems, type SpaceRef } from "@/api/space-items";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+
+const SEARCH_DEBOUNCE_MS = 250;
+
+function useDebounced(value: string): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return debounced;
+}
+
+interface PickRow {
+  key: string;
+  target: ReferenceTargetBody;
+  main: string;
+  sub: string | null;
+  added: boolean;
+}
+
+function PickerShell({
+  title,
+  query,
+  onQuery,
+  rows,
+  status,
+  loadMore,
+  noteId,
+  onClose,
+}: {
+  title: string;
+  query: string;
+  onQuery: (q: string) => void;
+  rows: PickRow[];
+  status: "loading" | "error" | "ready";
+  loadMore: { hasMore: boolean; fetching: boolean; fetch: () => void };
+  noteId: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const add = useAddReferences(noteId);
+  const [picked, setPicked] = useState<Map<string, ReferenceTargetBody>>(new Map());
+  const [error, setError] = useState<string | null>(null);
+  const errorId = useId();
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const sentinelRef = useRef<HTMLLIElement | null>(null);
+  const canObserve = typeof IntersectionObserver !== "undefined";
+  const { hasMore, fetching, fetch: fetchMore } = loadMore;
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!canObserve || !sentinel || !hasMore || fetching) return;
+    const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && fetchMore(), { root: listRef.current });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [canObserve, hasMore, fetching, fetchMore, rows.length]);
+
+  const toggle = (row: PickRow) => {
+    setPicked((prev) => {
+      const next = new Map(prev);
+      if (next.has(row.key)) next.delete(row.key);
+      else next.set(row.key, row.target);
+      return next;
+    });
+  };
+
+  const confirm = () => {
+    if (picked.size === 0 || add.isPending) return;
+    setError(null);
+    add.mutate([...picked.values()], {
+      onSuccess: onClose,
+      onError: (err) => {
+        if (err instanceof ApiFail && err.status === 404) setError(t("references.picker.unreadable"));
+        else setError(err instanceof ApiFail ? t(`errors.${err.code}`, { defaultValue: t("references.picker.failed") }) : t("references.picker.failed"));
+      },
+    });
+  };
+
+  let body: ReactNode;
+  if (status === "error") body = <p className="px-1 py-3 text-sm text-muted-foreground">{t("references.picker.loadFailed")}</p>;
+  else if (status === "loading") body = null;
+  else if (rows.length === 0) body = <p className="px-1 py-3 text-sm text-muted-foreground">{t("references.picker.empty")}</p>;
+  else {
+    body = (
+      <ul ref={listRef} className="m-0 max-h-[50dvh] list-none overflow-y-auto p-0">
+        {rows.map((row) => (
+          <li key={row.key}>
+            <label className={`flex items-center gap-2.5 rounded-md px-1 py-1.5 ${row.added ? "opacity-60" : "cursor-pointer hover:bg-accent"}`}>
+              <Checkbox checked={row.added || picked.has(row.key)} disabled={row.added} onCheckedChange={() => toggle(row)} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px]">{row.main}</span>
+                {row.sub !== null && <span className="block truncate text-[11px] text-muted-foreground">{row.sub}</span>}
+              </span>
+              {row.added && <span className="shrink-0 text-[11px] text-muted-foreground">{t("references.picker.added")}</span>}
+            </label>
+          </li>
+        ))}
+        {hasMore && (
+          <li ref={sentinelRef} className="flex justify-center py-1">
+            {!canObserve && (
+              <Button type="button" variant="ghost" size="sm" disabled={fetching} onClick={fetchMore}>
+                {t("references.picker.loadMore")}
+              </Button>
+            )}
+          </li>
+        )}
+      </ul>
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !add.isPending && onClose()}>
+      <DialogContent dismissOnOutside={false} closeDisabled={add.isPending}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className="sr-only">{title}</DialogDescription>
+        </DialogHeader>
+        <Input type="search" autoFocus value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t("references.picker.search")} aria-label={t("references.picker.search")} />
+        {body}
+        {error !== null && (
+          <p id={errorId} role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button type="button" variant="outline" onClick={onClose} disabled={add.isPending}>
+            {t("references.picker.cancel")}
+          </Button>
+          <Button type="button" onClick={confirm} disabled={picked.size === 0 || add.isPending}>
+            {t("references.picker.confirm", { count: picked.size })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function NotePickerDialog({ noteId, onClose }: { noteId: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const q = useDebounced(query.trim());
+  const candidates = useReferenceCandidates(noteId, q, true);
+  const rows: PickRow[] = (candidates.data?.notes ?? []).map((n) => ({
+    key: n.id,
+    target: { kind: "note", noteId: n.id },
+    main: n.title,
+    sub: n.path,
+    added: n.referenced,
+  }));
+  const status = candidates.isError ? "error" : candidates.data === undefined ? "loading" : "ready";
+  return (
+    <PickerShell
+      title={t("references.pickNotes")}
+      query={query}
+      onQuery={setQuery}
+      rows={rows}
+      status={status}
+      loadMore={{ hasMore: false, fetching: false, fetch: () => {} }}
+      noteId={noteId}
+      onClose={onClose}
+    />
+  );
+}
+
+export function LibraryPickerDialog({
+  kind,
+  space,
+  noteId,
+  addedItemIds,
+  onClose,
+}: {
+  kind: "file" | "link";
+  space: SpaceRef;
+  noteId: string;
+  /** Items the note already references. */
+  addedItemIds: ReadonlySet<string>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const q = useDebounced(query.trim());
+  const items = useSpaceItems(space, { kind, q, sort: "created" }, true);
+  const all: SpaceItemDto[] = (items.data?.pages ?? []).flatMap((page) => page.items);
+  const rows: PickRow[] = all.map((item) => ({
+    key: item.id,
+    target: { kind: "item", itemId: item.id },
+    main: item.kind === "file" ? (item.fileName ?? t("references.unnamedFile")) : (item.title ?? item.url),
+    sub: item.kind === "file" ? formatBytes(item.size) : item.title === null ? null : linkHostLabel(item.url),
+    added: addedItemIds.has(item.id),
+  }));
+  const status = items.isError ? "error" : items.data === undefined ? "loading" : "ready";
+  return (
+    <PickerShell
+      title={t(kind === "file" ? "references.picker.fileTitle" : "references.picker.linkTitle")}
+      query={query}
+      onQuery={setQuery}
+      rows={rows}
+      status={status}
+      loadMore={{ hasMore: items.hasNextPage, fetching: items.isFetchingNextPage, fetch: () => void items.fetchNextPage() }}
+      noteId={noteId}
+      onClose={onClose}
+    />
+  );
+}

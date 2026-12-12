@@ -25,7 +25,7 @@ export function ReferenceCategory({
   actions,
   onRemove,
   removeDisabled,
-  forceOpen,
+  onCollapse,
   children,
 }: {
   kind: ReferenceKind;
@@ -36,14 +36,13 @@ export function ReferenceCategory({
   actions: CategoryActions;
   onRemove: (refId: string) => void;
   removeDisabled: boolean;
-  /** Keeps the list on screen while the add form is open, without touching the saved state. */
-  forceOpen: boolean;
+  /** Called when the header toggle collapses the category, so a form rendered as `children` can close with it. */
+  onCollapse?: () => void;
   /** Rendered above the list. */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [storedCollapsed, toggle] = useCategoryCollapsed(kind);
-  const collapsed = storedCollapsed && !forceOpen;
+  const [collapsed, toggle] = useCategoryCollapsed(kind);
   const name = t(`references.${kind}`);
   const button = (label: string, icon: ReactNode, onClick: (() => void) | undefined) => (
     <button type="button" aria-label={label} title={label} disabled={onClick === undefined} onClick={onClick} className={HEADER_BUTTON}>
@@ -55,9 +54,13 @@ export function ReferenceCategory({
   return (
     <section className="pt-2" data-testid={`references-category-${kind}`}>
       <div className="mx-2 flex items-center gap-0.5 rounded-lg bg-brand-soft py-0.5 pl-2 pr-1">
-        <button type="button" aria-expanded={!collapsed} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs font-semibold tracking-wide text-brand-on-soft">
+        <button type="button" aria-expanded={!collapsed}
+          onClick={() => {
+            if (!collapsed) onCollapse?.();
+            toggle();
+          }} className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs font-semibold tracking-wide text-brand-on-soft">
           <ChevronDown aria-hidden="true" className={cn("h-3 w-3 shrink-0 transition-transform", collapsed && "-rotate-90")} />
-          {name}
+          {name}{" "}
           <span className="rounded-full bg-card px-[7px] text-[11px] font-semibold leading-[18px] tracking-normal text-brand-on-soft">{rows.length}</span>
         </button>
         {canEdit && kind === "note" && button(t("references.pickNotes"), <PickList className={icon} />, actions.onPickNotes)}
