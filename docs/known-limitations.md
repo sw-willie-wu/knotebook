@@ -647,7 +647,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [An assistant tricked by a prompt injection can send every note you can see off-site.](./known-limitations/bulk-transfer.md)
 - [Text someone is typing can be lost when a file replaces the block it is in.](./known-limitations/bulk-transfer.md)
 - [A download is not a snapshot.](./known-limitations/bulk-transfer.md)
-- [A download that nobody reads holds up every other download on the site.](./known-limitations/bulk-transfer.md)
+- [A download waits in line without sending anything, and is packed on the server's disk first.](./known-limitations/bulk-transfer.md)
 - [Revoking a bulk transfer token, or the credential that asked for it, doesn't stop a download that is already running right away.](./known-limitations/bulk-transfer.md)
 - [A downloaded copy can be sent back only while the server still keeps what it needs of it.](./known-limitations/bulk-transfer.md)
 - [A downloaded copy carries its changes back only once.](./known-limitations/bulk-transfer.md)

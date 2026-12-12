@@ -151,6 +151,8 @@ export interface AppDeps {
   shownLinks?: ShownLinkTexts;
   mcpTestHooks?: McpTestHooks;
   transferTestHooks?: TransferTestHooks;
+  /** Export temp-file directory; defaults to `EXPORT_TMP_DIR` (wiped at startup, so don't share it between instances). */
+  exportTmpDir?: string;
   /** Milliseconds; defaults to `NoteWriteQueue`'s 10 s. */
   editingQueueWaitMs?: number;
   presence?: PresenceRegistry;
@@ -715,6 +717,8 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
         editing,
         limiters: { bearerMiss: limiters.bearerMiss, contentRead: limiters.contentRead, transferExport: limiters.transferExport, transferWrite: limiters.transferWrite, tokenRead: limiters.tokenRead },
         writes,
+        siteLimits: deps.siteLimits,
+        ...(deps.exportTmpDir === undefined ? {} : { exportTmpDir: deps.exportTmpDir }),
         testHooks: deps.transferTestHooks,
       })
     );

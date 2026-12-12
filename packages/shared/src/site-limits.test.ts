@@ -3,9 +3,9 @@ import { MAX_UPLOAD_BYTES } from "./index.js";
 import { SITE_LIMIT_KEYS, SITE_LIMITS, siteLimitDef, siteLimitStep, type SiteLimitDef } from "./site-limits.js";
 
 describe("site limits registry", () => {
-  it("18 entries, in the same order as SITE_LIMIT_KEYS", () => {
+  it("24 entries, in the same order as SITE_LIMIT_KEYS", () => {
     expect(SITE_LIMIT_KEYS).toEqual(Object.keys(SITE_LIMITS));
-    expect(SITE_LIMIT_KEYS).toHaveLength(18);
+    expect(SITE_LIMIT_KEYS).toHaveLength(24);
   });
 
   it("every default is within range and aligned to the step", () => {
@@ -74,6 +74,12 @@ describe("site limits registry", () => {
     rateAi: { type: "int", unit: "count", default: 30, min: 3, max: 30, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
     rateTransferExport: { type: "int", unit: "count", default: 10, min: 1, max: 10, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
     rateTransferWrite: { type: "int", unit: "count", default: 30, min: 3, max: 30, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    exportConcurrency: { type: "int", unit: "count", default: 2, min: 1, max: 4, category: "bulkTransfer", input: { unit: "count", step: 1 } },
+    exportMaxNotes: { type: "int", unit: "count", default: 3_000, min: 100, max: 3_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
+    exportPerUser: { type: "int", unit: "count", default: 1, min: 1, max: 3, category: "bulkTransfer", input: { unit: "count", step: 1 } },
+    exportQueueMax: { type: "int", unit: "count", default: 20, min: 1, max: 200, category: "bulkTransfer", input: { unit: "count", step: 1 } },
+    exportQueueWaitMs: { type: "int", unit: "ms", default: 120_000, min: 10_000, max: 600_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
+    exportIdleMs: { type: "int", unit: "ms", default: 60_000, min: 10_000, max: 600_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
     sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 2_592_000, category: "signIn", input: { unit: "hours", step: 1 } },
     apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 20, category: "signIn", input: { unit: "count", step: 1 } },
     };

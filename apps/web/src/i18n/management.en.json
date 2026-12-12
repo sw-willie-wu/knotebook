@@ -304,6 +304,30 @@
           "label": "Bulk write-backs",
           "description": "Bulk write-back requests allowed per person."
         },
+        "exportConcurrency": {
+          "label": "Simultaneous packings",
+          "description": "How many bulk downloads are packed at the same time. Other downloads wait their turn on the server."
+        },
+        "exportMaxNotes": {
+          "label": "Notes per download",
+          "description": "Most notes one download may contain. A larger range is refused; ask for a smaller one."
+        },
+        "exportPerUser": {
+          "label": "Downloads per person",
+          "description": "Most downloads one person can have queued or running."
+        },
+        "exportQueueMax": {
+          "label": "Download queue size",
+          "description": "Most downloads that can wait in line across the site. When it is full, new requests get a busy error."
+        },
+        "exportQueueWaitMs": {
+          "label": "Longest queue wait",
+          "description": "Longest a download waits in the queue before getting a busy error."
+        },
+        "exportIdleMs": {
+          "label": "Idle limit while sending",
+          "description": "Longest the server waits for a client that stopped reading a finished download before cutting the connection."
+        },
         "sessionTtlSeconds": {
           "label": "Web sign-in lasts",
           "description": "How long a web sign-in stays valid. Only affects people who sign in afterwards."
@@ -321,6 +345,10 @@
         "hours_other": "hours",
         "count_one": "time",
         "count_other": "times",
+        "downloads_one": "download",
+        "downloads_other": "downloads",
+        "notes_one": "note",
+        "notes_other": "notes",
         "workers_one": "worker",
         "workers_other": "workers",
         "tokens_one": "token",

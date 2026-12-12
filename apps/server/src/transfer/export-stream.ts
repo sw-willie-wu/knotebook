@@ -8,9 +8,18 @@
  * `routes/ai.ts`). The outcome is fixed at the moment of decision: abort sets `aborted` before
  * destroy, `done` is set when `finish()` resolves, and the close handler sets `client_closed`
  * only if no outcome is set and `!writableFinished`, otherwise it only aborts (idempotent).
- * finally: release the slot → `onExportEnd` → prune bases only on `done` → one info log line
- * (counts and ids only, never titles, paths, tokens or content).
+ * Two phases. Pack: the tar.gz is written to a temp file while the queue slot is held; the slot is released as
+ * soon as packing ends (whatever the outcome). Send: the temp file is streamed to the client (`sendFile`) with an
+ * idle limit, so a client that never reads can't hold anything but its own connection. The temp file is deleted on
+ * every path (done, error, disconnect, idle timeout); `cleanExportDir` clears leftovers at startup.
+ * finally: release the slot → delete the temp file → `onExportEnd` → prune bases only on `done` → one info log
+ * line (counts and ids only, never titles, paths, tokens or content).
  */
+import { createWriteStream } from "node:fs";
+import { mkdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { setImmediate as setImmediateP } from "node:timers/promises";
 import { eq } from "drizzle-orm";
 import type { FastifyBaseLogger, FastifyReply } from "fastify";
@@ -28,6 +37,7 @@ import { insertBases, pruneBases, type TransferBaseInsert } from "./bases.js";
 import { buildNoteFile, type NoteFile, type NoteFileDeps } from "./note-file.js";
 import type { Layout, LayoutFolder, LayoutGroup } from "./paths.js";
 import { inRangeIds, visibleNotes, type RangeNoteRow } from "./range.js";
+import { sendFile } from "./export-send.js";
 import { TarAbortError, TarGzWriter } from "./tar.js";
 
 export const TRANSFER_EXPORT_MAX_NOTES = 3000;
@@ -36,7 +46,15 @@ export const EXPORT_BUSY_RETRY_AFTER_S = 30;
 /** The `knowledgeFieldSets` key of personal notes, own or shared; a group note's key is its group id. */
 export const PERSONAL_FIELD_SET = "personal";
 
-export type ExportOutcome = "done" | "aborted" | "client_closed";
+export const EXPORT_TMP_DIR = join(tmpdir(), "knotebook-exports");
+
+/** Startup: drop temp files a crashed process left behind, and make sure the directory exists. */
+export async function cleanExportDir(dir: string = EXPORT_TMP_DIR): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+}
+
+export type ExportOutcome = "done" | "aborted" | "client_closed" | "idle_timeout";
 
 export interface ExportTestHooks {
   beforeBatch?(index: number): Promise<void>;
@@ -63,7 +81,12 @@ export interface StreamExportParams {
   layout: Layout;
   site: string;
   exportedAt: Date;
+  /** Frees the queue slot; called as soon as packing ends. */
   release: () => void;
+  /** Directory for the temp file (default `EXPORT_TMP_DIR`). */
+  tmpDir?: string;
+  /** Send-phase idle limit: no progress for this long and the connection is cut. */
+  idleMs: number;
   hooks?: ExportTestHooks;
 }
 
@@ -78,15 +101,12 @@ export async function streamExport(p: StreamExportParams): Promise<void> {
   const started = Date.now();
   const raw = p.reply.raw;
   let outcome = null as ExportOutcome | null;
-  p.hooks?.beforeStream?.();
-  raw.writeHead(200, {
-    "content-type": "application/gzip",
-    "content-disposition": `attachment; filename="${exportFileName(p.exportedAt)}"`,
-    // hijack bypasses onSend, so the site-wide nosniff must be set here.
-    "x-content-type-options": "nosniff",
-    "cache-control": "no-store",
-  });
-  const writer = new TarGzWriter(raw, { mtime: p.exportedAt });
+  const tmpDir = p.tmpDir ?? EXPORT_TMP_DIR;
+  const tmpPath = join(tmpDir, `${randomUUID()}.tar.gz`);
+  await mkdir(tmpDir, { recursive: true }).catch(() => {});
+  const file = createWriteStream(tmpPath);
+  file.on("error", () => {});
+  const writer = new TarGzWriter(file, { mtime: p.exportedAt });
   const onClose = () => {
     p.hooks?.onClientClose?.();
     if (outcome === null && !raw.writableFinished) outcome = "client_closed";
@@ -188,7 +208,26 @@ export async function streamExport(p: StreamExportParams): Promise<void> {
       };
       await writer.addFile(".knotebook/manifest.json", Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8"));
       await writer.finish();
-      outcome = "done";
+      // Packing is over: free the slot before the (possibly slow) send.
+      p.release();
+      raw.removeListener("close", onClose);
+      if (raw.destroyed) {
+        outcome = "client_closed";
+      } else {
+        const size = (await stat(tmpPath)).size;
+        p.hooks?.beforeStream?.();
+        raw.writeHead(200, {
+          "content-type": "application/gzip",
+          "content-disposition": `attachment; filename="${exportFileName(p.exportedAt)}"`,
+          "content-length": String(size),
+          // hijack bypasses onSend, so the site-wide nosniff must be set here.
+          "x-content-type-options": "nosniff",
+          "cache-control": "no-store",
+        });
+        const sent = await sendFile(tmpPath, raw, p.idleMs);
+        if (sent === "client_closed") p.hooks?.onClientClose?.();
+        outcome = sent === "done" ? "done" : sent === "client_closed" ? "client_closed" : sent === "idle_timeout" ? "idle_timeout" : "aborted";
+      }
     }
   } catch (err) {
     if (!(err instanceof TarAbortError)) {
@@ -199,6 +238,10 @@ export async function streamExport(p: StreamExportParams): Promise<void> {
     const final: ExportOutcome = outcome ?? "aborted";
     if (outcome === null) abortStream();
     p.release();
+    raw.removeListener("close", onClose);
+    writer.abort(new Error("export finished"));
+    file.destroy();
+    await rm(tmpPath, { force: true }).catch(() => {});
     p.hooks?.onExportEnd?.(final);
     if (final === "done") pruneBases(p.db, p.log, p.userId, manifestNotes.map(n => n.id));
     p.log.info(

@@ -304,6 +304,30 @@
           "label": "批次寫回次數",
           "description": "每人批次寫回的次數上限。"
         },
+        "exportConcurrency": {
+          "label": "同時打包數",
+          "description": "同時打包的批次下載數。其他下載在伺服器排隊等候。"
+        },
+        "exportMaxNotes": {
+          "label": "每包篇數上限",
+          "description": "單包篇數上限。超過會被拒絕，請改用較小的範圍。"
+        },
+        "exportPerUser": {
+          "label": "每人同時下載上限",
+          "description": "每人排隊加進行中的下載數上限。"
+        },
+        "exportQueueMax": {
+          "label": "下載佇列上限",
+          "description": "全站最多可容納幾個等候中的下載；滿了新的請求會收到忙碌回應。"
+        },
+        "exportQueueWaitMs": {
+          "label": "下載排隊最長等待",
+          "description": "下載在佇列中最久等多久，超過會收到忙碌回應。"
+        },
+        "exportIdleMs": {
+          "label": "傳輸閒置上限",
+          "description": "打包好的下載傳送時，用戶端停著不讀太久，伺服器就中斷連線。"
+        },
         "sessionTtlSeconds": {
           "label": "網頁登入有效期",
           "description": "網頁登入多久後失效。只影響之後新登入的人。"
@@ -321,6 +345,10 @@
         "hours_other": "小時",
         "count_one": "次",
         "count_other": "次",
+        "downloads_one": "個",
+        "downloads_other": "個",
+        "notes_one": "篇",
+        "notes_other": "篇",
         "workers_one": "個",
         "workers_other": "個",
         "tokens_one": "個",

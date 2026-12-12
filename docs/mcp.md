@@ -381,7 +381,7 @@ curl -sS --fail-with-body -X DELETE -H "Authorization: Bearer <token>" "<origin>
 
 #### The download
 
-`export` answers with a `.tar.gz` file (`application/gzip`, named `knotebook-<yyyyMMdd-HHmmss>.tar.gz` with the time in UTC), written while the notes are read. The folders in it follow the sidebar:
+`export` answers with a `.tar.gz` file (`application/gzip`, named `knotebook-<yyyyMMdd-HHmmss>.tar.gz` with the time in UTC), packed on the server and then sent. The folders in it follow the sidebar:
 
 ```
 My notes/<folder path>/<title>.md
@@ -412,7 +412,7 @@ Shared with me/<your folder path>/<title>.md
 - Attachments are not in it: the markdown refers to each by its `/api/uploads/<id>` (an image as `![…](…)`, audio, video and files as `<audio>`, `<video>` and `<embed>`); fetch them with `create_transfer_token` and `purpose: "download"`.
 - **The download is not a snapshot.** Each note is read when its turn comes, live — including what people are typing — so notes in one download can be from different moments.
 - **A range with more than 3 000 notes** answers `413 too_many_notes` before anything is sent: ask for a token with `space`, `group_id` or `folder_id`.
-- **One download at a time runs on the whole site**: while one runs, another answers `429` with `Retry-After: 30`, and that doesn't count against your downloads. Each person can start 10 downloads an hour; once they are used up, a download answers `429` whose message gives the wait in minutes (the commands don't print `Retry-After`), and fetching single notes with `note` doesn't count against them. A download whose client stops reading without closing the connection keeps that place until the connection drops (see [Known limitations](./known-limitations/bulk-transfer.md)).
+- **Downloads wait their turn on the server**: only a few are packed at the same time (2 by default); the others wait, people taking turns, and `curl` just waits longer. A person can have one download queued or running at a time. When the queue is full, or a download has waited too long (2 minutes by default), or you already have one, it answers `429` with `Retry-After: 30`, and that doesn't count against your downloads. The server packs the whole archive first and then sends it, so nothing arrives while you wait. A client that stops reading a finished download is cut off after a minute without progress. A site admin sets these numbers (see [Self-hosting](./self-hosting.md#site-limits)). Each person can start 10 downloads an hour; once they are used up, a download answers `429` whose message gives the wait in minutes (the commands don't print `Retry-After`), and fetching single notes with `note` doesn't count against them.
 
 #### Fetching one note
 
@@ -703,7 +703,7 @@ The per-user rate budgets in this table (content reads, searches, writes, upload
 | Transfer token lifetime | 10 minutes, or less when the credential that asked for it expires sooner | `create_transfer_token` | the token answers `401` once expired |
 | Bulk transfer token lifetime | 30 minutes, or less when the credential that asked for it expires sooner | `open_notes_as_files` | the token answers `401` once expired |
 | Bulk transfer tokens | 3 per credential that haven't expired | `open_notes_as_files` | tool error `too_many_requests` |
-| Notes per download | 3 000 in the token's range | `export` from `open_notes_as_files` | **HTTP `413 too_many_notes`** |
+| Notes per download | 3 000 in the token's range by default, set by the site | `export` from `open_notes_as_files` | **HTTP `413 too_many_notes`** |
 | Downloads | default 10 per hour per user (a site admin can lower it), and one at a time on the whole site | `export` from `open_notes_as_files` | **HTTP `429`**, with `Retry-After` |
 | Single-note fetches | the 120-per-minute content-read budget above | `note` from `open_notes_as_files` | **HTTP `429`**, with `Retry-After` |
 | Files sent back | default 30 per minute per user (a site admin can lower it), separate from the writes and token writes above; a file that changes nothing counts against the token reads above instead. A file whose text differs from its downloaded copy counts before its text is parsed — even if it is then refused with a `400` — and is given back if it turns out to change nothing; once that many are used up, such a file answers `429` unless an earlier check refuses it first (a `409` or `403`, for example), while a file the same as its downloaded copy, or a new-note file identical to one that created a note in the last 30 minutes, still goes through | `write` from `open_notes_as_files` | **HTTP `429`**, with `Retry-After` |

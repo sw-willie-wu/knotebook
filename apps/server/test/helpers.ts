@@ -474,6 +474,8 @@ export async function buildCollabTestApp(
     reloginReverifyDelayMs?: number;
     lastActiveOptions?: CollabDeps["lastActiveOptions"];
     transferTestHooks?: AppDeps["transferTestHooks"];
+    /** Export temp dir; defaults to a fresh one per app (the dir is wiped at startup, so apps must not share the default). */
+    exportTmpDir?: string;
     /** Defaults to `false`; pass `{ level, stream }` to capture raw pino output. */
     logger?: BuildAppOptions["logger"];
     /**
@@ -540,6 +542,7 @@ export async function buildCollabTestApp(
     shownLinks: opts.shownLinks,
     mcpTestHooks: opts.mcpTestHooks,
     transferTestHooks: opts.transferTestHooks,
+    exportTmpDir: opts.exportTmpDir ?? mkdtempSync(path.join(os.tmpdir(), "kn-export-")),
     groupTestHook: opts.groupTestHook,
     slugUpdateTestHook: opts.slugUpdateTestHook,
     noteCreateHooks: opts.noteCreateHooks,

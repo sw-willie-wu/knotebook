@@ -65,16 +65,16 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("grouped by category into three groups (batch read/write has no items so isn't drawn, the two sign-in items aren't on this page), the recent changes last", async () => {
+  it("grouped by category into four groups (the two sign-in items aren't on this page), the recent changes last", async () => {
     setup({ data: dto() });
     await loaded();
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
       "Uploads and notes",
       "Parse workers",
       "Rate limits",
+      "Bulk transfer",
       "Recent changes",
     ]);
-    expect(screen.queryByText("Bulk transfer")).not.toBeInTheDocument();
     expect(screen.queryByText("Web sign-in lasts")).not.toBeInTheDocument();
     expect(screen.queryByText("Active API tokens per person")).not.toBeInTheDocument();
     expect(block("Uploads and notes").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual(["uploadMaxBytes", "uploadMediaMaxMib", "noteMaxBytes"]);
@@ -85,6 +85,14 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "parseQueueWaitMs",
     ]);
     expect(block("Rate limits").getAllByRole("group")).toHaveLength(9);
+    expect(block("Bulk transfer").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
+      "exportConcurrency",
+      "exportMaxNotes",
+      "exportPerUser",
+      "exportQueueMax",
+      "exportQueueWaitMs",
+      "exportIdleMs",
+    ]);
   });
 
   it("every row shows its default and range; rate-limit rows add the window (per minute / per 10 minutes / per hour)", async () => {

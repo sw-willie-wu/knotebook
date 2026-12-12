@@ -26,6 +26,8 @@ const UNIT_PLURAL_COUNT = 2;
 
 export function inputUnitLabel(t: TFunction, key: SiteLimitKey, count: number = UNIT_PLURAL_COUNT): string {
   if (key === "parseWorkers") return t("admin.limits.units.workers", { count });
+  if (key === "exportMaxNotes") return t("admin.limits.units.notes", { count });
+  if (key === "exportConcurrency" || key === "exportPerUser" || key === "exportQueueMax") return t("admin.limits.units.downloads", { count });
   if (key === "apiTokensPerUser") return t("admin.limits.units.tokens", { count });
   return t(`admin.limits.units.${siteLimitDef(key).input.unit}`, { count });
 }

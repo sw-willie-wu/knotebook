@@ -190,9 +190,9 @@ Besides these five, the other limits that a site admin can adjust (upload size, 
 
 ## Site limits
 
-A site admin can adjust 18 limits in the browser, in **Site admin → Site limits** (16 of them) and **Site admin → Sign-in → Session and tokens** (2). A change takes effect right away, without restarting the server; nothing is cut or revoked because of it. Each row shows its default, its range and where its value comes from: the default, a value an admin saved, or — for the number of parse workers and the longest wait for a worker — an automatic value (a setting an environment variable sets shows as locked). Each section has one **Save** button that sends only the rows that changed, and a row's **Restore default** (for the two automatic settings, **Back to auto**) removes the saved value. The page also lists the 50 most recent changes: when, who (the account's email, or a note that the account no longer exists), which setting, and the old and new values.
+A site admin can adjust 24 limits in the browser, in **Site admin → Site limits** (22 of them) and **Site admin → Sign-in → Session and tokens** (2). A change takes effect right away, without restarting the server; nothing is cut or revoked because of it. Each row shows its default, its range and where its value comes from: the default, a value an admin saved, or — for the number of parse workers and the longest wait for a worker — an automatic value (a setting an environment variable sets shows as locked). Each section has one **Save** button that sends only the rows that changed, and a row's **Restore default** (for the two automatic settings, **Back to auto**) removes the saved value. The page also lists the 50 most recent changes: when, who (the account's email, or a note that the account no longer exists), which setting, and the old and new values.
 
-Apart from the number of parse workers, the memory per worker, the sign-in period and the audio and video size limit, a limit can only be lowered: the largest value the page takes is the default (45 seconds for the longest wait for a worker). Values are whole numbers in the unit the page shows (MiB, seconds, hours, or a count).
+Apart from the number of parse workers, the memory per worker, the sign-in period, the audio and video size limit and the five bulk-download settings (simultaneous packings, downloads per person, queue size, longest queue wait and idle limit), a limit can only be lowered: the largest value the page takes is the default (45 seconds for the longest wait for a worker). Values are whole numbers in the unit the page shows (MiB, seconds, hours, or a count).
 
 | Setting | Default | Range on the page | Applies | Where |
 |---|---|---|---|---|
@@ -212,6 +212,12 @@ Apart from the number of parse workers, the memory per worker, the sign-in perio
 | AI actions | 30 per minute | 3–30 | the next request | Site limits |
 | Bulk downloads | 10 per hour | 1–10 | the next request | Site limits |
 | Bulk write-backs | 30 per minute | 3–30 | the next request | Site limits |
+| Simultaneous packings | 2 | 1–4 | right away: a raised value starts waiting downloads now | Site limits |
+| Notes per download | 3000 | 100–3000 | the next download | Site limits |
+| Downloads per person | 1 | 1–3 | the next request | Site limits |
+| Download queue size | 20 | 1–200 | the next request | Site limits |
+| Longest queue wait | 120 seconds | 10–600 seconds | downloads that start waiting afterwards | Site limits |
+| Idle limit while sending | 60 seconds | 10–600 seconds | downloads that start sending afterwards | Site limits |
 | Web sign-in lasts | 7 days | 1 hour–30 days | sign-ins from then on | Sign-in |
 | Active API tokens per person | 20 | 1–20 | the next token or app authorization | Sign-in |
 
