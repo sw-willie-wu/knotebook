@@ -626,6 +626,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [An assistant tricked by a prompt injection can move your personal notes into a group, or copy notes into one.](./known-limitations/mcp.md)
 - [An assistant tricked by a prompt injection can move your notes to the trash.](./known-limitations/mcp.md)
 - [An assistant tricked by a prompt injection can delete your folders, or rearrange them.](./known-limitations/mcp.md)
+- [Reverting an assistant's reference change only changes the reference.](./known-limitations/mcp.md)
 - [`read_note_image` shows an image only if you can read the note it was uploaded to.](./known-limitations/mcp.md)
 - [A file uploaded but never written into a note is still an attachment.](./known-limitations/mcp.md)
 - [The `curl` commands `create_transfer_token` and `open_notes_as_files` return are built from `PUBLIC_URL`.](./known-limitations/mcp.md)

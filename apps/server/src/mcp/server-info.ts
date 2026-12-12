@@ -53,17 +53,23 @@ const COMMENTS_WRITE = "Comments: read_comments, post_comment; poll list_notific
 const COMMENTS_READ_ONLY = "Comments: read_comments; poll list_notifications for mentions.";
 
 /**
- * Qualifiers in the last sentence: "changes a note's content" excludes `create_note` without
- * content (no `note_ai_edits` row, nothing to undo) but includes `delete_section`;
- * "successful" because the merge and the record row are different transactions; "usually"
- * because undo can fail (blocks changed, `RETENTION` (`AI_EDITS_RETENTION`: the newest 100 rows per note) in `apply.ts`); the full
- * conditions are in the `editId` `.describe()` in `edit-note.ts`. Copy writes into a new note
- * without a record, which `COPY_NOTE_DESCRIPTION` states.
+ * Qualifiers in the last sentence: "changes a note's content or references" excludes `create_note`
+ * without content (no `note_ai_edits` row, nothing to undo) and an add that finds the target already
+ * referenced (no event row), but includes `delete_section` and `remove_note_reference`. "successful"
+ * because a content merge and its record row are different transactions (a reference change and its
+ * event share one). "usually" because undo can fail: for content, blocks changed or the row trimmed
+ * (`RETENTION` in `apply.ts`, the newest 100 rows per note), with the full conditions in the `editId`
+ * `.describe()` in `edit-note.ts`; for references, the rule in `referenceEventRevertable`
+ * (`references/tx/revert.ts`) or the event trimmed (`REFERENCE_EVENTS_RETENTION`, the newest 500 per
+ * note, people's changes counted too). Changes people make in the web app aren't writes of this
+ * credential and aren't listed for undo. Copy writes content and references into a new note without a
+ * record, which `COPY_NOTE_DESCRIPTION` states. The no-collab forms leave this out: the edits list and
+ * revert routes are registered only with collab.
  */
 const WRITE_INSTRUCTIONS =
   "Writing needs the notes:write scope. edit_note changes one note (six ops; all but append " +
   "need `if_match`, the fingerprint of what you replace) and create_note makes a new one. " +
-  "A successful write that changes a note's content is recorded, and can usually be undone.";
+  "A successful write that changes a note's content or references is recorded, and can usually be undone.";
 
 /** Read-write form goes after WRITE; the read-only form goes before READ_ONLY and must not mention write-back. */
 const FILES_HINT_WRITE = "If you have a shell, use open_notes_as_files to change much of a note, or many notes.";

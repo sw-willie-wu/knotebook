@@ -174,6 +174,28 @@ describe("references: every shape names list_note_references", () => {
   });
 });
 
+// The reference write tools record what they change and the edits list can revert it, so the read-write sentence names references too.
+// The old content-only sentence is pinned absent; the shapes without the revert route (no collab) and the read-only ones promise nothing.
+describe("references: the read-write instructions say reference changes are recorded", () => {
+  const RECORDED = "A successful write that changes a note's content or references is recorded, and can usually be undone.";
+  it.each([true, false])("read-write form (files sentence %s) has the sentence with references, not the content-only one", files => {
+    const text = mcpInstructions(true, files, true);
+    expect(text).toContain(RECORDED);
+    expect(text).not.toContain("A successful write that changes a note's content is recorded");
+  });
+
+  it.each([
+    ["read-only + files", false, true, true],
+    ["read-only", false, false, true],
+    ["read-write, no collab", true, false, false],
+    ["read-only, no collab", false, false, false],
+  ] as const)("%s promises no record or undo", (_label, canWrite, files, canRead) => {
+    const text = mcpInstructions(canWrite, files, canRead);
+    expect(text).not.toContain("is recorded");
+    expect(text).not.toContain("undone");
+  });
+});
+
 // #417: the per-call limit sentences of list_notes/search_notes were swapped out to make room for the files sentence; both limits remain in the `.describe()` of each `limit`,
 // and both sides are pinned: absent from instructions, present in `.describe()` (the numbers are copied literally, so a changed constant turns this red).
 describe("#417: the limits of list_notes/search_notes appear only in each limit's description", () => {

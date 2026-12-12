@@ -226,7 +226,7 @@ describe("#108 tools/list", () => {
       "read to its end) or from a previous edit_note reply; the whole note's from a previous edit_note reply; the title's (`titleFingerprint`) " +
       "from read_note_outline or a previous rename's reply. To rewrite all of a note whose whole-note fingerprint you don't have, " +
       "use open_notes_as_files if you have it and a shell; otherwise rewrite the note section by section. A change to the content is " +
-      "recorded in the note's history, where anyone who can edit the note can usually undo it. A rename is not recorded: " +
+      "recorded in the note's history: a person who can edit the note can usually undo it from the note's AI edit history in the app, but no tool here reverts it. A rename is not recorded: " +
       "to undo it, rename the note back. Unless the note has a custom URL, its URL follows the new title and the old URL " +
       "usually stops working. A rename's reply has `title`, `titleFingerprint` and `url` instead of `editId`, `fingerprint`, `outline` and `unboundWikilinks`.";
     const OP = "What to do. `replace_section`, `insert_after` and `delete_section` need `section_id`; `append` may omit `if_match`; `rename` takes `title` and `if_match` and nothing else.";

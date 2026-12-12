@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nextProvider } from "react-i18next";
-import { AI_EDITS_RETENTION, avatarUrl, type NoteDto, type NoteEditDto } from "@knotebook/shared";
+import { AI_EDITS_RETENTION, REFERENCE_EVENTS_RETENTION, avatarUrl, type NoteDto, type NoteEditDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { NOTE_EDITS_QUERY_KEY } from "@/api/noteEdits";
@@ -127,8 +127,9 @@ describe("AiEditsDialog", () => {
     expect(within(fourth).queryByText(i18n.t("aiEdits.stale"))).toBeNull();
     expect(within(fourth).queryByRole("button", { name: i18n.t("aiEdits.revert") })).toBeNull();
 
-    expect(screen.getByText("Each note keeps up to its 100 most recent AI edits")).toBeInTheDocument();
+    expect(screen.getByText("Each note keeps up to its 100 most recent content edits and 500 most recent reference changes")).toBeInTheDocument();
     expect(AI_EDITS_RETENTION).toBe(100);
+    expect(REFERENCE_EVENTS_RETENTION).toBe(500);
 
     const first = screen.getByTestId(`ai-edit-${E1}`);
     expect(within(first).getByRole("button", { name: i18n.t("aiEdits.revert") })).toBeInTheDocument();
@@ -176,7 +177,7 @@ describe("AiEditsDialog", () => {
     });
     renderWithQuery(<AiEditsDialog note={NOTE} open onOpenChange={vi.fn()} />);
     expect(await screen.findByText(i18n.t("aiEdits.empty"))).toBeInTheDocument();
-    expect(screen.queryByText(/most recent AI edits/)).toBeNull();
+    expect(screen.queryByText(/most recent content edits/)).toBeNull();
   });
 
   it("revert: 409 stale -> errors.stale toast and no list refetch; success -> list refetch, three note queries invalidated, revertOk toast", async () => {
@@ -267,7 +268,7 @@ describe("AiEditsDialog", () => {
 
     const removed = await row(2);
     expect(removed.getByText("Deleted item")).toBeInTheDocument();
-    expect(removed.getByText("Can't add back (no access, at the limit, or already referenced)")).toBeInTheDocument();
+    expect(removed.getByText("Can't add back (deleted, in the trash or another space, no access, already referenced, or at the limit)")).toBeInTheDocument();
 
     const reverted = await row(3);
     expect(reverted.getByText("Link you can't access")).toBeInTheDocument();
@@ -295,7 +296,7 @@ describe("AiEditsDialog", () => {
     expect(first.getByText("參考已被移除")).toBeInTheDocument();
     expect(first.getByText("已刪除的項目")).toBeInTheDocument();
     const second = within(screen.getByTestId(`ai-edit-${E2}`));
-    expect(second.getByText("無法加回（沒有權限、已達上限或已參考）")).toBeInTheDocument();
+    expect(second.getByText("無法加回（已刪除、在垃圾桶或其他空間、沒有權限、已參考或已達上限）")).toBeInTheDocument();
     expect(second.getByText("無法存取的資料")).toBeInTheDocument();
   });
 

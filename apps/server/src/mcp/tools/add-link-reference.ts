@@ -6,16 +6,27 @@ import { parseLinkInput } from "../../references/link-input.js";
 import { addLinkReference } from "../../references/service.js";
 import { authorizeReferenceWrite, mcpReferenceActor, referenceServiceDeps } from "../reference-write.js";
 import { toolError, toolResult } from "../tool-result.js";
+import { UNDO_IN_APP } from "../write-messages.js";
 import { requireWriteScope } from "../write-scope.js";
 import { ANR_REFERENCE_ID_DESCRIBE } from "./add-note-reference.js";
 import type { McpToolCtx } from "../context.js";
 
-export const ADD_LINK_REFERENCE_DESCRIPTION =
+const HEAD =
   "Add a web link to a note's references, beside its content, which doesn't change. The link goes into the library of the note's " +
   "space; if the library already has that address, that link is reused and keeps its title (`created` is false). If the note " +
-  "already references it, nothing is added or recorded and `alreadyReferenced` is true. Only the address and title are stored; " +
-  "the server never fetches the page. Needs edit access to the note, not library membership. No tool here deletes a library item " +
-  "or changes a link's title; people do that on the space's library page.";
+  "already references it, nothing is added or recorded and `alreadyReferenced` is true.";
+// Only with collab (edits list and revert route). Undo deletes only the reference row (`revertReferenceEventInTx`); a link this
+// call put in the library stays there.
+const RECORDED =
+  `Adding it to the note is recorded in the note's history: a person who can edit the note ${UNDO_IN_APP} ` +
+  "Undoing it takes it off this note but leaves it in the library.";
+const TAIL =
+  "Only the address and title are stored; the server never fetches the page. Needs edit access to the note, not library " +
+  "membership. No tool here deletes a library item or changes a link's title; people do that on the space's library page.";
+
+export function addLinkReferenceDescription(canRead: boolean): string {
+  return [HEAD, ...(canRead ? [RECORDED] : []), TAIL].join(" ");
+}
 
 export const ALR_URL_DESCRIBE = `An http or https address, at most ${LINK_URL_MAX.toLocaleString("en-US")} characters.`;
 export const ALR_TITLE_DESCRIBE = `A title, at most ${LINK_TITLE_MAX} characters; used only when the link is new to the library.`;

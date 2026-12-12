@@ -89,15 +89,14 @@ import { listNotificationsDescription, listNotificationsInput, listNotifications
 import { listNoteReferencesDescription, listNoteReferencesInput, listNoteReferencesOutput, listNoteReferencesTool } from "./tools/list-note-references.js";
 import { LIST_SPACE_ITEMS_DESCRIPTION, listSpaceItemsInput, listSpaceItemsOutput, listSpaceItemsTool } from "./tools/list-space-items.js";
 import {
-  ADD_NOTE_REFERENCE_DESCRIPTION_SESSION,
-  ADD_NOTE_REFERENCE_DESCRIPTION_TOKEN,
+  addNoteReferenceDescription,
   addNoteReferenceInput,
   addNoteReferenceOutput,
   addNoteReferenceTool,
 } from "./tools/add-note-reference.js";
-import { ADD_LINK_REFERENCE_DESCRIPTION, addLinkReferenceInput, addLinkReferenceOutput, addLinkReferenceTool } from "./tools/add-link-reference.js";
+import { addLinkReferenceDescription, addLinkReferenceInput, addLinkReferenceOutput, addLinkReferenceTool } from "./tools/add-link-reference.js";
 import {
-  REMOVE_NOTE_REFERENCE_DESCRIPTION,
+  removeNoteReferenceDescription,
   removeNoteReferenceInput,
   removeNoteReferenceOutput,
   removeNoteReferenceTool,
@@ -396,7 +395,7 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
     server.registerTool(
       "add_note_reference",
       {
-        description: ctx.authKind === "token" ? ADD_NOTE_REFERENCE_DESCRIPTION_TOKEN : ADD_NOTE_REFERENCE_DESCRIPTION_SESSION,
+        description: addNoteReferenceDescription(ctx.authKind === "token", canRead),
         inputSchema: z.object(addNoteReferenceInput).strict(),
         outputSchema: addNoteReferenceOutput,
         annotations: { destructiveHint: false, idempotentHint: true },
@@ -406,7 +405,7 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
     server.registerTool(
       "add_link_reference",
       {
-        description: ADD_LINK_REFERENCE_DESCRIPTION,
+        description: addLinkReferenceDescription(canRead),
         inputSchema: z.object(addLinkReferenceInput).strict(),
         outputSchema: addLinkReferenceOutput,
         annotations: { destructiveHint: false, idempotentHint: true },
@@ -416,7 +415,7 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
     server.registerTool(
       "remove_note_reference",
       {
-        description: REMOVE_NOTE_REFERENCE_DESCRIPTION,
+        description: removeNoteReferenceDescription(canRead),
         inputSchema: z.object(removeNoteReferenceInput).strict(),
         outputSchema: removeNoteReferenceOutput,
         annotations: { destructiveHint: false },

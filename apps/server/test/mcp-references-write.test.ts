@@ -7,7 +7,7 @@ import type { Db } from "../src/db/index.js";
 import { noteReferenceEvents, noteReferences, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { spaceLockKey } from "../src/storage/space.js";
-import { buildTestApp, freshLimiters } from "./helpers.js";
+import { buildCollabTestApp, buildTestApp, freshLimiters } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
@@ -328,6 +328,8 @@ const ANR_4 = "A target that doesn't meet these conditions answers not_found.";
 const ANR_5 = "Needs edit access to the note.";
 const ANR_6 = "If the note already references it, nothing is added or recorded and `alreadyReferenced` is true.";
 const ANR_7 = "For a web link, use add_link_reference.";
+const UNDO_IN_APP = "can usually undo it from the note's AI edit history in the app, but no tool here reverts it.";
+const ANR_8 = `Adding it is recorded in the note's history: a person who can edit the note ${UNDO_IN_APP}`;
 const ANR_UPLOAD_TOKEN_1 =
   "To add a file that isn't in the library, or if you aren't a library member, upload it: create_transfer_token with purpose " +
   "`space_file_upload` gives a curl command that stores the file in the library and adds the reference.";
@@ -335,12 +337,15 @@ const ANR_UPLOAD_TOKEN_2 = "Without a shell to run it, ask the user to upload th
 const ANR_UPLOAD_SESSION =
   "No tool on this connection uploads a file: to add a file that isn't in the library, or if you aren't a library member, ask the " +
   "user to upload it in the note's References panel.";
-const ANR_HEAD = [ANR_1, ANR_2, ANR_3, ANR_4, ANR_5, ANR_6, ANR_7];
+const ANR_HEAD = [ANR_1, ANR_2, ANR_3, ANR_4, ANR_5, ANR_6, ANR_8, ANR_7];
 
 const ALR_1 = "Add a web link to a note's references, beside its content, which doesn't change.";
 const ALR_2 =
   "The link goes into the library of the note's space; if the library already has that address, that link is reused and keeps its title (`created` is false).";
 const ALR_3 = "If the note already references it, nothing is added or recorded and `alreadyReferenced` is true.";
+const ALR_3B =
+  `Adding it to the note is recorded in the note's history: a person who can edit the note ${UNDO_IN_APP} ` +
+  "Undoing it takes it off this note but leaves it in the library.";
 const ALR_4 = "Only the address and title are stored; the server never fetches the page.";
 const ALR_5 = "Needs edit access to the note, not library membership.";
 const ALR_6 = "No tool here deletes a library item or changes a link's title; people do that on the space's library page.";
@@ -349,11 +354,14 @@ const RNR_1 = "Remove one reference from a note.";
 const RNR_2 = "This only takes the reference off this note: the note, file or link it points to is not deleted, and the note's content doesn't change.";
 const RNR_3 = "Any reference on the note can be removed, including one you can't access.";
 const RNR_4 = "Needs edit access to the note.";
+const RNR_4B =
+  "The removal is recorded in the note's history: a person who can edit the note and could add that reference themselves (for a " +
+  `file or link, a library member) ${UNDO_IN_APP}`;
 const RNR_5 = "A `reference_id` that isn't on this note answers not_found.";
 
 describe("descriptions", () => {
   it("add_note_reference: the token description points at space_file_upload; the session one mentions neither create_transfer_token nor tokens", async () => {
-    const { app, db } = await buildTestApp();
+    const { app, db } = await buildCollabTestApp();
     const alice = await seedUser(db);
     const token = (await toolOf(app, await writer(db, alice.id), "add_note_reference")).description;
     const sessionText = (await toolOf(app, await session(alice.id), "add_note_reference")).description;
@@ -366,12 +374,12 @@ describe("descriptions", () => {
   // One assertion per sentence, so dropping or rewording any single one goes red on its own line.
   for (const [tool, sentences] of [
     ["add_note_reference", [...ANR_HEAD, ANR_UPLOAD_TOKEN_1, ANR_UPLOAD_TOKEN_2]],
-    ["add_link_reference", [ALR_1, ALR_2, ALR_3, ALR_4, ALR_5, ALR_6]],
-    ["remove_note_reference", [RNR_1, RNR_2, RNR_3, RNR_4, RNR_5]],
+    ["add_link_reference", [ALR_1, ALR_2, ALR_3, ALR_3B, ALR_4, ALR_5, ALR_6]],
+    ["remove_note_reference", [RNR_1, RNR_2, RNR_3, RNR_4B, RNR_4, RNR_5]],
   ] as const) {
     for (const sentence of sentences) {
       it(`${tool} token description: ${sentence.slice(0, 60)}`, async () => {
-        const { app, db } = await buildTestApp();
+        const { app, db } = await buildCollabTestApp();
         const alice = await seedUser(db);
         expect((await toolOf(app, await writer(db, alice.id), tool)).description).toContain(sentence);
       });
@@ -379,15 +387,33 @@ describe("descriptions", () => {
   }
 
   it("add_link_reference and remove_note_reference: one description for tokens and sessions, never naming a token, verbatim", async () => {
-    const { app, db } = await buildTestApp();
+    const { app, db } = await buildCollabTestApp();
     const alice = await seedUser(db);
     const tokenAuth = await writer(db, alice.id);
     const sessionAuth = await session(alice.id);
-    for (const [tool, sentences] of [["add_link_reference", [ALR_1, ALR_2, ALR_3, ALR_4, ALR_5, ALR_6]], ["remove_note_reference", [RNR_1, RNR_2, RNR_3, RNR_4, RNR_5]]] as const) {
+    for (const [tool, sentences] of [["add_link_reference", [ALR_1, ALR_2, ALR_3, ALR_3B, ALR_4, ALR_5, ALR_6]], ["remove_note_reference", [RNR_1, RNR_2, RNR_3, RNR_4B, RNR_4, RNR_5]]] as const) {
       const text = (await toolOf(app, tokenAuth, tool)).description;
       expect(text).toBe(sentences.join(" "));
       expect((await toolOf(app, sessionAuth, tool)).description).toBe(text);
       expect(text).not.toMatch(/token/i);
+    }
+  });
+
+  // Without collab the edits list and the revert route aren't registered, so nothing here may promise a recorded, undoable change.
+  it("without collaboration the three descriptions leave out the history sentence", async () => {
+    const { app, db } = await buildTestApp();
+    const alice = await seedUser(db);
+    const tokenAuth = await writer(db, alice.id);
+    expect((await toolOf(app, tokenAuth, "add_note_reference")).description).toBe(
+      [ANR_1, ANR_2, ANR_3, ANR_4, ANR_5, ANR_6, ANR_7, ANR_UPLOAD_TOKEN_1, ANR_UPLOAD_TOKEN_2].join(" ")
+    );
+    expect((await toolOf(app, await session(alice.id), "add_note_reference")).description).toBe(
+      [ANR_1, ANR_2, ANR_3, ANR_4, ANR_5, ANR_6, ANR_7, ANR_UPLOAD_SESSION].join(" ")
+    );
+    expect((await toolOf(app, tokenAuth, "add_link_reference")).description).toBe([ALR_1, ALR_2, ALR_3, ALR_4, ALR_5, ALR_6].join(" "));
+    expect((await toolOf(app, tokenAuth, "remove_note_reference")).description).toBe([RNR_1, RNR_2, RNR_3, RNR_4, RNR_5].join(" "));
+    for (const tool of ["add_note_reference", "add_link_reference", "remove_note_reference"]) {
+      expect((await toolOf(app, tokenAuth, tool)).description).not.toMatch(/history|undo/);
     }
   });
 

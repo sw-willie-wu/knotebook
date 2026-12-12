@@ -55,7 +55,8 @@ describe("AI edits string pack", () => {
   it("resolves after registration, with the specified zh-TW wording", () => {
     expect(i18n.t("aiEdits.title", { lng: "zh-TW" })).toBe("這篇筆記的 AI 修改");
     expect(i18n.t("aiEdits.referenceGone", { lng: "zh-TW" })).toBe("參考已被移除");
-    expect(i18n.t("aiEdits.cannotRestore", { lng: "zh-TW" })).toBe("無法加回（沒有權限、已達上限或已參考）");
+    expect(i18n.t("aiEdits.cannotRestore", { lng: "zh-TW" })).toBe("無法加回（已刪除、在垃圾桶或其他空間、沒有權限、已參考或已達上限）");
+    expect(i18n.t("aiEdits.retentionNote", { lng: "zh-TW", count: 100, referenceCount: 500 })).toBe("內容修改保留最近 100 筆，參考資料變更保留最近 500 筆");
     expect(i18n.t("aiEdits.target.deleted", { lng: "zh-TW" })).toBe("已刪除的項目");
     expect(i18n.t("aiEdits.title", { lng: "en" })).toBe("AI edits on this note");
     expect(i18n.t("note.menu.aiEdits", { lng: "zh-TW" })).toBe("AI 修改紀錄");

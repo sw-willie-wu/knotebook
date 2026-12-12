@@ -1,7 +1,7 @@
 import "@/i18n/ai-edits-strings";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { AI_EDITS_RETENTION, type NoteDto, type NoteEditDto, type ReferenceTargetView } from "@knotebook/shared";
+import { AI_EDITS_RETENTION, REFERENCE_EVENTS_RETENTION, type NoteDto, type NoteEditDto, type ReferenceTargetView } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import { useNoteEdits, useRevertEdit } from "@/api/noteEdits";
 import { invalidateNoteQueries } from "@/api/notes";
@@ -125,7 +125,7 @@ export function AiEditsDialog({
                 <EditRow key={edit.id} note={note} edit={edit} />
               ))}
             </ul>
-            <p className="text-xs text-muted-foreground">{t("aiEdits.retentionNote", { count: AI_EDITS_RETENTION })}</p>
+            <p className="text-xs text-muted-foreground">{t("aiEdits.retentionNote", { count: AI_EDITS_RETENTION, referenceCount: REFERENCE_EVENTS_RETENTION })}</p>
           </>
         )}
       </DialogContent>
