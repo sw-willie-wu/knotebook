@@ -7,7 +7,8 @@ import { useCategoryCollapsed } from "./collapse-state";
 import { PickList, UploadTray } from "./reference-icons";
 import { ReferenceRow } from "./ReferenceRow";
 
-const HEADER_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-brand-on-soft hover:bg-brand-soft-strong disabled:opacity-40 disabled:hover:bg-transparent";
+const HEADER_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-brand-on-soft hover:bg-brand-soft-strong disabled:opacity-40 disabled:hover:bg-transparent"
+  + " group-data-touch/refs:h-11 group-data-touch/refs:w-11";
 
 export interface CategoryActions {
   onPickNotes?: () => void;
@@ -55,7 +56,7 @@ export function ReferenceCategory({
   return (
     <section className="pt-2" data-testid={`references-category-${kind}`}>
       <div className="mx-2 flex items-center gap-0.5 rounded-lg bg-brand-soft py-0.5 pl-2 pr-1">
-        <button type="button" aria-expanded={!collapsed} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-xs font-semibold tracking-wide text-brand-on-soft">
+        <button type="button" aria-expanded={!collapsed} onClick={toggle} className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left group-data-touch/refs:min-h-11 text-xs font-semibold tracking-wide text-brand-on-soft">
           <ChevronDown aria-hidden="true" className={cn("h-3 w-3 shrink-0 transition-transform", collapsed && "-rotate-90")} />
           {name}
           <span className="rounded-full bg-card px-[7px] text-[11px] font-semibold leading-[18px] tracking-normal text-brand-on-soft">{rows.length}</span>

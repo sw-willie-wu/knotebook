@@ -57,7 +57,14 @@ export function ReferencesSheet({ returnFocusRef, ...contentProps }: { returnFoc
             </Button>
           </header>
           <p className="px-3 pt-2 text-[11px] leading-snug text-muted-foreground">{t("references.removeOnlyHint")}</p>
-          {view === "log" ? <ReferenceLog onBack={backToList} touch /> : <ReferencesContent {...contentProps} />}
+          {view === "log" ? (
+            <ReferenceLog onBack={backToList} touch />
+          ) : (
+            // `contents` keeps the content's own flex sizing; the marker enables the larger touch targets below it.
+            <div data-touch="" className="group/refs contents">
+              <ReferencesContent {...contentProps} />
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

@@ -6,8 +6,10 @@ import { PREVIEW_LINK_ATTR } from "@/components/file-preview/file-preview-target
 import { X } from "@/components/ui/icons";
 import { ExternalLink } from "@/components/ui/icons-extra";
 
-const ICON_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground";
-const OPEN_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-brand-on-soft hover:bg-accent";
+const ICON_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+  + " group-data-touch/refs:h-11 group-data-touch/refs:w-11";
+const OPEN_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-brand-on-soft hover:bg-accent"
+  + " group-data-touch/refs:h-11 group-data-touch/refs:w-11";
 
 export function ReferenceRow({
   reference,
