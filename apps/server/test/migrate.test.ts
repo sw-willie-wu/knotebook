@@ -15,7 +15,7 @@ import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, no
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0055_snapshot.json";
+const SNAPSHOT_FILE = "meta/0056_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -1446,7 +1446,7 @@ describe("0009_api-tokens", () => {
       ],
       note_search_sections: ["id", "note_id", "source_kind", "source_id", "section_id", "ord", "heading", "body"],
       note_search_state: ["note_id", "extractor_version", "source_version", "content_hash", "indexed_units", "capped", "indexed_at"],
-      transfer_tokens: ["id", "token_hash", "parent_token_id", "note_id", "purpose", "expires_at", "consumed_at", "created_at", "access", "range"],
+      transfer_tokens: ["id", "token_hash", "parent_token_id", "note_id", "purpose", "expires_at", "consumed_at", "created_at", "access", "range", "space_item_id"],
       transfer_bases: [
         "key", "user_id", "note_id", "salt", "key_id", "body_sha", "title_sha", "line_hashes", "line_kinds", "segments",
         "applied_body_sha", "applied_edit_ids", "applied_title_sha", "created_at", "last_used_at", "tags_sha", "applied_tags_sha",
@@ -4820,5 +4820,65 @@ describe("0055_space-files", () => {
     await expect(pool.query(`delete from groups where id = $1`, [g])).rejects.toMatchObject({ code: "23503" });
     await link(pool, alice, "https://own.example/");
     await expect(pool.query(`delete from users where id = $1`, [alice])).rejects.toMatchObject({ code: "23503" });
+  });
+});
+
+describe("0056_space-file-download-tokens", () => {
+  const TAG = "0056_space-file-download-tokens";
+  const PREV_TAG = "0055_space-files";
+
+  const seed = async (pool: Pool) => {
+    const userId = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-sfd-${randomUUID()}@example.com`])).rows[0].id as string;
+    const noteId = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [userId])).rows[0].id as string;
+    const tokenId = (await pool.query(
+      `insert into api_tokens (user_id, kind, name, scope, access_token_hash) values ($1, 'pat', 'n', 'notes:read', $2) returning id`,
+      [userId, `h-${randomUUID()}`],
+    )).rows[0].id as string;
+    return { userId, noteId, tokenId };
+  };
+  const file = async (pool: Pool, owner: string) =>
+    (await pool.query(`insert into space_items (owner_id, kind, file_name, mime, size) values ($1, 'file', 'a.txt', 'text/plain', 3) returning id`, [owner])).rows[0].id as string;
+  const insertTok = (pool: Pool, tokenId: string, noteId: string | null, purpose: string, spaceItemId: string | null) =>
+    pool.query(
+      `insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at, space_item_id) values ($1, $2, $3, $4, now() + interval '10 minutes', $5) returning id`,
+      [`sfd-${randomUUID()}`, tokenId, noteId, purpose, spaceItemId],
+    );
+
+  it("adds a nullable space_item_id; existing tokens keep NULL", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const p = await seed(pool);
+    await pool.query(
+      `insert into transfer_tokens (token_hash, parent_token_id, note_id, purpose, expires_at) values ('old', $1, $2, 'download', now() + interval '10 minutes')`,
+      [p.tokenId, p.noteId],
+    );
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select purpose, space_item_id from transfer_tokens`)).rows).toEqual([{ purpose: "download", space_item_id: null }]);
+  });
+
+  it("space_item_id is set exactly for space_file_download, which still needs a note; deleting the item cascades its tokens only", async () => {
+    const { pool } = await freshDb();
+    const p = await seed(pool);
+    const [item, other] = [await file(pool, p.userId), await file(pool, p.userId)];
+    const cases: Array<[string | null, string, string | null, string]> = [
+      [p.noteId, "space_file_download", null, "transfer_tokens_space_item_chk"],
+      [p.noteId, "download", item, "transfer_tokens_space_item_chk"],
+      [p.noteId, "upload", item, "transfer_tokens_space_item_chk"],
+      [null, "space_file_download", item, "transfer_tokens_bulk_note_chk"],
+      [p.noteId, "other", null, "transfer_tokens_purpose_chk"],
+    ];
+    for (const [noteId, purpose, spaceItemId, constraint] of cases) {
+      await expect(insertTok(pool, p.tokenId, noteId, purpose, spaceItemId), `${purpose}/${String(spaceItemId)}`).rejects.toMatchObject({ code: "23514", constraint });
+    }
+    await expect(insertTok(pool, p.tokenId, p.noteId, "space_file_download", randomUUID())).rejects.toMatchObject({
+      code: "23503",
+      constraint: "transfer_tokens_space_item_id_space_items_id_fk",
+    });
+    await insertTok(pool, p.tokenId, p.noteId, "space_file_download", item);
+    const kept = (await insertTok(pool, p.tokenId, p.noteId, "space_file_download", other)).rows[0].id as string;
+    const download = (await insertTok(pool, p.tokenId, p.noteId, "download", null)).rows[0].id as string;
+    await pool.query(`delete from space_items where id = $1`, [item]);
+    expect((await pool.query(`select id from transfer_tokens order by id`)).rows.map(r => r.id).sort()).toEqual([kept, download].sort());
   });
 });

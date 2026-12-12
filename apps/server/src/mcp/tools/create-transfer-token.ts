@@ -1,13 +1,16 @@
 /**
- * A short-lived, single-note, single-purpose token so a shell `curl` can upload or download an
+ * A short-lived, single-note, single-purpose token so a shell `curl` can upload or download a
  * file: an MCP credential can't be sent from a shell and file bytes don't fit in tool
- * arguments. The order is a contract: upload → `requireWriteScope` (charges `tokenWrite`) →
+ * arguments. The order is a contract: `space_item_id` given with the wrong purpose, or missing
+ * → invalid_body (nothing charged) → upload → `requireWriteScope` (charges `tokenWrite`) →
  * `resolveNoteAccess` (none → the same not_found string; upload + viewer → forbidden) →
- * download → charge `contentRead` (no presence: signing isn't reading) → upload → storage-full
- * pre-check (full → storage_quota_exceeded, nothing signed) → transaction (only those three
- * statements) → cleanup outside it. Token path only: a session is a same-origin browser that
- * can already upload and view with its cookie. The plaintext appears only in the response
- * body; SQL parameters carry only the hash; `runTool` logs only `{err, tool}` on exceptions.
+ * either download → charge `contentRead` (no presence: signing isn't reading) →
+ * space_file_download → the item must be a file that passes `canReadSpaceItemViaNote` (else one
+ * not_found string) → upload → storage-full pre-check (full → storage_quota_exceeded, nothing
+ * signed) → transaction (only those three statements) → cleanup outside it. Token path only: a
+ * session is a same-origin browser that can already upload and view with its cookie. The
+ * plaintext appears only in the response body; SQL parameters carry only the hash; `runTool`
+ * logs only `{err, tool}` on exceptions.
  */
 import { z } from "zod";
 import { eq } from "drizzle-orm";
@@ -19,7 +22,9 @@ import {
   MAX_PENDING_UPLOAD_TOKENS,
   TRANSFER_TOKENS_EXPIRY_CHK,
   TRANSFER_TOKENS_NOTE_FK,
+  TRANSFER_TOKENS_SPACE_ITEM_FK,
   generateTransferToken,
+  type TransferPurpose,
 } from "../../auth/transfer-token.js";
 import {
   issueTransferTokenInTx,
@@ -29,8 +34,9 @@ import {
 import { checkViolationConstraint, isForeignKeyViolation, pgErrorSummary } from "../../db/pg-errors.js";
 import { users } from "../../db/schema.js";
 import { redactDbError } from "../../lib/redact-db-error.js";
-import { NOTE_ID } from "../../notes/schemas.js";
-import { resolveNoteAccess } from "../../notes/service.js";
+import { NOTE_ID, noNul } from "../../notes/schemas.js";
+import { resolveNoteAccess, UUID_RE } from "../../notes/service.js";
+import { canReadSpaceItemViaNote, loadSpaceItem } from "../../references/access.js";
 import { spaceOfNote } from "../../storage/space.js";
 import { canViewSpaceUsage, isSpaceFull, readSpaceUsage } from "../../storage/usage.js";
 import { NOTE_NOT_FOUND_MESSAGE, READ_RATE_LIMITED_MESSAGE } from "../note-read.js";
@@ -38,33 +44,51 @@ import { toolError, toolResult } from "../tool-result.js";
 import { requireWriteScope } from "../write-scope.js";
 import type { McpToolCtx } from "../context.js";
 
+const DOWNLOAD_PURPOSES_SENTENCE =
+  "`download` fetches the note's attachments (files uploaded to it; their ids appear as `/api/uploads/<id>` in its markdown); `space_file_download` " +
+  "fetches one file from its space's library that the note references, given as `space_item_id` (list_note_references " +
+  "has the ids).";
+
 export const CREATE_TRANSFER_TOKEN_DESCRIPTION_RW =
-  "Get a short-lived token that lets a shell command upload a file to a note or download its files — your MCP " +
+  "Get a short-lived token that lets a shell command upload a file to a note or download a file from it — your MCP " +
   "credential can't be sent that way, and file bytes don't fit in tool arguments. An upload can be an image (PNG, JPEG, GIF, WebP or SVG), audio, video, " +
-  "a PDF, an Office or OpenDocument file, or a text file. `upload` needs edit access and is good for one file; `download` " +
-  "fetches any file uploaded to that note. Tokens expire within 10 minutes (see `expiresAt`). The result has a ready `curl` " +
+  "a PDF, an Office or OpenDocument file, or a text file. `upload` needs edit access and is good for one file. " +
+  DOWNLOAD_PURPOSES_SENTENCE +
+  " Tokens expire within 10 minutes (see `expiresAt`). The result has a ready `curl` " +
   "command: send the token only to that address, in the `Authorization` header.";
 
 export const CREATE_TRANSFER_TOKEN_DESCRIPTION_RO =
-  "Get a short-lived token that lets a shell command download a note's files — your MCP credential can't be sent that " +
-  "way, and file bytes don't fit in tool arguments. It fetches any file uploaded to that note. Tokens expire within " +
-  "10 minutes (see `expiresAt`). The result has a ready `curl` command: send the token only to that address, in the " +
-  "`Authorization` header.";
+  "Get a short-lived token that lets a shell command download a file from a note — your MCP credential can't be sent that " +
+  "way, and file bytes don't fit in tool arguments. " +
+  DOWNLOAD_PURPOSES_SENTENCE +
+  " Tokens expire within 10 minutes (see `expiresAt`). The result has a ready `curl` command: send the token only to " +
+  "that address, in the `Authorization` header.";
 
 const NOTE_ID_DESCRIBE = "The note's id, as returned by list_notes or search_notes.";
+const DOWNLOAD_PURPOSES_DESCRIBE = "`download` fetches its attachments; `space_file_download` fetches the one library file named by `space_item_id`.";
+const SPACE_ITEM_ID_DESCRIBE =
+  "Only with `space_file_download`, which requires it: the id of a file from the note's space library that the note " +
+  "references, as listed by list_note_references.";
+
+/** Its own instance, not `NOTE_ID`: a schema object shared by two fields is published as a `$ref` to the first. Same shape as `NOTE_ID`. */
+const SPACE_ITEM_ID = z.string().regex(UUID_RE).refine(noNul).transform(s => s.toLowerCase());
 
 /** A read-only credential sending `upload` gets the SDK's input error; the handler doesn't run. */
 export const createTransferTokenInputRw = {
   note_id: NOTE_ID.describe(NOTE_ID_DESCRIBE),
-  purpose: z.enum(["upload", "download"]).describe("`upload` stores one file for the note (then reference it with edit_note); `download` fetches its files."),
+  purpose: z
+    .enum(["upload", "download", "space_file_download"])
+    .describe("`upload` stores one file for the note (then reference it with edit_note); " + DOWNLOAD_PURPOSES_DESCRIBE),
+  space_item_id: SPACE_ITEM_ID.optional().describe(SPACE_ITEM_ID_DESCRIBE),
 };
 export const createTransferTokenInputRo = {
   note_id: NOTE_ID.describe(NOTE_ID_DESCRIBE),
-  purpose: z.enum(["download"]).describe("`download` fetches its files."),
+  purpose: z.enum(["download", "space_file_download"]).describe(DOWNLOAD_PURPOSES_DESCRIBE),
+  space_item_id: SPACE_ITEM_ID.optional().describe(SPACE_ITEM_ID_DESCRIBE),
 };
 
 export const createTransferTokenOutput = {
-  purpose: z.enum(["upload", "download"]),
+  purpose: z.enum(["upload", "download", "space_file_download"]),
   noteId: z.string(),
   token: z.string(),
   expiresAt: z.string().describe("When the token stops working (ISO 8601)."),
@@ -94,10 +118,26 @@ export const UPLOAD_NEXT =
   "rejection (for example 413: over the size limit, 415: not a supported type — an image (PNG, JPEG, GIF, WebP or SVG), audio, video, a PDF, an Office or OpenDocument file, or a text file) still uses the token up. If curl reports a connection error (a reset or a failed send) instead of a status, the server most likely refused the file — too large, not a supported type, or no room in the space — and the token is used up: check the file's size, type and the space's room before asking for a new token.";
 
 export const DOWNLOAD_NEXT =
-  "Replace `<upload_id>` with the id from `/api/uploads/<id>` in the note's markdown. Any file uploaded to this note " +
-  "can be fetched with this token until `expiresAt`. A 401 means the token can't be used — ask for a new one. A 403 " +
-  "means this token can't fetch that file: it belongs to another note, or you can no longer read this one. A 404 " +
+  "Replace `<upload_id>` with the id from `/api/uploads/<id>` in the note's markdown. This token fetches the note's " +
+  "attachments, any number of times until `expiresAt`; for a file from its space's library that the note references, " +
+  "ask for a `space_file_download` token instead. A 401 means the token can't be used — ask for a new one. A 403 " +
+  "means this token can't fetch that file: it isn't an attachment of this note, or you can no longer read this one. A 404 " +
   "means there is no file with that id. A 429 means too many requests: wait a moment and retry with the same token.";
+
+/** Every status the token path of `GET /api/space-items/:id/file` can answer for the address as given (no query, so never its 400). A 404 needs the file deleted between the token check and the lookup; otherwise its deletion cascades the token row away (401). */
+export const SPACE_FILE_DOWNLOAD_NEXT =
+  "Run the `curl` as given: this token fetches only that one file, any number of times until `expiresAt`, while the " +
+  "note still references it and both are in the same space. A 401 means the token can't be used (for example it " +
+  "expired, the credential was revoked, or the file or the note was deleted) — ask for a new one if you still need the " +
+  "file. A 403 means it can't fetch that file now: the address names another file, the note no longer references it, " +
+  "the note and the file are no longer in the same space, or you can no longer read the note. A 404 means the file " +
+  "was just deleted. A 429 means too many requests: wait a moment and retry with the same token.";
+
+export const SPACE_FILE_NOT_REFERENCED_MESSAGE = "This note has no reference to a file with that id in its own space's library.";
+export const SPACE_ITEM_ID_REQUIRED_MESSAGE =
+  "`space_file_download` needs `space_item_id`: the id of a file from the note's space library that the note references, " +
+  "as listed by list_note_references.";
+export const SPACE_ITEM_ID_UNEXPECTED_MESSAGE = "`space_item_id` is only taken with `space_file_download`.";
 
 export const VIEWER_UPLOAD_MESSAGE = "You can read this note but not edit it, so you can't upload files to it.";
 export const REVOKED_MESSAGE = "This credential was revoked or expired while the request was being handled.";
@@ -118,12 +158,17 @@ export const STORAGE_FULL_HIDDEN_MESSAGE =
 
 export interface CreateTransferTokenArgs {
   note_id: string;
-  purpose: "upload" | "download";
+  purpose: TransferPurpose;
+  space_item_id?: string;
 }
 
 export async function createTransferToken(args: CreateTransferTokenArgs, ctx: McpToolCtx): Promise<CallToolResult> {
   const parentTokenId = ctx.tokenId;
   if (ctx.authKind !== "token" || parentTokenId === null) throw new Error("create_transfer_token 只在 token 路徑註冊");
+
+  const spaceFile = args.purpose === "space_file_download";
+  if (spaceFile && args.space_item_id === undefined) return toolError("invalid_body", SPACE_ITEM_ID_REQUIRED_MESSAGE);
+  if (!spaceFile && args.space_item_id !== undefined) return toolError("invalid_body", SPACE_ITEM_ID_UNEXPECTED_MESSAGE);
 
   if (args.purpose === "upload") {
     const denied = requireWriteScope(ctx);
@@ -134,8 +179,16 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
   if (access.role === "none") return toolError("not_found", NOTE_NOT_FOUND_MESSAGE);
   if (args.purpose === "upload" && access.role === "viewer") return toolError("forbidden", VIEWER_UPLOAD_MESSAGE);
 
-  if (args.purpose === "download" && !ctx.limiters.contentRead.consume(ctx.userId)) {
+  if (args.purpose !== "upload" && !ctx.limiters.contentRead.consume(ctx.userId)) {
     return toolError("too_many_requests", READ_RATE_LIMITED_MESSAGE);
+  }
+
+  if (spaceFile) {
+    const item = await loadSpaceItem(ctx.db, args.space_item_id!);
+    // Not canReadSpaceItem: the token is bound to this note, so library membership alone must not get one issued.
+    if (item?.kind !== "file" || (await canReadSpaceItemViaNote(ctx.db, ctx.userId, item.id, args.note_id)) !== "ok") {
+      return toolError("not_found", SPACE_FILE_NOT_REFERENCED_MESSAGE);
+    }
   }
 
   if (args.purpose === "upload") {
@@ -158,6 +211,7 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
     parentTokenId,
     noteId: args.note_id,
     purpose: args.purpose,
+    ...(spaceFile ? { spaceItemId: args.space_item_id! } : {}),
     maxPendingUploads: MAX_PENDING_UPLOAD_TOKENS,
   };
   let result: IssueTransferTokenResult;
@@ -166,6 +220,9 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
   } catch (err) {
     if (isForeignKeyViolation(err) && pgErrorSummary(err).constraint === TRANSFER_TOKENS_NOTE_FK) {
       return toolError("not_found", NOTE_NOT_FOUND_MESSAGE);
+    }
+    if (isForeignKeyViolation(err) && pgErrorSummary(err).constraint === TRANSFER_TOKENS_SPACE_ITEM_FK) {
+      return toolError("not_found", SPACE_FILE_NOT_REFERENCED_MESSAGE);
     }
     if (checkViolationConstraint(err) === TRANSFER_TOKENS_EXPIRY_CHK) return toolError("unauthorized", REVOKED_MESSAGE);
     throw redactDbError(ctx.log, err, "簽發 transfer token");
@@ -179,7 +236,11 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
   });
 
   const upload = args.purpose === "upload";
-  const url = upload ? `${ctx.publicOrigin}/api/notes/${result.noteId}/uploads` : `${ctx.publicOrigin}/api/uploads/<upload_id>`;
+  const url = upload
+    ? `${ctx.publicOrigin}/api/notes/${result.noteId}/uploads`
+    : spaceFile
+      ? `${ctx.publicOrigin}/api/space-items/${args.space_item_id!}/file`
+      : `${ctx.publicOrigin}/api/uploads/<upload_id>`;
   const curl = upload
     ? `curl -sS -X POST -H "Authorization: Bearer ${token}" -F "file=@<path-to-file>" "${url}"`
     : `curl -sS -H "Authorization: Bearer ${token}" -o <output-file> "${url}"`;
@@ -191,6 +252,6 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
     url,
     method: upload ? "POST" : "GET",
     curl,
-    next: upload ? UPLOAD_NEXT : DOWNLOAD_NEXT,
+    next: upload ? UPLOAD_NEXT : spaceFile ? SPACE_FILE_DOWNLOAD_NEXT : DOWNLOAD_NEXT,
   });
 }

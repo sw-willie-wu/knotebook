@@ -58,7 +58,7 @@ import { uploadsRoutes } from "./routes/uploads.js";
 import { referencesRoutes } from "./routes/references.js";
 import { spaceItemsRoutes } from "./routes/space-items.js";
 import { transferRoutes, type TransferTestHooks } from "./routes/transfer.js";
-import type { BulkAccess, BulkRange } from "./auth/transfer-token.js";
+import type { BulkAccess, BulkRange, TransferPurpose } from "./auth/transfer-token.js";
 import { publicRoutes, redactPublicTokens } from "./routes/public.js";
 import { oidcRoutes } from "./routes/oidc.js";
 import { oidcPendingRoutes } from "./routes/oidc-pending.js";
@@ -123,8 +123,8 @@ declare module "fastify" {
     tokenScope?: TokenScope;
     /** `api_tokens.id`, never the plaintext; on the transfer path, the parent token's id. */
     tokenId?: string;
-    /** `noteId` is lowercase (DB form). */
-    transfer?: { id: string; noteId: string; purpose: "upload" | "download"; parentTokenId: string };
+    /** `noteId` and `spaceItemId` are lowercase (DB form). */
+    transfer?: { id: string; noteId: string; spaceItemId: string | null; purpose: TransferPurpose; parentTokenId: string };
     /** Ids in `range` are lowercase. */
     bulkTransfer?: { id: string; parentTokenId: string; access: BulkAccess; range: BulkRange };
   }
@@ -698,9 +698,11 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     spaceItemsRoutes({
       db: deps.db,
       siteLimits: deps.siteLimits,
+      gate: deps.gate,
       uploadsDir: deps.uploadsDir,
       storageLockTimeoutMs,
-      limiters: { edit: limiters.edit, upload: limiters.upload },
+      // bearerMiss and tokenRead are the same instances the uploads routes use, so one user has one budget.
+      limiters: { edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
       groupTestHook: deps.groupTestHook,
     })
   );
