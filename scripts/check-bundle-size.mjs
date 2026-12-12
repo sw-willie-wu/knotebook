@@ -71,6 +71,8 @@ export const REFERENCESLAZY_RE = /^ReferencesLazy-[A-Za-z0-9_-]+\.js$/;
 // A references.* key that lives only in references.en.json: in entry or NotePage means references-strings is statically imported there, and it
 // must stay reachable from the ReferencesLazy chunk or the panel would render raw keys.
 export const REFERENCES_I18N_MARKER = 'removeOnlyHint';
+// A spaceLibrary.* key that lives only in space-library.en.json: in entry or NotePage means space-library-strings is statically imported there.
+export const SPACE_LIBRARY_I18N_MARKER = 'referrersLoading';
 // Presence only catches the whole group merging back or a rename; NOTIFICATIONS_I18N_MARKER catches a static import of the list or its strings.
 export const NOTIFICATIONSLAZY_RE = /^NotificationsLazy-[A-Za-z0-9_-]+\.js$/;
 // A notifications.* key that lives only in notifications.en.json: in entry or NotePage means notifications-strings is statically imported there,
@@ -439,6 +441,14 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
       `參考資料面板的 chunk [${referencesChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${REFERENCES_I18N_MARKER}——參考資料字串包沒跟著面板載入` +
         `（或鍵改名了，請同步更新 REFERENCES_I18N_MARKER）`
     );
+  }
+
+  for (const name of [entryName, ...notePageChunks]) {
+    if (readFileSync(join(assetsDir, name), 'utf8').includes(SPACE_LIBRARY_I18N_MARKER)) {
+      throw new Error(
+        `${name} 含空間資料庫字串包的鍵名 ${SPACE_LIBRARY_I18N_MARKER}——\`@/i18n/space-library-strings\` 被 entry 或 NotePage 靜態 import；空間資料庫字串包只能由管理頁的 lazy chunk 載入`
+      );
+    }
   }
 
   const notificationsChunks = names.filter(name => NOTIFICATIONSLAZY_RE.test(name));

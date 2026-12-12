@@ -9,7 +9,6 @@ const PHONE = { width: 390, height: 844 };
 
 async function openReferencesPanel(page: Page): Promise<Locator> {
   const bubble = page.getByTestId("references-bubble");
-  if (!(await bubble.isVisible())) await page.getByTestId("corner-toggle").click();
   await bubble.click();
   const panel = page.getByTestId("references-panel");
   await expect(panel).toBeVisible();
@@ -40,7 +39,6 @@ test("91-1 references panel: pick a note, add and reuse a link, upload, count, o
     await expect(panel.getByText("Removing only takes the reference off this note", { exact: false })).toBeVisible();
     await expect(category(panel, "note").getByText("Nothing referenced yet")).toBeVisible({ timeout: 15_000 });
 
-    // Notes: pick B from the space's notes.
     await category(panel, "note").getByRole("button", { name: "Pick notes from this space" }).click();
     const noteDialog = a.page.getByRole("dialog", { name: "Pick notes from this space" });
     await expect(noteDialog).toBeVisible();
@@ -67,25 +65,20 @@ test("91-1 references panel: pick a note, add and reuse a link, upload, count, o
     await expect(links.getByText("Example docs", { exact: true })).toHaveCount(1);
     await expect(links.getByText("Other title")).toHaveCount(0);
 
-    // Files: upload a PDF.
     await a.page.getByTestId("references-file-input").setInputFiles({ name: "reading.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdfBytes()) });
     await expect(category(panel, "file").getByText("reading.pdf", { exact: true })).toBeVisible({ timeout: 20_000 });
 
-    // The bubble's name carries the count.
     await expect(a.page.getByTestId("references-bubble")).toHaveAccessibleName("References (3)");
 
-    // The link opens in a new tab without an opener.
     const open = links.getByRole("link", { name: "Open in new tab" });
     await expect(open).toHaveAttribute("href", "https://example.com/docs");
     await expect(open).toHaveAttribute("target", "_blank");
     await expect(open).toHaveAttribute("rel", "noopener noreferrer");
 
-    // Removing needs no confirmation and only drops the reference.
     await links.getByRole("button", { name: "Remove reference (does not delete)" }).click();
     await expect(links.getByText("Example docs", { exact: true })).toHaveCount(0);
     await expect(a.page.getByTestId("references-bubble")).toHaveAccessibleName("References (2)");
 
-    // Change log: four entries, newest first.
     await panel.getByRole("button", { name: "Change log" }).click();
     const log = panel.getByTestId("reference-log");
     const events = log.locator('li[data-testid^="reference-event-"]');
@@ -103,7 +96,6 @@ test("91-1 references panel: pick a note, add and reuse a link, upload, count, o
     await log.getByRole("button", { name: "Back to references" }).click();
     await expect(log).toHaveCount(0);
 
-    // A viewer sees the list but no add or remove controls.
     await b.page.goto(noteA.path);
     await expect(b.page.getByRole("heading", { level: 1, name: titleA, exact: true })).toBeVisible({ timeout: 15_000 });
     const bobPanel = await openReferencesPanel(b.page);
@@ -132,7 +124,7 @@ test("91-1 references panel: pick a note, add and reuse a link, upload, count, o
     await expect(category(bobMoved, "file").getByText("Item you can't access", { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(bobMoved.getByText("reading.pdf")).toHaveCount(0);
 
-    // Phone width: no corner stack; the menu opens the full-page sheet.
+    // The phone layout has no side panel: the menu entry opens a full-page sheet instead.
     await phone.page.goto(movedPath);
     await expect(phone.page.getByRole("textbox", { name: "Note title" })).toHaveValue(titleA, { timeout: 15_000 });
     await phone.page.getByRole("button", { name: "More", exact: true }).click();

@@ -29,7 +29,7 @@
     "unnamedFile": "Unnamed file",
     "loadFailed": "Couldn't load the references.",
     "removeFailed": "Couldn't remove that reference.",
-    "linkReused": "Reused the same address already in the space",
+    "linkReused": "That address is already in the library, so the existing link was kept.",
     "linkAlreadyReferenced": "This note already references that link",
     "addLinkForm": {
       "url": "Address",

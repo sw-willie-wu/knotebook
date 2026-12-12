@@ -64,7 +64,11 @@ export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { wid
             </button>
           </div>
         </div>
-        {view === "log" ? <ReferenceLog onBack={backToList} /> : <ReferencesContent {...contentProps} />}
+        {view === "log" && <ReferenceLog onBack={backToList} />}
+        {/* Stays mounted behind the log: unmounting it would abort the uploads it owns. */}
+        <div hidden={view === "log"} className="contents">
+          <ReferencesContent {...contentProps} />
+        </div>
       </div>
       <PaneResizeHandle
         width={shownWidth}

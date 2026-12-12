@@ -77,6 +77,19 @@ describe("SpaceLibrarySection", () => {
     await waitFor(() => expect(calls.map((c) => c.url)).toContain("/api/spaces/me/items?kind=file&sort=size&q=plan&type=image"));
   });
 
+  it("a failed next page keeps the loaded files on screen", async () => {
+    stub((c) => {
+      if (!c.url.startsWith("/api/spaces/me/items?")) return null;
+      return c.url.includes("cursor=") ? json(500, { error: { code: "internal", message: "boom" } }) : json(200, { items: [fileItem()], nextCursor: "c1" });
+    });
+    renderSection();
+    expect(await screen.findByText("plan.pdf")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Show more" })).not.toBeDisabled());
+    expect(screen.getByText("plan.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("opens a file with the bare download address in a new tab", async () => {
     stub((c) => (c.url.startsWith("/api/spaces/me/items?") ? list([fileItem()]) : null));
     renderSection();
@@ -171,6 +184,26 @@ describe("SpaceLibrarySection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ title: "Renamed" }));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: /Title of/ })).toBeNull());
+  });
+
+  it("links tab: add normalizes the address, trims the title and refuses a bad address in place", async () => {
+    const calls = stub((c) => {
+      if (c.url.startsWith("/api/spaces/me/items?")) return list([]);
+      if (c.method === "POST" && c.url === "/api/spaces/me/items/links") return json(201, { item: linkItem(), created: true });
+      return null;
+    });
+    renderSection();
+    fireEvent.click(await screen.findByRole("tab", { name: "Links" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a link" }));
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "ftp://example.org/a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only http and https links can be added.");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "  HTTPS://Example.ORG:443/a  " } });
+    fireEvent.change(screen.getByLabelText("Title (optional)"), { target: { value: "  Docs  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ url: "https://example.org/a", title: "Docs" }));
   });
 
   it("links tab searches and sorts via query params", async () => {

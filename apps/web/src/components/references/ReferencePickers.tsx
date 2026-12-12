@@ -8,21 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useDebounced } from "@/lib/useDebounced";
 
 const SEARCH_DEBOUNCE_MS = 250;
 // Matches MAX_TARGETS_PER_REQUEST on the server; a larger batch is refused whole.
 const MAX_PICKS = 50;
 // Matches the server's limit on `q`.
 const SEARCH_MAX_LENGTH = 200;
-
-function useDebounced(value: string): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [value]);
-  return debounced;
-}
 
 interface PickRow {
   key: string;
@@ -159,7 +151,7 @@ function PickerShell({
 export function NotePickerDialog({ noteId, onClose }: { noteId: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const q = useDebounced(query.trim());
+  const q = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS);
   const candidates = useReferenceCandidates(noteId, q, true);
   const rows: PickRow[] = (candidates.data?.notes ?? []).map((n) => ({
     key: n.id,
@@ -194,13 +186,12 @@ export function LibraryPickerDialog({
   kind: "file" | "link";
   space: SpaceRef;
   noteId: string;
-  /** Items the note already references. */
   addedItemIds: ReadonlySet<string>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const q = useDebounced(query.trim());
+  const q = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS);
   const items = useSpaceItems(space, { kind, q, sort: "created" }, true);
   const all: SpaceItemDto[] = (items.data?.pages ?? []).flatMap((page) => page.items);
   const rows: PickRow[] = all.map((item) => ({

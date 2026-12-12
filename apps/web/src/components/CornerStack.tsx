@@ -146,7 +146,7 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
                 variant="ghost"
                 size="icon"
                 data-testid="references-bubble"
-                // Same unpatterned count as the comments bubble; it is not an unread count, so there is no dot.
+                // The count is in the name only, like the comments bubble; it is not an unread count, so there is no dot.
                 aria-label={referenceCount > 0 ? `${t("note.menu.references")} (${referenceCount})` : t("note.menu.references")}
                 aria-pressed={references.panelOpen}
                 onClick={() => (references.panelOpen ? references.close() : references.open())}

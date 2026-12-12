@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { formatBytes, isSafeLinkUrl, isSpaceLibraryMember, linkHostLabel, type SpaceFileDto, type SpaceLinkDto } from "@knotebook/shared";
+import { formatBytes, isSafeLinkUrl, isSpaceLibraryMember, linkHostLabel, normalizeLinkTitle, normalizeLinkUrl, type SpaceFileDto, type SpaceLinkDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import {
   spaceItemFileUrl,
@@ -243,7 +243,7 @@ function FilesTab({ space, uploads }: { space: SpaceRef; uploads: Uploads }) {
         </ul>
       )}
 
-      {items.isError ? (
+      {items.isError && items.data === undefined ? (
         <p role="alert" className="text-sm text-destructive">{errorText(t, items.error)}</p>
       ) : items.isPending ? null : files.length === 0 ? (
         <p className="py-4 text-sm text-muted-foreground">{filtered ? t("spaceLibrary.files.noMatch") : t("spaceLibrary.files.empty")}</p>
@@ -283,6 +283,13 @@ function FilesTab({ space, uploads }: { space: SpaceRef; uploads: Uploads }) {
   );
 }
 
+const LINK_URL_ERROR_KEY = {
+  invalid: "spaceLibrary.links.invalid",
+  scheme: "spaceLibrary.links.scheme",
+  credentials: "spaceLibrary.links.credentials",
+  too_long: "spaceLibrary.links.tooLong",
+} as const;
+
 function AddLinkForm({ space }: { space: SpaceRef }) {
   const { t } = useTranslation();
   const add = useAddLibraryLink(space);
@@ -296,10 +303,20 @@ function AddLinkForm({ space }: { space: SpaceRef }) {
 
   function submit(event: FormEvent): void {
     event.preventDefault();
-    setError(null);
     setNotice(null);
+    const normalized = normalizeLinkUrl(url);
+    if (!normalized.ok) {
+      setError(t(LINK_URL_ERROR_KEY[normalized.reason]));
+      return;
+    }
+    const cleanTitle = normalizeLinkTitle(title);
+    if (!cleanTitle.ok) {
+      setError(t("spaceLibrary.links.titleInvalid"));
+      return;
+    }
+    setError(null);
     add.mutate(
-      { url: url.trim(), title: title.trim() === "" ? null : title },
+      { url: normalized.url, title: cleanTitle.title },
       {
         onSuccess: (res) => {
           setNotice(res.created ? t("spaceLibrary.links.added") : t("spaceLibrary.links.reused"));
@@ -321,10 +338,10 @@ function AddLinkForm({ space }: { space: SpaceRef }) {
         </Button>
       )}
       {open && (
-        <form onSubmit={submit} className="space-y-3 rounded-md border border-border p-3">
+        <form onSubmit={submit} noValidate className="space-y-3 rounded-md border border-border p-3">
           <div className="space-y-1">
             <label htmlFor={urlId} className="text-sm font-medium">{t("spaceLibrary.links.url")}</label>
-            <Input id={urlId} type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} required autoFocus />
+            <Input id={urlId} type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} autoFocus />
           </div>
           <div className="space-y-1">
             <label htmlFor={titleId} className="text-sm font-medium">{t("spaceLibrary.links.title")}</label>
@@ -370,7 +387,6 @@ function RenameLinkForm({ link, onDone }: { link: SpaceLinkDto; onDone: () => vo
         placeholder={t("spaceLibrary.links.titlePlaceholder")}
         aria-label={t("spaceLibrary.links.renameLabel", { name: link.title ?? link.url })}
         className="min-w-40 flex-1"
-        onKeyDown={(e) => e.key === "Escape" && onDone()}
       />
       <Button type="submit" size="sm" disabled={rename.isPending}>{t("spaceLibrary.links.save")}</Button>
       <Button type="button" variant="outline" size="sm" onClick={onDone}>{t("spaceLibrary.links.cancel")}</Button>
@@ -453,7 +469,7 @@ function LinksTab({ space }: { space: SpaceRef }) {
           options={(["created", "title"] as const).map((v) => ({ value: v, label: t(`spaceLibrary.links.sorts.${v}`) }))}
         />
       </div>
-      {items.isError ? (
+      {items.isError && items.data === undefined ? (
         <p role="alert" className="text-sm text-destructive">{errorText(t, items.error)}</p>
       ) : items.isPending ? null : links.length === 0 ? (
         <p className="py-4 text-sm text-muted-foreground">{q !== "" ? t("spaceLibrary.links.noMatch") : t("spaceLibrary.links.empty")}</p>

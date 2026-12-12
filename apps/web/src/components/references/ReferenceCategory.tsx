@@ -43,7 +43,6 @@ export function ReferenceCategory({
   /** Called when the header toggle collapses the category, so a form rendered as `children` can close with it. */
   onCollapse?: () => void;
   onDropFiles?: (files: File[]) => void;
-  /** Rendered above the list. */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();

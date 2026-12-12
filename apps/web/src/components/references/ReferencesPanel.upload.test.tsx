@@ -163,6 +163,26 @@ describe("references panel upload", () => {
     finish();
   });
 
+  it.each([false, true])("opening the change log keeps an in-flight upload (sheet: %s)", async (sheet) => {
+    if (sheet) stubLayoutTier("phone");
+    let signal: AbortSignal | undefined;
+    upload.mockImplementation((_n: string, _f: File, _p: unknown, s: AbortSignal) => {
+      signal = s;
+      return new Promise(() => {});
+    });
+    await setup(sheet);
+    choose([file("a.pdf")]);
+    await waitFor(() => expect(upload).toHaveBeenCalled());
+    const log = screen.getByRole("button", { name: "Change log" });
+    fireEvent.click(log);
+    await screen.findByTestId("reference-log");
+    expect(screen.getByTestId("references-file-input").closest("[hidden]")).not.toBeNull();
+    fireEvent.click(log);
+    expect(signal?.aborted).toBe(false);
+    expect(screen.getByText(/a\.pdf/)).toBeInTheDocument();
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
   it("the phone sheet has no drop handlers", async () => {
     stubLayoutTier("phone");
     await setup(true);
