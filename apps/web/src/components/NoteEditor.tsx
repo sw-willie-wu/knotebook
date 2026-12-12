@@ -41,6 +41,7 @@ import { markOrKeep } from "@/collab/cell-image/paste-marking";
 import { cellImageDrop, computeCellAwareDropPosition, separateCellImageDropUndo } from "@/collab/cell-image/block-drop";
 import { createCellImageLeaveExtension } from "@/collab/cell-image/leave-cell";
 import { buildCollabEditorBase } from "@/collab/editor-options";
+import { createAiOverlayExtension } from "@/collab/ai-overlay";
 import { createKnowledgeDecorationExtension } from "@/collab/knowledge-decorations";
 import { createKnowledgeEnterExtension } from "@/collab/knowledge-enter";
 import { createRedoShortcutExtension } from "@/collab/redo-shortcut";
@@ -226,6 +227,7 @@ export function buildNoteEditorOptions({
         createKnowledgeEnterExtension({ editorRef }),
         createRedoShortcutExtension({ editorRef }),
         createKnowledgeDecorationExtension(),
+        createAiOverlayExtension(),
         // Must be attached at build: plugins cannot be registered during the tour demo (`@/collab/tour-transaction-filter`).
         createTourTransactionFilterExtension(),
       ],

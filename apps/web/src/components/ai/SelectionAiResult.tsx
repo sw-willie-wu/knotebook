@@ -1,10 +1,12 @@
 import { lazy, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { AiPreview } from "@/ai/preview";
 import { Button } from "@/components/ui/button";
 import { VersionsLazyBoundary } from "@/components/versions/VersionsLazyBoundary";
 import { useAiSession, type AiSessionState } from "./AiSession";
 import { SelectionAiIgnored } from "./SelectionAiIgnored";
+import { useAiOverlayHost } from "./use-ai-overlay-host";
 
 // Load only this way: a static import moves DiffEditor and the diff package into the NotePage chunk.
 const SelectionAiPreview = lazy(() =>
@@ -45,6 +47,21 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
   const previewReady = readyFor === state.preview;
   const previewKey = usePreviewKey(state.preview);
   const layoutNoticeId = useId();
+  // In the note: a decoration host after the anchored blocks (the preview never enters the doc). No host (no plugin): keep it in the box.
+  const overlayHost = useAiOverlayHost(state.target.anchor.blockIds);
+
+  const preview = (
+    <div className="kb-ai-preview">
+      <VersionsLazyBoundary
+        noteId={state.target.anchor.noteId}
+        fallback={<p className="px-3 py-2 text-xs text-muted-foreground">{t("ai.box.loadingPreview")}</p>}
+        crashMessageKey="ai.box.previewCrash"
+        errorClassName="px-3 py-2"
+      >
+        <SelectionAiPreview key={previewKey} preview={state.preview} onReady={setReadyFor} />
+      </VersionsLazyBoundary>
+    </div>
+  );
 
   return (
     <div className="flex flex-col">
@@ -63,16 +80,7 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
           {t(LAYOUT_NOTICE_KEYS[state.layoutNotice])}
         </p>
       )}
-      <div className="kb-ai-preview">
-        <VersionsLazyBoundary
-          noteId={state.target.anchor.noteId}
-          fallback={<p className="px-3 py-2 text-xs text-muted-foreground">{t("ai.box.loadingPreview")}</p>}
-          crashMessageKey="ai.box.previewCrash"
-          errorClassName="px-3 py-2"
-        >
-          <SelectionAiPreview key={previewKey} preview={state.preview} onReady={setReadyFor} />
-        </VersionsLazyBoundary>
-      </div>
+      {overlayHost === null ? preview : createPortal(preview, overlayHost)}
       {state.prepared.ignoredKnowledge.length > 0 && <SelectionAiIgnored items={state.prepared.ignoredKnowledge} />}
       <div className="flex flex-wrap justify-end gap-2 border-t border-border px-3 py-2">
         {state.applied !== null ? (
