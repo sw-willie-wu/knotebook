@@ -1,0 +1,10 @@
+{
+  "references": {
+    "title": "References",
+    "removeOnlyHint": "Removing only takes the reference off this note; it does not delete the notes, files or links in the space.",
+    "changeLog": "Change log",
+    "back": "Back",
+    "close": "Close references",
+    "resize": "Resize the references panel"
+  }
+}

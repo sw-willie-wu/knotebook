@@ -188,6 +188,7 @@
       "labelFor": "Note actions for {{title}}",
       "versions": "Version history",
       "comments": "Comments",
+      "references": "References",
       "aiEdits": "AI edit history",
       "present": "Present",
       "moveTo": "Move to…",

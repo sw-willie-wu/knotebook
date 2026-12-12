@@ -10,7 +10,6 @@ import { PaneResizeHandle } from "@/components/PaneResizeHandle";
 import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EllipsisVertical, X } from "@/components/ui/icons";
-import { useIsOverlay } from "@/lib/layout-tiers";
 import { useVersions } from "@/lib/versions-context";
 import { cn } from "@/lib/utils";
 import { EditorAvatars } from "./EditorAvatars";
@@ -23,6 +22,7 @@ import {
   VERSIONS_PANEL_WIDTH_MAX,
   VERSIONS_PANEL_WIDTH_MIN,
   VERSIONS_PANEL_WIDTH_STEP,
+  useSharedPanelWidth,
 } from "./versions-panel-width";
 
 export function VersionRowContent({ version }: { version: VersionDto }) {
@@ -94,28 +94,11 @@ export function VersionsPanel({
   const id = noteId ?? "";
   const list = useVersionList(id, true, kindFilter);
   const rowsRef = useRef<Array<HTMLButtonElement | null>>([]);
-  // The floating segment's real width can be clamped by CSS to leave room for the corner bubbles (smaller than the setting in narrow windows): report the real width for aria-valuenow and drag start.
-  const asideRef = useRef<HTMLElement>(null);
-  const [renderedWidth, setRenderedWidth] = useState(0);
-  useEffect(() => {
-    const el = asideRef.current;
-    if (el === null || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setRenderedWidth(Math.round(el.getBoundingClientRect().width)));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
   // Same rule as the comments panel; the list has nothing to type in, so the panel itself takes focus.
   useEffect(() => {
     if (focusFromCorner()) asideRef.current?.focus({ preventScroll: true });
-  }, []);
-  // The fixed segment is never clamped: use the setting directly (the measured value lags one frame and gives a stale width on key repeat).
-  const overlay = useIsOverlay();
-  const shownWidth = overlay && renderedWidth > 0 ? Math.min(width, renderedWidth) : width;
-  // When the floating segment is clamped narrow, the handle counts from the real width: moving wider but not past the setting writes nothing, or the setting would be lowered.
-  const handleWidthChange = (px: number, commit: boolean) => {
-    if (px >= shownWidth && px < width) return; // only the floating segment can have shownWidth < width
-    onWidthChange(px, commit);
-  };
+  },[asideRef]);
   // Whether this click's press also started on the <ul> itself: pressing on a row and releasing in the gap between rows makes the browser dispatch the click to the common ancestor <ul>, which looking only at the click target would misread as a blank-space click.
   const pressedOnListRef = useRef(false);
 

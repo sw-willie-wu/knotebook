@@ -28,6 +28,7 @@ import {
   DropdownMenuMainLevel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { BookMarked } from "@/components/ui/icon-book-marked";
 import { EllipsisVertical, History, Link as LinkIcon, ListTree, MessageCircle, MessageSquare, Presentation, Star, Tag, Trash } from "@/components/ui/icons";
 import { useOutlineMenu, type OutlineMenuValue } from "@/components/outline/outline-menu-context";
 import { FavoriteRemoveDialog } from "@/components/FavoriteRemoveDialog";
@@ -64,6 +65,8 @@ export interface NoteMenuProps {
   onAddTag?: () => void;
   /** Header only, from NotePage, so the comments context stays out of this shared file; undefined leaves the phone item out. */
   onOpenComments?: () => void;
+  /** As `onOpenComments`. */
+  onOpenReferences?: () => void;
 }
 
 /**
@@ -88,9 +91,11 @@ interface NoteMenuCoreProps {
   widthItems?: (control: NoteWidthItemsControl) => ReactNode;
   onAddTag?: () => void;
   onOpenComments?: () => void;
+  /** As `onOpenComments`. */
+  onOpenReferences?: () => void;
 }
 
-export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments }: NoteMenuProps) {
+export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences }: NoteMenuProps) {
   const { presentHere } = usePresentEntry();
   return (
     <NoteMenuCore
@@ -103,6 +108,7 @@ export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, wid
       widthItems={widthItems}
       onAddTag={onAddTag}
       onOpenComments={onOpenComments}
+      onOpenReferences={onOpenReferences}
     />
   );
 }
@@ -189,7 +195,7 @@ function FavoriteMenuItem({ noteId, onAdd, onRemove }: { noteId: string; onAdd: 
   );
 }
 
-function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments }: NoteMenuCoreProps) {
+function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences }: NoteMenuCoreProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -454,6 +460,16 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
                 onActivate={() => {
                   setMenuOpen(false);
                   onOpenComments();
+                }}
+              />
+            )}
+            {onOpenReferences && (
+              <PhoneMenuItem
+                icon={<BookMarked className="mr-2 h-4 w-4" />}
+                label={t("note.menu.references")}
+                onActivate={() => {
+                  setMenuOpen(false);
+                  onOpenReferences();
                 }}
               />
             )}

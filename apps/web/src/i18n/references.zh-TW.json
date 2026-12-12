@@ -1,0 +1,10 @@
+{
+  "references": {
+    "title": "參考資料",
+    "removeOnlyHint": "移除只拿掉這篇的參考，不會刪除空間裡的筆記、檔案和連結。",
+    "changeLog": "變更紀錄",
+    "back": "返回",
+    "close": "關閉參考資料",
+    "resize": "調整參考資料面板寬度"
+  }
+}
