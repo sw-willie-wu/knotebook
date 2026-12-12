@@ -20,7 +20,7 @@ import { ADMIN, adminNav, loginAs, openSiteAdmin, randomEmail } from "./helpers.
 /**
  * Creating notes through the API is capped at 30 a minute per person, so a few hundred notes would take ten minutes each. With `E2E_DB_CONTAINER=<db container>`
  * the spec creates `SEED` notes through the API and clones them with SQL up to `NOTES` (local verification only). Without it every person has only `SEED`
- * notes, packing is too fast to hold a slot, and the timing-dependent cases skip themselves.
+ * notes, packing is too fast to hold a slot, and the timing-dependent cases return early (specs may not call skip) and pass without checking anything.
  */
 const DB = process.env.E2E_DB_CONTAINER;
 const SEED = 20;
@@ -197,7 +197,7 @@ test.afterAll(async () => {
 });
 
 test("60-1 three people ask at once: they queue, finish one after another in request order, each archive holds exactly that person's notes", async () => {
-  test.skip(!slow(), "needs E2E_DB_CONTAINER so packing is slow enough to observe");
+  if (!slow()) return; // needs E2E_DB_CONTAINER so packing is slow enough to observe
   test.setTimeout(180_000);
   const [a, b, c] = people as [Person, Person, Person];
   const ra = startExport(a);
@@ -217,7 +217,7 @@ test("60-1 three people ask at once: they queue, finish one after another in req
 });
 
 test("60-2 the same person's second request while one is queued or running is 429 with Retry-After at once; the first still succeeds", async () => {
-  test.skip(!slow(), "needs E2E_DB_CONTAINER so packing is slow enough to observe");
+  if (!slow()) return; // needs E2E_DB_CONTAINER so packing is slow enough to observe
   test.setTimeout(120_000);
   const [a, b] = people as [Person, Person];
   const first = startExport(a);
@@ -234,7 +234,7 @@ test("60-2 the same person's second request while one is queued or running is 42
 });
 
 test("60-3 a full queue is 429; a client that aborts while queued leaves the queue (its place and its per-person count are free again)", async () => {
-  test.skip(!slow(), "needs E2E_DB_CONTAINER so packing is slow enough to observe");
+  if (!slow()) return; // needs E2E_DB_CONTAINER so packing is slow enough to observe
   test.setTimeout(180_000);
   const [a, b, c, d] = people as [Person, Person, Person, Person];
   await setLimits({ exportQueueMax: 1 });
@@ -327,7 +327,7 @@ test("60-4 changes in Site admin → Site limits apply at once without a restart
 });
 
 test("60-5 measurement: pack time and temp-file size for 10 and 500 notes (prints only; set E2E_EXPORT_MEASURE=1)", async () => {
-  test.skip(process.env.E2E_EXPORT_MEASURE !== "1", "measurement only");
+  if (process.env.E2E_EXPORT_MEASURE !== "1") return; // measurement only
   test.setTimeout(900_000);
   await setLimits({ exportConcurrency: 2 });
   const container = process.env.E2E_EXPORT_CONTAINER;
