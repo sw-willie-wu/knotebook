@@ -124,6 +124,16 @@ describe("space items api", () => {
     expect(calls[0]).toMatchObject({ method: "GET", url: "/api/space-items/i1/referrers" });
   });
 
+  it("library writes refresh an item's open referrers list", async () => {
+    const { wrapper } = setup();
+    const calls = stubFetch(200, { notes: [], hiddenCount: 0 });
+    const referrers = renderHook(() => useItemReferrers("i1", true), { wrapper });
+    await waitFor(() => expect(referrers.result.current.isSuccess).toBe(true));
+    const rename = renderHook(() => useRenameLink(), { wrapper });
+    await act(() => rename.result.current.mutateAsync({ itemId: "i1", title: "t" }));
+    await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.url.endsWith("/referrers"))).toHaveLength(2));
+  });
+
   it("uploads to the group's files path", async () => {
     const sent: Array<{ method: string; url: string }> = [];
     class FakeXhr {

@@ -224,6 +224,7 @@ describe("group tag management (/groups/:id/tags)", () => {
       ["Members", `/groups/${GROUP_ADMIN.id}`],
       ["Roles", `/groups/${GROUP_ADMIN.id}/roles`],
       ["Tags", `/groups/${GROUP_ADMIN.id}/tags`],
+      ["References", `/groups/${GROUP_ADMIN.id}/references`],
       ["Storage", `/groups/${GROUP_ADMIN.id}/storage`],
       ["About", `/groups/${GROUP_ADMIN.id}/about`],
     ]);
@@ -267,14 +268,15 @@ describe("Settings navigation", () => {
     vi.unstubAllGlobals();
   });
 
-  it("has a Tags item between Storage and Groups that opens /settings/tags", async () => {
+  it("has a Tags item between Storage and References that opens /settings/tags", async () => {
     renderGroupRoute("/settings/storage", tagsFetch({ tags: [WORK] }));
     const nav = await screen.findByRole("navigation", { name: "Settings" });
     const labels = within(nav).getAllByRole("link").map((link) => link.textContent?.replace(/\d+$/, ""));
     const tags = labels.indexOf("Tags");
     expect(tags).toBeGreaterThan(-1);
     expect(labels[tags - 1]).toBe("Storage");
-    expect(labels[tags + 1]).toBe("Groups");
+    expect(labels[tags + 1]).toBe("References");
+    expect(labels[tags + 2]).toBe("Groups");
     const link = within(nav).getByRole("link", { name: "Tags" });
     expect(link).toHaveAttribute("href", "/settings/tags");
     fireEvent.click(link);

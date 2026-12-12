@@ -469,6 +469,7 @@
       "label": "Group",
       "members": "Members",
       "roles": "Roles",
+      "references": "References",
       "storage": "Storage",
       "about": "About"
     },
@@ -513,6 +514,7 @@
       "login": "Sign-in",
       "authorization": "Authorization",
       "groups": "Groups",
+      "references": "References",
       "storage": "Storage",
       "about": "About"
     }

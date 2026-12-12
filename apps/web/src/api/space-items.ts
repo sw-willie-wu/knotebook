@@ -98,9 +98,12 @@ export function useDeleteSpaceItem() {
   });
 }
 
+const spaceItemReferrersKey = (itemId: string | null) => ["space-items", "referrers", itemId] as const;
+
 export function useItemReferrers(itemId: string | null, enabled: boolean) {
   return useQuery({
-    queryKey: ["space-item-referrers", itemId] as const,
+    // Under the library prefix so every library write that invalidates `["space-items"]` refreshes an open list too.
+    queryKey: [...spaceItemReferrersKey(itemId)] as const,
     queryFn: ({ signal }) => api<SpaceItemReferrersDto>(`${itemBase(itemId!)}/referrers`, { signal }),
     enabled: enabled && itemId !== null,
   });
