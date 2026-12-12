@@ -23,16 +23,16 @@ function errorMessage(t: (key: string, opts?: Record<string, unknown>) => string
  * The server groups by `uploads.charged_to_id` (who is charged): an upload into a group note charges the uploader;
  * moving or copying a note in charges whoever did it (a move includes all its attachments, a copy only those copied).
  * Deleted accounts collapse into one `userId: null` row. The percentage
- * denominator is the sum of the five file kinds in `byKind`, without notes: member bytes are charged uploads, which note content never is.
+ * denominator is the sum of the five file kinds in `byKind` plus the space files, without notes: member bytes are charged uploads, which note content never is.
  * Row spacing and borders match the settings table without switching to it, to keep the progress-bar grid.
  */
 function ByMemberGroup({ usage }: { usage: GroupStorageUsageDto }) {
   const { t } = useTranslation();
-  const total = STORAGE_KINDS.reduce((sum, kind) => sum + usage.byKind[kind], 0);
+  const total = STORAGE_KINDS.reduce((sum, kind) => sum + usage.byKind[kind], 0) + usage.spaceFileBytes;
   const rows = usage.byMember.filter((row) => row.bytes > 0);
   return (
     <SettingsGroup title={t("groups.storage.byMember")} description={t("groups.storage.byMemberDescription")}>
-      {rows.length === 0 ? (
+      {rows.length === 0 && usage.spaceFileBytes === 0 ? (
         <p className="text-sm text-muted-foreground">{t("groups.storage.byMemberEmpty")}</p>
       ) : (
         <ul>
@@ -57,6 +57,15 @@ function ByMemberGroup({ usage }: { usage: GroupStorageUsageDto }) {
               </li>
             );
           })}
+          {usage.spaceFileBytes > 0 && (
+            <li data-testid="by-member-space-files" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border py-2.5 text-sm">
+              <p className="truncate">{t("settings.storage.kinds.spaceFiles")}</p>
+              <span className="tabular-nums text-muted-foreground">{formatBytes(usage.spaceFileBytes)}</span>
+              <div className="col-span-2 h-1.5 rounded-full bg-brand-soft">
+                <div data-testid="by-member-bar" className="h-1.5 rounded-full bg-brand" style={{ width: `${(usage.spaceFileBytes / total) * 100}%` }} />
+              </div>
+            </li>
+          )}
         </ul>
       )}
     </SettingsGroup>
@@ -97,7 +106,7 @@ export function GroupStorageSection() {
   return (
     <SettingsPage title={t("groups.nav.storage")}>
       <StorageUsageGroup title={t("settings.storage.usageTitle")} query={query} />
-      <StorageByKindGroup byKind={query.data?.byKind} noteBytes={query.data?.content?.noteBytes} pending={query.isPending} />
+      <StorageByKindGroup byKind={query.data?.byKind} noteBytes={query.data?.content?.noteBytes} spaceFileBytes={query.data?.spaceFileBytes} pending={query.isPending} />
       {query.data && <ByMemberGroup usage={query.data} />}
       <GroupAutoVersionsGroup group={group} content={query.data?.content} pending={query.isPending} />
     </SettingsPage>

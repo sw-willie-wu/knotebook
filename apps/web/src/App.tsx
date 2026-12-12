@@ -61,6 +61,9 @@ const SettingsStorageUsageSection = lazy(() =>
 const PersonalTagsSection = lazy(() =>
   import("./settings/TagsSection").then(m => ({ default: m.PersonalTagsSection })),
 );
+const PersonalReferencesSection = lazy(() =>
+  import("./settings/SpaceLibrarySection").then(m => ({ default: m.PersonalReferencesSection })),
+);
 const SettingsGroupsOverview = lazy(() =>
   import("./settings/SettingsGroupsOverview").then(m => ({ default: m.SettingsGroupsOverview })),
 );
@@ -75,6 +78,9 @@ const GroupRolesSection = lazy(() =>
 );
 const GroupTagsSection = lazy(() =>
   import("./components/groups/GroupSections").then(m => ({ default: m.GroupTagsSection })),
+);
+const GroupReferencesSection = lazy(() =>
+  import("./components/groups/GroupSections").then(m => ({ default: m.GroupReferencesSection })),
 );
 const GroupStorageSection = lazy(() =>
   import("./components/groups/GroupSections").then(m => ({ default: m.GroupStorageSection })),
@@ -300,6 +306,7 @@ export function AppRoutes() {
               {/* Personal storage usage. */}
               <Route path="/settings/storage" element={<SettingsStorageUsageSection />} />
               <Route path="/settings/tags" element={<PersonalTagsSection />} />
+              <Route path="/settings/references" element={<PersonalReferencesSection />} />
               {/* Read-only, any logged-in user. */}
               <Route path="/settings/groups" element={<SettingsGroupsOverview />} />
               <Route path="/settings/about" element={<SettingsAboutSection />} />
@@ -309,6 +316,7 @@ export function AppRoutes() {
               <Route index element={<GroupMembersSection />} />
               <Route path="roles" element={<GroupRolesSection />} />
               <Route path="tags" element={<GroupTagsSection />} />
+              <Route path="references" element={<GroupReferencesSection />} />
               <Route path="storage" element={<GroupStorageSection />} />
               <Route path="about" element={<GroupAboutSection />} />
               <Route path="*" element={<GroupSubpathRedirect />} />

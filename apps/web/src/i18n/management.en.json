@@ -585,7 +585,8 @@
         "audio": "Audio",
         "video": "Video",
         "document": "Documents",
-        "other": "Other"
+        "other": "Other",
+        "spaceFiles": "Space files"
       },
       "currentBackups": "Current backups",
       "versionsTitle": "Version history",

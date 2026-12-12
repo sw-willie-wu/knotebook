@@ -109,6 +109,7 @@ export function MoveConfirmDialog({
         <li>{t("select.moveRemovesShares")}</li>
         <li>{t("select.moveClosesPublicLinks")}</li>
         <li>{t("select.moveUrlChange")}</li>
+        <li>{t("select.moveSpaceFiles")}</li>
         <li>{t("select.moveOwnership")}</li>
         <li>{keepHistory ? t("select.moveKeepVersionsHint") : t("select.moveClearsVersions")}</li>
       </ul>

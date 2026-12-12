@@ -34,6 +34,7 @@
     "moveRemovesShares": "Any per-person sharing is removed; anyone not in the group loses access.",
     "moveClosesPublicLinks": "Any public links are turned off.",
     "moveUrlChange": "Their addresses change to /g/…; the old addresses forward to the new ones for a month.",
+    "moveSpaceFiles": "If other notes use these notes' attachments, people without access after the move can't see them there. The notes, files and links they reference don't move with them.",
     "moveOwnership": "You will no longer own them — what you can do with them then depends on your role in the group.",
     "moveClearsVersions": "Their version history and comments are cleared and don't come back.",
     "moveKeepVersions": "Bring their version history and comments along",

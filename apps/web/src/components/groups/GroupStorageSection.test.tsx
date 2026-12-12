@@ -10,7 +10,7 @@ const USAGE = {
   usedBytes: 4 * 1048576,
   quotaBytes: 10 * 1048576,
   planName: "Team",
-  byKind: { image: 2 * 1048576, audio: 0, video: 1048576, document: 0, other: 0 }, content: { noteBytes: 0, historyBytes: 0 },
+  byKind: { image: 2 * 1048576, audio: 0, video: 1048576, document: 0, other: 0 }, content: { noteBytes: 0, historyBytes: 0 }, spaceFileBytes: 0,
   byMember: [
     { userId: "u-bob", handle: "bob", displayName: "Bob", bytes: 2 * 1048576 },
     { userId: null, handle: null, displayName: null, bytes: 1048576 },
@@ -45,6 +45,28 @@ describe("GroupStorageSection (/groups/:id/storage, #247)", () => {
     // by-member ignores notes: bob's 2 MB / 3 MB
     const memberBar = within(dialog).getAllByTestId("by-member-row")[0]!.querySelector<HTMLElement>("[data-testid='by-member-bar']")!;
     expect(parseFloat(memberBar.style.width)).toBeCloseTo(66.667, 2);
+  });
+
+  it("space files get their own by-type row and by-member row, and both share denominators include them", async () => {
+    const { dialog } = await openStorage(GROUP_ADMIN, { ...USAGE, usedBytes: 4 * 1048576, spaceFileBytes: 1048576 });
+    const row = await within(dialog).findByTestId("by-kind-spaceFiles");
+    expect(within(row).getByText("Space files")).toBeInTheDocument();
+    expect(within(row).getByText("1 MB")).toBeInTheDocument();
+    // image 2 MB / (kinds 3 MB + space files 1 MB)
+    expect(parseFloat((within(dialog).getByTestId("by-kind-bar-image") as HTMLElement).style.width)).toBeCloseTo(50, 2);
+    const memberRow = within(dialog).getByTestId("by-member-space-files");
+    expect(within(memberRow).getByText("Space files")).toBeInTheDocument();
+    expect(parseFloat(within(memberRow).getByTestId("by-member-bar").style.width)).toBeCloseTo(25, 2);
+    const shown = [...within(dialog).getAllByTestId("by-member-row"), memberRow].map((el) => el.textContent ?? "").join(" ");
+    expect(shown).toContain("2 MB");
+    expect(within(dialog).queryByText("This group's notes have no files yet.")).not.toBeInTheDocument();
+  });
+
+  it("no member rows but space files: the space files row shows instead of the empty message", async () => {
+    const { dialog } = await openStorage(GROUP_ADMIN, { ...EMPTY_GROUP_USAGE, usedBytes: 1048576, spaceFileBytes: 1048576 });
+    const row = await within(dialog).findByTestId("by-member-space-files");
+    expect(within(row).getByText("1 MB")).toBeInTheDocument();
+    expect(within(dialog).queryByText("This group's notes have no files yet.")).not.toBeInTheDocument();
   });
 
   it("usage plus the notes row and the four always-shown by-kind rows are present (including rows of 0)", async () => {
