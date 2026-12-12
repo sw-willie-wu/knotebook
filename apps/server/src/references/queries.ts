@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/pg-core";
+import { unionAll, type AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   canonicalNotePath,
   kindOfMime,
@@ -34,6 +34,13 @@ export class InvalidCursorError extends Error {
   }
 }
 
+/** The note was purged after the caller's access check; routes answer it as they answer a note that doesn't exist. */
+export class ReferenceNoteGoneError extends Error {
+  constructor() {
+    super("The note no longer exists.");
+  }
+}
+
 const CANDIDATE_LIMIT = 50;
 // One IN list per statement stays far below the 65535 parameter cap.
 const ID_CHUNK = 5000;
@@ -50,7 +57,7 @@ async function visibleTargetsChunked(db: Db, viewerId: string, ids: readonly str
 
 async function loadNoteSpace(db: Db, noteId: string): Promise<StorageSpace> {
   const [row] = await db.select({ ownerId: notes.ownerId, groupId: notes.groupId }).from(notes).where(eq(notes.id, noteId)).limit(1);
-  if (row === undefined) throw new Error(`loadNoteSpace: note ${noteId} does not exist`);
+  if (row === undefined) throw new ReferenceNoteGoneError();
   return spaceOfNote(row);
 }
 
@@ -173,9 +180,13 @@ async function withCursorCast<T>(cursor: string | undefined, run: () => Promise<
   }
 }
 
-const TIMESTAMP_CURSOR = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?([+-]\d\d(:?\d\d)?)?$/;
+// Also accepts the `::text` form earlier versions issued (space separator, `+00` offset), so cursors a client already holds keep working.
+const TIMESTAMP_CURSOR = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d(:?\d\d)?)?$/;
 const INTEGER_CURSOR = /^\d+$/;
 const ANY_CURSOR = /^[\s\S]*$/;
+
+// Not `::text`: that follows the session's DateStyle, and a non-ISO style would issue cursors TIMESTAMP_CURSOR refuses.
+const cursorTimestamp = (column: AnyPgColumn) => sql<string>`to_char(${column} at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 const itemColumns = {
   id: spaceItems.id, kind: spaceItems.kind, fileName: spaceItems.fileName, mime: spaceItems.mime, size: spaceItems.size,
@@ -263,7 +274,7 @@ export async function listSpaceItemsWithCursors(
     conds.push(descending ? sql`(${sortExpr}, ${spaceItems.id}) < (${typed}, ${c.id}::uuid)` : sql`(${sortExpr}, ${spaceItems.id}) > (${typed}, ${c.id}::uuid)`);
   }
   const rows = await withCursorCast(opts.cursor, () => db
-    .select({ ...itemColumns, sortValue: sql<string>`(${sortExpr})::text` })
+    .select({ ...itemColumns, sortValue: opts.sort === "created" ? cursorTimestamp(spaceItems.createdAt) : sql<string>`(${sortExpr})::text` })
     .from(spaceItems)
     .leftJoin(users, eq(users.id, spaceItems.createdBy))
     .where(and(...conds))
@@ -276,13 +287,20 @@ export async function listSpaceItemsWithCursors(
   };
 }
 
-export async function listItemReferrers(db: Db, viewerId: string, itemId: string): Promise<SpaceItemReferrersDto> {
-  const refs = await db
-    .select({ id: notes.id, trashedAt: notes.deletedAt })
+export async function listItemReferrers(db: Db, viewerId: string, itemId: string, opts: { cursor?: string; limit: number }): Promise<SpaceItemReferrersDto> {
+  const conds: SQL[] = [eq(noteReferences.targetItemId, itemId)];
+  if (opts.cursor !== undefined) {
+    const c = decodeCursor(opts.cursor, TIMESTAMP_CURSOR);
+    conds.push(sql`(${noteReferences.addedAt}, ${noteReferences.id}) > (${c.value}::timestamptz, ${c.id}::uuid)`);
+  }
+  const rows = await withCursorCast(opts.cursor, () => db
+    .select({ id: notes.id, trashedAt: notes.deletedAt, refId: noteReferences.id, addedText: cursorTimestamp(noteReferences.addedAt) })
     .from(noteReferences)
     .innerJoin(notes, eq(notes.id, noteReferences.noteId))
-    .where(eq(noteReferences.targetItemId, itemId))
-    .orderBy(asc(noteReferences.addedAt), asc(noteReferences.id));
+    .where(and(...conds))
+    .orderBy(asc(noteReferences.addedAt), asc(noteReferences.id))
+    .limit(opts.limit + 1));
+  const refs = rows.slice(0, opts.limit);
   const live = refs.filter(r => r.trashedAt === null).map(r => r.id);
   const trashed = refs.filter(r => r.trashedAt !== null).map(r => r.id);
   const visible = await visibleTargetsChunked(db, viewerId, live);
@@ -308,7 +326,8 @@ export async function listItemReferrers(db: Db, viewerId: string, itemId: string
     else if (withTrashRight.has(r.id)) out.push({ id: r.id, title: withTrashRight.get(r.id)!, path: r.id, trashed: true });
     else hiddenCount++;
   }
-  return { notes: out, hiddenCount };
+  const last = refs[refs.length - 1];
+  return { notes: out, hiddenCount, nextCursor: rows.length > opts.limit && last !== undefined ? encodeCursor(last.addedText, last.refId) : null };
 }
 
 export interface ReferenceTargetLookup {
@@ -437,7 +456,7 @@ export async function listReferenceEvents(
       id: noteReferenceEvents.id, userId: noteReferenceEvents.userId, tokenId: noteReferenceEvents.tokenId, agentLabelSnapshot: noteReferenceEvents.agentLabel,
       action: noteReferenceEvents.action, source: noteReferenceEvents.source, targetKind: noteReferenceEvents.targetKind, targetId: noteReferenceEvents.targetId,
       revertOf: noteReferenceEvents.revertOf, revertedAt: noteReferenceEvents.revertedAt, createdAt: noteReferenceEvents.createdAt,
-      createdText: sql<string>`${noteReferenceEvents.createdAt}::text`, handle: users.handle, tokenName: apiTokens.name, tokenLabel: apiTokens.agentLabel,
+      createdText: cursorTimestamp(noteReferenceEvents.createdAt), handle: users.handle, tokenName: apiTokens.name, tokenLabel: apiTokens.agentLabel,
     })
     .from(noteReferenceEvents)
     .innerJoin(users, eq(users.id, noteReferenceEvents.userId))

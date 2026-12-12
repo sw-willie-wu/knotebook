@@ -103,7 +103,9 @@ export interface SpaceItemsPageDto {
 
 export interface SpaceItemReferrersDto {
   notes: Array<{ id: string; title: string; path: string; trashed: boolean }>;
+  /** Referencing notes on this page that you can't see. */
   hiddenCount: number;
+  nextCursor: string | null;
 }
 
 export type ReferenceEventAction = "add" | "remove" | "upload" | "add_link" | "revert";

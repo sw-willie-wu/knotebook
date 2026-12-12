@@ -704,7 +704,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       uploadsDir: deps.uploadsDir,
       storageLockTimeoutMs,
       // bearerMiss and tokenRead are the same instances the uploads routes use, so one user has one budget.
-      limiters: { edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
+      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
       groupTestHook: deps.groupTestHook,
     })
   );

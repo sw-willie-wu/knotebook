@@ -233,6 +233,7 @@ describe("SpaceLibrarySection", () => {
             { id: "n2", title: "Old note", path: "n2", trashed: true },
           ],
           hiddenCount: 3,
+          nextCursor: null,
         });
       }
       if (c.method === "DELETE" && c.url === "/api/space-items/f1") return json(204);
@@ -259,13 +260,57 @@ describe("SpaceLibrarySection", () => {
   it("an item expands to the notes that reference it", async () => {
     stub((c) => {
       if (c.url.startsWith("/api/spaces/me/items?")) return list([fileItem()]);
-      if (c.url === "/api/space-items/f1/referrers") return json(200, { notes: [], hiddenCount: 2 });
+      if (c.url === "/api/space-items/f1/referrers") return json(200, { notes: [], hiddenCount: 2, nextCursor: null });
       return null;
     });
     renderSection();
     await screen.findByText("plan.pdf");
     fireEvent.click(screen.getByRole("button", { name: "Referenced by" }));
     expect(await screen.findByText("2 more notes you can't access")).toBeInTheDocument();
+  });
+
+  it("the referrers list loads later pages on Show more and adds up the hidden notes", async () => {
+    stub((c) => {
+      if (c.url.startsWith("/api/spaces/me/items?")) return list([fileItem()]);
+      if (c.url === "/api/space-items/f1/referrers") {
+        return json(200, { notes: [{ id: "n1", title: "Alpha note", path: "/n/alice/alpha", trashed: false }], hiddenCount: 1, nextCursor: "c1" });
+      }
+      if (c.url === "/api/space-items/f1/referrers?cursor=c1") {
+        return json(200, { notes: [{ id: "n2", title: "Beta note", path: "/n/alice/beta", trashed: false }], hiddenCount: 2, nextCursor: null });
+      }
+      return null;
+    });
+    renderSection();
+    await screen.findByText("plan.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Referenced by" }));
+    expect(await screen.findByRole("link", { name: "Alpha note" })).toBeInTheDocument();
+    expect(screen.getByText("1 or more notes you can't access")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Beta note" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByRole("link", { name: "Beta note" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Alpha note" })).toBeInTheDocument();
+    expect(screen.getByText("3 more notes you can't access")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+
+  it("the delete dialog says the hidden count is a lower bound while more referrers remain", async () => {
+    stub((c) => {
+      if (c.url.startsWith("/api/spaces/me/items?")) return list([fileItem()]);
+      if (c.url === "/api/space-items/f1/referrers") return json(200, { notes: [], hiddenCount: 50, nextCursor: "c1" });
+      if (c.url === "/api/space-items/f1/referrers?cursor=c1") return json(200, { notes: [], hiddenCount: 4, nextCursor: null });
+      return null;
+    });
+    renderSection();
+    await screen.findByText("plan.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Delete: plan.pdf" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("50 or more notes you can't access")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show more" }));
+    expect(await within(dialog).findByText("54 more notes you can't access")).toBeInTheDocument();
+
+    await i18n.changeLanguage("zh-TW");
+    expect(await within(dialog).findByText("另有 54 篇無法存取")).toBeInTheDocument();
   });
 
   it("uses the group's library path for a group space", async () => {

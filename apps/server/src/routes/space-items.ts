@@ -5,7 +5,7 @@
  * The file download is the exception: like attachment downloads it answers 403 for an item that exists but can't be read, and it also
  * serves non-members through a same-space note that references the file (`?note=`). Besides the session it takes a `space_file_download`
  * transfer token, which is bound to one file and one note and accepts no query parameters.
- * Writes count against `edit`, uploads against `upload`, each after the access check.
+ * The list and the referrers count against `contentRead`, writes against `edit`, uploads against `upload`, each after the access check.
  */
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -36,6 +36,7 @@ import {
   SPACE_ITEM_DELETE_FORBIDDEN_MESSAGE,
   SPACE_ITEM_NOT_A_LINK_MESSAGE,
   SPACE_ITEM_NOT_FOUND_MESSAGE,
+  TOO_MANY_READS_MESSAGE,
   TOO_MANY_REQUESTS_MESSAGE,
   TOO_MANY_WRITES_MESSAGE,
 } from "../references/messages.js";
@@ -54,7 +55,7 @@ export interface SpaceItemsRouteDeps {
   gate: UserGate;
   uploadsDir: string;
   storageLockTimeoutMs: number;
-  limiters: { edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter };
+  limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
 }
 
@@ -70,6 +71,12 @@ const listQuerySchema = z
     sort: z.enum(["created", "size", "title"]).optional(),
     cursor: z.string().optional(),
     referencedBy: z.string().optional(),
+    limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(PAGE_SIZE_MAX)).optional(),
+  })
+  .strict();
+const referrersQuerySchema = z
+  .object({
+    cursor: z.string().optional(),
     limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(PAGE_SIZE_MAX)).optional(),
   })
   .strict();
@@ -115,6 +122,12 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
       return null;
     }
 
+    function allowRead(request: FastifyRequest, reply: FastifyReply): boolean {
+      if (deps.limiters.contentRead.consume(request.user!.id)) return true;
+      sendError(reply, 429, "too_many_requests", TOO_MANY_READS_MESSAGE);
+      return false;
+    }
+
     function allowWrite(request: FastifyRequest, reply: FastifyReply): boolean {
       if (deps.limiters.edit.consume(request.user!.id)) return true;
       sendError(reply, 429, "too_many_requests", TOO_MANY_WRITES_MESSAGE);
@@ -138,6 +151,7 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
         if (referencedBy !== undefined && (!UUID_RE.test(referencedBy) || (await resolveNoteAccess(deps.db, request.user!.id, referencedBy)).role === "none")) {
           return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
         }
+        if (!allowRead(request, reply)) return reply;
         try {
           return reply.send(await listSpaceItems(deps.db, request.user!.id, space, {
             ...filters,
@@ -258,7 +272,15 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
     app.get("/api/space-items/:id/referrers", { preHandler: app.authenticate }, async (request, reply) => {
       const item = await memberItem(request, reply);
       if (item === null) return reply;
-      return reply.send(await listItemReferrers(deps.db, request.user!.id, item.id));
+      const query = referrersQuerySchema.safeParse(request.query ?? {});
+      if (!query.success) return sendError(reply, 400, "invalid_body", INVALID_QUERY);
+      if (!allowRead(request, reply)) return reply;
+      try {
+        return reply.send(await listItemReferrers(deps.db, request.user!.id, item.id, { cursor: query.data.cursor, limit: query.data.limit ?? PAGE_SIZE_DEFAULT }));
+      } catch (err) {
+        if (err instanceof InvalidCursorError) return sendError(reply, 400, "invalid_body", INVALID_CURSOR_MESSAGE);
+        throw err;
+      }
     });
 
     app.get("/api/space-items/:id/file", { preHandler: fileAuth }, async (request, reply) => {

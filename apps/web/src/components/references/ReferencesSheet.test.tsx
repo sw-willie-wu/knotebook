@@ -71,6 +71,30 @@ describe("ReferencesSheet", () => {
     await waitFor(() => expect(screen.queryByTestId("references-sheet")).toBeNull());
   });
 
+  it("Esc while a link is typed keeps the sheet and the text; with the form empty it closes", async () => {
+    renderHost();
+    fireEvent.click(screen.getByText("host-open"));
+    const sheet = await screen.findByTestId("references-sheet");
+    await within(sheet).findByText("Plan");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Add link" }));
+    const url = within(sheet).getByRole("textbox", { name: "Address" });
+    const title = within(sheet).getByRole("textbox", { name: "Title (optional)" });
+    url.focus();
+    fireEvent.change(url, { target: { value: "https://example.com/draft" } });
+    fireEvent.keyDown(url, { key: "Escape" });
+    expect(screen.getByTestId("references-sheet")).toBeInTheDocument();
+    expect(url).toHaveValue("https://example.com/draft");
+    // The typed address is in the other field: leaving the title field with Esc would lose it all the same.
+    title.focus();
+    fireEvent.keyDown(title, { key: "Escape" });
+    expect(screen.getByTestId("references-sheet")).toBeInTheDocument();
+    expect(url).toHaveValue("https://example.com/draft");
+
+    fireEvent.change(url, { target: { value: "" } });
+    fireEvent.keyDown(title, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("references-sheet")).toBeNull());
+  });
+
   it("every control in the sheet content is at least 44px (h-11) and drag-and-drop is not offered", async () => {
     renderHost();
     fireEvent.click(screen.getByText("host-open"));

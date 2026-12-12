@@ -30,6 +30,13 @@ export function ReferencesSheet({ returnFocusRef, ...contentProps }: { returnFoc
           data-testid="references-sheet"
           className={`fixed inset-0 z-50 flex flex-col bg-card outline-none ${SAFE_INSETS}`}
           aria-describedby={undefined}
+          // Same rule as the comments sheet: Esc while a link is typed would throw it away with the sheet. The whole form counts, so leaving
+          // the empty title field doesn't lose the address typed above it.
+          onEscapeKeyDown={(event) => {
+            const active = document.activeElement;
+            const form = active instanceof HTMLInputElement || active instanceof HTMLButtonElement ? active.form : null;
+            if (form !== null && [...form.querySelectorAll("input")].some((input) => input.value !== "")) event.preventDefault();
+          }}
           onCloseAutoFocus={(event) => {
             const target = returnFocus?.isConnected ? returnFocus : returnFocusRef?.current;
             if (!target?.isConnected) return;

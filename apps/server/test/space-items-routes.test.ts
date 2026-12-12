@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
+import { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { MAX_SPACE_LINKS } from "@knotebook/shared";
-import type { Db } from "../src/db/index.js";
+import { createDb, type Db } from "../src/db/index.js";
 import { noteReferences, spaceItems } from "../src/db/schema.js";
+import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { uploadFilePath } from "../src/uploads/service.js";
 import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
-import { buildTestApp } from "./helpers.js";
+import { buildTestApp, freshDb, freshLimiters } from "./helpers.js";
 import { filesIn, pngOf, QUOTA_BOUNDARY } from "./storage-helpers.js";
 import { markTrashed } from "./trash-helpers.js";
 
@@ -45,6 +47,22 @@ async function seedItem(
 
 const cursorOf = (value: string) => Buffer.from(`${value}|${randomUUID()}`, "utf8").toString("base64url");
 const ids = (res: LightMyRequestResponse): string[] => res.json().items.map((i: { id: string }) => i.id);
+
+/** Follows `nextCursor` to the end; a cursor chain that doesn't end fails instead of hanging. */
+async function allPages(app: FastifyInstance, userId: string, url: (cursor: string | null) => string): Promise<Array<Record<string, unknown>>> {
+  const pages = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < 20; i++) {
+    const res = await call(app, userId, "GET", url(cursor));
+    expect(res.statusCode, res.body).toBe(200);
+    const body = res.json() as Record<string, unknown>;
+    pages.push(body);
+    expect(body.nextCursor, "nextCursor").toBeDefined();
+    cursor = body.nextCursor as string | null;
+    if (cursor === null) return pages;
+  }
+  throw new Error("more than 20 pages");
+}
 
 /** alice: built-in member (library member, no delete); bob: group admin; carol: read-only role; dave: outsider. */
 async function groupScene(db: Db) {
@@ -261,10 +279,137 @@ describe("GET /api/space-items/:id/referrers", () => {
 
     const res = await call(app, alice.id, "GET", `/api/space-items/${item}/referrers`);
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toEqual({ notes: [{ id: live.id, title: "Live", path: expect.any(String), trashed: false }], hiddenCount: 2 });
+    expect(res.json()).toEqual({ notes: [{ id: live.id, title: "Live", path: expect.any(String), trashed: false }], hiddenCount: 2, nextCursor: null });
     expect((await call(app, carol.id, "GET", `/api/space-items/${item}/referrers`)).statusCode).toBe(403);
     expect((await call(app, alice.id, "GET", `/api/space-items/${randomUUID()}/referrers`)).statusCode).toBe(404);
     expect((await call(app, alice.id, "GET", "/api/space-items/nope/referrers")).statusCode).toBe(404);
+  });
+
+  it("pages in the order the references were added; each page counts its own hidden notes; bad limits and cursors are 400", async () => {
+    const { app, db } = await buildTestApp();
+    const { alice, g, space } = await groupScene(db);
+    const item = await seedItem(db, space, { url: "https://a.example/" });
+    const eve = await seedUser(db);
+    const [first, second] = await Promise.all([seedNote(db, { groupId: g.id }, { title: "First" }), seedNote(db, { groupId: g.id }, { title: "Second" })]);
+    const foreign = await seedNote(db, { ownerId: eve.id }, { title: "Foreign" });
+    const order = [first.id, foreign.id, second.id];
+    for (const [i, noteId] of order.entries()) {
+      await db.insert(noteReferences).values({ noteId, targetItemId: item, addedBy: alice.id, addedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)) });
+    }
+    const base = `/api/space-items/${item}/referrers`;
+
+    const pages = await allPages(app, alice.id, c => `${base}?limit=2${c === null ? "" : `&cursor=${c}`}`);
+    expect(pages.map(p => [(p.notes as Array<{ id: string }>).map(n => n.id), p.hiddenCount])).toEqual([[[first.id], 1], [[second.id], 0]]);
+
+    for (const q of ["limit=0", "limit=101", "limit=x", "cursor=%25%25%25", `cursor=${cursorOf("2026-13-45 99:99:99")}`, `cursor=${cursorOf("yesterday")}`, "other=1"]) {
+      const res = await call(app, alice.id, "GET", `${base}?${q}`);
+      expect(res.statusCode, q).toBe(400);
+      expect(res.json().error.code, q).toBe("invalid_body");
+    }
+  });
+});
+
+describe("GET /api/space-items/:id/referrers: references added at the same moment", () => {
+  it("limit=1 pages through all of them once each, ordered by reference id", async () => {
+    const { app, db } = await buildTestApp();
+    const alice = await seedUser(db);
+    const item = await seedItem(db, { kind: "user", id: alice.id }, { url: "https://a.example/" });
+    const sameMoment = new Date(Date.UTC(2026, 0, 1));
+    const noteIds: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const n = await seedNote(db, { ownerId: alice.id });
+      await db.insert(noteReferences).values({ noteId: n.id, targetItemId: item, addedBy: alice.id, addedAt: sameMoment });
+      noteIds.push(n.id);
+    }
+    const byRefId = (await db.select({ id: noteReferences.id, noteId: noteReferences.noteId }).from(noteReferences).where(eq(noteReferences.targetItemId, item)))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map(r => r.noteId);
+    const pages = await allPages(app, alice.id, c => `/api/space-items/${item}/referrers?limit=1${c === null ? "" : `&cursor=${c}`}`);
+    expect(pages.flatMap(p => (p.notes as Array<{ id: string }>).map(n => n.id))).toEqual(byRefId);
+    expect(new Set(byRefId)).toEqual(new Set(noteIds));
+  });
+});
+
+describe("library reads and the content-read budget", () => {
+  it("the list and the referrers count against contentRead after the access check; refusals before it cost nothing", async () => {
+    const { app, db } = await buildTestApp({ limiters: freshLimiters({ contentRead: new FixedWindowLimiter({ limit: 2, windowMs: 60_000 }) }) });
+    const { alice, dave, g, space } = await groupScene(db);
+    const item = await seedItem(db, space, { url: "https://a.example/" });
+    const base = `/api/spaces/groups/${g.id}/items`;
+
+    expect((await call(app, alice.id, "GET", `/api/spaces/groups/${randomUUID()}/items?kind=link`)).statusCode).toBe(404);
+    expect((await call(app, alice.id, "GET", `/api/space-items/${randomUUID()}/referrers`)).statusCode).toBe(404);
+    expect((await call(app, alice.id, "GET", `${base}?kind=nope`)).statusCode).toBe(400);
+    expect((await call(app, alice.id, "GET", `${base}?kind=link`)).statusCode).toBe(200);
+    expect((await call(app, alice.id, "GET", `/api/space-items/${item}/referrers`)).statusCode).toBe(200);
+    for (const url of [`${base}?kind=link`, `/api/space-items/${item}/referrers`]) {
+      const res = await call(app, alice.id, "GET", url);
+      expect(res.statusCode, url).toBe(429);
+      expect(res.json(), url).toEqual({ error: { code: "too_many_requests", message: "Too many reads. Wait a moment and try again." } });
+    }
+    expect((await call(app, dave.id, "GET", `${base}?kind=link`)).statusCode).toBe(404);
+  });
+});
+
+describe("keyset cursors under a non-ISO DateStyle", () => {
+  it("a cursor in the `::text` form earlier versions issued still pages", async () => {
+    const { app, db } = await buildTestApp();
+    const alice = await seedUser(db);
+    const [newer, older] = [await seedItem(db, { kind: "user", id: alice.id }, { url: "https://a.example/" }), await seedItem(db, { kind: "user", id: alice.id }, { url: "https://b.example/" })];
+    await db.$client.query(`update space_items set created_at = '2026-01-02 03:04:05.123456+00'::timestamptz - (url = 'https://b.example/')::int * interval '1 second' where id = any($1)`, [[newer, older]]);
+    const { text } = (await db.$client.query(`select created_at::text as text from space_items where id = $1`, [newer])).rows[0];
+    expect(text).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.123456[+-]\d\d/);
+    const legacy = Buffer.from(`${text}|${newer}`, "utf8").toString("base64url");
+    const res = await call(app, alice.id, "GET", `/api/spaces/me/items?kind=link&sort=created&cursor=${legacy}`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(ids(res)).toEqual([older]);
+  });
+
+  it("the library list, the referrers and the change log page through every row", async () => {
+    const fresh = await freshDb();
+    // MDY and UTC keep the driver's own timestamp parsing (JavaScript's Date) right, so only the cursors are under test.
+    const pool = new Pool({ connectionString: fresh.url, options: "-c DateStyle=SQL,MDY -c TimeZone=UTC" });
+    try {
+      const shown = (await pool.query(`select current_setting('DateStyle') as style, '2026-01-02 03:04:05.123456+00'::timestamptz::text as text`)).rows[0];
+      expect(shown.style).toBe("SQL, MDY");
+      expect(shown.text).not.toMatch(/^2026-/);
+      const { app, db } = await buildTestApp({ db: createDb(pool) });
+      const alice = await seedUser(db);
+      const space: Space = { kind: "user", id: alice.id };
+      const links: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const id = await seedItem(db, space, { url: `https://${i}.example/` });
+        await pool.query(`update space_items set created_at = '2026-01-02 03:04:05+00'::timestamptz + $2 * interval '1.000001 second' where id = $1`, [id, i]);
+        links.push(id);
+      }
+
+      const listed = await allPages(app, alice.id, c => `/api/spaces/me/items?kind=link&sort=created&limit=1${c === null ? "" : `&cursor=${c}`}`);
+      expect(listed.flatMap(p => (p.items as Array<{ id: string }>).map(i => i.id))).toEqual([...links].reverse());
+
+      const notesReferencing: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const n = await seedNote(db, { ownerId: alice.id });
+        await pool.query(
+          `insert into note_references (note_id, target_item_id, added_by, added_at) values ($1, $2, $3, '2026-01-02 03:04:05+00'::timestamptz + $4 * interval '1.000001 second')`,
+          [n.id, links[0], alice.id, i],
+        );
+        notesReferencing.push(n.id);
+      }
+      const referrers = await allPages(app, alice.id, c => `/api/space-items/${links[0]}/referrers?limit=1${c === null ? "" : `&cursor=${c}`}`);
+      expect(referrers.flatMap(p => (p.notes as Array<{ id: string }>).map(n => n.id))).toEqual(notesReferencing);
+
+      const host = await seedNote(db, { ownerId: alice.id });
+      await pool.query(
+        `insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id, created_at)
+         select $1, $2, 'add', 'web', 'note', gen_random_uuid(), '2026-01-02 03:04:05+00'::timestamptz + g * interval '1.000001 second' from generate_series(1, 51) g`,
+        [host.id, alice.id],
+      );
+      const events = await allPages(app, alice.id, c => `/api/notes/${host.id}/references/events${c === null ? "" : `?cursor=${c}`}`);
+      expect(events).toHaveLength(2);
+      expect(new Set(events.flatMap(p => (p.events as Array<{ id: string }>).map(e => e.id))).size).toBe(51);
+    } finally {
+      await pool.end();
+    }
   });
 });
 

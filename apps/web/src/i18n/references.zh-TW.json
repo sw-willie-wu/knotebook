@@ -41,8 +41,8 @@
       "invalid": "這不是有效的網址。",
       "scheme": "只能加入 http 或 https 連結。",
       "credentials": "連結不能包含使用者名稱或密碼。",
-      "tooLong": "連結最多 2,000 個字元。",
-      "titleInvalid": "標題最多 200 個字元，且不能含不支援的字元。",
+      "tooLong": "連結最多 {{linkUrlMax}} 個字元。",
+      "titleInvalid": "標題最多 {{linkTitleMax}} 個字元，且不能含不支援的字元。",
       "failed": "連結加入失敗。"
     },
     "picker": {

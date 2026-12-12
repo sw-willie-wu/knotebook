@@ -72,6 +72,7 @@ async function seedEvent(
 
 const userSpace = (id: string): Space => ({ kind: "user", id });
 const groupSpace = (id: string): Space => ({ kind: "group", id });
+const PAGE = { limit: 50 };
 
 describe("space library access", () => {
   it("library membership follows the role's own flags, not site admin", async () => {
@@ -342,12 +343,12 @@ describe("reference lists", () => {
     await seedRef(db, trashedOwn.id, { itemId: item }, new Date(t0 + 2));
     await markTrashed(pool, trashedOwn.id, alice.id);
 
-    const bobView = await listItemReferrers(db, bob.id, item);
+    const bobView = await listItemReferrers(db, bob.id, item, PAGE);
     expect(bobView.notes).toEqual([{ id: live.id, title: "Live shared", path: expect.stringMatching(/^\/n\//), trashed: false }]);
     expect(bobView.hiddenCount).toBe(2);
     expect(JSON.stringify(bobView)).not.toContain("Trashed shared");
 
-    const aliceView = await listItemReferrers(db, alice.id, item);
+    const aliceView = await listItemReferrers(db, alice.id, item, PAGE);
     expect(aliceView.notes.map(n => [n.title, n.trashed])).toEqual([["Live shared", false], ["Live hidden", false], ["Trashed shared", true]]);
     expect(aliceView.notes[2]!.path).toBe(trashedOwn.id);
     expect(aliceView.hiddenCount).toBe(0);
@@ -366,9 +367,9 @@ describe("reference lists", () => {
     await seedRef(db, live.id, { itemId: item });
     await seedRef(db, trashed.id, { itemId: item });
     await markTrashed(pool, trashed.id, full!.id);
-    expect((await listItemReferrers(db, full!.id, item)).notes.map(n => [n.title, n.trashed])).toEqual([["Group live", false], ["Group trashed", true]]);
+    expect((await listItemReferrers(db, full!.id, item, PAGE)).notes.map(n => [n.title, n.trashed])).toEqual([["Group live", false], ["Group trashed", true]]);
     for (const v of [editOnly!, reader!]) {
-      const view = await listItemReferrers(db, v.id, item);
+      const view = await listItemReferrers(db, v.id, item, PAGE);
       expect(view.notes.map(n => n.title)).toEqual(["Group live"]);
       expect(view.hiddenCount).toBe(1);
     }

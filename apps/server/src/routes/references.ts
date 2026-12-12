@@ -40,6 +40,7 @@ import {
   listReferenceEvents,
   readNoteReferences,
   readSpaceItem,
+  ReferenceNoteGoneError,
 } from "../references/queries.js";
 import { addLinkReference, addReferences, removeReference, type ReferenceServiceDeps } from "../references/service.js";
 import { isActorTokenRevoked } from "../references/tx/events.js";
@@ -129,10 +130,20 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
       return false;
     }
 
+    function sendReadFailure(reply: FastifyReply, err: unknown): FastifyReply {
+      if (err instanceof InvalidCursorError) return sendError(reply, 400, "invalid_body", INVALID_CURSOR_MESSAGE);
+      if (err instanceof ReferenceNoteGoneError) return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+      throw err;
+    }
+
     app.get("/api/notes/:id/references", { preHandler: app.authenticate }, async (request, reply) => {
       const role = await noteRole(request, reply);
       if (role === null || !allowRead(request, reply)) return reply;
-      return reply.send(await readNoteReferences(deps.db, request.user!.id, noteIdOf(request), role === "edit"));
+      try {
+        return reply.send(await readNoteReferences(deps.db, request.user!.id, noteIdOf(request), role === "edit"));
+      } catch (err) {
+        return sendReadFailure(reply, err);
+      }
     });
 
     app.post("/api/notes/:id/references", { preHandler: app.authenticate }, async (request, reply) => {
@@ -266,8 +277,12 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
       const query = candidatesQuerySchema.safeParse(request.query ?? {});
       if (!query.success) return sendError(reply, 400, "invalid_body", INVALID_QUERY);
       if (!allowRead(request, reply)) return reply;
-      const notes = await listReferenceCandidates(deps.db, request.user!.id, noteIdOf(request), query.data.q ?? "", query.data.limit ?? CANDIDATE_DEFAULT_LIMIT);
-      return reply.send({ notes });
+      try {
+        const notes = await listReferenceCandidates(deps.db, request.user!.id, noteIdOf(request), query.data.q ?? "", query.data.limit ?? CANDIDATE_DEFAULT_LIMIT);
+        return reply.send({ notes });
+      } catch (err) {
+        return sendReadFailure(reply, err);
+      }
     });
 
     app.get("/api/notes/:id/references/events", { preHandler: app.authenticate }, async (request, reply) => {
@@ -278,8 +293,7 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
       try {
         return reply.send(await listReferenceEvents(deps.db, request.user!.id, noteIdOf(request), { cursor: query.data.cursor, limit: EVENTS_PAGE_SIZE }));
       } catch (err) {
-        if (err instanceof InvalidCursorError) return sendError(reply, 400, "invalid_body", INVALID_CURSOR_MESSAGE);
-        throw err;
+        return sendReadFailure(reply, err);
       }
     });
   };

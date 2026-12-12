@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0058_snapshot.json";
+const SNAPSHOT_FILE = "meta/0059_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -5006,5 +5006,53 @@ describe("0058_reference-event-indexes", () => {
       (await pool.query(`explain (costs off) ${statement}`, [one!.note_id])).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
     expect(await plan(`select count(*) from note_references where note_id = $1`)).toContain("note_references_note_idx");
     expect(await plan(`delete from note_references where note_id = $1`)).toContain("note_references_note_idx");
+  });
+});
+
+describe("0059_ai-edit-revert-of-index", () => {
+  const TAG = "0059_ai-edit-revert-of-index";
+  const PREV_TAG = "0058_reference-event-indexes";
+  const NAME = "note_ai_edits_revert_of_idx";
+
+  const seed = async (pool: Pool) => {
+    const alice = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-aer-${randomUUID()}@example.com`])).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    return { alice, note };
+  };
+
+  it("existing edits and their reverts are kept", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const { alice, note } = await seed(pool);
+    const orig = (await pool.query(`insert into note_ai_edits (note_id, user_id, op) values ($1, $2, 'append') returning id`, [note, alice])).rows[0].id as string;
+    await pool.query(`insert into note_ai_edits (note_id, user_id, op, revert_of) values ($1, $2, 'revert', $3)`, [note, alice, orig]);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select op, revert_of from note_ai_edits order by op`)).rows).toEqual([{ op: "append", revert_of: null }, { op: "revert", revert_of: orig }]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the partial index", async () => {
+    const { pool } = await freshDb();
+    const cfg = getTableConfig(noteAiEdits);
+    const snap = snapshotLatest.tables["public.note_ai_edits"]!.indexes!;
+    const idx = cfg.indexes.find(i => i.config.name === NAME);
+    expect(idx).toBeDefined();
+    expect(idx!.config.unique).toBe(false);
+    expect(idx!.config.columns.map(c => (c as { name?: string }).name)).toEqual(["revert_of"]);
+    expect(snap[NAME]?.isUnique).toBe(false);
+    expect(pgDialect.sqlToQuery(idx!.config.where!).sql).toBe(snap[NAME]!.where);
+    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'note_ai_edits' and indexname = $1`, [NAME]);
+    expect(rows[0]?.indexdef).toBe(`CREATE INDEX ${NAME} ON public.note_ai_edits USING btree (revert_of) WHERE (revert_of IS NOT NULL)`);
+  });
+
+  it("the revert_of cascade lookup can use it", async () => {
+    const { pool } = await freshDb();
+    const { alice, note } = await seed(pool);
+    await pool.query(`insert into note_ai_edits (note_id, user_id, op) select $1, $2, 'append' from generate_series(1, 5000)`, [note, alice]);
+    const [first] = (await pool.query(`select id from note_ai_edits limit 1`)).rows as Array<{ id: string }>;
+    await pool.query(`insert into note_ai_edits (note_id, user_id, op, revert_of) values ($1, $2, 'revert', $3)`, [note, alice, first!.id]);
+    await pool.query(`analyze note_ai_edits`);
+    const plan = (await pool.query(`explain (costs off) select id from note_ai_edits where revert_of = $1`, [first!.id])).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
+    expect(plan).toContain(NAME);
   });
 });
