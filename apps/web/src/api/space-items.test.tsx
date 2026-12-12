@@ -116,7 +116,7 @@ describe("space items api", () => {
 
   it("reads an item's referrers, only when enabled", async () => {
     const { wrapper } = setup();
-    const calls = stubFetch(200, { notes: [], hiddenCount: 0 });
+    const calls = stubFetch(200, { notes: [], hiddenCount: 0, nextCursor: null });
     const { result, rerender } = renderHook(({ on }) => useItemReferrers("i1", on), { wrapper, initialProps: { on: false } });
     expect(calls).toHaveLength(0);
     rerender({ on: true });
@@ -124,9 +124,19 @@ describe("space items api", () => {
     expect(calls[0]).toMatchObject({ method: "GET", url: "/api/space-items/i1/referrers" });
   });
 
+  it("follows the referrers' nextCursor page by page", async () => {
+    const { wrapper } = setup();
+    const calls = stubFetch(200, { notes: [], hiddenCount: 1, nextCursor: "c/1" });
+    const { result } = renderHook(() => useItemReferrers("i1", true), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.hasNextPage).toBe(true);
+    await act(() => result.current.fetchNextPage());
+    expect(calls.map((c) => c.url)).toEqual(["/api/space-items/i1/referrers", "/api/space-items/i1/referrers?cursor=c%2F1"]);
+  });
+
   it("library writes refresh an item's open referrers list", async () => {
     const { wrapper } = setup();
-    const calls = stubFetch(200, { notes: [], hiddenCount: 0 });
+    const calls = stubFetch(200, { notes: [], hiddenCount: 0, nextCursor: null });
     const referrers = renderHook(() => useItemReferrers("i1", true), { wrapper });
     await waitFor(() => expect(referrers.result.current.isSuccess).toBe(true));
     const rename = renderHook(() => useRenameLink(), { wrapper });

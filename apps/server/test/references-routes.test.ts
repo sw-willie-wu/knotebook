@@ -1,14 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
+import type { Pool, QueryConfig } from "pg";
 import { describe, expect, it } from "vitest";
 import { MAX_NOTE_REFERENCES, MAX_SPACE_LINKS } from "@knotebook/shared";
 import type { Db } from "../src/db/index.js";
 import { noteReferenceEvents, noteReferences, notes, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
+import { addReferences } from "../src/references/service.js";
 import { spaceLockKey } from "../src/storage/space.js";
+import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedShare, seedUser } from "./group-helpers.js";
-import { buildTestApp, freshLimiters } from "./helpers.js";
+import { buildCollabTestApp, buildTestApp, freshLimiters } from "./helpers.js";
 import { filesIn, giveUserQuota, pngOf, QUOTA_BOUNDARY } from "./storage-helpers.js";
 
 type Space = { kind: "user" | "group"; id: string };
@@ -484,5 +487,56 @@ describe("CSRF hook on the space file upload routes", () => {
       expect(foreign.json().error.message).toBe("Origin check failed: the request's Origin doesn't match its Host.");
     }
     expect(await filesIn(uploadsDir)).toEqual([]);
+  });
+});
+
+/**
+ * Deletes the note right before the route reads the note's space, after its access check has passed: the window a purge can land in.
+ * `fired()` tells the test the window was actually hit, so a changed query can't turn the test into a silent pass.
+ */
+function purgeBeforeNoteSpaceRead(pool: Pool, noteId: string): { fired: () => boolean } {
+  const original = pool.query.bind(pool) as (q: string | QueryConfig, values?: unknown[]) => Promise<unknown>;
+  let fired = false;
+  (pool as unknown as { query: typeof original }).query = async (q, values) => {
+    const text = typeof q === "string" ? q : q.text;
+    if (!fired && /^select "owner_id", "group_id" from "notes" where "notes"\."id" = \$1 limit \$2$/.test(text) && values?.[0] === noteId) {
+      fired = true;
+      await original("delete from notes where id = $1", [noteId]);
+    }
+    return original(q, values);
+  };
+  return { fired: () => fired };
+}
+
+describe("a note purged after the access check", () => {
+  it("the list, candidates and change log answer 404 like a missing note, not 500", async () => {
+    const { app, db } = await buildTestApp();
+    const alice = await seedUser(db);
+    for (const path of ["references", "references/candidates", "references/events"]) {
+      const note = await seedNote(db, { ownerId: alice.id });
+      const race = purgeBeforeNoteSpaceRead(db.$client, note.id);
+      const res = await call(app, alice.id, "GET", `/api/notes/${note.id}/${path}`);
+      expect(race.fired(), path).toBe(true);
+      expect(res.statusCode, path).toBe(404);
+      expect(res.json(), path).toEqual({ error: { code: "not_found", message: "No note with that id." } });
+    }
+  });
+
+  it("GET /api/notes/:id/edits with agent reference changes answers 404, not 500", async () => {
+    const ctx = await buildCollabTestApp();
+    const alice = await seedUser(ctx.db);
+    const note = await seedNote(ctx.db, { ownerId: alice.id });
+    const target = await seedNote(ctx.db, { ownerId: alice.id });
+    const { tokenId } = await seedTokenForUser(ctx.db, alice.id, "notes:read notes:write", "helper");
+    const added = await addReferences(
+      { db: ctx.db, storageLockTimeoutMs: 5000 },
+      { noteId: note.id, actor: { userId: alice.id, tokenId, agentLabel: "helper", source: "mcp" }, targets: [{ kind: "note", noteId: target.id }] },
+    );
+    expect(added.ok).toBe(true);
+    const race = purgeBeforeNoteSpaceRead(ctx.db.$client, note.id);
+    const res = await ctx.app.inject({ method: "GET", url: `/api/notes/${note.id}/edits`, cookies: await cookieOf(alice.id) });
+    expect(race.fired()).toBe(true);
+    expect(res.statusCode, res.body).toBe(404);
+    expect(res.json()).toEqual({ error: { code: "not_found", message: "No note with that id." } });
   });
 });

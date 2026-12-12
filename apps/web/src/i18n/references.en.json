@@ -41,8 +41,8 @@
       "invalid": "That isn't a valid web address.",
       "scheme": "Only http and https links can be added.",
       "credentials": "Links can't contain a user name or password.",
-      "tooLong": "Links can be at most 2,000 characters.",
-      "titleInvalid": "Titles can be at most 200 characters and can't contain unsupported characters.",
+      "tooLong": "Links can be at most {{linkUrlMax}} characters.",
+      "titleInvalid": "Titles can be at most {{linkTitleMax}} characters and can't contain unsupported characters.",
       "failed": "Couldn't add the link."
     },
     "picker": {

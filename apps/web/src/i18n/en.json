@@ -903,12 +903,12 @@
     "comment_not_found": "That comment no longer exists.",
     "invalid_comment": "That comment can't be saved. Check its text, the passage and the comment it answers.",
     "notification_not_found": "That notification no longer exists.",
-    "reference_limit_reached": "This note already has 200 references. Remove one before adding another.",
-    "link_limit_reached": "This space already has 10,000 links. Remove one before adding another.",
-    "invalid_url": "That link can't be added. Use an http or https address without a user name or password, up to 2,000 characters.",
-    "invalid_title": "Link titles can be at most 200 characters.",
+    "reference_limit_reached": "This note already has {{maxNoteReferences}} references. Remove one before adding another.",
+    "link_limit_reached": "This space already has {{maxSpaceLinks}} links. Remove one before adding another.",
+    "invalid_url": "That link can't be added. Use an http or https address without a user name or password, up to {{linkUrlMax}} characters.",
+    "invalid_title": "Link titles can be at most {{linkTitleMax}} characters.",
     "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
-    "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has 200 references.",
+    "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",
     "fallback": "An unexpected error occurred."
   }
 }

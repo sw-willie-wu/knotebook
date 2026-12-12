@@ -414,6 +414,13 @@
       "when": 1797093503443,
       "tag": "0058_reference-event-indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797096580641,
+      "tag": "0059_ai-edit-revert-of-index",
+      "breakpoints": true
     }
   ]
 }

@@ -734,6 +734,8 @@ export const noteAiEdits = pgTable(
       sql`case when ${t.op} = 'delete_section' then ${t.anchor} is not null when ${t.op} = 'file_sync' then (${t.anchor} is not null) = (cardinality(${t.afterBlockIds}) = 0) else ${t.anchor} is null end`
     ),
     index("note_ai_edits_note_created_idx").on(t.noteId, t.createdAt.desc()),
+    // The revert_of cascade looks up referencing rows for every deleted edit (the per-note trim, purge, group delete), a full scan without this.
+    index("note_ai_edits_revert_of_idx").on(t.revertOf).where(sql`${t.revertOf} is not null`),
   ]
 );
 

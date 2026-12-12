@@ -533,14 +533,15 @@ describe("replacements", () => {
     const { app, db } = await ctx();
     const alice = await seedUser(db);
     const bob = await seedUser(db);
-    const hidden = await seedKnowledgeNote(db, { ownerId: bob.id }, "bob-secret-title-77aa", [kh("t", kid(20), "bob-secret-heading-4d1e", { level: 1 })]);
+    const hidden = await seedKnowledgeNote(db, { ownerId: bob.id }, "bob-secret-title-77aa", [kh("t", kid(20), "bob-secret-heading-qzvx", { level: 1 })]);
     const g = await seedGroup(db, "Other", [{ userId: bob.id, role: "admin" }]);
-    const inGroup = await seedKnowledgeNote(db, { groupId: g.id }, "group-secret-title-31c2", [kh("t", kid(21), "group-secret-heading-9b0f", { level: 1 })]);
+    const inGroup = await seedKnowledgeNote(db, { groupId: g.id }, "group-secret-title-31c2", [kh("t", kid(21), "group-secret-heading-wkjy", { level: 1 })]);
     await seedKnowledgeNote(db, { ownerId: alice.id }, "Source", [kh("b1", kid(1), "Old a", { level: 1, status: "outdated", supersededBy: `${hidden.id}#${kid(20)}` }), kh("b2", kid(2), "Old b", { level: 1, status: "outdated", supersededBy: `${inGroup.id}#${kid(21)}` })]);
     const res = await getIndex(app, alice.id, "me");
     expect(res.statusCode).toBe(200);
     expect(res.json().replacements).toEqual({});
-    for (const secret of ["bob-secret", "group-secret", "4d1e", "9b0f"]) expect(res.body).not.toContain(secret);
+    // Non-hex on purpose: the body is full of random uuids and hex handles, which a hex marker can match by chance.
+    for (const secret of ["bob-secret", "group-secret", "qzvx", "wkjy"]) expect(res.body).not.toContain(secret);
   });
 
   it("an unreadable ref looks exactly like a missing one: same replacements and same shape of entry", async () => {

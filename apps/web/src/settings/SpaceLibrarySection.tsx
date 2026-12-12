@@ -45,20 +45,27 @@ function ReferrersList({ itemId }: { itemId: string }) {
   const referrers = useItemReferrers(itemId, true);
   if (referrers.isPending) return <p className="text-xs text-muted-foreground">{t("spaceLibrary.item.referrersLoading")}</p>;
   if (referrers.isError) return <p role="alert" className="text-xs text-destructive">{errorText(t, referrers.error)}</p>;
-  const { notes, hiddenCount } = referrers.data;
+  const notes = referrers.data.pages.flatMap((p) => p.notes);
+  const hiddenCount = referrers.data.pages.reduce((sum, p) => sum + p.hiddenCount, 0);
   if (notes.length === 0 && hiddenCount === 0) return <p className="text-xs text-muted-foreground">{t("spaceLibrary.item.referrersNone")}</p>;
   return (
-    <ul className="space-y-1 text-sm">
-      {notes.map((n) => (
-        <li key={n.id} className="flex min-w-0 items-center gap-2">
-          <Link to={n.trashed ? trashPreviewPath(n.id) : n.path} className="min-w-0 truncate underline-offset-2 hover:underline">
-            {n.title}
-          </Link>
-          {n.trashed && <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{t("spaceLibrary.item.trashBadge")}</span>}
-        </li>
-      ))}
-      {hiddenCount > 0 && <li className="text-xs text-muted-foreground">{t("spaceLibrary.item.hidden", { count: hiddenCount })}</li>}
-    </ul>
+    <>
+      <ul className="space-y-1 text-sm">
+        {notes.map((n) => (
+          <li key={n.id} className="flex min-w-0 items-center gap-2">
+            <Link to={n.trashed ? trashPreviewPath(n.id) : n.path} className="min-w-0 truncate underline-offset-2 hover:underline">
+              {n.title}
+            </Link>
+            {n.trashed && <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{t("spaceLibrary.item.trashBadge")}</span>}
+          </li>
+        ))}
+        {hiddenCount > 0 && (
+          // Later pages can hold more hidden notes, and the delete dialog must not understate them.
+          <li className="text-xs text-muted-foreground">{t(referrers.hasNextPage ? "spaceLibrary.item.hiddenAtLeast" : "spaceLibrary.item.hidden", { count: hiddenCount })}</li>
+        )}
+      </ul>
+      <MoreButton query={referrers} />
+    </>
   );
 }
 

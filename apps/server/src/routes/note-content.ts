@@ -15,7 +15,7 @@ import type { NoteWriteService } from "../notes/editing/write-service.js";
 import { editBodySchema, SEC } from "../notes/schemas.js";
 import { currentAgentLabel } from "../auth/agent-label.js";
 import { resolveRole, UUID_RE } from "../notes/service.js";
-import { isReferenceEventOf } from "../references/queries.js";
+import { isReferenceEventOf, ReferenceNoteGoneError } from "../references/queries.js";
 import { revertReferenceEvent } from "../references/service.js";
 import type { ReferenceActor } from "../references/tx/write.js";
 
@@ -131,7 +131,13 @@ export function noteContentRoutes(deps: NoteContentRouteDeps) {
         if (role === "none") return sendError(reply, 404, "not_found", "No note with that id.");
         if (!deps.limiters.contentRead.consume(userId)) return sendError(reply, 429, "too_many_requests", "Too many reads. Wait a moment and try again.");
         // Deliberately no presence touch: viewing history shouldn't refresh the AI's presence.
-        const edits = await listEdits({ db: deps.db, collab }, id, userId) satisfies NoteEditDto[];
+        let edits: NoteEditDto[];
+        try {
+          edits = await listEdits({ db: deps.db, collab }, id, userId);
+        } catch (err) {
+          if (err instanceof ReferenceNoteGoneError) return sendError(reply, 404, "not_found", "No note with that id.");
+          throw err;
+        }
         return reply.send({ edits });
       });
 

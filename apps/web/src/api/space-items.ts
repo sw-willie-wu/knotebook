@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   NoteSpaceDto,
   SpaceItemReferrersDto,
@@ -101,10 +101,13 @@ export function useDeleteSpaceItem() {
 const spaceItemReferrersKey = (itemId: string | null) => ["space-items", "referrers", itemId] as const;
 
 export function useItemReferrers(itemId: string | null, enabled: boolean) {
-  return useQuery({
+  return useInfiniteQuery({
     // Under the library prefix so every library write that invalidates `["space-items"]` refreshes an open list too.
     queryKey: [...spaceItemReferrersKey(itemId)] as const,
-    queryFn: ({ signal }) => api<SpaceItemReferrersDto>(`${itemBase(itemId!)}/referrers`, { signal }),
+    queryFn: ({ pageParam, signal }) =>
+      api<SpaceItemReferrersDto>(`${itemBase(itemId!)}/referrers${pageParam === null ? "" : `?cursor=${encodeURIComponent(pageParam)}`}`, { signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
     enabled: enabled && itemId !== null,
   });
 }

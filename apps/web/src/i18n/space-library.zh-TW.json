@@ -44,8 +44,8 @@
       "invalid": "這不是有效的網址。",
       "scheme": "只能加入 http 或 https 連結。",
       "credentials": "連結不能包含使用者名稱或密碼。",
-      "tooLong": "連結最多 2,000 個字元。",
-      "titleInvalid": "標題最多 200 個字元，且不能含不支援的字元。",
+      "tooLong": "連結最多 {{linkUrlMax}} 個字元。",
+      "titleInvalid": "標題最多 {{linkTitleMax}} 個字元，且不能含不支援的字元。",
       "search": "搜尋標題與網址",
       "searchLabel": "搜尋連結",
       "sortLabel": "排序",
@@ -67,6 +67,7 @@
       "referrersLoading": "載入中…",
       "referrersNone": "沒有筆記參考它。",
       "hidden_other": "另有 {{count}} 篇無法存取",
+      "hiddenAtLeast_other": "另有 {{count}} 篇以上無法存取",
       "trashBadge": "垃圾桶",
       "uploadedBy": "{{handle}}",
       "delete": "刪除"
