@@ -8,7 +8,7 @@ import {
   loginAs,
   openSelectionAiBox,
   openSiteAdmin,
-  selectionAiBox,
+ 
   showSidebarTab,
   startSidebarSelection,
   toggleSelectedNote,
