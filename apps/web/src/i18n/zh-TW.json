@@ -189,6 +189,7 @@
       "labelFor": "{{title}} 的筆記選單",
       "versions": "版本歷史",
       "comments": "留言",
+      "references": "參考資料",
       "aiEdits": "AI 修改紀錄",
       "present": "簡報模式",
       "moveTo": "移動到…",

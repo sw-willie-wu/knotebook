@@ -55,7 +55,7 @@ export function useCornerStackExpanded(): [expanded: boolean, toggle: () => void
   return [!collapsed, toggle];
 }
 
-export function focusCornerBubble(bubble: "comments-bubble" | "versions-bubble"): void {
+export function focusCornerBubble(bubble: "comments-bubble" | "versions-bubble" | "references-bubble"): void {
   (document.querySelector<HTMLElement>(`[data-testid="${bubble}"]`) ?? document.querySelector<HTMLElement>('[data-testid="corner-toggle"]'))?.focus({ preventScroll: true });
 }
 

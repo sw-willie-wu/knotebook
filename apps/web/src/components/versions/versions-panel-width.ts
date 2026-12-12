@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useIsOverlay } from "@/lib/layout-tiers";
 
 /** Structure as `components/sidebar-width.ts`. Range 240–560, default 320 (the pre-change `md:w-80`). The key is separate from the sidebar's (`sidebar.width`). Phones (< 640) use the full page and ignore it. */
 export const VERSIONS_PANEL_WIDTH_DEFAULT = 320;
@@ -57,4 +58,28 @@ export function useVersionsPanelWidth() {
   };
   const style = { [VERSIONS_PANEL_WIDTH_CSS_VAR]: `${width}px` } as CSSProperties;
   return { width, onChange, style };
+}
+
+/**
+ * The floating segment's real width can be clamped by CSS to leave room for the corner bubbles (smaller than the setting in narrow windows): `shownWidth` is the real width for aria-valuenow and drag start.
+ * The fixed segment is never clamped: it uses the setting directly (the measured value lags one frame and gives a stale width on key repeat).
+ * When the floating segment is clamped narrow, the handle counts from the real width: moving wider but not past the setting writes nothing, or the setting would be lowered.
+ */
+export function useSharedPanelWidth(width: number, onWidthChange: (px: number, commit: boolean) => void) {
+  const asideRef = useRef<HTMLElement>(null);
+  const [renderedWidth, setRenderedWidth] = useState(0);
+  useEffect(() => {
+    const el = asideRef.current;
+    if (el === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setRenderedWidth(Math.round(el.getBoundingClientRect().width)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const overlay = useIsOverlay();
+  const shownWidth = overlay && renderedWidth > 0 ? Math.min(width, renderedWidth) : width;
+  const handleWidthChange = (px: number, commit: boolean) => {
+    if (px >= shownWidth && px < width) return; // only the floating segment can have shownWidth < width
+    onWidthChange(px, commit);
+  };
+  return { asideRef, shownWidth, handleWidthChange };
 }

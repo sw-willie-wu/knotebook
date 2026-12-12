@@ -25,6 +25,8 @@ import { useAppShellInert } from "@/lib/app-shell-inert";
 import { isOverlayOpen, useVersionsController, VersionsProvider } from "@/lib/versions-context";
 import { CommentsProvider, useCommentsController } from "@/lib/comments-context";
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
+import { ReferencesProvider, useReferencesController } from "@/lib/references-context";
+import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
 import { createLinkSync, type LinkSync } from "@/collab/link-sync";
 import type { CursorScroller } from "@/collab/cursor-scroll";
 import { useCollab } from "@/collab/useCollab";
@@ -75,6 +77,7 @@ const VersionPreview = lazy(() => import("@/components/versions/VersionsLazy").t
 const VersionsDialogs = lazy(() => import("@/components/versions/VersionsLazy").then((m) => ({ default: m.VersionsDialogs })));
 const VersionsSheet = preloadableLazy(() => import("@/components/versions/VersionsLazy").then((m) => m.VersionsSheet));
 const CommentsSheet = preloadableLazy(() => import("@/components/comments/CommentsLazy").then((m) => m.CommentsSheet));
+const ReferencesSheet = lazy(() => import("@/components/references/ReferencesLazy").then((m) => ({ default: m.ReferencesSheet })));
 
 const COMMENT_PARAM = "comment";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -387,16 +390,20 @@ export default function NotePage() {
   useEffect(() => {
     if (canChangeTags) preloadHashTagBatch();
   }, [canChangeTags]);
-  // Only one right-hand panel at a time: each controller closes the other before it opens. The comments one is created second, so the
-  // version history reaches it through a ref.
+  // Only one right-hand panel at a time: each controller closes the others before it opens. The later ones are created after the earlier
+  // ones, so those reach them through refs.
   const closeCommentsRef = useRef<() => void>(() => {});
-  const closeComments = useCallback(() => closeCommentsRef.current(), []);
+  const closeReferencesRef = useRef<() => void>(() => {});
+  const closeCommentsAndReferences = useCallback(() => {
+    closeCommentsRef.current();
+    closeReferencesRef.current();
+  }, []);
   const versions = useVersionsController({
     noteId: noteId ?? null,
     enabled: versionsEnabled,
     // After a successful apply the whole note query group is invalidated (id key, legacy ref key, path resolve layer): exactly onDocUpdate.
     onApplied: onDocUpdate,
-    onOpen: closeComments,
+    onOpen: closeCommentsAndReferences,
   });
   // Anyone who can read the note, viewers included; not after the connection ended or while the tab is outdated.
   const commentsEnabled = note !== undefined && !stopsReconnect(state) && effectiveRole(state, note) !== "none";
@@ -404,9 +411,21 @@ export default function NotePage() {
     noteId: noteId ?? null,
     enabled: commentsEnabled,
     provider,
-    onOpen: versions.close,
+    onOpen: () => {
+      versions.close();
+      closeReferencesRef.current();
+    },
   });
   closeCommentsRef.current = comments.close;
+  const references = useReferencesController({
+    noteId: noteId ?? null,
+    enabled: commentsEnabled,
+    onOpen: () => {
+      versions.close();
+      comments.close();
+    },
+  });
+  closeReferencesRef.current = references.close;
   const sheetOpen = versions.mode === "sheet" || comments.mode === "sheet";
   const bothPanels = versions.enabled && comments.enabled;
   useEffect(() => {
@@ -764,11 +783,13 @@ export default function NotePage() {
         triggerRef={noteMenuTriggerRef}
         widthItems={(control) => <NoteWidthMenuItems noteId={note.id} {...control} />}
         onOpenComments={comments.enabled ? () => comments.open() : undefined}
+        onOpenReferences={references.enabled ? () => references.open() : undefined}
       />
     );
     body = (
       <VersionsProvider value={versions}>
       <CommentsProvider value={comments}>
+      <ReferencesProvider value={references}>
         <div className="flex min-h-0 flex-1 flex-col">
           <div
             className="flex min-h-0 flex-1"
@@ -891,9 +912,15 @@ export default function NotePage() {
                 <CommentsSheet doc={doc} returnFocusRef={noteMenuTriggerRef} />
               </CommentsLazyBoundary>
             )}
+            {references.mode === "sheet" && (
+              <ReferencesLazyBoundary noteId={noteId ?? null} errorClassName={VERSIONS_ERROR_FRAME.floating}>
+                <ReferencesSheet returnFocusRef={noteMenuTriggerRef} />
+              </ReferencesLazyBoundary>
+            )}
           </div>
           {phone && !(editable && editingFocus) && <NoteBrowseBar note={note} />}
         </div>
+      </ReferencesProvider>
       </CommentsProvider>
       </VersionsProvider>
     );
