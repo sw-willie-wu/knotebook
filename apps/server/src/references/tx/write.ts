@@ -38,8 +38,8 @@ export type ReferenceActor = { userId: string; tokenId: string | null; agentLabe
 export type ReferenceTargetInput = { kind: "note"; noteId: string } | { kind: "item"; itemId: string };
 
 export interface AddReferencesResult {
-  added: Array<{ referenceId: string; target: ReferenceTargetInput }>;
-  alreadyPresent: Array<{ referenceId: string; target: ReferenceTargetInput }>;
+  added: Array<{ referenceId: string; target: ReferenceTargetInput; kind: ReferenceKind }>;
+  alreadyPresent: Array<{ referenceId: string; target: ReferenceTargetInput; kind: ReferenceKind }>;
 }
 export interface AddLinkReferenceResult { itemId: string; referenceId: string; created: boolean; alreadyReferenced: boolean }
 
@@ -126,7 +126,7 @@ export async function addReferencesInTx(
       resolved = { input: target, id: target.itemId, eventKind: item.kind === "file" ? "file" : "link" };
     }
     const present = target.kind === "note" ? existingByNote.get(resolved.id) : existingByItem.get(resolved.id);
-    if (present !== undefined) alreadyPresent.push({ referenceId: present, target });
+    if (present !== undefined) alreadyPresent.push({ referenceId: present, target, kind: resolved.eventKind });
     else fresh.push(resolved);
   }
   if (fresh.length === 0) return { added: [], alreadyPresent };
@@ -141,7 +141,7 @@ export async function addReferencesInTx(
     })))
     .returning({ id: noteReferences.id, targetNoteId: noteReferences.targetNoteId, targetItemId: noteReferences.targetItemId });
   const idByTarget = new Map(rows.map(r => [r.targetNoteId ?? r.targetItemId!, r.id]));
-  const added = fresh.map(f => ({ referenceId: idByTarget.get(f.id)!, target: f.input }));
+  const added = fresh.map(f => ({ referenceId: idByTarget.get(f.id)!, target: f.input, kind: f.eventKind }));
   await recordReferenceEventsInTx(
     tx,
     input.noteId,

@@ -796,6 +796,8 @@ export const noteReferences = pgTable("note_references", {
   check("note_references_not_self_chk", sql`${t.targetNoteId} is distinct from ${t.noteId}`),
   uniqueIndex("note_references_note_target_note_idx").on(t.noteId, t.targetNoteId).where(sql`${t.targetNoteId} is not null`),
   uniqueIndex("note_references_note_target_item_idx").on(t.noteId, t.targetItemId).where(sql`${t.targetItemId} is not null`),
+  // The two (note_id, …) unique indexes above are partial, so they can't serve a lookup by note_id alone (count, purge, the FK cascade).
+  index("note_references_note_idx").on(t.noteId),
   index("note_references_target_note_idx").on(t.targetNoteId),
   index("note_references_target_item_idx").on(t.targetItemId),
 ]);
@@ -823,6 +825,9 @@ export const noteReferenceEvents = pgTable("note_reference_events", {
   check("note_reference_events_reference_chk", sql`${t.action} in ('add','upload','add_link') or ${t.referenceId} is null`),
   index("note_reference_events_note_created_idx").on(t.noteId, t.createdAt.desc(), t.id.desc()),
   index("note_reference_events_reference_idx").on(t.referenceId),
+  // The revert_of cascade looks up referencing rows for every deleted event (log trim, purge, group delete), a full scan without this.
+  index("note_reference_events_revert_of_idx").on(t.revertOf).where(sql`${t.revertOf} is not null`),
+  index("note_reference_events_target_idx").on(t.targetId),
 ]);
 
 export const aiProviders = pgTable("ai_providers", {
@@ -998,9 +1003,10 @@ export const transferTokens = pgTable(
     spaceItemId: uuid("space_item_id").references(() => spaceItems.id, { onDelete: "cascade" }),
   },
   t => [
-    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk','space_file_download')`),
+    check("transfer_tokens_purpose_chk", sql`${t.purpose} in ('upload','download','bulk','space_file_download','space_file_upload')`),
     check("transfer_tokens_space_item_chk", sql`(${t.purpose} = 'space_file_download') = (${t.spaceItemId} is not null)`),
-    check("transfer_tokens_consumed_chk", sql`${t.purpose} = 'upload' or ${t.consumedAt} is null`),
+    // Same two purposes as `UPLOAD_PURPOSES` in auth/transfer-token.ts.
+    check("transfer_tokens_consumed_chk", sql`${t.purpose} in ('upload','space_file_upload') or ${t.consumedAt} is null`),
     check("transfer_tokens_expiry_chk", sql`${t.expiresAt} > ${t.createdAt}`),
     check("transfer_tokens_bulk_note_chk", sql`(${t.purpose} = 'bulk') = (${t.noteId} is null)`),
     check("transfer_tokens_bulk_access_chk", sql`(${t.purpose} = 'bulk') = (${t.access} is not null)`),

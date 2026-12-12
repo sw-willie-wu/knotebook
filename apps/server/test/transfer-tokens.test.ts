@@ -5,9 +5,11 @@ import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
-import { MAX_UPLOAD_BYTES } from "@knotebook/shared";
-import { TRANSFER_INVALID_MESSAGE, TRANSFER_PAT_MESSAGE } from "../src/auth/transfer-auth.js";
-import { apiTokens, noteShares, notes, oauthClients, uploads, users } from "../src/db/schema.js";
+import { MAX_NOTE_REFERENCES, MAX_UPLOAD_BYTES } from "@knotebook/shared";
+import { currentAgentLabel } from "../src/auth/agent-label.js";
+import { TRANSFER_INVALID_MESSAGE, TRANSFER_PAT_MESSAGE, TRANSFER_PURPOSE_MESSAGE } from "../src/auth/transfer-auth.js";
+import { apiTokens, noteReferenceEvents, noteReferences, noteShares, notes, oauthClients, spaceItems, uploads, users } from "../src/db/schema.js";
+import type { Db } from "../src/db/index.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { runOauthCleanup } from "../src/oauth/cleanup.js";
 import { buildCollabTestApp, buildTestApp, createUserAndLogin, freshLimiters } from "./helpers.js";
@@ -801,5 +803,215 @@ describe("bulk tokens hitting #200's upload/download endpoints -> 403 (purpose c
     expect(p.statusCode).toBe(403);
     expect(p.json()).toMatchObject({ error: { code: "forbidden" } });
     expect(readdirSync(uploadsDir).length).toBe(before);
+  });
+});
+
+describe("POST /api/notes/:id/references/files x space_file_upload token", () => {
+  const sendFile = (app: Awaited<ReturnType<typeof buildTestApp>>["app"], noteId: string, token: string, body = fileBody(PNG_BYTES)) =>
+    app.inject({ method: "POST", url: `/api/notes/${noteId}/references/files`, payload: body, headers: { "content-type": MULTIPART, authorization: `Bearer ${token}` } });
+  async function seedRefs(db: Db, noteId: string, ownerId: string, n: number): Promise<void> {
+    const links = await db
+      .insert(spaceItems)
+      .values(Array.from({ length: n }, (_, i) => ({ ownerId, kind: "link", url: `https://filler.example/${randomUUID()}/${i}` })))
+      .returning({ id: spaceItems.id });
+    await db.insert(noteReferences).values(links.map(l => ({ noteId, targetItemId: l.id, addedBy: ownerId })));
+  }
+  const fileItems = (db: Db) => db.select().from(spaceItems).where(eq(spaceItems.kind, "file"));
+
+  it("space_file_upload token stores the file in the note's current space and references it", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const o = await ownerWithPat(db);
+    const [me] = await db.select({ handle: users.handle }).from(users).where(eq(users.id, o.userId));
+    const g = await seedGroup(db, `g-${randomUUID().slice(0, 8)}`, [{ userId: o.userId, role: "admin" }]);
+    // A full personal space must not matter once the note is in the group.
+    await giveUserQuota(db, o.userId, 0);
+    const t = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+    const moved = await app.inject({ method: "POST", url: `/api/notes/${o.noteId}/move`, cookies: await cookieOf(o.userId), payload: { groupId: g.id } });
+    expect(moved.statusCode).toBe(200);
+
+    const res = await sendFile(app, o.noteId.toUpperCase(), t.token, fileBody(PNG_BYTES, { filename: "photo.png" }));
+    expect(res.statusCode, res.body).toBe(201);
+    const body = res.json();
+    expect(body).toEqual({
+      item: { id: expect.any(String), kind: "file", fileName: "photo.png", mime: "image/png", size: PNG_BYTES.length, createdAt: expect.any(String), createdByHandle: me!.handle, canDelete: true },
+      reference: { id: expect.any(String) },
+    });
+    const [item] = await db.select().from(spaceItems).where(eq(spaceItems.id, body.item.id));
+    expect(item).toMatchObject({ groupId: g.id, ownerId: null, createdBy: o.userId });
+    const [ref] = await db.select().from(noteReferences).where(eq(noteReferences.noteId, o.noteId));
+    expect(ref).toMatchObject({ id: body.reference.id, targetItemId: body.item.id, addedBy: o.userId });
+    const label = await currentAgentLabel(db, o.patId);
+    expect(label).not.toBeNull();
+    expect(await db.select().from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, o.noteId))).toEqual([
+      expect.objectContaining({ userId: o.userId, tokenId: o.patId, agentLabel: label, action: "upload", source: "transfer", referenceId: body.reference.id, targetKind: "file", targetId: body.item.id }),
+    ]);
+    expect((await tokenRow(db, t.id))!.consumedAt).not.toBeNull();
+    expect(await db.select().from(uploads).where(eq(uploads.noteId, o.noteId))).toEqual([]);
+    expect(readdirSync(uploadsDir)).toEqual([body.item.id]);
+  });
+
+  it("single use; parent loses notes:write → 403 insufficient_scope; viewer by now → 403", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const owner = await ownerWithPat(db);
+    const editor = await seedUser(db);
+    const { tokenId } = await seedTokenForUser(db, editor.id);
+    await seedShare(db, owner.noteId, editor.id, "editor");
+
+    const once = await issueDirect(db, tokenId, owner.noteId, "space_file_upload");
+    expect((await sendFile(app, owner.noteId, once.token)).statusCode).toBe(201);
+    const again = await sendFile(app, owner.noteId, once.token);
+    expect(again.statusCode).toBe(401);
+    expect(again.json()).toEqual({ error: { code: "unauthorized", message: TRANSFER_INVALID_MESSAGE } });
+    expect(readdirSync(uploadsDir)).toHaveLength(1);
+
+    const t = await issueDirect(db, tokenId, owner.noteId, "space_file_upload");
+    await db.update(noteShares).set({ role: "viewer" }).where(and(eq(noteShares.noteId, owner.noteId), eq(noteShares.userId, editor.id)));
+    const viewer = await sendFile(app, owner.noteId, t.token);
+    expect(viewer.statusCode).toBe(403);
+    expect(viewer.json().error.code).toBe("forbidden");
+    expect((await tokenRow(db, t.id))!.consumedAt).toBeNull();
+    // A used token is refused as used before the role is looked at.
+    expect((await sendFile(app, owner.noteId, once.token)).statusCode).toBe(401);
+
+    await db.update(noteShares).set({ role: "editor" }).where(and(eq(noteShares.noteId, owner.noteId), eq(noteShares.userId, editor.id)));
+    const down = await app.inject({ method: "PATCH", url: `/api/auth/tokens/${tokenId}`, cookies: await cookieOf(editor.id), payload: { scope: "notes:read" } });
+    expect(down.statusCode).toBe(200);
+    const scope = await sendFile(app, owner.noteId, t.token);
+    expect(scope.statusCode).toBe(403);
+    expect(scope.json().error.code).toBe("insufficient_scope");
+    expect((await tokenRow(db, t.id))!.consumedAt).toBeNull();
+    expect(readdirSync(uploadsDir)).toHaveLength(1);
+    expect(await fileItems(db)).toHaveLength(1);
+  });
+
+  it("the same space_file_upload token sent twice concurrently over a real socket -> exactly one 201 and one 401; one more file and reference per round (20 rounds)", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    try {
+      const address = app.server.address();
+      if (address === null || typeof address === "string") throw new Error("no port after listen");
+      const o = await ownerWithPat(db);
+      for (let round = 0; round < 20; round++) {
+        const t = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+        const send = () =>
+          fetch(`http://127.0.0.1:${address.port}/api/notes/${o.noteId}/references/files`, {
+            method: "POST",
+            headers: { "content-type": MULTIPART, authorization: `Bearer ${t.token}` },
+            body: new Uint8Array(fileBody(PNG_BYTES)),
+          }).then(r => r.status);
+        const statuses = (await Promise.all([send(), send()])).sort();
+        expect(statuses, `round ${round}`).toEqual([201, 401]);
+        expect(readdirSync(uploadsDir), `round ${round}`).toHaveLength(round + 1);
+        expect(await db.select().from(noteReferences).where(eq(noteReferences.noteId, o.noteId)), `round ${round}`).toHaveLength(round + 1);
+      }
+    } finally {
+      await app.close();
+    }
+  }, 60_000);
+
+  it("purpose mismatch both ways is 403", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const o = await ownerWithPat(db);
+    const attachment = await issueDirect(db, o.patId, o.noteId, "upload");
+    const library = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+    const read = await issueDirect(db, o.patId, o.noteId, "download");
+
+    for (const t of [attachment, read]) {
+      const res = await sendFile(app, o.noteId, t.token);
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({ error: { code: "forbidden", message: TRANSFER_PURPOSE_MESSAGE } });
+    }
+    const reverse = await upload(app, o.noteId, fileBody(PNG_BYTES), { token: library.token });
+    expect(reverse.statusCode).toBe(403);
+    expect(reverse.json()).toEqual({ error: { code: "forbidden", message: TRANSFER_PURPOSE_MESSAGE } });
+    for (const t of [attachment, library]) expect((await tokenRow(db, t.id))!.consumedAt).toBeNull();
+    expect(readdirSync(uploadsDir)).toHaveLength(0);
+    // Both are still good for their own route.
+    expect((await upload(app, o.noteId, fileBody(PNG_BYTES), { token: attachment.token })).statusCode).toBe(201);
+    expect((await sendFile(app, o.noteId, library.token)).statusCode).toBe(201);
+  });
+
+  it("refusals before the body is read keep the token: another note 403, upload limiter 429, space full 409; a PAT is 401", async () => {
+    const uploadLimiter = new FixedWindowLimiter({ limit: 1, windowMs: 600_000 });
+    const { app, db, uploadsDir } = await buildTestApp({ limiters: freshLimiters({ upload: uploadLimiter }) });
+    const o = await ownerWithPat(db);
+    const other = await ownerWithPat(db);
+    const t = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+
+    const wrong = await sendFile(app, other.noteId, t.token);
+    expect(wrong.statusCode).toBe(403);
+    expect(wrong.json()).toEqual({ error: { code: "forbidden", message: "This transfer token is for a different note." } });
+    expect((await sendFile(app, randomUUID(), t.token)).body).toBe(wrong.body);
+
+    const pat = await sendFile(app, o.noteId, o.pat);
+    expect(pat.statusCode).toBe(401);
+    expect(pat.json().error.message).toBe(TRANSFER_PAT_MESSAGE);
+
+    await giveUserQuota(db, o.userId, 0);
+    const full = await sendFile(app, o.noteId, t.token);
+    expect(full.statusCode).toBe(409);
+    expect(full.json().error.code).toBe("storage_quota_exceeded");
+    await giveUserQuota(db, o.userId, null);
+
+    // The 409 above spent the limiter's only slot: the limiter comes before the room check.
+    const limited = await sendFile(app, o.noteId, t.token);
+    expect(limited.statusCode).toBe(429);
+    expect((await tokenRow(db, t.id))!.consumedAt).toBeNull();
+    expect(readdirSync(uploadsDir)).toHaveLength(0);
+  });
+
+  it("200 references: refused at upload start without consuming; once one is removed the same token uploads", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const o = await ownerWithPat(db);
+    await seedRefs(db, o.noteId, o.userId, MAX_NOTE_REFERENCES);
+    const t = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+
+    const res = await sendFile(app, o.noteId, t.token);
+    expect(res.statusCode).toBe(409);
+    expect(res.headers.connection).toBe("close");
+    expect(res.json()).toEqual({ error: { code: "reference_limit_reached", message: "This note already has 200 references. Remove one before adding another." } });
+    expect((await tokenRow(db, t.id))!.consumedAt).toBeNull();
+    expect(readdirSync(uploadsDir)).toHaveLength(0);
+    expect(await fileItems(db)).toEqual([]);
+
+    const [one] = await db.select({ id: noteReferences.id }).from(noteReferences).where(eq(noteReferences.noteId, o.noteId)).limit(1);
+    await db.delete(noteReferences).where(eq(noteReferences.id, one!.id));
+    expect((await sendFile(app, o.noteId, t.token)).statusCode).toBe(201);
+  });
+
+  it("the 200th reference added while the file is uploading → 409 reference_limit_reached, token used up, nothing stored", async () => {
+    let fill: (() => Promise<void>) | null = null;
+    const { app, db, uploadsDir } = await buildTestApp({ groupTestHook: async point => { if (point === "upload-received") await fill?.(); } });
+    const o = await ownerWithPat(db);
+    await seedRefs(db, o.noteId, o.userId, MAX_NOTE_REFERENCES - 1);
+    fill = () => seedRefs(db, o.noteId, o.userId, 1);
+    const t = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+
+    const res = await sendFile(app, o.noteId, t.token);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("reference_limit_reached");
+    expect((await tokenRow(db, t.id))!.consumedAt).not.toBeNull();
+    expect(readdirSync(uploadsDir)).toHaveLength(0);
+    expect(await fileItems(db)).toEqual([]);
+  });
+
+  it("the parent credential revoked while the file is uploading → the same 401 as a revoked token, nothing stored", async () => {
+    let revoke: (() => Promise<void>) | null = null;
+    const { app, db, uploadsDir } = await buildTestApp({ groupTestHook: async point => { if (point === "upload-received") await revoke?.(); } });
+    const o = await ownerWithPat(db);
+    revoke = async () => {
+      const res = await app.inject({ method: "DELETE", url: `/api/auth/tokens/${o.patId}`, cookies: await cookieOf(o.userId) });
+      expect(res.statusCode).toBeLessThan(300);
+    };
+    const t = await issueDirect(db, o.patId, o.noteId, "space_file_upload");
+
+    const res = await sendFile(app, o.noteId, t.token);
+    expect(res.statusCode, res.body).toBe(401);
+    expect(res.json()).toEqual({ error: { code: "unauthorized", message: TRANSFER_INVALID_MESSAGE } });
+    expect(res.headers["www-authenticate"]).toBe('Bearer realm="knotebook-transfer", error="invalid_token"');
+    expect(readdirSync(uploadsDir)).toHaveLength(0);
+    expect(await fileItems(db)).toEqual([]);
+    expect(await db.select().from(noteReferences).where(eq(noteReferences.noteId, o.noteId))).toEqual([]);
+    expect(await db.select().from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, o.noteId))).toEqual([]);
   });
 });

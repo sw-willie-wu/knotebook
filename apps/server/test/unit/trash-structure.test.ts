@@ -146,6 +146,8 @@ const REGISTRY: Record<string, Disposition> = {
   // includes: the note space lookup, the space read of a batch of notes, the existence check for log targets and the referrer join (all states, the viewer's rights are applied afterwards); trashOnly: the trash-right check of trashed referrers.
   "references/queries.ts": { includes: 4, trashOnly: 1, why: "a reference or log row can point at a note in any state; what the viewer may see is decided per row after the read" },
   // excludes: the unlocked peek, the NO KEY UPDATE row lock and the target-note read, all with deleted_at IS NULL.
+  // includes: the removed target note of a revert, read in any state; a trashed one is then refused.
+  "references/tx/revert.ts": { includes: 1, why: "a revert has to tell a deleted target from a trashed one to give the refusal that doesn't reveal the trash" },
   "references/tx/write.ts": { excludes: 3 },
   "routes/admin-storage.ts": { includes: 2, why: "storage usage still counts trashed notes" },
   // excludes: GET public-link; write: the five public-link routes (token PUT/DELETE, width PUT, alias PUT/DELETE).

@@ -625,6 +625,8 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 
 **Images in table cells (no migration).** Nothing in the database changes at the upgrade: an image in a cell is stored in the note like any other content. Open tabs ask to be reloaded (see **Upgrading to v0.20** below), and rolling back deletes the images from the cells (item 5 below).
 
+**References and space libraries (migrations 0055 to 0058).** The migrations add three tables, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; they change no existing value. **Rolling back:** the previous version can't delete a group whose library still has files or links (in either mode it answers that the group isn't empty), and its storage quotas don't count library files; delete those groups' library items before rolling back, or delete the groups after upgrading again.
+
 **Upgrading to v0.20 (math formulas, images in table cells, share notifications).**
 
 1. **Back up the database first.** Migration 0053 runs automatically when the new server starts; it adds two nullable columns to `notifications` and widens its checks, and changes no existing value (see **Notifications about shared notes** above). Keep the dump: if you roll back, restoring it puts every note back as it was before the upgrade, without the formulas, table images and other edits made since (item 5).

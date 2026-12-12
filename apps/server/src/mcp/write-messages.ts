@@ -9,6 +9,12 @@ export const NOTE_WRITE_TOO_COMPLEX_TOOL_MESSAGE = "This note is too large or to
 
 export const WRITE_RATE_LIMITED_MESSAGE = "Too many note writes right now. Wait a moment before writing again.";
 
+/**
+ * Shared by edit_note and the three reference tools so their undo claims stay alike. Reverting is the web dialog or
+ * `POST /api/notes/:id/edits/:editId/revert`; there is no MCP revert tool, and a model told "anyone can undo it" looks for one.
+ */
+export const UNDO_IN_APP = "can usually undo it from the note's AI edit history in the app, but no tool here reverts it.";
+
 /** `empty_section` only comes from `edit_note`, but it is the same table. */
 export function writeFailureMessage(code: ParseError | "empty_section", detail?: ParseDetail, knowledge?: KnowledgeProblem): string {
   switch (code) {

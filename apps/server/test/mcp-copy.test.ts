@@ -394,7 +394,8 @@ describe("#180 copy_note", () => {
     const DESC =
       "Copy a note you can read into a new note — yours, or in one of your groups when you pass `group_id`. The copy gets the note's " +
       "title and its current content, and usually its own copies of the files uploaded to that note; from then on the two notes change " +
-      "separately. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
+      "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even when " +
+      "the copy is in another space. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
       "note's history. The reply is the new note in the shape list_notes returns; in a group, its `role` can be `viewer`.";
     const GID =
       "The id of one of your groups where your role lets you create notes; the copy then belongs to the group. Leave it out to copy " +

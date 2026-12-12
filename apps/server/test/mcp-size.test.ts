@@ -63,9 +63,10 @@ export const MCP_MAX_WIRE = 262_144;
  * enters the model's context on every connection, while `instructions` and `docs/mcp.md` are cheaper homes.
  *
  * The three comment tools raised it by exactly their own measured size, rounded up to a multiple of 1024, instead of a re-derivation;
- * list_note_references and list_space_items did the same (6 684 together, so 7 168).
+ * list_note_references and list_space_items did the same (6 684 together, so 7 168), and so did add_note_reference, add_link_reference
+ * and remove_note_reference (5 355 together, so 6 144).
  */
-export const N_LIST_MAX = 94_984;
+export const N_LIST_MAX = 101_128;
 
 /**
  * Lower-bound sentinel for the first call of case (vii) (the worst shape of `list_trash`; group name of 80 `"`, the second call's 67+13 form is larger). Falling below 230 000 means the fixture isn't full
@@ -276,28 +277,28 @@ describe("#108 tools/list context cost", () => {
 
     const rwRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwToken });
     expect(rwRes.statusCode).toBe(200);
-    expect((rwRes.json().result.tools as unknown[]).length).toBe(21);
+    expect((rwRes.json().result.tools as unknown[]).length).toBe(24);
     const rwWire = rwRes.body.length;
 
     const rwmRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwmToken });
     expect(rwmRes.statusCode).toBe(200);
-    expect((rwmRes.json().result.tools as unknown[]).length).toBe(22);
+    expect((rwmRes.json().result.tools as unknown[]).length).toBe(25);
     const rwmWire = rwmRes.body.length;
 
     const rwdRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwdToken });
     expect(rwdRes.statusCode).toBe(200);
-    expect((rwdRes.json().result.tools as unknown[]).length).toBe(24);
+    expect((rwdRes.json().result.tools as unknown[]).length).toBe(27);
     const rwdWire = rwdRes.body.length;
 
     const rwmdRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwmdToken });
     expect(rwmdRes.statusCode).toBe(200);
-    expect((rwmdRes.json().result.tools as unknown[]).length).toBe(25);
+    expect((rwmdRes.json().result.tools as unknown[]).length).toBe(28);
     const rwmdWire = rwmdRes.body.length;
 
     console.log(
-      `[案 11b] tools/list  唯讀憑證（十三支，對照）wire=${roWire}  讀寫憑證（二十一支，對照）wire=${rwWire}  ` +
-        `讀寫搬移憑證（二十二支，對照）wire=${rwmWire}  讀寫刪除憑證（二十四支，對照）wire=${rwdWire}  ` +
-        `讀寫搬移刪除憑證（二十五支，被測）wire=${rwmdWire}  門檻=${N_LIST_MAX}  用掉 ${((rwmdWire / N_LIST_MAX) * 100).toFixed(1)}%`
+      `[案 11b] tools/list  唯讀憑證（十三支，對照）wire=${roWire}  讀寫憑證（二十四支，對照）wire=${rwWire}  ` +
+        `讀寫搬移憑證（二十五支，對照）wire=${rwmWire}  讀寫刪除憑證（二十七支，對照）wire=${rwdWire}  ` +
+        `讀寫搬移刪除憑證（二十八支，被測）wire=${rwmdWire}  門檻=${N_LIST_MAX}  用掉 ${((rwmdWire / N_LIST_MAX) * 100).toFixed(1)}%`
     );
     expect(rwmdWire).toBeLessThanOrEqual(N_LIST_MAX);
   });

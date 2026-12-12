@@ -49,7 +49,7 @@
 - **自己的伺服器**：用 `docker compose` 跑一個 app 容器加 PostgreSQL（[自行架設指南](docs/self-hosting.md)）。
 - **共同編輯**：大家同時編輯，看得到彼此的游標，也知道還有誰開著這篇。
 - **不限人數**：MIT 授權，沒有人數上限，也沒有授權門檻。
-- **agent**：內建 MCP 端點，最多二十三項工具；有 shell 的 agent 也能把筆記當 Markdown 檔讀寫（[MCP](docs/mcp.md)）。
+- **agent**：內建 MCP 端點，最多二十八項工具；有 shell 的 agent 也能把筆記當 Markdown 檔讀寫（[MCP](docs/mcp.md)）。
 - **agent 的修改**：每一筆都記在筆記的 AI 修改紀錄，通常可以單獨還原（[還原](docs/ai-editing.md#revert)）。
 - **編輯器裡的 AI**：站台管理員可以透過 OpenAI 相容的 API 接上你自己架的模型（Ollama、vLLM 等），也可以接 Anthropic（[AI 快速動作](docs/ai.md)）。
 
@@ -91,7 +91,7 @@
 
 **現在就能用**
 
-- **MCP 端點**：`/api/mcp` 提供 Claude Code、Claude Desktop 與其他 MCP 用戶端最多二十三項工具，可以搜尋、逐段讀取、建立、編輯、改名、複製與搬移筆記，管理資料夾，把筆記移到垃圾桶與還原，讀取圖片，讀取與發表留言，以及列出提及與回覆的通知（[MCP](docs/mcp.md)）。
+- **MCP 端點**：`/api/mcp` 提供 Claude Code、Claude Desktop 與其他 MCP 用戶端最多二十八項工具，可以搜尋、逐段讀取、建立、編輯、改名、複製與搬移筆記，管理資料夾，把筆記移到垃圾桶與還原，讀取圖片，讀取與發表留言，列出提及與回覆的通知，列出筆記的參考資料與空間資料庫，以及加入與移除參考資料（[MCP](docs/mcp.md)）。
 - **以檔案讀寫筆記**：用 `open_notes_as_files`，有 shell 的 AI 助理可以把大量筆記下載成 Markdown 檔，再把改過的檔案送回；伺服器只寫入檔案改到的部分（[MCP](docs/mcp.md#open_notes_as_files)）。
 - **留言、@提及與通知**：能讀一篇筆記的人都可以留言，對整篇或對選取的段落，在筆記旁的面板裡；`@handle` 通知一個人，`@handle/label` 通知他的某個 agent，app 裡有鈴鐺，agent 用 `read_comments`、`post_comment` 與 `list_notifications`；有人把筆記分享給你、或分享給你的筆記你再也不能讀時，鈴鐺也會通知你（[留言](docs/comments.md)、[通知](docs/comments.md#notifications)）。
 - **agent 讀寫知識資訊與標籤**：知識資訊是每個標題底下的一則註解，agent 可以讀也可以寫；標籤則透過檔案的 `tags:` 行設定（[AI 編輯](docs/ai-editing.md#knowledge-info)）。
@@ -110,7 +110,7 @@
 
 **現在就能用**
 
-- **AI 修改紀錄**：透過 API 或 MCP 改動筆記內容的寫入，會即時出現在已開啟的分頁，並記在該筆記的 AI 修改紀錄（在筆記的 ⋮ 選單），寫明用誰的帳號、哪個 agent 名稱改的。每篇筆記最多保留最近 100 筆 AI 修改；只要它寫入的那部分還沒被再改過，通常都能還原。筆記改名與建立筆記不會記錄（[還原](docs/ai-editing.md#revert)）。
+- **AI 修改紀錄**：透過 API 或 MCP 改動筆記內容的寫入，會即時出現在已開啟的分頁，並記在該筆記的 AI 修改紀錄（在筆記的 ⋮ 選單），寫明用誰的帳號、哪個 agent 名稱改的。每篇筆記最多保留最近 100 筆 AI 修改、最近 500 筆參考資料變更；只要它寫入的那部分還沒被再改過，通常都能還原。筆記改名與建立筆記不會記錄（[還原](docs/ai-editing.md#revert)）。
 - **agent 會出現在筆記裡**：用 token 或已授權的應用程式連進來的 agent，讀寫一篇有人開著的筆記時，會以游標出現，標籤是你的使用者名稱加上 agent 名稱，筆記頁首的在線名單也會把它列成 AI agent（[在線狀態](docs/ai-editing.md#presence)）。每個憑證的 agent 名稱都可以自己改（[agent 顯示名稱](docs/ai-editing.md#agent-display-name)）。
 - **版本歷史**列出兩個版本之間改過筆記的人；agent 的修改顯示為那個人的名字，後面括號加上 agent 名稱（[版本歷史](docs/versions.md)）。
 - **權限分級**：token 或應用程式可以只讀，也可以編輯；把筆記移入群組（無法復原）和把筆記移到垃圾桶（可以還原）是另外兩項權限，每個憑證分別開啟，token 的權限之後也能再改（[變更 token 權限](docs/api-tokens.md#changing-a-tokens-access)）。

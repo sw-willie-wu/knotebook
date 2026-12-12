@@ -13,7 +13,7 @@ export type ReferenceTargetBody = { kind: "note"; noteId: string } | { kind: "it
 
 /** Events and candidates live under this key, so invalidating it refreshes all three. */
 export const referencesKey = (noteId: string) => ["references", noteId] as const;
-const eventsKey = (noteId: string) => [...referencesKey(noteId), "events"] as const;
+export const referenceEventsKey = (noteId: string) => [...referencesKey(noteId), "events"] as const;
 /** The server's maximum page; the list has no paging. */
 export const CANDIDATE_LIMIT = 50;
 const candidatesKey = (noteId: string, q: string) => [...referencesKey(noteId), "candidates", q] as const;
@@ -92,7 +92,7 @@ export function useReferenceCandidates(noteId: string, q: string, enabled: boole
 
 export function useReferenceEvents(noteId: string, enabled: boolean) {
   return useInfiniteQuery({
-    queryKey: eventsKey(noteId),
+    queryKey: referenceEventsKey(noteId),
     queryFn: ({ pageParam, signal }) => {
       const qs = pageParam === null ? "" : `?cursor=${encodeURIComponent(pageParam)}`;
       return api<ReferenceEventsPageDto>(`${base(noteId)}/events${qs}`, { signal });

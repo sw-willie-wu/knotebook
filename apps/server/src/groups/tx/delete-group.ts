@@ -49,7 +49,6 @@ async function mergeAndMoveSpaceItemsInTx(tx: Tx, groupId: string, recipientId: 
   for (const g of groupLinks) {
     const r = await findSpaceLinkInTx(tx, { kind: "user", id: recipientId }, g.url!);
     if (!r) continue;
-    await tx.update(noteReferenceEvents).set({ targetId: r.id }).where(and(eq(noteReferenceEvents.targetId, g.id), eq(noteReferenceEvents.targetKind, "link")));
     // A note holding both keeps the earlier row; equal timestamps fall back to id so exactly one survives.
     await tx.execute(sql`
       delete from ${noteReferences} x using ${noteReferences} y
@@ -57,6 +56,9 @@ async function mergeAndMoveSpaceItemsInTx(tx: Tx, groupId: string, recipientId: 
         and ((x.target_item_id = ${g.id} and y.target_item_id = ${r.id}) or (x.target_item_id = ${r.id} and y.target_item_id = ${g.id}))
         and (x.added_at, x.id) > (y.added_at, y.id)`);
     await tx.update(noteReferences).set({ targetItemId: r.id }).where(eq(noteReferences.targetItemId, g.id));
+    // Reference rows before event rows, the order a revert and a note purge (`deleteNotesInTx`) lock them in; the reverse can deadlock
+    // with a revert or a purge of a note already moved out of this group, neither of which takes the group lock.
+    await tx.update(noteReferenceEvents).set({ targetId: r.id }).where(and(eq(noteReferenceEvents.targetId, g.id), eq(noteReferenceEvents.targetKind, "link")));
     await tx.delete(spaceItems).where(eq(spaceItems.id, g.id));
   }
   await tx.update(spaceItems).set({ ownerId: recipientId, groupId: null }).where(eq(spaceItems.groupId, groupId));

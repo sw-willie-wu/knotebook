@@ -26,6 +26,7 @@ import { visibleNoteBranches } from "../notes/list-query.js";
 import { UUID_RE, trashRightFromRow } from "../notes/service.js";
 import { spaceLockKey, spaceNotesWhere, spaceOfNote, type StorageSpace } from "../storage/space.js";
 import { deleteRightForSpace, isLibraryMember, librarySpaceKeys } from "./access.js";
+import type { RestoreFacts } from "./tx/revert.js";
 
 export class InvalidCursorError extends Error {
   constructor() {
@@ -314,12 +315,17 @@ export interface ReferenceTargetLookup {
   noteSpace: StorageSpace;
   visibleNoteTitles: ReadonlyMap<string, string>;
   existingNoteIds: ReadonlySet<string>;
+  /** Existing target notes outside the trash, by id, with their space key. */
+  liveNoteSpaceKeys: ReadonlyMap<string, string>;
   items: ReadonlyMap<string, { kind: "file" | "link"; space: StorageSpace; label: string }>;
   memberSpaceKeys: ReadonlySet<string>;
+  /** Everything the note references now, not only the targets asked about. */
   currentItemRefs: ReadonlySet<string>;
+  currentNoteRefs: ReadonlySet<string>;
+  referenceCount: number;
 }
 
-/** Four statements regardless of how many targets: callers load once per page and map rows with `referenceTargetView`. */
+/** A fixed number of statements however many targets: callers load once per page and map rows with `referenceTargetView`. */
 export async function loadReferenceTargetLookup(
   db: Db,
   viewerId: string,
@@ -331,13 +337,17 @@ export async function loadReferenceTargetLookup(
   const itemIds = lower(targets.filter(t => t.kind !== "note").map(t => t.id));
   const visibleNoteTitles = new Map<string, string>();
   const existingNoteIds = new Set<string>();
+  const liveNoteSpaceKeys = new Map<string, string>();
   for (let i = 0; i < noteIds.length; i += ID_CHUNK) {
     const chunk = noteIds.slice(i, i + ID_CHUNK);
-    for (const r of await db.select({ id: notes.id }).from(notes).where(inArray(notes.id, chunk))) existingNoteIds.add(r.id);
+    const rows = await db.select({ id: notes.id, ownerId: notes.ownerId, groupId: notes.groupId, trashedAt: notes.deletedAt }).from(notes).where(inArray(notes.id, chunk));
+    for (const r of rows) {
+      existingNoteIds.add(r.id);
+      if (r.trashedAt === null) liveNoteSpaceKeys.set(r.id, spaceLockKey(spaceOfNote(r)));
+    }
   }
   for (const t of (await visibleTargetsChunked(db, viewerId, noteIds)).values()) visibleNoteTitles.set(t.id, t.title);
   const items = new Map<string, { kind: "file" | "link"; space: StorageSpace; label: string }>();
-  const currentItemRefs = new Set<string>();
   for (let i = 0; i < itemIds.length; i += ID_CHUNK) {
     const chunk = itemIds.slice(i, i + ID_CHUNK);
     const rows = await db
@@ -349,14 +359,15 @@ export async function loadReferenceTargetLookup(
         ? { kind: "link", space: spaceOfNote(r), label: r.title ?? r.url! }
         : { kind: "file", space: spaceOfNote(r), label: r.fileName ?? r.mime! });
     }
-    const refs = await db
-      .select({ id: noteReferences.targetItemId })
-      .from(noteReferences)
-      .where(and(eq(noteReferences.noteId, noteId), inArray(noteReferences.targetItemId, chunk)));
-    for (const r of refs) currentItemRefs.add(r.id!);
   }
+  const refs = await db
+    .select({ noteId: noteReferences.targetNoteId, itemId: noteReferences.targetItemId })
+    .from(noteReferences)
+    .where(eq(noteReferences.noteId, noteId));
+  const currentItemRefs = new Set(refs.flatMap(r => (r.itemId === null ? [] : [r.itemId])));
+  const currentNoteRefs = new Set(refs.flatMap(r => (r.noteId === null ? [] : [r.noteId])));
   const memberSpaceKeys = await librarySpaceKeys(db, viewerId, [...items.values()].map(i => i.space));
-  return { noteSpace, visibleNoteTitles, existingNoteIds, items, memberSpaceKeys, currentItemRefs };
+  return { noteSpace, visibleNoteTitles, existingNoteIds, liveNoteSpaceKeys, items, memberSpaceKeys, currentItemRefs, currentNoteRefs, referenceCount: refs.length };
 }
 
 /** The one place that decides what a viewer may see of a log target. An unreadable target carries no id, so a hidden id can never reach the response. */
@@ -372,6 +383,41 @@ export function referenceTargetView(target: { kind: ReferenceKind; id: string },
   const key = spaceLockKey(item.space);
   const visible = lookup.memberSpaceKeys.has(key) || (key === spaceLockKey(lookup.noteSpace) && lookup.currentItemRefs.has(id));
   return visible ? { kind: item.kind, state: "visible", id, label: item.label } : { kind: item.kind, state: "inaccessible" };
+}
+
+/** Both ids must already pass `UUID_RE`. */
+export async function isReferenceEventOf(db: Db, noteId: string, eventId: string): Promise<boolean> {
+  const rows = await db
+    .select({ id: noteReferenceEvents.id })
+    .from(noteReferenceEvents)
+    .where(and(eq(noteReferenceEvents.id, eventId), eq(noteReferenceEvents.noteId, noteId)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** The same facts `revertReferenceEventInTx` reads under the note lock, taken from a lookup loaded for the viewer. */
+export function restoreFactsFromLookup(target: { kind: ReferenceKind; id: string }, lookup: ReferenceTargetLookup): RestoreFacts {
+  const id = target.id.toLowerCase();
+  const noteKey = spaceLockKey(lookup.noteSpace);
+  const base = { referenceCount: lookup.referenceCount };
+  if (target.kind === "note") {
+    return {
+      ...base,
+      exists: lookup.existingNoteIds.has(id),
+      available: lookup.liveNoteSpaceKeys.get(id) === noteKey,
+      mayAdd: lookup.visibleNoteTitles.has(id),
+      alreadyReferenced: lookup.currentNoteRefs.has(id),
+    };
+  }
+  const item = lookup.items.get(id);
+  const itemKey = item === undefined ? undefined : spaceLockKey(item.space);
+  return {
+    ...base,
+    exists: item !== undefined,
+    available: itemKey === noteKey,
+    mayAdd: itemKey !== undefined && lookup.memberSpaceKeys.has(itemKey),
+    alreadyReferenced: lookup.currentItemRefs.has(id),
+  };
 }
 
 export async function listReferenceEvents(

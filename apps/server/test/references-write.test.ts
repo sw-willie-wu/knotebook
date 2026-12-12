@@ -68,7 +68,7 @@ describe("reference writes", () => {
     for (const [id, kind] of [[other.id, "note"], [file, "file"], [link, "link"]] as const) {
       const e = byTarget.get(id)!;
       expect(e).toMatchObject({ action: "add", source: "mcp", tokenId, agentLabel: "helper", userId: alice.id, targetKind: kind });
-      expect(r.value.added.find(a => a.referenceId === e.referenceId)).toBeDefined();
+      expect(r.value.added.find(a => a.referenceId === e.referenceId)?.kind).toBe(kind);
     }
   });
 
@@ -127,7 +127,7 @@ describe("reference writes", () => {
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
     expect(second.value.added).toEqual([]);
-    expect(second.value.alreadyPresent).toEqual([{ referenceId: first.value.added[0]!.referenceId, target: targets[0] }]);
+    expect(second.value.alreadyPresent).toEqual([{ referenceId: first.value.added[0]!.referenceId, target: targets[0], kind: "note" }]);
     expect(await eventsOf(db, host.id)).toHaveLength(1);
     expect(await refsOf(db, host.id)).toHaveLength(1);
   });

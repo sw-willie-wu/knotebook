@@ -151,5 +151,8 @@ export const ERROR_CODES = [
   "link_limit_reached",
   "invalid_url",
   "invalid_title",
+  // Reverting an agent's reference change: `reference_gone` for an add whose reference row is already removed, `cannot_restore` for a removal whose target can't be added back.
+  "reference_gone",
+  "cannot_restore",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

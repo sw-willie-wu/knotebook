@@ -14,6 +14,7 @@ import {
   REVOKED_MESSAGE,
   SPACE_FILE_DOWNLOAD_NEXT,
   SPACE_FILE_NOT_REFERENCED_MESSAGE,
+  SPACE_FILE_UPLOAD_NEXT,
   SPACE_ITEM_ID_REQUIRED_MESSAGE,
   SPACE_ITEM_ID_UNEXPECTED_MESSAGE,
   STORAGE_FULL_HIDDEN_MESSAGE,
@@ -26,9 +27,9 @@ import { buildTestApp, freshLimiters } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedShare, seedUser } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
-import { PNG_BYTES, expireToken, fileBody, issueDirect, ownerWithPat, upload } from "./transfer-helpers.js";
+import { MULTIPART, PNG_BYTES, expireToken, fileBody, issueDirect, ownerWithPat, upload } from "./transfer-helpers.js";
 import { giveUserQuota, pngOf, seedAttachment, seedSpaceItem } from "./storage-helpers.js";
-import { SESSION_COOKIE } from "@knotebook/shared";
+import { MAX_NOTE_REFERENCES, SESSION_COOKIE } from "@knotebook/shared";
 import { writeFile } from "node:fs/promises";
 import { uploadFilePath } from "../src/uploads/service.js";
 
@@ -55,21 +56,24 @@ async function toolsOf(app: Parameters<typeof mcpPost>[0], opts: { token?: strin
 }
 
 describe("tools/list", () => {
-  it("read-write credential: has create_transfer_token, a three-value purpose enum, space_item_id, and the read-write description", async () => {
+  it("read-write credential: has create_transfer_token, a four-value purpose enum, space_item_id, and the read-write description", async () => {
     const { app, db } = await buildTestApp({ config });
     const o = await ownerWithPat(db);
     const tool = (await toolsOf(app, { token: o.pat })).find(t => t.name === "create_transfer_token");
     expect(tool).toBeDefined();
     expect(tool!.description).toBe(CREATE_TRANSFER_TOKEN_DESCRIPTION_RW);
-    expect(tool!.inputSchema.properties.purpose!.enum).toEqual(["upload", "download", "space_file_download"]);
+    expect(tool!.inputSchema.properties.purpose!.enum).toEqual(["upload", "space_file_upload", "download", "space_file_download"]);
     expect(Object.keys(tool!.inputSchema.properties).sort()).toEqual(["note_id", "purpose", "space_item_id"]);
-    // Upload only stores a file, which enters the note only via edit_note (#200); also pins the older overclaiming wording so re-adding it fails.
+    // An `upload` file enters the note's content only via edit_note (#200), while `space_file_upload` needs no edit_note; also pins the older
+    // wordings so re-adding them fails ("reference it with edit_note" would now read as the note's reference list).
     expect(tool!.inputSchema.properties.purpose!.description).toBe(
-      "`upload` stores one file for the note (then reference it with edit_note); `download` fetches its attachments; " +
-        "`space_file_download` fetches the one library file named by `space_item_id`."
+      "`upload` stores one file as an attachment of the note (then put it in the note's content with edit_note); " +
+        "`space_file_upload` stores one file in the library of the note's space and adds it to the note's references, with no edit_note needed; " +
+        "`download` fetches its attachments; `space_file_download` fetches the one library file named by `space_item_id`."
     );
     expect(tool!.inputSchema.properties.purpose!.description).not.toContain("adds one image to the note");
     expect(tool!.inputSchema.properties.purpose!.description).not.toContain("`download` fetches its files");
+    expect(tool!.inputSchema.properties.purpose!.description).not.toContain("then reference it with edit_note");
   });
 
   // A schema object shared with note_id would be published as {"$ref": "#/properties/note_id"}, which drops this field's own description.
@@ -95,6 +99,8 @@ describe("tools/list", () => {
     // The read-only description already contains "uploads" (`/api/uploads/<id>`); what must be excluded is describing the `upload` purpose:
     expect(tool!.description).not.toContain("`upload`");
     expect(tool!.description).not.toContain("upload a file");
+    expect(tool!.description).not.toContain("space_file_upload");
+    expect(tool!.inputSchema.properties.purpose!.description).not.toContain("space_file_upload");
     expect(tool!.inputSchema.properties.purpose!.enum).toEqual(["download", "space_file_download"]);
     expect(Object.keys(tool!.inputSchema.properties).sort()).toEqual(["note_id", "purpose", "space_item_id"]);
     expect(tool!.inputSchema.properties.purpose!.description).toBe(
@@ -113,6 +119,13 @@ describe("tools/list", () => {
     }
     expect(CREATE_TRANSFER_TOKEN_DESCRIPTION_RW).toContain("upload a file to a note or download a file from it");
     expect(CREATE_TRANSFER_TOKEN_DESCRIPTION_RO).toContain("download a file from a note");
+    // Both upload purposes, where each puts the file, and that only `upload` needs edit_note afterwards.
+    expect(CREATE_TRANSFER_TOKEN_DESCRIPTION_RW).toContain(
+      "`upload` stores it as an attachment of the note, to be put in the note's content with edit_note; `space_file_upload` " +
+        "stores it in the library of the space the note is in when the file is sent and adds it to the note's references, with no " +
+        "edit_note needed. Both need edit access to the note and are good for one file."
+    );
+    expect(CREATE_TRANSFER_TOKEN_DESCRIPTION_RW).not.toContain("`upload` needs edit access and is good for one file.");
     expect(DOWNLOAD_NEXT).toContain(
       "This token fetches the note's attachments, any number of times until `expiresAt`; for a file from its space's library " +
         "that the note references, ask for a `space_file_download` token instead."
@@ -513,7 +526,7 @@ describe("space_file_download", () => {
     const contentRead = new FixedWindowLimiter({ limit: 1, windowMs: 60_000 });
     const { app, db, uploadsDir } = await buildTestApp({ config, limiters: freshLimiters({ tokenWrite, contentRead }) });
     const s = await spaceScene(db, uploadsDir);
-    for (const purpose of ["upload", "download"]) {
+    for (const purpose of ["upload", "space_file_upload", "download"]) {
       expect((await call(app, s.pat, { note_id: s.noteId, purpose, space_item_id: s.file })).structuredContent).toEqual({
         code: "invalid_body",
         message: SPACE_ITEM_ID_UNEXPECTED_MESSAGE,
@@ -545,5 +558,157 @@ describe("space_file_download", () => {
       code: "not_found",
       message: SPACE_FILE_NOT_REFERENCED_MESSAGE,
     });
+  });
+});
+
+describe("space_file_upload", () => {
+  type Db = Awaited<ReturnType<typeof buildTestApp>>["db"];
+  async function seedRefs(db: Db, noteId: string, ownerId: string, n: number): Promise<void> {
+    const links = await db
+      .insert(spaceItems)
+      .values(Array.from({ length: n }, (_, i) => ({ ownerId, kind: "link", url: `https://filler.example/${randomUUID()}/${i}` })))
+      .returning({ id: spaceItems.id });
+    await db.insert(noteReferences).values(links.map(l => ({ noteId, targetItemId: l.id, addedBy: ownerId })));
+  }
+  const rowCount = async (db: Db) => (await db.select({ id: transferTokens.id }).from(transferTokens)).length;
+
+  it("happy path: url is the note's references/files route, curl and next verbatim, method POST; the token stores and references the file as next describes", async () => {
+    const { app, db } = await buildTestApp({ config });
+    const o = await ownerWithPat(db);
+    const r = await call(app, o.pat, { note_id: o.noteId.toUpperCase(), purpose: "space_file_upload" });
+    expect(r.isError).toBeUndefined();
+    const p = r.structuredContent as Payload;
+    expect(p.purpose).toBe("space_file_upload");
+    expect(p.noteId).toBe(o.noteId);
+    expect(p.method).toBe("POST");
+    expect(p.url).toBe(`${ORIGIN}/api/notes/${o.noteId}/references/files`);
+    expect(p.curl).toBe(`curl -sS -X POST -H "Authorization: Bearer ${p.token}" -F "file=@<path-to-file>" "${ORIGIN}/api/notes/${o.noteId}/references/files"`);
+    expect(p.next).toBe(SPACE_FILE_UPLOAD_NEXT);
+    expect(SPACE_FILE_UPLOAD_NEXT).toBe(
+      "The reply is JSON `{item, reference}`: `item` is the file as stored in the library of the space the note is in (its `id`, " +
+        "`fileName`, `mime`, `size` and a few more fields) and `reference.id` is the note's new reference to it; list_note_references " +
+        "shows them as `itemId` and `referenceId`. The file is already among the note's references, so there is nothing to add with " +
+        "edit_note. The token is good for one upload until `expiresAt`. A 401 means the token can't be used (expired, already used, " +
+        "or revoked) — ask for a new one. A 403 or 429 doesn't use the token up (after a 429, wait a moment and retry), unless the " +
+        "403 is for a role lost while the file was uploading; a 404 means the note is gone or you can no longer see it, or it was " +
+        "moved to another space just as the server was storing the file, and one that comes while the file is uploading comes after " +
+        "the token was used up. A 409 `reference_limit_reached` means the note already " +
+        "has 200 references, the most it can have: it doesn't use the token up unless the 200th was added while the file was " +
+        "uploading, so once one has been removed, retry with the same token, and ask for a new one if that answers 401. A 409 " +
+        "`storage_quota_exceeded` means the note's storage space has no room for this file: don't retry until space has been freed, " +
+        "and then ask for a new token. A 409 `server_busy` means the server was busy and the token is used up: ask for a new token " +
+        "and retry. Once the server has started reading the file, a rejection (for example 413: over the size limit, 415: not a " +
+        "supported type — an image (PNG, JPEG, GIF, WebP or SVG), audio, video, a PDF, an Office or OpenDocument file, or a text " +
+        "file) still uses the token up. If curl reports a connection error (a reset or a failed send) instead of a status, the " +
+        "server most likely refused the file — too large, not a supported type, no room in the space, or the note already has 200 " +
+        "references: check those before retrying with the same token, and ask for a new one if that answers 401."
+    );
+    expect(SPACE_FILE_UPLOAD_NEXT).toContain(` ${MAX_NOTE_REFERENCES} references, the most it can have`);
+    // Every status the route can answer this token with, as given.
+    for (const code of ["401", "403", "404", "409", "413", "415", "429"]) expect(SPACE_FILE_UPLOAD_NEXT).toMatch(new RegExp(`\\b${code}\\b`));
+
+    const res = await app.inject({
+      method: "POST",
+      url: new URL(p.url).pathname,
+      headers: { "content-type": MULTIPART, authorization: `Bearer ${p.token}` },
+      payload: fileBody(PNG_BYTES),
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const body = res.json() as { item: Record<string, unknown> & { id: string }; reference: { id: string } };
+    expect(Object.keys(body).sort()).toEqual(["item", "reference"]);
+    expect(Object.keys(body.reference)).toEqual(["id"]);
+    expect(body.item).toMatchObject({ id: expect.any(String), fileName: "a.png", mime: "image/png", size: PNG_BYTES.length });
+    const listed = await mcpPost(app, rpc("tools/call", { name: "list_note_references", arguments: { note_id: o.noteId } }), { token: o.pat });
+    expect(listed.json().result.structuredContent.references).toEqual([
+      expect.objectContaining({ referenceId: body.reference.id, kind: "file", accessible: true, itemId: body.item.id }),
+    ]);
+  });
+
+  it("viewer: forbidden (same message as upload); a read-only credential gets the SDK input error; nothing is issued", async () => {
+    const { app, db } = await buildTestApp({ config });
+    const owner = await ownerWithPat(db);
+    const viewer = await seedUser(db);
+    const { token } = await seedTokenForUser(db, viewer.id);
+    await seedShare(db, owner.noteId, viewer.id, "viewer");
+    expect((await call(app, token, { note_id: owner.noteId, purpose: "space_file_upload" })).structuredContent).toEqual({
+      code: "forbidden",
+      message: VIEWER_UPLOAD_MESSAGE,
+    });
+    const ro = await ownerWithPat(db, "notes:read");
+    const refused = await call(app, ro.pat, { note_id: ro.noteId, purpose: "space_file_upload" });
+    expect(refused.isError).toBe(true);
+    expect(refused.structuredContent).toBeUndefined();
+    expect(await rowCount(db)).toBe(0);
+  });
+
+  it("charges tokenWrite (limit:1 -> second issuance too_many_requests), not contentRead", async () => {
+    const tokenWrite = new FixedWindowLimiter({ limit: 1, windowMs: 600_000 });
+    const contentRead = new FixedWindowLimiter({ limit: 1, windowMs: 60_000 });
+    const { app, db } = await buildTestApp({ config, limiters: freshLimiters({ tokenWrite, contentRead }) });
+    const o = await ownerWithPat(db);
+    expect((await call(app, o.pat, { note_id: o.noteId, purpose: "space_file_upload" })).isError).toBeUndefined();
+    expect((await call(app, o.pat, { note_id: o.noteId, purpose: "space_file_upload" })).structuredContent).toEqual({
+      code: "too_many_requests",
+      message: "Too many writes with this credential right now. Wait a few minutes before writing again.",
+    });
+    expect((await call(app, o.pat, { note_id: o.noteId, purpose: "download" })).isError).toBeUndefined();
+  });
+
+  it("storage full: storage_quota_exceeded, nothing issued", async () => {
+    const { app, db, uploadsDir } = await buildTestApp({ config });
+    const o = await ownerWithPat(db);
+    await giveUserQuota(db, o.userId, 1000);
+    await seedAttachment(db, uploadsDir, o.noteId, o.userId, 1000, { noFile: true });
+    // Storage comes first: with both full and 200 references, the space is what gets reported.
+    await seedRefs(db, o.noteId, o.userId, MAX_NOTE_REFERENCES);
+    const r = await call(app, o.pat, { note_id: o.noteId, purpose: "space_file_upload" });
+    expect(r.structuredContent).toEqual({ code: "storage_quota_exceeded", message: storageFullVisibleMessage(1000, 1000), usedBytes: 1000, quotaBytes: 1000 });
+    expect(await rowCount(db)).toBe(0);
+  });
+
+  it("200 references: issuance refused with reference_limit_reached; 199 is issued; attachment upload is not affected", async () => {
+    const { app, db } = await buildTestApp({ config });
+    const o = await ownerWithPat(db);
+    await seedRefs(db, o.noteId, o.userId, MAX_NOTE_REFERENCES - 1);
+    expect((await call(app, o.pat, { note_id: o.noteId, purpose: "space_file_upload" })).isError).toBeUndefined();
+    await seedRefs(db, o.noteId, o.userId, 1);
+    const before = await rowCount(db);
+    expect((await call(app, o.pat, { note_id: o.noteId, purpose: "space_file_upload" })).structuredContent).toEqual({
+      code: "reference_limit_reached",
+      message: "This note already has 200 references. Remove one before adding another.",
+    });
+    expect(await rowCount(db)).toBe(before);
+    expect((await call(app, o.pat, { note_id: o.noteId, purpose: "upload" })).isError).toBeUndefined();
+  });
+
+  it("5 unused upload tokens across both purposes → too_many_requests", async () => {
+    const { app, db } = await buildTestApp({ config });
+    const tooMany = { code: "too_many_requests", message: TOO_MANY_PENDING_MESSAGE };
+    expect(TOO_MANY_PENDING_MESSAGE).toBe(
+      "This credential already has 5 unused upload tokens (of either upload purpose). Use them, or wait for them to expire (within 10 minutes), before asking for another."
+    );
+
+    const mixed = await ownerWithPat(db);
+    for (let i = 0; i < 4; i++) expect((await call(app, mixed.pat, { note_id: mixed.noteId, purpose: "upload" })).isError).toBeUndefined();
+    expect((await call(app, mixed.pat, { note_id: mixed.noteId, purpose: "space_file_upload" })).isError).toBeUndefined();
+    for (const purpose of ["upload", "space_file_upload"]) {
+      expect((await call(app, mixed.pat, { note_id: mixed.noteId, purpose })).structuredContent, purpose).toEqual(tooMany);
+    }
+
+    const library = await ownerWithPat(db);
+    for (let i = 0; i < 5; i++) expect((await call(app, library.pat, { note_id: library.noteId, purpose: "space_file_upload" })).isError).toBeUndefined();
+    for (const purpose of ["upload", "space_file_upload"]) {
+      expect((await call(app, library.pat, { note_id: library.noteId, purpose })).structuredContent, purpose).toEqual(tooMany);
+    }
+    expect((await call(app, library.pat, { note_id: library.noteId, purpose: "download" })).isError).toBeUndefined();
+
+    // A used space_file_upload token frees its slot.
+    const [row] = await db
+      .select({ id: transferTokens.id })
+      .from(transferTokens)
+      .where(sql`${transferTokens.parentTokenId} = ${library.patId} and ${transferTokens.purpose} = 'space_file_upload'`)
+      .limit(1);
+    await db.update(transferTokens).set({ consumedAt: sql`now()` }).where(eq(transferTokens.id, row!.id));
+    expect((await call(app, library.pat, { note_id: library.noteId, purpose: "upload" })).isError).toBeUndefined();
   });
 });

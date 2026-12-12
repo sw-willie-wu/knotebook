@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nextProvider } from "react-i18next";
-import { AI_EDITS_RETENTION, avatarUrl, type NoteDto, type NoteEditDto } from "@knotebook/shared";
+import { AI_EDITS_RETENTION, REFERENCE_EVENTS_RETENTION, avatarUrl, type NoteDto, type NoteEditDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { NOTE_EDITS_QUERY_KEY } from "@/api/noteEdits";
+import { referenceEventsKey, referencesKey } from "@/api/references";
 import { AiEditsDialog } from "./AiEditsDialog";
 import { OWNER_PERMS } from "@/test/fixtures";
 
@@ -126,8 +127,9 @@ describe("AiEditsDialog", () => {
     expect(within(fourth).queryByText(i18n.t("aiEdits.stale"))).toBeNull();
     expect(within(fourth).queryByRole("button", { name: i18n.t("aiEdits.revert") })).toBeNull();
 
-    expect(screen.getByText("Each note keeps up to its 100 most recent AI edits")).toBeInTheDocument();
+    expect(screen.getByText("Each note keeps up to its 100 most recent content edits and 500 most recent reference changes")).toBeInTheDocument();
     expect(AI_EDITS_RETENTION).toBe(100);
+    expect(REFERENCE_EVENTS_RETENTION).toBe(500);
 
     const first = screen.getByTestId(`ai-edit-${E1}`);
     expect(within(first).getByRole("button", { name: i18n.t("aiEdits.revert") })).toBeInTheDocument();
@@ -175,7 +177,7 @@ describe("AiEditsDialog", () => {
     });
     renderWithQuery(<AiEditsDialog note={NOTE} open onOpenChange={vi.fn()} />);
     expect(await screen.findByText(i18n.t("aiEdits.empty"))).toBeInTheDocument();
-    expect(screen.queryByText(/most recent AI edits/)).toBeNull();
+    expect(screen.queryByText(/most recent content edits/)).toBeNull();
   });
 
   it("revert: 409 stale -> errors.stale toast and no list refetch; success -> list refetch, three note queries invalidated, revertOk toast", async () => {
@@ -234,5 +236,90 @@ describe("AiEditsDialog", () => {
     rerender(<AiEditsDialog note={NOTE} open onOpenChange={vi.fn()} />);
     await waitFor(() => expect(calls.map((c) => c.url)).toEqual([EDITS_URL]));
     expect(await screen.findByText(i18n.t("aiEdits.empty"))).toBeInTheDocument();
+  });
+
+  it("reference rows: op literal, the target as the viewer may see it, and why a row can't be reverted", async () => {
+    const R = ["a1", "a2", "a3", "a4", "a5"].map((p) => `${p}aaaaaa-1111-4111-8111-aaaaaaaaaaaa`);
+    const hiddenId = "99999999-9999-4999-8999-999999999999";
+    const edits = [
+      edit({ id: R[0]!, op: "add_note_reference", heading: "", sectionId: null, revertable: true, target: { kind: "note", state: "visible", id: hiddenId, label: "Design doc" } }),
+      edit({ id: R[1]!, op: "space_file_upload", heading: "", sectionId: null, target: { kind: "file", state: "inaccessible" } }),
+      edit({ id: R[2]!, op: "remove_note_reference", heading: "", sectionId: null, target: { kind: "link", state: "deleted" } }),
+      edit({ id: R[3]!, op: "add_link_reference", heading: "", sectionId: null, revertedAt: "2026-02-04T00:00:00.000Z", target: { kind: "link", state: "inaccessible" } }),
+      edit({ id: R[4]!, op: "revert", heading: "", sectionId: null, revertOf: R[3]!, target: { kind: "note", state: "inaccessible" } }),
+    ];
+    stubFetch((url) => {
+      if (url === EDITS_URL) return listBody(edits);
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    renderWithQuery(<AiEditsDialog note={NOTE} open onOpenChange={vi.fn()} />);
+
+    const row = async (i: number) => within(await screen.findByTestId(`ai-edit-${R[i]}`));
+    const added = await row(0);
+    expect(added.getByText("add_note_reference").tagName).toBe("CODE");
+    expect(added.getByText("Design doc")).toBeInTheDocument();
+    expect(added.getByRole("button", { name: "Revert" })).toBeInTheDocument();
+
+    const upload = await row(1);
+    expect(upload.getByText("space_file_upload")).toBeInTheDocument();
+    expect(upload.getByText("Item you can't access")).toBeInTheDocument();
+    expect(upload.getByText("The reference has already been removed")).toBeInTheDocument();
+    expect(upload.queryByRole("button", { name: "Revert" })).toBeNull();
+
+    const removed = await row(2);
+    expect(removed.getByText("Deleted item")).toBeInTheDocument();
+    expect(removed.getByText("Can't add back (deleted, in the trash or another space, no access, already referenced, or at the limit)")).toBeInTheDocument();
+
+    const reverted = await row(3);
+    expect(reverted.getByText("Link you can't access")).toBeInTheDocument();
+    expect(reverted.getByText("Already reverted")).toBeInTheDocument();
+    expect(reverted.queryByText("The reference has already been removed")).toBeNull();
+
+    const record = await row(4);
+    expect(record.getByText("Note you can't access")).toBeInTheDocument();
+    expect(record.getByText("A revert can't itself be reverted")).toBeInTheDocument();
+    expect(screen.queryByText(/changed since/)).toBeNull();
+  });
+
+  it("zh-TW reasons for reference rows", async () => {
+    await i18n.changeLanguage("zh-TW");
+    const edits = [
+      edit({ id: E1, op: "space_file_upload", heading: "", sectionId: null, target: { kind: "file", state: "deleted" } }),
+      edit({ id: E2, op: "remove_note_reference", heading: "", sectionId: null, target: { kind: "file", state: "inaccessible" } }),
+    ];
+    stubFetch((url) => {
+      if (url === EDITS_URL) return listBody(edits);
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    renderWithQuery(<AiEditsDialog note={NOTE} open onOpenChange={vi.fn()} />);
+    const first = within(await screen.findByTestId(`ai-edit-${E1}`));
+    expect(first.getByText("參考已被移除")).toBeInTheDocument();
+    expect(first.getByText("已刪除的項目")).toBeInTheDocument();
+    const second = within(screen.getByTestId(`ai-edit-${E2}`));
+    expect(second.getByText("無法加回（已刪除、在垃圾桶或其他空間、沒有權限、已參考或已達上限）")).toBeInTheDocument();
+    expect(second.getByText("無法存取的資料")).toBeInTheDocument();
+  });
+
+  it("reverting also refreshes the note's references and their change log", async () => {
+    const edits = [edit({ id: E1, op: "remove_note_reference", heading: "", sectionId: null, revertable: true, target: { kind: "note", state: "visible", id: E3, label: "Design doc" } })];
+    stubFetch((url, init) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === EDITS_URL && method === "GET") return listBody(edits);
+      if (url === revertUrl(E1) && method === "POST") return { status: 201, body: { editId: E4 } };
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    });
+    const { queryClient } = renderWithQuery(<AiEditsDialog note={NOTE} open onOpenChange={vi.fn()} />);
+    queryClient.setQueryData(referencesKey(NOTE.id), { references: [] });
+    queryClient.setQueryData(referenceEventsKey(NOTE.id), { pages: [], pageParams: [] });
+    queryClient.setQueryData(referencesKey("other-note"), { references: [] });
+
+    const first = await screen.findByTestId(`ai-edit-${E1}`);
+    fireEvent.click(within(first).getByRole("button", { name: i18n.t("aiEdits.revert") }));
+    await screen.findByText(i18n.t("aiEdits.revertOk"));
+    await waitFor(() => {
+      expect(queryClient.getQueryState(referencesKey(NOTE.id))?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(referenceEventsKey(NOTE.id))?.isInvalidated).toBe(true);
+    });
+    expect(queryClient.getQueryState(referencesKey("other-note"))?.isInvalidated).toBe(false);
   });
 });

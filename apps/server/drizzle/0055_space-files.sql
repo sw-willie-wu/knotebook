@@ -1,5 +1,5 @@
 -- Adds space_items (files and links kept per user or group space), note_references and note_reference_events.
--- Rollback: earlier versions ignore these three tables, so they can stay.
+-- Rollback: earlier versions ignore these three tables and boot with them in place, but they can't delete a group that has library items (space_items.group_id is RESTRICT, so it answers group_not_empty in both modes), and their storage quota doesn't count library files, so a space can go over its plan. Delete those groups' library items before rolling back, or delete those groups after upgrading again.
 CREATE TABLE "note_reference_events" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"note_id" uuid NOT NULL,

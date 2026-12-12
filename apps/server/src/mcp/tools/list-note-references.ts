@@ -33,9 +33,6 @@ export function listNoteReferencesDescription(token: boolean, canRead: boolean):
   return [HEAD, ...(canRead ? [READ_NOTE_SENTENCE] : []), token ? FILE_SENTENCE_TOKEN : FILE_SENTENCE_SESSION, TAIL].join(" ");
 }
 
-export const LIST_NOTE_REFERENCES_DESCRIPTION_TOKEN = listNoteReferencesDescription(true, true);
-export const LIST_NOTE_REFERENCES_DESCRIPTION_SESSION = listNoteReferencesDescription(false, true);
-
 export const LNR_OFFSET_DESCRIBE =
   "Where to continue, counted in references: `nextOffset` from the previous call. Omit it to start at the beginning. " +
   "The list is read again on each call, so a reference added or removed in between can shift it.";

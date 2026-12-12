@@ -690,7 +690,9 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       siteLimits: deps.siteLimits,
       uploadsDir: deps.uploadsDir,
       storageLockTimeoutMs,
-      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload },
+      gate: deps.gate,
+      // Same bearerMiss instance as the other transfer routes, so misses count against one budget.
+      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss },
       groupTestHook: deps.groupTestHook,
     })
   );

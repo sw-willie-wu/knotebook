@@ -2,6 +2,7 @@ import type { NoteGroupDto } from "./groups.js";
 import type { AvatarRef } from "./avatar.js";
 import type { NoteTagDto } from "./tags.js";
 import type { KnowledgeIgnoredItem } from "./knowledge-markdown.js";
+import type { ReferenceTargetView } from "./references.js";
 
 export type Role = "owner" | "editor" | "viewer" | "none";
 
@@ -86,6 +87,10 @@ export interface NoteEditResultDto {
   /** Only present when the write kept, created, removed or renewed knowledge info, or ignored a knowledge comment or value. */
   knowledge?: NoteKnowledgeReportDto;
 }
+/** Reverting a reference change leaves the content alone, so there is no fingerprint or outline to return. */
+export interface NoteReferenceRevertResultDto {
+  editId: string;
+}
 export interface NoteKnowledgeRefDto {
   id: string;
   heading: string;
@@ -107,16 +112,22 @@ export interface NoteKnowledgeReportDto {
 /** The server keeps at most this many AI edit rows per note; web help text quotes it. */
 export const AI_EDITS_RETENTION = 100;
 
+export type NoteReferenceEditOp = "add_note_reference" | "remove_note_reference" | "add_link_reference" | "space_file_upload";
+
 // `revertable` is false for revert rows (never revertable), already-reverted rows, a target whose fingerprint no longer
 // matches, a `delete_section` whose anchor block is gone, and once a deleted section has been restored (its
 // `before_blocks` are back at top level): revert takes no `if_match`, so that last case is its idempotency guard.
+// For reference rows it is computed for the viewer: an added reference that is already gone, or a removed target the viewer
+// can't add back (gone, another space, no right, already referenced again, note full), is false.
 export interface NoteEditDto {
   id: string;
   /** file_sync = one row per changed region of a file write-back; web shows op literals untranslated. */
-  op: EditOp | "revert" | "file_sync";
+  op: EditOp | "revert" | "file_sync" | NoteReferenceEditOp;
   sectionId: string | null;
-  /** "" if the section is gone (deleted or renamed). */
+  /** "" if the section is gone (deleted or renamed), and always "" for reference rows. */
   heading: string;
+  /** Only on reference rows (a reverted reference change's revert row included). */
+  target?: ReferenceTargetView;
   byHandle: string;
   /** null for cookie writes. */
   agentLabel: string | null;

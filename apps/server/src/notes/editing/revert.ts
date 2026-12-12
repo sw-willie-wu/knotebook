@@ -1,11 +1,13 @@
 // `revert_of` is ON DELETE CASCADE and interacts with RETENTION trimming: reverting the oldest row trims the original and its revert row cascades away (99, not 100), and an ordinary write's trim can likewise delete a revert row inside the window. So "keep 100" means "at most 100".
-import { and, desc, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
-import { YDOC_FRAGMENT, sectionize, type NoteEditDto } from "@knotebook/shared";
+import { and, desc, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { REFERENCE_EVENTS_RETENTION, YDOC_FRAGMENT, sectionize, type NoteEditDto, type ReferenceEventAction, type ReferenceEventSource, type ReferenceKind } from "@knotebook/shared";
 import type { CollabServer } from "../../collab/server.js";
 import type { Db } from "../../db/index.js";
-import { apiTokens, noteAiEdits, users } from "../../db/schema.js";
+import { apiTokens, noteAiEdits, noteReferenceEvents, users } from "../../db/schema.js";
 import { agentLabelOf } from "../../auth/agent-label.js";
 import { readAvatarRefs } from "../../avatars/read.js";
+import { loadReferenceTargetLookup, referenceTargetView, restoreFactsFromLookup } from "../../references/queries.js";
+import { referenceEventRevertable } from "../../references/tx/revert.js";
 import { DOC_MERGE_ATTEMPTS, RETENTION, StaleBase, mergeAtBase, recordableAfter, updateNoteLinks, type ApplyDeps, type MergeOutput } from "./apply.js";
 import { DOC_TOO_COMPLEX } from "./doc-jobs.js";
 import { ParserBusyError } from "./parse-core.js";
@@ -16,8 +18,62 @@ import type { DirectCtx } from "./session.js";
 export { isDeleteShape } from "./revert-core.js";
 
 
+const REFERENCE_OPS: Record<ReferenceEventAction, NoteEditDto["op"]> = {
+  add: "add_note_reference",
+  remove: "remove_note_reference",
+  add_link: "add_link_reference",
+  upload: "space_file_upload",
+  revert: "revert",
+};
+const AGENT_REFERENCE_SOURCES: ReferenceEventSource[] = ["mcp", "transfer"];
 
-export async function listEdits(deps: { db: Db; collab?: CollabServer }, noteId: string): Promise<NoteEditDto[]> {
+type Listed = { createdAt: Date; id: string; dto: NoteEditDto };
+const newerFirst = (a: Listed, b: Listed) => a.createdAt.getTime() > b.createdAt.getTime() || (a.createdAt.getTime() === b.createdAt.getTime() && a.id > b.id);
+
+/** Both lists come newest first from SQL. A merge, not a sort: a Date keeps only milliseconds, so sorting again could reorder rows SQL ordered by microsecond. */
+function mergeNewestFirst(a: Listed[], b: Listed[]): Listed[] {
+  const out: Listed[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) out.push(newerFirst(b[j]!, a[i]!) ? b[j++]! : a[i++]!);
+  return out.concat(a.slice(i), b.slice(j));
+}
+
+/** Changes made on the web are a person's and stay out of this list. */
+async function listReferenceEdits(db: Db, noteId: string, viewerId: string): Promise<Listed[]> {
+  const rows = await db
+    .select({
+      id: noteReferenceEvents.id, userId: noteReferenceEvents.userId, tokenId: noteReferenceEvents.tokenId, agentLabelSnapshot: noteReferenceEvents.agentLabel,
+      action: noteReferenceEvents.action, source: noteReferenceEvents.source, referenceId: noteReferenceEvents.referenceId,
+      targetKind: noteReferenceEvents.targetKind, targetId: noteReferenceEvents.targetId, revertOf: noteReferenceEvents.revertOf,
+      revertedAt: noteReferenceEvents.revertedAt, createdAt: noteReferenceEvents.createdAt,
+      handle: users.handle, tokenName: apiTokens.name, tokenLabel: apiTokens.agentLabel,
+    })
+    .from(noteReferenceEvents)
+    .innerJoin(users, eq(users.id, noteReferenceEvents.userId))
+    .leftJoin(apiTokens, eq(apiTokens.id, noteReferenceEvents.tokenId))
+    .where(and(eq(noteReferenceEvents.noteId, noteId), inArray(noteReferenceEvents.source, AGENT_REFERENCE_SOURCES)))
+    .orderBy(desc(noteReferenceEvents.createdAt), desc(noteReferenceEvents.id))
+    .limit(REFERENCE_EVENTS_RETENTION);
+  if (rows.length === 0) return [];
+  const targets = rows.map(r => ({ kind: r.targetKind as ReferenceKind, id: r.targetId }));
+  const lookup = await loadReferenceTargetLookup(db, viewerId, noteId, targets);
+  const avatars = await readAvatarRefs(db, rows.map(r => r.userId));
+  return rows.map((r, i) => {
+    const target = targets[i]!;
+    const revertable = referenceEventRevertable(r, r.action === "remove" ? restoreFactsFromLookup(target, lookup) : null).ok;
+    const agentLabel = r.tokenId !== null && r.tokenName !== null ? agentLabelOf({ agentLabel: r.tokenLabel, name: r.tokenName }) : r.agentLabelSnapshot;
+    const dto: NoteEditDto = {
+      id: r.id, op: REFERENCE_OPS[r.action as ReferenceEventAction], sectionId: null, heading: "", target: referenceTargetView(target, lookup),
+      byHandle: r.handle, agentLabel, avatar: avatars.get(r.userId) ?? null, createdAt: r.createdAt.toISOString(),
+      revertedAt: r.revertedAt?.toISOString() ?? null, revertOf: r.revertOf, revertable,
+    };
+    return { createdAt: r.createdAt, id: r.id, dto };
+  });
+}
+
+/** Reference rows' targets and `revertable` are computed for `viewerId`. */
+export async function listEdits(deps: { db: Db; collab?: CollabServer }, noteId: string, viewerId: string): Promise<NoteEditDto[]> {
   // Select columns individually: `before_blocks` is the full pre-edit snapshot (unbounded, up to 100 × note size) and the response never uses it. Adding a DTO field requires adding it here (typecheck fails otherwise). No test fails if this selects the whole table.
   const rows = await deps.db.select({
     id: noteAiEdits.id, userId: noteAiEdits.userId, op: noteAiEdits.op, sectionId: noteAiEdits.sectionId, tokenId: noteAiEdits.tokenId,
@@ -34,7 +90,7 @@ export async function listEdits(deps: { db: Db; collab?: CollabServer }, noteId:
   const fragment = doc.getXmlFragment(YDOC_FRAGMENT);
   const topIds = topLevelIds(fragment);
   const sections = sectionize(fragment);
-  return rows.map(e => {
+  const contentEdits = rows.map((e): Listed => {
     const anchor = e.anchor as Anchor | null;
     const revertable = e.op !== "revert" && e.revertedAt === null && editRevertable(
       { op: e.op, afterBlockIds: e.afterBlockIds, afterFingerprint: e.afterFingerprint, anchorId: anchor?.block_id ?? null, beforeIds: e.beforeBlockIds },
@@ -44,8 +100,10 @@ export async function listEdits(deps: { db: Db; collab?: CollabServer }, noteId:
     const heading = probe === undefined ? "" : sections.find(s => s.blockIds.includes(probe))?.heading ?? "";
     // Pure-predicate `agentLabelOf`, not the route's `currentAgentLabel`: a per-row lookup would be N+1 (up to 100 rows).
     const agentLabel = e.tokenId !== null && e.tokenName !== null ? agentLabelOf({ agentLabel: e.tokenLabel, name: e.tokenName }) : e.agentLabelSnapshot;
-    return { id: e.id, op: e.op as NoteEditDto["op"], sectionId: e.sectionId, heading, byHandle: e.handle, agentLabel, avatar: avatars.get(e.userId) ?? null, createdAt: e.createdAt.toISOString(), revertedAt: e.revertedAt?.toISOString() ?? null, revertOf: e.revertOf, revertable };
+    const dto: NoteEditDto = { id: e.id, op: e.op as NoteEditDto["op"], sectionId: e.sectionId, heading, byHandle: e.handle, agentLabel, avatar: avatars.get(e.userId) ?? null, createdAt: e.createdAt.toISOString(), revertedAt: e.revertedAt?.toISOString() ?? null, revertOf: e.revertOf, revertable };
+    return { createdAt: e.createdAt, id: e.id, dto };
   });
+  return mergeNewestFirst(contentEdits, await listReferenceEdits(deps.db, noteId, viewerId)).map(x => x.dto);
 }
 
 export type RevertResult = { ok: true; editId: string; fingerprint: string; outline: MergeOutput["outline"] } | { ok: false; code: "not_found" | "already_reverted" | "stale" | "too_complex" };
