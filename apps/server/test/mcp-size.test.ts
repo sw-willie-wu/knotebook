@@ -14,7 +14,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import * as Y from "yjs";
-import { apiTokens, groups, noteCommentMentions, noteComments, noteSearchSections, noteStates, notes, notifications, uploads, users } from "../src/db/schema.js";
+import { apiTokens, groups, noteCommentMentions, noteComments, noteReferences, noteSearchSections, noteStates, notes, notifications, spaceItems, uploads, users } from "../src/db/schema.js";
 import {
   MCP_DELETE_FOLDER_IDS_MAX,
   MCP_FOLDER_PAGE_MAX,
@@ -62,9 +62,10 @@ export const MCP_MAX_WIRE = 262_144;
  * context only once, so the wire grows by exactly what is added, not x2.1 as with the mirror. When it hits the wall **first ask "must this text be in the schema at all?"**: every byte of `tools/list`
  * enters the model's context on every connection, while `instructions` and `docs/mcp.md` are cheaper homes.
  *
- * The three comment tools raised it by exactly their own measured size, rounded up to a multiple of 1024, instead of a re-derivation.
+ * The three comment tools raised it by exactly their own measured size, rounded up to a multiple of 1024, instead of a re-derivation;
+ * list_note_references and list_space_items did the same (6 519 together, so 7 168).
  */
-export const N_LIST_MAX = 87_816;
+export const N_LIST_MAX = 94_984;
 
 /**
  * Lower-bound sentinel for the first call of case (vii) (the worst shape of `list_trash`; group name of 80 `"`, the second call's 67+13 form is larger). Falling below 230 000 means the fixture isn't full
@@ -270,33 +271,33 @@ describe("#108 tools/list context cost", () => {
 
     const roRes = await mcpPost(ctx.app, rpc("tools/list"), { token: o.token });
     expect(roRes.statusCode).toBe(200);
-    expect((roRes.json().result.tools as unknown[]).length).toBe(11);
+    expect((roRes.json().result.tools as unknown[]).length).toBe(13);
     const roWire = roRes.body.length;
 
     const rwRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwToken });
     expect(rwRes.statusCode).toBe(200);
-    expect((rwRes.json().result.tools as unknown[]).length).toBe(19);
+    expect((rwRes.json().result.tools as unknown[]).length).toBe(21);
     const rwWire = rwRes.body.length;
 
     const rwmRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwmToken });
     expect(rwmRes.statusCode).toBe(200);
-    expect((rwmRes.json().result.tools as unknown[]).length).toBe(20);
+    expect((rwmRes.json().result.tools as unknown[]).length).toBe(22);
     const rwmWire = rwmRes.body.length;
 
     const rwdRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwdToken });
     expect(rwdRes.statusCode).toBe(200);
-    expect((rwdRes.json().result.tools as unknown[]).length).toBe(22);
+    expect((rwdRes.json().result.tools as unknown[]).length).toBe(24);
     const rwdWire = rwdRes.body.length;
 
     const rwmdRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwmdToken });
     expect(rwmdRes.statusCode).toBe(200);
-    expect((rwmdRes.json().result.tools as unknown[]).length).toBe(23);
+    expect((rwmdRes.json().result.tools as unknown[]).length).toBe(25);
     const rwmdWire = rwmdRes.body.length;
 
     console.log(
-      `[案 11b] tools/list  唯讀憑證（十一支，對照）wire=${roWire}  讀寫憑證（十九支，對照）wire=${rwWire}  ` +
-        `讀寫搬移憑證（二十支，對照）wire=${rwmWire}  讀寫刪除憑證（二十二支，對照）wire=${rwdWire}  ` +
-        `讀寫搬移刪除憑證（二十三支，被測）wire=${rwmdWire}  門檻=${N_LIST_MAX}  用掉 ${((rwmdWire / N_LIST_MAX) * 100).toFixed(1)}%`
+      `[案 11b] tools/list  唯讀憑證（十三支，對照）wire=${roWire}  讀寫憑證（二十一支，對照）wire=${rwWire}  ` +
+        `讀寫搬移憑證（二十二支，對照）wire=${rwmWire}  讀寫刪除憑證（二十四支，對照）wire=${rwdWire}  ` +
+        `讀寫搬移刪除憑證（二十五支，被測）wire=${rwmdWire}  門檻=${N_LIST_MAX}  用掉 ${((rwmdWire / N_LIST_MAX) * 100).toFixed(1)}%`
     );
     expect(rwmdWire).toBeLessThanOrEqual(N_LIST_MAX);
   });
@@ -979,6 +980,66 @@ describe("#108 single response size", () => {
     console.log(`[案 11c 每項] (ix) list_notifications 每項最壞 ${Math.max(...ln.sc.notifications.map(itemWire))}  第一頁 ${ln.sc.notifications.length} 則`);
 
     await callWire(ctx.app, agent, "(ix) post_comment 4000 個 U+0001", "post_comment", { note_id: thread.id, body: "\u0001".repeat(4000) });
+  });
+
+  /**
+   * 200 links (the per-note reference limit) whose 2 000-character addresses are almost all `\`, which the URL parser keeps unescaped in a
+   * query (2 in `structuredContent`, 4 in the mirror), with titles of 200 `"`, all in one library and referenced by one note. Both tools cut
+   * by the wire budget; paging to the end returns every reference exactly once.
+   */
+  it("(x) references: list_note_references and list_space_items over 200 worst-case links stay <= N and page to the end", async () => {
+    const ctx = await buildCollabTestApp();
+    const o = await owner(ctx);
+    const note = await ctx.createNote(o.id, "refs");
+    const rows = Array.from({ length: 200 }, (_, i) => {
+      const head = `https://e.example/${String(i).padStart(3, "0")}?`;
+      return { ownerId: o.id, kind: "link", url: head + "\\".repeat(2000 - head.length), title: '"'.repeat(200) };
+    });
+    const items = await ctx.db.insert(spaceItems).values(rows).returning({ id: spaceItems.id });
+    await ctx.db.insert(noteReferences).values(items.map(item => ({ noteId: note.id, targetItemId: item.id })));
+
+    type RefPage = { references: Array<{ referenceId: string; url: string; titleTruncated?: true }>; nextOffset: number | null };
+    const seen: string[] = [];
+    let offset: number | undefined;
+    for (let page = 1; page <= 50; page += 1) {
+      const r = await callWireResult<RefPage>(ctx.app, o.token, `(x) list_note_references p${page}`, "list_note_references", {
+        note_id: note.id,
+        ...(offset === undefined ? {} : { offset }),
+      });
+      if (page === 1) {
+        expect(r.sc.nextOffset).not.toBeNull();
+        expect(r.wire).toBeGreaterThan(MCP_LIST_WIRE_BUDGET - 30_000);
+        expect(r.sc.references[0]!.url).toHaveLength(2000);
+        console.log(`[案 11c 每項] (x) list_note_references 每項最壞 ${Math.max(...r.sc.references.map(itemWire))}  第一頁 ${r.sc.references.length} 筆`);
+      }
+      expect(r.sc.references.every(ref => ref.titleTruncated === true)).toBe(true);
+      seen.push(...r.sc.references.map(ref => ref.referenceId));
+      if (r.sc.nextOffset === null) break;
+      offset = r.sc.nextOffset;
+    }
+    expect(seen).toHaveLength(200);
+    expect(new Set(seen).size).toBe(200);
+
+    type ItemPage = { items: Array<{ itemId: string }>; pageCutShort?: true; nextCursor: string | null };
+    const listed: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 1; page <= 50; page += 1) {
+      const li = await callWireResult<ItemPage>(ctx.app, o.token, `(x) list_space_items p${page}`, "list_space_items", {
+        note_id: note.id,
+        kind: "link",
+        limit: 50,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      if (page === 1) {
+        expect(li.sc.pageCutShort).toBe(true);
+        console.log(`[案 11c 每項] (x) list_space_items 每項最壞 ${Math.max(...li.sc.items.map(itemWire))}  第一頁 ${li.sc.items.length} 筆`);
+      }
+      listed.push(...li.sc.items.map(i => i.itemId));
+      if (li.sc.nextCursor === null) break;
+      cursor = li.sc.nextCursor;
+    }
+    expect(listed).toHaveLength(200);
+    expect(new Set(listed)).toEqual(new Set(items.map(i => i.id)));
   });
 
   // Print the whole table once. **A hook, deliberately not an `it`**: it only aggregates values earlier cases already asserted, and an `it` would make running just one of those cases a false red.
