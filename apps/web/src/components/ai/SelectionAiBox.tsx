@@ -23,6 +23,7 @@ import {
   truncateCodePoints,
 } from "@knotebook/shared";
 import { verifyAnchor } from "@/ai/anchor";
+import { AI_OVERLAY_HOST_CLASS } from "@/collab/ai-overlay";
 import { blockRange, type BlockRange } from "@/ai/selection";
 import { Button } from "@/components/ui/button";
 import { Sparkles, X } from "@/components/ui/icons";
@@ -43,6 +44,10 @@ const QUICK_ICONS: Record<string, IconComponent> = {
 
 /** Left + right `border` (1px each): box width = block width + border, so the preview's text column equals the block width. */
 const BOX_BORDER_X = 2;
+const OVERLAY_HOST_SELECTOR = `.${AI_OVERLAY_HOST_CLASS}`;
+/** Space between the in-note preview and the action row below it, and the room the row keeps above the area's bottom edge. */
+const OVERLAY_GAP = 4;
+const OVERLAY_ACTION_RESERVE = 64;
 /** Gap kept from the scroll area's edge when the box has to be pulled inside it. */
 const BOX_EDGE_PADDING = 8;
 const NO_DISMISS = { enabled: false };
@@ -161,6 +166,15 @@ export function SelectionAiBox() {
       return visible ? new DOMRect(rect.left, top, rect.width, bottom - top) : rect;
     };
     const overlayRect = () => {
+      // The in-note preview (#265) sits right after the anchored blocks: put the action row just below it so the dimmed blocks and the
+      // diff stay readable. Pinned to the visible area's bottom when the preview runs past it, so Apply stays reachable.
+      const host = editor.domElement?.querySelector(OVERLAY_HOST_SELECTOR);
+      if (host) {
+        const hostRect = host.getBoundingClientRect();
+        const area = visibleArea();
+        const y = Math.max(area.top, Math.min(hostRect.bottom + OVERLAY_GAP, area.bottom - OVERLAY_ACTION_RESERVE));
+        return new DOMRect(hostRect.left, y, hostRect.width, 0);
+      }
       const blockId = firstBlockIdRef.current;
       const block = blockId ? anchorBlockElement(editor.domElement, blockId) : null;
       const rect = block ? block.getBoundingClientRect() : atAnchor();
@@ -175,7 +189,10 @@ export function SelectionAiBox() {
   const floatingOptions = useMemo<UseFloatingOptions>(() => {
     const maxHeight = size({
       apply({ availableHeight, elements }) {
-        const cap = Math.max(0, Math.floor(Math.min(window.innerHeight * 0.4, availableHeight)));
+        // With the in-note preview the box is only the action row, pinned near the area's bottom, so the room below is not the limit.
+        const cap = editor.domElement?.querySelector(OVERLAY_HOST_SELECTOR)
+          ? Math.floor(window.innerHeight * 0.4)
+          : Math.max(0, Math.floor(Math.min(window.innerHeight * 0.4, availableHeight)));
         elements.floating.style.setProperty("--kb-ai-box-max-h", `${cap}px`);
       },
     });
@@ -189,7 +206,7 @@ export function SelectionAiBox() {
       placement: overlay ? "bottom-start" : "top-start",
       middleware: overlay ? [shift(), maxHeight] : [offset(10), shift(), flip(), pullInside, maxHeight],
     };
-  }, [boxOpen, editable, overlay]);
+  }, [boxOpen, editable, overlay, editor]);
 
   // floating-ui's transition mounts the box a render after the phase changes, so a layout effect keyed on phase alone sees a null ref;
   // track "mounted" in state and wait for it before moving focus.
