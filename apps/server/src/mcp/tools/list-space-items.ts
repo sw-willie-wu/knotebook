@@ -17,6 +17,7 @@ import { MCP_TEXT_MAX, truncateText } from "../limits.js";
 import { NOTE_NOT_FOUND_MESSAGE } from "../note-read.js";
 import { NEXT_CURSOR_DESCRIBE, PAGE_CUT_SHORT_DESCRIBE } from "../paging-strings.js";
 import { toolError, toolResult } from "../tool-result.js";
+import { canWriteNotes } from "../write-scope.js";
 import { PAGE_CUT_RESERVE, countWithinWireBudget, wireCost } from "../wire-budget.js";
 import type { McpToolCtx } from "../context.js";
 
@@ -32,6 +33,15 @@ export const LIST_SPACE_ITEMS_DESCRIPTION =
   `Up to ${MCP_SPACE_ITEMS_LIMIT_MAX} per call (default ${MCP_SPACE_ITEMS_LIMIT_DEFAULT}): pass \`nextCursor\` back as \`cursor\` for the next page, until it is null.`;
 
 export const NOT_LIBRARY_MEMBER_MESSAGE = "You aren't a member of this note's space library, so you can't list it.";
+export const NOT_LIBRARY_MEMBER_MESSAGE_TOKEN_WRITE =
+  `${NOT_LIBRARY_MEMBER_MESSAGE} You can still add links to this note, and upload a file to it (that adds a new copy to the library), if you can edit it.`;
+// A session has no create_transfer_token, so it can't upload.
+export const NOT_LIBRARY_MEMBER_MESSAGE_SESSION = `${NOT_LIBRARY_MEMBER_MESSAGE} You can still add links to this note if you can edit it.`;
+
+function notLibraryMemberMessage(ctx: McpToolCtx): string {
+  if (!canWriteNotes(ctx)) return NOT_LIBRARY_MEMBER_MESSAGE;
+  return ctx.authKind === "token" ? NOT_LIBRARY_MEMBER_MESSAGE_TOKEN_WRITE : NOT_LIBRARY_MEMBER_MESSAGE_SESSION;
+}
 
 export const LSI_NOTE_ID_DESCRIBE = "The id of a note in the space whose library you want, as returned by list_notes or search_notes.";
 export const LSI_KIND_DESCRIBE = "`file` for uploaded files, `link` for web links.";
@@ -105,7 +115,7 @@ export async function listSpaceItemsTool(args: ListSpaceItemsArgs, ctx: McpToolC
   const access = await resolveNoteAccess(ctx.db, ctx.userId, args.note_id);
   if (access.role === "none") return toolError("not_found", NOTE_NOT_FOUND_MESSAGE);
   const space = spaceOfNote(access);
-  if (!(await isLibraryMember(ctx.db, ctx.userId, space))) return toolError("forbidden", NOT_LIBRARY_MEMBER_MESSAGE);
+  if (!(await isLibraryMember(ctx.db, ctx.userId, space))) return toolError("forbidden", notLibraryMemberMessage(ctx));
   let page: Awaited<ReturnType<typeof listSpaceItemsWithCursors>>;
   try {
     page = await listSpaceItemsWithCursors(ctx.db, ctx.userId, space, {

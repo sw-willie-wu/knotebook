@@ -88,6 +88,20 @@ import { POST_COMMENT_DESCRIPTION, postCommentInput, postCommentOutput, postComm
 import { listNotificationsDescription, listNotificationsInput, listNotificationsOutput, listNotificationsTool } from "./tools/list-notifications.js";
 import { listNoteReferencesDescription, listNoteReferencesInput, listNoteReferencesOutput, listNoteReferencesTool } from "./tools/list-note-references.js";
 import { LIST_SPACE_ITEMS_DESCRIPTION, listSpaceItemsInput, listSpaceItemsOutput, listSpaceItemsTool } from "./tools/list-space-items.js";
+import {
+  ADD_NOTE_REFERENCE_DESCRIPTION_SESSION,
+  ADD_NOTE_REFERENCE_DESCRIPTION_TOKEN,
+  addNoteReferenceInput,
+  addNoteReferenceOutput,
+  addNoteReferenceTool,
+} from "./tools/add-note-reference.js";
+import { ADD_LINK_REFERENCE_DESCRIPTION, addLinkReferenceInput, addLinkReferenceOutput, addLinkReferenceTool } from "./tools/add-link-reference.js";
+import {
+  REMOVE_NOTE_REFERENCE_DESCRIPTION,
+  removeNoteReferenceInput,
+  removeNoteReferenceOutput,
+  removeNoteReferenceTool,
+} from "./tools/remove-note-reference.js";
 import { canDeleteNotes, canMoveNotes, canWriteNotes } from "./write-scope.js";
 
 /** Token path only (the signed token binds to a parent credential). Shared with `routes/mcp.ts` so instructions never mention a tool that isn't listed. */
@@ -375,4 +389,39 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
     { description: LIST_SPACE_ITEMS_DESCRIPTION, inputSchema: z.object(listSpaceItemsInput).strict(), outputSchema: listSpaceItemsOutput },
     async args => runTool("list_space_items", ctx, () => listSpaceItemsTool(args, ctx))
   );
+
+  // Outside the gate: they write only the DB. Removing a reference deletes no data, hence destructiveHint false for all three.
+  // Both adds answer a repeat with the same reference and change nothing, hence idempotent; a second remove answers not_found.
+  if (canWrite) {
+    server.registerTool(
+      "add_note_reference",
+      {
+        description: ctx.authKind === "token" ? ADD_NOTE_REFERENCE_DESCRIPTION_TOKEN : ADD_NOTE_REFERENCE_DESCRIPTION_SESSION,
+        inputSchema: z.object(addNoteReferenceInput).strict(),
+        outputSchema: addNoteReferenceOutput,
+        annotations: { destructiveHint: false, idempotentHint: true },
+      },
+      async args => runTool("add_note_reference", ctx, () => addNoteReferenceTool(args, ctx))
+    );
+    server.registerTool(
+      "add_link_reference",
+      {
+        description: ADD_LINK_REFERENCE_DESCRIPTION,
+        inputSchema: z.object(addLinkReferenceInput).strict(),
+        outputSchema: addLinkReferenceOutput,
+        annotations: { destructiveHint: false, idempotentHint: true },
+      },
+      async args => runTool("add_link_reference", ctx, () => addLinkReferenceTool(args, ctx))
+    );
+    server.registerTool(
+      "remove_note_reference",
+      {
+        description: REMOVE_NOTE_REFERENCE_DESCRIPTION,
+        inputSchema: z.object(removeNoteReferenceInput).strict(),
+        outputSchema: removeNoteReferenceOutput,
+        annotations: { destructiveHint: false },
+      },
+      async args => runTool("remove_note_reference", ctx, () => removeNoteReferenceTool(args, ctx))
+    );
+  }
 }

@@ -222,8 +222,12 @@ describe("list_space_items", () => {
     const links = await ok<ItemPage>(app, await session(alice.id), "list_space_items", { note_id: note.id, kind: "link" });
     expect(links.items.map(i => [i.itemId, i.url, i.title])).toEqual([[link, "https://example.com/x", null]]);
 
-    for (const auth of [{ token: (await seedTokenForUser(db, bob.id, "notes:read notes:write")).token }, await session(bob.id)]) {
-      expect((await call(app, auth, "list_space_items", { note_id: note.id, kind: "file" })).structuredContent).toEqual({ code: "forbidden", message: NOT_MEMBER });
+    for (const [auth, message] of [
+      [{ token: (await seedTokenForUser(db, bob.id, "notes:read notes:write")).token }, `${NOT_MEMBER} You can still add links to this note, and upload a file to it (that adds a new copy to the library), if you can edit it.`],
+      [await session(bob.id), `${NOT_MEMBER} You can still add links to this note if you can edit it.`],
+      [{ token: (await seedTokenForUser(db, bob.id, "notes:read")).token }, NOT_MEMBER],
+    ] as const) {
+      expect((await call(app, auth, "list_space_items", { note_id: note.id, kind: "file" })).structuredContent).toEqual({ code: "forbidden", message });
     }
     const carolAuth = { token: (await seedTokenForUser(db, carol.id, "notes:read")).token };
     expect((await call(app, carolAuth, "list_space_items", { note_id: note.id, kind: "file" })).structuredContent).toEqual({ code: "not_found", message: NOTE_NOT_FOUND });
