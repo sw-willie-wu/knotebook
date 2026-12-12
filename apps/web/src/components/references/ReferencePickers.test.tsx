@@ -186,11 +186,115 @@ describe("reference pickers", () => {
     fireEvent.click(await screen.findByRole("button", { name: "選取本空間的筆記" }));
     await screen.findByText("Alpha");
     const candidateCalls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/candidates"));
-    expect(candidateCalls()).toEqual([`/api/notes/${REF_NOTE}/references/candidates`]);
+    expect(candidateCalls()).toEqual([`/api/notes/${REF_NOTE}/references/candidates?limit=50`]);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "al" } });
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "alp" } });
     expect(candidateCalls()).toHaveLength(1);
     await waitFor(() => expect(candidateCalls()).toHaveLength(2));
-    expect(candidateCalls()[1]).toBe(`/api/notes/${REF_NOTE}/references/candidates?q=alp`);
+    expect(candidateCalls()[1]).toBe(`/api/notes/${REF_NOTE}/references/candidates?q=alp&limit=50`);
+  });
+
+  it("a full page of 50 candidates shows a hint that searching narrows the list", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ id: `n${i}`, title: `Note ${i}`, path: "/@alice/x", referenced: false }));
+    await setup({ candidates: many });
+    fireEvent.click(await screen.findByRole("button", { name: "選取本空間的筆記" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Note 0");
+    expect(within(dialog).getByText(/只顯示前 50 篇/)).toBeInTheDocument();
+  });
+
+  it("fewer than 50 candidates show no hint", async () => {
+    await setup({ candidates: [{ id: "n1", title: "Alpha", path: "/@alice/a", referenced: false }] });
+    fireEvent.click(await screen.findByRole("button", { name: "選取本空間的筆記" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Alpha");
+    expect(within(dialog).queryByText(/只顯示前 50 篇/)).toBeNull();
+  });
+
+  it("the search box caps the query at the server's 200 characters", async () => {
+    await setup({ candidates: [{ id: "n1", title: "Alpha", path: "/@alice/a", referenced: false }] });
+    fireEvent.click(await screen.findByRole("button", { name: "選取本空間的筆記" }));
+    await screen.findByText("Alpha");
+    expect(screen.getByRole("searchbox")).toHaveAttribute("maxlength", "200");
+  });
+
+  it("at 50 picks the other checkboxes are disabled with a hint; unchecking frees them", async () => {
+    const many = Array.from({ length: 51 }, (_, i) => ({ id: `n${i}`, title: `Note ${i}`, path: "/@alice/x", referenced: false }));
+    await setup({ candidates: many });
+    fireEvent.click(await screen.findByRole("button", { name: "選取本空間的筆記" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Note 0");
+    for (let i = 0; i < 50; i++) fireEvent.click(within(dialog).getByRole("checkbox", { name: new RegExp(`^Note ${i}(?!\\d)`) }));
+    const last = within(dialog).getByRole("checkbox", { name: /^Note 50/ });
+    expect(last).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "加入（50）" })).toBeEnabled();
+    expect(within(dialog).getByText("一次最多加入 50 筆。")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Note 0(?!\d)/ }));
+    expect(last).toBeEnabled();
+    expect(within(dialog).queryByText("一次最多加入 50 筆。")).toBeNull();
+  });
+
+  it("the error message clears when the selection changes", async () => {
+    await setup({
+      candidates: [
+        { id: "n1", title: "Alpha", path: "/@alice/a", referenced: false },
+        { id: "n2", title: "Beta", path: "/@alice/b", referenced: false },
+      ],
+      post: () => json({ error: { code: "not_found", message: "Not found" } }, 404),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "選取本空間的筆記" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("Alpha");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Alpha/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "加入（1）" }));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Beta/ }));
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("a failing next page is not re-requested by the scroll sentinel; Load more retries", async () => {
+    const observers: Array<() => void> = [];
+    class FiringObserver {
+      constructor(private cb: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe() {
+        this.cb([{ isIntersecting: true }]);
+        observers.push(() => this.cb([{ isIntersecting: true }]));
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal("IntersectionObserver", FiringObserver);
+    let itemRequests = 0;
+    const dto: NoteReferencesDto = { references: [], canEdit: true, isLibraryMember: true, space: { kind: "group", id: REF_GROUP } };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === `/api/notes/${REF_NOTE}/references`) return json(dto);
+        if (url.startsWith(`/api/spaces/groups/${REF_GROUP}/items?`)) {
+          itemRequests++;
+          if (itemRequests === 1) return json({ items: [fileItem("f1", "plan.pdf")], nextCursor: "c1" });
+          return json({ error: { code: "internal", message: "boom" } }, 500);
+        }
+        return json({ error: { code: "not_found", message: "Not found" } }, 404);
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <Host />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("host-open"));
+    await screen.findByTestId("references-panel");
+    fireEvent.click((await screen.findAllByRole("button", { name: "從空間資料庫選取" }))[0]!);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("plan.pdf");
+    await waitFor(() => expect(itemRequests).toBeGreaterThanOrEqual(2));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(itemRequests).toBe(2);
+    fireEvent.click(await within(dialog).findByRole("button", { name: "載入更多" }));
+    await waitFor(() => expect(itemRequests).toBe(3));
   });
 });

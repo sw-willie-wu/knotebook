@@ -14,6 +14,8 @@ export type ReferenceTargetBody = { kind: "note"; noteId: string } | { kind: "it
 /** Events and candidates live under this key, so invalidating it refreshes all three. */
 export const referencesKey = (noteId: string) => ["references", noteId] as const;
 const eventsKey = (noteId: string) => [...referencesKey(noteId), "events"] as const;
+/** The server's maximum page; the list has no paging. */
+export const CANDIDATE_LIMIT = 50;
 const candidatesKey = (noteId: string, q: string) => [...referencesKey(noteId), "candidates", q] as const;
 
 const base = (noteId: string) => `/api/notes/${encodeURIComponent(noteId)}/references`;
@@ -77,6 +79,7 @@ export function useReferenceCandidates(noteId: string, q: string, enabled: boole
     queryFn: ({ signal }) => {
       const params = new URLSearchParams();
       if (q !== "") params.set("q", q);
+      params.set("limit", String(CANDIDATE_LIMIT));
       const qs = params.toString();
       return api<{ notes: Array<{ id: string; title: string; path: string; referenced: boolean }> }>(
         `${base(noteId)}/candidates${qs === "" ? "" : `?${qs}`}`,

@@ -1,14 +1,21 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { NoteReferenceDto, ReferenceKind } from "@knotebook/shared";
-import { useNoteReferences, useRemoveReference } from "@/api/references";
+import { useGroups } from "@/api/groups";
+import { useNote } from "@/api/notes";
+import { useSession } from "@/auth/useSession";
+import { referencesKey, uploadReferenceFile, useNoteReferences, useRemoveReference } from "@/api/references";
 import { FilePreviewLayer } from "@/components/file-preview/FilePreviewLayer";
 import { toast } from "@/components/ui/toast";
 import { useReferences } from "@/lib/references-context";
+import { createPrecheckCtxProvider } from "@/uploads/precheck";
 import { setCategoryCollapsed } from "./collapse-state";
 import { AddLinkForm } from "./AddLinkForm";
 import { LibraryPickerDialog, NotePickerDialog } from "./ReferencePickers";
 import { ReferenceCategory } from "./ReferenceCategory";
+import { UploadRows } from "./UploadRows";
+import { useSpaceFileUploads } from "./use-space-file-uploads";
 
 const KINDS: readonly ReferenceKind[] = ["note", "file", "link"];
 
@@ -20,7 +27,27 @@ export interface ReferencesContentProps {
 
 export function ReferencesContent({ onPickNotes, onPickFromLibrary, onUpload }: ReferencesContentProps) {
   const { t } = useTranslation();
-  const { noteId, space } = useReferences();
+  const { noteId, space, mode } = useReferences();
+  const queryClient = useQueryClient();
+  const groupId = space?.kind === "group" ? space.groupId : null;
+  // Usage is read only where the person sees it elsewhere: the owner of a personal note, a group's managers. Anyone else would be
+  // judged against their own space's numbers.
+  const note = useNote(noteId ?? "", { enabled: noteId !== null }).data;
+  const { user } = useSession();
+  const groups = useGroups().data;
+  const canViewUsage =
+    note !== undefined && (groupId === null ? note.ownerId === user?.id : groups?.find((g) => g.id === groupId)?.canManageGroup === true);
+  const precheckCtx = useMemo(() => createPrecheckCtxProvider(queryClient, { groupId, canViewUsage }), [queryClient, groupId, canViewUsage]);
+  // Held here, above the categories that collapse or unmount, so folding "Files" does not abort a running upload.
+  const uploads = useSpaceFileUploads((file, onProgress, signal) => uploadReferenceFile(noteId ?? "", file, onProgress, signal), {
+    onUploaded: () => {
+      if (noteId === null) return;
+      void queryClient.invalidateQueries({ queryKey: referencesKey(noteId) });
+      void queryClient.invalidateQueries({ queryKey: ["space-items"] });
+    },
+    precheckCtx,
+  });
+  const fileInput = useRef<HTMLInputElement>(null);
   const references = useNoteReferences(noteId, noteId !== null);
   const remove = useRemoveReference(noteId ?? "");
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -64,7 +91,10 @@ export function ReferencesContent({ onPickNotes, onPickFromLibrary, onUpload }: 
               onPickFromLibrary?.(libraryKind);
               if (space !== null) setPicker({ noteId, kind: libraryKind });
             },
-            onUpload,
+            onUpload: () => {
+              onUpload?.();
+              fileInput.current?.click();
+            },
             onAddLink: () => {
               setCategoryCollapsed("link", false);
               setAdding(noteId);
@@ -73,10 +103,24 @@ export function ReferencesContent({ onPickNotes, onPickFromLibrary, onUpload }: 
           onRemove={onRemove}
           removeDisabled={remove.isPending}
           onCollapse={kind === "link" ? () => setAdding(null) : undefined}
+          onDropFiles={kind === "file" && data.canEdit && mode === "panel" ? uploads.enqueue : undefined}
         >
+          {kind === "file" && <UploadRows rows={uploads.rows} onDismiss={uploads.dismiss} />}
           {kind === "link" && addingHere && <AddLinkForm noteId={noteId} onClose={() => setAdding(null)} />}
         </ReferenceCategory>
       ))}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        data-testid="references-file-input"
+        onChange={(e) => {
+          setCategoryCollapsed("file", false);
+          uploads.enqueue(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
       {pickerHere === "note" && <NotePickerDialog noteId={noteId} onClose={() => setPicker(null)} />}
       {(pickerHere === "file" || pickerHere === "link") && space !== null && (
         <LibraryPickerDialog kind={pickerHere} space={space} noteId={noteId} addedItemIds={addedItemIds} onClose={() => setPicker(null)} />

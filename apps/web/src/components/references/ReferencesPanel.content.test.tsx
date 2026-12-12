@@ -135,10 +135,10 @@ describe("ReferencesPanel content", () => {
     expect(onPickFromLibrary.mock.calls).toEqual([["file"], ["link"]]);
   });
 
-  it("without an upload callback the upload button is disabled; the pickers and add link work on their own", async () => {
+  it("without any callbacks the upload button, the pickers and add link all work on their own", async () => {
     await renderPanel(dto([]));
     await screen.findByTestId("references-category-link");
-    expect(screen.getByRole("button", { name: "上傳" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "上傳" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "選取本空間的筆記" })).toBeEnabled();
     for (const b of screen.getAllByRole("button", { name: "從空間資料庫選取" })) expect(b).toBeEnabled();
     expect(screen.getByRole("button", { name: "新增連結" })).toBeEnabled();

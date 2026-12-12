@@ -91,7 +91,7 @@ describe("references api", () => {
     const calls = stubFetch(() => jsonResponse(200, { notes: [] }));
     const { result } = renderHook(() => useReferenceCandidates("n1", "a b", true), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(calls[0]).toMatchObject({ method: "GET", url: "/api/notes/n1/references/candidates?q=a+b" });
+    expect(calls[0]).toMatchObject({ method: "GET", url: "/api/notes/n1/references/candidates?q=a+b&limit=50" });
   });
 
   it("pages the event log by cursor", async () => {

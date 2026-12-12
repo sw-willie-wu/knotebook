@@ -11,6 +11,11 @@
     "link": "External links",
     "pickNotes": "Pick notes from this space",
     "upload": "Upload",
+    "uploading": "Uploading {{name}}",
+    "uploadWaiting": "{{name}} · Waiting",
+    "uploadFailed": "{{name}}: {{reason}}",
+    "uploadDismiss": "Dismiss",
+    "uploadDismissNamed": "Dismiss: {{name}}",
     "pickFromLibrary": "Pick from the space library",
     "addLink": "Add link",
     "open": "Open",
@@ -51,7 +56,9 @@
       "loadFailed": "Could not load the list.",
       "loadMore": "Load more",
       "unreadable": "Some items can no longer be read. Close this and pick again.",
-      "failed": "Could not add."
+      "failed": "Could not add.",
+      "searchHint": "Showing the first 50 notes. Search to narrow the list.",
+      "pickLimit": "You can add up to 50 at a time."
     }
   }
 }

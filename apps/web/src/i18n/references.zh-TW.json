@@ -11,6 +11,11 @@
     "link": "外部連結",
     "pickNotes": "選取本空間的筆記",
     "upload": "上傳",
+    "uploading": "正在上傳 {{name}}",
+    "uploadWaiting": "{{name}} · 等待中",
+    "uploadFailed": "{{name}}：{{reason}}",
+    "uploadDismiss": "關閉",
+    "uploadDismissNamed": "關閉 {{name}}",
     "pickFromLibrary": "從空間資料庫選取",
     "addLink": "新增連結",
     "open": "開啟",
@@ -51,7 +56,9 @@
       "loadFailed": "清單載入失敗。",
       "loadMore": "載入更多",
       "unreadable": "有項目已無法讀取，請關閉後重新選取。",
-      "failed": "加入失敗。"
+      "failed": "加入失敗。",
+      "searchHint": "只顯示前 50 篇筆記，請用搜尋縮小範圍。",
+      "pickLimit": "一次最多加入 50 筆。"
     }
   }
 }

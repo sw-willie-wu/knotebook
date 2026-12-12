@@ -16,6 +16,8 @@ export interface CategoryActions {
   onAddLink: () => void;
 }
 
+export const hasFiles = (e: { dataTransfer: DataTransfer | null }) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+
 export function ReferenceCategory({
   kind,
   noteId,
@@ -26,6 +28,7 @@ export function ReferenceCategory({
   onRemove,
   removeDisabled,
   onCollapse,
+  onDropFiles,
   children,
 }: {
   kind: ReferenceKind;
@@ -38,11 +41,12 @@ export function ReferenceCategory({
   removeDisabled: boolean;
   /** Called when the header toggle collapses the category, so a form rendered as `children` can close with it. */
   onCollapse?: () => void;
+  onDropFiles?: (files: File[]) => void;
   /** Rendered above the list. */
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [collapsed, toggle] = useCategoryCollapsed(kind);
+  const [collapsed, toggle, setCollapsed] = useCategoryCollapsed(kind);
   const name = t(`references.${kind}`);
   const button = (label: string, icon: ReactNode, onClick: (() => void) | undefined) => (
     <button type="button" aria-label={label} title={label} disabled={onClick === undefined} onClick={onClick} className={HEADER_BUTTON}>
@@ -52,7 +56,20 @@ export function ReferenceCategory({
   const icon = "h-4 w-4";
 
   return (
-    <section className="pt-2" data-testid={`references-category-${kind}`}>
+    <section
+      className="pt-2"
+      data-testid={`references-category-${kind}`}
+      onDragOver={onDropFiles && ((e) => hasFiles(e) && e.preventDefault())}
+      onDrop={
+        onDropFiles &&
+        ((e) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          setCollapsed(false);
+          onDropFiles(Array.from(e.dataTransfer.files));
+        })
+      }
+    >
       <div className="mx-2 flex items-center gap-0.5 rounded-lg bg-brand-soft py-0.5 pl-2 pr-1">
         <button type="button" aria-expanded={!collapsed}
           onClick={() => {

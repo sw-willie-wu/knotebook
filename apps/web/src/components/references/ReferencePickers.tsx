@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatBytes, linkHostLabel, type SpaceItemDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
-import { useAddReferences, useReferenceCandidates, type ReferenceTargetBody } from "@/api/references";
+import { CANDIDATE_LIMIT, useAddReferences, useReferenceCandidates, type ReferenceTargetBody } from "@/api/references";
 import { useSpaceItems, type SpaceRef } from "@/api/space-items";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,6 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 
 const SEARCH_DEBOUNCE_MS = 250;
+// Matches MAX_TARGETS_PER_REQUEST on the server; a larger batch is refused whole.
+const MAX_PICKS = 50;
+// Matches the server's limit on `q`.
+const SEARCH_MAX_LENGTH = 200;
 
 function useDebounced(value: string): string {
   const [debounced, setDebounced] = useState(value);
@@ -36,6 +40,7 @@ function PickerShell({
   status,
   loadMore,
   noteId,
+  hint,
   onClose,
 }: {
   title: string;
@@ -43,8 +48,9 @@ function PickerShell({
   onQuery: (q: string) => void;
   rows: PickRow[];
   status: "loading" | "error" | "ready";
-  loadMore: { hasMore: boolean; fetching: boolean; fetch: () => void };
+  loadMore: { hasMore: boolean; fetching: boolean; failed: boolean; fetch: () => void };
   noteId: string;
+  hint?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -55,21 +61,24 @@ function PickerShell({
   const listRef = useRef<HTMLUListElement | null>(null);
   const sentinelRef = useRef<HTMLLIElement | null>(null);
   const canObserve = typeof IntersectionObserver !== "undefined";
-  const { hasMore, fetching, fetch: fetchMore } = loadMore;
+  const { hasMore, fetching, failed, fetch: fetchMore } = loadMore;
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
-    if (!canObserve || !sentinel || !hasMore || fetching) return;
+    // A failed page leaves the sentinel in view: observing again would fire at once and retry forever.
+    if (!canObserve || !sentinel || !hasMore || fetching || failed) return;
     const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && fetchMore(), { root: listRef.current });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [canObserve, hasMore, fetching, fetchMore, rows.length]);
+  }, [canObserve, hasMore, fetching, failed, fetchMore, rows.length]);
 
+  const full = picked.size >= MAX_PICKS;
   const toggle = (row: PickRow) => {
+    setError(null);
     setPicked((prev) => {
       const next = new Map(prev);
       if (next.has(row.key)) next.delete(row.key);
-      else next.set(row.key, row.target);
+      else if (next.size < MAX_PICKS) next.set(row.key, row.target);
       return next;
     });
   };
@@ -96,7 +105,7 @@ function PickerShell({
         {rows.map((row) => (
           <li key={row.key}>
             <label className={`flex items-center gap-2.5 rounded-md px-1 py-1.5 ${row.added ? "opacity-60" : "cursor-pointer hover:bg-accent"}`}>
-              <Checkbox checked={row.added || picked.has(row.key)} disabled={row.added} onCheckedChange={() => toggle(row)} />
+              <Checkbox checked={row.added || picked.has(row.key)} disabled={row.added || (full && !picked.has(row.key))} onCheckedChange={() => toggle(row)} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px]">{row.main}</span>
                 {row.sub !== null && <span className="block truncate text-[11px] text-muted-foreground">{row.sub}</span>}
@@ -107,7 +116,7 @@ function PickerShell({
         ))}
         {hasMore && (
           <li ref={sentinelRef} className="flex justify-center py-1">
-            {!canObserve && (
+            {(!canObserve || failed) && (
               <Button type="button" variant="ghost" size="sm" disabled={fetching} onClick={fetchMore}>
                 {t("references.picker.loadMore")}
               </Button>
@@ -125,7 +134,9 @@ function PickerShell({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
         </DialogHeader>
-        <Input type="search" autoFocus value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t("references.picker.search")} aria-label={t("references.picker.search")} />
+        <Input type="search" autoFocus value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t("references.picker.search")} aria-label={t("references.picker.search")} maxLength={SEARCH_MAX_LENGTH} />
+        {hint !== undefined && <p className="text-xs text-muted-foreground">{hint}</p>}
+        {full && <p className="text-xs text-muted-foreground">{t("references.picker.pickLimit")}</p>}
         {body}
         {error !== null && (
           <p id={errorId} role="alert" className="text-xs text-destructive">
@@ -165,8 +176,9 @@ export function NotePickerDialog({ noteId, onClose }: { noteId: string; onClose:
       onQuery={setQuery}
       rows={rows}
       status={status}
-      loadMore={{ hasMore: false, fetching: false, fetch: () => {} }}
+      loadMore={{ hasMore: false, fetching: false, failed: false, fetch: () => {} }}
       noteId={noteId}
+      hint={rows.length >= CANDIDATE_LIMIT ? t("references.picker.searchHint") : undefined}
       onClose={onClose}
     />
   );
@@ -198,7 +210,8 @@ export function LibraryPickerDialog({
     sub: item.kind === "file" ? formatBytes(item.size) : item.title === null ? null : linkHostLabel(item.url),
     added: addedItemIds.has(item.id),
   }));
-  const status = items.isError ? "error" : items.data === undefined ? "loading" : "ready";
+  // A failed next page keeps the pages already loaded on screen.
+  const status = items.data !== undefined ? "ready" : items.isError ? "error" : "loading";
   return (
     <PickerShell
       title={t(kind === "file" ? "references.picker.fileTitle" : "references.picker.linkTitle")}
@@ -206,7 +219,7 @@ export function LibraryPickerDialog({
       onQuery={setQuery}
       rows={rows}
       status={status}
-      loadMore={{ hasMore: items.hasNextPage, fetching: items.isFetchingNextPage, fetch: () => void items.fetchNextPage() }}
+      loadMore={{ hasMore: items.hasNextPage, fetching: items.isFetchingNextPage, failed: items.isFetchNextPageError, fetch: () => void items.fetchNextPage() }}
       noteId={noteId}
       onClose={onClose}
     />
