@@ -455,7 +455,7 @@ describe("space_file_download", () => {
     expect(SPACE_FILE_DOWNLOAD_NEXT).toBe(
       "Run the `curl` as given: this token fetches only that one file, any number of times until `expiresAt`, while the " +
         "note still references it and both are in the same space. A 401 means the token can't be used (for example it " +
-        "expired, the credential was revoked, or the file or the note was deleted) — ask for a new one if you still need the " +
+        "expired, the credential was revoked, or the file or the note was deleted permanently) — ask for a new one if you still need the " +
         "file. A 403 means it can't fetch that file now: the address names another file, the note no longer references it, " +
         "the note and the file are no longer in the same space, or you can no longer read the note. A 404 means the file " +
         "was just deleted. A 429 means too many requests: wait a moment and retry with the same token."

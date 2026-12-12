@@ -63,7 +63,7 @@ export const MCP_MAX_WIRE = 262_144;
  * enters the model's context on every connection, while `instructions` and `docs/mcp.md` are cheaper homes.
  *
  * The three comment tools raised it by exactly their own measured size, rounded up to a multiple of 1024, instead of a re-derivation;
- * list_note_references and list_space_items did the same (6 519 together, so 7 168).
+ * list_note_references and list_space_items did the same (6 684 together, so 7 168).
  */
 export const N_LIST_MAX = 94_984;
 
