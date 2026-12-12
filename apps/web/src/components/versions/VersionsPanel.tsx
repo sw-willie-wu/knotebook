@@ -98,7 +98,7 @@ export function VersionsPanel({
   // Same rule as the comments panel; the list has nothing to type in, so the panel itself takes focus.
   useEffect(() => {
     if (focusFromCorner()) asideRef.current?.focus({ preventScroll: true });
-  },[asideRef]);
+  }, [asideRef]);
   // Whether this click's press also started on the <ul> itself: pressing on a row and releasing in the gap between rows makes the browser dispatch the click to the common ancestor <ul>, which looking only at the click target would misread as a blank-space click.
   const pressedOnListRef = useRef(false);
 

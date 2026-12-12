@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "@/i18n";
 import { History } from "@/components/ui/icons";
@@ -78,5 +78,37 @@ describe("ReferencesPanel", () => {
     expect(screen.getByTestId("view")).toHaveTextContent("list");
     fireEvent.click(screen.getByRole("button", { name: "Close references" }));
     expect(screen.queryByTestId("references-panel")).toBeNull();
+  });
+
+  it("the panel takes focus when opened with nothing focused (from the bubble)", async () => {
+    await i18n.changeLanguage("en");
+    renderPanel();
+    const panel = await screen.findByRole("complementary", { name: "References" });
+    await waitFor(() => expect(panel).toHaveFocus());
+  });
+
+  it("keeps focus that sits outside the corner stack when the panel mounts", async () => {
+    await i18n.changeLanguage("en");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Elsewhere() {
+      const value = useReferencesController({ noteId: REF_NOTE, enabled: true });
+      return (
+        <ReferencesProvider value={value}>
+          <input aria-label="elsewhere" />
+          <button type="button" onClick={value.open}>host-open</button>
+          {value.panelOpen && <ReferencesPanel width={320} onWidthChange={() => {}} />}
+        </ReferencesProvider>
+      );
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Elsewhere />
+      </QueryClientProvider>,
+    );
+    const input = screen.getByLabelText("elsewhere");
+    input.focus();
+    fireEvent.click(screen.getByText("host-open"));
+    await screen.findByRole("complementary", { name: "References" });
+    expect(input).toHaveFocus();
   });
 });

@@ -1,7 +1,8 @@
 import "@/i18n/references-strings";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
-import { focusCornerBubble } from "@/components/corner-stack-state";
+import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
 import { cardSurface } from "@/components/ui/card";
 import { X } from "@/components/ui/icons";
 import { ChangeLog } from "@/components/ui/icons-extra";
@@ -15,8 +16,9 @@ import {
 } from "@/components/versions/versions-panel-width";
 import { useReferences } from "@/lib/references-context";
 import { cn } from "@/lib/utils";
+import { ReferencesContent, type ReferencesContentProps } from "./ReferencesContent";
 
-export function ReferencesPanel({ width, onWidthChange }: { width: number; onWidthChange: (px: number, commit: boolean) => void }) {
+export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { width: number; onWidthChange: (px: number, commit: boolean) => void } & ReferencesContentProps) {
   const { t } = useTranslation();
   const { close: closeReferences, view, showLog, showList } = useReferences();
   // As with Esc, the bubble takes the focus the ✕ had.
@@ -25,9 +27,14 @@ export function ReferencesPanel({ width, onWidthChange }: { width: number; onWid
     requestAnimationFrame(() => focusCornerBubble("references-bubble"));
   };
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
+  // Opened from a bubble, or from a panel that just unmounted (focus is then on the page). The panel also remounts on every note switch
+  // while it stays open: focus that is somewhere else stays there.
+  useEffect(() => {
+    if (focusFromCorner()) asideRef.current?.focus({ preventScroll: true });
+  }, [asideRef]);
 
   return (
-    <aside ref={asideRef} data-testid="references-panel" aria-label={t("references.title")} className={cn(cardSurface, "flex shrink-0 flex-col", VERSIONS_PANEL_PLACEMENT)}>
+    <aside ref={asideRef} data-testid="references-panel" aria-label={t("references.title")} tabIndex={-1} className={cn(cardSurface, "flex shrink-0 flex-col outline-none", VERSIONS_PANEL_PLACEMENT)}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
         <div className="flex items-start justify-between gap-2 px-3 pt-3">
           <div className="min-w-0">
@@ -50,6 +57,7 @@ export function ReferencesPanel({ width, onWidthChange }: { width: number; onWid
             </button>
           </div>
         </div>
+        <ReferencesContent {...contentProps} />
       </div>
       <PaneResizeHandle
         width={shownWidth}

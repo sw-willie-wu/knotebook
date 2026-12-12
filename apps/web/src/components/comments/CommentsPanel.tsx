@@ -31,7 +31,7 @@ export function CommentsPanel({ doc, width, onWidthChange }: { doc: Y.Doc; width
   // every note switch while it stays open: focus that is somewhere else stays there.
   useEffect(() => {
     if (focusFromCorner()) asideRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
-  },[asideRef]);
+  }, [asideRef]);
   return (
     <aside ref={asideRef} data-testid="comments-panel" aria-label={t("comments.title")} className={cn(cardSurface, "flex shrink-0 flex-col", VERSIONS_PANEL_PLACEMENT)}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">

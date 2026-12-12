@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { ChangeLog } from "@/components/ui/icons-extra";
 import { SAFE_INSETS } from "@/components/ui/safe-area";
 import { useReferences } from "@/lib/references-context";
+import { ReferencesContent, type ReferencesContentProps } from "./ReferencesContent";
 
 /** Phones (< 640): the references as a full page, opened from the ⋮ menu. Focus returns to the element focused at open, or to `returnFocusRef` (the ⋮ trigger) when that one went away with the menu. */
-export function ReferencesSheet({ returnFocusRef }: { returnFocusRef?: RefObject<HTMLElement | null> }) {
+export function ReferencesSheet({ returnFocusRef, ...contentProps }: { returnFocusRef?: RefObject<HTMLElement | null> } & ReferencesContentProps) {
   const { t } = useTranslation();
   const { close, view, showLog, showList } = useReferences();
   const [returnFocus] = useState(() => {
@@ -49,6 +50,7 @@ export function ReferencesSheet({ returnFocusRef }: { returnFocusRef?: RefObject
             </Button>
           </header>
           <p className="px-3 pt-2 text-[11px] leading-snug text-muted-foreground">{t("references.removeOnlyHint")}</p>
+          <ReferencesContent {...contentProps} />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
