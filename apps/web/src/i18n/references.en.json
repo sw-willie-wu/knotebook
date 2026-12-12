@@ -39,6 +39,23 @@
       "tooLong": "Links can be at most 2,000 characters.",
       "titleInvalid": "Titles can be at most 200 characters and can't contain unsupported characters.",
       "failed": "Couldn't add the link."
+    },
+    "log": {
+      "deletedItem": "Deleted item",
+      "action": {
+        "add": "Added",
+        "remove": "Removed",
+        "upload": "Uploaded",
+        "add_link": "Added link",
+        "revert": "Reverted"
+      },
+      "reverted": "Reverted",
+      "empty": "No changes yet.",
+      "agentNote": "Agent changes can be reverted in \"AI edits on this note\".",
+      "loadFailed": "Couldn't load the change log.",
+      "loadMore": "Load more",
+      "loading": "Loading…",
+      "back": "Back to references"
     }
   }
 }

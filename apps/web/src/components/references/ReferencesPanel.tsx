@@ -1,5 +1,5 @@
 import "@/i18n/references-strings";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
 import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
@@ -16,6 +16,7 @@ import {
 } from "@/components/versions/versions-panel-width";
 import { useReferences } from "@/lib/references-context";
 import { cn } from "@/lib/utils";
+import { ReferenceLog } from "./ReferenceLog";
 import { ReferencesContent, type ReferencesContentProps } from "./ReferencesContent";
 
 export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { width: number; onWidthChange: (px: number, commit: boolean) => void } & ReferencesContentProps) {
@@ -25,6 +26,11 @@ export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { wid
   const close = () => {
     closeReferences();
     requestAnimationFrame(() => focusCornerBubble("references-bubble"));
+  };
+  const logButtonRef = useRef<HTMLButtonElement>(null);
+  const backToList = () => {
+    showList();
+    requestAnimationFrame(() => logButtonRef.current?.focus());
   };
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
   // Opened from a bubble, or from a panel that just unmounted (focus is then on the page). The panel also remounts on every note switch
@@ -43,6 +49,7 @@ export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { wid
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
+              ref={logButtonRef}
               type="button"
               aria-label={t("references.changeLog")}
               title={t("references.changeLog")}
@@ -57,7 +64,7 @@ export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { wid
             </button>
           </div>
         </div>
-        <ReferencesContent {...contentProps} />
+        {view === "log" ? <ReferenceLog onBack={backToList} /> : <ReferencesContent {...contentProps} />}
       </div>
       <PaneResizeHandle
         width={shownWidth}
