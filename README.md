@@ -14,7 +14,7 @@ Your team writes and organizes notes together in real time. The AI assistants yo
 
 It runs as one app container and a PostgreSQL database with `docker compose`, from prebuilt images for linux/amd64 and linux/arm64. The web app is in English and Traditional Chinese, with light and dark themes.
 
-**Status:** the latest release is v0.20.0 (2026-12-09). Every version and its files are on [Releases](https://github.com/sw-willie-wu/knotebook/releases); what changed, and what is on `main` but not released yet, is in the [CHANGELOG](CHANGELOG.md).
+**Status:** the latest release is v0.21.0 (2026-12-13). Every version and its files are on [Releases](https://github.com/sw-willie-wu/knotebook/releases); what changed, and what is on `main` but not released yet, is in the [CHANGELOG](CHANGELOG.md).
 
 ## Why Knotebook
 
@@ -63,7 +63,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 **Works today**
 
-- **Block editor**: headings, lists, tables, quotes, code blocks with syntax highlighting (LaTeX included), a `/` menu to insert blocks and Markdown shortcuts as you type; text, background and table cell colors (nine built-in colors, or any color you pick); Standard, Wide or Full width per note.
+- **Block editor**: headings, lists, tables, quotes, code blocks with syntax highlighting (LaTeX included), a `/` menu to insert blocks and Markdown shortcuts as you type; text, background and table cell colors (nine built-in colors, or any color you pick); Standard, Wide or Full width per note. Code blocks, diagrams and formulas have a button that copies their code or source.
 - **Real-time co-editing**: everyone on a note edits at once (Yjs and Hocuspocus) and sees the other editors' cursors; the note header shows who else has it open, and clicking someone's avatar goes to their cursor.
 - **Links between notes**: type `[[`, or paste or drag in a note's address; links follow renames, can point at a single paragraph, and each note lists the notes that mention it.
 - **Images and diagrams**: PNG, JPEG, GIF, WebP and SVG images you can resize, counted toward the storage plan of the note's space; Mermaid diagrams stored as their source text ([Diagrams](docs/diagrams.md)); both zoom full screen. Table cells can hold images too ([Images in table cells](docs/table-images.md)).
@@ -76,11 +76,11 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Presentation mode**: play a note as a slide show whose slides are its headings, from the note or from its public link; code blocks are highlighted as in the editor, and on a touch screen you can pinch to zoom a slide.
 - **Search**: the sidebar finds notes by title and body text, with several keywords or a quoted phrase, and opens a note at the matching section; the REST API and MCP search the same way, and can also match any of the keywords ([MCP](docs/mcp.md#search_notes)).
 - **Folders, favorites, tags and trash**: folders up to five levels deep in your notes, in each group and, for you alone, among the notes shared with you, filled with **Move to…**, by selecting several notes, or by dragging with a mouse ([Folders](docs/sharing.md#folders)); favorites that are yours alone ([Favorites](docs/sharing.md#favorites)); tags that label notes, shown above the text and as colored dots and a filter in the sidebar ([Tags](docs/sharing.md#tags)); a trash that keeps deleted notes for 7 days unless a site admin sets another number of days or turns that off, where clicking a note shows a read-only preview of it before you restore or delete it ([Notes in the trash](docs/sharing.md#notes-in-the-trash)).
+- **References and space libraries**: a note lists what it draws on — notes in the same space, files and web links — in a **References** panel beside it, and removing a reference deletes nothing. Files and links are kept in the space's library (**Settings → References**, or a group's **References** page); its files count toward the space's storage plan, and a link is stored as its address and title, without fetching the page. Agents read and change references over MCP ([MCP](docs/mcp.md#list_note_references)).
 - **Sharing and groups**: a personal note is private, shared with chosen people as editors or viewers, or published as a read-only public link, which can have a custom address ([Sharing](docs/sharing.md)); a group owns its notes, and what a member can do comes from their role, built in (Admin, Member) or custom ([Notes in a group](docs/sharing.md#notes-in-a-group)); moving a note into a group can bring its version history and comments along ([Version history](docs/versions.md#moving-copying-and-transferring)).
 
 **Planned**
 
-- A reference library that AI can cite ([#71](https://github.com/sw-willie-wu/knotebook/issues/71)).
 - Typing `$$` on an empty line, or pasting or importing a paragraph that is only `$$ … $$`, to make a formula block ([#338](https://github.com/sw-willie-wu/knotebook/issues/338)).
 - Counting note content and version history toward the storage limit, not only showing it ([#480](https://github.com/sw-willie-wu/knotebook/issues/480)).
 - Importing an Obsidian vault, a Notion export or Markdown files, with `[[links]]` turned into links between notes.
@@ -92,7 +92,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-eight tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, list the mentions and replies addressed to them, list a note's references and its space's library, and add and remove references ([MCP](docs/mcp.md)).
 - **Notes as files**: with `open_notes_as_files`, an assistant that has a shell downloads many notes as Markdown files and sends the changed files back; only the parts a file changed are written ([MCP](docs/mcp.md#open_notes_as_files)).
 - **Comments, @mentions and notifications**: anyone who can read a note can comment on it or on a passage, in a panel beside the note; `@handle` notifies a person and `@handle/label` one of their agents, with a bell in the app and `read_comments`, `post_comment` and `list_notifications` for agents; the bell also tells you when a note is shared with you and when you lose one that was shared with you ([Comments](docs/comments.md), [Notifications](docs/comments.md#notifications)).
-- **Browser notifications**: a notification from your browser for each new item in the bell, even with no tab open; needs HTTPS ([Browser notifications](docs/browser-notifications.md)).
+- **Browser notifications**: your browser shows a notification when something new arrives in the bell, even with no tab open; needs HTTPS ([Browser notifications](docs/browser-notifications.md)).
 - **Knowledge info and tags for agents**: agents read and write knowledge info as a comment under each heading, and set tags through a file's `tags:` line ([AI editing](docs/ai-editing.md#knowledge-info)).
 - **API tokens and OAuth**: personal API tokens with scopes, or apps you authorize over OAuth, which are read-only unless you allow more ([API tokens](docs/api-tokens.md)). **Settings → Authorization → Connect Claude with MCP** shows ready-to-paste setup for your server.
 - **AI quick actions in the editor**: select text and run Rewrite, Translate, Summarize, Continue writing or Instruct (follows an instruction you type), with the result shown as an inline diff, streamed from a provider a site admin sets up: any OpenAI-compatible API (including a local Ollama) or Anthropic. Nothing is sent anywhere until an admin sets one up, and admins can rename, turn off or add actions ([AI quick actions](docs/ai.md)).
@@ -109,7 +109,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 **Works today**
 
-- **AI edit history**: a write through the API or MCP that changes a note's content shows up live in open tabs and is recorded in the note's AI edit history (in the note's `⋮` menu), with whose account made it and the agent's name. Each note keeps up to its 100 most recent AI edits and its 500 most recent reference changes, and an edit can usually be reverted as long as the part of the note it wrote hasn't been changed again. Renaming a note and creating one aren't recorded ([Revert](docs/ai-editing.md#revert)).
+- **AI edit history**: a write through the API or MCP that changes a note's content shows up live in open tabs and is recorded in the note's AI edit history (in the note's `⋮` menu), with whose account made it and the agent's name; an agent's changes to the note's references are listed there too. Each note keeps up to its 100 most recent AI edits and its 500 most recent reference changes, and an edit can usually be reverted as long as the part of the note it wrote hasn't been changed again; reverting a reference change has its own conditions. Renaming a note and creating one aren't recorded ([Revert](docs/ai-editing.md#revert), [Reference changes](docs/ai-editing.md#reference-changes)).
 - **Agents show up in the note**: while an agent connected with a token or an authorized app reads or writes a note that someone has open, it appears as a cursor labelled with your username and the agent's name, and in the note header's row of people as an AI agent ([Presence](docs/ai-editing.md#presence)). You can rename each credential's agent name ([Agent display name](docs/ai-editing.md#agent-display-name)).
 - **Version history** lists who changed the note between versions, an agent's changes shown as the person's name followed by the agent's name ([Version history](docs/versions.md)).
 - **Scoped access**: a token or app can read only, or also edit; moving notes into groups (which can't be undone) and moving notes to the trash (which can be restored) are separate permissions you turn on for each credential, and a token's access can be changed later ([Changing a token's access](docs/api-tokens.md#changing-a-tokens-access)).
@@ -214,6 +214,7 @@ For people writing notes:
 - [Knowledge info](docs/knowledge.md): when to read, conclusion, basis, verified date and status on headings, and the index.
 - [Version history](docs/versions.md): when versions are saved, previewing, comparing and applying them, who sees them and how long they are kept.
 - [Comments](docs/comments.md): a note's comment thread, `@` mentions of people and their agents, notifications and how long they are kept, and comments over MCP.
+- [Browser notifications](docs/browser-notifications.md): turning on notifications from your browser for what arrives in the bell, what you get, and what the server needs for them.
 - [Side-by-side columns](docs/columns.md): making, resizing, removing, copying and undoing rows of columns.
 - [Images in table cells](docs/table-images.md): putting images in table cells, resizing them with their columns, moving, deleting and viewing them, and uploading.
 - [Diagrams (Mermaid)](docs/diagrams.md): inserting, editing, pasting and copying out Mermaid diagrams.

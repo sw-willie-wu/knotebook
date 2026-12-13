@@ -16,7 +16,7 @@
 
 用 `docker compose` 跑一個 app 容器加一個 PostgreSQL 資料庫，映像已經預先建好（linux/amd64 與 linux/arm64）。網頁介面有英文與繁體中文，也有淺色與深色主題。
 
-**狀態**：最新版本為 v0.20.0（2026-12-09）。每個版本與附檔都在 [Releases](https://github.com/sw-willie-wu/knotebook/releases)；改了什麼、以及已在 `main` 但還沒發版的內容，見 [CHANGELOG](CHANGELOG.md)。
+**狀態**：最新版本為 v0.21.0（2026-12-13）。每個版本與附檔都在 [Releases](https://github.com/sw-willie-wu/knotebook/releases)；改了什麼、以及已在 `main` 但還沒發版的內容，見 [CHANGELOG](CHANGELOG.md)。
 
 ## 為什麼用 Knotebook
 
@@ -65,7 +65,7 @@
 
 **現在就能用**
 
-- **區塊編輯器**：標題、清單、表格、引言、有語法上色（含 LaTeX）的程式碼區塊、插入區塊用的 `/` 選單，以及打字時的 Markdown 快捷寫法；文字、背景與表格儲存格可以上色（內建九種顏色，或任選一種）；每篇筆記可設標準、寬或全寬。
+- **區塊編輯器**：標題、清單、表格、引言、有語法上色（含 LaTeX）的程式碼區塊、插入區塊用的 `/` 選單，以及打字時的 Markdown 快捷寫法；文字、背景與表格儲存格可以上色（內建九種顏色，或任選一種）；每篇筆記可設標準、寬或全寬。程式碼區塊、圖表與數學式都有一個按鈕，可以複製它們的程式碼或原始碼。
 - **即時共同編輯**：同一篇筆記上的每個人同時編輯（Yjs 與 Hocuspocus），看得到其他人的游標；筆記頁首顯示還有誰開著這篇，點某人的頭像會跳到他的游標。
 - **筆記之間的連結**：打 `[[`，或貼上、拖入筆記網址；筆記改名後連結照樣有效，連結也可以指向單一段落，每篇筆記會列出提到它的筆記。
 - **圖片與圖表**：PNG、JPEG、GIF、WebP、SVG 圖片，可以調整大小，計入筆記所屬空間的儲存方案；Mermaid 圖表以原始碼儲存（[圖表](docs/diagrams.md)）；兩者都能全螢幕放大檢視。表格儲存格也能放圖片（[表格儲存格裡的圖片](docs/table-images.md)）。
@@ -78,11 +78,11 @@
 - **簡報模式**：把筆記當簡報播放，每個標題是一張投影片；從筆記或它的公開連結都能播；程式碼區塊的上色與編輯器相同，觸控螢幕上可以用兩指縮放投影片。
 - **搜尋**：側邊欄依標題與內文找筆記，可以用空白分開多個關鍵字或用引號包住片語，並在符合的段落開啟筆記；REST API 與 MCP 的搜尋也一樣，另外可以改成任一關鍵字符合（[MCP](docs/mcp.md#search_notes)）。
 - **資料夾、最愛、標籤與垃圾桶**：資料夾最多五層，可以建在你的筆記與每個群組裡，在「與我共享」裡也能建只有你看得到的資料夾，用**移動到…**、一次選取多篇，或用滑鼠拖曳把筆記放進去（[資料夾](docs/sharing.md#folders)）；最愛只有你自己看得到（[最愛](docs/sharing.md#favorites)）；標籤用來標記筆記，顯示在內文上方，側邊欄有色點與篩選（[標籤](docs/sharing.md#tags)）；刪除的筆記在垃圾桶保留 7 天，站台管理員可以改天數或關閉自動刪除，點一篇筆記會先唯讀預覽，再決定還原或永久刪除（[垃圾桶中的筆記](docs/sharing.md#notes-in-the-trash)）。
+- **參考資料與空間資料庫**：筆記可以列出它參考的資料——同一個空間的筆記、檔案與網頁連結——在筆記旁的**參考資料**面板裡；移除參考不會刪除任何東西。檔案與連結存在空間的資料庫裡（**設定 → 參考資料**，或群組的**參考資料**頁）；資料庫裡的檔案計入空間的儲存方案，連結只存網址與標題，不會去抓網頁內容。agent 透過 MCP 讀取與修改參考資料（[MCP](docs/mcp.md#list_note_references)）。
 - **分享與群組**：個人筆記可以維持私人、分享給指定的人編輯或檢視，或以唯讀的公開連結發布，公開連結可以設自訂網址（[分享](docs/sharing.md)）；群組擁有自己的筆記，成員能做什麼取決於角色，可以是內建的（管理員、一般成員）或自訂的（[群組中的筆記](docs/sharing.md#notes-in-a-group)）；把筆記移進群組時可以連版本歷史與留言一起帶過去（[版本歷史](docs/versions.md#moving-copying-and-transferring)）。
 
 **接下來要做**
 
-- AI 可以引用的參考資料庫（[#71](https://github.com/sw-willie-wu/knotebook/issues/71)）。
 - 在空白行打 `$$`，或貼上、匯入整段只有 `$$ … $$` 的內容，也能建立數學式區塊（[#338](https://github.com/sw-willie-wu/knotebook/issues/338)）。
 - 把筆記內容與版本歷史算進容量上限，而不只是顯示（[#480](https://github.com/sw-willie-wu/knotebook/issues/480)）。
 - 匯入 Obsidian vault、Notion 匯出檔或 Markdown 檔，`[[連結]]` 轉成筆記之間的連結。
@@ -94,6 +94,7 @@
 - **MCP 端點**：`/api/mcp` 提供 Claude Code、Claude Desktop 與其他 MCP 用戶端最多二十八項工具，可以搜尋、逐段讀取、建立、編輯、改名、複製與搬移筆記，管理資料夾，把筆記移到垃圾桶與還原，讀取圖片，讀取與發表留言，列出提及與回覆的通知，列出筆記的參考資料與空間資料庫，以及加入與移除參考資料（[MCP](docs/mcp.md)）。
 - **以檔案讀寫筆記**：用 `open_notes_as_files`，有 shell 的 AI 助理可以把大量筆記下載成 Markdown 檔，再把改過的檔案送回；伺服器只寫入檔案改到的部分（[MCP](docs/mcp.md#open_notes_as_files)）。
 - **留言、@提及與通知**：能讀一篇筆記的人都可以留言，對整篇或對選取的段落，在筆記旁的面板裡；`@handle` 通知一個人，`@handle/label` 通知他的某個 agent，app 裡有鈴鐺，agent 用 `read_comments`、`post_comment` 與 `list_notifications`；有人把筆記分享給你、或分享給你的筆記你再也不能讀時，鈴鐺也會通知你（[留言](docs/comments.md)、[通知](docs/comments.md#notifications)）。
+- **瀏覽器通知**：鈴鐺有新通知時，瀏覽器也會跳出通知，就算沒有開著任何分頁；需要 HTTPS（[瀏覽器通知](docs/browser-notifications.md)）。
 - **agent 讀寫知識資訊與標籤**：知識資訊是每個標題底下的一則註解，agent 可以讀也可以寫；標籤則透過檔案的 `tags:` 行設定（[AI 編輯](docs/ai-editing.md#knowledge-info)）。
 - **API token 與 OAuth**：可設權限範圍的個人 API token，或透過 OAuth 授權的應用程式（除非你允許更多，否則只能讀取）（[API token](docs/api-tokens.md)）。**設定 → 授權 → 用 MCP 連接 Claude** 會列出你這台伺服器可以直接貼上的設定。
 - **編輯器裡的 AI 快速動作**：選取文字後執行改寫（Rewrite）、翻譯（Translate）、摘要（Summarize）、續寫（Continue writing）或指示（Instruct，照你輸入的指示做），結果以行內差異顯示，由站台管理員設定的供應商串流回傳：任何 OpenAI 相容的 API（包括本機的 Ollama）或 Anthropic。管理員設定好供應商之前，什麼都不會送出；管理員也可以改名、停用或新增動作（[AI 快速動作](docs/ai.md)）。
@@ -110,7 +111,7 @@
 
 **現在就能用**
 
-- **AI 修改紀錄**：透過 API 或 MCP 改動筆記內容的寫入，會即時出現在已開啟的分頁，並記在該筆記的 AI 修改紀錄（在筆記的 ⋮ 選單），寫明用誰的帳號、哪個 agent 名稱改的。每篇筆記最多保留最近 100 筆 AI 修改、最近 500 筆參考資料變更；只要它寫入的那部分還沒被再改過，通常都能還原。筆記改名與建立筆記不會記錄（[還原](docs/ai-editing.md#revert)）。
+- **AI 修改紀錄**：透過 API 或 MCP 改動筆記內容的寫入，會即時出現在已開啟的分頁，並記在該筆記的 AI 修改紀錄（在筆記的 ⋮ 選單），寫明用誰的帳號、哪個 agent 名稱改的；agent 對這篇參考資料的變更也列在這裡。每篇筆記最多保留最近 100 筆 AI 修改、最近 500 筆參考資料變更；只要它寫入的那部分還沒被再改過，通常都能還原，參考資料變更的還原則另有條件。筆記改名與建立筆記不會記錄（[還原](docs/ai-editing.md#revert)、[參考資料變更](docs/ai-editing.md#reference-changes)）。
 - **agent 會出現在筆記裡**：用 token 或已授權的應用程式連進來的 agent，讀寫一篇有人開著的筆記時，會以游標出現，標籤是你的使用者名稱加上 agent 名稱，筆記頁首的在線名單也會把它列成 AI agent（[在線狀態](docs/ai-editing.md#presence)）。每個憑證的 agent 名稱都可以自己改（[agent 顯示名稱](docs/ai-editing.md#agent-display-name)）。
 - **版本歷史**列出兩個版本之間改過筆記的人；agent 的修改顯示為那個人的名字，後面括號加上 agent 名稱（[版本歷史](docs/versions.md)）。
 - **權限分級**：token 或應用程式可以只讀，也可以編輯；把筆記移入群組（無法復原）和把筆記移到垃圾桶（可以還原）是另外兩項權限，每個憑證分別開啟，token 的權限之後也能再改（[變更 token 權限](docs/api-tokens.md#changing-a-tokens-access)）。
@@ -215,6 +216,7 @@ Claude Desktop 與其他用戶端怎麼接、每項工具做什麼，見 [MCP](d
 - [知識資訊](docs/knowledge.md)：標題上的何時讀、結論、依據、最後驗證日與狀態，以及索引。
 - [版本歷史](docs/versions.md)：版本何時儲存，預覽、比較與套用版本，誰看得到、保留多久。
 - [留言](docs/comments.md)：筆記的留言串、@ 提及人與他們的 agent、通知與保留期限，以及透過 MCP 留言。
+- [瀏覽器通知](docs/browser-notifications.md)：開啟瀏覽器通知、收到什麼，以及伺服器需要什麼。
 - [並排](docs/columns.md)：建立、調整、拆除、複製與撤銷並排。
 - [表格儲存格裡的圖片](docs/table-images.md)：把圖片放進表格儲存格、跟著欄寬調整大小、搬移、刪除與檢視，以及上傳。
 - [圖表（Mermaid）](docs/diagrams.md)：插入、編輯、貼上與複製出 Mermaid 圖表。

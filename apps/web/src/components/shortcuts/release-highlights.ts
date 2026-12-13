@@ -21,7 +21,7 @@ export interface ReleaseHighlights {
 
 export const RELEASE_HIGHLIGHTS: ReleaseHighlights = {
   version: "0.21.0",
-  items: [{ id: "browserNotifications" }],
+  items: [{ id: "references" }, { id: "browserNotifications" }, { id: "copyButton" }],
 };
 
 export function visibleHighlightItems(items: readonly HighlightItem[], isSiteAdmin: boolean): HighlightItem[] {

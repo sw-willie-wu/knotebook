@@ -250,9 +250,17 @@
       "heading": "New in v{{version}}",
       "empty": "Nothing new to highlight in this version.",
       "items": {
+        "references": {
+          "title": "List what a note draws on",
+          "desc": "Open References with the button next to the note (on a phone, from its ⋮ menu). If you can edit the note, pick notes from the same space, upload a file, add a web link, or pick files and links from the space's library when it is your own or your group's. Removing a reference only takes it off this note; it deletes nothing. Files and links are kept in the space's library, under Settings → References and on a group's References page. Agents connected over MCP can read a note's references and, with write access, add and remove them."
+        },
         "browserNotifications": {
           "title": "Get browser notifications",
           "desc": "Turn on Show notifications on this device in Settings → Account info, or answer the question in the bell, and new notifications also appear as notifications from your browser, even when Knotebook isn't open. Several notifications from one action arrive as one, nothing is shown while Knotebook is in front of you, and notifications for your agents are a separate switch. It needs the site on HTTPS; on iPhone and iPad, add Knotebook to the Home Screen first."
+        },
+        "copyButton": {
+          "title": "Copy code, diagrams and formulas",
+          "desc": "Point at a code block, a Mermaid diagram or a formula and press the copy button in its top-right corner: it copies the code without the language name, the diagram's source or the formula's LaTeX, and shows Copied for a moment. On a touch screen the button is always shown, and people who can only read the note have it too."
         }
       }
     }
