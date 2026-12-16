@@ -381,6 +381,21 @@ There is no email and no "forgot password" page: an admin makes a reset link and
 - While **Allow password sign-in** is off, a link can't be created or used (`403 password_login_disabled`); a link that hasn't expired works again once it is turned back on. `PASSWORD_LOGIN_FORCE_ENABLE=true` counts as on.
 - The reset page asks anyone who is already signed in to sign out first, so an admin testing a link in their own browser doesn't become the other person.
 
+### Deleting an account
+
+An admin deletes an account in two steps, so one mistaken click can't remove anyone: first disable it (the switch in **Site admin → Users**), then press the red trash button in its row (**Actions** column; its name is **Delete account for …**, and it says why it does nothing while the account is still enabled). Deleting is permanent. You can't delete your own account.
+
+The screen that opens lists what the account owns, and nothing is deleted until every item has a decision:
+
+- **Transfer to.** Choose another enabled account. Everything you transfer goes to it.
+- **Notes.** Every note the account owns, those in the trash too, with a **Transfer** or **Delete** choice each. **Transfer all** and **Delete all** at the top of the list decide everything at once; change single notes afterwards. A transferred note keeps its content, versions, shares, attachments and other people's comments, and its storage use moves to the recipient (the recipient's plan must have room for the attachments: otherwise the deletion is refused with `storage_quota_exceeded` and nothing changes). If the recipient already has a note with the same URL name, the transferred note gets a number added to its name; the old address `/n/<username>/<name>` keeps leading to it for a month. Its public link (and custom public URL) is switched off, because the new owner didn't choose to publish it; they can turn it on again. The recipient's own share of the note, if any, is dropped, and everyone else the note was shared with keeps their access. The note's tags are matched by name with the recipient's tags. A deleted note is deleted permanently with its attachments: **it does not go to the trash**, because the account's trash goes with it.
+- **Folders.** Each folder has **Keep** or **Delete**. Kept folders move into one new top-level folder in the recipient's notes, named after the account's display name (a number is added if that name is taken). A kept folder inside a deleted one moves there too. Deleting a folder doesn't delete its notes; a transferred note whose folder is deleted goes to that new top-level folder.
+- **Library.** The account's library (the files and links a note can reference) is transferred or deleted as a whole; transfer is preselected. Transferred items join the recipient's library, and notes keep their references; a link the recipient already has is merged into theirs. Deleted files are removed from the server, and the references to them disappear.
+
+What is removed without a choice: the account's access as a person a note was shared with, its group memberships, API tokens and connected apps (and the transfer tokens made from them), sessions and browser notification subscriptions, favorites, personal tags, notifications, comments it wrote on other people's notes, profile pictures (the image files too), and any open editing connections. Group notes are not touched. The deletion is refused (`sole_group_admin`) while the account is the only admin of a group: make someone else an admin, or delete the group, first.
+
+The username stays reserved, so nobody can register it and take over the old links. The email address becomes free to register again.
+
 ### Inviting people
 
 There is no email: an admin makes an invitation link and sends it to the person themselves. In **Site admin → Users**, press **Create invitation**, pick how long the link lasts (1 to 7 days; 3 is preselected), optionally add a note (up to 100 characters; only admins see it), and press **Create link**. Copy the link — it is shown once and cannot be read back.

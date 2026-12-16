@@ -522,7 +522,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Resetting someone else's password takes an admin and a link they send themselves, and it doesn't sign out the person's API tokens.](./known-limitations/accounts-and-sign-in.md)
 - [A password reset link or an invitation link can end up in browser history or in a chat.](./known-limitations/accounts-and-sign-in.md)
 - [Password reset links and invitations share two in-memory limits, and neither one is what stops guessing.](./known-limitations/accounts-and-sign-in.md)
-- [Admins cannot delete user accounts, only disable them.](./known-limitations/accounts-and-sign-in.md)
+- [Deleting an account is permanent, and a few things go with it or don't follow the notes.](./known-limitations/accounts-and-sign-in.md)
 - ["Online" in Site admin → Users means recently active, not connected right now.](./known-limitations/accounts-and-sign-in.md)
 - [Shortening the web sign-in period doesn't sign anyone out.](./known-limitations/accounts-and-sign-in.md)
 - [Switching identity providers means linking each person again.](./known-limitations/accounts-and-sign-in.md)

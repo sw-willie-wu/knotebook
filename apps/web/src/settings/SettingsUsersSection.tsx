@@ -30,6 +30,7 @@ import {
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
 import { CreateInviteDialog } from "./CreateInviteDialog";
 import { InvitesGroup } from "./InvitesGroup";
+import { DeleteUserAction } from "./DeleteUserDialog";
 import { PasswordResetAction } from "./PasswordResetDialog";
 import { PlanSelect, StorageCell } from "./StorageAdminCells";
 import "@/i18n/management-strings";
@@ -199,7 +200,7 @@ export function SettingsUsersSection() {
     { id: "lastActive", header: t("admin.users.lastActive"), kind: "fixed" },
     { id: "role", header: t("admin.tableRole"), kind: "control" },
     { id: "plan", header: t("admin.tablePlan"), kind: "control" },
-    { id: "actions", header: t("admin.users.tableActions"), kind: "actions", buttons: 1 },
+    { id: "actions", header: t("admin.users.tableActions"), kind: "actions", buttons: 2 },
     { id: "enabled", header: t("admin.users.enabled"), kind: "enabled" },
   ];
   const rows: SettingsTableRow[] = (usersQuery.data ?? []).map((row) => {
@@ -224,7 +225,13 @@ export function SettingsUsersSection() {
         ),
       },
       // renders null when hasPassword is false; the cell still renders
-      actions: <PasswordResetAction row={row} onError={(message) => setRowError(row.id, message)} />,
+      actions: (
+        <>
+          <PasswordResetAction row={row} onError={(message) => setRowError(row.id, message)} />
+          {/* Not for the signed-in admin: the server refuses it too, and a disabled self row can't exist. */}
+          {!isSelf && <DeleteUserAction row={row} onError={(message) => setRowError(row.id, message)} />}
+        </>
+      ),
       enabled: (labelledBy) => (
         <UserEnabledSwitch row={row} isSelf={isSelf} labelledBy={labelledBy} onError={(message) => setRowError(row.id, message)} />
       ),

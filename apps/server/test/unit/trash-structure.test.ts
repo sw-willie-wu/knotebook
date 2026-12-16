@@ -90,6 +90,11 @@ type Disposition = { excludes?: number; trashOnly?: number; includes?: number; w
 
 // `excludes`: carries `deleted_at IS NULL`, or its result always passes the gate that hides trashed notes; `trashOnly`: looks only at the trash; `includes`: deliberately ignores state (with a reason); `write`: `UPDATE` / `DELETE` / write CTE whose statement carries `deleted_at IS NULL` or is protected by an earlier conditioned `FOR UPDATE` in the same transaction.
 const REGISTRY: Record<string, Disposition> = {
+  // Preview lists every note the account owns, trashed ones flagged.
+  "auth/delete-user-preview.ts": { includes: 2, why: "the admin decides about trashed notes too" },
+  // Lock, upload sizes and the two recipient-owned subselects include trashed notes; write: the ownership transfer.
+  "auth/tx/delete-user.ts": { includes: 4, write: 1, why: "an account can only be deleted once nothing it owns is left, trashed notes included" },
+  "routes/admin-users.ts": { excludes: 1 },
   "collab/server.ts": { includes: 1, why: "last-edited stamp is written even for a trashed note" },
   "collab/store.ts": { includes: 1, why: "links_clock clamp on load, unrelated to whether the note is live" },
   // excludes: scanRound (scanDue).
@@ -200,7 +205,7 @@ const PLACEMENTS_WRITE =
   /\.(?:update|insert|delete)\(notePlacements\)|\b(?:update|delete\s+from|insert\s+into)\s+(?:"?note_placements"?(?!\w)|\$\{notePlacements\})/gi;
 const inFoldersTx = (f: string) => /^folders\/tx\/[^/]+\.ts$/.test(f);
 // groups/tx/delete-group.ts: transfer rewrites the whole tree. Restore rebuilds by path through folders/tx/ensure-path.ts, so notes/tx/trash.ts isn't listed.
-const FOLDERS_WRITE_OTHERS = new Set(["groups/tx/delete-group.ts"]);
+const FOLDERS_WRITE_OTHERS = new Set(["groups/tx/delete-group.ts", "auth/tx/delete-user.ts"]);
 
 const total = (d: Disposition) => (d.excludes ?? 0) + (d.trashOnly ?? 0) + (d.includes ?? 0) + (d.write ?? 0);
 
@@ -228,7 +233,7 @@ describe("trash structure guard (#181)", () => {
     expect(hits(TRASH_FOLDER_PATH_WRITE)).toEqual(TRASH_FOLDER_PATH_WRITERS);
   });
 
-  it("folders writes appear only in folders/tx/* and groups/tx/delete-group.ts", () => {
+  it("folders writes appear only in folders/tx/*, groups/tx/delete-group.ts and auth/tx/delete-user.ts", () => {
     const outside = Object.keys(hits(FOLDERS_WRITE)).filter(f => !inFoldersTx(f) && !FOLDERS_WRITE_OTHERS.has(f));
     expect(outside).toEqual([]);
   });

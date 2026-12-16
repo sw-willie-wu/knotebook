@@ -619,7 +619,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(knowledgeRoutes({ db: deps.db, limiters: { search: limiters.search } }));
   void app.register(knowledgeFieldsRoutes({ db: deps.db }));
   void app.register(knowledgeMembersRoutes({ db: deps.db }));
-  void app.register(adminUsersRoutes({ db: deps.db, gate: deps.gate, collabHooks, adminTestHook: deps.adminTestHook }));
+  void app.register(adminUsersRoutes({ db: deps.db, gate: deps.gate, collabHooks, adminTestHook: deps.adminTestHook, uploadsDir: deps.uploadsDir, storageLockTimeoutMs, versions, groupTestHook: deps.groupTestHook }));
   void app.register(adminPasswordResetRoutes({ db: deps.db, config: deps.config }));
   void app.register(adminInvitesRoutes({ db: deps.db, config: deps.config }));
   void app.register(adminStorageRoutes({ db: deps.db }));

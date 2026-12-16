@@ -71,7 +71,7 @@ function fnBody(src: string, name: string): { start: number; end: number } {
   return { start: brace, end: balanced(src, brace).end };
 }
 
-const WHITELIST = ["uploads/tx/insert-upload.ts", "notes/tx/copy.ts", "notes/tx/move.ts", "groups/tx/delete-group.ts", "avatars/tx/avatars.ts", "space-items/tx/insert-file.ts"];
+const WHITELIST = ["uploads/tx/insert-upload.ts", "notes/tx/copy.ts", "notes/tx/move.ts", "groups/tx/delete-group.ts", "auth/tx/delete-user.ts", "avatars/tx/avatars.ts", "space-items/tx/insert-file.ts"];
 const CALL = /(?<!function\s+)\bassertSpaceRoomInTx\(/g;
 const DECL = /\bfunction\s+assertSpaceRoomInTx\(/g;
 
@@ -84,7 +84,7 @@ describe("storage quota structure guard", () => {
     expect(hits).toEqual(["notes/tx/copy.ts", "uploads/tx/insert-upload.ts"]);
   });
 
-  it("assertSpaceRoomInTx calls: six whitelisted files (avatars three, insert-file two, the rest one each), none elsewhere; quota.ts has one declaration; delete-group's call is in transferGroupInTx, avatars' three are in insertAvatarInTx, replaceOidcAvatarInTx and updateAvatarDisplayInTx; insert-file's two are one each in insertNoteSpaceFileInTx and insertLibraryFileInTx", () => {
+  it("assertSpaceRoomInTx calls: seven whitelisted files (avatars three, insert-file two, the rest one each), none elsewhere; quota.ts has one declaration; delete-group's call is in transferGroupInTx, delete-user's in deleteUserInTx, avatars' three are in insertAvatarInTx, replaceOidcAvatarInTx and updateAvatarDisplayInTx; insert-file's two are one each in insertNoteSpaceFileInTx and insertLibraryFileInTx", () => {
     const counts: Record<string, number> = {};
     for (const p of files) {
       const n = [...code(p).matchAll(CALL)].length;
@@ -97,6 +97,10 @@ describe("storage quota structure guard", () => {
     const idx = dg.search(/(?<!function\s+)\bassertSpaceRoomInTx\(/);
     const t6 = fnBody(dg, "transferGroupInTx");
     expect(idx > t6.start && idx < t6.end).toBe(true);
+    const du = at("auth/tx/delete-user.ts");
+    const duIdx = du.search(/(?<!function\s+)\bassertSpaceRoomInTx\(/);
+    const duBody = fnBody(du, "deleteUserInTx");
+    expect(duIdx > duBody.start && duIdx < duBody.end).toBe(true);
     const av = at("avatars/tx/avatars.ts");
     const callsIn = (name: string): number => {
       const { start, end } = fnBody(av, name);
@@ -149,6 +153,7 @@ describe("storage quota structure guard", () => {
       ["notes/tx/copy.ts", "copyNoteInTx", /\binsertNoteWithAutoSlug\(/],
       ["notes/tx/move.ts", "moveNoteToGroupInTx", /\bwriteSlugInTx\(/],
       ["groups/tx/delete-group.ts", "transferGroupInTx", /\bwriteSlugInTx\(/],
+      ["auth/tx/delete-user.ts", "deleteUserInTx", /\bwriteSlugInTx\(/],
     ];
     for (const [f, fn, write] of cases) {
       const src = at(f);
@@ -176,9 +181,9 @@ describe("storage quota structure guard", () => {
     expect(at("http/errors.ts")).toContain("STORAGE_QUOTA_EXCEEDED_MESSAGE");
   });
 
-  it("update(uploads) appears once, in notes/tx/move.ts, after the writeSlugInTx(...) call and before recordRedirectsInTx( (#247)", () => {
+  it("update(uploads) appears once in notes/tx/move.ts (and once in auth/tx/delete-user.ts, which re-charges a transferred account's uploads), after the writeSlugInTx(...) call and before recordRedirectsInTx( (#247)", () => {
     const hits = files.filter(p => /\.update\(\s*uploads\s*\)/.test(code(p))).map(rel).sort();
-    expect(hits).toEqual(["notes/tx/move.ts"]);
+    expect(hits).toEqual(["auth/tx/delete-user.ts", "notes/tx/move.ts"]);
     const src = at("notes/tx/move.ts");
     const { start, end } = fnBody(src, "moveNoteToGroupInTx");
     const body = src.slice(start, end);
