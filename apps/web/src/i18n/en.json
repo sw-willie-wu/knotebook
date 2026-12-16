@@ -651,5 +651,10 @@
     "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
     "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",
     "fallback": "An unexpected error occurred."
+  },
+  "splitPane": {
+    "label": "Second note pane",
+    "close": "Close split pane",
+    "loadError": "Couldn't load this note."
   }
 }

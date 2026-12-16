@@ -651,5 +651,10 @@
     "reference_gone": "這筆變更加入的參考已經被移除，沒有東西可以撤回。",
     "cannot_restore": "無法加回被移除的參考：項目已不存在或不在這個空間、你沒有權限、這篇已參考它，或已達 {{maxNoteReferences}} 筆參考。",
     "fallback": "發生未預期的錯誤。"
+  },
+  "splitPane": {
+    "label": "第二筆記窗格",
+    "close": "關閉分割窗格",
+    "loadError": "無法載入這篇筆記。"
   }
 }
