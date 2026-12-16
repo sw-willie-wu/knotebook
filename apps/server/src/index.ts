@@ -22,6 +22,8 @@ import { createViewingRegistry } from "./push/viewing.js";
 import { createAiRuntime, selfCheckAiKeys } from "./ai/runtime.js";
 import { backfillSearchIndex } from "./notes/search-index.js";
 import { startKnowledgeIndexSweep } from "./knowledge/index-write.js";
+import { startEmbeddingSweep } from "./embeddings/scan.js";
+import { PgVectorStore } from "./embeddings/store.js";
 import { logNotesOverCap, watchNotesOverCap } from "./notes/note-size-startup.js";
 import { redactDbError } from "./lib/redact-db-error.js";
 import { SiteLimits } from "./site-limits/store.js";
@@ -194,6 +196,7 @@ async function main(): Promise<void> {
     logger.error({ err }, "全文索引回填中止"),
   );
   const knowledgeSweep = startKnowledgeIndexSweep(db, logger);
+  const embeddingSweep = startEmbeddingSweep({ db, store: new PgVectorStore(db), log: logger, appSecret: config.appSecret, runtime: ai });
 
   app.linkConversion.start();
 
@@ -204,6 +207,7 @@ async function main(): Promise<void> {
     process.once(sig, () => {
       backfillAbort.abort();
       knowledgeSweep.stop();
+      embeddingSweep.stop();
       // Link conversion writes through direct Hocuspocus connections, so it must drain before collab.destroy().
       // The scan just stops; destroy flushes unsaved changes into pending and the scanner resumes after restart.
       // Bounded so a note stuck on a lock can't eat docker stop's grace period, which collab needs to flush.

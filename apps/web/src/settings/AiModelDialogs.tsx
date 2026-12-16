@@ -30,9 +30,11 @@ function CreateModelDialog({ providerId }: { providerId: string }) {
   const [modelId, setModelId] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [isDefault, setIsDefault] = useState(false);
+  const [isEmbedding, setIsEmbedding] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function resetForm(): void {
+    setIsEmbedding(false);
     setModelId("");
     setDisplayName("");
     setIsDefault(false);
@@ -43,7 +45,7 @@ function CreateModelDialog({ providerId }: { providerId: string }) {
     event.preventDefault();
     setError(null);
     try {
-      await createModel.mutateAsync({ providerId, modelId, displayName, isDefault });
+      await createModel.mutateAsync({ providerId, modelId, displayName, isDefault, ...(isEmbedding ? { purpose: "embedding" as const } : {}) });
       resetForm();
       setOpen(false);
     } catch (err) {
@@ -95,14 +97,27 @@ function CreateModelDialog({ providerId }: { providerId: string }) {
 
           <div className="flex items-center gap-2">
             <Checkbox
-              id={`ai-model-is-default-${providerId}`}
-              checked={isDefault}
-              onCheckedChange={(checked) => setIsDefault(checked === true)}
+              id={`ai-model-is-embedding-${providerId}`}
+              checked={isEmbedding}
+              onCheckedChange={(checked) => setIsEmbedding(checked === true)}
             />
-            <label htmlFor={`ai-model-is-default-${providerId}`} className="text-sm font-medium">
-              {t("settings.ai.modelIsDefault")}
+            <label htmlFor={`ai-model-is-embedding-${providerId}`} className="text-sm font-medium">
+              {t("settings.ai.modelIsEmbedding")}
             </label>
           </div>
+
+          {!isEmbedding && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`ai-model-is-default-${providerId}`}
+                checked={isDefault}
+                onCheckedChange={(checked) => setIsDefault(checked === true)}
+              />
+              <label htmlFor={`ai-model-is-default-${providerId}`} className="text-sm font-medium">
+                {t("settings.ai.modelIsDefault")}
+              </label>
+            </div>
+          )}
 
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -144,7 +159,7 @@ function EditModelDialog({ model }: { model: AdminAiModelDto }) {
     event.preventDefault();
     setError(null);
     try {
-      await patchModel.mutateAsync({ id: model.id, body: { modelId, displayName, isDefault } });
+      await patchModel.mutateAsync({ id: model.id, body: { modelId, displayName, ...(model.purpose === "chat" ? { isDefault } : {}) } });
       setOpen(false);
     } catch (err) {
       setError(errorMessage(t, err));
@@ -185,16 +200,18 @@ function EditModelDialog({ model }: { model: AdminAiModelDto }) {
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id={`ai-model-edit-is-default-${model.id}`}
-              checked={isDefault}
-              onCheckedChange={(checked) => setIsDefault(checked === true)}
-            />
-            <label htmlFor={`ai-model-edit-is-default-${model.id}`} className="text-sm font-medium">
-              {t("settings.ai.modelIsDefault")}
-            </label>
-          </div>
+          {model.purpose === "chat" && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`ai-model-edit-is-default-${model.id}`}
+                checked={isDefault}
+                onCheckedChange={(checked) => setIsDefault(checked === true)}
+              />
+              <label htmlFor={`ai-model-edit-is-default-${model.id}`} className="text-sm font-medium">
+                {t("settings.ai.modelIsDefault")}
+              </label>
+            </div>
+          )}
 
           {error && (
             <p role="alert" className="text-sm text-destructive">
@@ -290,11 +307,14 @@ export function ModelsTable({ provider, models }: { provider: AdminAiProviderDto
     primary: {
       name: model.displayName,
       weight: "medium",
-      badges: model.isDefault ? (
-        <span title={t("settings.ai.modelDefaultBadge")} aria-label={t("settings.ai.modelDefaultBadge")}>
-          ★
-        </span>
-      ) : undefined,
+      badges:
+        model.purpose === "embedding" ? (
+          <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{t("settings.ai.modelEmbeddingBadge")}</span>
+        ) : model.isDefault ? (
+          <span title={t("settings.ai.modelDefaultBadge")} aria-label={t("settings.ai.modelDefaultBadge")}>
+            ★
+          </span>
+        ) : undefined,
       subtitles: [model.modelId],
     },
     actions: (

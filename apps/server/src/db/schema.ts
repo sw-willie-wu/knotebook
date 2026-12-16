@@ -866,6 +866,42 @@ export const aiActions = pgTable("ai_actions", {
   enabled: boolean().notNull().default(true),
 }, t => [check("ai_actions_apply_mode_chk", sql`${t.applyMode} in ('direct','preview')`)]);
 
+// #92: one vector per section and model, normalized to unit length (Float32 little-endian) so a dot product is the cosine. Keyed by `section_id` text rather than `note_search_sections.id`,
+// because that table deletes and reinserts a note's rows whenever its content changes. `source_hash` is `note_search_state.content_hash` at embedding time: a note is current for a model when
+// every one of its rows carries the note's present hash. Deleting a model or a note cascades.
+export const noteEmbeddings = pgTable(
+  "note_embeddings",
+  {
+    modelId: uuid("model_id").notNull().references(() => aiModels.id, { onDelete: "cascade" }),
+    noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
+    sectionId: text("section_id").notNull(),
+    sourceHash: text("source_hash").notNull(),
+    dims: integer().notNull(),
+    vector: bytea().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [
+    primaryKey({ name: "note_embeddings_pk", columns: [t.modelId, t.noteId, t.sectionId] }),
+    index("note_embeddings_note_idx").on(t.noteId),
+    check("note_embeddings_dims_chk", sql`${t.dims} > 0 and octet_length(${t.vector}) = ${t.dims} * 4`),
+  ],
+);
+
+// #92: singleton. `active_model_id` is the model search reads; `target_model_id` is set only while a switch recomputes in the background, and `active` changes only when the target is complete.
+// Both FKs are SET NULL so deleting a model through the admin API can't leave a dangling pointer. `last_error` is a short code, never an upstream response body.
+export const aiEmbeddingState = pgTable(
+  "ai_embedding_state",
+  {
+    singleton: boolean().primaryKey().default(true),
+    activeModelId: uuid("active_model_id").references(() => aiModels.id, { onDelete: "set null" }),
+    targetModelId: uuid("target_model_id").references(() => aiModels.id, { onDelete: "set null" }),
+    failureCount: integer("failure_count").notNull().default(0),
+    lastError: text("last_error"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [check("ai_embedding_state_singleton_chk", sql`${t.singleton}`)],
+);
+
 // #107/#132: DCR is unauthenticated and `client_name` is self-asserted and shown on the consent page, so the DB caps its length
 // (same 1..64 as the DCR zod); control/bidi filtering and loopback-only `redirect_uris` are checked in the DCR endpoint.
 // `last_used_at` is NOT NULL so cleanup needs no NULL handling (unlike `api_tokens`, which shows "never used").

@@ -95,6 +95,8 @@ const REGISTRY: Record<string, Disposition> = {
   // excludes: scanRound (scanDue).
   "collab/versions.ts": { excludes: 1, includes: 7, why: "version state is written on persist and when the base is written back after applying a version; readVersionMeta is left unchanged; sweep runs as usual" },
   // Folder delete pre-reads the live notes of the subtree.
+  "embeddings/scan.ts": { excludes: 2, why: "trashed notes are not embedded" },
+  "embeddings/store.ts": { includes: 1, why: "locks the note before writing its vectors, whatever its state" },
   "folders/service.ts": { excludes: 1 },
   // includes: lock-read of the subtree's notes; trashOnly: refreshes the path snapshot of the subtree's trashed notes (folder delete).
   "folders/tx/delete-folder.ts": { includes: 1, trashOnly: 1, why: "locks all of the subtree's notes by id in one statement, regardless of state" },

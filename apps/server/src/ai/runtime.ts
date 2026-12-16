@@ -8,6 +8,8 @@ import { redactDbError } from "../lib/redact-db-error.js";
 /** Only grows while the process lives; the admin route removes an id after the key is re-entered. */
 export interface AiRuntime {
   degraded: Set<string>;
+  /** Set by the embedding sweep while it runs; the admin route calls it after a model change so a switch starts without waiting for the timer. */
+  kickEmbedding?: () => void;
 }
 
 export function createAiRuntime(): AiRuntime {

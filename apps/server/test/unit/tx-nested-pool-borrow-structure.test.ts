@@ -259,6 +259,8 @@ describe("transaction structure guard (#175)", () => {
     }
     expect(counts).toEqual({
       "auth/bootstrap.ts": 1,
+      "embeddings/state.ts": 3, // each state change locks the singleton row, then updates it
+      "embeddings/store.ts": 1, // replaceNote: notes KEY SHARE, state share lock, replace the note's vectors
       "notes/editing/apply.ts": 1,
       "notes/editing/revert.ts": 1,
       "notes/tx/write-slug.ts": 1, // savepoint inside writeSlugInTx (nested tx.transaction)

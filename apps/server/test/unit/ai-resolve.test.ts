@@ -107,3 +107,11 @@ describe("resolveActionModel (in-memory decision)", () => {
     expect(result?.provider.id).toBe(result?.model.providerId);
   });
 });
+
+describe("resolveActionModel and embedding models (#92)", () => {
+  it("an action bound to an embedding model falls back to a chat model instead of calling the embedding model", () => {
+    const bound = model({ id: "m-emb", purpose: "embedding" });
+    const chat = model({ id: "m-chat" });
+    expect(resolveActionModel({ modelId: "m-emb" }, snapshot([bound, chat], [provider()]))?.model.id).toBe("m-chat");
+  });
+});

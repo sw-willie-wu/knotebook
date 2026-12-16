@@ -547,6 +547,8 @@
     "upstream_error": "AI 服務回傳錯誤",
     "builtin_action": "內建動作不可刪除",
     "model_taken": "此 provider 已有相同模型",
+    "embedding_model_in_use": "此嵌入模型使用中，請先改選其他模型",
+    "no_embedding_switch": "目前沒有進行中的嵌入模型切換",
     "oidc_unavailable": "單一登入目前無法使用，請稍後再試，或改用密碼登入。",
     "oidc_state_mismatch": "登入流程已逾時或無效，請重新登入。",
     "oidc_exchange_failed": "與身分提供者完成登入時發生錯誤，請重新嘗試。",

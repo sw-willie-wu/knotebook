@@ -576,6 +576,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 - [An administrator can still obtain AI provider API keys, just not silently.](./known-limitations/ai.md)
 - [An error response from the AI provider is written to the server log, and a gateway that echoes credentials in it puts them there.](./known-limitations/ai.md)
+- [Semantic-search vectors are compared inside the server process, and note text goes to the embedding provider.](./known-limitations/ai.md)
 - [A deleted built-in AI action reappears on the next server restart.](./known-limitations/ai.md)
 - [The Instruct action's guard is a prompt, not a filter.](./known-limitations/ai.md)
 - [The AI's instruction to keep columns and sizes is a prompt, not a filter.](./known-limitations/ai.md)

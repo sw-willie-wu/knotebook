@@ -30,7 +30,7 @@ export function resolveActionModel(
 
   if (action.modelId !== null) {
     const bound = snapshot.models.find(m => m.id === action.modelId);
-    if (bound?.enabled) {
+    if (bound?.enabled && bound.purpose === "chat") {
       const provider = providerById.get(bound.providerId);
       if (provider?.enabled) return { model: bound, provider };
     }

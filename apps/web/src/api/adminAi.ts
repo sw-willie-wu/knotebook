@@ -5,7 +5,7 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto } from "@knotebook/shared";
+import type { AdminAiActionDto, AdminAiEmbeddingDto, AdminAiModelDto, AdminAiProviderDto } from "@knotebook/shared";
 import { api } from "./client";
 
 /** All three keys share the `["admin-ai"]` prefix that `invalidateAdminAi` relies on. */
@@ -99,6 +99,7 @@ export interface CreateAiModelBody {
   providerId: string;
   modelId: string;
   displayName: string;
+  purpose?: "chat" | "embedding";
   isDefault?: boolean;
   enabled?: boolean;
 }
@@ -184,6 +185,41 @@ export function useDeleteAiAction() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api<void>(`/api/admin/ai/actions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onSuccess: () => invalidateAdminAi(queryClient),
+  });
+}
+
+export const ADMIN_AI_EMBEDDING_QUERY_KEY = ["admin-ai", "embedding"] as const;
+
+/** Polls while a switch recomputes in the background, so the progress moves without a reload. */
+export function useAdminAiEmbedding(): UseQueryResult<AdminAiEmbeddingDto> {
+  return useQuery({
+    queryKey: ADMIN_AI_EMBEDDING_QUERY_KEY,
+    queryFn: () => api<AdminAiEmbeddingDto>("/api/admin/ai/embedding"),
+    refetchInterval: (query) => (query.state.data?.status === "recomputing" ? 3000 : false),
+  });
+}
+
+export function useSetAiEmbeddingModel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (modelId: string) => api<AdminAiEmbeddingDto>("/api/admin/ai/embedding", { method: "PUT", body: JSON.stringify({ modelId }) }),
+    onSuccess: () => invalidateAdminAi(queryClient),
+  });
+}
+
+export function useCancelAiEmbeddingSwitch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<AdminAiEmbeddingDto>("/api/admin/ai/embedding/cancel", { method: "POST" }),
+    onSuccess: () => invalidateAdminAi(queryClient),
+  });
+}
+
+export function useDisableAiEmbedding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>("/api/admin/ai/embedding", { method: "DELETE" }),
     onSuccess: () => invalidateAdminAi(queryClient),
   });
 }

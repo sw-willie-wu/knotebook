@@ -18,6 +18,7 @@ import { SettingsGroup, SettingsPage } from "./SettingsLayout";
 import { errorMessage } from "./ai-error-message";
 import { CreateProviderDialog, EditProviderDialog, DeleteProviderDialog } from "./AiProviderDialogs";
 import { ModelsTable } from "./AiModelDialogs";
+import { AiEmbeddingGroup } from "./AiEmbeddingGroup";
 import { CreateActionDialog, ActionEnabledSwitch, ActionButtons } from "./AiActionDialogs";
 import "@/i18n/management-strings";
 
@@ -150,6 +151,7 @@ export function SettingsAiSection() {
   const [tests, setTests] = useState<Record<string, ProviderTestState>>({});
 
   const models = modelsQuery.data ?? [];
+  const chatModels = models.filter((model) => model.purpose === "chat");
   const actions = actionsQuery.data ?? [];
 
   // "Add action" renders only after the actions load, so this can't be computed as 0 while loading.
@@ -227,7 +229,7 @@ export function SettingsAiSection() {
     actions: (
       <ActionButtons
         action={action}
-        models={models}
+        models={chatModels}
         canMoveUp={index > 0}
         canMoveDown={index < actions.length - 1}
         movePending={patchAction.isPending}
@@ -256,10 +258,12 @@ export function SettingsAiSection() {
         )}
       </SettingsGroup>
 
+      <AiEmbeddingGroup models={models} />
+
       {/* Separators come from the page's `divide-y`. */}
       <SettingsGroup
         title={t("settings.ai.actionsHeading")}
-        action={actionsQuery.isSuccess ? <CreateActionDialog models={models} nextSortOrder={nextSortOrder} /> : undefined}
+        action={actionsQuery.isSuccess ? <CreateActionDialog models={chatModels} nextSortOrder={nextSortOrder} /> : undefined}
       >
         {actionsQuery.isPending ? (
           <p className="text-sm text-muted-foreground">{t("app.loading")}</p>

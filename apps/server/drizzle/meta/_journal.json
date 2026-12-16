@@ -421,6 +421,13 @@
       "when": 1797096580641,
       "tag": "0059_ai-edit-revert-of-index",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797172486461,
+      "tag": "0060_embeddings",
+      "breakpoints": true
     }
   ]
 }

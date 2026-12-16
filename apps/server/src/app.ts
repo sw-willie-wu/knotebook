@@ -41,6 +41,8 @@ import { adminPasswordResetRoutes } from "./routes/admin-password-reset.js";
 import { adminStorageRoutes } from "./routes/admin-storage.js";
 import { storageRoutes } from "./routes/storage.js";
 import { adminAiRoutes } from "./routes/admin-ai.js";
+import { adminEmbeddingRoutes } from "./routes/admin-embedding.js";
+import { PgVectorStore } from "./embeddings/store.js";
 import { adminAuthRoutes } from "./routes/admin-auth.js";
 import { adminVersionsRoutes } from "./routes/admin-versions.js";
 import { adminLimitsRoutes } from "./routes/admin-limits.js";
@@ -625,6 +627,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(adminStorageRoutes({ db: deps.db }));
   void app.register(storageRoutes({ db: deps.db }));
   void app.register(adminAiRoutes({ db: deps.db, config: deps.config, runtime: deps.ai }));
+  void app.register(adminEmbeddingRoutes({ db: deps.db, runtime: deps.ai, store: new PgVectorStore(deps.db) }));
   // Same registry as the login routes, so provider edits invalidate cached runtimes.
   void app.register(adminAuthRoutes({ db: deps.db, config: deps.config, registry: oidcRegistry }));
   void app.register(adminVersionsRoutes({ db: deps.db }));

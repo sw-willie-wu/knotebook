@@ -13,6 +13,7 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **Behind a reverse proxy, raise its read timeout.** A bulk download now waits its turn on the server and is packed before the first byte is sent, so the proxy's read timeout (`proxy_read_timeout` in nginx, 60 seconds by default) must be at least the longest queue wait (45 seconds by default) plus the longest packing time. If it is shorter, the proxy cuts the request and the person gets its 504 page instead of the server's `429`. See [Self-hosting](docs/self-hosting.md#uploads).
 - **Bulk downloads write a temporary file.** Each queued or running download keeps one archive in the system temporary directory (`knotebook-exports`) until it is sent; make sure that disk has room (see [Site limits](docs/self-hosting.md#site-limits)).
+- **Back up the database first.** Migration 0060 runs when the new server starts and adds two empty tables, `note_embeddings` and `ai_embedding_state`; it changes no existing value, and the previous version ignores the tables if you roll back. See [Self-hosting](docs/self-hosting.md#upgrading-and-rolling-back).
 
 ### Added
 
@@ -25,6 +26,10 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 - **The AI box shows its preview in the note, right after the blocks it will change.** When you ask the AI to rewrite a selection, those blocks are dimmed and the proposed text appears below them instead of inside the floating box; **Apply** and **Discard** sit just under it. The preview is only drawn on your screen: it never enters the note, so other people editing the note don't see it, and nothing changes until you press **Apply** (one undo restores the blocks). See [AI editing](docs/ai.md). (#265)
 - **Presentation mode opens faster from a pointer or keyboard.** Pointing at or focusing **Present** in a note's `⋮` menu or on a shared page loads the presentation in the background, so the first slide appears sooner. (#233)
 - **A slide that scrolls can be changed by swiping left or right on a touch screen** (#573). Up and down swipes still scroll the slide, two-finger zoom is unchanged, and tables, code blocks, formulas and video or audio players keep their own horizontal swipes. See [Known limitations](docs/known-limitations/presentations.md).
+
+### Added
+
+- **Admins can set up an embedding model and have the server keep a vector for every note section** (#92). Under **Site admin → AI agents**, add a model with **Embedding model** checked on an OpenAI-compatible provider, then choose it under **Semantic search (embeddings)**. A background pass embeds the full-text search sections, re-embeds only notes whose content changed, and, when you change the model, recomputes everything while the current model keeps serving: it switches only when every note is done, deletes the old vectors, and keeps the old model if the recompute fails or is cancelled. The model endpoints under `/api/admin/ai/models` accept `purpose: "embedding"`, and `GET`, `PUT` and `DELETE /api/admin/ai/embedding` and `POST /api/admin/ai/embedding/cancel` manage the choice. Nothing in search or MCP uses the vectors yet. See [AI](docs/ai.md#embedding-models-semantic-search).
 
 ## [0.21.0] - 2026-12-13
 

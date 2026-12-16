@@ -34,6 +34,8 @@ export const ERROR_CODES = [
   "upstream_error",
   "builtin_action",
   "model_taken",
+  "embedding_model_in_use",
+  "no_embedding_switch",
   "oidc_unavailable",
   "oidc_state_mismatch",
   "oidc_exchange_failed",

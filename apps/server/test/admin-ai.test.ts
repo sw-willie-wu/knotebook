@@ -719,7 +719,7 @@ describe("POST /api/admin/ai/providers/:id/test", () => {
 });
 
 describe("models CRUD", () => {
-  it("POST purpose other than chat -> 400 invalid_body", async () => {
+  it("POST purpose other than chat or embedding -> 400 invalid_body", async () => {
     const { app, db } = await buildTestApp();
     const admin = await insertUser(db, { isAdmin: true, email: "admin-m1@example.com" });
     const cookie = await cookieFor(admin.id);
@@ -729,7 +729,7 @@ describe("models CRUD", () => {
       method: "POST",
       url: "/api/admin/ai/models",
       cookies: { [SESSION_COOKIE]: cookie },
-      payload: { providerId: provider.id, modelId: "m1", displayName: "M1", purpose: "embedding" },
+      payload: { providerId: provider.id, modelId: "m1", displayName: "M1", purpose: "rerank" },
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: { code: "invalid_body" } });

@@ -21,6 +21,7 @@ import { isForeignKeyViolation, isUniqueViolation } from "../db/pg-errors.js";
 import { UUID_RE } from "../notes/service.js";
 import { safeTarget } from "../lib/safe-target.js";
 import { redactDbError } from "../lib/redact-db-error.js";
+import { getEmbeddingState } from "../embeddings/state.js";
 import { fetchErrorSummary, urlHasCredentials } from "../lib/fetch-error-summary.js";
 
 export interface AdminAiRouteDeps {
@@ -111,7 +112,7 @@ const createModelSchema = z.object({
   providerId: z.string().uuid(),
   modelId: z.string().min(1),
   displayName: z.string().min(1),
-  purpose: z.literal("chat").optional(),
+  purpose: z.enum(["chat", "embedding"]).optional(),
   isDefault: z.boolean().optional(),
   enabled: z.boolean().optional(),
 });
@@ -120,7 +121,6 @@ const patchModelSchema = z.object({
   providerId: z.string().uuid().optional(),
   modelId: z.string().min(1).optional(),
   displayName: z.string().min(1).optional(),
-  purpose: z.literal("chat").optional(),
   isDefault: z.boolean().optional(),
   enabled: z.boolean().optional(),
 });
@@ -133,7 +133,7 @@ function toModelDto(row: AiModelRow): AdminAiModelDto {
     providerId: row.providerId,
     modelId: row.modelId,
     displayName: row.displayName,
-    purpose: "chat",
+    purpose: row.purpose as "chat" | "embedding",
     isDefault: row.isDefault,
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
@@ -380,16 +380,25 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       const parsed = createModelSchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
       const { providerId, modelId, displayName, isDefault, enabled } = parsed.data;
+      const purpose = parsed.data.purpose ?? "chat";
+
+      if (purpose === "embedding") {
+        // Anthropic has no embeddings API, so such a model could never run (#92).
+        const [provider] = await deps.db.select({ type: aiProviders.type }).from(aiProviders).where(eq(aiProviders.id, providerId));
+        if (provider && provider.type !== "openai_compatible") {
+          return sendError(reply, 400, "invalid_body", "Embedding models need an OpenAI-compatible provider.");
+        }
+      }
 
       try {
         const row = await deps.db.transaction(async tx => {
-          // is_default uniqueness has no DB constraint; this transaction guarantees it.
+          // is_default uniqueness has no DB constraint; this transaction guarantees it. It is per purpose.
           if (isDefault) {
-            await tx.update(aiModels).set({ isDefault: false }).where(eq(aiModels.purpose, "chat"));
+            await tx.update(aiModels).set({ isDefault: false }).where(eq(aiModels.purpose, purpose));
           }
           const [inserted] = await tx
             .insert(aiModels)
-            .values({ providerId, modelId, displayName, purpose: "chat", isDefault: isDefault ?? false, enabled: enabled ?? true })
+            .values({ providerId, modelId, displayName, purpose, isDefault: isDefault ?? false, enabled: enabled ?? true })
             .returning();
           return inserted;
         });
@@ -421,6 +430,18 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
         return sendError(reply, 400, "invalid_body", "Invalid request body: send at least one field.");
       }
 
+      if (providerId !== undefined || modelId !== undefined) {
+        // Vectors belong to one model; pointing the row at another would mix them (#92). Only a real change counts: the edit form always sends both fields.
+        const [existing] = await deps.db.select({ purpose: aiModels.purpose, providerId: aiModels.providerId, modelId: aiModels.modelId }).from(aiModels).where(eq(aiModels.id, id));
+        const changes = existing !== undefined && ((providerId !== undefined && providerId !== existing.providerId) || (modelId !== undefined && modelId !== existing.modelId));
+        if (existing?.purpose === "embedding" && changes) {
+          const state = await getEmbeddingState(deps.db);
+          if (state.activeModelId === id || state.targetModelId === id) {
+            return sendError(reply, 409, "embedding_model_in_use", "This embedding model is in use. Choose another model, wait for the switch, and then change it.");
+          }
+        }
+      }
+
       try {
         const row = await deps.db.transaction(async tx => {
           // Update the target first and unset the others only after it matched: unsetting first let a PATCH on a nonexistent id clear the site-wide default and then 404
@@ -428,7 +449,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
           const [updated] = await tx.update(aiModels).set(values).where(eq(aiModels.id, id)).returning();
           if (!updated) return null;
           if (isDefault === true) {
-            await tx.update(aiModels).set({ isDefault: false }).where(and(eq(aiModels.purpose, "chat"), ne(aiModels.id, id)));
+            await tx.update(aiModels).set({ isDefault: false }).where(and(eq(aiModels.purpose, updated.purpose), ne(aiModels.id, id)));
           }
           return updated;
         });
