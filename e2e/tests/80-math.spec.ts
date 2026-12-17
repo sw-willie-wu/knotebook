@@ -231,6 +231,21 @@ test("pasting a ```math fence makes a formula; a ```latex fence stays a coloured
   await shot(page, "math-editor-desktop-dark.png");
 });
 
+test("#338 pasting $$ text: only the standalone $$ paragraph becomes a formula; indented, inline-code and escaped $$ stay text", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E math dollars paste ${Date.now()}`);
+  // Plain text only, so the paste takes the markdown route (string rule, then BlockNote's parse, then the block scan).
+  await pasteText(page, ["intro", "", "    $$x_9$$", "", "`$$y_9$$`", "", String.raw`\$\$z_9\$\$`, "", "$$a_1$$", "", "outro", ""].join("\n"));
+
+  await expect(mathBlocks(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", "a_1");
+  await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  const editor = editorLocator(page);
+  await expect(editor).toContainText("$$x_9$$");
+  await expect(editor).toContainText("$$y_9$$");
+  await expect(editor).toContainText("z_9");
+});
+
 test("a syntax error shows KaTeX's red source with the message on hover; \\href draws no link", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math errors ${Date.now()}`);
