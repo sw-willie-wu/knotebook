@@ -338,6 +338,50 @@ describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
     if (converted) expect(viaString).toBe("```math\n" + (targets[0]!.block.props.tex ?? "") + "\n```");
   });
 
+  // #338 review: the markdown paste runs the string rule and then the same block scan as HTML paste, so a $$ that markdown itself unwraps
+  // (an escaped \$\$) must not be turned into a formula by the block scan afterwards. Same steps as `createMarkdownPasteHandler`.
+  describe("real editor: pasted markdown that must stay text", () => {
+    let destroy: (() => void) | undefined;
+    afterEach(() => destroy?.());
+
+    const pasteMd = (markdown: string): { converted: number; types: string[]; text: string } => {
+      const m = mountEditor([P("x", "x"), P("", "e")]);
+      destroy = m.destroy;
+      const editor: AnyEditor = m.editor;
+      editor.setTextCursorPosition("e", "end");
+      const before = collectBlockIds(editor.document);
+      const caret = emptyParagraphCaretId(editor);
+      editor.pasteMarkdown(fenceDisplayMath(markdown, { leaveFirstBlock: caret === null, leaveLastBlock: false }));
+      const converted = convertPastedMermaidBlocks(editor, before, caret, { dollarParagraphs: false });
+      const text = editor.document.flatMap((b) => (Array.isArray(b.content) ? b.content : [])).map((c) => (c as { text?: string }).text ?? "").join("|");
+      return { converted, types: editor.document.map((b) => b.type), text };
+    };
+
+    it.each([
+      // BlockNote has no indented code block: the line arrives as a plain paragraph, unindented.
+      ["a $$ in a four-space indented code block", "intro\n\n    $$x$$\n", "$$x$$"],
+      ["the indented $$ alone in an empty paragraph", "    $$x$$\n", "$$x$$"],
+      ["a paragraph that is only inline code `$$x$$`", "intro\n\n`$$x$$`\n", "$$x$$"],
+      // BlockNote keeps the backslashes of an escaped $ in pasted markdown.
+      ["escaped \\$\\$x\\$\\$", "intro\n\n\\$\\$x\\$\\$\n", "\\$\\$x\\$\\$"],
+      ["escaped and alone in an empty paragraph", "\\$\\$x\\$\\$\n", "\\$\\$x\\$\\$"],
+    ])("%s stays text", (_name, markdown, kept) => {
+      const r = pasteMd(markdown);
+      expect(r.converted).toBe(0);
+      expect(r.types).not.toContain("math");
+      expect(r.text.split("|")).toContain(kept);
+    });
+
+    it.each([
+      ["after other text", "intro\n\n$$x_1$$\n"],
+      ["alone in an empty paragraph", "$$x_1$$\n"],
+    ])("control: an unescaped $$ paragraph %s still becomes a formula", (_name, markdown) => {
+      const r = pasteMd(markdown);
+      expect(r.converted).toBe(1);
+      expect(r.types).toContain("math");
+    });
+  });
+
   describe("real editor: pasted HTML", () => {
     let destroy: (() => void) | undefined;
     afterEach(() => destroy?.());

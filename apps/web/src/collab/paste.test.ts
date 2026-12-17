@@ -500,6 +500,34 @@ describe("createMarkdownPasteHandler", () => {
     expect(editor.pasteMarkdown).toHaveBeenCalledWith(text);
   });
 
+  // #338: BlockNote has no indented code block, so `    $$x$$` comes out of pasteMarkdown as a bare `$$x$$` paragraph; the string rule left it alone and the block scan must too.
+  it("markdown path: a bare $$ paragraph produced by the parse is not converted (the string rule already decided)", () => {
+    const dollarParagraph: FakeBlock = { id: "new", type: "paragraph", content: [{ type: "text", text: "$$x$$", styles: {} }] } as FakeBlock;
+    const editor = fakeEditor({ documentBefore: [{ id: "old", type: "paragraph" }], documentAfterInsert: [{ id: "old", type: "paragraph" }, dollarParagraph] });
+    createMarkdownPasteHandler()({
+      event: pasteEvent({ "text/plain": "intro\n\n    $$x$$\n" }),
+      editor: editor as never,
+      defaultPasteHandler: vi.fn(() => true),
+    });
+    expect(editor.pasteMarkdown).toHaveBeenCalledWith("intro\n\n    $$x$$\n");
+    expect(vi.mocked(replaceBlocksKeepColumns)).not.toHaveBeenCalled();
+  });
+
+  it("default-flow path (HTML, no markdown parse): a pasted <p>$$x$$</p> paragraph is converted", () => {
+    const editor = fakeEditor({ documentBefore: [{ id: "old", type: "paragraph" }] });
+    const defaultPasteHandler = vi.fn(() => {
+      editor.document = [{ id: "old", type: "paragraph" }, { id: "new", type: "paragraph", content: [{ type: "text", text: "$$x_1$$", styles: {} }] } as FakeBlock];
+      return true;
+    });
+    createMarkdownPasteHandler()({
+      event: pasteEvent({ "text/plain": "$$x_1$$", "text/html": "<p>$$x_1$$</p>" }),
+      editor: editor as never,
+      defaultPasteHandler,
+    });
+    expect(defaultPasteHandler).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(replaceBlocksKeepColumns)).toHaveBeenCalledWith(editor, ["new"], [{ type: "math", props: { tex: "x_1" } }]);
+  });
+
   it("default-flow path (text/html holding a language-math code block): converted as well", () => {
     const editor = fakeEditor({ documentBefore: [{ id: "old", type: "paragraph" }] });
     const defaultPasteHandler = vi.fn(() => {

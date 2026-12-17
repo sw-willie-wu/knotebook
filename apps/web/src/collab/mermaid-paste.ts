@@ -61,7 +61,15 @@ export interface PastedFenceTarget {
 }
 
 // The language -> block table lives in shared (`fenceBlockFor`), the same one import and AI edits read.
-export function findPastedFenceBlocks(document: MinimalBlock[], idsBeforePaste: Set<string>, emptyCaretBlockId: string | null = null): PastedFenceTarget[] {
+// `dollarParagraphs: false` after a markdown paste: the string rule (`fenceDisplayMath`) already decided every $$ paragraph before the parse, and the parse can
+// produce a bare `$$x$$` paragraph that was not one in the source (BlockNote has no indented code block, so `    $$x$$` arrives as a plain paragraph).
+export function findPastedFenceBlocks(
+  document: MinimalBlock[],
+  idsBeforePaste: Set<string>,
+  emptyCaretBlockId: string | null = null,
+  options: { dollarParagraphs?: boolean } = {},
+): PastedFenceTarget[] {
+  const dollarParagraphs = options.dollarParagraphs !== false;
   const found: PastedFenceTarget[] = [];
   const stack = [...document];
   while (stack.length > 0) {
@@ -69,7 +77,7 @@ export function findPastedFenceBlocks(document: MinimalBlock[], idsBeforePaste: 
     if (Array.isArray(block.children)) stack.push(...block.children);
     // BlockNote merges the first pasted paragraph into the block under the caret, which keeps its id: that block counts only if it was an empty paragraph before the paste.
     const isNew = !idsBeforePaste.has(block.id);
-    if (block.type === "paragraph" && (isNew || block.id === emptyCaretBlockId)) {
+    if (dollarParagraphs && block.type === "paragraph" && (isNew || block.id === emptyCaretBlockId)) {
       const tex = paragraphDisplayMath(block);
       if (tex !== null) found.push({ id: block.id, block: { type: "math", props: { tex } } });
       continue;
@@ -86,11 +94,16 @@ export function findPastedFenceBlocks(document: MinimalBlock[], idsBeforePaste: 
 
 // Keeps its original name (it now converts math fences too) so existing callers and tests stay untouched.
 // ⚠ Never throws: it runs after the paste has completed, and throwing would make a successful paste look broken. Blocks are replaced one by one so one failure doesn't affect the others.
-export function convertPastedMermaidBlocks(editor: MermaidPasteEditor, idsBeforePaste: Set<string>, emptyCaretBlockId: string | null = null): number {
+export function convertPastedMermaidBlocks(
+  editor: MermaidPasteEditor,
+  idsBeforePaste: Set<string>,
+  emptyCaretBlockId: string | null = null,
+  options: { dollarParagraphs?: boolean } = {},
+): number {
   let converted = 0;
   let targets: PastedFenceTarget[];
   try {
-    targets = findPastedFenceBlocks(editor.document, idsBeforePaste, emptyCaretBlockId);
+    targets = findPastedFenceBlocks(editor.document, idsBeforePaste, emptyCaretBlockId, options);
   } catch {
     return 0;
   }

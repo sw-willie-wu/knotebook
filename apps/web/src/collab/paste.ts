@@ -249,8 +249,9 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook, imageOpti
     } catch {
       idsBeforePaste = null;
     }
-    const convertFenceBlocks = (): void => {
-      if (idsBeforePaste !== null) convertPastedMermaidBlocks(editor, idsBeforePaste, emptyCaretId);
+    // `dollarParagraphs`: only the HTML route needs the block-level $$ rule; after a markdown paste the string rule has already decided (see `findPastedFenceBlocks`).
+    const convertFenceBlocks = (dollarParagraphs: boolean): void => {
+      if (idsBeforePaste !== null) convertPastedMermaidBlocks(editor, idsBeforePaste, emptyCaretId, { dollarParagraphs });
     };
 
     let siteLinkSnapshot: unknown;
@@ -285,7 +286,7 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook, imageOpti
       const options = force ? { prioritizeMarkdownOverHTML: false } : undefined;
       const handled = withCellImageMarking(editor, () => defaultPasteHandler(options), prepareHtml);
       finishImages();
-      convertFenceBlocks(); // the default flow can also insert ```mermaid or ```math (it parses plain text as markdown itself)
+      convertFenceBlocks(true); // the default flow can also insert ```mermaid or ```math (it parses plain text as markdown itself)
       convertSiteLinks();
       return handled;
     }
@@ -297,7 +298,7 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook, imageOpti
       // Some content may already be inserted, so don't fall back to the default flow (it would paste again on top); report handled.
     }
     finishImages();
-    convertFenceBlocks();
+    convertFenceBlocks(false);
     convertSiteLinks();
     return true;
   };
