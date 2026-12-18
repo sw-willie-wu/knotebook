@@ -24,6 +24,7 @@ export * from "./columns.js";
 export * from "./note-sections.js";
 export * from "./note-markdown.js";
 export * from "./fence-blocks.js";
+export * from "./display-math.js";
 export * from "./note-colors.js";
 export * from "./note-markdown-read.js";
 export * from "./note-media-html.js";

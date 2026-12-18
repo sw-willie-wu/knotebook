@@ -305,6 +305,13 @@ describe("AI apply chain", () => {
     expect(blocks[0]!.props).toMatchObject({ language: "latex" });
   });
 
+  it("a standalone $$ paragraph -> math block with underscores intact (AI path); an inline $$ stays a paragraph", () => {
+    const blocks = mermaidOf("前文\n\n$$\\frac{a_1}{b_1}$$\n\n後文", "top");
+    expect(blocks.map((b) => b.type)).toEqual(["paragraph", "math", "paragraph"]);
+    expect(blocks[1]!.props).toEqual({ tex: "\\frac{a_1}{b_1}" });
+    expect(mermaidOf("答案是 $$x_1$$ 喔", "top").map((b) => b.type)).toEqual(["paragraph"]);
+  });
+
   it("math fence inside a column -> math block in the column", () => {
     const rowMd = `<div data-kb-columns style="display:flex;gap:16px">\n<div data-kb-column style="flex:1">\n\n${MATH_FENCE}\n\n</div>\n<div data-kb-column style="flex:1">\n\nB\n\n</div>\n</div>`;
     const [list] = mermaidOf(rowMd, "top");

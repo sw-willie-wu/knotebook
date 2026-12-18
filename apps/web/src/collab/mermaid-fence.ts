@@ -22,7 +22,7 @@ const MERMAID_FENCE: TypedFence = { language: "mermaid", nodeName: "mermaid", re
  * Only the content node is swapped, like BlockNote's own rule: the block id, nested children and column structure stay.
  * The caret must be a text selection: the leaf is not typeable, so a node selection would let typing replace it (or a following image or divider). It goes into the first child, else the next block when that is a textblock, else a new empty paragraph.
  */
-function swapForLeafBlock(tr: Any, state: Any, $head: Any, nodeName: string): void {
+export function swapForLeafBlock(tr: Any, state: Any, $head: Any, nodeName: string): void {
   const containerDepth = $head.depth - 1;
   const container = $head.node(containerDepth);
   const leaf = state.schema.nodes[nodeName].create();
