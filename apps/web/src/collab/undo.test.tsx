@@ -6,7 +6,7 @@ import { BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { YDOC_FRAGMENT } from "@knotebook/shared";
 import { noteSchema } from "@/collab/schema";
-import { collabUndoManager } from "@/collab/undo";
+import { collabUndoManager, collabUndoManagerOfState } from "@/collab/undo";
 import { NoteEditorView } from "@/components/NoteEditor";
 
 /**
@@ -481,5 +481,37 @@ describe("re-arm after a dead window invalidates the leftover record (issue #100
       doc.getXmlFragment(YDOC_FRAGMENT).toString(),
       "遠端內容不得被清殘渣連坐刪掉（非 tracked origin、undo 救不回）",
     ).toContain("REMOTE");
+  });
+});
+
+describe("collabUndoManagerOfState", () => {
+  const fakeManager = { fake: true };
+  const plugin = (key: string, undoManager?: unknown) => ({ key, getState: () => ({ undoManager }) });
+  const stateOf = (...plugins: unknown[]) => ({ plugins });
+
+  it("finds the manager of the editor's real state", () => {
+    const { editor } = collabEditor();
+    editors.push(editor as never);
+    editor.mount(document.body.appendChild(document.createElement("div")));
+    expect(collabUndoManagerOfState(editor.prosemirrorState)).toBe(collabUndoManager(editor));
+    expect(collabUndoManagerOfState(editor.prosemirrorState)).toBeDefined();
+  });
+
+  it("matches the suffixed key a second PluginKey of the same name gets", () => {
+    expect(collabUndoManagerOfState(stateOf(plugin("y-undo$1", fakeManager)))).toBe(fakeManager);
+  });
+
+  it("skips a matching plugin without a manager and takes the first one that has it", () => {
+    expect(collabUndoManagerOfState(stateOf(plugin("y-undo$"), plugin("y-undo$1", fakeManager)))).toBe(fakeManager);
+  });
+
+  it("does not match other plugins, even ones that hold a manager", () => {
+    const state = stateOf(plugin("y-sync$", fakeManager), plugin("y-undo-other$", fakeManager), plugin("my-y-undo$", fakeManager), plugin("y-undo$x", fakeManager));
+    expect(collabUndoManagerOfState(state)).toBeUndefined();
+  });
+
+  it("returns undefined for a state without plugins", () => {
+    expect(collabUndoManagerOfState({})).toBeUndefined();
+    expect(collabUndoManagerOfState(undefined)).toBeUndefined();
   });
 });

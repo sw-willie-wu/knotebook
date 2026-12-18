@@ -147,7 +147,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [If KaTeX can't be downloaded, a formula shows its source with a message until the formula changes or the note is opened again.](./known-limitations/math.md)
 - [Formulas use KaTeX's part of LaTeX.](./known-limitations/math.md)
 - [Typing a fence with an input method or a phone's on-screen keyboard hasn't been checked on a real device.](./known-limitations/math.md)
-- [Undoing a typed conversion can undo the text typed just before it.](./known-limitations/math.md)
+- [While the formula's source is open, `Ctrl+Z` undoes inside that text area.](./known-limitations/math.md)
 - [Rolling back to an earlier version deletes formulas.](./known-limitations/math.md)
 
 ## Version history

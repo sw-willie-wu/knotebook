@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, createNote, editorLocator, loginAs } from "./helpers.js";
+import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
 
 /**
  * Regression guard for issue #97 (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y did nothing in collaborative mode). It needs e2e (unit
@@ -92,3 +92,59 @@ test("redo still works after undoing to an empty document (issue #100)", async (
   // Ctrl+Y is exercised here
   await redoUntilRestored("Control+y");
 });
+
+/**
+ * A ```math or ```mermaid fence typed quickly and completed with Enter or Space becomes a block of its own and opens its source editor.
+ * Typed within Yjs `captureTimeout` (500ms), the typing and the conversion used to be one undo step, so one Ctrl+Z went straight back to an
+ * empty paragraph and the typed fence was lost. The conversion must be a step of its own: the first Ctrl+Z gives back the paragraph with the
+ * fence (without the space or Enter that triggered it), the second empties it, and redo replays both. Unit counterparts:
+ * `apps/web/src/collab/math-fence.test.tsx`, `apps/web/src/collab/mermaid-fence.test.tsx`; this one runs the real keyboard and timing.
+ * The fence and its trigger are typed without delay so they land well inside `captureTimeout`; typed slowly they would be separate steps
+ * anyway and the test would no longer exercise the merge.
+ */
+const TYPED_FENCES = [
+  { language: "math", source: "LaTeX source" },
+  { language: "mermaid", source: "Mermaid source" },
+] as const;
+
+for (const { language, source } of TYPED_FENCES) {
+  for (const trigger of ["Enter", "Space"] as const) {
+    test(`typing \`\`\`${language} then ${trigger} quickly: Ctrl+Z gives the typed fence back, then empties it; redo brings the block back`, async ({ page }) => {
+      await loginAs(page, ADMIN.email, ADMIN.password);
+      await createNote(page, `E2E undo typed fence ${Date.now()}`);
+      const editor = editorLocator(page);
+      const blocks = editor.locator(`[data-content-type="${language}"]`);
+      const paragraphs = editor.locator('[data-content-type="paragraph"]');
+      const fence = `\`\`\`${language}`;
+
+      await editor.click();
+      await waitForEditorSelection(page);
+      await editor.pressSequentially(fence);
+      await page.keyboard.press(trigger);
+      await expect(blocks).toHaveCount(1);
+      const sourceBox = page.getByRole("textbox", { name: source });
+      await expect(sourceBox).toBeFocused();
+      // Esc closes the source editor and hands the caret back to the note, where the undo keys act.
+      await page.keyboard.press("Escape");
+      await expect(sourceBox).toHaveCount(0);
+      await expect(editor).toBeFocused();
+
+      await page.keyboard.press("Control+z");
+      await expect(blocks).toHaveCount(0);
+      await expect(paragraphs).toHaveCount(1);
+      await expect(paragraphs.first()).toHaveText(fence);
+
+      await page.keyboard.press("Control+z");
+      await expect(paragraphs).toHaveCount(1);
+      await expect(paragraphs.first()).toHaveText("");
+
+      await page.keyboard.press("Control+Shift+z");
+      await expect(paragraphs.first()).toHaveText(fence);
+      await expect(blocks).toHaveCount(0);
+
+      await page.keyboard.press("Control+Shift+z");
+      await expect(blocks).toHaveCount(1);
+      await expect(editor).not.toContainText(fence);
+    });
+  }
+}

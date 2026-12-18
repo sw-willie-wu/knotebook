@@ -125,6 +125,8 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **A failing search index update or text extraction, or a failing scan for dangerous links, no longer writes the error's message or stack to the server log.** Each warning now keeps only the error's SQLSTATE `code`, its `constraint` and its name, as the knowledge index's warnings already did; such an error used to be logged whole, and its message could hold note text.
 
+- **Undoing a typed ```` ```mermaid ```` fence gives the fence back.** Typing the fence and pressing `Enter` or `Space` in quick succession made the typing and the new diagram one undo step, so undoing it (after `Esc` closes the source) went back to an empty paragraph. Turning the fence into a diagram is now an undo step of its own: undoing it gives back the paragraph with the fence you typed, without the `Space` or `Enter` that converted it, and the typing is undone in a later step. A typed ```` ```math ```` fence works the same way.
+
 ### Upgrade notes
 
 - **A `<video>` `width` that isn't a whole number from 32 to 4000 is now refused.** A value such as `300px` used to be read loosely; writing it now fails with `unsupported_size`, so send plain digits (`300`).
