@@ -43,7 +43,7 @@ const WIDE_TARGETS: readonly (readonly string[])[] = [
   ["newFolder"],
   ["search"],
   ["share", "noteMenu"],
-  ["versions"],
+  ["versions", "comments", "references"],
   ["knowledgeIcon"],
   ["noteMenu"],
   ["wikilinkMenu"],
