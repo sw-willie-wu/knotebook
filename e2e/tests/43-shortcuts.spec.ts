@@ -817,7 +817,7 @@ test.describe("shortcuts dialog", () => {
     await expect(trigger).toBeFocused();
   });
 
-  test("opened from the user menu it lands on the Feature tour page with a Start tour button; the What's new page has a version heading; Ctrl+/ opens on General", async ({ page }) => {
+  test("opened from the user menu it lands on the Feature tour page with a Start tour button; the What's new page has a heading for each release; Ctrl+/ opens on General", async ({ page }) => {
     test.setTimeout(90_000);
     await startNote(page, "dlg-help-pages");
     await page.getByRole("button", { name: "admin", exact: true }).click();
@@ -828,10 +828,12 @@ test.describe("shortcuts dialog", () => {
     await expect(dialog.getByRole("button", { name: "Start tour", exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "What's new", exact: true }).click();
     // This test signs in as the site admin, who sees every entry of the registry.
-    if (visibleHighlightItems(RELEASE_HIGHLIGHTS.items, true).length === 0) {
-      await expect(dialog.getByRole("region", { name: "What's new" })).toContainText("Nothing new to highlight in this version.");
+    const releases = RELEASE_HIGHLIGHTS.filter((release) => visibleHighlightItems(release.items, true).length > 0);
+    if (releases.length === 0) {
+      await expect(dialog.getByRole("region", { name: "What's new" })).toContainText("Nothing new to highlight.");
     } else {
-      await expect(dialog.locator('[data-help-page-content="whatsNew"]').getByRole("heading", { level: 3, name: `New in v${RELEASE_HIGHLIGHTS.version}`, exact: true })).toBeVisible();
+      const whatsNew = dialog.locator('[data-help-page-content="whatsNew"]');
+      for (const release of releases) await expect(whatsNew.getByRole("heading", { level: 4, name: `v${release.version}`, exact: true })).toBeVisible();
     }
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);

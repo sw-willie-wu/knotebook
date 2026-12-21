@@ -163,8 +163,13 @@ export const STOPS: Readonly<Record<StopId, StopDef>> = {
     titleKey: "tourGuide.stops.versions.title",
     bodyKey: "tourGuide.stops.versions.body",
     phoneBodyKey: "tourGuide.stops.versions.phoneBody",
-    // The bottom-right bubble exists from 640 up (also with a floating sidebar), so no `narrowTarget`; phones have no bubble, "version history" is an item in the header ⋮.
-    target: () => all(findTourTarget("versions")),
+    // The bottom-right bubbles exist from 640 up (also with a floating sidebar), so no `narrowTarget`; phones have no bubbles, the three panels are items in the header ⋮.
+    // Comments and references are shown only when the note has those panels (a read-only page may lack them), so they join the highlight when found and never keep the stop from showing.
+    target: () => {
+      const versions = findTourTarget("versions");
+      if (versions === null) return [];
+      return [versions, findTourTarget("comments"), findTourTarget("references")].filter((el): el is Element => el !== null);
+    },
     phoneTarget: () => all(noteMenu()),
     // A collapsed stack hides the bubble the text is about; the person's choice comes back after the stop.
     prepare: () => showCornerStackForNow(true),

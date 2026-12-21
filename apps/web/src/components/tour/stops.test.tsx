@@ -283,6 +283,26 @@ describe("floating sidebar (640-1279): targets", () => {
     for (const id of FULL_TOUR) expect(stopTarget(STOPS[id], ctx()), id).toEqual(expected[id]);
   });
 
+  it("versions: the stop also highlights the comments and references bubbles when they exist, and shows without them", () => {
+    const bubble = (id: TourTargetId): HTMLElement => {
+      const el = document.createElement("button");
+      el.setAttribute("data-kb-tour-target", id);
+      document.body.appendChild(el);
+      return el;
+    };
+    const versions = bubble("versions");
+    expect(stopTarget(STOPS.versions, ctx(), "wide")).toEqual([versions]);
+    const comments = bubble("comments");
+    const references = bubble("references");
+    try {
+      expect(stopTarget(STOPS.versions, ctx(), "wide")).toEqual([versions, comments, references]);
+      expect(stopTarget(STOPS.versions, ctx(), "floating")).toEqual([versions, comments, references]);
+    } finally {
+      for (const el of [versions, comments, references]) el.remove();
+    }
+    expect(stopTarget(STOPS.versions, ctx(), "wide")).toEqual([]);
+  });
+
   it("versions: a collapsed corner stack is expanded for the stop without saving it, and collapses again when the stop is left", async () => {
     setCornerStackCollapsed(true);
     try {
@@ -616,7 +636,7 @@ describe("body text", () => {
       folders: "Folders",
       search: "Search",
       header: "Share and more",
-      versions: "Version history",
+      versions: "Version history, comments and references",
       knowledge: "Knowledge info",
       tags: "Tags",
       wikilink: "Link to another note",
@@ -630,7 +650,7 @@ describe("body text", () => {
       folders: "資料夾",
       search: "搜尋",
       header: "分享與更多動作",
-      versions: "版本歷史",
+      versions: "版本歷史、留言與參考資料",
       knowledge: "知識資訊",
       tags: "標籤",
       wikilink: "連到別篇筆記",
@@ -654,13 +674,13 @@ describe("body text", () => {
       folders: ["My notes header", "Move to…"],
       search: ["{mod}K", "titles and note text"],
       header: ["invites others to view or edit", "icon next to Share", "⋮ → \"Width\"", "Standard, Wide and Full width"],
-      versions: ["{mod}S", "bottom-right corner"],
-      knowledge: ["/info", "This icon", "point at it", "index"],
+      versions: ["{mod}S", "bottom-right corner", "Version history, Comments and References"],
+      knowledge: ["/info", "Verified, Needs review or Outdated", "This icon", "point at it", "index button"],
       tags: ["\"Add tag\" in this ⋮ menu", "/tag", "#name and a space on its first line when that line is a plain paragraph", "row above the text", "colored dots in the sidebar", "funnel button", "type # in the search box"],
       wikilink: ["Type [[", "Mentioned in"],
       ai: ["AI button", "toolbar"],
       slash: ["Type /", "flowchart", "side-by-side columns", "\"2 columns\"", "divider between columns"],
-      userMenu: ["{mod}/", "open Help from here", "shortcuts, the feature tour and what's new"],
+      userMenu: ["{mod}/", "open Help from here", "short guides to features", "what's new"],
     },
     "zh-TW": {
       tabs: ["滑鼠停在上面就會顯示名稱"],
@@ -668,13 +688,13 @@ describe("body text", () => {
       folders: ["我的筆記", "移動到…"],
       search: ["{mod}K", "標題和內文"],
       header: ["邀請別人一起看或一起編輯", "「分享」旁邊的圖示", "⋮ →「寬度」", "標準、寬或全寬"],
-      versions: ["{mod}S", "右下角"],
-      knowledge: ["/info", "這個小圖示", "滑鼠移上去", "知識索引"],
+      versions: ["{mod}S", "右下角", "版本歷史、留言和參考資料"],
+      knowledge: ["/info", "已驗證、待驗證或過時", "這個小圖示", "滑鼠移上去", "索引鈕"],
       tags: ["⋮ 選「加標籤」", "/tag", "第一行（須為一般段落）打 #名稱 再按空白", "內文上方", "側欄顯示成彩色圓點", "漏斗鈕", "在搜尋框打 #"],
       wikilink: ["打 [[", "提及"],
       ai: ["「AI」鈕", "工具列"],
       slash: ["打 /", "流程圖", "並排 2 欄", "拖欄與欄之間的分隔線"],
-      userMenu: ["{mod}/", "從這裡打開「說明」", "快捷鍵、功能導覽和這一版新增"],
+      userMenu: ["{mod}/", "從這裡打開「說明」", "功能說明", "最近更新"],
     },
   };
 
@@ -685,7 +705,7 @@ describe("body text", () => {
       newNote: ["bottom of the sidebar", "Open the sidebar from here"],
       folders: ["Move to…", "Open the sidebar from here"],
       search: ["{mod}K", "open the sidebar from here"],
-      userMenu: ["{mod}/", "open Help from the menu at the bottom-left of the sidebar", "Open the sidebar from here"],
+      userMenu: ["{mod}/", "open Help from the menu at the bottom-left of the sidebar", "short guides to features", "Open the sidebar from here"],
     },
     "zh-TW": {
       tabs: ["點這裡打開側欄"],
@@ -704,11 +724,11 @@ describe("body text", () => {
       folders: ["Tap this button in the My notes header", "Move to…"],
       search: ["Tap here to search", "titles and note text"],
       header: ["invites others to view or edit"],
-      versions: ["\"Version history\" in the ⋮ menu", "save a version yourself"],
-      knowledge: ["/info", "tap it"],
+      versions: ["\"Version history\" in the ⋮ menu", "save a version yourself", "\"Comments\" and \"References\""],
+      knowledge: ["/info", "tap it", "index button"],
       tags: ["\"Add tag\" in this ⋮ menu", "colored dots in the list", "funnel button"],
       slash: ["Type /", "flowchart"],
-      userMenu: ["Tap your avatar here", "Help", "shortcuts, the feature tour and what's new"],
+      userMenu: ["Tap your avatar here", "Help", "short guides to features", "what's new"],
     },
     "zh-TW": {
       tabs: ["這排圖示", "筆記清單"],
@@ -716,11 +736,11 @@ describe("body text", () => {
       folders: ["點「我的筆記」標題列的這顆鈕", "移動到…"],
       search: ["點這裡就能搜尋", "標題和內文"],
       header: ["邀請別人一起看或一起編輯"],
-      versions: ["⋮ 選單裡的「版本歷史」", "自己儲存一個版本"],
-      knowledge: ["/info", "點一下"],
+      versions: ["⋮ 選單裡的「版本歷史」", "自己儲存一個版本", "「留言」和「參考資料」"],
+      knowledge: ["/info", "點一下", "索引鈕"],
       tags: ["⋮ 選「加標籤」", "清單上顯示成彩色圓點", "漏斗鈕"],
       slash: ["打 /", "流程圖"],
-      userMenu: ["點這裡的頭像", "「說明」", "快捷鍵、功能導覽和這一版新增"],
+      userMenu: ["點這裡的頭像", "「說明」", "功能說明", "最近更新"],
     },
   };
 

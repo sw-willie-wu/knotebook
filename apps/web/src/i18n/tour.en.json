@@ -46,14 +46,14 @@
         "phoneBody": "\"Share\" invites others to view or edit. The ⋮ menu has \"Present\", \"AI edit history\", \"Move to…\", and \"Copy to…\"."
       },
       "versions": {
-        "title": "Version history",
-        "body": "Notes save versions automatically by default, and you can press {{mod}}S to save one yourself. Open the version history with this button in the bottom-right corner.",
-        "phoneBody": "Notes save versions automatically by default. \"Version history\" in the ⋮ menu opens the version history, where you can also save a version yourself."
+        "title": "Version history, comments and references",
+        "body": "Notes save versions automatically by default, and you can press {{mod}}S to save one yourself. The buttons in the bottom-right corner open the note's side panels: Version history, Comments and References. The arrow button below them hides or shows them.",
+        "phoneBody": "Notes save versions automatically by default. \"Version history\" in the ⋮ menu opens the version history, where you can also save a version yourself. \"Comments\" and \"References\" are in the same menu."
       },
       "knowledge": {
         "title": "Knowledge info",
-        "body": "Type /info in a heading to note when to read it, a one-line conclusion and whether it is still current. This icon shows its state; point at it to see the details. My notes, folders and groups that hold knowledge each get an index of it.",
-        "phoneBody": "Type /info in a heading to note when to read it, a one-line conclusion and whether it is still current. This icon shows its state; tap it to see the details. My notes, folders and groups that hold knowledge each get an index of it."
+        "body": "Type /info in a heading to give it a status (Verified, Needs review or Outdated) and, if you like, when to read it, a one-line conclusion and its basis. This icon shows the status; point at it to see the details. Folders, groups and the My notes title show an index button when you point at them: it lists the knowledge inside.",
+        "phoneBody": "Type /info in a heading to give it a status (Verified, Needs review or Outdated) and, if you like, when to read it, a one-line conclusion and its basis. This icon shows the status; tap it to see the details. Folders, groups and the My notes title have an index button that lists the knowledge inside."
       },
       "tags": {
         "title": "Tags",
@@ -75,9 +75,9 @@
       },
       "userMenu": {
         "title": "Forgot how something works?",
-        "body": "Press {{mod}}/ or open Help from here: shortcuts, the feature tour and what's new are all there, any time.",
-        "narrowBody": "Press {{mod}}/ or open Help from the menu at the bottom-left of the sidebar: shortcuts, the feature tour and what's new are all there, any time. Open the sidebar from here.",
-        "phoneBody": "Tap your avatar here and choose Help: shortcuts, the feature tour and what's new are all there, any time."
+        "body": "Press {{mod}}/ or open Help from here: the feature tour, what's new, short guides to features like knowledge info, references and comments, and the shortcuts are all there, any time.",
+        "narrowBody": "Press {{mod}}/ or open Help from the menu at the bottom-left of the sidebar: the feature tour, what's new, short guides to features like knowledge info, references and comments, and the shortcuts are all there, any time. Open the sidebar from here.",
+        "phoneBody": "Tap your avatar here and choose Help: the feature tour, what's new, short guides to features like knowledge info, references and comments, and the shortcuts are all there, any time."
       }
     },
     "sample": {
