@@ -6,16 +6,8 @@ import { ApiFail } from "@/api/client";
 import { useRemoveMember } from "@/api/groups";
 import { useSession } from "@/auth/useSession";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ROW_ICON_HIT } from "@/components/ui/hit-area";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -187,24 +179,17 @@ export function GroupMenu({ group, size = "default", indexPath }: { group: Group
         </SidebarLazyBoundary>
       )}
 
-      <Dialog open={leaveOpen} onOpenChange={setLeaveOpen}>
-        <DialogContent onCloseAutoFocus={returnFocusToTrigger}>
-          <DialogHeader>
-            <DialogTitle>{t("groups.leave.title")}</DialogTitle>
-            <DialogDescription>{t("groups.leave.description", { name: group.name })}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                {t("home.cancel")}
-              </Button>
-            </DialogClose>
-            <Button type="button" variant="destructive" onClick={() => void handleLeave()} disabled={removeMember.isPending || !user}>
-              {t("groups.leave.confirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={leaveOpen}
+        onOpenChange={setLeaveOpen}
+        title={t("groups.leave.title")}
+        description={t("groups.leave.description", { name: group.name })}
+        confirmLabel={t("groups.leave.confirm")}
+        variant="destructive"
+        confirmDisabled={removeMember.isPending || !user}
+        onConfirm={() => void handleLeave()}
+        onCloseAutoFocus={returnFocusToTrigger}
+      />
     </>
   );
 }

@@ -13,7 +13,7 @@ import { Avatar } from "@/components/Avatar";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { storageQuotaDescription } from "@/lib/storage-quota-text";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -152,27 +152,18 @@ function DeleteDialog({
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("settings.account.avatar.deleteTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("settings.account.avatar.deleteDescription", { size: formatBytes(candidate.originalSize + candidate.displaySize) })}
-          </DialogDescription>
-          <p className="text-sm font-medium">{label}</p>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={onConfirm} disabled={pending}>
-            {t("settings.account.avatar.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open
+      onOpenChange={onOpenChange}
+      title={t("settings.account.avatar.deleteTitle")}
+      description={t("settings.account.avatar.deleteDescription", { size: formatBytes(candidate.originalSize + candidate.displaySize) })}
+      confirmLabel={t("settings.account.avatar.delete")}
+      variant="destructive"
+      confirmDisabled={pending}
+      onConfirm={onConfirm}
+    >
+      <p className="text-sm font-medium">{label}</p>
+    </ConfirmDialog>
   );
 }
 

@@ -18,7 +18,7 @@ import {
 import { useGroupOutlet } from "@/components/groups/group-outlet";
 import { useSpaceFileUploads } from "@/components/references/use-space-file-uploads";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash, X } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { RowIconButton } from "@/components/ui/row-icon-button";
@@ -79,28 +79,22 @@ function DeleteItemDialog({ itemId, name, onClose }: { itemId: string; name: str
     });
   }
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("spaceLibrary.delete.title", { name })}</DialogTitle>
-          <DialogDescription>{t("spaceLibrary.delete.description")}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t("spaceLibrary.delete.referrersTitle")}</p>
-          <ReferrersList itemId={itemId} />
-        </div>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("spaceLibrary.delete.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" disabled={del.isPending} onClick={confirm}>
-            {t("spaceLibrary.delete.confirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t("spaceLibrary.delete.title", { name })}
+      description={t("spaceLibrary.delete.description")}
+      cancelLabel={t("spaceLibrary.delete.cancel")}
+      confirmLabel={t("spaceLibrary.delete.confirm")}
+      variant="destructive"
+      confirmDisabled={del.isPending}
+      onConfirm={confirm}
+    >
+      <div className="space-y-2">
+        <p className="text-sm font-medium">{t("spaceLibrary.delete.referrersTitle")}</p>
+        <ReferrersList itemId={itemId} />
+      </div>
+    </ConfirmDialog>
   );
 }
 

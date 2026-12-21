@@ -112,6 +112,11 @@ describe("DeleteGroupDialog (#175)", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("opens with Cancel focused, not the first radio", async () => {
+    renderDialog();
+    expect(await screen.findByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
   it("clicking outside the dialog does not close it and the chosen successor stays (form-type guard)", async () => {
     const { onOpenChange } = renderDialog();
     const select = await screen.findByLabelText("Admin who gets the notes");

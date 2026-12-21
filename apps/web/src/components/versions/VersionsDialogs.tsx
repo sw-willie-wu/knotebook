@@ -4,6 +4,7 @@ import type { VersionDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import { useDeleteVersion, useRenameVersion, useSaveVersion } from "@/api/versions";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
@@ -100,25 +101,22 @@ function ApplyDialog({ noteId, version, onCloseAutoFocus }: { noteId: string; ve
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader>
-          <DialogTitle>{t("versions.dialog.applyTitle", { label: versionLabel(version) })}</DialogTitle>
-          <DialogDescription>{t("versions.dialog.applyDescription", { label: versionLabel(version) })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="mt-4">
-          <Button type="button" variant="outline" disabled={busy} onClick={closeDialog}>
-            {t("versions.dialog.cancel")}
-          </Button>
-          <Button type="button" variant="destructive" disabled={busy} onClick={() => void discard()}>
-            {t("versions.dialog.applyDiscard")}
-          </Button>
-          <Button type="button" variant="brandDeep" disabled={busy} onClick={() => openSave(version)}>
-            {t("versions.dialog.applySaveFirst")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && closeDialog()}
+      title={t("versions.dialog.applyTitle", { label: versionLabel(version) })}
+      description={t("versions.dialog.applyDescription", { label: versionLabel(version) })}
+      cancelLabel={t("versions.dialog.cancel")}
+      confirmLabel={t("versions.dialog.applySaveFirst")}
+      pending={busy}
+      onConfirm={() => openSave(version)}
+      onCloseAutoFocus={onCloseAutoFocus}
+      extraActions={
+        <Button type="button" variant="destructive" disabled={busy} onClick={() => void discard()}>
+          {t("versions.dialog.applyDiscard")}
+        </Button>
+      }
+    />
   );
 }
 
@@ -191,27 +189,24 @@ function DeleteDialog({ noteId, version, onCloseAutoFocus }: { noteId: string; v
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && closeDialog()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader>
-          <DialogTitle>{t("versions.dialog.deleteTitle", { label: versionLabel(version) })}</DialogTitle>
-          <DialogDescription>{t("versions.dialog.deleteDescription")}</DialogDescription>
-        </DialogHeader>
-        {error !== null && (
-          <p role="alert" className="mt-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <DialogFooter className="mt-4">
-          <Button type="button" variant="outline" onClick={closeDialog}>
-            {t("versions.dialog.cancel")}
-          </Button>
-          <Button type="button" variant="destructive" disabled={del.isPending} onClick={() => void submit()}>
-            {t("versions.dialog.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && closeDialog()}
+      title={t("versions.dialog.deleteTitle", { label: versionLabel(version) })}
+      description={t("versions.dialog.deleteDescription")}
+      cancelLabel={t("versions.dialog.cancel")}
+      confirmLabel={t("versions.dialog.delete")}
+      variant="destructive"
+      confirmDisabled={del.isPending}
+      onConfirm={() => void submit()}
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      {error !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </ConfirmDialog>
   );
 }
 

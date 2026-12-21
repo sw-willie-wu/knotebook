@@ -15,18 +15,9 @@ import {
 import { useAdminStoragePlans } from "@/api/adminStorage";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
 import { Avatar } from "@/components/Avatar";
-import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
 import { CreateInviteDialog } from "./CreateInviteDialog";
 import { InvitesGroup } from "./InvitesGroup";
@@ -144,7 +135,7 @@ function UserEnabledSwitch({
   }
 
   return (
-    <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+    <>
       <Switch
         aria-labelledby={labelledBy}
         checked={isSelf ? true : enabled}
@@ -154,23 +145,17 @@ function UserEnabledSwitch({
         disabled={!isSelf && (enableUser.isPending || disableUser.isPending)}
         onCheckedChange={(next) => void handleEnabled(next)}
       />
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("admin.disableTitle")}</DialogTitle>
-          <DialogDescription>{t("admin.disableDescription", { email: row.email })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleDisableConfirm()} disabled={disableUser.isPending}>
-            {t("admin.disable")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t("admin.disableTitle")}
+        description={t("admin.disableDescription", { email: row.email })}
+        confirmLabel={t("admin.disable")}
+        variant="destructive"
+        confirmDisabled={disableUser.isPending}
+        onConfirm={() => void handleDisableConfirm()}
+      />
+    </>
   );
 }
 
