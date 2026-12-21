@@ -4,7 +4,7 @@
  * `shortcut-e2e-coverage.test.ts`); descriptions (`items.<id>.desc` in `i18n/shortcuts.*.json`) state only behavior
  * that e2e verifies. See e2e/tests/43-shortcuts.spec.ts.
  */
-export const SHORTCUT_CATEGORIES = ["global", "typing", "markdown", "formatting", "columns", "sidebar", "presentation", "ai", "mouse"] as const;
+export const SHORTCUT_CATEGORIES = ["global", "typing", "markdown", "formatting", "columns", "sidebar", "presentation", "comments", "ai", "mouse"] as const;
 export type ShortcutCategory = (typeof SHORTCUT_CATEGORIES)[number];
 
 /** `Mod` is Ctrl, shown as ⌘ on Mac; other single keys are written as the letter. `Click` is a mouse click (its text comes from the string bundle). */
@@ -59,6 +59,8 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { id: "markdownLink", category: "typing", keys: [typed("[…](…)")] },
   { id: "addTag", category: "typing", keys: [typed("#…", true), typed("/tag")], sep: "or" },
   { id: "knowledgeInfo", category: "typing", keys: [typed("/info")] },
+  { id: "mathBlock", category: "typing", keys: [typed("/math"), typed("```math")], sep: "or" },
+  { id: "mermaidFence", category: "typing", keys: [typed("```mermaid")] },
   { id: "heading", category: "markdown", keys: [typed("#", true), typed("##", true), typed("###", true)], sep: "pair" },
   { id: "bullet", category: "markdown", keys: [typed("-", true), typed("*", true), typed("+", true)], sep: "or" },
   { id: "numbered", category: "markdown", keys: [typed("1.", true)] },
@@ -96,6 +98,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { id: "presentOverview", category: "presentation", keys: [combo("O")] },
   { id: "presentFullscreen", category: "presentation", keys: [combo("F")] },
   { id: "presentExit", category: "presentation", keys: [combo("Esc")] },
+  { id: "commentSend", category: "comments", keys: [combo("Enter"), combo("Shift", "Enter")], sep: "pair" },
   { id: "aiSelect", category: "ai", keys: [action], requires: "ai" },
   { id: "aiSend", category: "ai", keys: [combo("Enter"), combo("Shift", "Enter")], sep: "pair", requires: "aiInstruct" },
   { id: "aiClose", category: "ai", keys: [combo("Esc")], requires: "ai" },

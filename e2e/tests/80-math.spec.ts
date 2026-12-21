@@ -119,7 +119,7 @@ test("KaTeX is downloaded only once a formula is drawn: a note without math fetc
   await expect(drawn(block)).toBeVisible({ timeout: 20_000 });
 });
 
-test("/math inserts an empty formula -> source typed -> KaTeX draws it; Edit reopens the source", async ({ page }) => {
+test("/math inserts an empty formula -> source typed -> KaTeX draws it; Edit reopens the source [sc:mathBlock]", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math slash ${Date.now()}`);
 
@@ -163,7 +163,7 @@ test("/latex does not offer the math item (LaTeX source is a ```latex code block
   await expect(mathItem).toBeVisible();
 });
 
-test("typing ```math then Enter or Space makes a formula with its source open; Esc draws it; ```latex stays a code block", async ({ page }) => {
+test("typing ```math then Enter or Space makes a formula with its source open; Esc draws it; ```latex stays a code block [sc:mathBlock]", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math typed ${Date.now()}`);
   const editor = editorLocator(page);

@@ -184,7 +184,7 @@ Types in use include `feat`, `fix`, `docs`, `test`, `style`, `refactor`, `perf`,
 - API and MCP changes name the endpoints, fields and tools exactly (`GET /api/storage`, `byKind`, `open_notes_as_files`);
 - anything that needs action on upgrade, such as a migration, a changed environment variable or a breaking change for API clients, goes under `Upgrade notes`, and migrations also get a section in [Upgrading and rolling back](docs/self-hosting.md#upgrading-and-rolling-back).
 
-User-facing documentation in `docs/` is updated in the same pull request as the behaviour it describes. That includes the known limitations in `docs/known-limitations/`: add, change or remove the entries your change affects, and keep each entry's bold sentence listed in [`docs/known-limitations.md`](docs/known-limitations.md). A feature worth showing in the Help window's What's new list is added to `apps/web/src/components/shortcuts/release-highlights.ts` (see [Updating "New in this version"](docs/feature-tour.md#updating-new-in-this-version)).
+User-facing documentation in `docs/` is updated in the same pull request as the behaviour it describes. That includes the known limitations in `docs/known-limitations/`: add, change or remove the entries your change affects, and keep each entry's bold sentence listed in [`docs/known-limitations.md`](docs/known-limitations.md). The Help window's What's new list is filled in by the release pull request from the CHANGELOG, and a change to a feature that has a short guide in the Help window's Features section updates that guide too (see [Updating What's new and the Features guides](docs/feature-tour.md#updating-whats-new-and-the-features-guides)).
 
 ### Database changes
 

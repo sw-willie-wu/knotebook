@@ -122,6 +122,7 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
                 variant="ghost"
                 size="icon"
                 data-testid="comments-bubble"
+                {...tourTarget("comments")}
                 // The count joins the name without a translated pattern, which keeps the string out of the first bundle; the badge itself is hidden from screen readers.
                 aria-label={unread > 0 ? `${commentsLabel} (${unread})` : commentsLabel}
                 aria-pressed={comments.panelOpen}
@@ -146,6 +147,7 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
                 variant="ghost"
                 size="icon"
                 data-testid="references-bubble"
+                {...tourTarget("references")}
                 // The count is in the name only, like the comments bubble; it is not an unread count, so there is no dot.
                 aria-label={referenceCount > 0 ? `${t("note.menu.references")} (${referenceCount})` : t("note.menu.references")}
                 aria-pressed={references.panelOpen}

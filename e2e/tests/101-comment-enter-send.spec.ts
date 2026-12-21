@@ -3,7 +3,7 @@ import { RUN, apiCreateNote, createAccount, openAs, openNote } from "./knowledge
 
 test.use({ actionTimeout: 15_000 });
 
-test("101-1 Enter sends a comment and Shift+Enter starts a new line", async ({ browser }) => {
+test("101-1 Enter sends a comment and Shift+Enter starts a new line [sc:commentSend]", async ({ browser }) => {
   test.setTimeout(120_000);
   const alice = await createAccount(browser, "alice");
   const a = await openAs(browser, alice, { viewport: { width: 1440, height: 900 } });

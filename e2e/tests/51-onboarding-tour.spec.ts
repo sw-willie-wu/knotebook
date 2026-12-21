@@ -1103,7 +1103,10 @@ test.describe("feature tour (manual start)", () => {
       test.setTimeout(90_000);
       if (who === "a regular user") await signUpFreshUser(browser, page);
       else await loginAs(page, ADMIN.email, ADMIN.password);
-      const visible = visibleHighlightItems(RELEASE_HIGHLIGHTS.items, who === "the site admin");
+      const releases = RELEASE_HIGHLIGHTS.map((release) => ({ version: release.version, items: visibleHighlightItems(release.items, who === "the site admin") })).filter(
+        (release) => release.items.length > 0,
+      );
+      const visible = releases.flatMap((release) => release.items);
       await page.getByRole("button", { name: who === "a regular user" ? USER_NAME : "admin", exact: true }).click();
       await page.getByRole("menuitem", { name: "Help", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Help", exact: true });
@@ -1111,11 +1114,11 @@ test.describe("feature tour (manual start)", () => {
       const content = dialog.locator('[data-help-page-content="whatsNew"]');
       await expect(content).toBeVisible();
       if (visible.length === 0) {
-        await expect(content.getByText("Nothing new to highlight in this version.", { exact: true })).toBeVisible();
+        await expect(content.getByText("Nothing new to highlight.", { exact: true })).toBeVisible();
         await expect(content.locator("[data-highlight-id]")).toHaveCount(0);
         return;
       }
-      await expect(content.getByRole("heading", { level: 3, name: `New in v${RELEASE_HIGHLIGHTS.version}`, exact: true })).toBeVisible();
+      for (const release of releases) await expect(content.getByRole("heading", { level: 4, name: `v${release.version}`, exact: true })).toBeVisible();
       await expect(content.locator("[data-highlight-id]")).toHaveCount(visible.length);
       for (const item of visible) {
         const title = WHATS_NEW_STRINGS.helpGuide.whatsNew.items[item.id]?.title;
@@ -1132,10 +1135,13 @@ test.describe("feature tour (manual start)", () => {
     test.setTimeout(120_000);
     await signUpFreshUser(browser, page);
     await startTourOnSample(page);
-    await goToTitle(page, "Version history");
+    await goToTitle(page, "Version history, comments and references");
+    await expect(tourCard(page)).toContainText("Version history, Comments and References");
+    for (const id of ["versions-bubble", "comments-bubble", "references-bubble"]) await expectHoleCoversLocator(page, page.getByTestId(id), `版本歷史站的挖洞要蓋住 ${id}`);
 
     await tourCard(page).getByRole("button", { name: "Next", exact: true }).click();
     await expect(cardTitle(page)).toHaveText("Knowledge info");
+    await expect(tourCard(page)).toContainText("Verified, Needs review or Outdated");
     const icon = page.locator('[data-kb-tour-target="knowledgeIcon"]:visible');
     await expect(icon).toHaveCount(1);
     await expect(icon).toHaveAccessibleName("Knowledge info: Verified");
@@ -1395,7 +1401,7 @@ test.describe("feature tour (manual start)", () => {
 
     await page.setViewportSize({ width: 640, height: 844 });
     const { total } = await readProgress(page);
-    await goToTitle(page, "Version history");
+    await goToTitle(page, "Version history, comments and references");
     await expectHoleCoversLocator(page, bubble, "640：版本站指泡泡");
     await page.setViewportSize({ width: 639, height: 844 });
     await expectHoleCoversLocator(page, more, "639：版本站改指 ⋮");

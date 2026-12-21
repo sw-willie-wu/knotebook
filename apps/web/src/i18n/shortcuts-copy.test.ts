@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import i18n from "@/i18n";
 import "@/i18n/shortcuts-strings";
 import { SHORTCUT_CATEGORIES, SHORTCUTS } from "@/components/shortcuts/shortcut-list";
+import { FEATURE_TOPICS } from "@/components/shortcuts/features";
 import enRaw from "./en.json?raw";
 import zhTWRaw from "./zh-TW.json?raw";
 import guideEn from "./shortcuts.en.json";
@@ -149,7 +150,7 @@ describe("available after registration, main file not overridden", () => {
     expect(i18n.t("shortcuts.title", { lng: "zh-TW" })).toBe("說明");
     expect(i18n.t("userMenu.help", { lng: "en" })).toBe("Help");
     expect(i18n.t("userMenu.help", { lng: "zh-TW" })).toBe("說明");
-    expect(i18n.t("shortcuts.description", { lng: "zh-TW" })).toBe("功能導覽、這一版新增，以及常用快捷鍵與打字觸發字");
+    expect(i18n.t("shortcuts.description", { lng: "zh-TW" })).toBe("功能導覽、最近更新、功能說明，以及常用快捷鍵與打字觸發字");
     expect(i18n.t("userMenu.logout", { lng: "en" })).toBe("Log out");
   });
 });
@@ -172,6 +173,7 @@ describe("category title literals", () => {
     columns: { en: "Columns", zh: "並排" },
     sidebar: { en: "Sidebar", zh: "側欄" },
     presentation: { en: "Presentation", zh: "簡報模式" },
+    comments: { en: "Comments", zh: "留言" },
     ai: { en: "AI", zh: "AI" },
     mouse: { en: "Mouse", zh: "滑鼠操作" },
   };
@@ -184,7 +186,22 @@ describe("category title literals", () => {
 });
 
 describe("help page strings", () => {
-  const REQUIRED = ["nav.tour", "nav.whatsNew", "nav.shortcuts", "tour.heading", "tour.intro", "tour.start", "whatsNew.heading", "whatsNew.empty"];
+  const REQUIRED = [
+    "nav.tour",
+    "nav.whatsNew",
+    "nav.features",
+    "nav.shortcuts",
+    "tour.heading",
+    "tour.intro",
+    "tour.start",
+    "whatsNew.heading",
+    "whatsNew.empty",
+    "whatsNew.seeTopic",
+    "whatsNew.older",
+    "whatsNew.changelog",
+    "whatsNew.releases",
+    "fullGuide",
+  ];
 
   it.each(BUNDLES)("%s: required keys are non-empty strings, the version title carries {{version}}", (_name, bundle) => {
     for (const key of REQUIRED) {
@@ -207,5 +224,26 @@ describe("help page strings", () => {
   it("zh-TW says 「功能導覽」, not 「導覽」 alone", () => {
     const texts = flattenKeys(guideZhTW.helpGuide.tour).map((key) => get(guideZhTW.helpGuide.tour, key) as string);
     for (const text of [...texts, guideZhTW.helpGuide.nav.tour]) expect(text.replace(/功能導覽/g, "")).not.toMatch(/(?<!開始)導覽/);
+  });
+});
+
+describe("Features topics", () => {
+  it.each(BUNDLES)("%s: every topic has a name and a string for each of its 3 to 5 lines", (_name, bundle) => {
+    for (const topic of FEATURE_TOPICS) {
+      expect(topic.lines.length, topic.id).toBeGreaterThanOrEqual(3);
+      expect(topic.lines.length, topic.id).toBeLessThanOrEqual(5);
+      const name = get(bundle, `helpGuide.features.topics.${topic.id}.name`);
+      expect(typeof name === "string" && name.length > 0, `${topic.id}.name`).toBe(true);
+      for (const line of topic.lines) {
+        const value = get(bundle, `helpGuide.features.topics.${topic.id}.lines.${line}`);
+        expect(typeof value === "string" && value.length > 0, `${topic.id}.${line}`).toBe(true);
+      }
+    }
+  });
+
+  it.each(BUNDLES)("%s: reverse - no topic and no line string without an entry in the list", (_name, bundle) => {
+    const topics = get(bundle, "helpGuide.features.topics") as Record<string, { lines: Record<string, unknown> }>;
+    expect(Object.keys(topics)).toEqual(FEATURE_TOPICS.map((t) => t.id));
+    for (const topic of FEATURE_TOPICS) expect(Object.keys(topics[topic.id]!.lines), topic.id).toEqual([...topic.lines]);
   });
 });
