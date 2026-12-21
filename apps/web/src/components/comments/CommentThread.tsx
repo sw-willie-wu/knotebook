@@ -6,7 +6,7 @@ import type { CommentDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import { useCommentList, useDeleteComment } from "@/api/comments";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { useComments } from "@/lib/comments-context";
@@ -279,35 +279,26 @@ export function CommentThread({ doc, onPassage }: { doc: Y.Doc; onPassage?: () =
       {editing !== null && (
         <CommentComposer key={editing.id} noteId={id} draftAnchor={null} onClearAnchor={clearDraftAnchor} replyTo={null} editing={editing} onDone={() => setEditing(null)} onDirtyChange={onEditDirty} />
       )}
-      <Dialog open={deleting !== null} onOpenChange={(next) => !next && !remove.isPending && setDeleting(null)}>
-        <DialogContent
-          closeDisabled={remove.isPending}
-          onCloseAutoFocus={(event) => {
-            const next = afterDeleteFocusRef.current;
-            afterDeleteFocusRef.current = undefined;
-            if (next === undefined) return;
-            // The Delete button went away with its comment.
-            event.preventDefault();
-            const target = next === null ? null : findComment(scrollRef.current, next)?.querySelector<HTMLElement>("[role='group'] button");
-            (target ?? newComposerRef.current?.querySelector<HTMLElement>("textarea"))?.focus({ preventScroll: true });
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{t("comments.deleteTitle")}</DialogTitle>
-            <DialogDescription>{t("comments.deleteBody")}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={remove.isPending}>
-                {t("comments.cancel")}
-              </Button>
-            </DialogClose>
-            <Button type="button" variant="destructive" disabled={remove.isPending} onClick={confirmDelete}>
-              {t("comments.delete")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(next) => !next && setDeleting(null)}
+        title={t("comments.deleteTitle")}
+        description={t("comments.deleteBody")}
+        cancelLabel={t("comments.cancel")}
+        confirmLabel={t("comments.delete")}
+        variant="destructive"
+        pending={remove.isPending}
+        onConfirm={confirmDelete}
+        onCloseAutoFocus={(event) => {
+          const next = afterDeleteFocusRef.current;
+          afterDeleteFocusRef.current = undefined;
+          if (next === undefined) return;
+          // The Delete button went away with its comment.
+          event.preventDefault();
+          const target = next === null ? null : findComment(scrollRef.current, next)?.querySelector<HTMLElement>("[role='group'] button");
+          (target ?? newComposerRef.current?.querySelector<HTMLElement>("textarea"))?.focus({ preventScroll: true });
+        }}
+      />
     </div>
   );
 }

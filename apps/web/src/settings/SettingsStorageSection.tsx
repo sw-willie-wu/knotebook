@@ -11,20 +11,12 @@ import {
 } from "@/api/adminStorage";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Pencil, Trash } from "@/components/ui/icons";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
 import { quotaBytesFromInput, quotaInputFromBytes, validPlanName, type QuotaUnit } from "@/lib/storage-plan-form";
@@ -203,8 +195,10 @@ function DeletePlanButton({ plan, disabled }: { plan: StoragePlanDto; disabled: 
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
         <RowIconButton
           label={t("admin.storage.deleteLabel", { name: plan.name })}
           tone="destructive"
@@ -212,24 +206,14 @@ function DeletePlanButton({ plan, disabled }: { plan: StoragePlanDto; disabled: 
           softDisabled={disabled}
           softDisabledReason={t("admin.storage.deleteBlockedHint")}
         />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("admin.storage.deleteTitle")}</DialogTitle>
-          <DialogDescription>{t("admin.storage.deleteDescription", { name: plan.name })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={del.isPending}>
-            {t("admin.storage.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      }
+      title={t("admin.storage.deleteTitle")}
+      description={t("admin.storage.deleteDescription", { name: plan.name })}
+      confirmLabel={t("admin.storage.delete")}
+      variant="destructive"
+      confirmDisabled={del.isPending}
+      onConfirm={() => void handleConfirm()}
+    />
   );
 }
 

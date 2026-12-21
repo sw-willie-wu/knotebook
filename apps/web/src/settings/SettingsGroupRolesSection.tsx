@@ -14,20 +14,12 @@ import { ApiFail } from "@/api/client";
 import { useCreateRole, useDeleteRole, useGroupRoles, useUpdateRole } from "@/api/groups";
 import { useGroupOutlet } from "@/components/groups/group-outlet";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Check, Pencil, Trash, X } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { Switch } from "@/components/ui/switch";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { roleLabel } from "@/lib/group-role";
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
@@ -114,31 +106,21 @@ function DeleteRoleButton({ groupId, role, label }: { groupId: string; role: Gro
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <RowIconButton label={t("groups.roles.deleteFor", { role: label })} tone="destructive" icon={<Trash className="h-4 w-4" />} />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("groups.roles.delete.title")}</DialogTitle>
-          <DialogDescription>
-            {role.memberCount === 0
-              ? t("groups.roles.delete.descriptionEmpty")
-              : t("groups.roles.delete.description", { count: role.memberCount })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={deleteRole.isPending}>
-            {t("groups.roles.delete.confirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<RowIconButton label={t("groups.roles.deleteFor", { role: label })} tone="destructive" icon={<Trash className="h-4 w-4" />} />}
+      title={t("groups.roles.delete.title")}
+      description={
+        role.memberCount === 0
+          ? t("groups.roles.delete.descriptionEmpty")
+          : t("groups.roles.delete.description", { count: role.memberCount })
+      }
+      confirmLabel={t("groups.roles.delete.confirm")}
+      variant="destructive"
+      confirmDisabled={deleteRole.isPending}
+      onConfirm={() => void handleConfirm()}
+    />
   );
 }
 

@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { AdminAuthProbeResultDto, AdminAuthProviderDto, AuthProviderTemplate } from "@knotebook/shared";
 import { useCreateAuthProvider, useDiscoverAuthProvider, usePatchAuthProvider, type PatchAuthProviderBody } from "@/api/adminAuth";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Pencil } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import { RowIconButton } from "@/components/ui/row-icon-button";
@@ -597,36 +598,27 @@ export function EditProviderDialog({ provider }: { provider: AdminAuthProviderDt
             </Button>
           </DialogFooter>
         </form>
-        <Dialog
+        <ConfirmDialog
           open={confirmBody !== null}
           onOpenChange={next => {
             if (!next) setConfirmBody(null);
           }}
-        >
-          <DialogContent
-            onCloseAutoFocus={event => {
-              // The confirm has no trigger to restore focus to; focus the edit dialog's Issuer URL field.
-              event.preventDefault();
-              document.getElementById(fieldId("issuer"))?.focus();
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>{t("admin.auth.edit.autoCreateConfirmTitle")}</DialogTitle>
-              <DialogDescription>{t("admin.auth.edit.autoCreateConfirmDescription", { name: provider.displayName })}</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="outline">{t("admin.auth.cancel")}</Button>
-              </DialogClose>
-              <Button type="button" variant="outline" onClick={() => confirmAndSend(true)}>
-                {t("admin.auth.edit.autoCreateConfirmKeep")}
-              </Button>
-              <Button type="button" variant="brandDeep" onClick={() => confirmAndSend(false)}>
-                {t("admin.auth.edit.autoCreateConfirmTurnOff")}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          title={t("admin.auth.edit.autoCreateConfirmTitle")}
+          description={t("admin.auth.edit.autoCreateConfirmDescription", { name: provider.displayName })}
+          cancelLabel={t("admin.auth.cancel")}
+          confirmLabel={t("admin.auth.edit.autoCreateConfirmTurnOff")}
+          onConfirm={() => confirmAndSend(false)}
+          onCloseAutoFocus={event => {
+            // The confirm has no trigger to restore focus to; focus the edit dialog's Issuer URL field.
+            event.preventDefault();
+            document.getElementById(fieldId("issuer"))?.focus();
+          }}
+          extraActions={
+            <Button type="button" variant="outline" onClick={() => confirmAndSend(true)}>
+              {t("admin.auth.edit.autoCreateConfirmKeep")}
+            </Button>
+          }
+        />
       </DialogContent>
     </Dialog>
   );

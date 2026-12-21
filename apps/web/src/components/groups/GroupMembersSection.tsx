@@ -11,9 +11,7 @@ import { useSession } from "@/auth/useSession";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Trash } from "@/components/ui/icons";
 import { Select } from "@/components/ui/select";
 import { RowIconButton } from "@/components/ui/row-icon-button";
@@ -288,38 +286,21 @@ function MembersSection({ group, canManageMembers }: { group: GroupDto; canManag
         <SettingsTable label={t("groups.nav.members")} nameColumn="email" columns={columns} rows={rows} />
       )}
 
-      <Dialog open={pendingRemove !== null} onOpenChange={(open) => { if (!open) setPendingRemove(null); }}>
-        {pendingRemove && (
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {pendingRemove.userId === myUserId ? t("groups.removeMember.selfTitle") : t("groups.removeMember.title")}
-              </DialogTitle>
-              <DialogDescription>
-                {t(pendingRemove.userId === myUserId ? "groups.removeMember.selfDescription" : "groups.removeMember.description", {
-                  email: pendingRemove.email,
-                  name: group.name,
-                })}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="outline">
-                  {t("home.cancel")}
-                </Button>
-              </DialogClose>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={removeMember.isPending}
-                onClick={() => void handleRemove(pendingRemove)}
-              >
-                {pendingRemove.userId === myUserId ? t("groups.removeMember.selfConfirm") : t("groups.removeMember.confirm")}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
+      {pendingRemove && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => { if (!open) setPendingRemove(null); }}
+          title={pendingRemove.userId === myUserId ? t("groups.removeMember.selfTitle") : t("groups.removeMember.title")}
+          description={t(pendingRemove.userId === myUserId ? "groups.removeMember.selfDescription" : "groups.removeMember.description", {
+            email: pendingRemove.email,
+            name: group.name,
+          })}
+          confirmLabel={pendingRemove.userId === myUserId ? t("groups.removeMember.selfConfirm") : t("groups.removeMember.confirm")}
+          variant="destructive"
+          confirmDisabled={removeMember.isPending}
+          onConfirm={() => void handleRemove(pendingRemove)}
+        />
+      )}
 
       {/* Visible text: the remove button is `aria-disabled` so its `title` shows, but the role select is natively disabled and its `title` doesn't. */}
       {canManageMembers && adminCount === 1 && !membersQuery.isPending && (

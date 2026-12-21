@@ -2,8 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { TrashItemDto, TrashPurgeResultDto, TrashRestoreResultDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import { TrashBatchError, trashErrorCause } from "@/api/trash";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import { splitTrashSections, trashResultMessage } from "@/lib/trash-display";
 
@@ -22,15 +21,17 @@ interface ConfirmShellProps {
 export function PurgeConfirmDialog({ count, open, pending, onConfirm, onOpenChange, onCloseAutoFocus }: ConfirmShellProps & { count: number }) {
   const { t } = useTranslation();
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader>
-          <DialogTitle>{t("trash.purgeTitle", { count })}</DialogTitle>
-          <DialogDescription>{t("trash.purgeDescription")}</DialogDescription>
-        </DialogHeader>
-        <ConfirmFooter pending={pending} onConfirm={onConfirm} />
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("trash.purgeTitle", { count })}
+      description={t("trash.purgeDescription")}
+      confirmLabel={t("trash.purge")}
+      variant="destructive"
+      confirmDisabled={pending}
+      onConfirm={onConfirm}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
   );
 }
 
@@ -54,35 +55,22 @@ export function EmptyTrashDialog({
   const line = (key: "trash.emptyPersonal" | "trash.emptyWorkspace", section: readonly TrashItemDto[]) =>
     t(key, { count: section.length }) + (deletedByOthers(section, meHandle) ? t("trash.includesOthers") : "");
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
-        <DialogHeader>
-          <DialogTitle>{t("trash.emptyTitle")}</DialogTitle>
-          <DialogDescription>{t("trash.emptyDescription", { count: items.length })}</DialogDescription>
-        </DialogHeader>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          {personal.length > 0 && <li>{line("trash.emptyPersonal", personal)}</li>}
-          {workspace.length > 0 && <li>{line("trash.emptyWorkspace", workspace)}</li>}
-        </ul>
-        <ConfirmFooter pending={pending} onConfirm={onConfirm} />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ConfirmFooter({ pending, onConfirm }: { pending: boolean; onConfirm: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <DialogFooter>
-      <DialogClose asChild>
-        <Button type="button" variant="outline">
-          {t("home.cancel")}
-        </Button>
-      </DialogClose>
-      <Button type="button" variant="destructive" onClick={onConfirm} disabled={pending}>
-        {t("trash.purge")}
-      </Button>
-    </DialogFooter>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("trash.emptyTitle")}
+      description={t("trash.emptyDescription", { count: items.length })}
+      confirmLabel={t("trash.purge")}
+      variant="destructive"
+      confirmDisabled={pending}
+      onConfirm={onConfirm}
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
+      <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        {personal.length > 0 && <li>{line("trash.emptyPersonal", personal)}</li>}
+        {workspace.length > 0 && <li>{line("trash.emptyWorkspace", workspace)}</li>}
+      </ul>
+    </ConfirmDialog>
   );
 }
 
