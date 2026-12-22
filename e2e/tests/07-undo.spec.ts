@@ -134,11 +134,20 @@ for (const { language, source } of TYPED_FENCES) {
       await expect(paragraphs).toHaveCount(1);
       await expect(paragraphs.first()).toHaveText(fence);
 
-      await page.keyboard.press("Control+z");
+      // The first undo above holds however fast the keys arrive; the typing itself is one step only if no pause over captureTimeout
+      // (500 ms) fell inside pressSequentially. On a stalled runner it splits, so, as in the #100 test, undo until the paragraph is
+      // empty and redo until the fence is back (extra presses on an empty or full stack are no-ops); the end states are unchanged.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await page.keyboard.press("Control+z");
+        if ((await paragraphs.first().textContent()) === "") break;
+      }
       await expect(paragraphs).toHaveCount(1);
       await expect(paragraphs.first()).toHaveText("");
 
-      await page.keyboard.press("Control+Shift+z");
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await page.keyboard.press("Control+Shift+z");
+        if ((await paragraphs.first().textContent()) === fence) break;
+      }
       await expect(paragraphs.first()).toHaveText(fence);
       await expect(blocks).toHaveCount(0);
 
