@@ -47,6 +47,17 @@ function swapForLeafBlock(tr: Any, state: Any, $head: Any, nodeName: string): vo
   if (selection !== null) tr.setSelection(selection);
 }
 
+/** The paragraph text that holds a typed fence and its trigger (`\`\`\`math ` or `\`\`\`math\n`), compiled once per fence: it is tested twice on every keystroke. */
+const fencePatterns = new WeakMap<TypedFence, RegExp>();
+function fencePattern(fence: TypedFence): RegExp {
+  let pattern = fencePatterns.get(fence);
+  if (!pattern) {
+    pattern = new RegExp(`^\`\`\`\\s*${fence.language}\\s$`, "i");
+    fencePatterns.set(fence, pattern);
+  }
+  return pattern;
+}
+
 /**
  * BlockNote's own "```lang" input rule always makes a `codeBlock`; for the language of a `TypedFence` the user means a leaf block instead:
  * `mermaid` a diagram (`MERMAID_FENCE` below), `math` a formula (`math-fence.ts`). Pasting already converts both, see `mermaid-paste.ts`.
@@ -67,8 +78,8 @@ export function convertTypedFence(fence: TypedFence, trs: readonly Any[], oldSta
   // Best-effort: the y-sync origin marker of remote updates (a duplicated y-prosemirror copy uses another key, the paragraph check below still holds).
   if (trs.some((tr) => tr.getMeta("y-sync$")?.isChangeOrigin === true)) return null;
 
-  const holdsFence = ($pos: Any): boolean =>
-    $pos.parent.type.name === "paragraph" && new RegExp(`^\`\`\`\\s*${fence.language}\\s$`, "i").test($pos.parent.textContent);
+  const pattern = fencePattern(fence);
+  const holdsFence = ($pos: Any): boolean => $pos.parent.type.name === "paragraph" && pattern.test($pos.parent.textContent);
   const { $head } = newState.selection;
   if (!holdsFence(oldState.selection.$head)) {
     // The trigger just completed the fence and the rule's dispatch follows; if it doesn't, this is only an extra undo boundary.
