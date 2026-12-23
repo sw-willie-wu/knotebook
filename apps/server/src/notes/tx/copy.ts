@@ -4,6 +4,7 @@
  * The source's group is read without a lock, then locked before the source note, and the note lock re-checks that group: a note moved elsewhere in between is a 404. The references of a group note mostly point at other notes of the same group, and the copy KEY SHARE-locks those targets; delete-group goes "groups FOR UPDATE → the group's notes FOR UPDATE ascending", so a copy holding the source note and then asking for a target the deletion already holds would cycle (40P01). Waiting on the groups row first puts both on one queue. No check for "has references" first: that read would be outside the lock.
  * The groups KEY SHARE excludes `lockGroup` (FOR UPDATE: delete/transfer group, member and role changes), so the membership read holds until commit (role changes `lockGroup` first: `groups-v2-roles-race.test.ts`). The same statement returns group name and role flags for the 201 response; the pre-transaction `loadCreateTarget` is only a fast 404. Once held, the group can't be deleted, so the INSERT can't hit FK 23503 (the route's 23503 → 404 is defence in depth).
  * The source's references are read without a lock, then the source and the notes they point at are locked KEY SHARE in one ascending-id statement, then the referenced library items in ascending id, all before the space lock: folder delete and batch trash lock their notes FOR UPDATE in ascending id, and delete-group locks the group's items the same way, so any other order could cycle with them. A reference added after the read isn't copied; targets already gone are left out. References are copied without events and without the per-note limit (the source already respects it).
+ * The extraction rows of the source's own attachments are locked FOR SHARE in ascending upload id after the uploads read and before the space lock, and the row copy after the renames takes FOR SHARE again for rows created since: claim and result write take the note's KEY SHARE (the claim also the upload's KEY SHARE; all compatible) and then one extraction row FOR UPDATE, so a copy only ever waits for them and they wait for nothing it takes later; a claim's SKIP LOCKED passes over a row the copy holds.
  * The space lock comes after all the row locks above and before the slug write; afterwards only locks that can't cycle are taken (new row, `users` FK KEY SHARE, rows already held, slug-index insert waits). No space lock when incoming is 0. Tag rows are locked after all of these, and only in the target space. The knowledge index locks come after the full-text index's and touch only the new note's own rows.
  * Other paths: move (note FU → groups KS) meets this only on the source row and then needs nothing exclusive from us; PATCH slug/delete lock only the note row; shares PUT (FOR SHARE) and group rename (NO KEY UPDATE) are compatible with KEY SHARE. A group folder's space is pinned by the groups KEY SHARE; a personal folder's space never changes.
  * The caller copies the files to `<new id>.tmp` before this transaction, so no file copy holds these locks or a pool connection; here each temp file is renamed right after the uploads rows are inserted, before the other writes, and the caller deletes both names if the transaction fails. The copy's `updated_at` takes the DB default (this transaction's `now()`, later than the source's; guarded by `test/unit/copy-doc.test.ts`).
@@ -22,6 +23,7 @@ import { TxAbort } from "../../http/tx-abort.js";
 import type { TagSpace } from "../../tags/space.js";
 import { copyNoteTagsInTx } from "../../tags/tx/space-change.js";
 import { uploadFilePath } from "../../uploads/service.js";
+import { copyExtractionsInTx, lockSourceExtractionsInTx } from "../../extraction/tx/copy.js";
 import type { StorageSpace } from "../../storage/space.js";
 import { assertSpaceRoomInTx } from "../../storage/tx/quota.js";
 import { rewriteUploadUrls, type CopyDoc } from "../copy-doc.js";
@@ -145,6 +147,7 @@ export async function copyNoteInTx(tx: Tx, input: CopyNoteInput, hook?: GroupTes
     .from(uploads)
     .where(and(inArray(uploads.id, [...preparedByOld.keys()]), eq(uploads.noteId, input.sourceId)));
   const copied = owned.map(u => ({ ...u, prepared: preparedByOld.get(u.id)! }));
+  await lockSourceExtractionsInTx(tx, owned.map(u => u.id));
 
   const incoming = copied.reduce((sum, c) => sum + c.size, 0);
   const targetSpace: StorageSpace = "groupId" in input.scope ? { kind: "group", id: input.scope.groupId } : { kind: "user", id: input.scope.ownerId };
@@ -164,6 +167,7 @@ export async function copyNoteInTx(tx: Tx, input: CopyNoteInput, hook?: GroupTes
   }
   // Before commit, so a failed rename rolls the rows back and a committed row always has its file.
   for (const c of copied) await rename(c.prepared.tempPath, uploadFilePath(input.uploadsDir, c.prepared.newId));
+  await copyExtractionsInTx(tx, mapping);
   rewriteUploadUrls(input.copy, mapping);
 
   // version 1, same shape as `persistNoteState`'s first write.
