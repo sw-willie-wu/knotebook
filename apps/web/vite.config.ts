@@ -62,6 +62,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": "http://localhost:3000",
+      "/frame-host": "http://localhost:3000",
       "/collab": { target: "ws://localhost:3000", ws: true },
     },
   },

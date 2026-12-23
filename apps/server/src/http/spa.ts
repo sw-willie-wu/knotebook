@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fastifyStatic from "@fastify/static";
 import { isExcludedPath } from "@knotebook/shared";
-import { securityHeaders } from "./security-headers.js";
+import { frameOriginsFor, securityHeaders } from "./security-headers.js";
 import { isPublicSharePath } from "../routes/public.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { sendError } from "./errors.js";
@@ -26,12 +26,14 @@ export function staticCacheControl(webDist: string, filePath: string): string {
 // wildcard:false and index:false make everything but real asset files fall through to the not-found handler, so index.html has a single path (below) and always gets the security headers.
 // index.html is served for GET/HEAD with Accept containing text/html outside the excluded prefixes; otherwise JSON 404.
 // The caller (src/index.ts) passes webDist only when the directory exists, so it isn't re-checked here.
-export function registerSpaFallback(app: FastifyInstance, webDist: string | undefined): void {
+export function registerSpaFallback(app: FastifyInstance, webDist: string | undefined, publicUrl: URL): void {
   if (webDist !== undefined) {
     void app.register(fastifyStatic, {
       root: webDist,
       wildcard: false,
       index: false,
+      // Explicit so a changed default can't add a same-origin redirect.
+      redirect: false,
       // ⚠ static must never serve index.html (#101): it would bypass the security-header path below. Only the literal /index.html is excluded because dist has no other .html;
       // if one is added, static would send it without headers (then use `!pathName.endsWith(".html")`).
       allowedPath: (pathName) => pathName !== "/index.html",
@@ -54,7 +56,7 @@ export function registerSpaFallback(app: FastifyInstance, webDist: string | unde
           if (isPublicSharePath(pathname)) {
             reply.header("x-robots-tag", "noindex");
           }
-          for (const [name, value] of Object.entries(securityHeaders(html))) {
+          for (const [name, value] of Object.entries(securityHeaders(html, frameOriginsFor(request, publicUrl)))) {
             reply.header(name, value);
           }
           reply.send(html);
