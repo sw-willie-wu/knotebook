@@ -254,7 +254,7 @@ def test_deadline_starts_when_the_job_does(monkeypatch, tmp_path):
 
 
 @pytest.mark.ocr
-def test_ocr_of_a_blank_scan_writes_nothing_to_stderr(capfd, tmp_path_factory):
+def test_ocr_of_a_blank_scan_logs_no_rapidocr_warnings(capfd, tmp_path_factory):
     path = pdf_files(tmp_path_factory).scanned_blank()
     job = {"kind": "extract", "path": path, "mime": worker.PDF, "ocr": "auto", "max_pages": 5, "max_chars": 1000, "timeout_ms": 60000}
     pool = WorkerPool()
@@ -266,4 +266,5 @@ def test_ocr_of_a_blank_scan_writes_nothing_to_stderr(capfd, tmp_path_factory):
     finally:
         pool.close()
     assert "ok" in result
-    assert capfd.readouterr().err == ""
+    # onnxruntime prints host-dependent warnings to the same stream, so only RapidOCR's own log lines are checked.
+    assert "[RapidOCR]" not in capfd.readouterr().err
