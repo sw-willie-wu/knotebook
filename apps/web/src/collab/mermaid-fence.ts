@@ -19,14 +19,15 @@ export interface TypedFence {
 const MERMAID_FENCE: TypedFence = { language: "mermaid", nodeName: "mermaid", requestEdit: requestMermaidEdit };
 
 /**
- * Turns the textblock at `$head` (resolved in the document `tr` is editing) into an empty leaf block and puts the caret somewhere typeable.
+ * Turns the textblock at `$head` (resolved in the document `tr` is editing) into a leaf block, empty unless `attrs` gives its props, and puts the caret somewhere typeable.
  * Only the content node is swapped, like BlockNote's own rule: the block id, nested children and column structure stay.
  * The caret must be a text selection: the leaf is not typeable, so a node selection would let typing replace it (or a following image or divider). It goes into the first child, else the next block when that is a textblock, else a new empty paragraph.
+ * With `newLine` the next block takes the caret only when it is an empty paragraph: no source editor opens to take the keystrokes that follow, and they must not land in the text after the leaf.
  */
-function swapForLeafBlock(tr: Any, state: Any, $head: Any, nodeName: string): void {
+export function swapForLeafBlock(tr: Any, state: Any, $head: Any, nodeName: string, options: { attrs?: Record<string, unknown>; newLine?: boolean } = {}): void {
   const containerDepth = $head.depth - 1;
   const container = $head.node(containerDepth);
-  const leaf = state.schema.nodes[nodeName].create();
+  const leaf = state.schema.nodes[nodeName].create(options.attrs);
   tr.replaceWith($head.before(), $head.after(), leaf);
 
   const containerPos = $head.before(containerDepth);
@@ -37,7 +38,8 @@ function swapForLeafBlock(tr: Any, state: Any, $head: Any, nodeName: string): vo
   if (selection === null) {
     const found = Selection.findFrom(tr.doc.resolve(containerEnd), 1, true);
     const next = tr.doc.resolve(containerEnd).nodeAfter;
-    if (found !== null && next !== null && found.from < containerEnd + next.nodeSize) {
+    const nextTakesCaret = !options.newLine || (next?.firstChild?.type.name === "paragraph" && next.firstChild.content.size === 0);
+    if (found !== null && next !== null && found.from < containerEnd + next.nodeSize && nextTakesCaret) {
       selection = found;
     } else {
       tr.insert(containerEnd, state.schema.nodes.blockContainer.createAndFill());

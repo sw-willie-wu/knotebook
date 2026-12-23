@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
+import { ADMIN, clickEndOfParagraph, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
 
 /**
  * Regression guard for issue #97 (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y did nothing in collaborative mode). It needs e2e (unit
@@ -94,7 +94,7 @@ test("redo still works after undoing to an empty document (issue #100)", async (
 });
 
 /**
- * A ```math or ```mermaid fence typed quickly and completed with Enter or Space becomes a block of its own and opens its source editor.
+ * A ```math or ```mermaid fence, or `$$` (#338), typed quickly and completed with Enter or Space becomes a block of its own and opens its source editor.
  * Typed within Yjs `captureTimeout` (500ms), the typing and the conversion used to be one undo step, so one Ctrl+Z went straight back to an
  * empty paragraph and the typed fence was lost. The conversion must be a step of its own: the first Ctrl+Z gives back the paragraph with the
  * fence (without the space or Enter that triggered it), the second empties it, and redo replays both. Unit counterparts:
@@ -103,19 +103,19 @@ test("redo still works after undoing to an empty document (issue #100)", async (
  * anyway and the test would no longer exercise the merge.
  */
 const TYPED_FENCES = [
-  { language: "math", source: "LaTeX source" },
-  { language: "mermaid", source: "Mermaid source" },
+  { fence: "```math", block: "math", source: "LaTeX source" },
+  { fence: "```mermaid", block: "mermaid", source: "Mermaid source" },
+  { fence: "$$", block: "math", source: "LaTeX source" },
 ] as const;
 
-for (const { language, source } of TYPED_FENCES) {
+for (const { fence, block, source } of TYPED_FENCES) {
   for (const trigger of ["Enter", "Space"] as const) {
-    test(`typing \`\`\`${language} then ${trigger} quickly: Ctrl+Z gives the typed fence back, then empties it; redo brings the block back`, async ({ page }) => {
+    test(`typing ${fence} then ${trigger} quickly: Ctrl+Z gives the typed fence back, then empties it; redo brings the block back`, async ({ page }) => {
       await loginAs(page, ADMIN.email, ADMIN.password);
       await createNote(page, `E2E undo typed fence ${Date.now()}`);
       const editor = editorLocator(page);
-      const blocks = editor.locator(`[data-content-type="${language}"]`);
+      const blocks = editor.locator(`[data-content-type="${block}"]`);
       const paragraphs = editor.locator('[data-content-type="paragraph"]');
-      const fence = `\`\`\`${language}`;
 
       await editor.click();
       await waitForEditorSelection(page);
@@ -156,4 +156,69 @@ for (const { language, source } of TYPED_FENCES) {
       await expect(editor).not.toContainText(fence);
     });
   }
+}
+
+// #689: a whole formula typed on one line becomes a drawn formula with no source editor to close, so it has its own test rather than a row in the table above.
+test("typing $$x^2$$ then Enter quickly: Ctrl+Z gives the typed formula back with the caret at its end; redo draws it again", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E undo typed formula ${Date.now()}`);
+  const editor = editorLocator(page);
+  const formulas = editor.locator('[data-content-type="math"]');
+  const paragraphs = editor.locator('[data-content-type="paragraph"]');
+
+  await editor.click();
+  await waitForEditorSelection(page);
+  await editor.pressSequentially("$$x^2$$");
+  await page.keyboard.press("Enter");
+  await expect(formulas).toHaveCount(1);
+  await expect(formulas.first()).toHaveAttribute("data-tex", "x^2");
+  await expect(page.getByRole("textbox", { name: "LaTeX source" })).toHaveCount(0);
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.press("Control+z");
+  await expect(formulas).toHaveCount(0);
+  await expect(paragraphs).toHaveCount(1);
+  await expect(paragraphs.first()).toHaveText("$$x^2$$");
+
+  await page.keyboard.press("Control+Shift+z");
+  await expect(formulas).toHaveCount(1);
+  await expect(formulas.first()).toHaveAttribute("data-tex", "x^2");
+
+  await page.keyboard.press("Control+z");
+  await expect(formulas).toHaveCount(0);
+  await page.keyboard.type("!");
+  await expect(paragraphs).toHaveCount(1);
+  await expect(paragraphs.first()).toHaveText("$$x^2$$!");
+});
+
+// #692: the caret goes back to where it was before the undone step, and to where it was before the undo on redo; the next keystroke shows where it is.
+for (const redo of [false, true]) {
+  test(`Enter at the end of a line, then Ctrl+Z${redo ? " and Ctrl+Shift+Z" : ""}: the caret is ${redo ? "on the new line" : "back at the end of the line"}`, async ({ page }) => {
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await createNote(page, `E2E undo caret ${Date.now()}`);
+    const editor = editorLocator(page);
+    const paragraphs = editor.locator('[data-content-type="paragraph"]');
+
+    await editor.click();
+    await waitForEditorSelection(page);
+    await editor.pressSequentially("first");
+    await page.keyboard.press("Enter");
+    await editor.pressSequentially("second");
+    await expect(paragraphs).toHaveText(["first", "second"]);
+    // Cross the UndoManager's captureTimeout (500 ms) so the Enter below is a step of its own rather than part of the typing.
+    await page.waitForTimeout(900);
+
+    await clickEndOfParagraph(page, paragraphs.first());
+    await page.keyboard.press("Enter");
+    await expect(paragraphs).toHaveText(["first", "", "second"]);
+
+    await page.keyboard.press("Control+z");
+    await expect(paragraphs).toHaveText(["first", "second"]);
+    if (redo) {
+      await page.keyboard.press("Control+Shift+z");
+      await expect(paragraphs).toHaveText(["first", "", "second"]);
+    }
+    await page.keyboard.type("!");
+    await expect(paragraphs).toHaveText(redo ? ["first", "!", "second"] : ["first!", "second"]);
+  });
 }

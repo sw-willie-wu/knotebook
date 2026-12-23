@@ -93,6 +93,87 @@ describe("parseMarkdownForNote", () => {
       expect(r.blocks[0]!.props).toMatchObject({ tex });
     });
   });
+  it("a standalone $$ paragraph becomes a math block with its underscores intact; an inline $$ stays text", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "前文\n\n$$\\frac{a_1}{b_1}$$\n\n後文", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["paragraph", "math", "paragraph"]);
+      expect(r.blocks[1]!.props).toMatchObject({ tex: "\\frac{a_1}{b_1}" });
+      const inline = parseMarkdownForNote(ed, "答案是 $$x$$ 喔", notes, ORIGIN);
+      if ("error" in inline) throw new Error(inline.error);
+      expect(inline.blocks.map(b => b.type)).toEqual(["paragraph"]);
+      expect(JSON.stringify(inline.blocks[0]!.content)).toContain("$$x$$");
+    });
+  });
+  it("a $$ line that looks like a code fence is not turned into a math fence (the rest of the note stays blocks)", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "$$```$$\n\nafter\n\nmore", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    });
+  });
+  it("a multi-line $$ block keeps its inner lines; dollar amounts and a standalone $...$ stay paragraphs", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "$$\nR_1 = \\sum_{i} w_i\n  + x_2\n$$", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["math"]);
+      expect(r.blocks[0]!.props).toMatchObject({ tex: "R_1 = \\sum_{i} w_i\n  + x_2" });
+      const money = parseMarkdownForNote(ed, "$5\n\n$x$", notes, ORIGIN);
+      if ("error" in money) throw new Error(money.error);
+      expect(money.blocks.map(b => b.type)).toEqual(["paragraph", "paragraph"]);
+      expect(JSON.stringify(money.blocks.map(b => b.content))).toContain("$5");
+      expect(JSON.stringify(money.blocks.map(b => b.content))).toContain("$x$");
+    });
+  });
+  describe("a $$ paragraph on a list item's continuation line stays in the item", () => {
+    type Node = { type: string; props?: Record<string, unknown>; content?: unknown; children?: Node[] };
+    const textOf = (b: Node): unknown => (b.type === "math" ? b.props?.tex : Array.isArray(b.content) ? (b.content as { text?: string }[]).map(c => c.text ?? "").join("") : b.content);
+    /** One line per block, children indented under their parent, so a formula that left its list item shows as a change of depth. */
+    const tree = (blocks: Node[], depth = 0): string[] => blocks.flatMap(b => [`${"  ".repeat(depth)}${b.type} ${JSON.stringify(textOf(b))}`, ...tree(b.children ?? [], depth + 1)]);
+    const parse = (ed: EditorSession["editor"], markdown: string): string[] => {
+      const r = parseMarkdownForNote(ed, markdown, notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      return tree(r.blocks as Node[]);
+    };
+    it("the formula is a child of the item, and the numbered list is not split", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "1. Compute the mean:\n\n   $$\\mu = \\frac{1}{n}\\sum_i x_i$$\n\n2. Next step")).toEqual([
+          'numberedListItem "Compute the mean:"',
+          '  math "\\\\mu = \\\\frac{1}{n}\\\\sum_i x_i"',
+          'numberedListItem "Next step"',
+        ]);
+      });
+    });
+    it("a paragraph after the formula stays in the item", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "- item\n\n  $$x$$\n\n  more\n\nafter")).toEqual(['bulletListItem "item"', '  math "x"', '  paragraph "more"', 'paragraph "after"']);
+      });
+    });
+    it("the multi-line form does not carry the item's indentation into the formula", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "- item\n\n  $$\n  a_1 \\\\\n    b_1\n  $$\n\n  more")).toEqual(['bulletListItem "item"', '  math "a_1 \\\\\\\\\\n  b_1"', '  paragraph "more"']);
+      });
+    });
+    it("a multi-line body indented less than its $$ lines stays whole and in the item", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "- item\n\n  $$\nx\n y\n  $$\n\n  more\n\nafter")).toEqual(['bulletListItem "item"', '  math "x\\n y"', '  paragraph "more"', 'paragraph "after"']);
+      });
+    });
+    it("under a code fence opened on the list marker line, the paragraph after the list is not swallowed into code", async () => {
+      await withSession(ed => {
+        const blocks = parse(ed, "- ```\n\n  $$x$$\n\n  ```\n\nafter");
+        expect(blocks[blocks.length - 1]).toBe('paragraph "after"');
+        expect(blocks.filter(line => line.includes("after"))).toHaveLength(1);
+      });
+    });
+    it("outside a list, an indented formula is still one math block between its neighbours; a tab-indented one stays text", async () => {
+      await withSession(ed => {
+        // No container takes the indentation away here, so the fence's own indentation stays at the start of the tex (it is drawn the same).
+        expect(parse(ed, "before\n\n  $$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'math "  x_1"', 'paragraph "after"']);
+        expect(parse(ed, "before\n\n\t$$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'paragraph "\\t$$x_1$$"', 'paragraph "after"']);
+      });
+    });
+  });
   it("empty / whitespace-only -> empty_content; > MAX_BLOCKS -> too_many_blocks", async () => {
     await withSession(ed => {
       expect(parseMarkdownForNote(ed, "   \n  \n", notes, ORIGIN)).toEqual({ error: "empty_content" });

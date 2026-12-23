@@ -8,6 +8,7 @@ import { COLUMNS_OPEN_TAG, COLUMNS_STYLE, COLUMN_LIST_TYPE, COLUMN_TYPE, COLUMN_
 import { INLINE_IMAGE_TYPE } from "./inline-image.js";
 import { isSafeMediaUrl } from "./media-url.js";
 import { SIZE_PX_MAX, SIZE_PX_MIN, isSizePx } from "./note-sizes.js";
+import { fenceDisplayMath } from "./display-math.js";
 
 export type MarkdownPlacement = "top" | "nested";
 export type MarkdownShapeError = "unsupported_columns" | "unsupported_size";
@@ -129,7 +130,8 @@ function dropNewlineAfterBreaks(html: string): string {
 export function checkNoteMarkdownSyntax(input: string, placement: MarkdownPlacement): { ok: true; html: string } | { ok: false; error: MarkdownSyntaxError } {
   // BlockNote's markdown → HTML keeps `\r`, which would become a space. Web paste normalizes earlier (collab/paste.ts);
   // this is the shared entry for all markdown writes.
-  const markdown = input.replace(/\r\n?/g, "\n");
+  // A standalone $$ formula must become a fence before parsing: markdown would turn its underscores into emphasis.
+  const markdown = fenceDisplayMath(input.replace(/\r\n?/g, "\n"));
   // Marker name absent from the input (case-insensitive, like HTML attribute names), so the input can't forge it.
   const lower = markdown.toLowerCase();
   let mark = "data-kb-line";
