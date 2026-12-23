@@ -29,7 +29,7 @@ import { assertSpaceRoomInTx } from "../../storage/tx/quota.js";
 import { rewriteUploadUrls, type CopyDoc } from "../copy-doc.js";
 import { insertNoteWithAutoSlug, type NoteCreateHooks } from "../create.js";
 import type { NoteGroupFlags } from "../service.js";
-import type { SearchExtract } from "../search-text.js";
+import { remapSearchExtractUploads, type SearchExtract } from "../search-text.js";
 import type { SlugScope } from "../slug.js";
 import { replaceNoteSearchIndexInTx, type SearchIndexHooks } from "./search-index.js";
 import type { KnowledgeIndexExtract } from "../../knowledge/extract.js";
@@ -45,7 +45,7 @@ export interface CopyNoteInput {
   uploadsDir: string;
   /** Attachment files already copied to `tempPath`; `oldId` must be the id as the database returns it (lowercase), since the re-read rows are matched by it. */
   prepared: ReadonlyArray<CopyPreparedFile>;
-  /** Extracted before the transaction from the clone; `rewriteUploadUrls` only changes `url` attributes, which aren't indexed. */
+  /** Extracted before the transaction from the clone: its rows stay valid after `rewriteUploadUrls` (`url` attributes aren't in the indexed text), but its `uploadIds` are still the source's, so the transaction remaps them once the new ids exist. */
   searchExtract: SearchExtract;
   /** Same as `searchExtract`: `rewriteUploadUrls` only changes `url` attributes, which the knowledge index doesn't read. */
   knowledgeExtract: KnowledgeIndexExtract;
@@ -173,7 +173,7 @@ export async function copyNoteInTx(tx: Tx, input: CopyNoteInput, hook?: GroupTes
   // version 1, same shape as `persistNoteState`'s first write.
   await tx.insert(noteStates).values({ noteId: created.id, ydoc: Buffer.from(Y.encodeStateAsUpdate(input.copy.doc)), version: 1 });
   // Same transaction: a failure rolls the index back with the copy. `SearchIndexSkip` can't happen (the note was created in this transaction); if it did, fail the copy rather than swallow it.
-  await replaceNoteSearchIndexInTx(tx, { noteId: created.id, sourceVersion: 1, extract: input.searchExtract }, searchHooks);
+  await replaceNoteSearchIndexInTx(tx, { noteId: created.id, sourceVersion: 1, extract: remapSearchExtractUploads(input.searchExtract, mapping) }, searchHooks);
   await replaceNoteKnowledgeIndexInTx(tx, { noteId: created.id, sourceVersion: 1, extract: input.knowledgeExtract }, knowledgeHooks);
   await copyNoteTagsInTx(tx, { sourceNoteId: src.id, targetNoteId: created.id, target: tagTarget, createdBy: input.userId });
   await copyReferencesInTx(tx, created.id, input.userId, liveNoteIds, liveItemIds);

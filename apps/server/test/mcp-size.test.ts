@@ -644,7 +644,7 @@ describe("#108 single response size", () => {
         heading: '"'.repeat(200),
         body: `${'"'.repeat(150)}""""${'"'.repeat(150)}`,
       }));
-      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m6-${i}`, indexedUnits: rows.reduce((s, r) => s + r.body.length, 0), capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION });
+      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m6-${i}`, indexedUnits: rows.reduce((s, r) => s + r.body.length, 0), capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
     }
     const worst = await mcpPost(ctx.app, rpc("tools/call", { name: "search_notes", arguments: { query: '""""', limit: 50 } }), { token: o.token });
     console.log(`[案 11c] (v) search_notes 50×5 最壞 wire=${worst.body.length}`);
@@ -685,7 +685,7 @@ describe("#108 single response size", () => {
       const rows = [
         { sectionId: `${"s".repeat(62)}00`, ord: 1, heading: '"'.repeat(200), body: `${term1} ${term2}` },
       ];
-      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m399-${i}`, indexedUnits: rows[0]!.body.length, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION });
+      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m399-${i}`, indexedUnits: rows[0]!.body.length, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
     }
     const { wire, sc } = await callWireResult<{ notes: Array<{ matchedTerms?: string[]; matches: unknown[] }>; truncated: boolean }>(
       ctx.app,
@@ -884,7 +884,7 @@ describe("#108 single response size", () => {
         heading: q(200),
         body: `${q(150)}""""${q(150)}`,
       }));
-      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `f9-${i}`, indexedUnits: rows.reduce((s, r) => s + r.body.length, 0), capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION });
+      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `f9-${i}`, indexedUnits: rows.reduce((s, r) => s + r.body.length, 0), capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
     }
     const search = await callWireResult<{ notes: Array<{ folder: unknown }>; matchesTruncated?: true }>(
       ctx.app, o.token, "(viii)② search_notes 50×5 最壞＋folder", "search_notes", { query: '""""', limit: 50 }

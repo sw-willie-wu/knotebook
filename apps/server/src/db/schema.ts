@@ -506,8 +506,8 @@ export const noteVersions = pgTable(
   ],
 );
 
-// #93: written only by `notes/tx/search-index.ts`. `section_id` always matches SECTION_ID_RE and is unique per note by the extractor, not an index, because
-// attachment rows (reserved `source_kind`, unused) may need other rules.
+// #93: written by the note index (`notes/tx/search-index.ts`), the extraction result write and the attachment index sync (#664). `section_id` always matches
+// SECTION_ID_RE; a note row's is unique per note by the extractor, not an index, because attachment rows repeat section ids across uploads.
 export const noteSearchSections = pgTable(
   "note_search_sections",
   {
@@ -531,15 +531,24 @@ export const noteSearchSections = pgTable(
 );
 
 // #93: `content_hash` (`searchContentHash`) instead of a per-note clock: Yjs deletions don't advance the state vector.
-export const noteSearchState = pgTable("note_search_state", {
-  noteId: uuid("note_id").primaryKey().references(() => notes.id, { onDelete: "cascade" }),
-  extractorVersion: smallint("extractor_version").notNull(),
-  sourceVersion: integer("source_version").notNull(),
-  contentHash: text("content_hash").notNull(),
-  indexedUnits: integer("indexed_units").notNull(),
-  capped: boolean().notNull(),
-  indexedAt: timestamp("indexed_at", { withTimezone: true }).notNull().defaultNow(),
-});
+// #664: `upload_ids` is as of the last note index write, which sets it and may set `attachments_dirty`; the result write may also set dirty, and only the attachment sync clears it.
+export const noteSearchState = pgTable(
+  "note_search_state",
+  {
+    noteId: uuid("note_id").primaryKey().references(() => notes.id, { onDelete: "cascade" }),
+    extractorVersion: smallint("extractor_version").notNull(),
+    sourceVersion: integer("source_version").notNull(),
+    contentHash: text("content_hash").notNull(),
+    indexedUnits: integer("indexed_units").notNull(),
+    capped: boolean().notNull(),
+    indexedAt: timestamp("indexed_at", { withTimezone: true }).notNull().defaultNow(),
+    uploadIds: uuid("upload_ids").array().notNull().default([]),
+    attachmentUnits: integer("attachment_units").notNull().default(0),
+    attachmentCapped: boolean("attachment_capped").notNull().default(false),
+    attachmentsDirty: boolean("attachments_dirty").notNull().default(false),
+  },
+  t => [index("note_search_state_dirty_idx").on(t.noteId).where(sql`${t.attachmentsDirty}`)],
+);
 
 // Derived cache of the knowledge info on headings, rebuilt from `note_states` by `knowledge/index-write.ts`; the note's document stays the source of truth.
 // Space and folder are not stored: queries join `notes`, so moving a note needs no update here. Several CHECKs mirror constants in shared (knowledge-check-sync.test.ts).
