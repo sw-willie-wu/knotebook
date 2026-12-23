@@ -93,6 +93,7 @@ const AdminGroupsSection = lazy(() => import("./components/admin/AdminSections")
 const AdminLoginSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminLoginSection })));
 const AdminStorageSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminStorageSection })));
 const AdminAiSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminAiSection })));
+const AdminPluginsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminPluginsSection })));
 const AdminKnowledgeFieldsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminKnowledgeFieldsSection })));
 const AdminLimitsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminLimitsSection })));
 
@@ -333,6 +334,7 @@ export function AppRoutes() {
                 <Route path="/admin/login" element={<AdminLoginSection />} />
                 <Route path="/admin/storage" element={<AdminStorageSection />} />
                 <Route path="/admin/ai" element={<AdminAiSection />} />
+                <Route path="/admin/plugins" element={<AdminPluginsSection />} />
                 <Route path="/admin/knowledge-fields" element={<AdminKnowledgeFieldsSection />} />
                 <Route path="/admin/limits" element={<AdminLimitsSection />} />
               </Route>

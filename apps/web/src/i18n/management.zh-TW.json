@@ -237,6 +237,7 @@
         "parseWorkers": "解析 worker",
         "rateLimits": "速率限制",
         "bulkTransfer": "批次讀寫",
+        "attachmentExtraction": "附件內文抽取",
         "signIn": "登入期限與 token"
       },
       "items": {
@@ -328,6 +329,22 @@
           "label": "傳輸閒置上限",
           "description": "打包好的下載傳送時，用戶端停著不讀太久，伺服器就中斷連線。"
         },
+        "extractFileMaxBytes": {
+          "label": "抽取的檔案大小上限",
+          "description": "超過這個大小的附件不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
+        },
+        "extractMaxPages": {
+          "label": "每份檔案的頁數上限",
+          "description": "超過的頁數不抽取。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因頁數超過上限只抽了一部分的，不會重新抽取。"
+        },
+        "extractTextMaxChars": {
+          "label": "每份檔案抽出的文字上限",
+          "description": "超過的文字不保留。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因文字超過上限而被截斷的，不會重新抽取。"
+        },
+        "extractTimeoutMs": {
+          "label": "抽取時間上限",
+          "description": "抽取一份檔案最久花多少時間；時間到時已抽出的文字會保留。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因逾時只抽了一部分的，不會重新抽取。"
+        },
         "sessionTtlSeconds": {
           "label": "網頁登入有效期",
           "description": "網頁登入多久後失效。只影響之後新登入的人。"
@@ -355,7 +372,11 @@
         "tokens_other": "個",
         "bytes_one": "bytes",
         "bytes_other": "bytes",
-        "ms": "ms"
+        "ms": "ms",
+        "pages_one": "頁",
+        "pages_other": "頁",
+        "characters_one": "字",
+        "characters_other": "字"
       },
       "defaultAndRange": "預設 {{default}} · 範圍 {{min}}–{{max}}",
       "defaultAndRangeWindow": "預設 {{default}} · 範圍 {{min}}–{{max}} · 每 {{window}}",
@@ -423,6 +444,65 @@
         "outOfRange": "請輸入 {{min}} 到 {{max}} 的整數。"
       },
       "invalidRange": "數值不在可調範圍內。"
+    },
+    "plugins": {
+      "title": "外掛",
+      "description": "這個站台可以連接的選配服務。每一項都要先在伺服器上設定好才會運作。",
+      "extraction": {
+        "title": "附件內文抽取",
+        "status": {
+          "notConfigured": "未設定",
+          "connected": "已連線",
+          "unreachable": "連不到抽取工具",
+          "unauthorized": "密鑰不符",
+          "incompatible": "版本不相容",
+          "notChecked": "尚未檢查"
+        },
+        "summary": {
+          "image": "{{flavor}} · 版本 {{release}}",
+          "imageLastSeen": "{{flavor}} · 版本 {{release}}（上次連線成功時的資料）",
+          "imageChecked": "{{image}} · 上次檢查：{{time}}",
+          "checked": "上次檢查：{{time}}"
+        },
+        "flavor": {
+          "standard": "標準版映像",
+          "ocr": "OCR 版映像"
+        },
+        "notConfigured": "要抽取附件內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
+        "docsLink": "設定說明",
+        "progress": {
+          "title": "抽取進度",
+          "pending": "尚未抽取：{{number}} 份",
+          "done": "已抽取：{{number}} 份",
+          "partial": "部分抽取：{{number}} 份",
+          "failed": "失敗：{{number}} 份",
+          "unsupported": "不支援的格式：{{number}} 份"
+        },
+        "ocr": {
+          "title": "辨識掃描頁（OCR）",
+          "description": "用 OCR 讀出掃描頁的文字，只有抽取工具的 OCR 版映像有這個功能。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案要用下面的按鈕重新辨識。",
+          "noOcrImage": "這個抽取工具映像沒有 OCR，要改用 OCR 版映像才能調整。",
+          "noOcrImageOn": "這個抽取工具映像沒有 OCR，就算開著也不會辨識掃描頁；請改用 OCR 版映像，或把這項關閉。",
+          "notConnected": "抽取工具目前沒有連線。設定會先存起來，連上後生效。",
+          "other": "目前存的設定不是這個頁面提供的選項，所以 OCR 是關閉的；用開關即可更改。"
+        },
+        "rerecognize": {
+          "title": "重新辨識掃描頁",
+          "button": "重新辨識",
+          "eligible_one": "還有 {{count}} 份檔案的掃描頁未辨識。",
+          "eligible_other": "還有 {{count}} 份檔案的掃描頁未辨識。",
+          "queued": "排隊中或處理中：{{number}} 份。",
+          "hint": "讀不到的檔案，或 OCR 辨識不出掃描頁的檔案，會一直算在這個數字裡；每按一次都會再試一次。",
+          "needsOcr": "需要開啟 OCR，並使用有 OCR 的抽取工具映像。",
+          "confirmTitle": "要重新辨識掃描頁嗎？",
+          "confirmBody_one": "會重新辨識 {{count}} 份檔案的掃描頁。檔案一次處理一份，OCR 又慢，抽取工具可能會忙上很久。",
+          "confirmBody_other": "會重新辨識 {{count}} 份檔案的掃描頁。檔案一次處理一份，OCR 又慢，抽取工具可能會忙上很久。",
+          "confirm": "重新辨識",
+          "queuedResult_one": "已排入 {{count}} 份檔案重新辨識。",
+          "queuedResult_other": "已排入 {{count}} 份檔案重新辨識。",
+          "nothingQueued": "這次沒有排入任何檔案。可能有檔案正在處理中，可以稍後再試。"
+        }
+      }
     },
     "invites": {
       "create": "建立邀請",

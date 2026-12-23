@@ -38,6 +38,7 @@ describe("loadConfig", () => {
       // #397: site limits set via env and machine info (effective parse-worker values come from SiteLimits, not config)
       limitEnv: {},
       machine: expect.objectContaining({ cpus: expect.any(Number) }),
+      extractor: null,
     });
   });
   it("#175 pool fuses: both env overrides apply; empty string counts as unset; non-positive-integer -> throw", () => {

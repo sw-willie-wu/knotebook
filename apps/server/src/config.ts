@@ -4,6 +4,7 @@ import { MIN_PASSWORD_LENGTH } from "./auth/constants.js";
 import { detectMachine, parseEnvLimits, type CpuProbe } from "./notes/editing/parse-settings.js";
 import type { LimitEnv, MachineInfo } from "./site-limits/types.js";
 import { DEFAULT_NOTE_MAX_BYTES, NOTE_MAX_BYTES_MAX } from "./notes/note-size.js";
+import { parseExtractorEnv } from "./extraction/config.js";
 const schema = z.object({
   DATABASE_URL: z.string().url("DATABASE_URL 必須是有效的 PostgreSQL URL（如 postgres://user:pass@host:5432/dbname）").refine(
     url => url.startsWith("postgres://") || url.startsWith("postgresql://"),
@@ -19,6 +20,8 @@ const schema = z.object({
   PASSWORD_LOGIN_FORCE_ENABLE: z.string().optional(),
   DATABASE_POOL_MAX: z.string().min(1).optional().or(z.literal("").transform(() => undefined)),
   DATABASE_POOL_CONNECTION_TIMEOUT_MS: z.string().min(1).optional().or(z.literal("").transform(() => undefined)),
+  EXTRACTOR_URL: z.string().min(1).optional().or(z.literal("").transform(() => undefined)),
+  EXTRACTOR_SECRET: z.string().min(1).optional().or(z.literal("").transform(() => undefined)),
   // Test-only, and only on a loopback PUBLIC_URL; deliberately left out of .env.example and the self-hosting docs.
   KNOTEBOOK_E2E_TEST_HOOKS: z.string().optional(),
 });
@@ -102,6 +105,7 @@ export interface AppConfig {
   /** Only limits set by env; effective values come from `SiteLimits`. */
   limitEnv: LimitEnv;
   machine: MachineInfo;
+  extractor: { url: URL; secret: string } | null;
 }
 export function loadConfig(env: NodeJS.ProcessEnv, cpuProbe?: CpuProbe): AppConfig {
   const r = schema.safeParse(env);
@@ -129,6 +133,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cpuProbe?: CpuProbe): AppConf
       throw new Error("設定錯誤：ADMIN_EMAIL 格式錯誤");
     }
   }
+  const extractor = parseExtractorEnv(r.data.EXTRACTOR_URL, r.data.EXTRACTOR_SECRET);
 
   // Node timers cap at 2^31-1 ms and turn larger values into 1 ms, so timeout settings need a max.
   const positiveInt = (name: string, raw: string | undefined, fallback: number, max = Infinity): number => {
@@ -155,7 +160,7 @@ export function loadConfig(env: NodeJS.ProcessEnv, cpuProbe?: CpuProbe): AppConf
            trustProxy: parseTrustProxy(r.data.TRUST_PROXY),
            passwordLoginForceEnable: parsePasswordLoginForceEnable(r.data.PASSWORD_LOGIN_FORCE_ENABLE),
            databasePoolMax, databasePoolConnectionTimeoutMs,
-           adminEmail, adminPassword, testHooks, testHooksIgnored, limitEnv, machine };
+           adminEmail, adminPassword, testHooks, testHooksIgnored, limitEnv, machine, extractor };
 }
 
 /**

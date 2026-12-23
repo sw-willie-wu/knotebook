@@ -94,6 +94,14 @@ const REGISTRY: Record<string, Disposition> = {
   "collab/store.ts": { includes: 1, why: "links_clock clamp on load, unrelated to whether the note is live" },
   // excludes: scanRound (scanDue).
   "collab/versions.ts": { excludes: 1, includes: 7, why: "version state is written on persist and when the base is written back after applying a version; readVersionMeta is left unchanged; sweep runs as usual" },
+  // Admin page counts and the "recognise scanned pages again" eligibility, both with deleted_at IS NULL.
+  "extraction/admin-queries.ts": { excludes: 2 },
+  "extraction/candidates.ts": { excludes: 1 },
+  // excludes: the note KEY SHARE lock-read and the re-check join of the claimed row, both with deleted_at IS NULL.
+  "extraction/tx/claim.ts": { excludes: 2 },
+  // The selection carries the eligibility condition, deleted_at IS NULL included.
+  "extraction/tx/rerecognize.ts": { excludes: 1 },
+  "extraction/tx/write-result.ts": { includes: 1, why: "a result arriving after the note went to the trash is still written, so restoring the note needs no new extraction" },
   // Folder delete pre-reads the live notes of the subtree.
   "folders/service.ts": { excludes: 1 },
   // includes: lock-read of the subtree's notes; trashOnly: refreshes the path snapshot of the subtree's trashed notes (folder delete).

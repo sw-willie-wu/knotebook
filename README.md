@@ -139,7 +139,8 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Sign-in**: passwords, and any number of OpenID Connect providers (GitLab, Google or another), which can create an account on someone's first sign-in or be made the only way in; self-registration with a password (on unless a site admin turns it off), invitation links and one-time password-reset links ([Sign-in providers](docs/self-hosting.md#sign-in-providers), [Accounts](docs/self-hosting.md#accounts)).
 - **Profile pictures**: upload and crop your own, or use the picture your identity provider sends; it shows on your account button, in the avatars at the top of a note and next to your name in lists such as a group's members.
 - **Storage quotas**: every personal space and group is on a storage plan that can cap its attachments, and the storage pages show how much room notes and version history take ([Storage quotas](docs/self-hosting.md#storage-quotas)).
-- **Site admin**: users, groups, sign-in services, storage plans, AI providers, and 18 limits (upload size, note size, request rates and more) that take effect without restarting the server ([Site limits](docs/self-hosting.md#site-limits)).
+- **Site admin**: users, groups, sign-in services, storage plans, AI providers, plugins (attachment text extraction), and 28 limits (upload size, note size, request rates and more) that take effect without restarting the server ([Site limits](docs/self-hosting.md#site-limits)).
+- **Attachment text extraction (optional)**: a second container reads the text of PDF, Word, PowerPoint, Excel and text attachments, with an OCR image for scanned PDF pages, and the server stores it; it isn't searchable yet ([Attachment text extraction](docs/self-hosting.md#attachment-text-extraction-optional)).
 - **Phone layout**: below 640 px the note list is the home screen, a note slides in from the right over it, dialogs and menus rise from the bottom, and an editing toolbar sits above the on-screen keyboard; from 640 to 1279 px the sidebar is a drawer ([Known limitations](docs/known-limitations/phone.md)).
 - **Install as an app**: add Knotebook to a phone's or computer's home screen, or install it from Chrome or Edge; like a browser tab, it needs the server ([Installing Knotebook as an app](docs/install-app.md)).
 - **Help and feature tour**: **Help** in the user menu, or Ctrl+/ (⌘/ on a Mac), opens a feature tour on a sample note, What's new (the last three releases), short guides to features such as knowledge info, references and comments with links to the full guides, and the keyboard shortcuts ([Help and the feature tour](docs/feature-tour.md)).
@@ -234,7 +235,8 @@ For connecting AI and scripts:
 
 For running a server:
 
-- [Self-hosting guide](docs/self-hosting.md): deployment prerequisites, reverse proxy and TLS, environment variables, site limits, sign-in providers, accounts, storage quotas, the app image, upgrading and rolling back, and troubleshooting.
+- [Self-hosting guide](docs/self-hosting.md): deployment prerequisites, reverse proxy and TLS, environment variables, site limits, sign-in providers, accounts, storage quotas, attachment text extraction, the app image, upgrading and rolling back, and troubleshooting.
+- [Writing your own extractor](docs/extractor-interface.md): the HTTP interface the server uses to talk to the attachment text extractor, for a service of your own in its place.
 - [AI quick actions](docs/ai.md): setting up AI providers, models and actions in **Site admin → AI agents**, and how the actions behave in the editor.
 - [Restoring note content from a backup](docs/backup-restore.md): restoring a note's content from a snapshot or from a `pg_dump`.
 
@@ -258,4 +260,4 @@ The GitLab and Google sign-in templates only use those names to prefill the issu
 
 ## License
 
-MIT, see [LICENSE](./LICENSE). Bundled third-party components (a font asset, the KaTeX fonts, jsdiff, BlockNote, Lucide icon paths) carry their own licenses, see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+MIT, see [LICENSE](./LICENSE). Bundled third-party components (a font asset, the KaTeX fonts, jsdiff, BlockNote, Lucide icon paths) carry their own licenses, see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md), which also lists what the optional extractor images contain.

@@ -141,7 +141,8 @@
 - **登入**：帳號密碼，以及任意數量的 OpenID Connect 身分提供者（GitLab、Google 或其他），可設成首次登入時自動建立帳號，或設成唯一的登入方式；帳號密碼自行註冊（除非站台管理員關閉，否則開著）、邀請連結與一次性的密碼重設連結（[登入服務](docs/self-hosting.md#sign-in-providers)、[帳號](docs/self-hosting.md#accounts)）。
 - **頭貼**：上傳並裁切自己的照片，或使用身分提供者給的照片；它會顯示在你的帳號按鈕、筆記頂端的頭像，以及群組成員等清單裡你的名字旁邊。
 - **容量上限**：每個個人空間與群組都屬於一個儲存方案，可以限制附件的總大小，儲存頁面也會顯示筆記與版本歷史佔了多少空間（[容量上限](docs/self-hosting.md#storage-quotas)）。
-- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商，以及 18 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率等）（[站台限制](docs/self-hosting.md#site-limits)）。
+- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商、外掛（附件內文抽取），以及 28 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率等）（[站台限制](docs/self-hosting.md#site-limits)）。
+- **附件內文抽取（選配）**：另一個容器讀出 PDF、Word、PowerPoint、Excel 與文字檔附件的文字，掃描的 PDF 頁面可用 OCR 版映像辨識，由伺服器存起來；目前還不能搜尋（[附件內文抽取](docs/self-hosting.md#attachment-text-extraction-optional)，英文）。
 - **手機版面**：視窗窄於 640 px 時，筆記清單就是首頁，筆記從右側滑入疊在清單上，對話框與選單從底部升起，螢幕鍵盤上方有編輯工具列；640 到 1279 px 時側邊欄是抽屜（[已知限制](docs/known-limitations/phone.md)）。
 - **安裝成 app**：把 Knotebook 加到手機或電腦的主畫面，或從 Chrome、Edge 安裝；和瀏覽器分頁一樣，它要連得到伺服器（[把 Knotebook 安裝成 app](docs/install-app.md)）。
 - **說明與功能導覽**：使用者選單的**說明**，或 Ctrl+/（Mac 為 ⌘/），會開啟在示範筆記上進行的功能導覽、最近三個版本的更新，以及知識資訊、參考資料、留言等功能的簡短說明（附完整說明連結）和快捷鍵（[說明與功能導覽](docs/feature-tour.md)）。
@@ -236,7 +237,8 @@ Claude Desktop 與其他用戶端怎麼接、每項工具做什麼，見 [MCP](d
 
 架設伺服器：
 
-- [自行架設指南](docs/self-hosting.md)：部署前提、反向代理與 TLS、環境變數、站台限制、登入服務、帳號、容量上限、App 映像、升級與回滾，以及疑難排解。
+- [自行架設指南](docs/self-hosting.md)：部署前提、反向代理與 TLS、環境變數、站台限制、登入服務、帳號、容量上限、附件內文抽取、App 映像、升級與回滾，以及疑難排解。
+- [自己寫抽取工具](docs/extractor-interface.md)：伺服器與附件內文抽取工具之間的 HTTP 介面，給想用自己的服務代替它的人（英文）。
 - [AI 快速動作](docs/ai.md)：在**站台管理 → AI 代理**設定 AI 供應商、模型與動作，以及這些動作在編輯器裡的行為。
 - [從備份還原筆記內容](docs/backup-restore.md)：從快照或 `pg_dump` 還原筆記內容。
 
@@ -260,4 +262,4 @@ Knotebook 與 GitLab、Google 沒有隸屬關係，也未獲其背書。登入�
 
 ## 授權
 
-MIT，見 [LICENSE](./LICENSE)。隨附的第三方元件（一個字型資源、KaTeX 字型、jsdiff、BlockNote、Lucide 圖示路徑）各有自己的授權，見 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+MIT，見 [LICENSE](./LICENSE)。隨附的第三方元件（一個字型資源、KaTeX 字型、jsdiff、BlockNote、Lucide 圖示路徑）各有自己的授權，見 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)；選配的抽取工具映像包含哪些元件也列在那裡。

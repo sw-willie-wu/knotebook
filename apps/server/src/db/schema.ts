@@ -252,10 +252,13 @@ export const siteSettings = pgTable(
     trashRetentionDays: integer("trash_retention_days").default(7),
     // NULL = never expire.
     notificationRetentionDays: integer("notification_retention_days").default(30),
+    // `model` is reserved for a later engine; the admin API refuses it.
+    attachmentOcrMode: text("attachment_ocr_mode").notNull().default("sidecar"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   t => [
     check("site_settings_singleton_chk", sql`${t.singleton}`),
+    check("site_settings_attachment_ocr_mode_chk", sql`${t.attachmentOcrMode} in ('off', 'sidecar', 'model')`),
     check(
       "site_settings_trash_retention_chk",
       sql`${t.trashRetentionDays} is null or (${t.trashRetentionDays} >= 1 and ${t.trashRetentionDays} <= 3650)`,
@@ -757,6 +760,65 @@ export const uploads = pgTable("uploads", {
   index("uploads_note_idx").on(t.noteId),
   check("uploads_file_name_len_chk", sql`${t.fileName} is null or octet_length(${t.fileName}) between 1 and 200`),
 ]);
+
+export type ExtractionRowStatus = "pending" | "done" | "partial" | "failed" | "unsupported";
+
+// #664. Also the extraction work queue: there is no separate queue table.
+export const attachmentExtractions = pgTable(
+  "attachment_extractions",
+  {
+    uploadId: uuid("upload_id").primaryKey().references(() => uploads.id, { onDelete: "cascade" }),
+    status: text().$type<ExtractionRowStatus>().notNull(),
+    // The sidecar's extractor_version this row was last settled against; a different sidecar version makes the row a candidate again.
+    extractorVersion: smallint("extractor_version"),
+    toolRelease: text("tool_release"),
+    flavor: text(),
+    errorCode: text("error_code"),
+    // UTF-16 code units, summed over the segments.
+    chars: integer().notNull().default(0),
+    pageCount: integer("page_count"),
+    pagesWithoutText: integer("pages_without_text").notNull().default(0),
+    truncatedReason: text("truncated_reason"),
+    attempts: smallint().notNull().default(0),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    reextractRequestedAt: timestamp("reextract_requested_at", { withTimezone: true }),
+    extractedAt: timestamp("extracted_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [
+    check("attachment_extractions_status_chk", sql`${t.status} in ('pending', 'done', 'partial', 'failed', 'unsupported')`),
+    check("attachment_extractions_version_chk", sql`${t.status} = 'pending' or ${t.extractorVersion} is not null`),
+    check("attachment_extractions_flavor_chk", sql`${t.flavor} is null or ${t.flavor} in ('standard', 'ocr')`),
+    check(
+      "attachment_extractions_truncated_reason_chk",
+      sql`${t.truncatedReason} is null or ${t.truncatedReason} in ('max_pages', 'max_chars', 'max_segments', 'time')`,
+    ),
+  ],
+);
+
+export const attachmentSegments = pgTable(
+  "attachment_segments",
+  {
+    uploadId: uuid("upload_id").notNull(),
+    ord: integer().notNull(),
+    kind: text().notNull(),
+    number: integer().notNull(),
+    label: text().notNull().default(""),
+    format: text().notNull(),
+    source: text().notNull(),
+    text: text().notNull(),
+  },
+  t => [
+    primaryKey({ columns: [t.uploadId, t.ord] }),
+    unique("attachment_segments_kind_number_uq").on(t.uploadId, t.kind, t.number),
+    // Named explicitly: the generated name would pass Postgres's 63-byte identifier limit.
+    foreignKey({ name: "attachment_segments_upload_fk", columns: [t.uploadId], foreignColumns: [attachmentExtractions.uploadId] }).onDelete("cascade"),
+    check("attachment_segments_kind_chk", sql`${t.kind} in ('page', 'slide', 'sheet', 'section')`),
+    check("attachment_segments_number_chk", sql`${t.number} >= 1`),
+    check("attachment_segments_format_chk", sql`${t.format} in ('text', 'markdown')`),
+    check("attachment_segments_source_chk", sql`${t.source} in ('text_layer', 'ocr', 'vlm', 'none')`),
+  ],
+);
 
 // Space FKs use RESTRICT, not CASCADE: deleting a group or user must first remove or transfer the stored files,
 // otherwise the database would silently drop rows and leave orphan files on disk.

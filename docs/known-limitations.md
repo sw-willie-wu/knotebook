@@ -481,6 +481,38 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Audio, video and file blocks pasted as HTML into the editor store an absolute URL.](./known-limitations/uploads.md)
 - [The file viewer on the page covers text files and PDFs only, and not everywhere.](./known-limitations/uploads.md)
 
+## Attachment text extraction
+
+[Attachment text extraction](./known-limitations/attachment-text-extraction.md): the optional extractor, what it reads, when it reads a file again, and how it is isolated.
+
+- [The extracted text isn't used yet.](./known-limitations/attachment-text-extraction.md)
+- [Only attachments in notes are extracted.](./known-limitations/attachment-text-extraction.md)
+- [Only some file types are read.](./known-limitations/attachment-text-extraction.md)
+- [Text files are read only when they are UTF-8.](./known-limitations/attachment-text-extraction.md)
+- [A scanned page with a little text in its text layer isn't recognised.](./known-limitations/attachment-text-extraction.md)
+- [A PDF that lists pages that can't be loaded gets empty pages.](./known-limitations/attachment-text-extraction.md)
+- [In a Word file whose own style map makes a style preformatted text, backslashes before punctuation in that text are dropped.](./known-limitations/attachment-text-extraction.md)
+- [Extracted text doesn't count toward storage quotas.](./known-limitations/attachment-text-extraction.md)
+- [One file is extracted at a time.](./known-limitations/attachment-text-extraction.md)
+- [Changing a limit, turning OCR on or switching to the OCR image doesn't extract files again.](./known-limitations/attachment-text-extraction.md)
+- [A file that failed isn't tried again](./known-limitations/attachment-text-extraction.md)
+- [The tries a file has used aren't reset when the extractor changes version.](./known-limitations/attachment-text-extraction.md)
+- [If the time limit runs out in the middle of a page, the whole file fails.](./known-limitations/attachment-text-extraction.md)
+- [A Word file with a very large table can fail.](./known-limitations/attachment-text-extraction.md)
+- [A PDF whose text layer alone fills the text limit isn't recognised with OCR.](./known-limitations/attachment-text-extraction.md)
+- [Files that can no longer be read stay in the "Recognise scanned pages again" count](./known-limitations/attachment-text-extraction.md)
+- [Each extraction round reads every attachment's row.](./known-limitations/attachment-text-extraction.md)
+- [The "Recognise scanned pages again" count is slow on a large site.](./known-limitations/attachment-text-extraction.md)
+- [Pressing Recognise scanned pages again right after lowering the time limit can miss a file that was being extracted.](./known-limitations/attachment-text-extraction.md)
+- [After a switch to an extractor that reads fewer types, files of the dropped types can stay in Not yet extracted.](./known-limitations/attachment-text-extraction.md)
+- [When the server stops in the middle of a file, that file waits for the time limit plus a minute.](./known-limitations/attachment-text-extraction.md)
+- [An attachment cut short on disk while it is extracted waits for the time limit.](./known-limitations/attachment-text-extraction.md)
+- [The extractor's health check stays healthy when its worker processes can't start.](./known-limitations/attachment-text-extraction.md)
+- [The internal network doesn't separate the extractor from `app` or the Docker host.](./known-limitations/attachment-text-extraction.md)
+- [Connections to the extractor aren't capped.](./known-limitations/attachment-text-extraction.md)
+- [The extractor can use swap.](./known-limitations/attachment-text-extraction.md)
+- [On some virtual machines, the extractor logs one onnxruntime warning per file.](./known-limitations/attachment-text-extraction.md)
+
 ## Sharing and groups
 
 [Sharing and groups](./known-limitations/sharing-and-groups.md): sharing notes with people, and groups, their roles and deleting them.

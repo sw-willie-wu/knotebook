@@ -99,6 +99,10 @@ const LABELS: Record<string, [string, string]> = {
   exportQueueMax: ["Download queue size", "下載佇列上限"],
   exportQueueWaitMs: ["Longest queue wait", "下載排隊最長等待"],
   exportIdleMs: ["Idle limit while sending", "傳輸閒置上限"],
+  extractFileMaxBytes: ["Largest file to extract", "抽取的檔案大小上限"],
+  extractMaxPages: ["Most pages per file", "每份檔案的頁數上限"],
+  extractTextMaxChars: ["Most extracted text per file", "每份檔案抽出的文字上限"],
+  extractTimeoutMs: ["Extraction time limit", "抽取時間上限"],
   sessionTtlSeconds: ["Web sign-in lasts", "網頁登入有效期"],
   apiTokensPerUser: ["Active API tokens per person", "每人有效 API token 上限"],
 };
@@ -126,6 +130,10 @@ const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
   exportQueueMax: ["wait in line", "可容納"],
   exportQueueWaitMs: ["waits in the queue", "在佇列中最久等"],
   exportIdleMs: ["stopped reading", "停著不讀"],
+  extractFileMaxBytes: ["larger than this", "超過這個大小"],
+  extractMaxPages: ["Pages past", "頁數"],
+  extractTextMaxChars: ["Text past", "文字不保留"],
+  extractTimeoutMs: ["works on one file", "最久花多少時間"],
   sessionTtlSeconds: ["sign-in", "網頁登入"],
   apiTokensPerUser: ["revoke", "撤銷"],
 };
