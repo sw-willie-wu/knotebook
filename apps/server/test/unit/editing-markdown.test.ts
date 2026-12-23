@@ -702,3 +702,52 @@ describe("code block fence language normalization (#590)", () => {
     expect(out).toContain("```mermaid\ngraph TD\n  A-->B\n```");
   });
 });
+
+describe("frame blocks", () => {
+  const CAP = 131_072;
+  const fence = (source: string) => "```frame\n" + source + "\n```";
+  const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  it("frame fence with script and onclick inside is restored, not rejected", async () => {
+    await withSession(ed => {
+      const source = '<button onclick="go()">x</button><script>alert(1)</script>';
+      const r = parseMarkdownForNote(ed, fence(source), notes, ORIGIN);
+      if ("error" in r) throw new Error(JSON.stringify(r));
+      expect(r.blocks).toMatchObject([{ type: "frame", props: { html: source } }]);
+      expect(r.blocks[0]!.props).not.toHaveProperty("height");
+    });
+  });
+  it("over-cap frame fence is rejected with frame_too_large", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "before\n\n" + fence("a".repeat(CAP + 1)), notes, ORIGIN);
+      expect(r).toEqual({ error: "unsupported_block", detail: "frame_too_large" });
+    });
+  });
+  it("at-cap frame fence is accepted", async () => {
+    await withSession(ed => {
+      const source = "a".repeat(CAP);
+      const r = parseMarkdownForNote(ed, fence(source), notes, ORIGIN);
+      if ("error" in r) throw new Error(JSON.stringify(r));
+      expect(r.blocks).toMatchObject([{ type: "frame", props: { html: source } }]);
+      expect(r.blocks[0]!.props).not.toHaveProperty("height");
+    });
+  });
+  it("editor-internal frame div over the cap is rejected with frame_too_large", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, `<div data-content-type="frame" data-html="${attr("b".repeat(CAP + 1))}"></div>`, notes, ORIGIN);
+      expect(r).toEqual({ error: "unsupported_block", detail: "frame_too_large" });
+    });
+  });
+  it("empty frame code block is not rejected", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "```frame\n```", notes, ORIGIN);
+      if ("error" in r) throw new Error(JSON.stringify(r));
+      expect(r.blocks).toMatchObject([{ type: "frame", props: { html: "" } }]);
+    });
+  });
+  it("a frame nested in a list item over the cap is rejected too", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "- item\n\n  " + fence("c".repeat(CAP + 1)).replace(/\n/g, "\n  "), notes, ORIGIN);
+      expect(r).toEqual({ error: "unsupported_block", detail: "frame_too_large" });
+    });
+  });
+});

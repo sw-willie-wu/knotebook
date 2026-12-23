@@ -12,7 +12,7 @@ import { transferTokens } from "../db/schema.js";
 import { pgErrorSummary } from "../db/pg-errors.js";
 import { TRANSFER_WRITE_BODY_LIMIT } from "../http/body-limits.js";
 import { sendError, sendNoteTooLarge } from "../http/errors.js";
-import { NOTE_WRITE_TOO_COMPLEX_MESSAGE, parseErrorMessage, sendDocReadError, sendParserBusy } from "../http/parse-errors.js";
+import { FRAME_TOO_LARGE_MESSAGE, NOTE_WRITE_TOO_COMPLEX_MESSAGE, parseErrorMessage, sendDocReadError, sendParserBusy } from "../http/parse-errors.js";
 import { retryAfterSeconds, type FixedWindowLimiter } from "../http/rate-limit.js";
 import { loadKnowledgeFieldView } from "../knowledge/fields/queries.js";
 import type { EditingRuntime } from "../notes/editing/runtime.js";
@@ -72,6 +72,7 @@ export type TransferTestHooks = ExportTestHooks & WriteTestHooks;
 export function transferParseMessage(code: ErrorCode, detail?: ParseDetail, fence?: string, knowledge?: KnowledgeProblem): string {
   if (code === "unsupported_block") {
     if (detail === "knowledge_attr") return "The file has knowledge info this editor cannot store, so nothing was written. Knowledge info is set only by a <!-- knotebook:knowledge … --> comment on the lines right after a heading, as a download shows it.";
+    if (detail === "frame_too_large") return FRAME_TOO_LARGE_MESSAGE;
     if (detail === "event_attr") return "The file has HTML with an event attribute (such as onerror or onclick), which can't be stored in a note, so nothing was written.";
     if (detail === "editor_internal") return "The file has HTML the editor uses internally (such as an element with data-content-type), which can't be stored in a note, so nothing was written.";
     if (detail === "unsafe_url") return "The file has an image in a table cell with an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address.";
