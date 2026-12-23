@@ -246,6 +246,32 @@ test("#338 pasting $$ text: only the standalone $$ paragraph becomes a formula; 
   await expect(editor).toContainText("z_9");
 });
 
+// #681 review: a `$$` paragraph on a list item's continuation line is written as a fence with the same indentation, so it stays under the item.
+// Checked on both routes: the server's parse (a note created over the API) and the editor's (pasted text).
+test("#338 a $$ paragraph under a list item becomes a formula inside that item, over the API and when pasted", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  const listWithFormula = (tex: string) => ["intro", "", "1. Compute the mean:", "", `   $$${tex}$$`, "", "   more text", "", "2. Next step", ""].join("\n");
+  const editor = editorLocator(page);
+  // A block's children sit in the group next to its content, so this only matches a formula nested under the first list item.
+  const firstItem = editor.locator('.bn-block:has(> [data-content-type="numberedListItem"])').first();
+  const expectFormulaInFirstItem = async (tex: string) => {
+    await expect(mathBlocks(page)).toHaveCount(1, { timeout: 15_000 });
+    await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", tex);
+    await expect(editor.locator('[data-content-type="numberedListItem"]')).toHaveCount(2);
+    await expect(firstItem.locator('> .bn-block-group [data-content-type="math"]')).toHaveCount(1);
+    await expect(firstItem.locator('> .bn-block-group [data-content-type="paragraph"]')).toHaveText("more text");
+    await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  };
+
+  const note = await createNoteViaApi(page, `E2E math dollars list api ${Date.now()}`, listWithFormula("\\mu_1 = x_1"));
+  await openNote(page, note);
+  await expectFormulaInFirstItem("\\mu_1 = x_1");
+
+  await createNote(page, `E2E math dollars list paste ${Date.now()}`);
+  await pasteText(page, listWithFormula("\\mu_2 = x_2"));
+  await expectFormulaInFirstItem("\\mu_2 = x_2");
+});
+
 test("a syntax error shows KaTeX's red source with the message on hover; \\href draws no link", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math errors ${Date.now()}`);
