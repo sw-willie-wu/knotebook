@@ -525,6 +525,62 @@ describe("a typed math fence is its own undo step", () => {
     expect(textOf(editor.document[0]!)).toBe("```math");
   });
 
+  // `$$` is converted by a key handler that swallows the trigger and makes one dispatch, so the step is closed right after that dispatch: nothing waits for a microtask.
+  it("$$ + Enter: the first undo brings the typed $$ back, the second clears it, and redo replays both", () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "$$");
+    expect(pressEnter(view)).toBe(true);
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("$$");
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("");
+
+    manager.redo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("$$");
+    manager.redo();
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+  });
+
+  it("$$ + space: the first undo brings the typed $$ back, without a space", () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "$$ ");
+    expect(types(editor)[0]).toBe("math");
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("$$");
+  });
+
+  it("typing right after the $$ conversion is a step of its own, with no wait in between", () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "$$ ");
+    typeString(view, "abc");
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+    expect(editor.document.map(textOf).join("")).toBe("abc");
+    manager.undo();
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+    expect(editor.document.map(textOf).join("")).toBe("");
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("$$");
+  });
+
+  it("text typed before the $$ line is not undone together with the conversion", () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "intro");
+    pressEnter(view);
+    typeString(view, "$$");
+    expect(pressEnter(view)).toBe(true);
+    expect(types(editor)).toEqual(["paragraph", "math", "paragraph"]);
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph", "paragraph"]);
+    expect(editor.document.map(textOf)).toEqual(["intro", "$$"]);
+  });
+
   it("a peer's plain text that completes the fence under the local caret does not stop capturing", async () => {
     const docA = new Y.Doc();
     const docB = new Y.Doc();
@@ -585,6 +641,9 @@ describe("a typed math fence is its own undo step", () => {
     pressEnter(view);
     await Promise.resolve();
     expect(types(editor)[0]).toBe("math");
+    typeString(view, "$$");
+    expect(pressEnter(view)).toBe(true);
+    expect(types(editor).filter((t: string) => t === "math")).toHaveLength(2);
   });
 });
 

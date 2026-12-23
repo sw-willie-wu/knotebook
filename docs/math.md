@@ -13,7 +13,7 @@ light/dark theme.
 **Type a fence.** In an empty paragraph, type ```` ```math ```` and press `Enter` or `Space`, or type `$$`
 on its own and press `Enter` or `Space`. The paragraph turns into a formula block with its source open for
 typing, the same way typing ```` ```mermaid ```` makes a [diagram](./diagrams.md). `Esc` closes the source and
-puts the caret back in the note. `$$` typed after other text, in a heading, a list item, a table cell or a code
+puts the caret back in the note, where one undo gives back the fence or the `$$` you typed. `$$` typed after other text, in a heading, a list item, a table cell or a code
 block does nothing special, and a fence in another language, such as ```` ```latex ````, makes the usual code block.
 
 **Edit** by clicking the formula — it turns into a plain text area with the source. Press `Escape`, or click
