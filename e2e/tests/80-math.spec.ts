@@ -329,6 +329,26 @@ test("#338 a $$ paragraph under a list item becomes a formula inside that item, 
   await expectFormulaInFirstItem("\\mu_2 = x_2");
 });
 
+// Outside a list nothing takes a fence's indentation away, so the spaces before an indented one-line `$$` formula reach the formula block's source unless they are dropped there.
+// Checked on both routes, like the list case above. `data-tex` is compared as a whole string, spaces included.
+test("#338 an indented $$ paragraph outside a list becomes a formula without the indentation in its source, over the API and when pasted", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  const indented = (tex: string) => ["intro", "", `  $$${tex}$$`, "", "outro", ""].join("\n");
+  const expectFormula = async (tex: string) => {
+    await expect(mathBlocks(page)).toHaveCount(1, { timeout: 15_000 });
+    await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", tex);
+    await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  };
+
+  const note = await createNoteViaApi(page, `E2E math dollars indented api ${Date.now()}`, indented("x_3"));
+  await openNote(page, note);
+  await expectFormula("x_3");
+
+  await createNote(page, `E2E math dollars indented paste ${Date.now()}`);
+  await pasteText(page, indented("x_4"));
+  await expectFormula("x_4");
+});
+
 test("a syntax error shows KaTeX's red source with the message on hover; \\href draws no link", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math errors ${Date.now()}`);
