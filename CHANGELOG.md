@@ -38,6 +38,8 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **An agent can download a referenced file from another space's library when you can open it in the web app** (#674). After a note was moved or copied to another space, `list_note_references` listed its files from the old space as accessible to a library member there, but `create_transfer_token` with `space_file_download` answered `not_found`. It now follows the web app's rule: the note references the file, you can read the note, and the file is in the note's space or in a library you are a member of. Each download checks this again, so the token stops working once you leave that library or the reference is removed. See [MCP](docs/mcp.md#create_transfer_token).
 
+- **Undoing a typed ```` ```mermaid ```` fence gives the fence back.** Typing the fence and pressing `Enter` or `Space` in quick succession made the typing and the new diagram one undo step, so undoing it (after `Esc` closes the source) went back to an empty paragraph. Turning the fence into a diagram is now an undo step of its own: undoing it gives back the paragraph with the fence you typed, without the `Space` or `Enter` that converted it, and the typing is undone in a later step. A typed ```` ```math ```` fence works the same way.
+
 ## [0.21.0] - 2026-12-13
 
 ### Upgrade notes
