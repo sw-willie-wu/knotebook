@@ -25,10 +25,13 @@ In-memory state (login rate limiting, the collab-token/slug-change rate limiters
 
 ## Compose services and volumes
 
-`docker-compose.yml` (repo root) defines two services:
+`docker-compose.yml` (repo root) defines three services, two of which start by default:
 
 - **`app`** — runs the prebuilt Docker image `ghcr.io/sw-willie-wu/knotebook`, or one built from `docker/Dockerfile` (see [The app image](#the-app-image)), reads its configuration from `.env` (`env_file: .env`), and by default publishes only on `127.0.0.1:3000` (see topology (a) above to expose it on the LAN instead). It waits for `db` to be healthy before starting — unless the bundled database is turned off (see [Using your own PostgreSQL](#using-your-own-postgresql)) — and has its own `/healthz`-based healthcheck. Inside it, the name `host.docker.internal` points at the machine running Docker. Uploaded files are persisted to the `uploads` named volume, mounted at `/app/uploads` — if you customize the compose file and drop that mount, uploaded files vanish on the next container rebuild.
 - **`db`** — the bundled PostgreSQL, `pgvector/pgvector:pg17`, with data persisted to the `db_data` named volume. It is started by default; to use a PostgreSQL server of your own instead, see [Using your own PostgreSQL](#using-your-own-postgresql). `POSTGRES_PASSWORD` can be overridden via `.env`, but Postgres only applies it while initializing a brand-new (empty) data directory — see the env var reference below.
+- **`extractor`** — optional, and started only with `COMPOSE_PROFILES=extractor`: reads the text of attachments. See [Attachment text extraction (optional)](#attachment-text-extraction-optional).
+
+It also defines a second network, `extractor`, which is internal (no route out). `app` is on it and on the default network even when the extractor is off, so a `docker-compose.override.yml` can't give `app` a `network_mode`.
 
 `docker compose down -v` discards *all* named volumes, not just `db` — it takes the `uploads` volume with it too, so every uploaded file is gone, and so is the original of every profile picture — and, with the bundled database, every note as well.
 
@@ -184,15 +187,18 @@ Reference: `.env.example` (repo root) is the canonical source — copy it to `.e
 | `NOTE_MAX_BYTES` | no | The largest a note may grow to, in bytes of its stored state (a whole number from 1 to 1073741824, default 5242880 = 5 MiB). A change that would make a note larger than this, and larger than it was, is refused; notes already larger still open and read. Can also be set in Site admin → Site limits; when this variable is set, it wins and that field is locked on the page. See [Note size](#note-size). |
 | `BUNDLED_DB` (docker-compose.yml, not read by the server) | no | `1` (the default) starts the bundled `db` service; `0` leaves it out, for when `DATABASE_URL` points at your own PostgreSQL. Only `0` or `1`. See [Using your own PostgreSQL](#using-your-own-postgresql). |
 | `KNOTEBOOK_VERSION` (docker-compose.yml, not read by the server) | no | Which tag of `ghcr.io/sw-willie-wu/knotebook` the `app` service runs, written without a leading `v` (`0.11.1`, `0.11` or `latest`). Unset, a release's `docker-compose.yml` runs that release and the repository's runs `latest`. See [The app image](#the-app-image). |
+| `EXTRACTOR_URL` / `EXTRACTOR_SECRET` | no (set both or neither) | Where `app` reaches the optional extractor (`http://extractor:8080` with `docker-compose.yml`), and the secret both of them share (at least 32 visible ASCII characters, for example `openssl rand -hex 32`). `docker-compose.yml` also passes `EXTRACTOR_SECRET` to the extractor. Unset, nothing is extracted. See [Attachment text extraction (optional)](#attachment-text-extraction-optional). |
+| `COMPOSE_PROFILES` (read by Docker Compose, not by the server) | no | `extractor` starts the optional `extractor` service. |
+| `EXTRACTOR_IMAGE_SUFFIX` (docker-compose.yml, not read by the server) | no | `-ocr` runs the extractor's OCR image instead of the standard one. |
 | `POSTGRES_PASSWORD` (docker-compose.yml, not `.env.example`) | no | Overrides the `db` service's Postgres password (default `knotebook`). Only applied by Postgres while initializing a brand-new (empty) data directory — see [Known limitations](./known-limitations.md) for how to change it after the `db` volume already exists. |
 
-Besides these five, the other limits that a site admin can adjust (upload size, request rates, how long a web sign-in lasts, API tokens per person) have no environment variable: they are set only in the browser, in Site admin → Site limits (the sign-in period and API tokens per person in Site admin → Sign-in → Session and tokens). See [Site limits](#site-limits).
+Besides these five, the other limits that a site admin can adjust (upload size, request rates, how long a web sign-in lasts, API tokens per person, the attachment text extraction limits) have no environment variable: they are set only in the browser, in Site admin → Site limits (the sign-in period and API tokens per person in Site admin → Sign-in → Session and tokens, the extraction limits in Site admin → Plugins). See [Site limits](#site-limits).
 
 ## Site limits
 
-A site admin can adjust 24 limits in the browser, in **Site admin → Site limits** (22 of them) and **Site admin → Sign-in → Session and tokens** (2). A change takes effect right away, without restarting the server; nothing is cut or revoked because of it. Each row shows its default, its range and where its value comes from: the default, a value an admin saved, or — for the number of parse workers and the longest wait for a worker — an automatic value (a setting an environment variable sets shows as locked). Each section has one **Save** button that sends only the rows that changed, and a row's **Restore default** (for the two automatic settings, **Back to auto**) removes the saved value. The page also lists the 50 most recent changes: when, who (the account's email, or a note that the account no longer exists), which setting, and the old and new values.
+A site admin can adjust 28 limits in the browser, in **Site admin → Site limits** (22 of them), **Site admin → Sign-in → Session and tokens** (2) and **Site admin → Plugins** (the 4 attachment text extraction limits, shown once the extractor is set up). A change takes effect right away, without restarting the server; nothing is cut or revoked because of it. Each row shows its default, its range and where its value comes from: the default, a value an admin saved, or — for the number of parse workers and the longest wait for a worker — an automatic value (a setting an environment variable sets shows as locked). Each section has one **Save** button that sends only the rows that changed, and a row's **Restore default** (for the two automatic settings, **Back to auto**) removes the saved value. The page also lists the 50 most recent changes: when, who (the account's email, or a note that the account no longer exists), which setting, and the old and new values.
 
-Apart from the number of parse workers, the memory per worker, the sign-in period, the audio and video size limit and five of the bulk-download settings (simultaneous packings, downloads per person, queue size and longest queue wait, which depend on your machine and have only a very large upper bound to catch typos, and the idle limit while sending, which can be raised to 600 seconds), a limit can only be lowered: the largest value the page takes is the default (45 seconds for the longest wait for a worker). Values are whole numbers in the unit the page shows (MiB, seconds, hours, or a count).
+Apart from the number of parse workers, the memory per worker, the sign-in period, the audio and video size limit and five of the bulk-download settings (simultaneous packings, downloads per person, queue size and longest queue wait, which depend on your machine and have only a very large upper bound to catch typos, and the idle limit while sending, which can be raised to 600 seconds) and three of the extraction limits (pages, text and time per file), a limit can only be lowered: the largest value the page takes is the default (45 seconds for the longest wait for a worker). Values are whole numbers in the unit the page shows (MiB, seconds, hours, or a count).
 
 | Setting | Default | Range on the page | Applies | Where |
 |---|---|---|---|---|
@@ -220,6 +226,10 @@ Apart from the number of parse workers, the memory per worker, the sign-in perio
 | Idle limit while sending | 60 seconds | 10–600 seconds | downloads that start packing afterwards | Site limits |
 | Web sign-in lasts | 7 days | 1 hour–30 days | sign-ins from then on | Sign-in |
 | Active API tokens per person | 20 | 1–20 | the next token or app authorization | Sign-in |
+| Largest file to extract | 10 MiB | 1–10 MiB | the next file to be extracted | Plugins |
+| Most pages per file | 1000 | 10–5000 | the next file to be extracted | Plugins |
+| Most extracted text per file | 1,048,576 characters | 65,536–4,194,304 | the next file to be extracted | Plugins |
+| Extraction time limit | 600 seconds | 10–3600 seconds | the next file to be extracted | Plugins |
 
 The bulk-download settings cost resources, so choose them for your machine. **Simultaneous packings**: packing is CPU work, so keep it at or below the number of CPU cores. **Downloads per person**: each download keeps a temporary file in the server's temporary directory (`knotebook-exports` under the system temp directory) until it is sent, so that directory's disk needs room for about (people downloading at once) × (this value) × (the largest archive); in practice the value can't exceed the hourly download limit. The defaults of the queue settings were measured only on a fast development machine, not on a small server; see [Known limitations](./known-limitations/bulk-transfer.md).
 
@@ -467,6 +477,158 @@ Images, audio and video that a note embeds by URL are deliberately *not* restric
 
 If one of the restrictions above blocks something you need, the escape hatch is your own reverse proxy: override or remove the `Content-Security-Policy` response header there (nginx: `proxy_hide_header Content-Security-Policy;` plus your own `add_header`). Removing it gives up the protection for every user of that instance.
 
+## Attachment text extraction (optional)
+
+The extractor is an optional service that reads the text of attachments in notes, so that the server can store it. It runs as a second container, `extractor`, next to `app`, from its own image, and only when you turn it on. Without it, nothing changes.
+
+For now the text is only extracted and stored. Search and the MCP tools don't use it yet, so the contents of attachments still can't be searched (see [Known limitations](./known-limitations/search.md)). **Site admin → Plugins → Attachment text extraction** shows whether the extractor is connected and how far it has got.
+
+What it does:
+
+- **Which files.** Attachments uploaded to notes, of a type the running image reads (see [Images and file types](#images-and-file-types)). Files in a space's library and attachments of notes in the trash are not extracted.
+- **When.** A few seconds after an upload, and otherwise every 30 seconds while the extractor is connected. Files are done one at a time, newest upload first. When you first turn the extractor on, every attachment already on the site is waiting, so working through them can take a long time.
+- **Where the text goes.** Into the database, in the tables `attachment_extractions` and `attachment_segments` (one row per page, slide, sheet or section). It is deleted with its attachment, is copied with it when a note is copied, and doesn't count toward storage quotas.
+- **Progress.** The Plugins page counts attachments that are **Not yet extracted**, **Extracted**, **Partly extracted** (cut short by one of the limits below, or with a page OCR failed on or a part over 100,000 characters cut), **Failed** and **Unsupported format**. A file that failed is not tried again on its own; see [What extracts a file again](#what-extracts-a-file-again).
+
+### Turning it on
+
+1. In `.env`, add:
+
+   ```sh
+   COMPOSE_PROFILES=extractor
+   EXTRACTOR_URL=http://extractor:8080
+   ```
+
+   and generate the secret into it:
+
+   ```sh
+   echo "EXTRACTOR_SECRET=$(openssl rand -hex 32)" >> .env
+   ```
+
+   `COMPOSE_PROFILES=extractor` makes `docker compose` start the `extractor` service, which is in the `extractor` profile of `docker-compose.yml`. `EXTRACTOR_URL` tells `app` where it is. The one `EXTRACTOR_SECRET` line serves both: `app` reads it from `.env`, and `docker-compose.yml` passes it to the extractor. It must be at least 32 visible ASCII characters with no spaces; `openssl rand -hex 32` gives 64.
+2. For the OCR image, also add `EXTRACTOR_IMAGE_SUFFIX=-ocr` (see [Images and file types](#images-and-file-types)).
+3. Run `docker compose pull` and `docker compose up -d`.
+4. Check it (see [Checking that it works](#checking-that-it-works)).
+
+To turn it off, run `docker compose rm --stop --force extractor` while the lines are still there, then remove them and run `docker compose up -d`. The text extracted so far stays in the database.
+
+`app` reads only `EXTRACTOR_URL` and `EXTRACTOR_SECRET`, both or neither: with only one of them set, a URL that isn't `http(s)://host[:port]` (no path, query, fragment or user name), or a secret that is too short or has spaces or non-ASCII characters, the server doesn't start and says why. With the profile on and `EXTRACTOR_SECRET` unset, the extractor exits at once with `knotebook-extractor: EXTRACTOR_SECRET is not set` in its log, and Docker restarts it over and over.
+
+### Images and file types
+
+Two images are published with each release that includes the extractor, for linux/amd64 and linux/arm64, both as `ghcr.io/sw-willie-wu/knotebook-extractor`:
+
+| Image | Tag | Size (amd64) | Reads |
+|---|---|---|---|
+| Standard | the same tags as `app`: the version (`X.Y.Z`), `X.Y` and `latest` | about 350 MiB | text layers of PDFs; Word (`.docx`), PowerPoint (`.pptx`) and Excel (`.xlsx`); text files stored as UTF-8 (`.txt`, `.md`, `.csv`, source code and the other text types Knotebook accepts) |
+| OCR | the same with `-ocr` added (`X.Y.Z-ocr`, `X.Y-ocr`, `latest-ocr`) | about 570 MiB | the same, and recognises the text of PDF pages that have none (scanned pages) |
+
+The tag follows `KNOTEBOOK_VERSION`, so `app` and the extractor run the same release; when the extractor reports a different release, `app` logs a warning. Not read by either image: images, audio and video, the older Word, Excel and PowerPoint formats (`.doc`, `.xls`, `.ppt`), OpenDocument files, text files that aren't UTF-8, and password-protected PDFs (these fail as `encrypted`).
+
+With a clone and `docker compose up -d --build`, the extractor is built from `apps/extractor` as the standard image, even under the `-ocr` tag. An image built this way reports its release as `0.0.0-dev`, so `app` logs that the extractor's release differs from its own; the warning is harmless. To build the OCR image from source, add this to `docker-compose.override.yml`:
+
+```yaml
+services:
+  extractor:
+    build:
+      args:
+        FLAVOR: ocr
+```
+
+**Recognise scanned pages (OCR)** on the Plugins page turns OCR on or off for the next files (it is on by default, and does nothing with the standard image). OCR reads only the pages of a PDF that have no text at all: a scanned page with a page number in its text layer is taken as text. OCR starts only after the text layer of every page has been read, so when time runs out the text layers come first.
+
+### Site limits for extraction
+
+Four limits on the Plugins page apply to extraction. They are site limits like those in [Site limits](#site-limits): changes to them appear in the list of recent changes on the Site limits page, and they can also be set through `/api/admin/limits`. The Plugins page shows them once `EXTRACTOR_URL` is set.
+
+| Setting | Default | Range on the page |
+|---|---|---|
+| Largest file to extract | 10 MiB | 1–10 MiB |
+| Most pages per file | 1000 | 10–5000 |
+| Most extracted text per file | 1,048,576 characters (UTF-16 code units) | 65,536–4,194,304 |
+| Extraction time limit | 600 seconds | 10–3600 seconds |
+
+The largest file can only be lowered (attachments are at most 10 MiB anyway); the other three can be raised. A change applies from the next file to be extracted, and the file being extracted keeps the values it started with. A file larger than the limit fails as `too_large`. The page limit counts PDF pages and PowerPoint slides; Word sections, sheets and text files aren't limited by it. The extractor stops at the page limit, the text limit or the time limit, keeps what it has and marks the file **Partly extracted** (a Word, PowerPoint, Excel or text file with no text at all by the time limit fails as `timeout`; a PDF's first page always starts, so a PDF ends as **Partly extracted** or `worker_killed`). It starts no new page, slide, sheet or section once 90 % of the time limit has passed, and in a PDF no new page when less time is left than one and a half times its slowest page so far. If the time limit still runs out during a page, the worker is stopped and the file fails as `worker_killed`, losing the text of its earlier pages (text stored for it from before is kept).
+
+### What extracts a file again
+
+**Nothing changes files already extracted except these two:**
+
+- **Recognise scanned pages again** on the Plugins page queues every file that still has pages without text (with OCR on and the OCR image running; otherwise the button is off). Each file is extracted again from the start, with the current limits. The new result replaces the old one only if every part that had text before still has text; otherwise the old text is kept. Files whose pages OCR can't read, or that can no longer be read at all, stay in the count, and each press tries them again.
+- **An extractor that reports a different `extractor_version`** (a number in its health answer, not the release) extracts every file again. Switching between the standard and OCR images of the same release doesn't.
+
+Raising a limit, turning OCR on, or switching to the OCR image does not extract files again by itself. Neither does a file that failed: it stays failed until one of the two above applies to it.
+
+### Checking that it works
+
+- **The Plugins page** shows the extractor's state: **Connected** (with the image, standard or OCR), **Can't reach the extractor** (no answer, an error, or it was busy), **Secret doesn't match** (`EXTRACTOR_SECRET` differs between the two), **Incompatible version** (`app` doesn't understand its health answer, or it rejected a request from `app` as malformed; the latter lasts until the extractor reports a different name, release, version or image), **Not checked yet** or **Not set up**. `app` asks every 60 seconds while connected, and otherwise again after 15 seconds, doubling up to 5 minutes.
+- **`docker compose ps`** shows `extractor` as `healthy` once it answers its own health check.
+- **The isolation**: this should fail with a timeout or a network error, because the extractor has no route to the internet:
+
+  ```sh
+  docker compose exec extractor python -c "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5)"
+  ```
+
+- **The logs.** `app` logs `extractor connected`, or `extractor not available` with the state, and an `extraction: file handled` line for each file it finishes or gives back without a result (`uploadId`, `outcome`, `ms`, and `errorCode` when it failed or was given back, for example because the extractor was busy). The extractor writes one line per request to its log (`docker compose logs extractor`): the time, the method, the route (`health`, `extract`, `render` or `other`), the status, the time taken and an error code, or `-` when there was none:
+
+  ```text
+  2026-12-24 08:15:02,113 POST extract 200 5321ms -
+  ```
+
+  At start it logs `listening on 0.0.0.0:8080 (ready in …s)`. On some virtual machines its log also has one `[W:onnxruntime:…]` warning about `GetPciBusId` per file; it is harmless.
+
+### One file at a time
+
+The extractor works on one request at a time. Another request that arrives meanwhile is answered `503` (busy) at once; a file `app` sent then isn't counted as tried, and `app` tries again after its next health check. Health checks are answered while a file is being extracted. Each file is extracted in a fresh worker process, started ahead of time so that it is ready when the file arrives; it is stopped when the file is done or the time limit runs out.
+
+A file that `app` sent but got no usable answer for (the extractor stopped, an error, a time-out after the time limit plus 10 seconds) counts as one try; after three it is marked **Failed** (`sidecar_error`). `app` waits for the time limit plus 60 seconds before it takes a file it was working on when it stopped as abandoned and tries it again.
+
+### Resources
+
+`docker-compose.yml` gives the extractor 1 CPU, 2 GiB of memory and 256 processes and threads (`deploy.resources.limits`), a read-only file system with a 256 MiB `/tmp` in memory, and no Linux capabilities. Its log is rotated like `app`'s (5 files of 50 MB).
+
+- **Memory.** Each worker process may use at most `EXTRACTOR_TASK_MEMORY_MB` of address space (1536 MiB by default); a file that needs more fails as `worker_killed`, except during OCR, where only that page fails. The 2 GiB covers that, the worker started ahead of time (about 74 MiB), the server (about 23 MiB) and the `/tmp` space, which counts as memory. **If you raise `EXTRACTOR_TASK_MEMORY_MB`, raise `memory` by the same amount**, or the container runs out of memory before the worker reaches its own limit. `docker-compose.yml` doesn't pass `EXTRACTOR_TASK_MEMORY_MB` to the container, so set it, and the raised `memory` limit, in `docker-compose.override.yml`:
+
+  ```yaml
+  services:
+    extractor:
+      environment:
+        EXTRACTOR_TASK_MEMORY_MB: "2048"
+      deploy:
+        resources:
+          limits:
+            memory: 2560m
+  ```
+
+- **Swap.** No swap limit is set, so Docker's default applies: the container may also use as much swap as its memory limit (2 GiB more). Compose's `memswap_limit` sets it; this setup hasn't been tested with it.
+- **CPU.** OCR uses as many threads as the container's CPU limit (rounded up; one without a limit). With `cpus: "2"` in an override, OCR pages took about 60 % of the time they took with 1 CPU (see below).
+- **Don't change the thread and memory settings inside the image.** The image sets `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1` and `MALLOC_ARENA_MAX=2`. Without them, the libraries size their thread pools and memory arenas from the host's CPU count instead of the container's, and the address space they reserve counts against `EXTRACTOR_TASK_MEMORY_MB`: the imports alone then reserve over 1 GB of it. It also sets `ORT_DISABLE_TELEMETRY=1`, which keeps onnxruntime from writing telemetry.
+
+How long it takes, measured on one desktop development machine with Docker under WSL 2 and synthetic 200 dpi pages; treat these only as rough figures:
+
+| | 1 CPU | 2 CPUs |
+|---|---|---|
+| OCR of a full page of English text | about 7–9 s (median 7.6) | about 4.5–5 s |
+| OCR of a full page of Traditional Chinese text | about 9–10 s (median 9.7) | about 5.5–6.5 s (median 5.7) |
+| Scanned pages done within the default 600 seconds | about 50–75 | about 80–120 |
+
+Pages with less text are faster. For long scans, raise the time limit (up to an hour) or give the container more CPUs. Reading text layers and Office files is much faster, but large tables are slow: a Word file with a 25,000-row table failed as `worker_killed` at the defaults.
+
+### Network
+
+The extractor is only on the `extractor` network, which `docker-compose.yml` makes `internal`: it has no route to the internet or to other Docker networks, and `app` reaches it over that network by its service name. It publishes no port. Two things it does not prevent:
+
+- **The Docker host can reach the extractor**, at its address on that network.
+- **The extractor can reach the Docker host's own address on that network**, and so any service on the host that listens on all interfaces (`0.0.0.0`), including ports other containers publish that way. If the host runs something that shouldn't be reachable from there, have it listen on specific addresses, or block the network's bridge interface in the host's firewall.
+
+### Upgrading to a release with the extractor
+
+- **Every deployment gets a second network**, even with the extractor off: `app` is now on `default` and `extractor`. A `docker-compose.override.yml` that sets `network_mode` on `app` (for example `host`) now fails: Compose reports that `network_mode` and `networks` are `mutually exclusive`.
+- **There is no extractor image for older releases.** With `KNOTEBOOK_VERSION` set to a release from before the extractor and the profile on, pulling the extractor fails because that tag doesn't exist. Turn the profile off, or set `KNOTEBOOK_VERSION` to a release that has it.
+- **Docker Compose**: the setup has been tested with Compose 2.29.7 and later. It relies on profiles and on `deploy.resources.limits` (including `pids`); with an older Compose, check with `docker compose --profile extractor config` that the limits are there.
+
+The rest of this setup, and what isn't handled, is in [Known limitations](./known-limitations/attachment-text-extraction.md). To write a service of your own that `app` can use in its place, see [Writing your own extractor](./extractor-interface.md).
+
 ## Upgrading and rolling back
 
 Database migrations run automatically at startup and are idempotent — upgrading needs no manual steps beyond these:
@@ -638,6 +800,8 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 **References and space libraries (migrations 0055 to 0059).** Migrations 0055 to 0058 add three tables, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 only adds an index on `note_ai_edits.revert_of`. They change no existing value. **Rolling back:** the previous version can't delete a group whose library still has files or links (in either mode it answers that the group isn't empty), and its storage quotas don't count library files; delete those groups' library items before rolling back, or delete the groups after upgrading again. The tables, the column, the wider checks and the indexes stay, and transfer tokens made for the two new purposes (`space_file_download`, `space_file_upload`) don't work there.
 
 **Unread notice for MCP assistants (migration 0060).** The migration only adds the table `agent_notification_reads` (for each person and agent name, the furthest notification `list_notifications` has returned; deleted with the person) and the partial index `notifications_agent_idx` on `notifications`; it changes no existing value. **Rolling back:** the previous version doesn't read the table, so tool results carry no unread notice; the table and the index stay. Restart MCP clients after either step, since the tools' output schemas (the optional `unreadNotifications`), the description of `list_notifications` and the instructions a connection is given differ.
+
+**Attachment text extraction (migration 0061).** The migration only adds the tables `attachment_extractions` (one row for each attachment the extractor has taken up: its state, counts and the extractor version it was done with) and `attachment_segments` (the text, one row per page, slide, sheet or section), both deleted with their attachment, and the column `site_settings.attachment_ocr_mode` (`sidecar` by default, which **Recognise scanned pages (OCR)** on the Plugins page turns on and off); it changes no existing value. Nothing else changes until you turn the extractor on (see [Attachment text extraction (optional)](#attachment-text-extraction-optional)); the new `docker-compose.yml` adds the internal `extractor` network for every deployment, which an override that sets `network_mode` on `app` conflicts with. **Rolling back:** the previous version doesn't read the tables or the column, which stay; its `docker-compose.yml` has no `extractor` service, so remove `COMPOSE_PROFILES=extractor`, `EXTRACTOR_URL` and `EXTRACTOR_SECRET` from `.env` and run `docker compose rm --stop --force extractor` first. Attachments uploaded while it runs have no row, and are extracted after you upgrade again; text extracted before is kept, but a note copied in the meantime gets none for its attachments until they are extracted.
 
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
 
