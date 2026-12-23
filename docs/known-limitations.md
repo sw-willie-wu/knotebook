@@ -146,7 +146,10 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A very tall formula scrolls inside a block three quarters of the screen high.](./known-limitations/math.md)
 - [If KaTeX can't be downloaded, a formula shows its source with a message until the formula changes or the note is opened again.](./known-limitations/math.md)
 - [Formulas use KaTeX's part of LaTeX.](./known-limitations/math.md)
-- [Typing a fence with an input method or a phone's on-screen keyboard hasn't been checked on a real device.](./known-limitations/math.md)
+- [Pasting a `$$` paragraph next to existing text can leave it as text.](./known-limitations/math.md)
+- [A `$$` paragraph followed by an HTML comment at the very end of pasted text isn't counted as the last paragraph.](./known-limitations/math.md)
+- [A `$$` paragraph copied as text inside Knotebook becomes a formula when you paste it.](./known-limitations/math.md)
+- [Typing a fence or `$$` with an input method or a phone's on-screen keyboard hasn't been checked on a real device.](./known-limitations/math.md)
 - [While the formula's source is open, `Ctrl+Z` undoes inside that text area.](./known-limitations/math.md)
 - [Rolling back to an earlier version deletes formulas.](./known-limitations/math.md)
 
