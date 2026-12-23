@@ -96,6 +96,19 @@ describe("restoreFenceBlocks", () => {
     const col0 = (out[1] as { children: Array<{ children: unknown[] }> }).children[0]!;
     expect(col0.children[0]).toEqual({ type: "math", props: { tex: "b" } });
   });
+  it("restores a frame fence keeping the id, inside children too", () => {
+    const src = "<p onclick=\"x()\">hi</p><script>1</script>";
+    const out = restoreFenceBlocks([
+      fence("frame", src, "f1"),
+      { type: "paragraph", content: [], children: [fence("FRAME", "<b>x</b>", "f2")] },
+    ]);
+    expect(out[0]).toEqual({ id: "f1", type: "frame", props: { html: src } });
+    expect((out[1] as { children: unknown[] }).children[0]).toEqual({ id: "f2", type: "frame", props: { html: "<b>x</b>" } });
+  });
+  it("an over-cap frame fence stays a code block", () => {
+    const input = [fence("frame", "a".repeat(131_073), "f3")];
+    expect(restoreFenceBlocks(input)).toEqual(input);
+  });
 });
 
 describe("rebindWikilinks (bind only on a unique hit)", () => {

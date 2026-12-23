@@ -6,6 +6,9 @@
 // `routes/public.ts` token masking relies on `//api/public/…` not matching.
 export const EXCLUDED_PREFIXES = ["/api", "/collab", "/healthz", "/assets", "/oauth", "/.well-known"] as const;
 
+// A server route of its own, registered ahead of the SPA fallback, so it is not an excluded prefix.
+export const FRAME_HOST_PATH = "/frame-host";
+
 export function isExcludedPath(pathname: string): boolean {
   return EXCLUDED_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
