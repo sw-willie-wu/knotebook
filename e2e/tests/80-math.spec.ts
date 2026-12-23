@@ -195,6 +195,63 @@ test("typing ```math then Enter or Space makes a formula with its source open; E
   await expect(sourceBox(page)).toHaveCount(0);
 });
 
+// #689; the undo half is in `07-undo.spec.ts`.
+test("typing $$x^2$$ then Enter draws the formula without opening its source, and typing goes on below it; $$ inside a sentence stays text", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E math typed formula ${Date.now()}`);
+  const editor = editorLocator(page);
+  const paragraphs = editor.locator('[data-content-type="paragraph"]');
+  await editor.click();
+  await waitForEditorSelection(page);
+
+  await editor.pressSequentially("$$x^2$$");
+  await page.keyboard.press("Enter");
+  await expect(mathBlocks(page)).toHaveCount(1);
+  await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", "x^2");
+  await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  await expect(sourceBox(page)).toHaveCount(0);
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.type("after");
+  const blockTypes = () => editor.locator("[data-content-type]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-content-type")));
+  await expect.poll(blockTypes).toEqual(["math", "paragraph"]);
+  await expect(paragraphs.first()).toHaveText("after");
+
+  await page.keyboard.press("Enter");
+  await editor.pressSequentially("a $$y$$");
+  await page.keyboard.press("Enter");
+  await expect.poll(blockTypes).toEqual(["math", "paragraph", "paragraph", "paragraph"]);
+  await expect(paragraphs.nth(1)).toHaveText("a $$y$$");
+});
+
+test("typing $$x^2$$ then Enter above existing text gives a new line for what is typed next; one Ctrl+Z after that typing gives the formula line back with the caret at its end", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E math typed formula above text ${Date.now()}`);
+  const editor = editorLocator(page);
+  const blocks = () =>
+    editor.locator("[data-content-type]").evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("data-content-type")}:${node.getAttribute("data-tex") ?? node.textContent}`));
+  await editor.click();
+  await waitForEditorSelection(page);
+  await editor.pressSequentially("first");
+  await page.keyboard.press("Enter");
+  await editor.pressSequentially("second");
+  await clickEndOfParagraph(page, editor.getByText("first"));
+
+  await page.keyboard.press("Enter");
+  await editor.pressSequentially("$$x^2$$");
+  await page.keyboard.press("Enter");
+  await expect(sourceBox(page)).toHaveCount(0);
+  await page.keyboard.type("Q");
+  await expect.poll(blocks).toEqual(["paragraph:first", "math:x^2", "paragraph:Q", "paragraph:second"]);
+
+  await page.keyboard.press("Control+z");
+  await expect.poll(blocks).toEqual(["paragraph:first", "math:x^2", "paragraph:", "paragraph:second"]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(blocks).toEqual(["paragraph:first", "paragraph:$$x^2$$", "paragraph:second"]);
+  await page.keyboard.type("!");
+  await expect.poll(blocks).toEqual(["paragraph:first", "paragraph:$$x^2$$!", "paragraph:second"]);
+});
+
 test("pasting a ```math fence makes a formula; a ```latex fence stays a coloured code block; both survive a reload and read back as Markdown", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math paste ${Date.now()}`);

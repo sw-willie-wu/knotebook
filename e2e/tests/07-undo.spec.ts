@@ -157,3 +157,36 @@ for (const { fence, block, source } of TYPED_FENCES) {
     });
   }
 }
+
+// #689: a whole formula typed on one line becomes a drawn formula with no source editor to close, so it has its own test rather than a row in the table above.
+test("typing $$x^2$$ then Enter quickly: Ctrl+Z gives the typed formula back with the caret at its end; redo draws it again", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E undo typed formula ${Date.now()}`);
+  const editor = editorLocator(page);
+  const formulas = editor.locator('[data-content-type="math"]');
+  const paragraphs = editor.locator('[data-content-type="paragraph"]');
+
+  await editor.click();
+  await waitForEditorSelection(page);
+  await editor.pressSequentially("$$x^2$$");
+  await page.keyboard.press("Enter");
+  await expect(formulas).toHaveCount(1);
+  await expect(formulas.first()).toHaveAttribute("data-tex", "x^2");
+  await expect(page.getByRole("textbox", { name: "LaTeX source" })).toHaveCount(0);
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.press("Control+z");
+  await expect(formulas).toHaveCount(0);
+  await expect(paragraphs).toHaveCount(1);
+  await expect(paragraphs.first()).toHaveText("$$x^2$$");
+
+  await page.keyboard.press("Control+Shift+z");
+  await expect(formulas).toHaveCount(1);
+  await expect(formulas.first()).toHaveAttribute("data-tex", "x^2");
+
+  await page.keyboard.press("Control+z");
+  await expect(formulas).toHaveCount(0);
+  await page.keyboard.type("!");
+  await expect(paragraphs).toHaveCount(1);
+  await expect(paragraphs.first()).toHaveText("$$x^2$$!");
+});
