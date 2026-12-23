@@ -237,6 +237,7 @@
         "parseWorkers": "解析 worker",
         "rateLimits": "速率限制",
         "bulkTransfer": "批次讀寫",
+        "attachmentExtraction": "附件內文抽取",
         "signIn": "登入期限與 token"
       },
       "items": {
@@ -327,6 +328,22 @@
         "exportIdleMs": {
           "label": "傳輸閒置上限",
           "description": "打包好的下載傳送時，用戶端停著不讀太久，伺服器就中斷連線。"
+        },
+        "extractFileMaxBytes": {
+          "label": "抽取的檔案大小上限",
+          "description": "超過這個大小的附件不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
+        },
+        "extractMaxPages": {
+          "label": "每份檔案的頁數上限",
+          "description": "超過的頁數不抽取。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因頁數超過上限只抽了一部分的，不會重新抽取。"
+        },
+        "extractTextMaxChars": {
+          "label": "每份檔案抽出的文字上限",
+          "description": "超過的文字不保留。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因文字超過上限而被截斷的，不會重新抽取。"
+        },
+        "extractTimeoutMs": {
+          "label": "抽取時間上限",
+          "description": "抽取一份檔案最久花多少時間；時間到時已抽出的文字會保留。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因逾時只抽了一部分的，不會重新抽取。"
         },
         "sessionTtlSeconds": {
           "label": "網頁登入有效期",

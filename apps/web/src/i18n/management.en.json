@@ -237,6 +237,7 @@
         "parseWorkers": "Parse workers",
         "rateLimits": "Rate limits",
         "bulkTransfer": "Bulk transfer",
+        "attachmentExtraction": "Attachment text extraction",
         "signIn": "Session and tokens"
       },
       "items": {
@@ -327,6 +328,22 @@
         "exportIdleMs": {
           "label": "Idle limit while sending",
           "description": "Longest the server waits for a client that stopped reading a finished download before cutting the connection."
+        },
+        "extractFileMaxBytes": {
+          "label": "Largest file to extract",
+          "description": "Attachments larger than this are not extracted. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
+        },
+        "extractMaxPages": {
+          "label": "Most pages per file",
+          "description": "Pages past this limit are not extracted. A change applies from the next file to be extracted; files already extracted, including those cut short at the old page limit, are not extracted again."
+        },
+        "extractTextMaxChars": {
+          "label": "Most extracted text per file",
+          "description": "Text past this limit is not kept. A change applies from the next file to be extracted; files already extracted, including those cut short at the old limit, are not extracted again."
+        },
+        "extractTimeoutMs": {
+          "label": "Extraction time limit",
+          "description": "Longest the extractor works on one file; the text extracted by then is kept. A change applies from the next file to be extracted; files already extracted, including those cut short by the old time limit, are not extracted again."
         },
         "sessionTtlSeconds": {
           "label": "Web sign-in lasts",

@@ -21,7 +21,7 @@ import { effectiveWorkers, estimateParseMemoryMb, formatMib, fromInput, toInput 
 import "@/i18n/management-strings";
 
 /** `signIn` lives on the sign-in tab; categories with no registry items aren't drawn. */
-export const PAGE_CATEGORIES: readonly SiteLimitCategory[] = ["uploadsNotes", "parseWorkers", "rateLimits", "bulkTransfer"];
+export const PAGE_CATEGORIES: readonly SiteLimitCategory[] = ["uploadsNotes", "parseWorkers", "rateLimits", "bulkTransfer", "attachmentExtraction"];
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;

@@ -65,7 +65,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("grouped by category into four groups (the two sign-in items aren't on this page), the recent changes last", async () => {
+  it("grouped by category into five groups (the two sign-in items aren't on this page), the recent changes last", async () => {
     setup({ data: dto() });
     await loaded();
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -73,6 +73,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "Parse workers",
       "Rate limits",
       "Bulk transfer",
+      "Attachment text extraction",
       "Recent changes",
     ]);
     expect(screen.queryByText("Web sign-in lasts")).not.toBeInTheDocument();
@@ -92,6 +93,12 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "exportQueueMax",
       "exportQueueWaitMs",
       "exportIdleMs",
+    ]);
+    expect(block("Attachment text extraction").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
+      "extractFileMaxBytes",
+      "extractMaxPages",
+      "extractTextMaxChars",
+      "extractTimeoutMs",
     ]);
   });
 
