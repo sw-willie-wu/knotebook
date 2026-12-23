@@ -1,3 +1,5 @@
+import { withoutOneLineIndent } from "./display-math.js";
+
 // The one table of code-fence languages that become a block of their own. Import, AI edits and paste all read it,
 // so a language is added or removed in exactly one place. Keys are canonical lowercase ids, and a fence language is
 // trimmed and lowercased before the lookup, like every other code block language (#590): ```Math and ```MERMAID
@@ -13,5 +15,9 @@ export const FENCE_BLOCKS: ReadonlyMap<string, { type: string; prop: string }> =
 export function fenceBlockFor(language: unknown, source: string): { type: string; props: Record<string, string> } | null {
   if (typeof language !== "string") return null;
   const target = FENCE_BLOCKS.get(language.trim().toLowerCase());
-  return target === undefined ? null : { type: target.type, props: { [target.prop]: source } };
+  if (target === undefined) return null;
+  // A fence indented outside a list keeps its own indentation in its text (BlockNote's Markdown tokenizer does not remove it there),
+  // so a formula of one line would start with it. The `$$` paragraph route applies the same rule in `displayMathSource`.
+  const value = target.type === "math" ? withoutOneLineIndent(source) : source;
+  return { type: target.type, props: { [target.prop]: value } };
 }
