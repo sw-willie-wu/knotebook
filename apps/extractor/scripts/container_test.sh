@@ -40,15 +40,29 @@ started_up=0
 on_exit() {
   local status=$?
   if [ -n "$slow" ]; then kill "$slow" 2>/dev/null || true; fi
+  if [ "$status" != 0 ]; then
+    echo "FAIL: the run stopped early (exit $status)" >&2
+    failed=$((failed + 1))
+    if [ "$started_up" = 1 ]; then
+      echo "== state of $project"
+      { "${compose[@]}" --profile extractor ps -a
+        for id in $("${compose[@]}" --profile extractor ps -aq); do
+          docker inspect "$id" | jq -c '.[0] | {name: .Name, state: (.State | {Status, ExitCode, OOMKilled, Error,
+            health: (.Health.Log // [] | .[-3:] | map({ExitCode, Output}))})}'
+        done
+        for service in extractor probe; do
+          echo "-- last log lines of $service"
+          "${compose[@]}" --profile extractor logs --no-color --tail 40 "$service"
+        done
+      } 2>&1 | redact || true
+    fi
+  fi
   if [ "$started_up" = 1 ]; then "${compose[@]}" --profile extractor down -v --remove-orphans >/dev/null 2>&1 || true; fi
   if [ -n "$out" ]; then rm -f "$out"; fi
-  if [ "$status" != 0 ] && [ "$failed" = 0 ]; then
-    echo "FAIL: the run stopped early (exit $status)" >&2
-    failed=1
-  fi
   echo "== $flavor: $passed checks passed, $failed failed"
   [ "$failed" = 0 ] || exit 1
 }
+redact() { while IFS= read -r line; do printf '%s\n' "${line//"$EXTRACTOR_SECRET"/(secret)}"; done; }
 trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -61,7 +75,13 @@ expect() {
 }
 json() { jq -e "$1" <<<"$2" >/dev/null; }
 none() { [ -z "$1" ]; }
-request_lines_only() { ! grep -Evq '^[0-9-]+ [0-9:,]+ [A-Z]+ [a-z]+ [0-9]{3} [0-9]+ms [a-z_-]+$' <<<"$1"; }
+# onnxruntime's native code writes host-dependent warnings (device discovery on virtual machines, for one) straight to
+# stderr, around colour codes; only those are let through.
+request_lines_only() {
+  local rest
+  rest=$(grep -Ev $'^(\e\\[[0-9;]*m)?[0-9-]+ [0-9:.]+ \\[W:onnxruntime:' <<<"$1" || true)
+  [ -z "$rest" ] || ! grep -Evq '^[0-9-]+ [0-9:,]+ [A-Z]+ [a-z]+ [0-9]{3} [0-9]+ms [a-z_-]+$' <<<"$rest"
+}
 in_extractor() { "${compose[@]}" exec -T extractor "$@"; }
 probe() { "${compose[@]}" exec -T probe python -m tests.container.probe "$@"; }
 counted() {
@@ -76,6 +96,7 @@ for img in "$image" "knotebook-extractor-test:$KNOTEBOOK_VERSION"; do
   docker image inspect "$img" >/dev/null 2>&1 || fail "image $img is missing; build it first"
 done
 
+echo "== $(docker compose version), Docker Engine $(docker version --format '{{.Server.Version}}')"
 echo "== what runs by default"
 services=$("${compose[@]}" config --services | sort | tr '\n' ' ')
 expect "without the extractor profile only app and db are defined (got: $services)" test "$services" = "app db "
@@ -189,8 +210,8 @@ if [ "$flavor" = ocr ]; then
   sleep 1
   new=$(docker logs "$cid" 2>&1 | tail -n +"$((before + 1))")
   printf '%s\n' "$new"
-  # Health checks log a request line too, so any number of lines may arrive; only request lines may.
-  expect "the container log has only request lines" request_lines_only "$new"
+  # Health checks log a request line too, so the number of lines varies.
+  expect "the container log has only request lines and onnxruntime warnings" request_lines_only "$new"
   expect "the blank page's request is in the log" grep -Eq "POST extract 200 [0-9]+ms -$" <<<"$new"
 fi
 

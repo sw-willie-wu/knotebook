@@ -16,5 +16,9 @@ services:
       EXTRACTOR_SECRET: ${EXTRACTOR_SECRET:-}
     # The same two networks as app, so it reaches the extractor the way app does.
     networks: [default, extractor]
+    # Not `disable: true`: Compose 2.39 and earlier fail `up --wait` on a container whose healthcheck is disabled.
+    # With a trivial one, the wait also covers the probe still running.
     healthcheck:
-      disable: true
+      test: ["CMD", "true"]
+      interval: 1s
+      retries: 3
