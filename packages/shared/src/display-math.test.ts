@@ -22,8 +22,34 @@ describe("fenceDisplayMath: a standalone $$ paragraph becomes a math fence", () 
     expect(fenceDisplayMath(col("$$x_1$$"))).toBe(col("```math\nx_1\n```"));
   });
 
-  it.each(["$$x$$", " $$x$$", "  $$x$$", "   $$x$$"])("accepts 0-3 leading spaces: %j", (line) => {
-    expect(fenceDisplayMath(line + "\n")).toBe("```math\nx\n```\n");
+  it.each(["", " ", "  ", "   "])("accepts 0-3 leading spaces and writes the fence with the same indentation: %j", (pad) => {
+    expect(fenceDisplayMath(`${pad}$$x$$\n`)).toBe(`${pad}\`\`\`math\n${pad}x\n${pad}\`\`\`\n`);
+    expect(fenceDisplayMath(`${pad}$$\n${pad}x\n${pad}$$\n`)).toBe(`${pad}\`\`\`math\n${pad}x\n${pad}\`\`\`\n`);
+  });
+
+  it("a formula on a list item's continuation line stays indented under the item", () => {
+    expect(fenceDisplayMath("1. Compute the mean:\n\n   $$\\mu = \\frac{1}{n}\\sum_i x_i$$\n\n2. Next step\n")).toBe(
+      "1. Compute the mean:\n\n   ```math\n   \\mu = \\frac{1}{n}\\sum_i x_i\n   ```\n\n2. Next step\n",
+    );
+    expect(fenceDisplayMath("- item\n\n  $$x$$\n\n  more")).toBe("- item\n\n  ```math\n  x\n  ```\n\n  more");
+  });
+
+  it("the multi-line form indents the fence lines and leaves body lines that are indented at least as far unchanged", () => {
+    expect(fenceDisplayMath("- item\n\n  $$\n  a_1 \\\\\n    b_1\n  $$\n\n  more")).toBe("- item\n\n  ```math\n  a_1 \\\\\n    b_1\n  ```\n\n  more");
+  });
+
+  it("the multi-line form moves a body indented less than the fence right as a whole, so no line falls out of the list item", () => {
+    expect(fenceDisplayMath("- item\n\n  $$\nx\n y\n  $$\n\n  more")).toBe("- item\n\n  ```math\n  x\n   y\n  ```\n\n  more");
+    expect(fenceDisplayMath("   $$\n a\n     b\n   $$")).toBe("   ```math\n   a\n       b\n   ```");
+  });
+
+  it("the fence takes the opening line's indentation when the closing line is indented differently", () => {
+    expect(fenceDisplayMath("  $$\n  x\n$$")).toBe("  ```math\n  x\n  ```");
+    expect(fenceDisplayMath("$$\nx\n   $$")).toBe("```math\nx\n```");
+  });
+
+  it("indentation that is not spaces is written as spaces, so the fence is still a fence", () => {
+    expect(fenceDisplayMath("\u00a0$$x$$")).toBe(" ```math\n x\n ```");
   });
 
   it("accepts a document that starts or ends with the block, and CRLF-free blank lines holding spaces", () => {
@@ -54,6 +80,12 @@ describe("fenceDisplayMath: everything else is returned unchanged", () => {
     ["inline code", "`$$x$$`\n"],
     ["escaped dollars", "\\$\\$x\\$\\$\n"],
     ["four-space indent", "    $$x$$\n"],
+    ["tab indent (a tab reaches column 4)", "\t$$x$$\n"],
+    ["a space then a tab", " \t$$x$$\n"],
+    ["three spaces then a tab", "   \t$$x$$\n"],
+    ["tab-indented opener of the multi-line form", "\t$$\nx\n$$\n"],
+    ["tab-indented closer of the multi-line form", "$$\nx\n\t$$\n"],
+    ["four-space closer of the multi-line form", "$$\nx\n    $$\n"],
     ["quote", "> $$x$$\n"],
     ["list item", "- $$x$$\n"],
     ["empty single line", "$$$$\n"],

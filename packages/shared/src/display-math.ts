@@ -32,8 +32,12 @@ function endsInOddBackslashes(tex: string): boolean {
   return run !== null && run[0].length % 2 === 1;
 }
 
+// Columns of leading whitespace. A tab reaches the next multiple of four, as in Markdown, so a tab-indented line is indented code and stays text.
 function indentOf(line: string): number {
-  return line.length - line.trimStart().length;
+  const end = line.length - line.trimStart().length;
+  let columns = 0;
+  for (let k = 0; k < end; k += 1) columns = line[k] === "\t" ? columns + 4 - (columns % 4) : columns + 1;
+  return columns;
 }
 
 /** Rewrites each standalone `$$…$$` paragraph as a ```math fence; everything else is returned as is. */
@@ -77,7 +81,16 @@ export function fenceDisplayMath(markdown: string, options: { leaveFirstBlock?: 
       if (end !== -1 && standaloneAfter(end) && !(options.leaveLastBlock === true && end >= lastContentIndex)) {
         const tex = displayMathSource(lines.slice(i, end + 1).join("\n"));
         if (tex !== null) {
-          out.push("```math", tex, "```");
+          // The fence keeps the `$$` line's indentation: at column 0 a formula on a list item's continuation line would leave the item and split the list.
+          const indent = indentOf(line);
+          const pad = " ".repeat(indent);
+          if (end === i) out.push(`${pad}\`\`\`math`, pad + tex, `${pad}\`\`\``);
+          else {
+            const body = lines.slice(i + 1, end);
+            // Body lines are written as they are unless one is indented less than the fence: inside a list item such a line would end the item (and the fence with it), so the whole body moves right.
+            const shift = " ".repeat(Math.max(0, indent - body.reduce((least, bodyLine) => Math.min(least, indentOf(bodyLine)), indent)));
+            out.push(`${pad}\`\`\`math`, ...body.map((bodyLine) => shift + bodyLine), `${pad}\`\`\``);
+          }
           i = end + 1;
           continue;
         }

@@ -43,7 +43,8 @@ These turn into formula blocks, in the editor and everywhere text enters a note:
 - a fenced ```` ```math ```` block, when you **paste** it, **import** a file or **send** it over the API or MCP,
   or when an **AI edit** writes it;
 - a paragraph that is only `$$…$$` — on one line, or as `$$`, the lines of the formula, and `$$` on lines of
-  their own, with no blank line in between — standing alone between blank lines.
+  their own, with no blank line in between — standing alone between blank lines. Indented up to three spaces
+  under a list item (`- item`, a blank line, then `  $$x$$`), it becomes a formula inside that item.
 
 Pasted HTML is read per paragraph: a `<p>` that holds only `$$…$$` becomes a formula unless it merges into
 text that is already in the note. A formula split over several `<p>` elements is not recognised.
@@ -57,7 +58,8 @@ These stay as they are:
   A ```` ```tex ```` block is not colored either: `tex` is not one of the code block languages (nor a name for LaTeX).
 - `$$` inside a sentence (`so $$x$$ here`), inline `$…$`, a paragraph that is only `$x^2$`, amounts such as `$5`,
   `\(…\)` and `\[…\]`. Knotebook has no inline math.
-- `$$` inside a code fence, `$$` that starts a quote, a list item or a table cell, and `$$` indented four or more spaces.
+- `$$` inside a code fence, `$$` that starts a quote, a list item or a table cell, and `$$` indented four or more spaces
+  or with a tab, which includes a `$$` paragraph under a nested list item.
 - An empty `$$$$`, and a formula that contains a blank line or another `$$`.
 
 When you paste text into a paragraph that already has text, a `$$` paragraph at the very start or the very end

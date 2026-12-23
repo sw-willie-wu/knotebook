@@ -335,7 +335,9 @@ describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
     const converted = viaString !== text;
     const targets = findPastedFenceBlocks([para("n", text)], new Set());
     expect(targets.length).toBe(converted ? 1 : 0);
-    if (converted) expect(viaString).toBe("```math\n" + (targets[0]!.block.props.tex ?? "") + "\n```");
+    // The string layer writes the fence at the `$$` line's indentation (so a formula under a list item stays in it); the tex is the same.
+    const pad = " ".repeat(text.length - text.trimStart().length);
+    if (converted) expect(viaString).toBe(`${pad}\`\`\`math\n${pad}${targets[0]!.block.props.tex ?? ""}\n${pad}\`\`\``);
   });
 
   // #338 review: the markdown paste runs the string rule and then the same block scan as HTML paste, so a $$ that markdown itself unwraps
@@ -379,6 +381,22 @@ describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
       const r = pasteMd(markdown);
       expect(r.converted).toBe(1);
       expect(r.types).toContain("math");
+    });
+
+    // #681 review: the fence is written at the `$$` line's indentation, so the formula is parsed as part of the list item and the block scan finds it among the item's children.
+    it("a $$ paragraph on a list item's continuation line becomes a formula inside the item, and the list is not split", () => {
+      const m = mountEditor([P("x", "x"), P("", "e")]);
+      destroy = m.destroy;
+      const editor: AnyEditor = m.editor;
+      editor.setTextCursorPosition("e", "end");
+      const before = collectBlockIds(editor.document);
+      const caret = emptyParagraphCaretId(editor);
+      editor.pasteMarkdown(fenceDisplayMath("intro\n\n1. Compute the mean:\n\n   $$\\mu_1 = x_1$$\n\n   more\n\n2. Next step\n", { leaveFirstBlock: caret === null, leaveLastBlock: false }));
+      expect(convertPastedMermaidBlocks(editor, before, caret, { dollarParagraphs: false })).toBe(1);
+      type Node = { type: string; props: Record<string, unknown>; children?: Node[] };
+      const tree = (blocks: Node[]): unknown[] => blocks.map((b) => [b.type === "math" ? `math ${String(b.props.tex)}` : b.type, ...(b.children?.length ? [tree(b.children)] : [])]);
+      const items = tree(editor.document as Node[]).filter((node) => (node as unknown[])[0] === "numberedListItem");
+      expect(items).toEqual([["numberedListItem", [["math \\mu_1 = x_1"], ["paragraph"]]], ["numberedListItem"]]);
     });
   });
 
