@@ -13,8 +13,18 @@ light/dark theme.
 **Type a fence.** In an empty paragraph, type ```` ```math ```` and press `Enter` or `Space`, or type `$$`
 on its own and press `Enter` or `Space`. The paragraph turns into a formula block with its source open for
 typing, the same way typing ```` ```mermaid ```` makes a [diagram](./diagrams.md). `Esc` closes the source and
-puts the caret back in the note, where one undo gives back the fence or the `$$` you typed. `$$` typed after other text, in a heading, a list item, a table cell or a code
-block does nothing special, and a fence in another language, such as ```` ```latex ````, makes the usual code block.
+puts the caret back in the note, where one undo gives back the fence or the `$$` you typed.
+
+**Type the whole formula.** On a line of its own, type the formula between `$$`, such as `$$x^2$$`, and press
+`Enter`. The line turns into that formula, drawn, and the caret moves to a new empty line below it, also when
+there is text further down (if the line has blocks nested under it, the caret goes into the first of those
+instead); the source doesn't open, so click the formula to change it. One undo gives back the line you typed. `Space` doesn't do this, so the formula
+can have spaces in it, but not straight after the opening `$$`: `$$` and a space opens an empty formula. The line
+is read the same way as a pasted one ([What becomes a formula](#what-becomes-a-formula)), so typing `$$x^2$$` and
+pasting it give the same formula. A line with formatted text or a line break in it stays text.
+
+`$$` or a whole formula typed after other text, in a heading, a list item, a table cell or a code block does
+nothing special, and a fence in another language, such as ```` ```latex ````, makes the usual code block.
 
 **Edit** by clicking the formula — it turns into a plain text area with the source. Press `Escape`, or click
 somewhere else, to draw it again. `Enter` inserts a newline.
@@ -44,7 +54,8 @@ These turn into formula blocks, in the editor and everywhere text enters a note:
   or when an **AI edit** writes it;
 - a paragraph that is only `$$…$$` — on one line, or as `$$`, the lines of the formula, and `$$` on lines of
   their own, with no blank line in between — standing alone between blank lines. Indented up to three spaces
-  under a list item (`- item`, a blank line, then `  $$x$$`), it becomes a formula inside that item.
+  under a list item (`- item`, a blank line, then `  $$x$$`), it becomes a formula inside that item. Typed in the
+  editor, a one-line `$$…$$` paragraph becomes a formula when you press `Enter` at its end.
 
 Pasted HTML is read per paragraph: a `<p>` that holds only `$$…$$` becomes a formula unless it merges into
 text that is already in the note. A formula split over several `<p>` elements is not recognised.
@@ -58,8 +69,9 @@ These stay as they are:
   A ```` ```tex ```` block is not colored either: `tex` is not one of the code block languages (nor a name for LaTeX).
 - `$$` inside a sentence (`so $$x$$ here`), inline `$…$`, a paragraph that is only `$x^2$`, amounts such as `$5`,
   `\(…\)` and `\[…\]`. Knotebook has no inline math.
-- `$$` inside a code fence, `$$` that starts a quote, a list item or a table cell, and `$$` indented four or more spaces
-  or with a tab, which includes a `$$` paragraph under a nested list item.
+- `$$` inside a code fence, `$$` that starts a quote, a list item or a table cell, and, in Markdown text that is
+  pasted, imported or sent over the API or MCP, `$$` indented four or more spaces or with a tab, which includes a
+  `$$` paragraph under a nested list item. Typed in the editor, spaces before the `$$` don't keep it as text.
 - An empty `$$$$`, and a formula that contains a blank line or another `$$`.
 
 When you paste text into a paragraph that already has text, a `$$` paragraph at the very start or the very end
