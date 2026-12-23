@@ -487,7 +487,7 @@ describe("writeExtractionResultInTx: a note without a search state row", () => {
     const titled = await seedNote(db, { ownerId: alice.id }, { title: "kappa ledger" });
     const target = await insertUpload(db, titled.id, alice.id);
     await seedIndexedNote(db, { ownerId: alice.id }, "body holder", [{ id: "p", text: "kappa ledger in the body" }]);
-    const searchAll = () => Promise.all(["kappa", "ledger", "body"].map(t => searchNotesForUser(db, { userId: alice.id, terms: [t], mode: "all", limit: 20 })));
+    const searchAll = () => Promise.all(["kappa", "ledger", "body"].map(t => searchNotesForUser(db, { userId: alice.id, terms: [t], mode: "all", limit: 20, includeAttachments: true })));
     const before = await searchAll();
     expect(before[0]!.rows).toHaveLength(2);
     expect(await stateRow(db, titled.id)).toBeUndefined();
