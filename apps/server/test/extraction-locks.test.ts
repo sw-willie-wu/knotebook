@@ -100,6 +100,21 @@ describe("extraction transactions and note locks", () => {
     expect(await segmentsOf(pool, up)).toEqual([]);
   });
 
+  it("note delete arriving while the result write holds the search state row waits, and both finish", async () => {
+    const { db, pool, alice } = await scene();
+    const note = await seedNote(db, { ownerId: alice.id });
+    const up = await insertUpload(db, note.id, alice.id);
+    const claim = await claimNext(db);
+    const { state, hook } = holdWhile(pool, () => deleteNotes(db, [note.id]));
+
+    const outcome = await writeResult(db, { kind: "success", claim: claim!, body: successBody([seg(1, "text_layer")]) }, { afterResultStateLocked: hook });
+    expect(state.interleave).toBe("blocked");
+    expect(outcome).toBe("replaced");
+    expect(await state.other).toEqual([up]);
+    expect(await extractionRow(pool, up)).toBeUndefined();
+    expect((await pool.query(`select count(*)::int as n from note_search_state where note_id = $1`, [note.id])).rows[0].n).toBe(0);
+  });
+
   it("trash waits for the result write and both succeed", async () => {
     const { db, pool, alice } = await scene();
     const note = await seedNote(db, { ownerId: alice.id });
