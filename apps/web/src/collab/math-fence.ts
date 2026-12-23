@@ -45,55 +45,9 @@ function convertTypedDollars(view: Any, enter: boolean): boolean {
   if (tex === "") MATH_FENCE.requestEdit(id);
   const manager = collabUndoManagerOfState(state);
   manager?.stopCapturing();
-  const stepsBefore = manager?.undoStack.length ?? 0;
   view.dispatch(tr.scrollIntoView());
-  if (manager && tex !== "") returnCaretOnUndo(manager, view, id, stepsBefore);
   manager?.stopCapturing();
   return true;
-}
-
-const blockIdOfStep = new WeakMap<object, string>();
-const liveView = new WeakMap<object, Any>();
-const popHandlers = new WeakMap<object, (event: { stackItem: object; type: "undo" | "redo" }) => void>();
-
-/**
- * An undo here leaves the caret where the current one maps to: y-prosemirror 1.3.7 keeps the selection with the step, but yjs 13.6.32 emits
- * `stack-item-popped` only after the undo has been drawn, so that selection is never applied to it. With the formula typed above other text the
- * caret would land in that text, so the end of the restored line is set here. Yjs makes a new step each time a step moves between the undo and
- * redo stacks, so the record moves with it.
- * A view remount destroys the manager's listeners and the same manager is re-armed, so the handler is added again on every conversion
- * (lib0 keeps listeners in a Set) and the view is the latest one seen for the manager.
- */
-function returnCaretOnUndo(manager: Any, view: Any, blockId: string, stepsBefore: number): void {
-  if (manager.undoStack.length !== stepsBefore + 1) return;
-  blockIdOfStep.set(manager.undoStack[stepsBefore], blockId);
-  liveView.set(manager, view);
-  let handler = popHandlers.get(manager);
-  if (handler === undefined) {
-    handler = ({ stackItem, type }) => {
-      const id = blockIdOfStep.get(stackItem);
-      if (id === undefined) return;
-      const moved = type === "undo" ? manager.redoStack.at(-1) : manager.undoStack.at(-1);
-      if (moved !== undefined) blockIdOfStep.set(moved, id);
-      if (type === "undo") putCaretAtEndOf(liveView.get(manager), id);
-    };
-    popHandlers.set(manager, handler);
-  }
-  manager.on("stack-item-popped", handler);
-}
-
-function putCaretAtEndOf(view: Any, blockId: string): void {
-  if (view === undefined || view.isDestroyed) return;
-  const { state } = view;
-  let end = -1;
-  state.doc.descendants((node: Any, pos: number) => {
-    if (end !== -1) return false;
-    if (node.attrs.id !== blockId) return true;
-    if (node.firstChild?.type.name === "paragraph") end = pos + 2 + node.firstChild.content.size;
-    return false;
-  });
-  if (end === -1) return;
-  view.dispatch(state.tr.setSelection(state.selection.constructor.near(state.doc.resolve(end))));
 }
 
 export function createMathFenceExtension(): Extension {
