@@ -101,6 +101,11 @@ import type { KnowledgeIndexHooks } from "./knowledge/tx/index-write.js";
 import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS } from "./storage/tx/quota.js";
 import type { SiteLimits } from "./site-limits/store.js";
 import { errorLogFields } from "./lib/redact-db-error.js";
+import type { ExtractorClient } from "./extraction/client.js";
+import type { Timers } from "./extraction/health.js";
+import { createExtractionService, type ExtractionService } from "./extraction/sweep.js";
+import type { ExtractionTxHooks } from "./extraction/tx/write-result.js";
+import { MCP_SERVER_VERSION } from "./mcp/server-info.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -108,6 +113,8 @@ declare module "fastify" {
     requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void>;
     /** No-op when there is no collab server. */
     linkConversion: LinkConversion;
+    /** Inert when no extractor is configured. */
+    extraction: ExtractionService;
     /** Accepts a Bearer token or a cookie session; see `auth/bearer.ts`. */
     authenticateTokenOrSession(
       required: RequiredScope,
@@ -182,6 +189,12 @@ export interface AppDeps {
   startOrphanSweep?: boolean;
   orphanSweepFirstDelayMs?: number;
   orphanSweepIntervalMs?: number;
+  /** Starts the extractor health check and schedule on listen; ignored when no extractor is configured. Tests call `runRound` directly. */
+  startExtraction?: boolean;
+  extractionClient?: ExtractorClient;
+  extractionTimers?: Timers;
+  extractionTxHooks?: ExtractionTxHooks;
+  extractionKickDebounceMs?: number;
   notificationPurgeFirstDelayMs?: number;
   notificationPurgeIntervalMs?: number;
   /** Delay before re-verifying the older session's collab connections after the same account signs in again. */
@@ -509,6 +522,27 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     });
   }
 
+  const extraction = createExtractionService({
+    db: deps.db,
+    siteLimits: deps.siteLimits,
+    uploadsDir: deps.uploadsDir,
+    log: app.log,
+    extractor: deps.config.extractor,
+    serverRelease: MCP_SERVER_VERSION,
+    client: deps.extractionClient,
+    timers: deps.extractionTimers,
+    txHooks: deps.extractionTxHooks,
+    kickDebounceMs: deps.extractionKickDebounceMs,
+  });
+  app.decorate("extraction", extraction);
+  if (extraction.configured) {
+    // After listen, so the first health check never delays startup.
+    if (deps.startExtraction) app.addHook("onListen", async () => extraction.start());
+    app.addHook("onClose", async () => {
+      await Promise.race([extraction.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
   // Before any route registration: route plugins call app.authenticateTokenOrSession.
   app.decorate(
     "authenticateTokenOrSession",
@@ -704,6 +738,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       groupTestHook: deps.groupTestHook,
       storageLockTimeoutMs,
       notifications: deps.notifications,
+      extraction,
     })
   );
   void app.register(

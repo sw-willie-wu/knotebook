@@ -1,8 +1,15 @@
 import type { Pool } from "pg";
+import { onTestFinished } from "vitest";
+import type { BuildAppOptions } from "../src/app.js";
+import type { AppConfig } from "../src/config.js";
 import type { Db } from "../src/db/index.js";
 import { attachmentExtractions, attachmentSegments, uploads } from "../src/db/schema.js";
-import type { ExtractSegment, ExtractSuccess, Flavor } from "../src/extraction/contract.js";
+import type { ExtractorClient } from "../src/extraction/client.js";
+import type { ExtractorHealth, ExtractSegment, ExtractSuccess, Flavor } from "../src/extraction/contract.js";
 import type { CandidateParams } from "../src/extraction/candidates.js";
+import { cookieOf, seedNote, seedUser } from "./group-helpers.js";
+import { buildTestApp, freshDb, testConfig } from "./helpers.js";
+import { startFakeExtractor } from "./helpers/fake-extractor.js";
 import { claimNextInTx, type Claim } from "../src/extraction/tx/claim.js";
 import { writeExtractionResultInTx, type ExtractionTxHooks, type ResultInput, type WriteOutcome } from "../src/extraction/tx/write-result.js";
 
@@ -138,4 +145,114 @@ export async function isLater(pool: Pool, a: unknown, b: unknown): Promise<boole
 export async function snapshot(pool: Pool, uploadIds: readonly string[]): Promise<string> {
   const rows = await Promise.all(uploadIds.map(async id => ({ id, row: await extractionRow(pool, id), segments: await segmentsOf(pool, id) })));
   return JSON.stringify(rows);
+}
+
+/** Timers that only fire when a test advances them; also what the health monitor and the extraction service get. */
+export class FakeTimers {
+  private clock = 0;
+  private seq = 0;
+  private readonly pending = new Map<number, { at: number; ms: number; fn: () => void }>();
+  /** The delay of every setTimeout call, in call order. */
+  readonly calls: number[] = [];
+
+  setTimeout(fn: () => void, ms: number): unknown {
+    const id = ++this.seq;
+    this.pending.set(id, { at: this.clock + ms, ms, fn });
+    this.calls.push(ms);
+    return id;
+  }
+
+  clearTimeout(h: unknown): void {
+    this.pending.delete(h as number);
+  }
+
+  now(): Date {
+    return new Date(Date.UTC(2030, 0, 1) + this.clock);
+  }
+
+  /** Delays of the timers still pending, measured from now. */
+  pendingDelays(): number[] {
+    return [...this.pending.values()].map(p => p.at - this.clock).sort((a, b) => a - b);
+  }
+
+  advance(ms: number): void {
+    const end = this.clock + ms;
+    for (;;) {
+      let next: [number, { at: number; fn: () => void }] | undefined;
+      for (const entry of this.pending) if (entry[1].at <= end && (next === undefined || entry[1].at < next[1].at)) next = entry;
+      if (next === undefined) break;
+      this.pending.delete(next[0]);
+      this.clock = next[1].at;
+      next[1].fn();
+    }
+    this.clock = end;
+  }
+}
+
+const MULTIPART_BOUNDARY = "extractionTestBoundary";
+
+function multipartFile(data: Uint8Array, filename: string, contentType: string): Buffer {
+  return Buffer.concat([
+    Buffer.from(`--${MULTIPART_BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`, "utf8"),
+    Buffer.from(data),
+    Buffer.from(`\r\n--${MULTIPART_BOUNDARY}--\r\n`, "utf8"),
+  ]);
+}
+
+/** A PDF of exactly `size` bytes (the detector only reads the head). */
+export function pdfOfSize(size: number): Buffer {
+  const head = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n", "latin1");
+  if (size < head.length) throw new Error("pdfOfSize: too small");
+  return Buffer.concat([head, Buffer.alloc(size - head.length, 0x20)]);
+}
+
+export interface ExtractionSceneOptions {
+  /** `false` builds the app with no extractor configured (the fake still runs, to count requests). */
+  configured?: boolean;
+  health?: ExtractorHealth;
+  client?: (cfg: { url: URL; secret: string }) => ExtractorClient;
+  txHooks?: ExtractionTxHooks;
+  logger?: BuildAppOptions["logger"];
+  startExtraction?: boolean;
+}
+
+/** An app wired to a fake extractor with fake timers; unless `startExtraction` is set and the app listens, nothing runs unless the test asks. */
+export async function extractionScene(opts: ExtractionSceneOptions = {}) {
+  const fresh = await freshDb();
+  const fake = await startFakeExtractor({ health: opts.health });
+  const timers = new FakeTimers();
+  const cfg = { url: fake.url, secret: fake.secret };
+  const config: AppConfig = { ...testConfig, extractor: opts.configured === false ? null : cfg };
+  const built = await buildTestApp(
+    {
+      db: fresh.db, config, extractionTimers: timers, extractionTxHooks: opts.txHooks, startExtraction: opts.startExtraction,
+      ...(opts.client ? { extractionClient: opts.client(cfg) } : {}),
+    },
+    opts.logger === undefined ? {} : { logger: opts.logger },
+  );
+  onTestFinished(async () => {
+    await built.app.close();
+    await fake.close();
+  });
+  const alice = await seedUser(fresh.db);
+  const note = await seedNote(fresh.db, { ownerId: alice.id });
+  const cookies = await cookieOf(alice.id);
+  const service = built.app.extraction;
+
+  async function upload(data: Uint8Array, o: { filename?: string; contentType?: string; noteId?: string } = {}): Promise<string> {
+    const res = await built.app.inject({
+      method: "POST",
+      url: `/api/notes/${o.noteId ?? note.id}/uploads`,
+      payload: multipartFile(data, o.filename ?? "report.pdf", o.contentType ?? PDF),
+      headers: { "content-type": `multipart/form-data; boundary=${MULTIPART_BOUNDARY}` },
+      cookies,
+    });
+    if (res.statusCode !== 201) throw new Error(`upload failed: ${res.statusCode} ${res.body}`);
+    return (res.json() as { id: string }).id;
+  }
+
+  /** Extract requests only; health checks don't take part in the queue. */
+  const extractRequests = () => fake.requests.filter(r => r.path === "/v1/extract");
+
+  return { ...fresh, ...built, fake, timers, alice, note, cookies, service, upload, extractRequests };
 }
