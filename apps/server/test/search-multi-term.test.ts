@@ -13,7 +13,7 @@ import { buildMultiTermNoteSearchQuery, type SearchPageKey } from "../src/notes/
 
 const at = (db: Db, id: string, iso: string) => db.update(notes).set({ updatedAt: new Date(iso) }).where(eq(notes.id, id));
 const search = (db: Db, userId: string, terms: string[], mode: SearchTermsMode = "all", extra: { limit?: number; bodyOnly?: boolean; page?: { after: SearchPageKey | null } } = {}) =>
-  searchNotesForUser(db, { userId, terms, mode, limit: extra.limit ?? 20, ...(extra.bodyOnly ? { bodyOnly: true } : {}), ...(extra.page ? { page: extra.page } : {}) });
+  searchNotesForUser(db, { userId, terms, mode, limit: extra.limit ?? 20, includeAttachments: false, ...(extra.bodyOnly ? { bodyOnly: true } : {}), ...(extra.page ? { page: extra.page } : {}) });
 const idsOf = (r: { rows: Array<{ id: string }> }) => r.rows.map(x => x.id);
 
 describe("all mode", () => {

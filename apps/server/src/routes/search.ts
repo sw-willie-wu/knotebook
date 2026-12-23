@@ -127,7 +127,7 @@ export function searchRoutes(deps: SearchRouteDeps) {
       }
       if (!deps.limiters.search.consume(userId)) return sendError(reply, 429, "too_many_requests", RATE_LIMITED);
 
-      const { rows, matches } = await searchNotesForUser(deps.db, { userId, terms, mode, limit, bodyOnly: match === "body", tagIds, page: { after } });
+      const { rows, matches } = await searchNotesForUser(deps.db, { userId, terms, mode, limit, bodyOnly: match === "body", tagIds, page: { after }, includeAttachments: false });
       const page = rows.slice(0, limit);
       let nextCursor: string | null = null;
       if (rows.length > limit) {

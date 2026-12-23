@@ -170,7 +170,7 @@ export async function searchNotes(args: SearchNotesArgs, ctx: McpToolCtx): Promi
   if (terms === null || terms.length === 0) return toolError("invalid_body", SEARCH_TERMS_INVALID_MESSAGE);
   if (!ctx.limiters.search.consume(ctx.userId)) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
   const limit = args.limit ?? DEFAULT_LIMIT;
-  const { rows, matches } = await searchNotesForUser(ctx.db, { userId: ctx.userId, terms, mode: args.keywords ?? "all", limit });
+  const { rows, matches } = await searchNotesForUser(ctx.db, { userId: ctx.userId, terms, mode: args.keywords ?? "all", limit, includeAttachments: false });
   const truncated = rows.length > limit;
   const page = truncated ? rows.slice(0, limit) : rows;
   const byNote = groupMatchesByNote(matches);

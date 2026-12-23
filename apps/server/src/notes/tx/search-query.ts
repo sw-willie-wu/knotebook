@@ -16,6 +16,8 @@ export interface NoteSearchInput {
   bodyOnly?: boolean;
   tagIds?: readonly string[];
   page?: { after: SearchPageKey | null };
+  /** True only on a site with the extractor configured: whether attachment rows count as body hits and matches. */
+  includeAttachments: boolean;
 }
 
 export interface NoteSearchResult {
@@ -34,7 +36,10 @@ export async function runNoteSearchInTx(tx: Tx, input: NoteSearchInput): Promise
     ? await buildNoteSearchQuery(tx, { ...rest, query: terms[0]! })
     : await buildMultiTermNoteSearchQuery(tx, { ...rest, terms, mode });
   const ids = rows.slice(0, input.limit).filter(r => r.bodyHit).map(r => r.id);
-  const matchesSql = single ? buildSearchMatchesQuery({ query: terms[0]!, ids }) : buildMultiTermSearchMatchesQuery({ terms, ids });
+  const { includeAttachments } = input;
+  const matchesSql = single
+    ? buildSearchMatchesQuery({ query: terms[0]!, ids, includeAttachments })
+    : buildMultiTermSearchMatchesQuery({ terms, ids, includeAttachments });
   const matches = ids.length === 0 ? [] : (await tx.execute<SearchMatchRow>(matchesSql)).rows;
   return { rows, matches };
 }

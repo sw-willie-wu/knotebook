@@ -15,8 +15,11 @@ import pg from "pg";
 import { createDb } from "../../src/db/index.js";
 import { buildNoteListQuery } from "../../src/mcp/queries.js";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { buildMultiTermNoteSearchQuery, buildNoteSearchQuery as buildFullTextQuery, buildSearchMatchesQuery } from "../../src/notes/search-sql.js";
-import { GOLDEN_PARAMS, GOLDEN_SQL, GOLDEN_USER } from "./search-sql-golden.js";
+import { buildMultiTermNoteSearchQuery, buildMultiTermSearchMatchesQuery, buildNoteSearchQuery as buildFullTextQuery, buildSearchMatchesQuery } from "../../src/notes/search-sql.js";
+import {
+  GOLDEN_MULTI_PARAMS, GOLDEN_MULTI_PARAMS_ATTACHMENTS, GOLDEN_MULTI_SQL, GOLDEN_MULTI_SQL_ATTACHMENTS, GOLDEN_MULTI_TERMS, GOLDEN_PARAMS,
+  GOLDEN_PARAMS_ATTACHMENTS, GOLDEN_SQL, GOLDEN_SQL_ATTACHMENTS, GOLDEN_USER,
+} from "./search-sql-golden.js";
 
 const pool = new pg.Pool({ connectionString: "postgres://u:p@127.0.0.1:1/none" });
 const db = createDb(pool);
@@ -107,10 +110,50 @@ describe("#93 notes/search-sql", () => {
     expect(params).toContain("50%");
   });
   // #93: the bodyOnly/page options
-  it("without the new options, toSQL() is byte-identical to the golden captured before paging was added (the MCP SQL is unchanged)", () => {
+  it("without the new options, toSQL() is byte-identical to the golden (the MCP SQL is unchanged)", () => {
     const { sql, params } = buildFullTextQuery(db, { userId: GOLDEN_USER, query: "q", limit: 20 }).toSQL();
     expect(sql).toBe(GOLDEN_SQL);
     expect(params).toEqual(GOLDEN_PARAMS);
+  });
+  it("#664 includeAttachments: true is byte-identical to its golden, for one and for several keywords", () => {
+    const one = buildFullTextQuery(db, { userId: GOLDEN_USER, query: "q", limit: 20, includeAttachments: true }).toSQL();
+    expect(one.sql).toBe(GOLDEN_SQL_ATTACHMENTS);
+    expect(one.params).toEqual(GOLDEN_PARAMS_ATTACHMENTS);
+    const multi = buildMultiTermNoteSearchQuery(db, { userId: GOLDEN_USER, terms: GOLDEN_MULTI_TERMS, mode: "all", limit: 20, includeAttachments: true }).toSQL();
+    expect(multi.sql).toBe(GOLDEN_MULTI_SQL_ATTACHMENTS);
+    expect(multi.params).toEqual(GOLDEN_MULTI_PARAMS_ATTACHMENTS);
+  });
+  it("#664 several keywords without includeAttachments are byte-identical to their golden", () => {
+    const { sql, params } = buildMultiTermNoteSearchQuery(db, { userId: GOLDEN_USER, terms: GOLDEN_MULTI_TERMS, mode: "all", limit: 20 }).toSQL();
+    expect(sql).toBe(GOLDEN_MULTI_SQL);
+    expect(params).toEqual(GOLDEN_MULTI_PARAMS);
+  });
+  it("#664 includeAttachments omitted and false are byte-identical, in all four builders", () => {
+    const ids = [randomUUID()];
+    const dialect = new PgDialect();
+    expect(buildFullTextQuery(db, { userId: USER, query: "q", limit: 20, includeAttachments: false }).toSQL())
+      .toEqual(buildFullTextQuery(db, { userId: USER, query: "q", limit: 20 }).toSQL());
+    expect(buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["q", "r"], mode: "any", limit: 20, includeAttachments: false }).toSQL())
+      .toEqual(buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["q", "r"], mode: "any", limit: 20 }).toSQL());
+    expect(dialect.sqlToQuery(buildSearchMatchesQuery({ query: "q", ids, includeAttachments: false })))
+      .toEqual(dialect.sqlToQuery(buildSearchMatchesQuery({ query: "q", ids })));
+    expect(dialect.sqlToQuery(buildMultiTermSearchMatchesQuery({ terms: ["q", "r"], ids, includeAttachments: false })))
+      .toEqual(dialect.sqlToQuery(buildMultiTermSearchMatchesQuery({ terms: ["q", "r"], ids })));
+  });
+  it("#664 without includeAttachments every builder keeps the note-only source condition on note_search_sections", () => {
+    const ids = [randomUUID()];
+    const dialect = new PgDialect();
+    const texts = [
+      buildFullTextQuery(db, { userId: USER, query: "q", limit: 20 }).toSQL().sql,
+      buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["q", "r"], mode: "any", limit: 20 }).toSQL().sql,
+      dialect.sqlToQuery(buildSearchMatchesQuery({ query: "q", ids })).sql,
+      dialect.sqlToQuery(buildMultiTermSearchMatchesQuery({ terms: ["q", "r"], ids })).sql,
+    ];
+    for (const t of texts) {
+      const scans = t.split(`from "note_search_sections"`).length - 1;
+      expect(scans).toBeGreaterThanOrEqual(1);
+      expect(t.split(`"note_search_sections"."source_kind" = 'note'`).length - 1).toBe(scans);
+    }
   });
   it("no options, bodyOnly: false, and page: undefined are byte-identical", () => {
     const base = buildFullTextQuery(db, { userId: USER, query: "q", limit: 20 }).toSQL();
@@ -167,7 +210,8 @@ describe("#93 notes/search-sql", () => {
     });
     buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["one", "two"], mode: "all", limit: 10 });
     const { sql, params } = first.toSQL();
-    expect(countUnionAll(sql)).toBe(2);
+    // Two join the three visibility branches; one joins referenced file names to the sections in body_hits (#664).
+    expect(countUnionAll(sql)).toBe(3);
     expect(sql.split(`from "note_search_sections"`).length - 1).toBe(1);
     expect(sql).toContain(`"body_hits"`);
     expect(sql).toContain(`bool_or(`);
