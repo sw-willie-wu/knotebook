@@ -1,5 +1,5 @@
 {
-  "id": "ebf181c9-373c-4a6f-b675-e0441ac0dc67",
+  "id": "08e6be98-1aaa-41df-8a03-442992c38c95",
   "prevId": "a60874c7-aeac-48e7-a9dc-1539ee725ed3",
   "version": "7",
   "dialect": "postgresql",
@@ -627,24 +627,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "attachment_extractions_pending_idx": {
-          "name": "attachment_extractions_pending_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"attachment_extractions\".\"status\" = 'pending'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "attachment_extractions_upload_id_uploads_id_fk": {
           "name": "attachment_extractions_upload_id_uploads_id_fk",

@@ -5132,7 +5132,6 @@ describe("0060_agent-notification-reads", () => {
 describe("0061_attachment-extractions", () => {
   const TAG = "0061_attachment-extractions";
   const PREV_TAG = "0060_agent-notification-reads";
-  const NAME = "attachment_extractions_pending_idx";
 
   it("existing site settings and uploads are kept, and no extraction rows are created", async () => {
     const { pool, db } = await freshEmptyDb();
@@ -5146,19 +5145,5 @@ describe("0061_attachment-extractions", () => {
     expect((await pool.query(`select trash_retention_days, attachment_ocr_mode from site_settings`)).rows).toEqual([{ trash_retention_days: 9, attachment_ocr_mode: "sidecar" }]);
     expect((await pool.query(`select count(*)::int as n from uploads`)).rows[0].n).toBe(1);
     expect((await pool.query(`select count(*)::int as n from attachment_extractions`)).rows[0].n).toBe(0);
-  });
-
-  it("schema.ts, the snapshot and the DB agree on the pending partial index", async () => {
-    const { pool } = await freshDb();
-    const cfg = getTableConfig(attachmentExtractions);
-    const snap = snapshotLatest.tables["public.attachment_extractions"]!.indexes!;
-    const idx = cfg.indexes.find(i => i.config.name === NAME);
-    expect(idx).toBeDefined();
-    expect(idx!.config.unique).toBe(false);
-    expect(idx!.config.columns.map(c => (c as { name?: string }).name)).toEqual(["status"]);
-    expect(snap[NAME]?.isUnique).toBe(false);
-    expect(pgDialect.sqlToQuery(idx!.config.where!).sql).toBe(snap[NAME]!.where);
-    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'attachment_extractions' and indexname = $1`, [NAME]);
-    expect(rows[0]?.indexdef).toBe(`CREATE INDEX ${NAME} ON public.attachment_extractions USING btree (status) WHERE (status = 'pending'::text)`);
   });
 });

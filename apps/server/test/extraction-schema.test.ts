@@ -41,14 +41,6 @@ describe("attachment_extractions", () => {
     expect(rows).toEqual([{ chars: 0, pages_without_text: 0, attempts: 0, claimed_at: null, has_updated: true }]);
   });
 
-  it("has a partial index on pending rows", async () => {
-    const { pool } = await freshDb();
-    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'attachment_extractions' and indexname = 'attachment_extractions_pending_idx'`);
-    expect(rows[0]?.indexdef).toBe(
-      `CREATE INDEX attachment_extractions_pending_idx ON public.attachment_extractions USING btree (status) WHERE (status = 'pending'::text)`,
-    );
-  });
-
   it("deleting the upload removes the extraction row and its segments", async () => {
     const { pool } = await freshDb();
     const { upload } = await seedUpload(pool);

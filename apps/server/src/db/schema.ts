@@ -793,7 +793,6 @@ export const attachmentExtractions = pgTable(
       "attachment_extractions_truncated_reason_chk",
       sql`${t.truncatedReason} is null or ${t.truncatedReason} in ('max_pages', 'max_chars', 'max_segments', 'time')`,
     ),
-    index("attachment_extractions_pending_idx").on(t.status).where(sql`${t.status} = 'pending'`),
   ],
 );
 

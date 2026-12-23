@@ -40,5 +40,4 @@ CREATE TABLE "attachment_segments" (
 ALTER TABLE "site_settings" ADD COLUMN "attachment_ocr_mode" text DEFAULT 'sidecar' NOT NULL;--> statement-breakpoint
 ALTER TABLE "attachment_extractions" ADD CONSTRAINT "attachment_extractions_upload_id_uploads_id_fk" FOREIGN KEY ("upload_id") REFERENCES "public"."uploads"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attachment_segments" ADD CONSTRAINT "attachment_segments_upload_fk" FOREIGN KEY ("upload_id") REFERENCES "public"."attachment_extractions"("upload_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "attachment_extractions_pending_idx" ON "attachment_extractions" USING btree ("status") WHERE "attachment_extractions"."status" = 'pending';--> statement-breakpoint
 ALTER TABLE "site_settings" ADD CONSTRAINT "site_settings_attachment_ocr_mode_chk" CHECK ("site_settings"."attachment_ocr_mode" in ('off', 'sidecar', 'model'));
