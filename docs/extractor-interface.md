@@ -10,7 +10,7 @@ The server makes two kinds of request: `GET /v1/health` and `POST /v1/extract`. 
 
 - **Authentication.** Every request, the health check included, carries `Authorization: Bearer <EXTRACTOR_SECRET>`. Answer `401` to anything else.
 - **Connections.** The server opens a new connection for every request and sends one request on it.
-- **Read the whole body before you answer.** When you answer early (`401`, `413`, `415`, `503`), read the rest of the request body first, or discard it. If you close the connection with bytes still unread, the server can see a dropped connection instead of your answer, and counts that as a failed try (see the error table below). The bundled extractor reads and discards the body before an early answer.
+- **Read the whole body before you answer.** When you answer early (`401`, `413`, `415`, `503`), read the rest of the request body first, or discard it. If you close the connection with bytes still unread, the server can see a dropped connection instead of your answer, and counts that as a failed try (see the error table below). The bundled extractor reads and discards the rest of a body up to its largest accepted request size (16 MiB by default) before an early answer. For a larger body it sends the answer, stops sending, and keeps reading until the declared length has arrived or 5 seconds have passed, then closes.
 - **Bodies.** Every answer is JSON with the top-level field `"schema_version": 1`, error answers included.
 - **One file at a time.** The server sends one extraction at a time and waits for its answer before the next. It sends health checks meanwhile, and those must be answered: the bundled extractor answers them without waiting for the file. Files come newest upload first.
 - **Base URL.** `EXTRACTOR_URL` is `http://` or `https://` with a host and an optional port, and no path. The server adds `/v1/health` and `/v1/extract` to it.
@@ -137,7 +137,7 @@ An error answer looks like this. For `413`, `415` and `422` it must include `too
 
 A connection that can't be made at all doesn't count against the file. A file marked **Failed** or **Unsupported format** isn't sent again until `extractor_version` changes, or, if it has parts with `source` `none`, an admin presses **Recognise scanned pages again**. A file that had text before keeps it when a later try fails.
 
-The codes the bundled extractor uses for `422` are `unreadable`, `encrypted`, `limits_exceeded`, `timeout` (no text at all before the time limit; Word, PowerPoint, Excel and text files only, since a PDF's first page always starts and a PDF out of time ends as `partial` or `worker_killed`) and `worker_killed` (stopped by its memory or time limit).
+The codes the bundled extractor uses for `422` are `unreadable`, `encrypted`, `limits_exceeded`, `timeout` (no text at all before the time limit; Word, PowerPoint, Excel and text files only, and a PDF only when opening it has already used 90 % of the time limit; a PDF whose first page has started ends as `partial` or `worker_killed`) and `worker_killed` (stopped by its memory or time limit).
 
 ## `POST /v1/render`
 

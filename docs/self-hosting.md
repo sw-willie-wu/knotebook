@@ -488,7 +488,7 @@ What it does:
 - **Which files.** Attachments uploaded to notes, of a type the running image reads (see [Images and file types](#images-and-file-types)). Files in a space's library and attachments of notes in the trash are not extracted.
 - **When.** A few seconds after an upload, and otherwise every 30 seconds while the extractor is connected. Files are done one at a time, newest upload first. When you first turn the extractor on, every attachment already on the site is waiting, so working through them can take a long time.
 - **Where the text goes.** Into the database, in the tables `attachment_extractions` and `attachment_segments` (one row per page, slide, sheet or section). It is deleted with its attachment, is copied with it when a note is copied, and doesn't count toward storage quotas.
-- **Progress.** The Plugins page counts attachments that are **Not yet extracted**, **Extracted**, **Partly extracted** (cut short by one of the limits below, or with a page OCR failed on or a part over 100,000 characters cut), **Failed** and **Unsupported format**. A file that failed is not tried again on its own; see [What extracts a file again](#what-extracts-a-file-again).
+- **Progress.** The Plugins page counts attachments that are **Not yet extracted**, **Extracted**, **Partly extracted** (cut short by one of the limits below, or with a page OCR failed on or a part over 100,000 characters cut), **Failed** and **Unsupported format**. **Unsupported format** counts files the extractor refused when they were sent to it; `app` sends only types the running extractor says it reads, so with the bundled images this count normally stays at 0. Attachments of types the extractor doesn't read at all, such as `.doc`, `.odt` or images, appear in no count. A file that failed is not tried again on its own; see [What extracts a file again](#what-extracts-a-file-again).
 
 ### Turning it on
 
@@ -507,10 +507,10 @@ What it does:
 
    `COMPOSE_PROFILES=extractor` makes `docker compose` start the `extractor` service, which is in the `extractor` profile of `docker-compose.yml`. `EXTRACTOR_URL` tells `app` where it is. The one `EXTRACTOR_SECRET` line serves both: `app` reads it from `.env`, and `docker-compose.yml` passes it to the extractor. It must be at least 32 visible ASCII characters with no spaces; `openssl rand -hex 32` gives 64.
 2. For the OCR image, also add `EXTRACTOR_IMAGE_SUFFIX=-ocr` (see [Images and file types](#images-and-file-types)).
-3. Run `docker compose pull` and `docker compose up -d`.
+3. With a release's files, run `docker compose pull extractor` and `docker compose up -d`; `pull extractor` downloads only the extractor image, where a bare `docker compose pull` would download the `app` and `db` images again too. With a clone, run `docker compose up -d --build` instead, which builds the extractor from `apps/extractor` (see [Images and file types](#images-and-file-types)); `docker compose pull` fails there for any release that has no published extractor image yet.
 4. Check it (see [Checking that it works](#checking-that-it-works)).
 
-To turn it off, run `docker compose rm --stop --force extractor` while the lines are still there, then remove them and run `docker compose up -d`. The text extracted so far stays in the database.
+To turn it off, run `docker compose rm --stop --force extractor` while the lines are still there, then remove them and run `docker compose up -d`. The text extracted so far stays in the database, where nothing reads it while the extractor is off. There is no setting or command to delete it: an attachment's text is deleted only with the attachment's row, when its note is permanently deleted (removing the attachment from the note doesn't delete it).
 
 `app` reads only `EXTRACTOR_URL` and `EXTRACTOR_SECRET`, both or neither: with only one of them set, a URL that isn't `http(s)://host[:port]` (no path, query, fragment or user name), or a secret that is too short or has spaces or non-ASCII characters, the server doesn't start and says why. With the profile on and `EXTRACTOR_SECRET` unset, the extractor exits at once with `knotebook-extractor: EXTRACTOR_SECRET is not set` in its log, and Docker restarts it over and over.
 
@@ -548,7 +548,7 @@ Four limits on the Plugins page apply to extraction. They are site limits like t
 | Most extracted text per file | 1,048,576 characters (UTF-16 code units) | 65,536–4,194,304 |
 | Extraction time limit | 600 seconds | 10–3600 seconds |
 
-The largest file can only be lowered (attachments are at most 10 MiB anyway); the other three can be raised. A change applies from the next file to be extracted, and the file being extracted keeps the values it started with. A file larger than the limit fails as `too_large`. The page limit counts PDF pages and PowerPoint slides; Word sections, sheets and text files aren't limited by it. The extractor stops at the page limit, the text limit or the time limit, keeps what it has and marks the file **Partly extracted** (a Word, PowerPoint, Excel or text file with no text at all by the time limit fails as `timeout`; a PDF's first page always starts, so a PDF ends as **Partly extracted** or `worker_killed`). It starts no new page, slide, sheet or section once 90 % of the time limit has passed, and in a PDF no new page when less time is left than one and a half times its slowest page so far. If the time limit still runs out during a page, the worker is stopped and the file fails as `worker_killed`, losing the text of its earlier pages (text stored for it from before is kept).
+The largest file can only be lowered (attachments are at most 10 MiB anyway); the other three can be raised. A change applies from the next file to be extracted, and the file being extracted keeps the values it started with. A file larger than the limit fails as `too_large`. The page limit counts PDF pages and PowerPoint slides; Word sections, sheets and text files aren't limited by it. The extractor stops at the page limit, the text limit or the time limit, keeps what it has and marks the file **Partly extracted** (a Word, PowerPoint, Excel or text file with no text at all by the time limit fails as `timeout`; a PDF fails as `timeout` only when opening it has already used 90 % of the time limit; once its first page has started, it ends as **Partly extracted** or `worker_killed`). It starts no new page, slide, sheet or section once 90 % of the time limit has passed, and in a PDF no new page when less time is left than one and a half times its slowest page so far. If the time limit still runs out during a page, the worker is stopped and the file fails as `worker_killed`, losing the text of its earlier pages (text stored for it from before is kept).
 
 ### What extracts a file again
 
@@ -616,8 +616,9 @@ Pages with less text are faster. For long scans, raise the time limit (up to an 
 
 ### Network
 
-The extractor is only on the `extractor` network, which `docker-compose.yml` makes `internal`: it has no route to the internet or to other Docker networks, and `app` reaches it over that network by its service name. It publishes no port. Two things it does not prevent:
+The extractor is only on the `extractor` network, which `docker-compose.yml` makes `internal`: it has no route to the internet or to other Docker networks, and `app` reaches it over that network by its service name. It publishes no port. Three things it does not prevent:
 
+- **The extractor can reach `app`**, which is on the same network: `app`'s port 3000 answers it as it answers anyone, so its API still needs a signed-in session or a token.
 - **The Docker host can reach the extractor**, at its address on that network.
 - **The extractor can reach the Docker host's own address on that network**, and so any service on the host that listens on all interfaces (`0.0.0.0`), including ports other containers publish that way. If the host runs something that shouldn't be reachable from there, have it listen on specific addresses, or block the network's bridge interface in the host's firewall.
 
