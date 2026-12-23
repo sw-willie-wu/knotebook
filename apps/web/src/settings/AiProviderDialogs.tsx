@@ -1,22 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { AdminAiProviderDto } from "@knotebook/shared";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Select } from "@/components/ui/select";
 import { useCreateAiProvider, useDeleteAiProvider, usePatchAiProvider } from "@/api/adminAi";
 import { Button } from "@/components/ui/button";
 import { Pencil, Trash } from "@/components/ui/icons";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { errorMessage } from "./ai-error-message";
 import "@/i18n/management-strings";
@@ -314,31 +306,16 @@ export function DeleteProviderDialog({ provider }: { provider: AdminAiProviderDt
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <RowIconButton label={t("settings.ai.delete")} tone="destructive" icon={<Trash className="h-4 w-4" />} />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("settings.ai.deleteProviderTitle")}</DialogTitle>
-          <DialogDescription>{t("settings.ai.deleteProviderDescription", { name: provider.name })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={() => void handleConfirm()}
-            disabled={deleteProvider.isPending}
-          >
-            {t("settings.ai.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<RowIconButton label={t("settings.ai.delete")} tone="destructive" icon={<Trash className="h-4 w-4" />} />}
+      title={t("settings.ai.deleteProviderTitle")}
+      description={t("settings.ai.deleteProviderDescription", { name: provider.name })}
+      confirmLabel={t("settings.ai.delete")}
+      variant="destructive"
+      confirmDisabled={deleteProvider.isPending}
+      onConfirm={() => void handleConfirm()}
+    />
   );
 }

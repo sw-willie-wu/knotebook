@@ -7,16 +7,8 @@ import { ApiFail } from "@/api/client";
 import { useGroupMembers, useRemoveMember, useRenameGroup } from "@/api/groups";
 import { useSession } from "@/auth/useSession";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { SettingsGroup, SettingsPage } from "@/settings/SettingsLayout";
 import { DeleteGroupDialog } from "./DeleteGroupDialog";
@@ -106,27 +98,21 @@ function ConfirmSection({
 
   return (
     <SettingsGroup title={title} description={description}>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-          {confirm}
-        </Button>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{dialogTitle}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                {t("home.cancel")}
-              </Button>
-            </DialogClose>
-            <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={pending}>
-              {confirm}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        trigger={
+          <Button type="button" variant="outline">
+            {confirm}
+          </Button>
+        }
+        title={dialogTitle}
+        description={description}
+        confirmLabel={confirm}
+        variant="destructive"
+        confirmDisabled={pending}
+        onConfirm={() => void handleConfirm()}
+      />
     </SettingsGroup>
   );
 }

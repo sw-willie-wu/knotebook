@@ -8,6 +8,7 @@
       "columns": "Columns",
       "sidebar": "Sidebar",
       "presentation": "Presentation",
+      "comments": "Comments",
       "ai": "AI",
       "mouse": "Mouse"
     },
@@ -35,7 +36,7 @@
     "items": {
       "search": {
         "name": "Search notes",
-        "desc": "Moves the cursor to the search box in the sidebar. On a narrow screen it opens the sidebar first."
+        "desc": "Moves the cursor to the search box in the sidebar. On a narrow window, or while the sidebar is hidden, it opens the sidebar over the note first."
       },
       "searchClear": {
         "name": "Clear the search",
@@ -80,6 +81,14 @@
       "knowledgeInfo": {
         "name": "Knowledge info",
         "desc": "Type it in a heading of any level to open that heading's knowledge info form. You can also choose “Knowledge info…” in the ⋮⋮ menu next to the heading. Headings inside columns or nested under another block don't offer it."
+      },
+      "mathBlock": {
+        "name": "Formula",
+        "desc": "Type /math to insert a formula, then click it to write the LaTeX. Or type three backticks and math in an empty paragraph and press Enter or Space to open its source at once. Esc draws it."
+      },
+      "mermaidFence": {
+        "name": "Diagram",
+        "desc": "Type three backticks and mermaid in an empty paragraph and press Enter or Space. The diagram's source opens so you can write the Mermaid text; Esc draws it."
       },
       "heading": {
         "name": "Headings",
@@ -209,6 +218,10 @@
         "name": "Leave the presentation",
         "desc": "Goes back to the note."
       },
+      "commentSend": {
+        "name": "Send a comment",
+        "desc": "In the comment box, Enter sends the comment and Shift Enter starts a new line."
+      },
       "aiSelect": {
         "name": "Run an AI action",
         "desc": "In a note you can edit, select some text and click the AI button on the toolbar to run an AI action your site has set up."
@@ -243,6 +256,7 @@
     "nav": {
       "tour": "Feature tour",
       "whatsNew": "What's new",
+      "features": "Features",
       "shortcuts": "Keyboard shortcuts"
     },
     "tour": {
@@ -251,20 +265,84 @@
       "start": "Start tour"
     },
     "whatsNew": {
-      "heading": "New in v{{version}}",
-      "empty": "Nothing new to highlight in this version.",
+      "heading": "v{{version}}",
+      "empty": "Nothing new to highlight.",
+      "seeTopic": "More under Features: {{name}}",
+      "older": "Earlier versions:",
+      "changelog": "Changelog",
+      "releases": "GitHub releases",
       "items": {
         "references": {
           "title": "List what a note draws on",
-          "desc": "Open References with the button next to the note (on a phone, from its ⋮ menu). If you can edit the note, pick notes from the same space, upload a file, add a web link, or pick files and links from the space's library when it is your own or your group's. Removing a reference only takes it off this note; it deletes nothing. Files and links are kept in the space's library, under Settings → References and on a group's References page. Agents connected over MCP can read a note's references and, with write access, add and remove them."
+          "desc": "List the notes, files and links a note draws on, from the References button next to the note. More under Features."
         },
         "browserNotifications": {
           "title": "Get browser notifications",
-          "desc": "Turn on Show notifications on this device in Settings → Account info, or answer the question in the bell, and new notifications also appear as notifications from your browser, even when Knotebook isn't open. Several notifications from one action arrive as one, nothing is shown while Knotebook is in front of you, and notifications for your agents are a separate switch. It needs the site on HTTPS; on iPhone and iPad, add Knotebook to the Home Screen first."
+          "desc": "New notifications can also appear as browser notifications. Turn them on in Settings → Account info."
         },
         "copyButton": {
           "title": "Copy code, diagrams and formulas",
-          "desc": "Point at a code block, a Mermaid diagram or a formula and press the copy button in its top-right corner: it copies the code without the language name, the diagram's source or the formula's LaTeX, and shows Copied for a moment. On a touch screen the button is always shown, and people who can only read the note have it too."
+          "desc": "Code blocks, Mermaid diagrams and formulas now have a copy button in their top-right corner."
+        },
+        "tableImages": {
+          "title": "Images in table cells",
+          "desc": "A table cell can hold images: paste, drop, or type / and pick Image."
+        },
+        "math": {
+          "title": "Formulas in notes",
+          "desc": "Type /math to write a formula in LaTeX."
+        },
+        "shareNotices": {
+          "title": "Hear when a note is shared with you",
+          "desc": "The bell now tells you when a note is shared with you, and when you lose access to a shared one."
+        },
+        "knowledgeStatus": {
+          "title": "Knowledge has a status",
+          "desc": "Type /info in a heading to mark knowledge Verified, Needs review or Outdated. More under Features."
+        },
+        "comments": {
+          "title": "Comments, mentions and the bell",
+          "desc": "Comment on a note or a passage and mention people with @name. The Comments button in the note's corner opens the thread; the bell shows replies. More under Features."
+        },
+        "fileBlocks": {
+          "title": "Audio, video, PDFs and other files in notes",
+          "desc": "Drop or paste audio, video, PDF, Office or text files into a note to make a file block."
+        },
+        "searchKeywords": {
+          "title": "Search with several keywords",
+          "desc": "Search with several keywords separated by spaces, or put a phrase in double quotes."
+        }
+      }
+    },
+    "fullGuide": "Full guide",
+    "features": {
+      "topics": {
+        "knowledge": {
+          "name": "Knowledge info",
+          "lines": {
+            "status": "Type /info in a heading to give it a status: Verified, Needs review or Outdated. A small icon after the heading shows it: a green check, an amber exclamation mark or a red slash.",
+            "fields": "Point at the icon (tap it on a phone) to read the card. Besides the status you can note When to read, Conclusion, Basis, Last verified and, for Outdated knowledge, Replaced by. All of them are optional.",
+            "index": "A folder row, a group row and the My notes title show an index button when you point at them (always shown on a touch screen), and a folder's or group's ⋮ menu has Open index. They appear only where there is knowledge.",
+            "admin": "A site admin chooses which fields are used, and can add custom ones, in Site admin → Knowledge fields."
+          }
+        },
+        "references": {
+          "name": "References and libraries",
+          "lines": {
+            "what": "References list what a note draws on: other notes of the same space, files and web links.",
+            "add": "Open References with the button in the note's lower-right corner (on a phone, ⋮ → References). If you can edit the note, pick notes, upload a file or add a link. Members of the space's library (your own, or your group's) can also pick files and links from it.",
+            "remove": "Removing a reference only takes it off this note. It never deletes the note, file or link.",
+            "library": "A space's files and links are kept in its library: Settings → References for your own notes, a group's References page for a group. Library files count toward the space's storage."
+          }
+        },
+        "comments": {
+          "name": "Comments and notifications",
+          "lines": {
+            "thread": "Comments are a conversation about a note, kept apart from its text. Open them with the Comments button in the note's lower-right corner (on a phone, ⋮ → Comments).",
+            "passage": "To comment on a passage, select the text and press Comment in the toolbar (not available on a phone, which has no selection toolbar). Type @ and a name to mention a person; @name/label mentions one of their agents.",
+            "keys": "In the comment box, Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line, and Send sends.",
+            "notifications": "The bell shows mentions, replies, shares and finished uploads. Settings → Account info can also show new ones as notifications from your browser."
+          }
         }
       }
     }

@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { BlockNoteEditor } from "@blocknote/core";
 import { withCollaboration } from "@blocknote/core/yjs";
@@ -466,6 +466,125 @@ describe("typed $$", () => {
     const col = editor.document[0]!.children[0]!;
     expect(col.children.map((x: { type: string }) => x.type)).toEqual(["math", "paragraph"]);
     editor.document[0]!.children[0]!.children.forEach((b: { id: string }) => consumeMathEdit(b.id));
+  });
+});
+
+// Typed quickly, the fence and its conversion used to be one undo step (Yjs merges changes within `captureTimeout`), so one Ctrl+Z lost the typed text.
+// `captureTimeout` is set to infinity so every change merges unless something stops capturing: the outcome doesn't depend on how fast the test runs.
+describe("a typed math fence is its own undo step", () => {
+  function fastNote(): { editor: AnyEditor; view: AnyView; manager: Y.UndoManager } {
+    const { editor, view } = emptyNote();
+    const manager = collabUndoManager(editor)!;
+    manager.captureTimeout = Number.POSITIVE_INFINITY;
+    // The note's setup is a step of its own.
+    manager.stopCapturing();
+    return { editor, view, manager };
+  }
+
+  it("```math + Enter: the first undo brings the typed text back, the second clears it, and redo replays both", () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "```math");
+    pressEnter(view);
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("```math");
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("");
+
+    manager.redo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("```math");
+    manager.redo();
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+  });
+
+  it("```math + space: the first undo brings the typed text back, without the space that triggered it", () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "```math ");
+    expect(types(editor)[0]).toBe("math");
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("```math");
+  });
+
+  it("typing right after the conversion is a step of its own", async () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "```math ");
+    // A real keystroke is a separate task; the boundary after the conversion is set in a microtask.
+    await Promise.resolve();
+    typeString(view, "abc");
+    expect(types(editor)).toEqual(["math", "paragraph"]);
+    manager.undo();
+    expect(types(editor)[0]).toBe("math");
+    expect(editor.document.map(textOf).join("")).toBe("");
+    manager.undo();
+    expect(types(editor)).toEqual(["paragraph"]);
+    expect(textOf(editor.document[0]!)).toBe("```math");
+  });
+
+  it("a peer's plain text that completes the fence under the local caret does not stop capturing", async () => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const a = mount(docA);
+    a.replaceBlocks(a.document, [{ type: "paragraph" }]);
+    a.setTextCursorPosition(a.document[0]!, "start");
+    const viewA = a.prosemirrorView;
+    viewA.dispatch(viewA.state.tr.insertText("```math"));
+    const b = mount(docB, false);
+    Y.applyUpdate(docB, Y.encodeStateAsUpdate(docA));
+    b.setTextCursorPosition(b.document[0]!, "end");
+    const viewB = b.prosemirrorView;
+    viewB.dispatch(viewB.state.tr.insertText(" "));
+    const stop = vi.spyOn(collabUndoManager(a)!, "stopCapturing");
+    Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB), "remote");
+    await Promise.resolve();
+    expect(a.prosemirrorView.state.doc.textContent).toBe("```math ");
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("a codeBlock(math) from a peer does not stop capturing", async () => {
+    const docA = new Y.Doc();
+    const docB = new Y.Doc();
+    const a = mount(docA);
+    const b = mount(docB, false);
+    b.replaceBlocks(b.document, [{ type: "codeBlock", props: { language: "math" } }]);
+    const stop = vi.spyOn(collabUndoManager(a)!, "stopCapturing");
+    Y.applyUpdate(docA, Y.encodeStateAsUpdate(docB), "remote");
+    await Promise.resolve();
+    expect(a.document.some((x: { type: string }) => x.type === "math")).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("a code block switched to math through the language menu does not stop capturing", async () => {
+    const { editor, view, manager } = fastNote();
+    typeString(view, "```js ");
+    const stop = vi.spyOn(manager, "stopCapturing");
+    editor.updateBlock(editor.document[0]!, { props: { language: "math" } });
+    typeString(view, "x");
+    await Promise.resolve();
+    expect(editor.document[0]!.type).toBe("codeBlock");
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("a non-collaborative editor (no UndoManager) still converts", async () => {
+    const editor = BlockNoteEditor.create({
+      schema: noteSchema,
+      _tiptapOptions: { extensions: [createMermaidFenceExtension(), createMathFenceExtension()] },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the schema generic triple, as in `mount()`
+    } as any) as AnyEditor;
+    editors.push(editor);
+    editor.mount(document.body.appendChild(document.createElement("div")));
+    editor.replaceBlocks(editor.document, [{ type: "paragraph" }]);
+    editor.setTextCursorPosition(editor.document[0]!, "start");
+    expect(collabUndoManager(editor)).toBeUndefined();
+    const view = editor.prosemirrorView;
+    typeString(view, "```math");
+    pressEnter(view);
+    await Promise.resolve();
+    expect(types(editor)[0]).toBe("math");
   });
 });
 

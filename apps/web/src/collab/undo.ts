@@ -40,6 +40,25 @@ export function collabUndoManager(
   return (plugin?.getState(editor.prosemirrorState) as YUndoPluginState | undefined)?.undoManager;
 }
 
+/**
+ * The same manager for code that only has an `EditorState`, such as a ProseMirror plugin's `appendTransaction`. Matches the plugin by its key
+ * string rather than importing `yUndoPluginKey`, for the reason above. prosemirror-state names a second `PluginKey` of the same name with a
+ * numeric suffix (`y-undo$`, `y-undo$1`), which a duplicated y-prosemirror copy would use, so the suffix is accepted (as for `y-sync$` in
+ * `mermaid-fence.ts`, where it is only best-effort).
+ */
+export function collabUndoManagerOfState(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- EditorState can't be imported: prosemirror-state isn't an apps/web dependency
+  state: any,
+): UndoManager | undefined {
+  const plugins = (state?.plugins ?? []) as ReadonlyArray<{ key?: string; getState(state: unknown): unknown }>;
+  for (const candidate of plugins) {
+    if (typeof candidate.key !== "string" || !/^y-undo\$\d*$/.test(candidate.key)) continue;
+    const manager = (candidate.getState(state) as YUndoPluginState | undefined)?.undoManager;
+    if (manager) return manager;
+  }
+  return undefined;
+}
+
 // Idempotent (`trackedOrigins` and lib0 `Observable.on` are Sets), so the first mount needs no destroyed check.
 export function armCollabUndoManager(manager: UndoManager): void {
   // Without it undo works but redo is dead: undo's origin is the manager itself, and an untracked origin makes the handler return early.

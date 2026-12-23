@@ -1,8 +1,8 @@
 # Help and the feature tour
 
-The **Help** window has three kinds of pages: a **Feature tour** that walks you through Knotebook on a
-sample note, **What's new** (what the current version added), and the **Keyboard shortcuts**, sorted into groups
-(General, Typing triggers, Markdown shortcuts and so on). Nothing in it starts or opens by itself.
+The **Help** window has four kinds of pages: a **Feature tour** that walks you through Knotebook on a
+sample note, **What's new** (what the last three releases added), short guides to some **Features**, and the **Keyboard shortcuts**, sorted into groups
+(General, Typing triggers, Markdown shortcuts, Comments and so on). Nothing in it starts or opens by itself.
 
 ## Opening Help
 
@@ -16,15 +16,21 @@ page. When the sidebar is folded away (windows narrower than 1280 px, or hidden 
 It doesn't open while another dialog or menu is open, during a presentation, or on pages without the
 sidebar (sign-in, public notes).
 
-The left column lists **Feature tour**, **What's new** and, under **Keyboard shortcuts**, the groups. On a narrow
+The left column lists **Feature tour**, **What's new**, then under **Features** the topics and under **Keyboard shortcuts** the groups. On a narrow
 screen the list and the page take turns, and a back button returns to the list. A group that doesn't apply
 to your site isn't listed: the AI group isn't shown when no AI action is set up.
 
 ## What's new
 
-The page is titled **New in vX.Y.Z** and lists the features that version added, each with a short
-description. The version in the title comes from the list itself, not from the version of the app you are running. Some entries are only for site admins (the site limits, for example); other people don't see them.
-When a version has nothing to point out, the page says "Nothing new to highlight in this version."
+The page lists the last three releases, newest first. Each has a heading with its version (v0.21.0, for example) and the features it added that are worth pointing out, each with a short
+description. Some entries are only for site admins (the site limits, for example); other people don't see them, and a release left with no entry you can see isn't listed. An entry can have a
+link to the matching **Features** topic and a **Full guide** link to its page in `docs/`. Below the releases, **Changelog** and **GitHub releases** lead to the earlier versions.
+The versions come from the list itself, not from the version of the app you are running. When there is nothing to point out, the page says "Nothing new to highlight."
+
+## Features
+
+Under **Features** the Help window has one short guide for each of these topics: [Knowledge info](knowledge.md), [References and space libraries](references.md) and [Comments and notifications](comments.md). Each is a few lines
+saying what the feature is and where to open it, and ends with a **Full guide** link to the page in `docs/` that covers it in full (the link opens in a new tab). The topics are listed and chosen like the shortcut groups, and on a narrow screen the list and the page take turns the same way.
 
 ## The feature tour
 
@@ -37,8 +43,8 @@ a heading, bulleted and numbered lists, to-dos, a quote, a code block, a link to
 Mermaid diagram and a table, plus, only when your site has an AI action, one sentence for the AI stop. The tour
 works on that note only; it doesn't change your other notes.
 
-The sample note's heading carries [knowledge info](knowledge.md) (when to read it, a one-line conclusion, current, and
-verified on the day you start the tour), so its status icon shows a green check. Because of that, as long as the sample
+The sample note's heading carries [knowledge info](knowledge.md) (when to read it, a one-line conclusion, and the status **Verified**
+with the day you start the tour as its last verified date), so its status icon shows a green check. Because of that, as long as the sample
 note is in **My notes** it is listed in the My notes [knowledge index](knowledge.md#the-index), and the **My notes** title
 has an index button (shown when you point at the title, always on a touch screen); once the note is in the trash it leaves
 the index again. The tour creates no tag: the Tags stop points at the menu where tags are added instead of tagging the
@@ -54,13 +60,13 @@ shows "n / N", **Back** and **Next**; the first stop has **Skip feature tour** i
 | Folders | The button that creates a folder, and **Move to…** in a note's `⋮` menu |
 | Search | The search box, and Ctrl+K (⌘K on a Mac) |
 | Share and more | **Share**, the width button next to it (Standard, Wide, Full width; also under `⋮` → **Width**; not on a phone) and the `⋮` menu in the note header |
-| Version history | The version history button (bubbles hidden with the arrow button below them are shown again for this stop) |
-| Knowledge info | The status icon after the sample note's heading; the card names `/info` and the knowledge index |
+| Version history, comments and references | The round buttons in the note's lower-right corner (bubbles hidden with the arrow button below them are shown again for this stop); the card names the three panels they open. The comments and references buttons are highlighted when the note has them |
+| Knowledge info | The status icon after the sample note's heading; the card names `/info`, the three statuses (**Verified**, **Needs review**, **Outdated**) and the index buttons on folders, groups and the My notes title |
 | Tags | The `⋮` menu in the note header, which has **Add tag**; the card also names `/tag`, `#name` and a space on the note's first line (when that line is an ordinary paragraph), the tag row above the text, the dots and the filter in the sidebar, and `#` in the search box |
 | Link to another note | The `[[` menu, shown live |
 | Ask AI about a selection | A selected sentence and the AI button in the toolbar (only when your site has an AI action) |
 | Insert blocks with / | The `/` menu, shown live |
-| Forgot how something works? | The user menu, where Help is |
+| Forgot how something works? | The user menu, where Help is; the card says Help holds the feature tour, What's new, the Features guides and the shortcuts |
 
 Three of the sidebar stops (sections, folders and search) are left out while the sidebar's search box has
 text in it, because the sidebar then shows search results instead. The total in "n / N" leaves out the stops dropped this way.
@@ -72,7 +78,7 @@ between them:
 - It starts on the list, even when you started it from a note. **Lists of notes** (the phone's name for **Sidebar sections**)
   points at the row of tab icons, **New note** and **Search** at the round buttons at the bottom of the screen, and
   **Folders** at the New folder button in the My notes header.
-- Then it opens the sample note for **Share and more**, **Version history** (the `⋮` menu, which has **Version history** on a
+- Then it opens the sample note for **Share and more**, **Version history, comments and references** (the `⋮` menu, which has all three on a
   phone), **Knowledge info** (the status icon), **Tags** (the `⋮` menu again) and the `[[` and `/` stops.
 - It goes back to the list for the last stop, which points at your avatar at the top right: Help is in its menu.
 - The AI stop is left out: selecting text on a phone doesn't bring up the toolbar. "n / N" doesn't count it.
@@ -107,24 +113,22 @@ browser's Back button, for example), you stay where you went and only the tab is
 **If it can't start.** When the sample note can't be created, a message says so. When the first stop isn't up within 15
 seconds, a message says the tour couldn't start, and a sample note that was created but is still empty is moved to the trash.
 
-## Updating "New in this version"
+## Updating What's new and the Features guides
 
-For maintainers. The list lives in one file, `apps/web/src/components/shortcuts/release-highlights.ts`: a `version` and a list of
-`items`, each with an `id` and, for features only a site admin can use, `adminOnly: true`.
+For maintainers. What's new lives in one file, `apps/web/src/components/shortcuts/release-highlights.ts`: `RELEASE_HIGHLIGHTS`, a list of releases, newest first, each a `version` and a list of
+`items`. An item has an `id` and, optionally, `adminOnly: true` for features only a site admin can use, a `topic` (a Features topic to link to) and a `guide` (a page under `docs/`, anchor allowed, for a **Full guide** link).
 
-**In the pull request that adds a feature worth pointing out:**
+**In the release pull request**, add an entry for the release on top, with 2 to 4 of the most user-visible items from the CHANGELOG, and drop the oldest entry so three remain:
 
-1. Add the entry's English and Traditional Chinese `title` and `desc` to `apps/web/src/i18n/shortcuts.en.json` and
-   `apps/web/src/i18n/shortcuts.zh-TW.json`, under `helpGuide.whatsNew.items.<id>` (a test checks that both files have the same keys).
-2. Add the `id` to `items` in `release-highlights.ts`. If `version` is still the last released version, change it to the
-   next one and remove the last release's entries together with their strings.
+1. Add each item's English and Traditional Chinese `title` and `desc` to `apps/web/src/i18n/shortcuts.en.json` and
+   `apps/web/src/i18n/shortcuts.zh-TW.json`, under `helpGuide.whatsNew.items.<id>` (a test checks that both files have the same keys), and delete the strings of the items you dropped.
+2. Add the entry to `release-highlights.ts`. The newest `version` must be the version being released.
 
-The page lists every entry in the file by itself, so nothing else needs to change.
+The page lists every visible entry by itself, so nothing else needs to change.
 
-**In the release pull request**, What's new needs only `release-highlights.ts` and the strings. Make sure `version` is the version being
-released and delete the entries you don't want to show. If this release has nothing to point out, empty `items` (and delete
-the strings): the page then says "Nothing new to highlight in this version."
+`release-highlights.guard.test.ts` fails when a `version` isn't `X.Y.Z`, when the versions don't descend, when the newest is lower than the `version` in
+`apps/web/package.json` (the file wasn't updated when the release was prepared), when an item id is used twice, when an item is missing a string in
+either language or links to a `topic` or `guide` that doesn't exist, and when a string is left over for an item that is no longer listed. See [Releasing](releasing.md).
 
-`release-highlights.guard.test.ts` fails when `version` isn't `X.Y.Z`, when it is lower than the `version` in
-`apps/web/package.json` (the file wasn't updated when the release was prepared), when an entry is missing a string in
-either language, and when a string is left over for an entry that is no longer listed. See [Releasing](releasing.md).
+**The Features guides** live in `apps/web/src/components/shortcuts/features.ts`: each topic has an `id`, the docs page its **Full guide** link opens and the names of its 3 to 5 lines. The strings are under
+`helpGuide.features.topics.<id>` in the same two files. A change to a feature that has a guide updates its lines in the same pull request; a test checks that every line has both languages and that the docs page exists.

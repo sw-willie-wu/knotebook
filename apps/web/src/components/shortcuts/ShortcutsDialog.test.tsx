@@ -67,7 +67,7 @@ describe("ShortcutsDialog", () => {
   it("open=true: the dialog has a name and description, the content appears, the close button is named Close", async () => {
     render(ui(true, () => {}));
     const dialog = await screen.findByRole("dialog", { name: "Help" });
-    expect(dialog).toHaveAccessibleDescription("Feature tour, what is new in this version, and common keyboard shortcuts and typing triggers");
+    expect(dialog).toHaveAccessibleDescription("Feature tour, recent updates, feature guides, and common keyboard shortcuts and typing triggers");
     expect(await screen.findByText("stub shortcuts content")).toBeInTheDocument();
     expect(mockState.loaded).toBe(true);
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();

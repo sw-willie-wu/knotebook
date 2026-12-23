@@ -11,17 +11,7 @@ import {
 } from "@/api/adminAuth";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Copy, Trash } from "@/components/ui/icons";
 import { Plug } from "@/components/ui/icons-extra";
 import { RowIconButton } from "@/components/ui/row-icon-button";
@@ -83,42 +73,35 @@ function DisableProviderDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("admin.auth.disableTitle")}</DialogTitle>
-          <DialogDescription>{t("admin.auth.disableDescription")}</DialogDescription>
-        </DialogHeader>
-        {/* Admin-entered name: own text node, not interpolated into t(). */}
-        <p className="text-sm font-medium">{provider.displayName}</p>
-        {/* Same query key as the row's linked column, so on open the cache already holds the count from row load (isPending false): show
-            loading until the refetch finishes, so it stays a snapshot at open and never flashes a stale count (#247). */}
-        {impact.isPending || impact.isFetching ? (
-          <p className="text-sm text-muted-foreground">{t("admin.auth.impactLoading")}</p>
-        ) : impact.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {authErrorMessage(t, impact.error)}
-          </p>
-        ) : (
-          <div className="space-y-1 text-sm">
-            <p>{t("admin.auth.impactLinked", { number: impact.data.linkedUsers })}</p>
-            <p>{t("admin.auth.impactLockedOut", { number: impact.data.lockedOutUsers })}</p>
-            {!impact.data.issuerResolved && <p className="text-muted-foreground">{t("admin.auth.impactUnresolved")}</p>}
-            {impact.data.actingAdminLockedOut && <p className="text-destructive">{t("admin.auth.impactActingAdminLockedOut")}</p>}
-          </div>
-        )}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("admin.auth.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="brandDeep" onClick={() => void handleConfirm()} disabled={patch.isPending}>
-            {t("admin.auth.disableConfirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("admin.auth.disableTitle")}
+      description={t("admin.auth.disableDescription")}
+      cancelLabel={t("admin.auth.cancel")}
+      confirmLabel={t("admin.auth.disableConfirm")}
+      confirmDisabled={patch.isPending}
+      onConfirm={() => void handleConfirm()}
+    >
+      {/* Admin-entered name: own text node, not interpolated into t(). */}
+      <p className="text-sm font-medium">{provider.displayName}</p>
+      {/* Same query key as the row's linked column, so on open the cache already holds the count from row load (isPending false): show
+          loading until the refetch finishes, so it stays a snapshot at open and never flashes a stale count (#247). */}
+      {impact.isPending || impact.isFetching ? (
+        <p className="text-sm text-muted-foreground">{t("admin.auth.impactLoading")}</p>
+      ) : impact.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {authErrorMessage(t, impact.error)}
+        </p>
+      ) : (
+        <div className="space-y-1 text-sm">
+          <p>{t("admin.auth.impactLinked", { number: impact.data.linkedUsers })}</p>
+          <p>{t("admin.auth.impactLockedOut", { number: impact.data.lockedOutUsers })}</p>
+          {!impact.data.issuerResolved && <p className="text-muted-foreground">{t("admin.auth.impactUnresolved")}</p>}
+          {impact.data.actingAdminLockedOut && <p className="text-destructive">{t("admin.auth.impactActingAdminLockedOut")}</p>}
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }
 
@@ -138,8 +121,10 @@ function DeleteProviderDialog({ provider, disabledHintId }: { provider: AdminAut
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
         <RowIconButton
           label={t("admin.auth.delete")}
           tone="destructive"
@@ -148,26 +133,18 @@ function DeleteProviderDialog({ provider, disabledHintId }: { provider: AdminAut
           softDisabledReason={t("admin.auth.deleteDisabledHint")}
           aria-describedby={provider.enabled ? disabledHintId : undefined}
         />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("admin.auth.deleteTitle")}</DialogTitle>
-          <DialogDescription>{t("admin.auth.deleteDescription")}</DialogDescription>
-        </DialogHeader>
-        <p className="text-sm font-medium">{provider.displayName}</p>
-        {provider.legacyCallback && <p className="text-sm text-muted-foreground">{t("admin.auth.deleteLegacyNote")}</p>}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("admin.auth.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={deleteProvider.isPending}>
-            {t("admin.auth.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      }
+      title={t("admin.auth.deleteTitle")}
+      description={t("admin.auth.deleteDescription")}
+      cancelLabel={t("admin.auth.cancel")}
+      confirmLabel={t("admin.auth.delete")}
+      variant="destructive"
+      confirmDisabled={deleteProvider.isPending}
+      onConfirm={() => void handleConfirm()}
+    >
+      <p className="text-sm font-medium">{provider.displayName}</p>
+      {provider.legacyCallback && <p className="text-sm text-muted-foreground">{t("admin.auth.deleteLegacyNote")}</p>}
+    </ConfirmDialog>
   );
 }
 

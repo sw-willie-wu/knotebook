@@ -10,7 +10,7 @@ const ids = (site: { aiAvailable: boolean; aiInstruct: boolean }) => visibleShor
 
 describe("categories", () => {
   it("are in the prescribed order", () => {
-    expect([...SHORTCUT_CATEGORIES]).toEqual(["global", "typing", "markdown", "formatting", "columns", "sidebar", "presentation", "ai", "mouse"]);
+    expect([...SHORTCUT_CATEGORIES]).toEqual(["global", "typing", "markdown", "formatting", "columns", "sidebar", "presentation", "comments", "ai", "mouse"]);
   });
 });
 

@@ -13,6 +13,7 @@ import { ApiFail } from "@/api/client";
 import { Pill } from "@/components/management/Pill";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogClose,
@@ -56,27 +57,18 @@ function RevokeDialog({ token }: { token: ApiTokenDto }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <RowIconButton label={t("settings.account.apiTokensRevoke")} tone="destructive" icon={<Trash className="h-4 w-4" aria-hidden="true" />} />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("settings.account.apiTokensRevokeTitle")}</DialogTitle>
-          <DialogDescription>{t("settings.account.apiTokensRevokeDescription", { name: token.name })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("settings.account.apiTokensCancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" disabled={revoke.isPending} onClick={() => void confirm()}>
-            {t("settings.account.apiTokensRevokeConfirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<RowIconButton label={t("settings.account.apiTokensRevoke")} tone="destructive" icon={<Trash className="h-4 w-4" aria-hidden="true" />} />}
+      title={t("settings.account.apiTokensRevokeTitle")}
+      description={t("settings.account.apiTokensRevokeDescription", { name: token.name })}
+      cancelLabel={t("settings.account.apiTokensCancel")}
+      confirmLabel={t("settings.account.apiTokensRevokeConfirm")}
+      variant="destructive"
+      confirmDisabled={revoke.isPending}
+      onConfirm={() => void confirm()}
+    />
   );
 }
 

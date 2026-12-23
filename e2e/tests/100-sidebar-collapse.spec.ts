@@ -14,7 +14,7 @@ async function waitForNotePage(page: Page): Promise<void> {
   await expect(page.getByRole("textbox", { name: "Note title" })).toBeVisible();
 }
 
-test("collapse the sidebar at 1280 px: button, reload, dock back at the saved width, drawer search while collapsed", async ({ page }) => {
+test("collapse the sidebar at 1280 px: button, reload, dock back at the saved width, drawer search while collapsed [sc:search]", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E collapse ${RUN}`);

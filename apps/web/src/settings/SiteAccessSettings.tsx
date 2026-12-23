@@ -1,8 +1,7 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAdminAuthSettings, usePatchAdminAuthSettings, type PatchAdminAuthSettingsBody } from "@/api/adminAuth";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { authErrorMessage } from "./auth-error-message";
@@ -107,28 +106,18 @@ export function SiteAccessSettings() {
         </div>
       </div>
 
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("admin.auth.access.confirmTitle")}</DialogTitle>
-            <DialogDescription>{t("admin.auth.access.passwordLoginHelp")}</DialogDescription>
-          </DialogHeader>
-          <p className="text-sm">{t("admin.auth.access.usersWithoutSso", { number: s.passwordLoginImpact.usersWithoutSso })}</p>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">{t("admin.auth.cancel")}</Button>
-            </DialogClose>
-            <Button
-              type="button"
-              variant="brandDeep"
-              disabled={patch.isPending}
-              onClick={() => void save({ passwordLoginEnabled: false }).then(() => setConfirmOpen(false))}
-            >
-              {t("admin.auth.access.confirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t("admin.auth.access.confirmTitle")}
+        description={t("admin.auth.access.passwordLoginHelp")}
+        cancelLabel={t("admin.auth.cancel")}
+        confirmLabel={t("admin.auth.access.confirm")}
+        confirmDisabled={patch.isPending}
+        onConfirm={() => void save({ passwordLoginEnabled: false }).then(() => setConfirmOpen(false))}
+      >
+        <p className="text-sm">{t("admin.auth.access.usersWithoutSso", { number: s.passwordLoginImpact.usersWithoutSso })}</p>
+      </ConfirmDialog>
     </SettingsGroup>
   );
 }
