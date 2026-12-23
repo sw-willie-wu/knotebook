@@ -1,5 +1,5 @@
 diff --git a/dist/y-prosemirror.cjs b/dist/y-prosemirror.cjs
-index de4d1e6609bba2ffbc2a57048023cdf5bad44b18..934ef09b4d29fed1e52f12a823c5a2abbe0887d7 100644
+index de4d1e6609bba2ffbc2a57048023cdf5bad44b18..efdf6c606aa4be3c6779f53528a5cc9ddb3d6209 100644
 --- a/dist/y-prosemirror.cjs
 +++ b/dist/y-prosemirror.cjs
 @@ -331,7 +331,18 @@ const restoreRelativeSelection = (tr, relSel, binding) => {
@@ -22,8 +22,62 @@ index de4d1e6609bba2ffbc2a57048023cdf5bad44b18..934ef09b4d29fed1e52f12a823c5a2ab
      } else {
        const anchor = relativePositionToAbsolutePosition(
          binding.doc,
+@@ -345,7 +356,9 @@ const restoreRelativeSelection = (tr, relSel, binding) => {
+         relSel.head,
+         binding.mapping
+       );
+-      if (anchor !== null && head !== null) {
++      // A position counted from the Y.Doc can lie past the end of the drawn document when the two disagree, and resolve would throw inside
++      // the Yjs observer.
++      if (anchor !== null && head !== null && anchor <= tr.doc.content.size && head <= tr.doc.content.size) {
+         const sel = prosemirrorState.TextSelection.between(tr.doc.resolve(anchor), tr.doc.resolve(head));
+         tr.setSelection(sel);
+       }
+@@ -706,6 +719,15 @@ class ProsemirrorBinding {
+         new PModel__namespace.Slice(PModel__namespace.Fragment.from(fragmentContent), 0, 0)
+       );
+       restoreRelativeSelection(tr, this.beforeTransactionSelection, this);
++      // yjs 13.6.32 emits `stack-item-popped` only after this observer has drawn the undo or redo, so the selection kept with the step is
++      // restored here, in the same transaction. When it no longer resolves, restoreRelativeSelection leaves the one set above.
++      if (transaction.origin instanceof Y__namespace.UndoManager && transaction.origin.currStackItem !== null) {
++        const relSel = transaction.origin.currStackItem.meta.get(this);
++        // Only a text selection or select-all: a node selection, which dragging a block by its handle makes, would leave a selected block that typing can't change.
++        if (relSel && (relSel.type === 'text' || relSel.type === 'all')) {
++          restoreRelativeSelection(tr, relSel, this);
++        }
++      }
+       tr = tr.setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: transaction.origin instanceof Y__namespace.UndoManager });
+       if (
+         this.beforeTransactionSelection !== null && this._isLocalCursorInView()
+@@ -2147,7 +2169,9 @@ const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOrigins =
+       if (binding) {
+         return {
+           undoManager,
+-          prevSel: getRelativeSelection(binding, oldState),
++          // An appended transaction's oldState already holds the change it follows, which isn't in the Y.Doc yet, so a caret in new content
++          // can't be stored relative to it: keep the selection from before the whole dispatch.
++          prevSel: tr.getMeta('appendedTransaction') !== undefined ? val.prevSel : getRelativeSelection(binding, oldState),
+           hasUndoOps,
+           hasRedoOps
+         }
+@@ -2166,10 +2190,13 @@ const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOrigins =
+   view: view => {
+     const ystate = ySyncPluginKey.getState(view.state);
+     const undoManager = yUndoPluginKey.getState(view.state).undoManager;
+-    undoManager.on('stack-item-added', ({ stackItem }) => {
++    undoManager.on('stack-item-added', ({ stackItem, origin }) => {
+       const binding = ystate.binding;
+       if (binding) {
+-        stackItem.meta.set(binding, yUndoPluginKey.getState(view.state).prevSel);
++        // An undo or redo is drawn from the Y.Doc, so prevSel was taken from the state before it but with the mapping after it, and points
++        // elsewhere; the binding took the selection before the transaction started.
++        const sel = origin === undoManager && binding.beforeTransactionSelection !== null ? binding.beforeTransactionSelection : yUndoPluginKey.getState(view.state).prevSel;
++        stackItem.meta.set(binding, sel);
+       }
+     });
+     undoManager.on('stack-item-popped', ({ stackItem }) => {
 diff --git a/src/plugins/sync-plugin.js b/src/plugins/sync-plugin.js
-index dccfb76918c8c70fe5a5b12372cdabcc9d8c58dd..3c831132d718b7d976350ef14be13b109fdf35f5 100644
+index dccfb76918c8c70fe5a5b12372cdabcc9d8c58dd..4928796f7c6ebdf82339042945e541d54d6e443d 100644
 --- a/src/plugins/sync-plugin.js
 +++ b/src/plugins/sync-plugin.js
 @@ -257,7 +257,18 @@ const restoreRelativeSelection = (tr, relSel, binding) => {
@@ -46,3 +100,61 @@ index dccfb76918c8c70fe5a5b12372cdabcc9d8c58dd..3c831132d718b7d976350ef14be13b10
      } else {
        const anchor = relativePositionToAbsolutePosition(
          binding.doc,
+@@ -271,7 +282,9 @@ const restoreRelativeSelection = (tr, relSel, binding) => {
+         relSel.head,
+         binding.mapping
+       )
+-      if (anchor !== null && head !== null) {
++      // A position counted from the Y.Doc can lie past the end of the drawn document when the two disagree, and resolve would throw inside
++      // the Yjs observer.
++      if (anchor !== null && head !== null && anchor <= tr.doc.content.size && head <= tr.doc.content.size) {
+         const sel = TextSelection.between(tr.doc.resolve(anchor), tr.doc.resolve(head))
+         tr.setSelection(sel)
+       }
+@@ -632,6 +645,15 @@ export class ProsemirrorBinding {
+         new PModel.Slice(PModel.Fragment.from(fragmentContent), 0, 0)
+       )
+       restoreRelativeSelection(tr, this.beforeTransactionSelection, this)
++      // yjs 13.6.32 emits `stack-item-popped` only after this observer has drawn the undo or redo, so the selection kept with the step is
++      // restored here, in the same transaction. When it no longer resolves, restoreRelativeSelection leaves the one set above.
++      if (transaction.origin instanceof Y.UndoManager && transaction.origin.currStackItem !== null) {
++        const relSel = transaction.origin.currStackItem.meta.get(this)
++        // Only a text selection or select-all: a node selection, which dragging a block by its handle makes, would leave a selected block that typing can't change.
++        if (relSel && (relSel.type === 'text' || relSel.type === 'all')) {
++          restoreRelativeSelection(tr, relSel, this)
++        }
++      }
+       tr = tr.setMeta(ySyncPluginKey, { isChangeOrigin: true, isUndoRedoOperation: transaction.origin instanceof Y.UndoManager })
+       if (
+         this.beforeTransactionSelection !== null && this._isLocalCursorInView()
+diff --git a/src/plugins/undo-plugin.js b/src/plugins/undo-plugin.js
+index 7c9448ba4215a9904390468d8d22d5d7b6656435..4549fb51476b0a4d68a486998900ce7a3195377f 100644
+--- a/src/plugins/undo-plugin.js
++++ b/src/plugins/undo-plugin.js
+@@ -85,7 +85,9 @@ export const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOri
+       if (binding) {
+         return {
+           undoManager,
+-          prevSel: getRelativeSelection(binding, oldState),
++          // An appended transaction's oldState already holds the change it follows, which isn't in the Y.Doc yet, so a caret in new content
++          // can't be stored relative to it: keep the selection from before the whole dispatch.
++          prevSel: tr.getMeta('appendedTransaction') !== undefined ? val.prevSel : getRelativeSelection(binding, oldState),
+           hasUndoOps,
+           hasRedoOps
+         }
+@@ -104,10 +106,13 @@ export const yUndoPlugin = ({ protectedNodes = defaultProtectedNodes, trackedOri
+   view: view => {
+     const ystate = ySyncPluginKey.getState(view.state)
+     const undoManager = yUndoPluginKey.getState(view.state).undoManager
+-    undoManager.on('stack-item-added', ({ stackItem }) => {
++    undoManager.on('stack-item-added', ({ stackItem, origin }) => {
+       const binding = ystate.binding
+       if (binding) {
+-        stackItem.meta.set(binding, yUndoPluginKey.getState(view.state).prevSel)
++        // An undo or redo is drawn from the Y.Doc, so prevSel was taken from the state before it but with the mapping after it, and points
++        // elsewhere; the binding took the selection before the transaction started.
++        const sel = origin === undoManager && binding.beforeTransactionSelection !== null ? binding.beforeTransactionSelection : yUndoPluginKey.getState(view.state).prevSel
++        stackItem.meta.set(binding, sel)
+       }
+     })
+     undoManager.on('stack-item-popped', ({ stackItem }) => {

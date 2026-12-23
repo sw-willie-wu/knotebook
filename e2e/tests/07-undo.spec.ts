@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
+import { ADMIN, clickEndOfParagraph, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
 
 /**
  * Regression guard for issue #97 (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y did nothing in collaborative mode). It needs e2e (unit
@@ -190,3 +190,35 @@ test("typing $$x^2$$ then Enter quickly: Ctrl+Z gives the typed formula back wit
   await expect(paragraphs).toHaveCount(1);
   await expect(paragraphs.first()).toHaveText("$$x^2$$!");
 });
+
+// #692: the caret goes back to where it was before the undone step, and to where it was before the undo on redo; the next keystroke shows where it is.
+for (const redo of [false, true]) {
+  test(`Enter at the end of a line, then Ctrl+Z${redo ? " and Ctrl+Shift+Z" : ""}: the caret is ${redo ? "on the new line" : "back at the end of the line"}`, async ({ page }) => {
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await createNote(page, `E2E undo caret ${Date.now()}`);
+    const editor = editorLocator(page);
+    const paragraphs = editor.locator('[data-content-type="paragraph"]');
+
+    await editor.click();
+    await waitForEditorSelection(page);
+    await editor.pressSequentially("first");
+    await page.keyboard.press("Enter");
+    await editor.pressSequentially("second");
+    await expect(paragraphs).toHaveText(["first", "second"]);
+    // Cross the UndoManager's captureTimeout (500 ms) so the Enter below is a step of its own rather than part of the typing.
+    await page.waitForTimeout(900);
+
+    await clickEndOfParagraph(page, paragraphs.first());
+    await page.keyboard.press("Enter");
+    await expect(paragraphs).toHaveText(["first", "", "second"]);
+
+    await page.keyboard.press("Control+z");
+    await expect(paragraphs).toHaveText(["first", "second"]);
+    if (redo) {
+      await page.keyboard.press("Control+Shift+z");
+      await expect(paragraphs).toHaveText(["first", "", "second"]);
+    }
+    await page.keyboard.type("!");
+    await expect(paragraphs).toHaveText(redo ? ["first", "!", "second"] : ["first!", "second"]);
+  });
+}

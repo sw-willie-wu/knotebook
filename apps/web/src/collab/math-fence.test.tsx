@@ -941,8 +941,7 @@ describe("a typed math fence is its own undo step", () => {
     expect(editor.document.map(textOf)).toEqual(["$$x^2$$!", "after"]);
   });
 
-  // Only the whole-formula conversion sets the caret after its undo; for `$$` the source editor took the keystrokes, and the editor's usual undo caret stays.
-  it("undoing a $$ conversion above a paragraph leaves the caret where the editor's undo puts it", () => {
+  it("undoing a $$ conversion above a paragraph puts the caret back at the end of the $$", () => {
     const { editor, view } = noteWith({ type: "paragraph" });
     editor.insertBlocks([{ type: "paragraph", content: "after" }], editor.document[0]!, "after");
     editor.setTextCursorPosition(editor.document[0]!, "end");
@@ -956,8 +955,8 @@ describe("a typed math fence is its own undo step", () => {
     manager.undo();
     expect(editor.document.map(textOf)).toEqual(["$$", "after"]);
     const { $head } = editor.prosemirrorView.state.selection;
-    expect($head.parent.textContent).toBe("after");
-    expect($head.parentOffset).toBe(0);
+    expect($head.parent.textContent).toBe("$$");
+    expect($head.parentOffset).toBe(2);
   });
 
   // A view remount destroys the undo manager's listeners and the app re-arms the same manager, as `keepCollabUndoAlive` does here.

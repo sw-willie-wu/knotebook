@@ -36,6 +36,7 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ### Fixed
 
+- **Undo puts the caret back where it was before the change, and redo where it was before the undo** (#692). The caret used to stay where the undone change left it, often at the start of the next line, so the next keystroke went into another block. This also works while someone else edits the note; if they deleted that spot, the caret goes to where it was.
 - **Scrolling the note outline past its top or bottom no longer scrolls the note behind it** (#677). The outline follows the reading position, so it used to jump back.
 
 - **An agent can download a referenced file from another space's library when you can open it in the web app** (#674). After a note was moved or copied to another space, `list_note_references` listed its files from the old space as accessible to a library member there, but `create_transfer_token` with `space_file_download` answered `not_found`. It now follows the web app's rule: the note references the file, you can read the note, and the file is in the note's space or in a library you are a member of. Each download checks this again, so the token stops working once you leave that library or the reference is removed. See [MCP](docs/mcp.md#create_transfer_token).
