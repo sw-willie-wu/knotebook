@@ -5,16 +5,26 @@ export interface CandidateParams { formats: readonly string[]; extractorVersion:
 
 const mimeEssence = sql`lower(btrim(split_part(${uploads.mime}, ';', 1)))`;
 
+/** Over `uploads` joined to `notes`: an attachment the extractor would take, whatever its row says. */
+export function inScopeSql(formats: readonly string[]): SQL {
+  const essences = [...new Set(formats.map(f => f.toLowerCase()))];
+  return sql`${notes.deletedAt} is null
+    and ${mimeEssence} = any(${sql.param(essences)}::text[])
+    and (${mimeEssence} not like 'text/%' or lower(btrim(split_part(${uploads.mime}, ';', 2))) = 'charset=utf-8')`;
+}
+
+/** No claim, or one old enough to belong to a process that died. */
+export function unclaimedSql(abandonAfterMs: number): SQL {
+  return sql`(${ae.claimedAt} is null or ${ae.claimedAt} < now() - ${abandonAfterMs}::float8 * interval '1 millisecond')`;
+}
+
 /**
  * Over `uploads`, `notes` and `attachment_extractions` joined under their own names; with the row left-joined, a missing row reads as all NULLs.
  * Claiming re-evaluates this same predicate on the row it has locked, so a pick made without locks is re-checked by the same rules.
  */
 export function candidateConditionSql(p: CandidateParams): SQL {
-  const formats = [...new Set(p.formats.map(f => f.toLowerCase()))];
-  return sql`${notes.deletedAt} is null
-    and ${mimeEssence} = any(${sql.param(formats)}::text[])
-    and (${mimeEssence} not like 'text/%' or lower(btrim(split_part(${uploads.mime}, ';', 2))) = 'charset=utf-8')
-    and (${ae.claimedAt} is null or ${ae.claimedAt} < now() - ${p.abandonAfterMs}::float8 * interval '1 millisecond')
+  return sql`${inScopeSql(p.formats)}
+    and ${unclaimedSql(p.abandonAfterMs)}
     and (${ae.uploadId} is null or ${ae.status} = 'pending' or ${ae.extractorVersion} <> ${p.extractorVersion}::int or ${ae.reextractRequestedAt} is not null)`;
 }
 

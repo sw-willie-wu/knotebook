@@ -650,6 +650,7 @@
     "invalid_title": "Link titles can be at most {{linkTitleMax}} characters.",
     "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
     "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",
+    "ocr_unavailable": "Scanned pages can't be recognised: OCR is turned off, or the extractor image has no OCR.",
     "fallback": "An unexpected error occurred."
   }
 }

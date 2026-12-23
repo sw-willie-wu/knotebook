@@ -44,6 +44,7 @@ import { adminAiRoutes } from "./routes/admin-ai.js";
 import { adminAuthRoutes } from "./routes/admin-auth.js";
 import { adminVersionsRoutes } from "./routes/admin-versions.js";
 import { adminLimitsRoutes } from "./routes/admin-limits.js";
+import { adminExtractionRoutes } from "./routes/admin-extraction.js";
 import { adminTrashRoutes } from "./routes/admin-trash.js";
 import { adminNotificationsRoutes } from "./routes/admin-notifications.js";
 import { notificationsRoutes } from "./routes/notifications.js";
@@ -687,6 +688,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(notificationsRoutes({ db: deps.db }));
   void app.register(pushRoutes({ db: deps.db, push: deps.push }));
   void app.register(adminLimitsRoutes({ db: deps.db, siteLimits: deps.siteLimits }));
+  void app.register(adminExtractionRoutes({ db: deps.db, siteLimits: deps.siteLimits, extraction }));
   // Only with KNOTEBOOK_E2E_TEST_HOOKS=1 and a loopback PUBLIC_URL (config.ts).
   if (deps.config.testHooks) void app.register(testHookRoutes({ versions, push: deps.push }));
   // Same oneTimeLink* instances as passwordResetRoutes, so invite and reset attempts share one budget.
