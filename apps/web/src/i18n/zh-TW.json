@@ -264,6 +264,7 @@
       "groups": "群組",
       "storage": "儲存方案",
       "ai": "AI 代理",
+      "plugins": "外掛",
       "auth": "登入",
       "knowledgeFields": "知識欄位",
       "limits": "站台限制"

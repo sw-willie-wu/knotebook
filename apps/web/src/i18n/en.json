@@ -264,6 +264,7 @@
       "groups": "Groups",
       "storage": "Storage plans",
       "ai": "AI agents",
+      "plugins": "Plugins",
       "auth": "Sign-in",
       "knowledgeFields": "Knowledge fields",
       "limits": "Site limits"

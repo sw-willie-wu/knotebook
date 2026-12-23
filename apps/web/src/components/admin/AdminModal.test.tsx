@@ -8,6 +8,7 @@ import { ActiveNoteProvider } from "@/lib/active-note";
 import { ThemeProvider } from "@/theme";
 import { AppRoutes } from "@/App";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
+import { EXTRACTION_NOT_CONFIGURED } from "@/test/extraction-fixtures";
 
 // Site admin modal (`/admin/*`, #247): the real `AppRoutes`, so guard chaining, the two route trees and the layout route are checked as wired.
 
@@ -41,6 +42,7 @@ function mockFetch(getUser: () => UserDto | null) {
     if (url === "/api/admin/trash/settings" && method === "GET") return Promise.resolve(fakeResponse(200, { retentionDays: 7 }));
     if (url === "/api/admin/knowledge-fields" && method === "GET") return Promise.resolve(fakeResponse(200, { fields: [], limits: { customEnabledMax: 20, customTotalMax: 100, optionsMax: 30, nameMax: 60 } }));
     if (url === "/api/admin/limits" && method === "GET") return Promise.resolve(fakeResponse(200, SITE_LIMITS_EMPTY));
+    if (url === "/api/admin/extraction" && method === "GET") return Promise.resolve(fakeResponse(200, EXTRACTION_NOT_CONFIGURED));
     if (url.startsWith("/api/admin/ai/") && method === "GET") {
       const key = url.slice("/api/admin/ai/".length);
       return Promise.resolve(fakeResponse(200, { [key]: [] }));
@@ -119,7 +121,7 @@ describe("AdminModal (/admin/*, #247)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("seven items (nav accessible name Site admin): Users/Groups/Sign-in/Storage plans/AI agents/Knowledge fields/Site limits; no \"Back to notes\"; /admin/users is aria-current", async () => {
+  it("eight items (nav accessible name Site admin): Users/Groups/Sign-in/Storage plans/AI agents/Plugins/Knowledge fields/Site limits; no \"Back to notes\"; /admin/users is aria-current", async () => {
     renderAt("/admin/users", mockFetch(() => ADMIN_USER));
     const dialog = await screen.findByRole("dialog", { name: "Site admin" });
     const nav = within(dialog).getByRole("navigation", { name: "Site admin" });
@@ -129,6 +131,7 @@ describe("AdminModal (/admin/*, #247)", () => {
       ["Sign-in", "/admin/login"],
       ["Storage plans", "/admin/storage"],
       ["AI agents", "/admin/ai"],
+      ["Plugins", "/admin/plugins"],
       ["Knowledge fields", "/admin/knowledge-fields"],
       ["Site limits", "/admin/limits"],
     ]);
@@ -167,6 +170,16 @@ describe("AdminModal (/admin/*, #247)", () => {
     await waitFor(() => expect(path()).toBe("/change-password"));
   });
 
+  it("guard: non-admin deep link /admin/plugins -> / with no admin API calls", async () => {
+    const plain = mockFetch(() => PLAIN_USER);
+    renderAt("/admin/plugins", plain);
+    await waitFor(() => expect(path()).toBe("/"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New note" })).toBeInTheDocument());
+    expect(screen.queryByRole("dialog", { name: "Site admin" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Plugins" })).not.toBeInTheDocument();
+    expect(plain.mock.calls.some(([input]) => String(input).startsWith("/api/admin/"))).toBe(false);
+  });
+
   it("background: deep link /admin/users leaves the main tree on the /* HomePage (New note in the background); Esc -> /", async () => {
     renderAt("/admin/users", mockFetch(() => ADMIN_USER));
     const dialog = await screen.findByRole("dialog", { name: "Site admin" });
@@ -201,7 +214,7 @@ describe("AdminModal (/admin/*, #247)", () => {
     await waitFor(() => expect(path()).toBe(BG.pathname));
   });
 
-  it("each item's content: clicking Groups/Sign-in/Storage plans/AI agents/Knowledge fields/Site limits swaps in that section (h1)", async () => {
+  it("each item's content: clicking Groups/Sign-in/Storage plans/AI agents/Plugins/Knowledge fields/Site limits swaps in that section (h1)", async () => {
     renderAt("/admin/users", mockFetch(() => ADMIN_USER));
     const dialog = await screen.findByRole("dialog", { name: "Site admin" });
     const nav = within(within(dialog).getByRole("navigation", { name: "Site admin" }));
@@ -210,6 +223,7 @@ describe("AdminModal (/admin/*, #247)", () => {
       ["Sign-in", "/admin/login", "Sign-in"],
       ["Storage plans", "/admin/storage", "Storage plans"],
       ["AI agents", "/admin/ai", "AI providers & actions"],
+      ["Plugins", "/admin/plugins", "Plugins"],
       ["Knowledge fields", "/admin/knowledge-fields", "Knowledge fields"],
       ["Site limits", "/admin/limits", "Site limits"],
     ] as const) {
