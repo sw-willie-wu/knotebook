@@ -32,7 +32,7 @@ import { createLinkSync, type LinkSync } from "@/collab/link-sync";
 import type { CursorScroller } from "@/collab/cursor-scroll";
 import { useCollab } from "@/collab/useCollab";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
-import { useMemberBlockAnchor } from "@/hooks/useBlockAnchor";
+import { memberAnchorReady, useMemberBlockAnchor } from "@/hooks/useBlockAnchor";
 import { AiEditsDialog } from "@/components/AiEditsDialog";
 import { createPortal } from "react-dom";
 import { SidebarDrawerButton } from "@/components/AppShell";
@@ -814,6 +814,7 @@ export default function NotePage() {
               doc={doc}
               provider={provider}
               editable={editable}
+              synced={memberAnchorReady({ syncedFor, noteId })}
               mobileToolbar={phone && editable && editingFocus}
               fabClearance={phone && !(editable && editingFocus)}
               user={{ id: user.id, name: user.displayName }}
