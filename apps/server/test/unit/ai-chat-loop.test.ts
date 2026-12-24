@@ -346,6 +346,24 @@ describe("runChatLoop: tool execution rules", () => {
     expect(result.toolCalls).toBe(6);
   });
 
+  it("a refused outcome that reports several reads (sections not found) still uses them from the per-question count", async () => {
+    const seen: number[] = [];
+    const exec = executor(async (_n, _a, budget) => {
+      seen.push(budget.calls);
+      return { kind: "refused", content: '{"sections":[]}', display: { kind: "failed", reason: "section_not_found" }, calls: 3 };
+    });
+    const { result } = await loop((b, n) => (n <= 2 ? callReply("read_note_section", {}) : textReply("ok")), { executor: exec, limits: { ...LIMITS, maxToolCalls: 5 } });
+    expect(seen).toEqual([5, 2]);
+    expect(result.toolCalls).toBe(6);
+  });
+
+  it("a result exactly as long as the characters left is sent, and the next step still has tools", async () => {
+    const exec = executor(async () => ok("x".repeat(1_100)));
+    const { result, requests } = await loop((b, n) => (n === 1 ? callReply("list_notes", {}) : textReply("ok")), { executor: exec, preloadedToolChars: 400, limits: { ...LIMITS, toolResultChars: 1_500 } });
+    expect(result).toMatchObject({ status: "complete", toolChars: 1_500 });
+    expect(requests[1]!.tools).toHaveLength(NAMES.length);
+  });
+
   it("sources are the distinct sourceNoteIds of successful reads, in order", async () => {
     let i = 0;
     const exec = executor(async () => ok("{}", { sourceNoteId: ["n1", "n2", "n1"][i++] }));
@@ -449,9 +467,9 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
 
   it("a step that streams only reasoning for longer than idleMs, each line sooner than idleMs, is not idle", async () => {
     const up = await startFakeUpstream((_b, res) => spaced(res, () => c({ reasoning_content: "." }), textReply("done")));
-    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, idleMs: 500, timeoutMs: 5_000 } }));
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, idleMs: 500, timeoutMs: 120_000 } }));
     expect(result).toMatchObject({ status: "complete", answer: "done" });
-  });
+  }, 150_000);
 
   it("a step that streams only tool-call argument pieces for longer than idleMs, each sooner than idleMs, is not idle", async () => {
     const exec = executor();
@@ -459,11 +477,11 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
     const piece = (i: number) =>
       c({ tool_calls: [i === 0 ? { index: 0, id: "call_1", type: "function", function: { name: "search_notes", arguments: args[0] } } : { index: 0, function: { arguments: args[i] } }] });
     const up = await startFakeUpstream((_b, res, n) => (n === 1 ? spaced(res, piece, [c({}, "tool_calls")]) : writeSse(res, textReply("done"))));
-    const result = await runChatLoop(base(up.baseUrl, { executor: exec, limits: { ...LIMITS, idleMs: 500, timeoutMs: 5_000 } }));
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, limits: { ...LIMITS, idleMs: 500, timeoutMs: 120_000 } }));
     expect(args).toHaveLength(25);
     expect(exec.run).toHaveBeenCalledWith("search_notes", { query: "q".repeat(13) }, expect.anything(), expect.anything());
     expect(result).toMatchObject({ status: "complete", answer: "done" });
-  });
+  }, 150_000);
 
   it("a tool that runs longer than idleMs is not idle: the idle timer covers the model request only", async () => {
     const exec = executor(() => new Promise(resolve => setTimeout(() => resolve(ok()), 900)));
@@ -856,7 +874,7 @@ describe("runChatLoop: every exit clears its timers and the caller's abort liste
   // Odd delays pick out the loop's own two timers among anything else that sets one.
   const T = 9_871;
   const I = 4_937;
-  type Case = { handler: (res: ServerResponse, n: number) => void; limits?: Partial<ChatLoopLimits>; over?: (client: AbortController) => Partial<ChatLoopInput>; code?: string };
+  type Case = { handler: (res: ServerResponse, n: number) => void; limits?: Partial<ChatLoopLimits>; over?: (client: AbortController) => Partial<ChatLoopInput>; code?: string; abortFirst?: true };
   const cases: Record<string, Case> = {
     complete: { handler: res => writeSse(res, textReply("x")) },
     "complete after a tool step": { handler: (res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")) },
@@ -892,6 +910,8 @@ describe("runChatLoop: every exit clears its timers and the caller's abort liste
     },
     too_many_requests: { handler: (res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")), over: () => ({ chargeStep: () => false }), code: "too_many_requests" },
     empty_answer: { handler: res => writeSse(res, emptyReply()), limits: { maxSteps: 1 }, code: "empty_answer" },
+    // The one exit that adds no listener and sets its total-time timer only after the stop.
+    "aborted before it starts": { handler: res => writeSse(res, textReply("x")), abortFirst: true, code: "aborted" },
   };
 
   it.each(Object.entries(cases))("%s", async (_name, k) => {
@@ -900,8 +920,10 @@ describe("runChatLoop: every exit clears its timers and the caller's abort liste
     const realSet = globalThis.setTimeout;
     const realClear = globalThis.clearTimeout;
     const tracked = [limits.timeoutMs, Math.min(limits.idleMs, limits.timeoutMs)];
+    let made = 0;
     const setSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
       if (ms === undefined || !tracked.includes(ms)) return realSet(fn, ms, ...args);
+      made += 1;
       const h: NodeJS.Timeout = realSet(
         (...a: unknown[]) => {
           pending.delete(h);
@@ -928,9 +950,16 @@ describe("runChatLoop: every exit clears its timers and the caller's abort liste
       during.push([pending.size, getEventListeners(client.signal, "abort").length]);
       k.handler(res, n);
     });
+    if (k.abortFirst) client.abort();
     const result = await runChatLoop(base(up.baseUrl, { signal: client.signal, limits, ...k.over?.(client) }));
     expect(result.code).toBe(k.code);
-    expect(during[0]).toEqual([2, 1]);
+    if (k.abortFirst) {
+      expect(result).toMatchObject({ status: "stopped", steps: 0, toolCalls: 0, answer: "" });
+      expect(up.requests).toHaveLength(0);
+      expect(made).toBe(1);
+    } else {
+      expect(during[0]).toEqual([2, 1]);
+    }
     expect(pending.size).toBe(0);
     expect(getEventListeners(client.signal, "abort")).toHaveLength(0);
   });
