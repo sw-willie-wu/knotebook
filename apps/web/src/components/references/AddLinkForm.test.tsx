@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "@/i18n";
+import { useAddLinkReference } from "@/api/references";
 import { dismissAllToasts, useToasts } from "@/components/ui/toast";
 import { REF_NOTE, json } from "@/test/reference-fixtures";
 import { AddLinkForm } from "./AddLinkForm";
@@ -27,7 +28,7 @@ function setup() {
   const onClose = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <AddLinkForm noteId={REF_NOTE} onClose={onClose} />
+      <AddLinkForm owner={{ useAddLink: () => useAddLinkReference(REF_NOTE) }} onClose={onClose} />
       <Toasts />
     </QueryClientProvider>,
   );
