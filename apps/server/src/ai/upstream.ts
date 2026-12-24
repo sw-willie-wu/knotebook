@@ -189,6 +189,151 @@ export function streamOpenAiCompatible(opts: OpenAiCompatibleOpts): UpstreamHand
   return { stream: generate(), abort: () => controller.abort() };
 }
 
+export type ChatReasoningField = "reasoning_content" | "reasoning";
+export interface ChatToolCallWire {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+export type ChatWireMessage =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string }
+  | ({ role: "assistant"; content: string | null; tool_calls?: ChatToolCallWire[] } & Partial<Record<ChatReasoningField, string>>)
+  | { role: "tool"; tool_call_id: string; content: string };
+export interface ChatToolDef {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+export interface ChatStepCall {
+  id: string;
+  name: string;
+  argsText: string;
+}
+export interface ChatStepResult {
+  text: string;
+  calls: ChatStepCall[];
+  finishReason: string | null;
+  reasoning: { field: ChatReasoningField; text: string } | null;
+}
+export interface ChatStepOpts {
+  baseUrl: string;
+  apiKey?: string;
+  body: string;
+  step: number;
+  signal: AbortSignal;
+  maxBytes?: number;
+  onText(text: string): void;
+  onToolCall(): void;
+  onActivity(): void;
+}
+
+interface OpenAiChatChunk {
+  choices?: Array<{ finish_reason?: unknown; delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; tool_calls?: unknown } }>;
+}
+interface RawToolCallDelta {
+  index?: unknown;
+  id?: unknown;
+  function?: { name?: unknown; arguments?: unknown };
+}
+
+export function buildChatRequestBody(o: { model: string; messages: readonly ChatWireMessage[]; tools?: readonly ChatToolDef[] }): string {
+  return JSON.stringify({
+    model: o.model,
+    stream: true,
+    messages: o.messages,
+    ...(o.tools && o.tools.length > 0 ? { tools: o.tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
+  });
+}
+
+export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
+  const controller = new AbortController();
+  const onAbort = (): void => controller.abort();
+  if (o.signal.aborted) controller.abort();
+  else o.signal.addEventListener("abort", onAbort);
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (o.apiKey !== undefined) headers.authorization = `Bearer ${o.apiKey}`;
+    const res = await fetch(`${o.baseUrl}/chat/completions`, { method: "POST", headers, body: o.body, signal: controller.signal, redirect: "manual" });
+    if (!res.ok) throw new UpstreamError(res.status, await readErrorBody(res));
+    if (res.body === null) throw new UpstreamError(res.status);
+
+    let text = "";
+    let reasoningText = "";
+    let sawReasoningContent = false;
+    let finishReason: string | null = null;
+    const calls: Array<{ id?: string; name: string; args: string }> = [];
+    const slotByIndex = new Map<number, number>();
+    for await (const line of readBoundedSseLines(res.body, undefined, o.maxBytes)) {
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice("data:".length).trim();
+      o.onActivity();
+      if (payload.length === 0) continue;
+      if (payload === "[DONE]") break;
+      let chunk: OpenAiChatChunk | null;
+      try {
+        chunk = JSON.parse(payload) as OpenAiChatChunk | null;
+      } catch {
+        continue;
+      }
+      const choice = chunk?.choices?.[0];
+      if (!choice) continue;
+      if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+      const delta = choice.delta ?? {};
+      // Some servers send the same thinking text in both fields; reading both would double it.
+      if (typeof delta.reasoning_content === "string") {
+        sawReasoningContent = true;
+        reasoningText += delta.reasoning_content;
+      } else if (typeof delta.reasoning === "string") {
+        reasoningText += delta.reasoning;
+      }
+      if (typeof delta.content === "string" && delta.content.length > 0) {
+        text += delta.content;
+        o.onText(delta.content);
+      }
+      for (const raw of Array.isArray(delta.tool_calls) ? (delta.tool_calls as RawToolCallDelta[]) : []) {
+        if (raw === null || typeof raw !== "object") continue;
+        if (calls.length === 0) o.onToolCall();
+        const name = typeof raw.function?.name === "string" ? raw.function.name : "";
+        const id = typeof raw.id === "string" && raw.id !== "" ? raw.id : undefined;
+        let slot = typeof raw.index === "number" ? slotByIndex.get(raw.index) : calls.length > 0 && name === "" && id === undefined ? calls.length - 1 : undefined;
+        if (slot === undefined) {
+          calls.push({ id, name, args: "" });
+          slot = calls.length - 1;
+          if (typeof raw.index === "number") slotByIndex.set(raw.index, slot);
+        } else if (name !== "" && calls[slot]!.name === "") {
+          calls[slot]!.name = name;
+        }
+        const a = raw.function?.arguments;
+        if (typeof a === "string") calls[slot]!.args += a;
+        else if (a !== null && typeof a === "object") calls[slot]!.args += JSON.stringify(a);
+      }
+    }
+    // The same ids go into the echoed assistant message and the tool results, so the next request stays consistent.
+    const seen = new Set<string>();
+    const out: ChatStepCall[] = calls.map((call, i) => {
+      let id = call.id ?? `call_${o.step}_${i}`;
+      if (seen.has(id)) {
+        let k = i;
+        while (seen.has(`${id}_${k}`)) k++;
+        id = `${id}_${k}`;
+      }
+      seen.add(id);
+      return { id, name: call.name, argsText: call.args === "" ? "{}" : call.args };
+    });
+    return {
+      text,
+      calls: out,
+      finishReason,
+      reasoning: reasoningText === "" ? null : { field: sawReasoningContent ? "reasoning_content" : "reasoning", text: reasoningText },
+    };
+  } finally {
+    o.signal.removeEventListener("abort", onAbort);
+    // This abort is what closes the connection: the reader releases its lock without cancelling the body, and some servers keep the connection open after [DONE].
+    controller.abort();
+  }
+}
+
 interface AnthropicOpts {
   apiKey: string;
   baseUrl?: string;
