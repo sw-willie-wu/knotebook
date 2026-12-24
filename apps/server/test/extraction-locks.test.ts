@@ -40,7 +40,7 @@ describe("extraction transactions and note locks", () => {
 
     const claim = await claimNext(db, undefined, hooks);
     expect(state.interleave).toBe("blocked");
-    expect(claim?.uploadId).toBe(up);
+    expect(claim?.file).toMatchObject({ uploadId: up });
     expect(await state.other).toEqual([up]);
     expect(await extractionRow(pool, up)).toBeUndefined();
   });
@@ -80,7 +80,7 @@ describe("extraction transactions and note locks", () => {
 
     const claim = await claimNext(db, undefined, { afterClaimNotesLocked: hook });
     expect(state.interleave).toBe("blocked");
-    expect(claim?.uploadId).toBe(up);
+    expect(claim?.file).toMatchObject({ uploadId: up });
     expect(await state.other).toMatchObject({ noteIds: [note.id], uploadIds: [up] });
     expect(await extractionRow(pool, up)).toBeUndefined();
   });

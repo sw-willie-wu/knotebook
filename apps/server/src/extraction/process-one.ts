@@ -7,7 +7,7 @@ import type { ExtractorClient, ExtractOutcome } from "./client.js";
 import type { ExtractorTool } from "./contract.js";
 import type { HealthSnapshot, RoundEnd } from "./health.js";
 import type { AttachmentOcrMode } from "./settings.js";
-import type { Claim } from "./tx/claim.js";
+import { claimFileId, type Claim } from "./tx/claim.js";
 import type { ResultInput, VersionInput } from "./tx/write-result.js";
 
 /**
@@ -47,7 +47,7 @@ type Opened = { kind: "open"; handle: FileHandle } | { kind: "gone" } | { kind: 
 async function openStored(uploadsDir: string, claim: Claim): Promise<Opened> {
   let handle: FileHandle | undefined;
   try {
-    handle = await open(uploadFilePath(uploadsDir, claim.uploadId), "r");
+    handle = await open(uploadFilePath(uploadsDir, claimFileId(claim)), "r");
     const st = await handle.stat();
     if (st.isFile() && st.size === claim.size) return { kind: "open", handle };
     await handle.close().catch(() => {});
