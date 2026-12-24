@@ -364,7 +364,7 @@ async function claimedScene(opts: { linked: boolean; indexed: boolean; prior?: S
   await seedNoteState(s.db, note.id, searchDoc(blocks), 1);
   if (opts.indexed) expect(await writeSearchIndex(s.db, note.id, 1, extractOf(blocks))).toBe("written");
   const claim = await claimNext(s.db);
-  expect(claim?.uploadId).toBe(u);
+  expect(claim?.file).toMatchObject({ uploadId: u });
   return { ...s, noteId: note.id, u, blocks, claim: claim! };
 }
 

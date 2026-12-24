@@ -1,8 +1,10 @@
-import { unlinkSync } from "node:fs";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { ExtractorHealth } from "../src/extraction/contract.js";
 import { uploadFilePath } from "../src/uploads/service.js";
-import { extractionRow, extractionScene, pdfOfSize, seg, segmentsOf, successBody } from "./extraction-helpers.js";
+import {
+  extractionRow, extractionScene, insertLibraryFile, itemExtractionRow, itemSegmentsOf, pdfOfSize, seedItemExtraction, seg, segmentsOf, successBody,
+} from "./extraction-helpers.js";
 import { loadExample } from "./helpers/fake-extractor.js";
 
 const errorWithTool = (code: string, extractorVersion: number) => ({
@@ -158,5 +160,22 @@ describe("extraction re-extract rules", () => {
     expect(s.service.status()).toMatchObject({ status: "connected", confirming: false, tool: { extractor_version: 2 } });
     expect(s.extractRequests()).toHaveLength(2);
     expect(s.fake.maxInFlight).toBe(1);
+  });
+
+  it("a queued library row is extracted again, the flag is cleared and it is not picked again", async () => {
+    const s = await extractionScene({ health: loadExample("health.ocr") as ExtractorHealth });
+    const id = await insertLibraryFile(s.db, { ownerId: s.alice.id }, { size: 7_201 });
+    writeFileSync(uploadFilePath(s.uploadsDir, id), pdfOfSize(7_201));
+    await seedItemExtraction(s.db, id, { status: "done", segments: [{ number: 1, source: "text_layer" }, { number: 2, source: "none" }], reextract: true });
+    await s.service.health()!.checkNow();
+    s.fake.enqueue({ json: { status: 200, body: successBody([seg(1, "text_layer"), seg(2, "ocr", "recognised")], { flavor: "ocr" }) } });
+
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
+    expect(s.extractRequests()).toHaveLength(1);
+    expect(s.extractRequests()[0]!.headers["content-length"]).toBe("7201");
+    expect(await itemExtractionRow(s.pool, id)).toMatchObject({ status: "done", flavor: "ocr", reextract_requested_at: null, claimed_at: null, attempts: 0 });
+    expect((await itemSegmentsOf(s.pool, id)).map(x => [x.source, x.text])).toEqual([["text_layer", "page 1"], ["ocr", "recognised"]]);
+    expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
+    expect(s.extractRequests()).toHaveLength(1);
   });
 });

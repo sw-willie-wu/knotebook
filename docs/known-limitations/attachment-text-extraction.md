@@ -1,18 +1,18 @@
 # Attachment text extraction
 
-The optional extractor that reads the text of attachments: what it reads, when it reads a file again, and how it is isolated. How to set it up is in [Attachment text extraction](../self-hosting.md#attachment-text-extraction-optional). Part of [Known limitations](../known-limitations.md).
+The optional extractor that reads the text of attachments and library files: what it reads, when it reads a file again, and how it is isolated. How to set it up is in [Attachment text extraction](../self-hosting.md#attachment-text-extraction-optional). Part of [Known limitations](../known-limitations.md).
 
 ## What is extracted
 
 - **Search and `read_note_attachment` use the extracted text only while `EXTRACTOR_URL` is set.** The text is stored whether or not it is, and the Plugins page counts the files; with `EXTRACTOR_URL` removed, attachments aren't searched and `read_note_attachment` isn't offered, but the text stays and is used again once the setting is back, without extracting the files again. What search covers, and where it stops, is in [Search](./search.md).
-- **Only attachments in notes are extracted.** Files in a space's library aren't, and neither are attachments of notes in the trash (they are picked up again if the note is restored).
+- **Attachments of notes in the trash aren't extracted.** Attachments in notes and files in space libraries are, including library files no note references; an attachment of a note in the trash is picked up again if the note is restored. The text of library files is stored, but search and `read_note_attachment` don't use it.
 - **Only some file types are read.** PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`) and text files. Images, audio and video, the older `.doc`, `.xls` and `.ppt` formats and OpenDocument files aren't, and a password-protected PDF fails as `encrypted`. An Excel file that has only chart sheets can fail as `unreadable`.
 - **Text files are read only when they are UTF-8.** A text file in Big5 or another encoding, or in UTF-16, isn't extracted at all.
 - **A scanned page with a little text in its text layer isn't recognised.** OCR reads only PDF pages with no text at all, so a scanned page whose text layer holds just a page number or a stamp keeps only that.
 - **A PDF that lists pages that can't be loaded gets empty pages.** Each such page is stored as a page without text; with OCR on, it is also a page OCR couldn't read, so the file is **Partly extracted**.
 - **In a Word file whose own style map makes a style preformatted text, backslashes before punctuation in that text are dropped.** The rest of the file's text keeps them.
 - **Search indexes at most 10,000 parts and about four million characters of a note's attachment text.** All the attachments of one note count together, however much the extractor returned; see [Search](./search.md). `read_note_attachment` still reads all of it.
-- **Extracted text doesn't count toward storage quotas.** It is kept in the database. The bundled extractor returns at most the **Most extracted text per file** limit for each attachment, but `app` doesn't check the total, so another extractor can store more.
+- **Extracted text doesn't count toward storage quotas.** It is kept in the database. The bundled extractor returns at most the **Most extracted text per file** limit for each file, but `app` doesn't check the total, so another extractor can store more.
 
 ## When a file is read, and read again
 
@@ -24,15 +24,15 @@ The optional extractor that reads the text of attachments: what it reads, when i
 - **A Word file with a very large table can fail.** On a development machine, a 3 MiB file with a 25,000-row, 8-column table (40 MiB of XML inside) failed as `worker_killed` with the default limits, and a 1.8 MiB one (24 MiB of XML) took about 44 seconds.
 - **A PDF whose text layer alone fills the text limit isn't recognised with OCR.** Its pages without text before that point still count as waiting for **Recognise scanned pages again**, and pressing it gives the same result.
 - **Files that can no longer be read stay in the "Recognise scanned pages again" count**, as do files whose pages OCR can't read; each press tries them again.
-- **Each extraction round reads every attachment's row.** The check for the next file runs every 30 seconds while the extractor is connected and after each file, even when nothing is waiting; with 100,000 attachments it took about 166 ms on one development machine, growing roughly in proportion to the number of attachments.
-- **The "Recognise scanned pages again" count is slow on a large site.** It is counted when the Plugins page loads and after a change on it; with 100,000 attachments it took about 3.4 seconds the first time on a development machine.
+- **Each extraction round reads the row of every attachment and library file.** The check for the next file runs every 30 seconds while the extractor is connected and after each file, even when nothing is waiting; with 100,000 attachments and 20,000 library files it took about 37 ms on one development machine, growing roughly in proportion to the number of files.
+- **The "Recognise scanned pages again" count is slow on a large site.** It is counted when the Plugins page loads and after a change on it, and it checks every extracted attachment and library file for a page without text, so it is the slowest number on that page; with 100,000 attachments and 20,000 library files of about 10 pages each, it took about 0.9 seconds the first time on a development machine.
 - **Pressing Recognise scanned pages again right after lowering the time limit can miss a file that was being extracted.** A file that has been running for longer than the new limit plus a minute is queued, and the result of the run in progress then clears that.
 - **After a switch to an extractor that reads fewer types, files of the dropped types can stay in Not yet extracted.**
 
 ## Running it
 
 - **When the server stops in the middle of a file, that file waits for the time limit plus a minute.** If the server can't record within 2 seconds that it gave the file up, the file is taken as abandoned only after that time, and is then extracted again.
-- **An attachment cut short on disk while it is extracted waits for the time limit.** It then counts as one failed try, and the extractor shows as not reachable until its next health check. Attachments aren't changed after they are uploaded, so only something else writing to the uploads volume does this.
+- **A file cut short on disk while it is extracted waits for the time limit.** It then counts as one failed try, and the extractor shows as not reachable until its next health check. Attachments and library files aren't changed after they are uploaded, so only something else writing to the uploads volume does this.
 - **The extractor's health check stays healthy when its worker processes can't start.** Each file then fails with an internal error, and after three tries is marked **Failed** (`sidecar_error`).
 - **The internal network doesn't separate the extractor from `app` or the Docker host.** The extractor can reach `app` on that network, and the host's address on it, so any service on the host that listens on all interfaces, including ports other containers publish that way; the host can reach the extractor. A flaw in a file parser could reach those. See [Network](../self-hosting.md#network).
 - **Connections to the extractor aren't capped.** It starts a thread for each one, and threads count toward its limit of 256 processes and threads; a client on its network or on the host that opens many connections can leave no room to start a worker.

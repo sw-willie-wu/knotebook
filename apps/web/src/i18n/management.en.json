@@ -342,7 +342,7 @@
         },
         "extractFileMaxBytes": {
           "label": "Largest file to extract",
-          "description": "Attachments larger than this are not extracted. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
+          "description": "Files larger than this are not extracted. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
         },
         "extractMaxPages": {
           "label": "Most pages per file",
@@ -479,7 +479,7 @@
           "standard": "Standard image",
           "ocr": "OCR image"
         },
-        "notConfigured": "To extract text from attachments, run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET.",
+        "notConfigured": "To extract text from attachments and library files, run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET.",
         "docsLink": "Setup guide",
         "progress": {
           "title": "Extraction progress",
@@ -487,7 +487,8 @@
           "done": "Extracted: {{number}}",
           "partial": "Partly extracted: {{number}}",
           "failed": "Failed: {{number}}",
-          "unsupported": "Unsupported format: {{number}}"
+          "unsupported": "Unsupported format: {{number}}",
+          "scope": "Counts note attachments and files in space libraries."
         },
         "ocr": {
           "title": "Recognise scanned pages (OCR)",

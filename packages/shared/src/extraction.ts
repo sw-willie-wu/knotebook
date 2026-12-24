@@ -10,7 +10,7 @@ export interface ExtractionStatusDto {
   sidecar: { release: string; extractorVersion: number; flavor: "standard" | "ocr"; ocr: boolean; render: boolean; formats: string[] } | null;
   ocrMode: AttachmentOcrModeDto;
   effectiveOcr: "off" | "sidecar";
-  /** Notes in the trash are left out; `pending` also counts attachments in scope that have no row yet. */
+  /** Attachments and library files together; attachments of notes in the trash are left out; `pending` also counts files in scope that have no row yet. */
   counts: { pending: number; done: number; partial: number; failed: number; unsupported: number };
   rerecognize: { eligible: number; queued: number };
 }

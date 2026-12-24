@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";
-import { attachmentExtractions as ae, notes, uploads } from "../../db/schema.js";
-import { rerecognizeEligibleSql } from "../admin-queries.js";
+import { attachmentExtractions as ae, notes, spaceItemExtractions as sie, uploads } from "../../db/schema.js";
+import { rerecognizeEligibleItemSql, rerecognizeEligibleSql } from "../admin-queries.js";
 
 /**
  * Only flags rows, so pressing twice is harmless. Locks only the rows themselves and skips any row already locked, so it never waits on a
@@ -18,5 +18,13 @@ export async function queueRerecognizeInTx(tx: Tx, abandonAfterMs: number): Prom
       for update of ${ae} skip locked
     )
     returning ${ae.uploadId}`);
-  return rows.length;
+  const { rows: items } = await tx.execute<{ item_id: string }>(sql`update ${sie} set reextract_requested_at = now()
+    where ${sie.itemId} in (
+      select ${sie.itemId} from ${sie}
+      where ${rerecognizeEligibleItemSql(abandonAfterMs)}
+      order by ${sie.itemId}
+      for update of ${sie} skip locked
+    )
+    returning ${sie.itemId}`);
+  return rows.length + items.length;
 }

@@ -535,7 +535,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 [Attachment text extraction](./known-limitations/attachment-text-extraction.md): the optional extractor, what it reads, when it reads a file again, and how it is isolated.
 
 - [Search and `read_note_attachment` use the extracted text only while `EXTRACTOR_URL` is set.](./known-limitations/attachment-text-extraction.md)
-- [Only attachments in notes are extracted.](./known-limitations/attachment-text-extraction.md)
+- [Attachments of notes in the trash aren't extracted.](./known-limitations/attachment-text-extraction.md)
 - [Only some file types are read.](./known-limitations/attachment-text-extraction.md)
 - [Text files are read only when they are UTF-8.](./known-limitations/attachment-text-extraction.md)
 - [A scanned page with a little text in its text layer isn't recognised.](./known-limitations/attachment-text-extraction.md)
@@ -551,12 +551,12 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A Word file with a very large table can fail.](./known-limitations/attachment-text-extraction.md)
 - [A PDF whose text layer alone fills the text limit isn't recognised with OCR.](./known-limitations/attachment-text-extraction.md)
 - [Files that can no longer be read stay in the "Recognise scanned pages again" count](./known-limitations/attachment-text-extraction.md)
-- [Each extraction round reads every attachment's row.](./known-limitations/attachment-text-extraction.md)
+- [Each extraction round reads the row of every attachment and library file.](./known-limitations/attachment-text-extraction.md)
 - [The "Recognise scanned pages again" count is slow on a large site.](./known-limitations/attachment-text-extraction.md)
 - [Pressing Recognise scanned pages again right after lowering the time limit can miss a file that was being extracted.](./known-limitations/attachment-text-extraction.md)
 - [After a switch to an extractor that reads fewer types, files of the dropped types can stay in Not yet extracted.](./known-limitations/attachment-text-extraction.md)
 - [When the server stops in the middle of a file, that file waits for the time limit plus a minute.](./known-limitations/attachment-text-extraction.md)
-- [An attachment cut short on disk while it is extracted waits for the time limit.](./known-limitations/attachment-text-extraction.md)
+- [A file cut short on disk while it is extracted waits for the time limit.](./known-limitations/attachment-text-extraction.md)
 - [The extractor's health check stays healthy when its worker processes can't start.](./known-limitations/attachment-text-extraction.md)
 - [The internal network doesn't separate the extractor from `app` or the Docker host.](./known-limitations/attachment-text-extraction.md)
 - [Connections to the extractor aren't capped.](./known-limitations/attachment-text-extraction.md)
