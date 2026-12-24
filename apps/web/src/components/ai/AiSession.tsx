@@ -10,11 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Block, BlockNoteEditor } from "@blocknote/core";
 import { ShowSelectionExtension } from "@blocknote/core/extensions";
-import { INSTRUCTION_MAX_CODE_POINTS, truncateCodePoints, type AiActionDto, type AiActionKind } from "@knotebook/shared";
+import { INSTRUCTION_MAX_CODE_POINTS, truncateCodePoints, type AiActionDto, type AiActionKind, type PersonalAiActionDto, type UserDto } from "@knotebook/shared";
 import { fetchAiActions, streamAiAction } from "@/api/ai";
+import { fetchPersonalAiActions, personalAiActionsKey } from "@/api/personalAiActions";
+import { SESSION_QUERY_KEY } from "@/auth/useSession";
 import { ApiFail } from "@/api/client";
 import { useNotes } from "@/api/notes";
 import { sameNoteId } from "@/lib/note-id";
@@ -64,6 +66,8 @@ export interface AiRequest {
   text: string;
   /** Instruct only. Trimmed, cut to 500 code points. */
   instruction?: string;
+  /** Name of the saved action this request was started from; never sent to the server. */
+  label?: string;
 }
 
 export interface AiApplied {
@@ -95,11 +99,13 @@ export function activeAnchorOf(state: AiSessionState): AiAnchor | null {
 
 export interface AiSessionValue {
   actions: AiActionDto[];
+  /** The signed-in user's saved instructions; empty unless they loaded and the site has an Instruct action. */
+  personalActions: PersonalAiActionDto[];
   state: AiSessionState;
   editable: boolean;
   open(): void;
   /** start/apply/retry return true only when they took effect; RunWithFocus skips its focus move on false. */
-  start(actionId: string, instruction?: string): boolean;
+  start(actionId: string, instruction?: string, label?: string): boolean;
   apply(previewReady: boolean): boolean;
   revert(): void;
   cancel(): void;
@@ -121,6 +127,7 @@ export function useAiSession(): AiSessionValue {
 const IDLE_STATE: AiSessionState = { phase: "idle" };
 const MEMBER_LOOKUP_TIMEOUT_MS = 10_000;
 const EMPTY_ACTIONS: AiActionDto[] = [];
+const EMPTY_PERSONAL_ACTIONS: PersonalAiActionDto[] = [];
 
 type GuardedApply =
   | { ok: true; insertedAnchor: AiAnchor; replacedSnapshot: AnyBlock[] }
@@ -170,6 +177,18 @@ export function AiSessionProvider(props: {
   const actionsQuery = useQuery({ queryKey: ["ai-actions"], queryFn: fetchAiActions });
   // `?? []` is a new array every render; a module constant + useMemo keeps the identity stable (exhaustive-deps warnings fail lint).
   const actions = useMemo(() => actionsQuery.data ?? EMPTY_ACTIONS, [actionsQuery.data]);
+  const hasInstruct = actions.some((action) => action.kind === "instruct");
+  // Read from the cache: useSession() would add an observer on the stale session query and refetch /api/auth/me on every note editor mount.
+  const userId = useQueryClient().getQueryData<UserDto | null>(SESSION_QUERY_KEY)?.id;
+  const personalEnabled = userId !== undefined && editable && hasInstruct;
+  const personalQuery = useQuery({
+    queryKey: personalAiActionsKey(userId ?? ""),
+    queryFn: fetchPersonalAiActions,
+    enabled: personalEnabled,
+  });
+  // A disabled query still returns what the settings page cached; after a failed refetch TanStack keeps the previous `data` next to `isError`.
+  const personalData = personalEnabled && !personalQuery.isError ? personalQuery.data : undefined;
+  const personalActions = useMemo(() => personalData ?? EMPTY_PERSONAL_ACTIONS, [personalData]);
   const notesQuery = useNotes();
 
   const [state, setState] = useState<AiSessionState>(IDLE_STATE);
@@ -360,7 +379,7 @@ export function AiSessionProvider(props: {
   }, [closeInternal, titleOf]);
 
   const start = useCallback(
-    (actionId: string, instruction?: string): boolean => {
+    (actionId: string, instruction?: string, label?: string): boolean => {
       const current = stateRef.current;
       if (current.phase !== "input") return false;
       const action = actionsRef.current.find((candidate) => candidate.id === actionId);
@@ -387,6 +406,7 @@ export function AiSessionProvider(props: {
           applyMode: action.applyMode,
           text,
           ...(trimmed !== undefined ? { instruction: trimmed } : {}),
+          ...(label !== undefined ? { label } : {}),
         };
         requestFieldsRef.current.set(request, fields);
         requestHandlesRef.current.set(request, handleOf);
@@ -503,8 +523,8 @@ export function AiSessionProvider(props: {
   }, [noteId, closeInternal]);
 
   const value = useMemo<AiSessionValue>(
-    () => ({ actions, state, editable, open, start, apply, revert, cancel, retry, close }),
-    [actions, state, editable, open, start, apply, revert, cancel, retry, close],
+    () => ({ actions, personalActions, state, editable, open, start, apply, revert, cancel, retry, close }),
+    [actions, personalActions, state, editable, open, start, apply, revert, cancel, retry, close],
   );
 
   return <AiSessionContext.Provider value={value}>{children}</AiSessionContext.Provider>;

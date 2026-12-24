@@ -111,6 +111,13 @@ const PANEL3_GETS: Record<string, unknown> = {
   "/api/admin/ai/models": { models: [{ id: "m1", providerId: "p1", modelId: "claude", displayName: "Claude Sonnet", purpose: "chat", isDefault: true, enabled: true, createdAt: T }] },
   "/api/admin/ai/actions": { actions: [{ id: "a1", name: "Custom action", systemPrompt: "x", userTemplate: "{{text}}", modelId: null, applyMode: "preview", sortOrder: 1, enabled: true, builtin: false, kind: "quick" }] },
   "/api/admin/limits": SITE_LIMITS_FIXTURE,
+  "/api/ai/actions": { actions: [{ id: "i1", name: "Instruct", applyMode: "preview", kind: "instruct" }] },
+  "/api/ai/personal-actions": {
+    actions: [
+      { id: "pa1", name: "Summarize", instruction: "Summarize in one line" },
+      { id: "pa2", name: "Translate", instruction: "Translate to French" },
+    ],
+  },
   "/api/admin/extraction": extractionStatusDto(),
 };
 
@@ -194,6 +201,7 @@ export const PANEL_PAGES: PanelPageCase[] = [
   // The switch depends only on config; the usage group (no button, but on the same page) counts as loaded only once `/api/storage` arrives.
   { name: "personal: storage", path: "/settings/storage", ready: async () => { await screen.findByRole("switch"); return screen.findByText(/\(Basic\)/); }, minButtons: 1 },
   { name: "personal: tags", path: "/settings/tags", ready: () => screen.findByRole("row", { name: "Work" }), minButtons: 8 }, // 8: two tags, each with a color dropdown trigger and three icon buttons (rename, merge, red trash)
+  { name: "personal: AI actions", path: "/settings/ai-actions", ready: () => screen.findByRole("row", { name: "Translate" }), minButtons: 9 }, // 9: Add action, plus move up, move down, pencil and red trash on each of the two rows
   { name: "personal: groups", path: "/settings/groups", ready: async () => within(await screen.findByRole("dialog")).findByText("Team Alpha"), minButtons: 0 }, // the background NoteList sidebar also has a group with the same name
   { name: "personal: about", path: "/settings/about", ready: () => screen.findByText("LICENSE"), minButtons: 3 }, // three external <a class> links (repo, docs/, LICENSE)
   { name: "group: members", path: `/groups/${GROUP_ID}`, ready: () => screen.findByText("b@example.com"), minButtons: 9 }, // 9: three red trash (Remove <email>) + "Add" + three row role dropdown triggers + the add-member role dropdown trigger (a Select trigger is a button with no solid background)

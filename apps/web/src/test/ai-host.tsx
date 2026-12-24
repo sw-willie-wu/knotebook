@@ -6,8 +6,9 @@ import { vi } from "vitest";
 import { BlockNoteEditor, getNodeById } from "@blocknote/core";
 import {
   AI_SSE_EVENTS, DEFAULT_KNOWLEDGE_FIELD_VIEW, type AiActionDto, type KnowledgeFieldView, type KnowledgeFieldsDto, type KnowledgeMembersDto, type KnowledgeMembersRequest,
-  type NoteDto,
+  type NoteDto, type PersonalAiActionDto, type UserDto,
 } from "@knotebook/shared";
+import { SESSION_QUERY_KEY } from "@/auth/useSession";
 import { noteSchema } from "@/collab/schema";
 import { AiSessionProvider } from "@/components/ai/AiSession";
 import { KnowledgeFieldsContext, KnowledgeFieldsProvider, type KnowledgeFieldsValue } from "@/components/knowledge/fields-context";
@@ -57,8 +58,11 @@ export function stubAiFetch(opts: {
   knowledgeFields?: KnowledgeFieldView;
   /** Answers `POST /api/knowledge/members`; without it the endpoint fails with 500. An answer of `"hang"` never comes until aborted. */
   members?: (body: KnowledgeMembersRequest) => KnowledgeMembersDto | "hang";
-}): { calls: AiCall[]; memberLookups: KnowledgeMembersRequest[]; memberSignals: AbortSignal[] } {
+  /** Answers `GET /api/ai/personal-actions`; `"error"` answers 500. Default: an empty list. */
+  personalActions?: PersonalAiActionDto[] | "error";
+}): { calls: AiCall[]; memberLookups: KnowledgeMembersRequest[]; memberSignals: AbortSignal[]; personalListRequests: string[] } {
   const calls: AiCall[] = [];
+  const personalListRequests: string[] = [];
   const memberLookups: KnowledgeMembersRequest[] = [];
   const memberSignals: AbortSignal[] = [];
   const encoder = new TextEncoder();
@@ -68,6 +72,11 @@ export function stubAiFetch(opts: {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
       if (url === "/api/ai/actions" && method === "GET") return Promise.resolve(jsonResponse(200, { actions: opts.actions }));
+      if (url === "/api/ai/personal-actions" && method === "GET") {
+        personalListRequests.push(url);
+        if (opts.personalActions === "error") return Promise.resolve(jsonResponse(500, { error: { code: "internal", message: "test failure" } }));
+        return Promise.resolve(jsonResponse(200, { actions: opts.personalActions ?? [] }));
+      }
       if (url === "/api/folders") return Promise.resolve(new Response(JSON.stringify(FOLDER_LIST_EMPTY), { status: 200, headers: { "Content-Type": "application/json" } }));
       if (url === "/api/notes" && method === "GET") return Promise.resolve(jsonResponse(200, opts.notes ?? []));
       if (url.startsWith("/api/knowledge/fields?note=") && method === "GET") {
@@ -112,7 +121,7 @@ export function stubAiFetch(opts: {
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }),
   );
-  return { calls, memberLookups, memberSignals };
+  return { calls, memberLookups, memberSignals, personalListRequests };
 }
 
 export interface AiHostProps {
@@ -123,6 +132,8 @@ export interface AiHostProps {
   sizeGuard?: (incomingBytes: number) => boolean;
   /** Defaults to the built-in fields, ready. `"fetch"` mounts the real provider, which loads them through `stubAiFetch`. */
   knowledgeFields?: KnowledgeFieldsValue | "fetch";
+  /** Id of the signed-in user put in the session cache; `null` = signed out. Defaults to `"alice"`. */
+  sessionUserId?: string | null;
   children?: ReactNode;
 }
 
@@ -139,6 +150,8 @@ async function noItems(): Promise<never[]> {
 
 export function renderAiHost(props: AiHostProps) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const sessionUserId = props.sessionUserId === undefined ? "alice" : props.sessionUserId;
+  if (sessionUserId !== null) queryClient.setQueryData(SESSION_QUERY_KEY, { id: sessionUserId } as UserDto);
   const tree = (p: AiHostProps) => (
     <MemoryRouter>
       <ThemeProvider>

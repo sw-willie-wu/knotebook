@@ -139,6 +139,8 @@ export const ERROR_CODES = [
   "tag_limit_reached",
   "tag_name_taken",
   "merge_same_tag",
+  "ai_action_limit",
+  "ai_action_name_taken",
   "invalid_knowledge",
   "knowledge_key_invalid",
   "knowledge_key_taken",

@@ -628,7 +628,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [The AI's instruction to keep columns and sizes is a prompt, not a filter.](./known-limitations/ai.md)
 - [A selection that includes or is inside a code block shows no formatting toolbar, so the AI box can't be opened on it.](./known-limitations/ai.md)
 - [If the code for the AI box's preview fails to download, a result you haven't applied yet is lost.](./known-limitations/ai.md)
-- [On touch screens, custom AI actions in the AI box have no visible name.](./known-limitations/ai.md)
+- [On touch screens, the site's custom AI actions in the AI box have no visible name.](./known-limitations/ai.md)
 - [The AI box's result covers the text below the selected blocks until you close it.](./known-limitations/ai.md)
 - [The AI box's result stays at the top of the note's scrolling area once the selected blocks scroll up out of view.](./known-limitations/ai.md)
 - [The AI box takes the width of the first block it works on.](./known-limitations/ai.md)
@@ -638,6 +638,12 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [AI quick-action requests are rate-limited to 30 per user per minute by default (a site admin can lower it), in-memory.](./known-limitations/ai.md)
 - [AI quick actions round-trip your note content through Markdown, which can lose fidelity.](./known-limitations/ai.md)
 - [Anthropic responses are capped at 4096 output tokens (`max_tokens`), with no error on truncation.](./known-limitations/ai.md)
+- [A saved AI action's name can be made only of invisible characters.](./known-limitations/ai.md)
+- [A saved AI action runs the instruction the page last loaded.](./known-limitations/ai.md)
+- [Twenty saved AI actions make the AI box tall on a phone.](./known-limitations/ai.md)
+- [The AI box offers to save a typed instruction only while its result is shown.](./known-limitations/ai.md)
+- [The dialog that edits a saved AI action closes, and what you typed is lost, if your saved actions can't be loaded again while it is open.](./known-limitations/ai.md)
+- [If the code for the save dialog fails to download, a result you haven't applied yet is lost.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

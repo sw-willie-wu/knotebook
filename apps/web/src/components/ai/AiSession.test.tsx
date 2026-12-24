@@ -440,6 +440,33 @@ describe("AiSession state machine (#263)", () => {
     expect(ai.calls[1]!.body).toEqual(ai.calls[0]!.body);
   });
 
+  it("retry resends the same instruction and label", async () => {
+    const { ai } = await mount();
+    openOn("p1", 0, 5);
+    act(() => {
+      session.start(INSTRUCT.id, "shorter", "Weekly report");
+    });
+    expect(session.state.phase === "streaming" && session.state.request.label).toBe("Weekly report");
+    await act(async () => {
+      ai.calls[0]!.fail("upstream_error");
+    });
+    await waitFor(() => expect(phase()).toBe("error"));
+    act(() => {
+      session.retry();
+    });
+    expect(ai.calls[1]!.body).toEqual(ai.calls[0]!.body);
+    expect(Object.keys(ai.calls[1]!.body)).not.toContain("label");
+    expect(session.state.phase === "streaming" && session.state.request.label).toBe("Weekly report");
+  });
+
+  it("a request without a label has none, and a label is never sent to the server", async () => {
+    const { ai } = await mount();
+    openOn("p1", 0, 5);
+    startAction(INSTRUCT.id, "shorter");
+    expect(session.state.phase === "streaming" && session.state.request.label).toBeUndefined();
+    expect(JSON.stringify(ai.calls[0]!.body)).not.toContain("label");
+  });
+
   it("retry is unavailable after an auto-apply", async () => {
     const { ai } = await mount();
     openOn("p1", 0, 5);

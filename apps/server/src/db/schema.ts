@@ -937,6 +937,21 @@ export const aiActions = pgTable("ai_actions", {
   enabled: boolean().notNull().default(true),
 }, t => [check("ai_actions_apply_mode_chk", sql`${t.applyMode} in ('direct','preview')`)]);
 
+export const personalAiActions = pgTable("personal_ai_actions", {
+  id: uuid().primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text().notNull(),
+  instruction: text().notNull(),
+  position: integer().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("personal_ai_actions_name_chk", sql`char_length(${t.name}) between 1 and 40`),
+  check("personal_ai_actions_instruction_chk", sql`char_length(${t.instruction}) between 1 and 500`),
+  check("personal_ai_actions_position_chk", sql`${t.position} >= 0`),
+  // Routes map a unique violation on this index name to 409 ai_action_name_taken; rename them together.
+  uniqueIndex("personal_ai_actions_user_name_idx").on(t.userId, sql`lower(${t.name})`),
+]);
+
 // #107/#132: DCR is unauthenticated and `client_name` is self-asserted and shown on the consent page, so the DB caps its length
 // (same 1..64 as the DCR zod); control/bidi filtering and loopback-only `redirect_uris` are checked in the DCR endpoint.
 // `last_used_at` is NOT NULL so cleanup needs no NULL handling (unlike `api_tokens`, which shows "never used").

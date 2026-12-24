@@ -13,6 +13,12 @@ export interface AiActionDto {
   kind: AiActionKind;
 }
 
+export interface PersonalAiActionDto {
+  id: string;
+  name: string;
+  instruction: string;
+}
+
 export interface AdminAiProviderDto {
   id: string;
   name: string;

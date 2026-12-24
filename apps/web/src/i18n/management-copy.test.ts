@@ -33,6 +33,7 @@ const KEPT_IN_MAIN = [
   "settings.nav.login",
   "settings.nav.authorization",
   "settings.nav.groups",
+  "settings.nav.aiActions",
   "settings.nav.references",
   "settings.nav.storage",
   "settings.nav.about",
@@ -166,7 +167,7 @@ describe("files using moved keys import @/i18n/management-strings themselves", (
     expect(users).toContain("src/settings/ScopeChecksField.tsx");
   });
 
-  it("every non-test file containing a non-first-bundle admin. / settings. key literal imports it; the 18 first-bundle keys do not need it", () => {
+  it("every non-test file containing a non-first-bundle admin. / settings. key literal imports it; the 19 first-bundle keys do not need it", () => {
     const offenders: string[] = [];
     for (const path of listNonTestSources()) {
       if (path === "src/i18n/management-strings.ts") continue;

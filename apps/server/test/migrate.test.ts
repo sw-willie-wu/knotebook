@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { agentNotificationReads, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { agentNotificationReads, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0062_snapshot.json";
+const SNAPSHOT_FILE = "meta/0063_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -32,7 +32,7 @@ describe("runMigrations", () => {
     await runMigrations(db); // freshDb already ran it once; this is the second run
     const r = await pool.query(`select table_name from information_schema.tables where table_schema='public'`);
     const tableNames = r.rows.map(x => x.table_name);
-    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events", "agent_notification_reads", "attachment_extractions", "attachment_segments"])
+    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "personal_ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events", "agent_notification_reads", "attachment_extractions", "attachment_segments"])
       expect(tableNames).toContain(t);
   });
 
@@ -1397,7 +1397,7 @@ describe("0009_api-tokens", () => {
       expect(names, i).toContain(i);
   });
 
-  it("the thirty-six schema.ts table declarations listed here haven't silently drifted: columns, index names, CHECK names and expressions (verbatim against the snapshot), notNull and FKs", async () => {
+  it("the thirty-seven schema.ts table declarations listed here haven't silently drifted: columns, index names, CHECK names and expressions (verbatim against the snapshot), notNull and FKs", async () => {
     // Same family of guards as 0008: match schema.ts's declarations against the migration-built DB. Without this case a declaration
     // could drift from the DB unnoticed until the next db:generate emits a DROP/ALTER.
     // Guarded (schema.ts <-> DB): column name sets, "declared index names exist in the DB", "declared CHECK names exist in the DB".
@@ -1488,6 +1488,7 @@ describe("0009_api-tokens", () => {
         "original_size", "original_width", "original_height", "crop_x", "crop_y", "crop_size", "display_data", "display_mime",
         "display_size", "version", "is_current", "created_at",
       ],
+      personal_ai_actions: ["id", "user_id", "name", "instruction", "position", "created_at"],
       attachment_extractions: [
         "upload_id", "status", "extractor_version", "tool_release", "flavor", "error_code", "chars", "page_count", "pages_without_text",
         "truncated_reason", "attempts", "claimed_at", "reextract_requested_at", "extracted_at", "updated_at",
@@ -1530,6 +1531,7 @@ describe("0009_api-tokens", () => {
       ["note_knowledge", noteKnowledge],
       ["note_knowledge_state", noteKnowledgeState],
       ["user_avatars", userAvatars],
+      ["personal_ai_actions", personalAiActions],
       ["attachment_extractions", attachmentExtractions],
       ["attachment_segments", attachmentSegments],
     ] as const) {
@@ -5178,5 +5180,64 @@ describe("0062_attachment-search", () => {
     expect(pgDialect.sqlToQuery(idx!.config.where!).sql).toBe(snap[NAME]!.where);
     const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'note_search_state' and indexname = $1`, [NAME]);
     expect(rows[0]?.indexdef).toBe(`CREATE INDEX ${NAME} ON public.note_search_state USING btree (note_id) WHERE attachments_dirty`);
+  });
+});
+
+describe("0063_personal-ai-actions", () => {
+  const TAG = "0063_personal-ai-actions";
+  const PREV_TAG = "0062_attachment-search";
+  const INDEX = "personal_ai_actions_user_name_idx";
+
+  const user = async (pool: Pool, label: string) =>
+    (await pool.query(`insert into users (email, display_name) values ($1, $2) returning id`, [`${label}-paa-${randomUUID()}@example.com`, label])).rows[0].id as string;
+
+  it("existing data is kept", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const alice = await user(pool, "alice");
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select id from users`)).rows).toEqual([{ id: alice }]);
+    expect((await pool.query(`select count(*)::int as n from personal_ai_actions`)).rows[0].n).toBe(0);
+  });
+
+  it("the unique index is on user_id and lower(name)", async () => {
+    const { pool } = await freshDb();
+    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'personal_ai_actions' and indexname = $1`, [INDEX]);
+    expect(rows[0]?.indexdef).toBe(`CREATE UNIQUE INDEX ${INDEX} ON public.personal_ai_actions USING btree (user_id, lower(name))`);
+    const alice = await user(pool, "alice");
+    const bob = await user(pool, "bob");
+    const insert = (userId: string, name: string, position: number) =>
+      pool.query(`insert into personal_ai_actions (user_id, name, instruction, position) values ($1, $2, 'do it', $3)`, [userId, name, position]);
+    await insert(alice, "Tidy", 0);
+    await expect(insert(alice, "tIDY", 1)).rejects.toMatchObject({ code: "23505", constraint: INDEX });
+    await insert(bob, "Tidy", 0);
+  });
+
+  it("rows go with their user", async () => {
+    const { pool } = await freshDb();
+    expect(snapshotLatest.tables["public.personal_ai_actions"]!.foreignKeys!["personal_ai_actions_user_id_users_id_fk"]!.onDelete).toBe("cascade");
+    expect(getTableConfig(personalAiActions).foreignKeys[0]!.onDelete).toBe("cascade");
+    const alice = await user(pool, "alice");
+    const bob = await user(pool, "bob");
+    await pool.query(`insert into personal_ai_actions (user_id, name, instruction, position) values ($1, 'a', 'x', 0), ($2, 'b', 'y', 0)`, [alice, bob]);
+    await pool.query(`delete from users where id = $1`, [alice]);
+    expect((await pool.query(`select user_id from personal_ai_actions`)).rows).toEqual([{ user_id: bob }]);
+    await pool.query(`delete from users where id = $1`, [bob]);
+    expect((await pool.query(`select count(*)::int as n from personal_ai_actions`)).rows[0].n).toBe(0);
+  });
+
+  it("name and instruction CHECKs count code points", async () => {
+    const { pool } = await freshDb();
+    const alice = await user(pool, "alice");
+    const insert = (name: string, instruction: string, position = 0) =>
+      pool.query(`insert into personal_ai_actions (user_id, name, instruction, position) values ($1, $2, $3, $4)`, [alice, name, instruction, position]);
+    const emoji = "\u{1F600}";
+    await insert(emoji.repeat(40), emoji.repeat(500));
+    await expect(insert(emoji.repeat(41), "x", 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_name_chk" });
+    await expect(insert("n", emoji.repeat(501), 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_instruction_chk" });
+    await expect(insert("", "x", 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_name_chk" });
+    await expect(insert("n", "", 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_instruction_chk" });
+    await expect(insert("n", "x", -1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_position_chk" });
   });
 });

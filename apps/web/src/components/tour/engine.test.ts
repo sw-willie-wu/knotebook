@@ -20,6 +20,7 @@ import {
 } from "./engine";
 import { LIST_STICKY_TOP_VAR, STICKY_TOP_VAR } from "@/lib/page-scroll";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { personalAiActionsKey } from "@/api/personalAiActions";
 import { buildSequence } from "./sequence";
 import { FULL_TOUR, STOPS, type StopContext, type StopDef, type StopId, type TourScreen } from "./stops";
 
@@ -666,6 +667,22 @@ describe("reading AI actions from the server at start", () => {
     await expect(fetchTourAiActions(qc)).resolves.toEqual([AI_ACTION]);
     expect(urls).toEqual(["/api/ai/actions"]);
     expect(qc.getQueryData(["ai-actions"])).toEqual([AI_ACTION]);
+  });
+
+  it("the tour reads only ai-actions and leaves saved action names out", async () => {
+    vi.useRealTimers();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const saved = [{ id: "00000000-0000-4000-8000-000000000001", name: "Weekly report", instruction: "rewrite as a weekly report" }];
+    qc.setQueryData(personalAiActionsKey("alice"), saved);
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ actions: [AI_ACTION] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+    const actions = await fetchTourAiActions(qc);
+    expect(urls).toEqual(["/api/ai/actions"]);
+    expect(JSON.stringify(actions)).not.toContain("Weekly report");
+    expect(qc.getQueryData(personalAiActionsKey("alice"))).toEqual(saved);
   });
 
   it("read failure -> empty array and no throw; no retry even though queries retry by default", async () => {

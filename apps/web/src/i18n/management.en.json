@@ -910,6 +910,34 @@
       "deleteActionTitle": "Delete this action?",
       "deleteActionDescription": "This will remove \"{{name}}\".",
       "actionEmpty": "No actions yet."
+    },
+    "aiActions": {
+      "title": "My AI actions",
+      "description": "Save instructions you use often. Only you see them. In the AI box they come after the site's actions, and each runs like an instruction you type: the result is shown first and nothing changes until you apply it.",
+      "sentNotice": "When you run one, its instruction and the selected text are sent to the AI service your site admin set up, in group notes too.",
+      "unavailable": "You can't use these right now: typing an instruction in the AI box isn't available on this site. Ask your site admin.",
+      "empty": "No saved actions yet.",
+      "loadError": "Couldn't load your actions.",
+      "retry": "Try again",
+      "count": "{{used}} of {{max}} saved",
+      "add": "Add action",
+      "addTitle": "Add an AI action",
+      "editTitle": "Edit AI action",
+      "saveTitle": "Save as my AI action",
+      "name": "Name",
+      "nameHint": "Shown on its button in the AI box. Up to 40 characters.",
+      "instruction": "Instruction",
+      "instructionHint": "What the AI should do with the selected text, as you would type it in the AI box. Up to 500 characters.",
+      "editLabel": "Edit {{name}}",
+      "deleteLabel": "Delete {{name}}",
+      "deleteTitle": "Delete this action?",
+      "deleteDescription": "“{{name}}” will be removed from your AI box. This can't be undone.",
+      "limitReached": "You can save up to {{max}} actions. Delete one to add another.",
+      "errors": {
+        "invalidChars": "The name or instruction contains characters that can't be saved, such as control characters.",
+        "gone": "This action was changed or deleted somewhere else. The list has been refreshed.",
+        "conflict": "Your actions changed somewhere else. The list has been refreshed."
+      }
     }
   }
 }
