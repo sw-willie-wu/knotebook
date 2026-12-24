@@ -1,0 +1,32 @@
+export interface PendingFileTarget {
+  noteId: string;
+  uploadId: string;
+  kind: "page" | "slide" | "sheet" | "section";
+  number: number;
+}
+
+// Long enough for a first visit (lazy note page, collab sync); a target nobody took by then must not fire on a later visit.
+export const PENDING_TARGET_MAX_AGE_MS = 15_000;
+export const PENDING_TARGET_WAIT_MS = 5_000;
+
+let current: { target: PendingFileTarget; at: number } | null = null;
+const listeners = new Set<() => void>();
+
+export function setPendingFileTarget(target: PendingFileTarget | null): void {
+  current = target === null ? null : { target, at: Date.now() };
+  for (const fn of listeners) fn();
+}
+
+export function takePendingFileTarget(noteId: string): PendingFileTarget | null {
+  if (current === null || current.target.noteId.toLowerCase() !== noteId.toLowerCase()) return null;
+  const { target, at } = current;
+  current = null;
+  return Date.now() - at > PENDING_TARGET_MAX_AGE_MS ? null : target;
+}
+
+export function onPendingFileTarget(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}

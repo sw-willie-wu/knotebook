@@ -13,7 +13,7 @@ import { buildMultiTermNoteSearchQuery, type SearchPageKey } from "../src/notes/
 
 const at = (db: Db, id: string, iso: string) => db.update(notes).set({ updatedAt: new Date(iso) }).where(eq(notes.id, id));
 const search = (db: Db, userId: string, terms: string[], mode: SearchTermsMode = "all", extra: { limit?: number; bodyOnly?: boolean; page?: { after: SearchPageKey | null } } = {}) =>
-  searchNotesForUser(db, { userId, terms, mode, limit: extra.limit ?? 20, ...(extra.bodyOnly ? { bodyOnly: true } : {}), ...(extra.page ? { page: extra.page } : {}) });
+  searchNotesForUser(db, { userId, terms, mode, limit: extra.limit ?? 20, includeAttachments: false, ...(extra.bodyOnly ? { bodyOnly: true } : {}), ...(extra.page ? { page: extra.page } : {}) });
 const idsOf = (r: { rows: Array<{ id: string }> }) => r.rows.map(x => x.id);
 
 describe("all mode", () => {
@@ -170,6 +170,28 @@ describe("query plan (no repeated note_search_sections subplans)", () => {
     // Single scan of note_search_sections across all 3 union branches, WHERE, rank, body_hit, term_hits and keyset.
     expect(plan.match(/on note_search_sections/g)).toHaveLength(1);
     expect(plan).not.toMatch(/SubPlan\s+\d+/);
+  });
+
+  it("includeAttachments: true tests note_search_sections once per keyword, not per union branch or expression, with 3 keywords, bodyOnly and a keyset cursor", async () => {
+    const { db, pool } = await freshDb();
+    const { userId, noteId } = await seedPlannerData(pool);
+    await pool.query(
+      `insert into note_search_sections (note_id, section_id, ord, body)
+       select id, 's1', 1, 'body text for ' || title from notes`,
+    );
+    await pool.query("analyze note_search_sections");
+
+    const q = buildMultiTermNoteSearchQuery(db, {
+      userId,
+      terms: ["alpha", "beta", "gamma"],
+      mode: "any",
+      limit: 20,
+      bodyOnly: true,
+      page: { after: { rank: 4, updatedAtKey: "2026-01-01T00:00:00.000000Z", id: noteId } },
+      includeAttachments: true,
+    });
+    const plan = await planOf(pool, q.toSQL());
+    expect(plan.match(/on note_search_sections/g)).toHaveLength(3);
   });
 
   it("EXPLAIN ANALYZE on 2000 notes x 20 sections scans note_search_sections once and executes nss_body_trgm_idx", async () => {

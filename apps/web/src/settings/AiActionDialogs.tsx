@@ -13,12 +13,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { errorMessage } from "./ai-error-message";
+import { SETTINGS_TEXTAREA_CLASS } from "./textarea-class";
 import "@/i18n/management-strings";
-
-const TEXTAREA_CLASS =
-  "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm pointer-coarse:text-base shadow-sm transition-colors " +
-  "placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring " +
-  "disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
  * Empty value is `settings.ai.modelAuto` (automatic, preferring the default model). Don't shorten that label to "default
@@ -130,7 +126,7 @@ export function CreateActionDialog({ models, nextSortOrder }: { models: AdminAiM
               rows={3}
               value={systemPrompt}
               onChange={(event) => setSystemPrompt(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
           </div>
 
@@ -144,7 +140,7 @@ export function CreateActionDialog({ models, nextSortOrder }: { models: AdminAiM
               rows={3}
               value={userTemplate}
               onChange={(event) => setUserTemplate(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
             <p className="text-xs text-muted-foreground">
               {t("settings.ai.actionUserTemplateHint", { placeholder: "{{text}}" })}
@@ -269,7 +265,7 @@ function EditActionDialog({ action, models }: { action: AdminAiActionDto; models
               rows={3}
               value={systemPrompt}
               onChange={(event) => setSystemPrompt(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
           </div>
 
@@ -283,7 +279,7 @@ function EditActionDialog({ action, models }: { action: AdminAiActionDto; models
               rows={3}
               value={userTemplate}
               onChange={(event) => setUserTemplate(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
             <p data-testid="ai-action-edit-template-hint" className="text-xs text-muted-foreground">
               {isInstruct

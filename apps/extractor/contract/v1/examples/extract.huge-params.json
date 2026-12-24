@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "tool": { "name": "knotebook-extractor", "release": "0.22.0", "extractor_version": 1, "flavor": "standard" },
+  "status": "done",
+  "page_count": null,
+  "segments": [
+    { "kind": "section", "number": 1, "label": "Introduction", "format": "markdown", "source": "text_layer", "text": "# Introduction\n\nThis guide covers setup." },
+    { "kind": "section", "number": 2, "label": "Setup", "format": "markdown", "source": "text_layer", "text": "## Setup\n\n- Install the package\n- Run the server" }
+  ],
+  "pages_without_text": [],
+  "truncated": null,
+  "warnings": []
+}

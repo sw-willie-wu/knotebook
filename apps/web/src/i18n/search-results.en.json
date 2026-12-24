@@ -1,0 +1,11 @@
+{
+  "searchResults": {
+    "attachmentPage": "In attachment “{{name}}”, page {{number}}",
+    "attachmentSlide": "In attachment “{{name}}”, slide {{number}}",
+    "attachmentSheet": "In attachment “{{name}}”, sheet “{{label}}”",
+    "attachmentSheetNumber": "In attachment “{{name}}”, sheet {{number}}",
+    "attachmentSection": "In attachment “{{name}}”, section {{number}}",
+    "machineRecognized": "Machine-recognised",
+    "reference": "Referenced file “{{name}}”"
+  }
+}

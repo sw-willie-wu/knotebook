@@ -17,6 +17,9 @@ export const BUILTIN_ACTION_IDS: readonly string[] = [
 /** Limits in code points; `instruction` is measured after trim. */
 export const INSTRUCTION_MAX_CODE_POINTS = 500;
 export const FOCUS_MAX_CODE_POINTS = 2000;
+export const PERSONAL_AI_ACTION_NAME_MAX = 40;
+
+export const PERSONAL_AI_ACTIONS_MAX = 20;
 
 export type AiActionKind = "quick" | "instruct";
 

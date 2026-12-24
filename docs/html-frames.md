@@ -226,7 +226,7 @@ What the choice means:
 - A public page can run scripts only under **Visitors of public pages can run them too**, so choose it only if frames on
   public pages need to run their scripts. A visitor needs no account.
 
-The setting is stored in `site_settings` (migration 0061). The web app reads it from the `frameScripts` field of
+The setting is stored in `site_settings` (migration 0064). The web app reads it from the `frameScripts` field of
 `GET /api/auth/config`, which needs no sign-in, and the server reads it each time the run page is requested. Admins can
 read and change it with `GET` and `PATCH /api/admin/content-settings` ([API](./api.md)). A change applies to the next
 run at once. A frame that is already running in an open tab stops when that tab is shown again or reloaded.

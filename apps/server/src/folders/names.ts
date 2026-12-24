@@ -3,7 +3,7 @@ import { FOLDER_NAME_MAX } from "@knotebook/shared";
 import { hasUnstorableChar } from "../oauth/storable.js";
 
 /** ZWNJ/ZWJ are kept: emoji sequences and some scripts need them. */
-const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
+export const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
 const CONTROL_CHAR_RE_G = new RegExp(CONTROL_CHAR_RE.source, "gu");
 const LONE_SURROGATE_RE_G = /\p{Surrogate}/gu;
 

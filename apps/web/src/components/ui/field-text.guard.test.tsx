@@ -34,6 +34,9 @@ function code(path: string): string {
     .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
 
+/** Class constants shared between files live in this module; a tag may reference them by their imported name. */
+const SHARED_CLASS_CONSTS = readFileSync(`${root}/settings/textarea-class.ts`, "utf8").replace(/\r\n/g, "\n");
+
 /** From the opening `<` to the tag closing `>` (skipping strings and `=>` inside `{}`). */
 function tagEnd(source: string, from: number): number {
   let depth = 0;
@@ -78,7 +81,8 @@ function classTokens(tag: string, source: string): string[] {
   }
   const out = literalTokens(expr);
   for (const id of expr.replace(/"[^"]*"|'[^']*'/g, "").matchAll(/\b[A-Za-z_]\w*\b/g)) {
-    const def = new RegExp(String.raw`const ${id[0]}\s*=([\s\S]*?);\n`).exec(source);
+    const pattern = new RegExp(String.raw`const ${id[0]}\s*=([\s\S]*?);\n`);
+    const def = pattern.exec(source) ?? pattern.exec(SHARED_CLASS_CONSTS);
     if (def) out.push(...literalTokens(def[1]));
   }
   return out;

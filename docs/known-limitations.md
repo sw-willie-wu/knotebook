@@ -401,13 +401,22 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 - [The result count may not be announced by a screen reader when you type the first character of a search.](./known-limitations/search.md)
 - [Body-text search can lag the editors by a few seconds.](./known-limitations/search.md)
-- [Attachments, text in images, media captions and file names, and link addresses aren't searched.](./known-limitations/search.md)
+- [Text in images, media captions and file names, the contents of library files, and link addresses aren't searched.](./known-limitations/search.md)
 - [Only about the first million characters and the first 2000 sections of a note are searchable.](./known-limitations/search.md)
+- [Attachments are searched only on a site with attachment text extraction, and only files the note shows as a block.](./known-limitations/search.md)
+- [New and re-read attachments take a while to become searchable.](./known-limitations/search.md)
+- [Only the names of referenced library files are searched, and only in the note's own space.](./known-limitations/search.md)
+- [Only the first 10,000 parts, or about four million characters, of a note's attachment text are searchable.](./known-limitations/search.md)
+- [A note's attachment and reference matches share its three match slots.](./known-limitations/search.md)
+- [Text recognised by OCR can contain mistakes.](./known-limitations/search.md)
+- [Clicking an attachment match opens a PDF at its page only on a computer, and only as far as the browser's PDF viewer follows the page number.](./known-limitations/search.md)
+- [The first start after an upgrade to attachment search rebuilds the whole search index in the background.](./known-limitations/search.md)
 - [The sidebar searches body text only from the second character, 20 notes at a time.](./known-limitations/search.md)
 - [Clicking a body-text match jumps to the first block in its section that contains the search text (with several keywords, any of them); if none is found it stops at the section heading, also scrolled to the middle (or, for a match before the first heading, at the top of the note), and a reload jumps there again.](./known-limitations/search.md)
 - [Right after an upgrade, older notes can be found by title only until the server has indexed them.](./known-limitations/search.md)
 - [How far search ignores case depends on the database's locale.](./known-limitations/search.md)
 - [Searches with a keyword that has no three letters or digits in a row read through all the body text the searcher can see.](./known-limitations/search.md)
+- [A rare or absent keyword with fewer than three letters or digits in a row, such as a two-character Chinese word, can make a search slow on a site with attachment text extraction.](./known-limitations/search.md)
 - [Keywords are split only at spaces and quotes, and ranking doesn't count how often they occur.](./known-limitations/search.md)
 - [A link to a note with no text of its own is searchable under the text it was made with, not under the note's current title.](./known-limitations/search.md)
 - [Sections with a duplicated or malformed block id aren't searchable, and neither is any body text of a note with a top-level block whose id isn't a non-empty string.](./known-limitations/search.md)
@@ -521,6 +530,39 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Audio, video and file blocks pasted as HTML into the editor store an absolute URL.](./known-limitations/uploads.md)
 - [The file viewer on the page covers text files and PDFs only, and not everywhere.](./known-limitations/uploads.md)
 
+## Attachment text extraction
+
+[Attachment text extraction](./known-limitations/attachment-text-extraction.md): the optional extractor, what it reads, when it reads a file again, and how it is isolated.
+
+- [Search and `read_note_attachment` use the extracted text only while `EXTRACTOR_URL` is set.](./known-limitations/attachment-text-extraction.md)
+- [Only attachments in notes are extracted.](./known-limitations/attachment-text-extraction.md)
+- [Only some file types are read.](./known-limitations/attachment-text-extraction.md)
+- [Text files are read only when they are UTF-8.](./known-limitations/attachment-text-extraction.md)
+- [A scanned page with a little text in its text layer isn't recognised.](./known-limitations/attachment-text-extraction.md)
+- [A PDF that lists pages that can't be loaded gets empty pages.](./known-limitations/attachment-text-extraction.md)
+- [In a Word file whose own style map makes a style preformatted text, backslashes before punctuation in that text are dropped.](./known-limitations/attachment-text-extraction.md)
+- [Search indexes at most 10,000 parts and about four million characters of a note's attachment text.](./known-limitations/attachment-text-extraction.md)
+- [Extracted text doesn't count toward storage quotas.](./known-limitations/attachment-text-extraction.md)
+- [One file is extracted at a time.](./known-limitations/attachment-text-extraction.md)
+- [Changing a limit, turning OCR on or switching to the OCR image doesn't extract files again.](./known-limitations/attachment-text-extraction.md)
+- [A file that failed isn't tried again](./known-limitations/attachment-text-extraction.md)
+- [The tries a file has used aren't reset when the extractor changes version.](./known-limitations/attachment-text-extraction.md)
+- [If the time limit runs out in the middle of a page, the whole file fails.](./known-limitations/attachment-text-extraction.md)
+- [A Word file with a very large table can fail.](./known-limitations/attachment-text-extraction.md)
+- [A PDF whose text layer alone fills the text limit isn't recognised with OCR.](./known-limitations/attachment-text-extraction.md)
+- [Files that can no longer be read stay in the "Recognise scanned pages again" count](./known-limitations/attachment-text-extraction.md)
+- [Each extraction round reads every attachment's row.](./known-limitations/attachment-text-extraction.md)
+- [The "Recognise scanned pages again" count is slow on a large site.](./known-limitations/attachment-text-extraction.md)
+- [Pressing Recognise scanned pages again right after lowering the time limit can miss a file that was being extracted.](./known-limitations/attachment-text-extraction.md)
+- [After a switch to an extractor that reads fewer types, files of the dropped types can stay in Not yet extracted.](./known-limitations/attachment-text-extraction.md)
+- [When the server stops in the middle of a file, that file waits for the time limit plus a minute.](./known-limitations/attachment-text-extraction.md)
+- [An attachment cut short on disk while it is extracted waits for the time limit.](./known-limitations/attachment-text-extraction.md)
+- [The extractor's health check stays healthy when its worker processes can't start.](./known-limitations/attachment-text-extraction.md)
+- [The internal network doesn't separate the extractor from `app` or the Docker host.](./known-limitations/attachment-text-extraction.md)
+- [Connections to the extractor aren't capped.](./known-limitations/attachment-text-extraction.md)
+- [The extractor can use swap.](./known-limitations/attachment-text-extraction.md)
+- [On some virtual machines, the extractor logs one onnxruntime warning per file.](./known-limitations/attachment-text-extraction.md)
+
 ## Sharing and groups
 
 [Sharing and groups](./known-limitations/sharing-and-groups.md): sharing notes with people, and groups, their roles and deleting them.
@@ -626,7 +668,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [The AI's instruction to keep columns and sizes is a prompt, not a filter.](./known-limitations/ai.md)
 - [A selection that includes or is inside a code block shows no formatting toolbar, so the AI box can't be opened on it.](./known-limitations/ai.md)
 - [If the code for the AI box's preview fails to download, a result you haven't applied yet is lost.](./known-limitations/ai.md)
-- [On touch screens, custom AI actions in the AI box have no visible name.](./known-limitations/ai.md)
+- [On touch screens, the site's custom AI actions in the AI box have no visible name.](./known-limitations/ai.md)
 - [The AI box's result covers the text below the selected blocks until you close it.](./known-limitations/ai.md)
 - [The AI box's result stays at the top of the note's scrolling area once the selected blocks scroll up out of view.](./known-limitations/ai.md)
 - [The AI box takes the width of the first block it works on.](./known-limitations/ai.md)
@@ -636,6 +678,12 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [AI quick-action requests are rate-limited to 30 per user per minute by default (a site admin can lower it), in-memory.](./known-limitations/ai.md)
 - [AI quick actions round-trip your note content through Markdown, which can lose fidelity.](./known-limitations/ai.md)
 - [Anthropic responses are capped at 4096 output tokens (`max_tokens`), with no error on truncation.](./known-limitations/ai.md)
+- [A saved AI action's name can be made only of invisible characters.](./known-limitations/ai.md)
+- [A saved AI action runs the instruction the page last loaded.](./known-limitations/ai.md)
+- [Twenty saved AI actions make the AI box tall on a phone.](./known-limitations/ai.md)
+- [The AI box offers to save a typed instruction only while its result is shown.](./known-limitations/ai.md)
+- [The dialog that edits a saved AI action closes, and what you typed is lost, if your saved actions can't be loaded again while it is open.](./known-limitations/ai.md)
+- [If the code for the save dialog fails to download, a result you haven't applied yet is lost.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

@@ -91,7 +91,7 @@ export function SelectionAiBox() {
   const { t } = useTranslation();
   const editor = useBlockNoteEditor();
   const session = useAiSession();
-  const { state, editable, actions } = session;
+  const { state, editable, actions, personalActions } = session;
   const anchor = activeAnchorOf(state);
   const boxOpen = state.phase !== "idle";
 
@@ -285,6 +285,7 @@ export function SelectionAiBox() {
   }, [state, editor]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return; // A Radix layer already handled this Esc; React still delivers it through the dialog's portal while the phone sheet animates closed.
     if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
     event.preventDefault(); // NotePage's page-wide Esc ignores defaultPrevented events
     event.stopPropagation();
@@ -389,6 +390,25 @@ export function SelectionAiBox() {
                     <X aria-hidden="true" className="h-4 w-4" />
                   </Button>
                 </div>
+                {instructAction && personalActions.length > 0 && (
+                  <div role="group" aria-label={t("ai.box.personalGroup")} className="flex basis-full flex-wrap items-center gap-1">
+                    {personalActions.map((action) => (
+                      <Button
+                        key={action.id}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="max-w-[12rem]"
+                        title={action.name}
+                        aria-label={action.name}
+                        onClick={() => run(() => session.start(instructAction.id, action.instruction, action.name), "cancel")}
+                      >
+                        {/* text-overflow has no effect on a flex container's own text, so the ellipsis needs its own box. */}
+                        <span className="truncate">{action.name}</span>
+                      </Button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               discardRow
@@ -397,7 +417,7 @@ export function SelectionAiBox() {
           {state.phase === "streaming" && (
             <div className="space-y-2 p-3 text-sm">
               <p className="text-xs font-medium text-muted-foreground">
-                {state.request.kind === "instruct" ? t("ai.box.instructLabel") : state.request.actionName}
+                {state.request.label ?? (state.request.kind === "instruct" ? t("ai.box.instructLabel") : state.request.actionName)}
               </p>
               <p className="text-muted-foreground">{t("ai.box.streaming")}</p>
               {state.partial && <p className="whitespace-pre-wrap">{state.partial}</p>}

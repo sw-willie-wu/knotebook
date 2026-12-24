@@ -8,7 +8,7 @@ import { testConfig } from "../helpers.js";
 
 const EXPECTED_KEYS = [
   "ai", "authorize", "avatarRefresh", "bearerMiss", "collabToken", "comment", "commentRead", "contentRead", "dcr", "edit", "favorite", "folder", "oidcCallback", "oidcLogin",
-  "oneTimeLinkAttempt", "oneTimeLinkMiss", "patCreate", "publicLink", "publicMiss", "publicNote", "publicUpload", "publicWidth",
+  "oneTimeLinkAttempt", "oneTimeLinkMiss", "patCreate", "personalAiAction", "publicLink", "publicMiss", "publicNote", "publicUpload", "publicWidth",
   "register", "search", "slugPatch", "tag", "tokenEndpoint", "tokenRead", "tokenRename", "tokenWrite", "transferExport", "transferWrite",
   "upload", "userSuggest",
 ];
@@ -35,8 +35,8 @@ describe("mergeLimiters", () => {
     const b = base();
     expect(mergeLimiters(b)).toBe(b);
   });
-  it("all 34 keys are present", () => {
-    expect(EXPECTED_KEYS).toHaveLength(34);
+  it("all 35 keys are present", () => {
+    expect(EXPECTED_KEYS).toHaveLength(35);
     expect(Object.keys(mergeLimiters(base(), {})).sort()).toEqual(EXPECTED_KEYS);
     expect(Object.keys(mergeLimiters(base(), { edit: undefined })).sort()).toEqual(EXPECTED_KEYS);
   });

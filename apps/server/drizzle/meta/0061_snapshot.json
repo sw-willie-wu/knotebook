@@ -1,5 +1,5 @@
 {
-  "id": "b3847f1d-9637-4306-b380-17ffcbfdc649",
+  "id": "08e6be98-1aaa-41df-8a03-442992c38c95",
   "prevId": "a60874c7-aeac-48e7-a9dc-1539ee725ed3",
   "version": "7",
   "dialect": "postgresql",
@@ -524,6 +524,255 @@
         "api_tokens_agent_label_chk": {
           "name": "api_tokens_agent_label_chk",
           "value": "\"api_tokens\".\"agent_label\" is null or \"api_tokens\".\"agent_label\" ~ '^[A-Za-z0-9._-]{1,32}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.attachment_extractions": {
+      "name": "attachment_extractions",
+      "schema": "",
+      "columns": {
+        "upload_id": {
+          "name": "upload_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extractor_version": {
+          "name": "extractor_version",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tool_release": {
+          "name": "tool_release",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flavor": {
+          "name": "flavor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chars": {
+          "name": "chars",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "page_count": {
+          "name": "page_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pages_without_text": {
+          "name": "pages_without_text",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "truncated_reason": {
+          "name": "truncated_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reextract_requested_at": {
+          "name": "reextract_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extracted_at": {
+          "name": "extracted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "attachment_extractions_upload_id_uploads_id_fk": {
+          "name": "attachment_extractions_upload_id_uploads_id_fk",
+          "tableFrom": "attachment_extractions",
+          "tableTo": "uploads",
+          "columnsFrom": [
+            "upload_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "attachment_extractions_status_chk": {
+          "name": "attachment_extractions_status_chk",
+          "value": "\"attachment_extractions\".\"status\" in ('pending', 'done', 'partial', 'failed', 'unsupported')"
+        },
+        "attachment_extractions_version_chk": {
+          "name": "attachment_extractions_version_chk",
+          "value": "\"attachment_extractions\".\"status\" = 'pending' or \"attachment_extractions\".\"extractor_version\" is not null"
+        },
+        "attachment_extractions_flavor_chk": {
+          "name": "attachment_extractions_flavor_chk",
+          "value": "\"attachment_extractions\".\"flavor\" is null or \"attachment_extractions\".\"flavor\" in ('standard', 'ocr')"
+        },
+        "attachment_extractions_truncated_reason_chk": {
+          "name": "attachment_extractions_truncated_reason_chk",
+          "value": "\"attachment_extractions\".\"truncated_reason\" is null or \"attachment_extractions\".\"truncated_reason\" in ('max_pages', 'max_chars', 'max_segments', 'time')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.attachment_segments": {
+      "name": "attachment_segments",
+      "schema": "",
+      "columns": {
+        "upload_id": {
+          "name": "upload_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ord": {
+          "name": "ord",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "format": {
+          "name": "format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "attachment_segments_upload_fk": {
+          "name": "attachment_segments_upload_fk",
+          "tableFrom": "attachment_segments",
+          "tableTo": "attachment_extractions",
+          "columnsFrom": [
+            "upload_id"
+          ],
+          "columnsTo": [
+            "upload_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "attachment_segments_upload_id_ord_pk": {
+          "name": "attachment_segments_upload_id_ord_pk",
+          "columns": [
+            "upload_id",
+            "ord"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "attachment_segments_kind_number_uq": {
+          "name": "attachment_segments_kind_number_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "upload_id",
+            "kind",
+            "number"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "attachment_segments_kind_chk": {
+          "name": "attachment_segments_kind_chk",
+          "value": "\"attachment_segments\".\"kind\" in ('page', 'slide', 'sheet', 'section')"
+        },
+        "attachment_segments_number_chk": {
+          "name": "attachment_segments_number_chk",
+          "value": "\"attachment_segments\".\"number\" >= 1"
+        },
+        "attachment_segments_format_chk": {
+          "name": "attachment_segments_format_chk",
+          "value": "\"attachment_segments\".\"format\" in ('text', 'markdown')"
+        },
+        "attachment_segments_source_chk": {
+          "name": "attachment_segments_source_chk",
+          "value": "\"attachment_segments\".\"source\" in ('text_layer', 'ocr', 'vlm', 'none')"
         }
       },
       "isRLSEnabled": false
@@ -5961,13 +6210,6 @@
           "notNull": true,
           "default": true
         },
-        "frame_scripts": {
-          "name": "frame_scripts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'members'"
-        },
         "version_auto_wait_minutes": {
           "name": "version_auto_wait_minutes",
           "type": "integer",
@@ -5988,6 +6230,13 @@
           "primaryKey": false,
           "notNull": false,
           "default": 30
+        },
+        "attachment_ocr_mode": {
+          "name": "attachment_ocr_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'sidecar'"
         },
         "updated_at": {
           "name": "updated_at",
@@ -6034,6 +6283,10 @@
           "name": "site_settings_singleton_chk",
           "value": "\"site_settings\".\"singleton\""
         },
+        "site_settings_attachment_ocr_mode_chk": {
+          "name": "site_settings_attachment_ocr_mode_chk",
+          "value": "\"site_settings\".\"attachment_ocr_mode\" in ('off', 'sidecar', 'model')"
+        },
         "site_settings_trash_retention_chk": {
           "name": "site_settings_trash_retention_chk",
           "value": "\"site_settings\".\"trash_retention_days\" is null or (\"site_settings\".\"trash_retention_days\" >= 1 and \"site_settings\".\"trash_retention_days\" <= 3650)"
@@ -6049,10 +6302,6 @@
         "site_settings_version_days_chk": {
           "name": "site_settings_version_days_chk",
           "value": "1 <= \"site_settings\".\"version_keep_all_days\" and \"site_settings\".\"version_keep_all_days\" <= \"site_settings\".\"version_daily_until_days\" and \"site_settings\".\"version_daily_until_days\" <= 3650"
-        },
-        "site_settings_frame_scripts_chk": {
-          "name": "site_settings_frame_scripts_chk",
-          "value": "\"site_settings\".\"frame_scripts\" in ('off', 'members', 'everyone')"
         }
       },
       "isRLSEnabled": false
