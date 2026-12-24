@@ -7,9 +7,11 @@ import { attachmentExtractions, attachmentSegments, spaceItemExtractions, spaceI
 import type { ExtractorClient } from "../src/extraction/client.js";
 import type { ExtractorHealth, ExtractSegment, ExtractSuccess, Flavor } from "../src/extraction/contract.js";
 import type { CandidateParams } from "../src/extraction/candidates.js";
+import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedNote, seedUser } from "./group-helpers.js";
 import { buildTestApp, freshDb, testConfig } from "./helpers.js";
 import { startFakeExtractor } from "./helpers/fake-extractor.js";
+import { issueDirect } from "./transfer-helpers.js";
 import { claimNextInTx, type Claim } from "../src/extraction/tx/claim.js";
 import { writeExtractionResultInTx, type ExtractionTxHooks, type ResultInput, type WriteOutcome } from "../src/extraction/tx/write-result.js";
 
@@ -300,8 +302,40 @@ export async function extractionScene(opts: ExtractionSceneOptions = {}) {
     return (res.json() as { id: string }).id;
   }
 
+  async function postFile(
+    url: string, data: Uint8Array, o: { filename?: string; contentType?: string }, auth: { cookies: Record<string, string> } | { bearer: string },
+  ): Promise<string> {
+    const res = await built.app.inject({
+      method: "POST",
+      url,
+      payload: multipartFile(data, o.filename ?? "report.pdf", o.contentType ?? PDF),
+      headers: {
+        "content-type": `multipart/form-data; boundary=${MULTIPART_BOUNDARY}`,
+        ...("bearer" in auth ? { authorization: `Bearer ${auth.bearer}` } : {}),
+      },
+      ...("cookies" in auth ? { cookies: auth.cookies } : {}),
+    });
+    if (res.statusCode !== 201) throw new Error(`file upload failed: ${res.statusCode} ${res.body}`);
+    return (res.json() as { item: { id: string } }).item.id;
+  }
+
+  function uploadReference(data: Uint8Array, o: { filename?: string; contentType?: string; noteId?: string } = {}): Promise<string> {
+    return postFile(`/api/notes/${o.noteId ?? note.id}/references/files`, data, o, { cookies });
+  }
+
+  function uploadToLibrary(data: Uint8Array, o: { filename?: string; contentType?: string; groupId?: string } = {}): Promise<string> {
+    const base = o.groupId === undefined ? "/api/spaces/me/items" : `/api/spaces/groups/${o.groupId}/items`;
+    return postFile(`${base}/files`, data, o, { cookies });
+  }
+
+  async function uploadWithTransferToken(data: Uint8Array, o: { filename?: string; contentType?: string } = {}): Promise<string> {
+    const { tokenId } = await seedTokenForUser(fresh.db, alice.id);
+    const t = await issueDirect(fresh.db, tokenId, note.id, "space_file_upload");
+    return postFile(`/api/notes/${note.id}/references/files`, data, o, { bearer: t.token });
+  }
+
   /** Extract requests only; health checks don't take part in the queue. */
   const extractRequests = () => fake.requests.filter(r => r.path === "/v1/extract");
 
-  return { ...fresh, ...built, fake, timers, alice, note, cookies, service, upload, extractRequests };
+  return { ...fresh, ...built, fake, timers, alice, note, cookies, service, upload, uploadReference, uploadToLibrary, uploadWithTransferToken, extractRequests };
 }
