@@ -86,6 +86,10 @@
         "name": "Formula",
         "desc": "Type /math to insert a formula, then click it to write the LaTeX. Or type three backticks and math in an empty paragraph and press Enter or Space to open its source at once. Esc draws it."
       },
+      "frameFence": {
+        "name": "HTML frame",
+        "desc": "Type /frame, or three backticks and frame in an empty paragraph and press Enter or Space; the source opens so you can write the HTML. Esc shows it."
+      },
       "mermaidFence": {
         "name": "Diagram",
         "desc": "Type three backticks and mermaid in an empty paragraph and press Enter or Space. The diagram's source opens so you can write the Mermaid text; Esc draws it."

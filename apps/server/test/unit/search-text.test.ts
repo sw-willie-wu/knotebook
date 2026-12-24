@@ -28,11 +28,12 @@ async function editorDoc(blocks: Array<Record<string, unknown>>): Promise<Y.Doc>
   }
   return doc;
 }
-const GOLDEN_HASH = "f33e66a7a6663bc8e6de35a58222139463b3ece7c3652d000d75c81115d370c2";
-// Captured by running the code before topLevelBlocks was changed, under extractor versions 2 and 3, in the hash format from before upload ids were hashed:
-// matching them proves the rows of this document have not changed since.
+const GOLDEN_HASH = "ff6b1d9b711fe01ab9892de446c22fde24890316b8dd40b7af1dc29f4bfe97aa";
+// Captured by running the code before topLevelBlocks was changed, under extractor versions 2 and 3, in the hash format from before upload ids were hashed,
+// and under version 4 in the current format: matching them proves the rows of this document have not changed since.
 const GOLDEN_HASH_V2 = "01dbcb87f9d4075de27636b598be9980503470e31176ba28a45069a7cad984d6";
 const GOLDEN_HASH_V3 = "5a0c067f57ee59e2fdfa470667c22796c45198e12075de3cfefd9fccd2e7d23d";
+const GOLDEN_HASH_V4 = "f33e66a7a6663bc8e6de35a58222139463b3ece7c3652d000d75c81115d370c2";
 const hashWithoutUploads = (version: number, ex: SearchExtract): string =>
   createHash("sha256").update(JSON.stringify([version, ex.capped, ex.rows.map(r => [r.sectionId, r.ord, r.heading, r.body])])).digest("hex");
 const colRow = (id: string, cols: Array<Array<Record<string, unknown>>>) => ({
@@ -56,6 +57,7 @@ describe("columns (top-level unit expansion)", () => {
     ]);
     const ex = extractSearchSections(frag(doc));
     expect(ex.contentHash).toBe(GOLDEN_HASH);
+    expect(searchContentHash(4, ex.rows, ex.capped, ex.uploadIds)).toBe(GOLDEN_HASH_V4);
     expect(hashWithoutUploads(3, ex)).toBe(GOLDEN_HASH_V3);
     expect(hashWithoutUploads(2, ex)).toBe(GOLDEN_HASH_V2);
   });
@@ -144,8 +146,8 @@ describe("traversal rules", () => {
     expect(bodyOf([{ id: "p", inline: ["see ", { wikilink: "Roadmap", label: "" }, " now"] }], "_top")).toBe("see Roadmap now");
     expect(bodyOf([{ id: "p", inline: ["x", { wikilink: 42 }] }], "_top")).toBe("x");
   });
-  it("SEARCH_EXTRACTOR_VERSION is 4 (the linked upload ids are hashed, so the startup backfill rebuilds existing indexes)", () => {
-    expect(SEARCH_EXTRACTOR_VERSION).toBe(4);
+  it("SEARCH_EXTRACTOR_VERSION is 5 (frame blocks are indexed and the linked upload ids are hashed, so the startup backfill rebuilds existing indexes)", () => {
+    expect(SEARCH_EXTRACTOR_VERSION).toBe(5);
   });
   it("wikilink children (XmlText) are not expanded: only snapshotTitle is output", () => {
     const doc = searchDoc([{ id: "p", inline: ["a", { wikilink: "T" }, "b"] }]);
@@ -170,6 +172,18 @@ describe("traversal rules", () => {
   it("a math block with an empty or non-string tex adds nothing", () => {
     expect(bodyOf([{ id: "p", text: "a" }, { id: "t", type: "math", attrs: { tex: "" } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
     expect(bodyOf([{ id: "p", text: "a" }, { id: "t", type: "math", attrs: { tex: 5 } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
+  });
+  it("frame html is indexed", () => {
+    const b: Blk[] = [
+      { id: "p", text: "before" },
+      { id: "f", type: "frame", attrs: { html: "<p>FRAMEX</p>", height: 300 } },
+      { id: "q", text: "after" },
+    ];
+    expect(bodyOf(b, "_top")).toBe("before\n<p>FRAMEX</p>\nafter");
+  });
+  it("non-string frame html indexes as empty", () => {
+    expect(bodyOf([{ id: "p", text: "a" }, { id: "f", type: "frame", attrs: { html: 5 } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
+    expect(bodyOf([{ id: "p", text: "a" }, { id: "f", type: "frame", attrs: { html: "" } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
   });
   it("a mermaid code property goes into the body; codeBlock text goes in; an image's caption/url do not", () => {
     const b: Blk[] = [
@@ -368,6 +382,14 @@ describe("upload ids", () => {
     expect(ex.rows.map(r => r.sectionId)).toEqual(["_top"]);
     expect(ex.capped).toBe(true);
     expect(ex.uploadIds).toEqual([U1]);
+  });
+
+  it("an upload url inside a frame's html is searchable text but not a linked upload", () => {
+    const html = `<img src="/api/uploads/${U1}">`;
+    const ex = extractOf([{ id: "p", text: "a" }, { id: "f", type: "frame", attrs: { html } }]);
+    expect(ex.rows.map(r => r.body)).toEqual([`a\n${html}`]);
+    expect(ex.uploadIds).toEqual([]);
+    expect(extractOf([{ id: "f", type: "frame", attrs: { html: `/api/uploads/${U1}` } }]).uploadIds).toEqual([]);
   });
 
   it("hash changes when only uploadIds change", () => {

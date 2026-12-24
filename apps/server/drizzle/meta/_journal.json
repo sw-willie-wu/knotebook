@@ -449,6 +449,13 @@
       "when": 1798102444227,
       "tag": "0063_personal-ai-actions",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798108367408,
+      "tag": "0064_frame-scripts",
+      "breakpoints": true
     }
   ]
 }

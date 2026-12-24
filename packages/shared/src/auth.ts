@@ -1,5 +1,6 @@
 import type { ProviderIconDto, ProviderIconKind } from "./provider-icon.js";
 import type { UserAvatarDto, AvatarRef } from "./avatar.js";
+import type { FrameScriptsPolicy } from "./frame-block.js";
 
 export const SESSION_COOKIE = "knotebook_session";
 
@@ -57,6 +58,8 @@ export interface AuthConfigDto {
   };
   passwordLogin: { enabled: boolean };
   autoVersionsEnabled: boolean;
+  /** Who may run scripts in HTML frames. Absent (test doubles, older servers) means no one. */
+  frameScripts?: FrameScriptsPolicy;
   /** Bytes of Yjs state (server NOTE_MAX_BYTES). Web checks it before paste, drop and AI apply (the server doesn't check browser collab updates).
    * Always sent; optional only for test doubles and older servers (absent = no check). */
   noteMaxBytes?: number;

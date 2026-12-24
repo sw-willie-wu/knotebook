@@ -32,10 +32,12 @@ vi.mock("./code-highlight", async (importOriginal) => {
 const member = (resolve: (id: string) => WikilinkResolution = () => ({ kind: "pending" })): PostprocessContext => ({
   resolveMedia: (url) => (url.startsWith("javascript:") ? "about:blank" : url),
   wikilinks: { kind: "member", resolve, brokenLabel: "This linked note no longer exists." },
+  frameTooLarge: "Too large",
 });
 const publicCtx: PostprocessContext = {
   resolveMedia: (url) => url.replace(/^\/api\/uploads\//, "/api/public/notes/TOKEN/uploads/"),
   wikilinks: { kind: "public" },
+  frameTooLarge: "Too large",
 };
 
 function run(html: string, ctx: PostprocessContext) {

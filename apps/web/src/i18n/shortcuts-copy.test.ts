@@ -110,6 +110,14 @@ describe("list and strings match", () => {
     }
   });
 
+  it.each(BUNDLES)("%s: frameFence is listed with its two typed triggers and has a name and desc", (_name, bundle) => {
+    const entry = SHORTCUTS.find((e) => e.id === "frameFence");
+    expect(entry).toMatchObject({ category: "typing", sep: "or" });
+    expect(entry?.keys).toEqual([{ kind: "typed", text: "/frame", thenSpace: false }, { kind: "typed", text: "```frame", thenSpace: false }]);
+    expect(get(bundle, "shortcutsGuide.items.frameFence.name")).toEqual(expect.any(String));
+    expect(get(bundle, "shortcutsGuide.items.frameFence.desc")).toEqual(expect.any(String));
+  });
+
   it.each(BUNDLES)("%s: every category has a title", (_name, bundle) => {
     for (const category of SHORTCUT_CATEGORIES) {
       const value = get(bundle, `shortcutsGuide.categories.${category}`);

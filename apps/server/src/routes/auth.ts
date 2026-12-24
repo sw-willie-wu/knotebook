@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, eq, gt, sql } from "drizzle-orm";
-import { MAX_REGISTER_DISPLAY_NAME_LENGTH, SESSION_COOKIE, normalizeEmail, normalizeHandle, validateHandle, type AuthConfigDto, type UserAvatarDto, type UserDto } from "@knotebook/shared";
+import { MAX_REGISTER_DISPLAY_NAME_LENGTH, SESSION_COOKIE, normalizeEmail, normalizeHandle, validateHandle, type AuthConfigDto, type FrameScriptsPolicy, type UserAvatarDto, type UserDto } from "@knotebook/shared";
 import { sendError, sendLoginThrottled } from "../http/errors.js";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/index.js";
@@ -56,12 +56,13 @@ export function authRoutes(deps: AuthRouteDeps) {
       const registrationEnabled = await readRegistrationEnabled(deps.db);
       if (registrationEnabled === null) request.log.error("site_settings 讀不到列：帳密自助註冊與 SSO 首登自動建帳都視同關閉（#187）");
       const passwordLoginEnabled = await isPasswordLoginAccepted(deps.db, deps.config, request.log);
-      const [versionsRow] = await deps.db.select({ v: siteSettings.autoVersionsEnabled }).from(siteSettings).where(eq(siteSettings.singleton, true)).limit(1);
+      const [versionsRow] = await deps.db.select({ v: siteSettings.autoVersionsEnabled, frameScripts: siteSettings.frameScripts }).from(siteSettings).where(eq(siteSettings.singleton, true)).limit(1);
       return {
         providers,
         registration: { enabled: registrationEnabled ?? false, providerIds: registrationEnabled === null ? [] : autoCreateProviderIds },
         passwordLogin: { enabled: passwordLoginEnabled },
         autoVersionsEnabled: versionsRow?.v ?? true,
+        frameScripts: (versionsRow?.frameScripts as FrameScriptsPolicy | undefined) ?? "off",
         noteMaxBytes: deps.siteLimits.get("noteMaxBytes"),
         maxUploadBytes: deps.siteLimits.get("uploadMaxBytes"),
         maxMediaUploadBytes: deps.siteLimits.get("uploadMediaMaxMib") * 1_048_576,

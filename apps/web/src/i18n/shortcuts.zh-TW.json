@@ -86,6 +86,10 @@
         "name": "數學式",
         "desc": "打 /math 會插入一個數學式，再點一下它就能寫 LaTeX；或在空白段落打三個反引號加 math，再按 Enter 或空白鍵，會直接打開原始碼。按 Esc 就會畫出來。"
       },
+      "frameFence": {
+        "name": "HTML 區塊",
+        "desc": "打 /frame，或在空白段落打三個反引號加 frame 再按 Enter 或空白鍵，會打開原始碼讓你寫 HTML，按 Esc 就會顯示出來。"
+      },
       "mermaidFence": {
         "name": "圖表",
         "desc": "在空白段落打三個反引號加 mermaid 再按 Enter 或空白鍵。圖表的原始碼會打開讓你寫 Mermaid 文字，按 Esc 就會畫出來。"

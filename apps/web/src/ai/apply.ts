@@ -2,8 +2,10 @@ import type { Block, BlockNoteEditor } from "@blocknote/core";
 import {
   COLUMN_BLOCK_TYPES,
   COLUMN_TYPE,
+  carryFrameHeights,
   checkNoteMarkdownSyntax,
   convertSiteLinks,
+  findOversizeFrame,
   findParseGuardFailure,
   findStructureError,
   INLINE_IMAGE_TYPE,
@@ -119,7 +121,7 @@ export interface ParsedAiResult {
   unknownKeys: KnowledgeIgnoredItem[];
 }
 
-type AiResultInvalid = { invalid: MarkdownSyntaxError | "unsupported_color" | "invalid_knowledge" };
+type AiResultInvalid = { invalid: MarkdownSyntaxError | "unsupported_color" | "invalid_knowledge" | "frame_too_large" };
 
 export function prepareAiResult(editor: AnyEditor, markdown: string, deps: ApplyDeps): PreparedResult | { empty: true } | AiResultInvalid {
   const parsed = parseAiResult(editor, markdown, deps);
@@ -133,8 +135,11 @@ export function aiResultMemberTokens(parsed: ParsedAiResult, fields: KnowledgeFi
   return knowledgeMemberTokensIn(parsed.blocks as unknown as readonly KnowledgeBlockShape[], fields);
 }
 
-export function finishAiResult(parsed: ParsedAiResult, knowledge: AiKnowledgeContext | undefined): PreparedResult | { invalid: "invalid_knowledge" } {
-  const { blocks, unboundCount } = parsed;
+export function finishAiResult(parsed: ParsedAiResult, knowledge: AiKnowledgeContext | undefined): PreparedResult | { invalid: "invalid_knowledge" | "frame_too_large" } {
+  // Both come before the placement return: a nested placement is still written, and an over-cap frame there must not slip through.
+  if (findOversizeFrame(parsed.blocks)) return { invalid: "frame_too_large" };
+  const blocks = knowledge === undefined ? parsed.blocks : carryFrameHeights(knowledge.replaced as AnyBlock[], parsed.blocks);
+  const { unboundCount } = parsed;
   if (parsed.placement !== "top") return { blocks, unboundCount, ignoredKnowledge: [] };
   const resolved = resolveKnowledge(blocks, parsed.hasComments, knowledge);
   if (resolved === null) return { invalid: "invalid_knowledge" };

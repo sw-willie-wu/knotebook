@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation, type Location } from "react-router";
 import type { SiteLimitsDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { ActiveNoteProvider } from "@/lib/active-note";
+import { PHONE_QUERY } from "@/lib/layout-tiers";
 import { ThemeProvider } from "@/theme";
 import { AppRoutes } from "@/App";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
@@ -42,6 +43,7 @@ function mockFetch(getUser: () => UserDto | null) {
     if (url === "/api/admin/trash/settings" && method === "GET") return Promise.resolve(fakeResponse(200, { retentionDays: 7 }));
     if (url === "/api/admin/knowledge-fields" && method === "GET") return Promise.resolve(fakeResponse(200, { fields: [], limits: { customEnabledMax: 20, customTotalMax: 100, optionsMax: 30, nameMax: 60 } }));
     if (url === "/api/admin/limits" && method === "GET") return Promise.resolve(fakeResponse(200, SITE_LIMITS_EMPTY));
+    if (url === "/api/admin/content-settings" && method === "GET") return Promise.resolve(fakeResponse(200, { frameScripts: "members" }));
     if (url === "/api/admin/extraction" && method === "GET") return Promise.resolve(fakeResponse(200, EXTRACTION_NOT_CONFIGURED));
     if (url.startsWith("/api/admin/ai/") && method === "GET") {
       const key = url.slice("/api/admin/ai/".length);
@@ -121,7 +123,7 @@ describe("AdminModal (/admin/*, #247)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("eight items (nav accessible name Site admin): Users/Groups/Sign-in/Storage plans/AI agents/Plugins/Knowledge fields/Site limits; no \"Back to notes\"; /admin/users is aria-current", async () => {
+  it("nine items (nav accessible name Site admin): Users/Groups/Sign-in/Storage plans/AI agents/Plugins/Knowledge fields/Content/Site limits; no \"Back to notes\"; /admin/users is aria-current", async () => {
     renderAt("/admin/users", mockFetch(() => ADMIN_USER));
     const dialog = await screen.findByRole("dialog", { name: "Site admin" });
     const nav = within(dialog).getByRole("navigation", { name: "Site admin" });
@@ -133,6 +135,7 @@ describe("AdminModal (/admin/*, #247)", () => {
       ["AI agents", "/admin/ai"],
       ["Plugins", "/admin/plugins"],
       ["Knowledge fields", "/admin/knowledge-fields"],
+      ["Content", "/admin/content"],
       ["Site limits", "/admin/limits"],
     ]);
     expect(within(nav).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
@@ -214,7 +217,40 @@ describe("AdminModal (/admin/*, #247)", () => {
     await waitFor(() => expect(path()).toBe(BG.pathname));
   });
 
-  it("each item's content: clicking Groups/Sign-in/Storage plans/AI agents/Plugins/Knowledge fields/Site limits swaps in that section (h1)", async () => {
+  it("nav lists Content between Knowledge fields and Site limits on a phone-width layout too", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query === PHONE_QUERY,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })),
+    );
+    renderAt("/admin/knowledge-fields", mockFetch(() => ADMIN_USER));
+    const dialog = await screen.findByRole("dialog", { name: "Site admin" });
+    const labels = within(within(dialog).getByRole("navigation", { name: "Site admin" })).getAllByRole("link").map((l) => l.textContent);
+    expect(labels.slice(labels.indexOf("Knowledge fields"))).toEqual(["Knowledge fields", "Content", "Site limits"]);
+  });
+
+  it("non-admin deep link /admin/content -> / with no admin API call; signed out -> /login?next=%2Fadmin%2Fcontent", async () => {
+    const plain = mockFetch(() => PLAIN_USER);
+    const v1 = renderAt("/admin/content", plain);
+    await waitFor(() => expect(path()).toBe("/"));
+    expect(screen.queryByRole("dialog", { name: "Site admin" })).not.toBeInTheDocument();
+    expect(plain.mock.calls.some(([input]) => String(input).startsWith("/api/admin/"))).toBe(false);
+    v1.unmount();
+    vi.unstubAllGlobals();
+
+    renderAt("/admin/content", mockFetch(() => null));
+    await waitFor(() => expect(path()).toBe("/login?next=%2Fadmin%2Fcontent"));
+  });
+
+  it("each item's content: clicking Groups/Sign-in/Storage plans/AI agents/Plugins/Knowledge fields/Content/Site limits swaps in that section (h1)", async () => {
     renderAt("/admin/users", mockFetch(() => ADMIN_USER));
     const dialog = await screen.findByRole("dialog", { name: "Site admin" });
     const nav = within(within(dialog).getByRole("navigation", { name: "Site admin" }));
@@ -225,6 +261,7 @@ describe("AdminModal (/admin/*, #247)", () => {
       ["AI agents", "/admin/ai", "AI providers & actions"],
       ["Plugins", "/admin/plugins", "Plugins"],
       ["Knowledge fields", "/admin/knowledge-fields", "Knowledge fields"],
+      ["Content", "/admin/content", "Content"],
       ["Site limits", "/admin/limits", "Site limits"],
     ] as const) {
       fireEvent.click(nav.getByRole("link", { name: link }));

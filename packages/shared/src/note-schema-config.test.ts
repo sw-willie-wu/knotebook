@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  FRAME_LANGUAGE,
   SUPPORTED_LANGUAGES,
+  createHeadlessNoteSchema,
+  frameBlockConfig,
   normalizeCodeBlockLanguage,
   resolveCodeBlockLanguage,
 } from "./note-schema-config.js";
@@ -77,6 +80,14 @@ describe("normalizeCodeBlockLanguage (#590)", () => {
     expect(normalizeCodeBlockLanguage("math-foo")).toBe("math-foo");
   });
 
+  it("normalizes FRAME to frame, but frame is not a code language", () => {
+    expect(normalizeCodeBlockLanguage("frame")).toBe("frame");
+    expect(normalizeCodeBlockLanguage("FRAME")).toBe("frame");
+    expect(normalizeCodeBlockLanguage(" FRAME ")).toBe("frame");
+    expect(normalizeCodeBlockLanguage("frames")).toBe("frames");
+    expect(resolveCodeBlockLanguage("frame")).toBeUndefined();
+  });
+
   it("returns undefined for empty/blank input and preserves unknown language names trimmed", () => {
     expect(normalizeCodeBlockLanguage("")).toBeUndefined();
     expect(normalizeCodeBlockLanguage("   ")).toBeUndefined();
@@ -85,5 +96,53 @@ describe("normalizeCodeBlockLanguage (#590)", () => {
     expect(normalizeCodeBlockLanguage("notalang")).toBe("notalang");
     expect(normalizeCodeBlockLanguage("  Ruby  ")).toBe("Ruby");
     expect(normalizeCodeBlockLanguage("TeX")).toBe("TeX");
+  });
+});
+
+describe("headless frame block export", () => {
+  type FakeEl = { tag: string; className: string; attrs: Record<string, string>; textContent: string; kids: FakeEl[]; append(...k: FakeEl[]): void; appendChild(k: FakeEl): void; setAttribute(k: string, v: string): void };
+  const fakeDocument = {
+    createElement(tag: string): FakeEl {
+      return {
+        tag, className: "", attrs: {}, textContent: "", kids: [],
+        append(...k) { this.kids.push(...k); },
+        appendChild(k) { this.kids.push(k); },
+        setAttribute(k, v) { this.attrs[k] = v; },
+      };
+    },
+  };
+  const exportFrame = (html: unknown, props: Record<string, unknown> = {}): FakeEl => {
+    const spec = createHeadlessNoteSchema("http://localhost/").blockSpecs.frame as unknown as {
+      implementation: { toExternalHTML: (block: unknown, editor: unknown) => { dom: FakeEl } };
+    };
+    vi.stubGlobal("document", fakeDocument);
+    try {
+      // BlockNote wraps the spec's output in div.bn-block-content.
+      return spec.implementation.toExternalHTML({ type: "frame", props: { html, height: 320, ...props } }, undefined).dom.kids[0]!;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it("exports a pre > code.language-frame holding the source as text, whatever its size", () => {
+    const big = "<p>x</p>".repeat(30_000);
+    const pre = exportFrame(big);
+    expect(pre.tag).toBe("pre");
+    const code = pre.kids[0]!;
+    expect(code.tag).toBe("code");
+    expect(code.className).toBe("language-frame");
+    expect(code.attrs["data-language"]).toBe("frame");
+    expect(code.textContent).toBe(big);
+    expect(code.kids).toEqual([]);
+  });
+
+  it("exports a non-string html as an empty source", () => {
+    expect(exportFrame(42).kids[0]!.textContent).toBe("");
+    expect(exportFrame({ a: 1 }).kids[0]!.textContent).toBe("");
+  });
+
+  it("the block config has the html and height props with their defaults", () => {
+    expect(frameBlockConfig).toEqual({ type: "frame", content: "none", propSchema: { html: { default: "" }, height: { default: 320 } } });
+    expect(FRAME_LANGUAGE).toBe("frame");
   });
 });

@@ -721,7 +721,7 @@ describe("key faces", () => {
     expect(kbdTexts(row("tagSearch"))).toEqual(["#"]);
     expect(row("tagSearch").textContent).toContain("Search by tag");
     openCategory("Typing triggers");
-    expect(rowIds()).toEqual(["slashMenu", "wikilink", "markdownLink", "addTag", "knowledgeInfo", "mathBlock", "mermaidFence"]);
+    expect(rowIds()).toEqual(["slashMenu", "wikilink", "markdownLink", "addTag", "knowledgeInfo", "mathBlock", "frameFence", "mermaidFence"]);
     const tag = row("addTag");
     expect(kbdTexts(tag)).toEqual(["#…", "Space", "/tag"]);
     expect(Array.from(tag.querySelectorAll(".sr-only")).map((s) => s.textContent)).toContain("or");

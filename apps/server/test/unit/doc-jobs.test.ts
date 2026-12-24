@@ -267,3 +267,56 @@ describe("merge guard and content amount", () => {
     expect(app.post.size.liveAfter).toBeGreaterThan(app.post.size.liveBefore);
   });
 });
+
+describe("frame heights across a rewrite", () => {
+  const NOTE = "00000000-0000-4000-8000-000000000000";
+  const frame = (html: string, height?: number) => ({ type: "frame", props: height === undefined ? { html } : { html, height } });
+  const frameHeights = async (doc: Y.Doc): Promise<Array<[string, number]>> => {
+    const s = await EditorSession.open(rt, doc);
+    try {
+      return s.editor.document.filter(b => b.type === "frame").map(b => [(b.props as { html: string }).html, (b.props as { height: number }).height]);
+    } finally {
+      s.close();
+    }
+  };
+  // The leading frame shares its source with one inside the section: only frames of the replaced section may lend a height.
+  const sectionBase = [frame("<p>two</p>", 111), { type: "heading", content: "S" }, frame("<p>one</p>", 500), frame("<p>two</p>", 700)];
+  const sectionOf = async (state: Uint8Array) => {
+    const o = await rt.runDoc("u", { kind: "outline", state });
+    if (o === DOC_TOO_COMPLEX) throw new Error("outline");
+    return o.outline.find(x => x.heading === "S")!;
+  };
+  const edit = async (state: Uint8Array, op: "replace_all" | "replace_section" | "insert_after", blocks: AnyBlocks) => {
+    const sec = op === "replace_all" ? undefined : await sectionOf(state);
+    const r = await rt.runDoc("u", {
+      kind: "edit", noteId: NOTE, fields: DEFAULT_KNOWLEDGE_FIELD_VIEW, state, op, blocks,
+      ...(sec === undefined ? {} : { sectionId: sec.sectionId, ifMatch: sec.fingerprint }),
+    });
+    if (r === DOC_TOO_COMPLEX || !r.ok) throw new Error("edit failed");
+    return applied(state, r.post.diff);
+  };
+
+  it("replace_section keeps the height of an unchanged frame", async () => {
+    const state = await stateWith(sectionBase);
+    const doc = await edit(state, "replace_section", [{ type: "heading", content: "S" }, frame("<p>one</p>"), frame("<p>two</p>")]);
+    expect(await frameHeights(doc)).toEqual([["<p>two</p>", 111], ["<p>one</p>", 500], ["<p>two</p>", 700]]);
+  });
+
+  it("replace_section gives a changed frame the default height", async () => {
+    const state = await stateWith(sectionBase);
+    const doc = await edit(state, "replace_section", [{ type: "heading", content: "S" }, frame("<p>one</p>"), frame("<p>two!</p>")]);
+    expect(await frameHeights(doc)).toEqual([["<p>two</p>", 111], ["<p>one</p>", 500], ["<p>two!</p>", 320]]);
+  });
+
+  it("replace_all keeps heights of unchanged frames in order", async () => {
+    const state = await stateWith([frame("<p>x</p>", 900), { type: "paragraph", content: "mid" }, frame("<p>x</p>", 150), frame("<p>y</p>", 400)]);
+    const doc = await edit(state, "replace_all", [frame("<p>x</p>"), frame("<p>y</p>"), frame("<p>x</p>"), frame("<p>x</p>")]);
+    expect(await frameHeights(doc)).toEqual([["<p>x</p>", 900], ["<p>y</p>", 400], ["<p>x</p>", 150], ["<p>x</p>", 320]]);
+  });
+
+  it("insert_after does not carry heights", async () => {
+    const state = await stateWith(sectionBase);
+    const doc = await edit(state, "insert_after", [frame("<p>one</p>")]);
+    expect(await frameHeights(doc)).toEqual([["<p>two</p>", 111], ["<p>one</p>", 500], ["<p>two</p>", 700], ["<p>one</p>", 320]]);
+  });
+});

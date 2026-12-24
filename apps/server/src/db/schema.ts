@@ -247,6 +247,7 @@ export const siteSettings = pgTable(
     versionKeepAllDays: integer("version_keep_all_days").notNull().default(7),
     versionDailyUntilDays: integer("version_daily_until_days").notNull().default(30),
     autoVersionsEnabled: boolean("auto_versions_enabled").notNull().default(true),
+    frameScripts: text("frame_scripts").notNull().default("members"),
     versionAutoWaitMinutes: integer("version_auto_wait_minutes").notNull().default(5),
     // NULL = never auto-delete.
     trashRetentionDays: integer("trash_retention_days").default(7),
@@ -272,6 +273,7 @@ export const siteSettings = pgTable(
       "site_settings_version_days_chk",
       sql`1 <= ${t.versionKeepAllDays} and ${t.versionKeepAllDays} <= ${t.versionDailyUntilDays} and ${t.versionDailyUntilDays} <= 3650`,
     ),
+    check("site_settings_frame_scripts_chk", sql`${t.frameScripts} in ('off', 'members', 'everyone')`),
     foreignKey({ name: "site_settings_default_user_plan_fk", columns: [t.defaultUserStoragePlanId], foreignColumns: [storagePlans.id] }).onDelete("restrict"),
     foreignKey({ name: "site_settings_default_group_plan_fk", columns: [t.defaultGroupStoragePlanId], foreignColumns: [storagePlans.id] }).onDelete("restrict"),
   ],

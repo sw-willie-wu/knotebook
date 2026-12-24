@@ -19,7 +19,7 @@ import { extractionStatusDto } from "@/test/extraction-fixtures";
  * Matching is per token exactly: `hover:bg-brand-deep`, `bg-brand-soft` and `data-[state=checked]:bg-brand` are different tokens and unaffected.
  * `minButtons` guards against vacuous passes: the page must scan at least this many panel-level elements (button / a[class] / role=button).
  *
- * PANEL_PAGES ends with the four group pages and eight site pages (endpoint fixtures in `PANEL3_GETS`, matched on exact URL by panelFetch).
+ * PANEL_PAGES ends with the four group pages and nine site pages (endpoint fixtures in `PANEL3_GETS`, matched on exact URL by panelFetch).
  */
 const SOLID_TOKENS = ["bg-brand-deep", "bg-brand", "bg-primary", "bg-destructive"];
 
@@ -67,6 +67,7 @@ const TAG_LIST = [
 ];
 /** Maximum-permission fixtures for the ten group/site pages (admin, canManageGroup/canManageMembers both true, at least one row per table). */
 const PANEL3_GETS: Record<string, unknown> = {
+  "/api/admin/content-settings": { frameScripts: "members" },
   "/api/admin/knowledge-fields": {
     fields: DEFAULT_KNOWLEDGE_FIELD_VIEW.fields,
     limits: { customEnabledMax: 20, customTotalMax: 100, optionsMax: 30, nameMax: 60 },
@@ -216,6 +217,7 @@ export const PANEL_PAGES: PanelPageCase[] = [
   { name: "site: AI agents", path: "/admin/ai", ready: adminAiReady, minButtons: 15 }, // 15: providers (Add provider + plug/pencil/trash + switch), models (Add model + switch + pencil/trash), actions (Add action + move up/down + switch + pencil/trash)
   { name: "site: plugins", path: "/admin/plugins", ready: async () => { await screen.findByRole("switch", { name: "Recognise scanned pages (OCR)" }); return within(await screen.findByRole("region", { name: "Attachment text extraction" })).findByRole("button", { name: "Save" }); }, minButtons: 3 }, // 3: the OCR switch, Recognise again, the limits Save
   { name: "site: knowledge fields", path: "/admin/knowledge-fields", ready: () => screen.findByRole("switch", { name: "Show When to read" }), minButtons: 18 }, // 18: six field switches (status locked one included), three option Show switches, six move arrows, Add option, Discard, Save
+  { name: "site: content", path: "/admin/content", ready: () => screen.findByRole("radio", { name: "Never run" }), minButtons: 0 }, // 0: the page is one radio group, no button
   { name: "site: site limits", path: "/admin/limits", ready: async () => within(await screen.findByRole("region", { name: "Rate limits" })).findByRole("button", { name: "Save" }), minButtons: 5 }, // 5: one Save in each of the three blocks, Back to auto for the parse worker count, Restore default for the note write count
 ];
 

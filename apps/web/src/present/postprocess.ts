@@ -1,4 +1,4 @@
-import { normalizeAnchor } from "@knotebook/shared";
+import { clampFrameHeight, frameHtmlTooLarge, normalizeAnchor } from "@knotebook/shared";
 import { renderMath } from "@/lib/katex";
 import { renderMermaid, type MermaidTheme } from "@/lib/mermaid";
 import { applyHighlightTokens, cachedCodeTokens, resolveHighlightLanguage, tokenizeCode } from "./code-highlight";
@@ -12,6 +12,7 @@ import { applyHighlightTokens, cachedCodeTokens, resolveHighlightLanguage, token
  *   the strict config of `lib/mermaid.ts` without sanitizing again.
  * - math is collected the same way; `runMathJob` draws the KaTeX HTML (the second innerHTML) after insertion, trusting
  *   `lib/katex.ts` (`trust: false`) without sanitizing again.
+ * - a frame's source is read once as text and only ever handed to the sandboxed iframe that controller.ts mounts.
  * - code blocks: cached token lists are applied synchronously via `textContent`/`style` (zero flicker on live updates);
  *   uncached ones keep their plain text and are highlighted asynchronously in `runCodeHighlightJob` (#232).
  */
@@ -20,6 +21,7 @@ export type WikilinkResolution = { kind: "pending" } | { kind: "found"; href: st
 export interface PostprocessContext {
   resolveMedia: (url: string) => string;
   wikilinks: { kind: "member"; resolve: (targetNoteId: string) => WikilinkResolution; brokenLabel: string } | { kind: "public" };
+  frameTooLarge: string;
 }
 
 export interface MermaidJob {
@@ -38,15 +40,23 @@ export interface CodeHighlightJob {
   code: string;
 }
 
+export interface FrameJob {
+  el: HTMLElement;
+  box: HTMLElement;
+  html: string;
+}
+
 export interface PostprocessJobs {
   mermaid: MermaidJob[];
   math: MathJob[];
   code: CodeHighlightJob[];
+  frame: FrameJob[];
 }
 
 const mermaidSource = new WeakMap<Element, string>();
 const mathSource = new WeakMap<Element, string>();
 const codeHighlightSource = new WeakMap<Element, { lang: string; code: string }>();
+const frameJobs = new WeakMap<Element, FrameJob>();
 
 function isAllowedTextHref(raw: string): boolean {
   const value = raw.trim();
@@ -140,6 +150,37 @@ export function postprocessSlide(root: ParentNode, ctx: PostprocessContext): Pos
     math.push({ el, tex });
   }
 
+  const frame: FrameJob[] = [];
+  for (const el of root.querySelectorAll<HTMLElement>("[data-kn-frame]")) {
+    const html = el.textContent ?? "";
+    if (html.trim() === "") {
+      el.remove();
+      continue;
+    }
+    const rawHeight = el.getAttribute("data-kn-frame-height");
+    el.textContent = "";
+    el.classList.add("kn-present-frame");
+    const box = document.createElement("div");
+    box.className = "kn-present-frame-box";
+    box.style.height = `${clampFrameHeight(rawHeight === null || rawHeight.trim() === "" ? undefined : Number(rawHeight))}px`;
+    el.append(box);
+    if (frameHtmlTooLarge(html)) {
+      el.setAttribute("data-state", "tooLarge");
+      const notice = document.createElement("div");
+      notice.className = "kn-present-frame-notice";
+      const text = document.createElement("p");
+      text.textContent = ctx.frameTooLarge;
+      notice.append(text);
+      box.append(notice);
+      continue;
+    }
+    el.setAttribute("data-state", "pending");
+    el.setAttribute("data-prevent-swipe", "");
+    const job = { el, box, html };
+    frameJobs.set(el, job);
+    frame.push(job);
+  }
+
   const code: CodeHighlightJob[] = [];
   for (const el of root.querySelectorAll<HTMLElement>("pre > code[data-kn-code-lang]")) {
     const lang = resolveHighlightLanguage(el.getAttribute("data-kn-code-lang"));
@@ -155,7 +196,14 @@ export function postprocessSlide(root: ParentNode, ctx: PostprocessContext): Pos
     code.push({ el, lang, code: source });
   }
 
-  return { mermaid, math, code };
+  return { mermaid, math, code, frame };
+}
+
+export function frameJobsIn(root: ParentNode): FrameJob[] {
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-kn-frame]")).flatMap((el) => {
+    const job = frameJobs.get(el);
+    return job === undefined ? [] : [job];
+  });
 }
 
 export function mermaidJobsIn(root: ParentNode): MermaidJob[] {

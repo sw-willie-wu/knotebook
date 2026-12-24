@@ -25,7 +25,7 @@ describe("Cache-Control for the SPA and static files", () => {
     writeFileSync(path.join(webDist, "manifest.webmanifest"), '{"name":"Knotebook"}');
     writeFileSync(path.join(webDist, "icon-192.png"), "png");
     app = Fastify({ logger: false });
-    registerSpaFallback(app, webDist);
+    registerSpaFallback(app, webDist, new URL("http://localhost:3000"));
     await app.ready();
   });
 

@@ -12,6 +12,7 @@ import {
   type UploadKind,
 } from "@knotebook/shared";
 import { CODE_BLOCK_OPTIONS } from "@/lib/code-highlight";
+import { frameSpec } from "@/components/frame/spec";
 import { mathSpec } from "@/components/math/spec";
 import { mermaidSpec } from "@/components/mermaid/spec";
 import { wikilinkSpec } from "@/components/wikilink/spec";
@@ -79,6 +80,7 @@ export const noteSchema = BlockNoteSchema.create({
     // `createReactBlockSpec` returns a factory (unlike `createReactInlineContentSpec`), so the call parentheses are required.
     mermaid: mermaidSpec(),
     math: mathSpec(),
+    frame: frameSpec(),
     // #96: `defaultBlockSpecs.codeBlock` is created with no options (no languages, no highlighter);
     // they are sealed in the spec closure with no editor-level option (checked on 0.52.1), so this is the only wiring point.
     // #590: `createKnotebookCodeBlockSpec` normalizes parsed/typed fence names and dropdown selection; `withCaseInsensitiveCodeHighlight` handles pre-existing mixed-case blocks too.

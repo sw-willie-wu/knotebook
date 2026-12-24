@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { securityHeaders } from "../../src/http/security-headers.js";
+import { FRAMED_PATHS, frameOriginsFor, inlineScriptHashes, securityHeaders } from "../../src/http/security-headers.js";
 
 /**
  * issue #101: CSP and the security headers sent with it.
@@ -35,6 +35,8 @@ function directive(csp: string, name: string): string | undefined {
 const INLINE_A = 'document.documentElement.classList.add("dark");';
 const INLINE_B = 'document.documentElement.setAttribute("data-accent", "teal");';
 
+const ORIGINS = ["http://localhost:3000"];
+
 function htmlWith(...scripts: string[]): string {
   const tags = scripts.map((s) => `<script>${s}</script>`).join("\n");
   return `<!doctype html><html><head>${tags}</head><body><div id="root"></div></body></html>`;
@@ -42,8 +44,8 @@ function htmlWith(...scripts: string[]): string {
 
 describe("securityHeaders (issue #101)", () => {
   it("script-src hash is derived from **the current HTML** - changing an inline script changes the hash", () => {
-    const cspA = securityHeaders(htmlWith(INLINE_A))["content-security-policy"]!;
-    const cspB = securityHeaders(htmlWith(INLINE_B))["content-security-policy"]!;
+    const cspA = securityHeaders(htmlWith(INLINE_A), ORIGINS)["content-security-policy"]!;
+    const cspB = securityHeaders(htmlWith(INLINE_B), ORIGINS)["content-security-policy"]!;
 
     expect(directive(cspA, "script-src")).toContain(`'sha256-${sha256Base64(INLINE_A)}'`);
     expect(directive(cspB, "script-src")).toContain(`'sha256-${sha256Base64(INLINE_B)}'`);
@@ -56,7 +58,7 @@ describe("securityHeaders (issue #101)", () => {
     const html = `<!doctype html><head><script type="module" src="/assets/main.js"></script>${
       `<script>${INLINE_A}</script>`
     }</head>`;
-    const scriptSrc = directive(securityHeaders(html)["content-security-policy"]!, "script-src")!;
+    const scriptSrc = directive(securityHeaders(html, ORIGINS)["content-security-policy"]!, "script-src")!;
 
     expect(scriptSrc).toContain(`'sha256-${sha256Base64(INLINE_A)}'`);
     // An external chunk is covered by `'self'`; hashing its **path string** would add a hash that is never used (harmless but misleading)
@@ -76,13 +78,13 @@ describe("securityHeaders (issue #101)", () => {
       ["單獨 CR（舊 Mac 行尾）", 'var a = 1;\rvar b = 2;\r'],
       ["LF", lf],
     ] as const) {
-      const csp = securityHeaders(htmlWith(source))["content-security-policy"]!;
+      const csp = securityHeaders(htmlWith(source), ORIGINS)["content-security-policy"]!;
       expect(directive(csp, "script-src"), `${label} 的 hash 與 LF 版不一致`).toContain(expected);
     }
   });
 
   it("the policy is pinned directive by directive: what should be tight stays tight, **and what should be loose may not be tightened**", () => {
-    const csp = securityHeaders(htmlWith(INLINE_A))["content-security-policy"]!;
+    const csp = securityHeaders(htmlWith(INLINE_A), ORIGINS)["content-security-policy"]!;
 
     // The tightened half: the main XSS line and old attack surface.
     expect(directive(csp, "default-src")).toBe("'self'");
@@ -111,13 +113,67 @@ describe("securityHeaders (issue #101)", () => {
     expect(directive(csp, "img-src")).toBe("'self' data: blob: http: https:");
     expect(directive(csp, "media-src")).toBe("'self' http: https:");
     expect(directive(csp, "media-src")).not.toMatch(/blob:|data:/);
-    // The file preview frames this site's own PDFs: frames fall back to default-src 'self', so neither may be set.
-    expect(directive(csp, "frame-src")).toBeUndefined();
+  });
+
+  it("frame-src lists the host path and the four upload prefixes for one origin", () => {
+    const csp = securityHeaders(htmlWith(INLINE_A), ["http://localhost:3000"])["content-security-policy"]!;
+    expect(directive(csp, "frame-src")).toBe(
+      "http://localhost:3000/frame-host http://localhost:3000/api/uploads/ http://localhost:3000/api/public/notes/ http://localhost:3000/api/trash/ http://localhost:3000/api/space-items/"
+    );
+    expect(FRAMED_PATHS).toEqual(["/frame-host", "/api/uploads/", "/api/public/notes/", "/api/trash/", "/api/space-items/"]);
+  });
+
+  it("two origins are listed once each, deduplicated", () => {
+    const origins = frameOriginsFor({ host: "127.0.0.1:3000", protocol: "http" }, new URL("https://notes.example.org/"));
+    expect(origins).toEqual(["https://notes.example.org", "http://127.0.0.1:3000"]);
+    expect(frameOriginsFor({ host: "notes.example.org", protocol: "https" }, new URL("https://notes.example.org/"))).toEqual([
+      "https://notes.example.org",
+    ]);
+
+    const csp = securityHeaders(htmlWith(INLINE_A), [...origins, ...origins])["content-security-policy"]!;
+    const sources = directive(csp, "frame-src")!.split(" ");
+    expect(sources).toHaveLength(10);
+    expect(new Set(sources).size).toBe(10);
+    for (const origin of origins) {
+      expect(sources.filter((source) => source.startsWith(`${origin}/`))).toHaveLength(5);
+    }
+  });
+
+  it("a malformed or bracketed IPv6 Host adds no entry", () => {
+    const publicUrl = new URL("http://localhost:3000/");
+    const hosts = ["[::1]:3000", "[::1]", "a b", "evil.test; script-src *", "a.test,b.test", "a.test:999999", "a.test/x", "a.test:3000:1", "", "\u00e9vil.test", "a.test\\b", "a.test\r\nx: y"];
+    for (const host of hosts) {
+      expect(frameOriginsFor({ host, protocol: "http" }, publicUrl), JSON.stringify(host)).toEqual(["http://localhost:3000"]);
+    }
+  });
+
+  it("scheme is https or http whatever request.protocol holds", () => {
+    const publicUrl = new URL("http://localhost:3000/");
+    const cases: [string, string][] = [
+      ["https", "https://h.test:8443"],
+      ["http", "http://h.test:8443"],
+      ["https; worker-src *", "http://h.test:8443"],
+      ["javascript", "http://h.test:8443"],
+      ["HTTPS", "http://h.test:8443"],
+      ["", "http://h.test:8443"],
+    ];
+    for (const [protocol, expected] of cases) {
+      expect(frameOriginsFor({ host: "h.test:8443", protocol }, publicUrl), protocol).toEqual(["http://localhost:3000", expected]);
+    }
+  });
+
+  it("child-src stays unset", () => {
+    const csp = securityHeaders(htmlWith(INLINE_A), ORIGINS)["content-security-policy"]!;
     expect(directive(csp, "child-src")).toBeUndefined();
   });
 
+  it("inlineScriptHashes is exported and LF-normalises", () => {
+    expect(inlineScriptHashes(htmlWith("a;\r\nb;\rc;"))).toEqual([`'sha256-${sha256Base64("a;\nb;\nc;")}'`]);
+    expect(inlineScriptHashes('<script src="/x.js"></script>')).toEqual([]);
+  });
+
   it("the other two headers sent with it: nosniff and no-referrer (the latter lets external images load without leaking which note is being viewed)", () => {
-    const headers = securityHeaders(htmlWith(INLINE_A));
+    const headers = securityHeaders(htmlWith(INLINE_A), ORIGINS);
 
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["referrer-policy"]).toBe("no-referrer");

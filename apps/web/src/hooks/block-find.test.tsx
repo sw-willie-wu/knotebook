@@ -12,7 +12,7 @@ import { stubLayoutTier } from "@/test/layout-tier";
 import indexCssRaw from "../index.css?raw";
 import { ANCHOR_FLASH_ATTR, ANCHOR_MARK_CLASS, ANCHOR_PENDING_CLASS, ANCHOR_SETTLE_MAX_MS, ANCHOR_WAIT_MS, findTextFromState, scrollToBlock, useBlockAnchor } from "./useBlockAnchor";
 import { clearSearchMark } from "./search-mark";
-import { findMatchBlock, sectionUnits } from "./block-find";
+import { findMatchBlock, sectionNodeViewPending, sectionUnits } from "./block-find";
 
 /**
  * #93: clicking a snippet jumps to the matching block. DOM follows BlockNote's shape (see `VersionPreview.tsx`):
@@ -164,7 +164,7 @@ describe("collapsed toggle", () => {
   });
 });
 
-describe("tables and mermaid", () => {
+describe("tables, mermaid, math and frame", () => {
   it("table cells are <td><p> without .bn-inline-content: a match returns the table block", () => {
     root = buildRoot([
       H("h1", 1, "One"),
@@ -183,6 +183,11 @@ describe("tables and mermaid", () => {
   it("math reads data-tex (the server index takes the tex attribute)", () => {
     root = buildRoot([H("h1", 1, "One"), { id: "mt", type: "math", inner: "<span class=\"katex\"></span>", attrs: ' data-tex="\\frac{Needle}{2}"' }]);
     expect(idOf(findMatchBlock(root, "h1", "needle"))).toBe("mt");
+  });
+
+  it("finds text in a frame's source", () => {
+    root = buildRoot([H("h1", 1, "One"), { id: "fr", type: "frame", inner: "<iframe></iframe>", attrs: ' data-html="&lt;p&gt;Needle&lt;/p&gt;"' }]);
+    expect(idOf(findMatchBlock(root, "h1", "needle"))).toBe("fr");
   });
 
   it("math: text KaTeX renders is not matched, only the tex source is", () => {
@@ -921,7 +926,7 @@ describe("math in a real mounted editor", () => {
   });
 });
 
-describe("search jump while a math block's node view has not rendered yet", () => {
+describe("search jump while a math, mermaid or frame block's node view has not rendered yet", () => {
   // Shape copied from the production build at the moment the jump ran: the React node view is mounted as an empty
   // `.react-renderer.node-math` shell, and its `.bn-block-content[data-tex]` arrives on a later React commit.
   const shell = (id: string, type = "math") =>
@@ -997,6 +1002,18 @@ describe("search jump while a math block's node view has not rendered yet", () =
     vi.advanceTimersByTime(ANCHOR_WAIT_MS);
     expect(flashed()).toBe("h1");
     cancel();
+  });
+
+  it("sectionNodeViewPending is true while a frame's node view has no content yet", () => {
+    const r = build([heading("h1", "One"), shell("fr", "frame")]);
+    expect(sectionNodeViewPending(r, "h1")).toBe(true);
+  });
+
+  it("sectionNodeViewPending is false once the frame's content is rendered", () => {
+    const r = build([heading("h1", "One"), shell("fr", "frame")]);
+    r.querySelector('[data-id="fr"] .react-renderer')!.innerHTML =
+      `<div class="bn-block-content" data-content-type="frame" data-html="&lt;p&gt;x&lt;/p&gt;"></div>`;
+    expect(sectionNodeViewPending(r, "h1")).toBe(false);
   });
 
   it("closing the search while waiting cancels the jump: nothing is highlighted later", async () => {

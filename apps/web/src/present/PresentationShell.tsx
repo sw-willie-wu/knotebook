@@ -27,6 +27,9 @@ import {
  * - Query normalization is deferred while a navigation is in flight (same guard as NotePage's convergence).
  */
 export const ESC_AFTER_FULLSCREEN_EXIT_MS = 300;
+// Only the stuck case waits this long; a real back step unmounts the shell first. Far above a same-document
+// traversal's usual latency, and short enough for a presenter waiting on Esc.
+export const BACK_STEP_WAIT_MS = 1000;
 const TOOLBAR_IDLE_MS = 2000;
 
 export interface PresentationShellContextValue {
@@ -70,13 +73,41 @@ export function PresentationShell({ title, status, errorMessage, toolbarExtra, c
   const latestRef = useRef({ location, navigate });
   latestRef.current = { location, navigate };
 
+  const cancelBackWaitRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelBackWaitRef.current?.(), []);
+
   const leave = useCallback(() => {
     if (leftRef.current) return;
     leftRef.current = true;
     exitOwnedFullscreen(); // before navigating
-    const { location: latest, navigate: go } = latestRef.current;
-    if (wasPresentPushed(latest.state)) void go(-1);
-    else void go({ pathname: latest.pathname, search: searchWithoutPresent(latest.search), hash: "" }, { replace: true });
+    const replaceAway = () => {
+      const { location: latest, navigate: go } = latestRef.current;
+      void go({ pathname: latest.pathname, search: searchWithoutPresent(latest.search), hash: "" }, { replace: true });
+    };
+    if (!wasPresentPushed(latestRef.current.location.state)) {
+      replaceAway();
+      return;
+    }
+    // A link followed inside a frame adds a joint session history entry, and the back step then only moves that frame:
+    // the top window gets no popstate and stays presenting. leftRef stays set while waiting, so repeated Esc presses
+    // cannot stack more back steps. If the wait ends before a slow real back step lands, both still end on an entry
+    // without the present flag, so nothing reopens.
+    let popped = false;
+    const onPopState = () => {
+      popped = true;
+    };
+    window.addEventListener("popstate", onPopState);
+    const timer = setTimeout(() => {
+      cancelBackWaitRef.current = null;
+      window.removeEventListener("popstate", onPopState);
+      if (popped && !isPresentingSearch(window.location.search)) return; // left; the view has just not re-rendered yet
+      replaceAway();
+    }, BACK_STEP_WAIT_MS);
+    cancelBackWaitRef.current = () => {
+      clearTimeout(timer);
+      window.removeEventListener("popstate", onPopState);
+    };
+    void latestRef.current.navigate(-1);
   }, []);
 
   const onEsc = useCallback(() => {

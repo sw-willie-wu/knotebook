@@ -11,6 +11,7 @@ import * as Y from "yjs";
 import type { noteAiEdits } from "../db/schema.js";
 import {
   YDOC_FRAGMENT,
+  carryFrameHeights,
   keptIdRenames,
   knowledgeRefsIn,
   normalizeKnowledgeRefs,
@@ -119,10 +120,11 @@ export async function applySync(
       const d = decisions[ri]!;
       if (d.mark === "same" || d.kind === "delete") continue;
       let blocks = parsed[ri]!;
+      const replaced = d.kind === "rewrite" ? pickBlocks(byId, d.survivors) : [];
       const k = opts.knowledge;
       if (k !== undefined) {
         // A comment without an id takes the id of the heading it rewrites; headings written without a comment are never given knowledge.
-        const old = d.kind === "rewrite" ? (pickBlocks(byId, d.survivors) as unknown as readonly KnowledgeBlockShape[]) : [];
+        const old = replaced as unknown as readonly KnowledgeBlockShape[];
         const r = resolveKnowledgeForWrite({ before: old, after: normalizeKnowledgeRefs(blocks as unknown as readonly KnowledgeBlockShape[], k.noteId), keep: false, taken });
         const s = sanitizeKnowledgeForWrite({ after: r.blocks, current: k.current, noteId: k.noteId, fields: k.fields, ...(k.members ? { members: k.members } : {}) });
         if (s.problem !== null) throw new KnowledgeWriteError(s.problem);
@@ -130,6 +132,7 @@ export async function applySync(
         blocks = s.blocks as unknown as typeof blocks;
         reports.push({ kept: r.kept, created: r.created, removed: [], renewed: r.renewed, ignored: s.ignored });
       }
+      if (d.kind === "rewrite") blocks = carryFrameHeights(replaced as unknown as typeof blocks, blocks);
       const p = d.place;
       let inserted: AnyBlock[];
       const key = chainKeyOf(p);
@@ -147,7 +150,7 @@ export async function applySync(
       if (key !== null && inserted.length > 0) chain.set(key, inserted[inserted.length - 1]!.id);
       perRegion[ri]!.afterIds = inserted.map(b => b.id);
       if (d.kind === "rewrite" && d.survivors.length > 0) {
-        perRegion[ri]!.beforeBlocks = pickBlocks(byId, d.survivors);
+        perRegion[ri]!.beforeBlocks = replaced;
         removedCandidates.push(...perRegion[ri]!.beforeBlocks);
         edits.rename(keptIdRenames(perRegion[ri]!.beforeBlocks, inserted));
         edits.remove(d.survivors);

@@ -124,6 +124,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Changing the slide part of the address by hand while presenting does not move to that slide.](./known-limitations/presentations.md)
 - [On touch screens, a swipe doesn't change slides on a table, on a code block too wide to fit, on a formula too wide or too tall to fit, or on a video or audio player.](./known-limitations/presentations.md)
 - [iPhone Safari can't show a presentation full screen.](./known-limitations/presentations.md)
+- [Frames in a presentation start static, and all of them load when the presentation opens.](./known-limitations/presentations.md)
 - [Diagrams in a presentation follow the same rules as in the editor](./known-limitations/presentations.md)
 - [Opening a presentation removes any other query parameters from the address.](./known-limitations/presentations.md)
 - [A link to a `#…` anchor inside a slide isn't clickable.](./known-limitations/presentations.md)
@@ -154,6 +155,45 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Typing a fence or `$$` with an input method or a phone's on-screen keyboard hasn't been checked on a real device.](./known-limitations/math.md)
 - [While the formula's source is open, `Ctrl+Z` undoes inside that text area.](./known-limitations/math.md)
 - [Rolling back to an earlier version deletes formulas.](./known-limitations/math.md)
+
+## HTML frames
+
+[HTML frames](./known-limitations/html-frames.md): blocks that show HTML, CSS and SVG in a sandbox.
+
+- [Like an image in a note, a frame can make your browser send a request to another address, without seeing the answer.](./known-limitations/html-frames.md)
+- [In Chromium, a click on a link inside a frame, or an `<iframe>` that a running frame creates, opens a connection to another host](./known-limitations/html-frames.md)
+- [A running frame can reach another server through WebRTC in Chromium.](./known-limitations/html-frames.md)
+- [In Chromium, a running frame can make your browser request a page from another address, or from this site with your sign-in, by inserting a prerender link.](./known-limitations/html-frames.md)
+- [In Chromium, when you have allowed notifications for the site, a running frame can show a notification that looks as if it comes from the site.](./known-limitations/html-frames.md)
+- [A click inside a running frame can replace what is on your clipboard.](./known-limitations/html-frames.md)
+- [In Chromium and Firefox, a running frame can take the keyboard focus](./known-limitations/html-frames.md)
+- [In Firefox and WebKit, a running frame can send the note page back in history](./known-limitations/html-frames.md)
+- [In Firefox and WebKit, a frame that runs an endless loop freezes the whole tab.](./known-limitations/html-frames.md)
+- [Scripts in running frames on the same page can send messages to each other.](./known-limitations/html-frames.md)
+- [A running frame stops when the note moves it.](./known-limitations/html-frames.md)
+- [Turning scripts off doesn't stop frames that are already running in an open tab.](./known-limitations/html-frames.md)
+- [Links inside a frame don't open anything.](./known-limitations/html-frames.md)
+- [A frame can replace itself with an empty page or with a file from this site](./known-limitations/html-frames.md)
+- [A frame can't load anything from another address.](./known-limitations/html-frames.md)
+- [A frame over 128 KB isn't shown, and while one is in a note, an agent or AI action that writes it back is refused.](./known-limitations/html-frames.md)
+- [Dragging a block does not check the size limit.](./known-limitations/html-frames.md)
+- [Two frames with the same source share a height when one of them goes.](./known-limitations/html-frames.md)
+- [A `frame` fence can't carry a height.](./known-limitations/html-frames.md)
+- [A frame's source is not kept byte for byte.](./known-limitations/html-frames.md)
+- [A frame that uses a form field or image `name` to hide a built-in method of the page can show up blank.](./known-limitations/html-frames.md)
+- [Shadow DOM written as `<template shadowrootmode>` is not shown until the frame is run.](./known-limitations/html-frames.md)
+- [Deliberately built HTML can make the page slow while a frame loads.](./known-limitations/html-frames.md)
+- [Dragging a file, link or block onto a frame does nothing, or in Chromium may turn the frame into an error page.](./known-limitations/html-frames.md)
+- [On touch screens, a scroll that starts inside a scrollable frame scrolls the frame](./known-limitations/html-frames.md)
+- [With an IPv6 address in the address bar, or when `PUBLIC_URL` is an IPv6 address, frames and PDF previews aren't shown.](./known-limitations/html-frames.md)
+- [Every frame logs a few Content Security Policy errors in the browser console as it loads.](./known-limitations/html-frames.md)
+- [A slide may show a frame that the editor says is too large.](./known-limitations/html-frames.md)
+- [In a presentation, after you click inside a frame (or Tab into it), the arrow keys and `Esc` go to the frame](./known-limitations/html-frames.md)
+- [After a click on a link inside a frame on a slide, `Esc` and the exit button take about a second to close the presentation.](./known-limitations/html-frames.md)
+- [After leaving a presentation that way, the browser's Back button has to be pressed once more to leave the note.](./known-limitations/html-frames.md)
+- [On the note page, after a click on a link inside a frame, the browser's Back button first moves the frame back](./known-limitations/html-frames.md)
+- [Every frame in a presentation loads when the presentation opens.](./known-limitations/html-frames.md)
+- [Not tested:](./known-limitations/html-frames.md)
 
 ## Version history
 

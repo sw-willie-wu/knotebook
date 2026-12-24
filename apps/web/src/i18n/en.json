@@ -267,6 +267,7 @@
       "plugins": "Plugins",
       "auth": "Sign-in",
       "knowledgeFields": "Knowledge fields",
+      "content": "Content",
       "limits": "Site limits"
     }
   },
@@ -651,6 +652,7 @@
     "reference_limit_reached": "This note already has {{maxNoteReferences}} references. Remove one before adding another.",
     "link_limit_reached": "This space already has {{maxSpaceLinks}} links. Remove one before adding another.",
     "invalid_url": "That link can't be added. Use an http or https address without a user name or password, up to {{linkUrlMax}} characters.",
+    "frame_too_large": "An HTML frame in that text is over the 128 KB limit for one frame, so nothing was changed.",
     "invalid_title": "Link titles can be at most {{linkTitleMax}} characters.",
     "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
     "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",

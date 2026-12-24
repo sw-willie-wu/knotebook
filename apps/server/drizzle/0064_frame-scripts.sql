@@ -1,0 +1,2 @@
+ALTER TABLE "site_settings" ADD COLUMN "frame_scripts" text DEFAULT 'members' NOT NULL;--> statement-breakpoint
+ALTER TABLE "site_settings" ADD CONSTRAINT "site_settings_frame_scripts_chk" CHECK ("site_settings"."frame_scripts" in ('off', 'members', 'everyone'));
