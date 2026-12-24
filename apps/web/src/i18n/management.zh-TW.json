@@ -342,7 +342,7 @@
         },
         "extractFileMaxBytes": {
           "label": "抽取的檔案大小上限",
-          "description": "超過這個大小的附件不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
+          "description": "超過這個大小的檔案不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
         },
         "extractMaxPages": {
           "label": "每份檔案的頁數上限",
@@ -479,7 +479,7 @@
           "standard": "標準版映像",
           "ocr": "OCR 版映像"
         },
-        "notConfigured": "要抽取附件內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
+        "notConfigured": "要抽取附件與空間資料庫檔案的內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
         "docsLink": "設定說明",
         "progress": {
           "title": "抽取進度",
@@ -487,7 +487,8 @@
           "done": "已抽取：{{number}} 份",
           "partial": "部分抽取：{{number}} 份",
           "failed": "失敗：{{number}} 份",
-          "unsupported": "不支援的格式：{{number}} 份"
+          "unsupported": "不支援的格式：{{number}} 份",
+          "scope": "包含筆記附件與空間資料庫裡的檔案。"
         },
         "ocr": {
           "title": "辨識掃描頁（OCR）",

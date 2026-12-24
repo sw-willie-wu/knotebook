@@ -101,6 +101,7 @@ function ProgressRow({ counts }: { counts: ExtractionStatusDto["counts"] }) {
           <li key={text}>{text}</li>
         ))}
       </ul>
+      <p className="text-xs text-muted-foreground">{t("admin.plugins.extraction.progress.scope")}</p>
     </ExtractionRow>
   );
 }
