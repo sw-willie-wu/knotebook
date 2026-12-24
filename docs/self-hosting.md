@@ -639,6 +639,8 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 
 **Unread notice for MCP assistants (migration 0060).** The migration only adds the table `agent_notification_reads` (for each person and agent name, the furthest notification `list_notifications` has returned; deleted with the person) and the partial index `notifications_agent_idx` on `notifications`; it changes no existing value. **Rolling back:** the previous version doesn't read the table, so tool results carry no unread notice; the table and the index stay. Restart MCP clients after either step, since the tools' output schemas (the optional `unreadNotifications`), the description of `list_notifications` and the instructions a connection is given differ.
 
+**Saved AI actions (migration 0061).** The migration only adds the table `personal_ai_actions` (each person's saved AI actions, deleted with the person); it changes no existing value. **Rolling back:** the previous version doesn't read the table, and it stays in place unused.
+
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
 
 1. **Back up the database first.** Migrations 0054–0059 run automatically when the new server starts, and change no existing value. 0054 adds two tables and a column for browser notifications (see **Browser notifications** above). 0055–0058 add three tables for references and libraries, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 adds an index on `note_ai_edits` (see **References and space libraries** above).
