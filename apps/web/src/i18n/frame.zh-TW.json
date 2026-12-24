@@ -1,0 +1,25 @@
+{
+  "note": {
+    "frame": {
+      "slashTitle": "HTML 區塊",
+      "slashSubtext": "在筆記裡顯示 HTML、CSS 和 SVG",
+      "empty": "點一下輸入 HTML",
+      "edit": "編輯",
+      "showSource": "顯示原始碼",
+      "editArea": "編輯 HTML 原始碼",
+      "sourceLabel": "HTML 原始碼",
+      "escHint": "按 Esc 或點其他地方結束",
+      "frameTitle": "HTML 區塊",
+      "frameTitleNoRun": "HTML 區塊（程式在這裡不會執行）",
+      "scriptsOff": "不執行程式",
+      "scriptsOffHint": "這個區塊的程式在這裡不會執行。",
+      "navigated": "這個區塊重新載入或想開啟別的頁面，已經停止。",
+      "showAgain": "重新顯示",
+      "hostFailed": "這個區塊無法載入。",
+      "tooLarge": "這個區塊超過 {{limit}} 的上限，不會顯示。",
+      "tooLargeEdit": "超過 {{limit}} 的上限（目前 {{size}}），縮短後才能儲存。",
+      "sizeCount": "{{size}}／{{limit}}",
+      "resize": "區塊高度"
+    }
+  }
+}
