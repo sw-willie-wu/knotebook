@@ -17,6 +17,7 @@ import { buildNoteListQuery } from "../../src/mcp/queries.js";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { buildMultiTermNoteSearchQuery, buildMultiTermSearchMatchesQuery, buildNoteSearchQuery as buildFullTextQuery, buildSearchMatchesQuery } from "../../src/notes/search-sql.js";
 import {
+  GOLDEN_MATCH_IDS, GOLDEN_MATCHES_PARAMS, GOLDEN_MATCHES_SQL, GOLDEN_MULTI_MATCHES_PARAMS, GOLDEN_MULTI_MATCHES_SQL,
   GOLDEN_MULTI_PARAMS, GOLDEN_MULTI_PARAMS_ATTACHMENTS, GOLDEN_MULTI_SQL, GOLDEN_MULTI_SQL_ATTACHMENTS, GOLDEN_MULTI_TERMS, GOLDEN_PARAMS,
   GOLDEN_PARAMS_ATTACHMENTS, GOLDEN_SQL, GOLDEN_SQL_ATTACHMENTS, GOLDEN_USER,
 } from "./search-sql-golden.js";
@@ -127,6 +128,26 @@ describe("#93 notes/search-sql", () => {
     const { sql, params } = buildMultiTermNoteSearchQuery(db, { userId: GOLDEN_USER, terms: GOLDEN_MULTI_TERMS, mode: "all", limit: 20 }).toSQL();
     expect(sql).toBe(GOLDEN_MULTI_SQL);
     expect(params).toEqual(GOLDEN_MULTI_PARAMS);
+  });
+  it("#712 the matches statements without includeAttachments are byte-identical to their golden", () => {
+    const dialect = new PgDialect();
+    const one = dialect.sqlToQuery(buildSearchMatchesQuery({ query: "q", ids: GOLDEN_MATCH_IDS }));
+    expect(one.sql).toBe(GOLDEN_MATCHES_SQL);
+    expect(one.params).toEqual(GOLDEN_MATCHES_PARAMS);
+    const multi = dialect.sqlToQuery(buildMultiTermSearchMatchesQuery({ terms: GOLDEN_MULTI_TERMS, ids: GOLDEN_MATCH_IDS }));
+    expect(multi.sql).toBe(GOLDEN_MULTI_MATCHES_SQL);
+    expect(multi.params).toEqual(GOLDEN_MULTI_MATCHES_PARAMS);
+  });
+  it("#712 the configured one-keyword statement lists visible notes once and reads referenced file text through ref_text_hits", () => {
+    const { sql } = buildFullTextQuery(db, { userId: USER, query: "q", limit: 20, includeAttachments: true }).toSQL();
+    expect(sql.startsWith(`with "visible" as (`)).toBe(true);
+    expect(countUnionAll(sql)).toBe(2);
+    expect(sql.match(/from "space_item_segments"/g)).toHaveLength(1);
+    // The EXISTS must sit above a DISTINCT: a qual with a subplan is never pushed into it, so each file is tested once whatever the plan.
+    expect(sql).toContain(`"ref_items" as (select distinct "space_items"."id" as "item_id" from "visible"`);
+    expect(sql.match(/"ref_text_hits"/g)!.length).toBeGreaterThanOrEqual(3); // definition + WHERE + body_hit column
+    expect(sql).toContain("offset 0");
+    expect(buildFullTextQuery(db, { userId: USER, query: "qqq", limit: 20, includeAttachments: true }).toSQL().sql).not.toContain("offset 0");
   });
   it("#664 includeAttachments omitted and false are byte-identical, in all four builders", () => {
     const ids = [randomUUID()];

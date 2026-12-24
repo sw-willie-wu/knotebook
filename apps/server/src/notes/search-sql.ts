@@ -27,6 +27,8 @@
  *
  * #664: attachment rows are read only with `includeAttachments` and, like note rows, carry no permissions of their own.
  * Referenced library file names of the note's own space are matched on every site, at query time (they have no index rows).
+ * #712: with `includeAttachments` the extracted text of those files (`space_item_segments`) matches too, also at query
+ * time, so a removed reference, deleted file or moved note stops matching at once.
  */
 import { SEARCH_TERMS_MAX, type SearchTermsMode } from "@knotebook/shared";
 import { and, asc, desc, eq, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
@@ -34,7 +36,7 @@ import { unionAll } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "../db/tx.js";
 import { escapeLike } from "../db/like.js";
 import { pgErrorSummary } from "../db/pg-errors.js";
-import { attachmentSegments, noteReferences, noteSearchSections, notes, spaceItems, uploads } from "../db/schema.js";
+import { attachmentSegments, noteReferences, noteSearchSections, notes, spaceItemSegments, spaceItems, uploads } from "../db/schema.js";
 import { notesHavingAllTagsSql } from "../tags/queries.js";
 import { visibleNoteBranches } from "./list-query.js";
 import { ATTACHMENT_SOURCE } from "./search-source.js";
@@ -118,7 +120,16 @@ export interface NoteSearchQueryOpts {
  * the reader may not be a member of.
  */
 function referenceInNoteSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper): SQL {
-  return sql`${spaceItems.kind} = 'file' and ${spaceItems.fileName} is not null and ((${noteGroupId} is not null and ${spaceItems.groupId} = ${noteGroupId}) or (${noteGroupId} is null and ${spaceItems.groupId} is null and ${spaceItems.ownerId} = ${noteOwnerId}))`;
+  return sql`${spaceItems.kind} = 'file' and ${spaceItems.fileName} is not null and ${sameSpace(noteGroupId, noteOwnerId)}`;
+}
+
+/** The same space rule for a match on a referenced file's text, which needs no file name. */
+function fileInNoteSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper): SQL {
+  return sql`${spaceItems.kind} = 'file' and ${sameSpace(noteGroupId, noteOwnerId)}`;
+}
+
+function sameSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper): SQL {
+  return sql`((${noteGroupId} is not null and ${spaceItems.groupId} = ${noteGroupId}) or (${noteGroupId} is null and ${spaceItems.groupId} is null and ${spaceItems.ownerId} = ${noteOwnerId}))`;
 }
 
 const andNoteRowsOnly = (includeAttachments: boolean | undefined): SQL =>
@@ -127,6 +138,7 @@ const andNoteRowsOnly = (includeAttachments: boolean | undefined): SQL =>
 const fileNameMatches = (q: string): SQL => sql`position(lower(${q}) in lower(${spaceItems.fileName})) > 0`;
 
 export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
+  if (opts.includeAttachments === true) return buildConfiguredNoteSearchQuery(db, opts);
   const q = opts.query;
   const titleHit = sql`position(lower(${q}) in lower(${notes.title})) > 0`;
   // The pattern is escaped in JS and lower()ed in PG. lower() never creates or changes `\`, `%` or `_`, so this equals
@@ -165,6 +177,96 @@ export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
   });
   return unionAll(owned, shared, grouped)
     .orderBy(asc(rank), desc(notes.updatedAt), desc(notes.id))
+    .limit(opts.limit + 1);
+}
+
+/**
+ * The one-keyword statement on a site with the extractor. Visibility runs once in `visible`, and `ref_text_hits` tests
+ * each distinct same-space file referenced by a visible note once: a per-note EXISTS can't become a hashed SubPlan (the
+ * space rule is an OR on the note's columns), so a file referenced by N notes would be read N times.
+ * PostgreSQL materializes `visible` and `ref_text_hits` because each is referenced more than once (`body_hit` repeats
+ * the WHERE's EXISTS).
+ */
+function buildConfiguredNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
+  const q = opts.query;
+  const { owned, shared, grouped } = visibleNoteBranches(db, opts.userId, {
+    extraWhere: notesHavingAllTagsSql(opts.tagIds ?? []),
+  });
+  const visible = db.$with("visible").as(unionAll(owned, shared, grouped));
+  const visibleGroupId = sql`${visible}.${sql.identifier("group_id")}`;
+  const refItems = db.$with("ref_items").as(
+    db
+      .selectDistinct({ itemId: sql<string>`${spaceItems.id}`.as("item_id") })
+      .from(visible)
+      .innerJoin(noteReferences, eq(noteReferences.noteId, visible.id))
+      .innerJoin(spaceItems, eq(spaceItems.id, noteReferences.targetItemId))
+      .where(fileInNoteSpace(visibleGroupId, visible.ownerId)),
+  );
+  const refItemId = sql`${refItems}.${sql.identifier("item_id")}`;
+  // Without trigrams no index helps, and offset 0 keeps PostgreSQL 17 from turning this EXISTS into one scan of every
+  // file's text, referenced or not.
+  const segmentFence = usesTrigramPath(q) ? sql`` : sql` offset 0`;
+  const refTextHits = db.$with("ref_text_hits").as(
+    db
+      .select({ itemId: sql<string>`${refItemId}`.as("item_id") })
+      .from(refItems)
+      .where(sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and ${bodyMatchesTerm(q, sql`s."text"`)}${segmentFence})`),
+  );
+  const titleHit = sql`position(lower(${q}) in lower(${visible.title})) > 0`;
+  const sectionHit = sql`exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${visible.id} and ${bodyMatchesTerm(q, sql`${noteSearchSections.body}`)})`;
+  const refNameHit = sql`exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId} where ${noteReferences.noteId} = ${visible.id} and ${referenceInNoteSpace(visibleGroupId, visible.ownerId)} and ${fileNameMatches(q)})`;
+  // The space is checked again here: a file can be in ref_text_hits through a same-space note and also be referenced by
+  // a note that has since moved to another space.
+  const refTextHit = sql`exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId} where ${noteReferences.noteId} = ${visible.id} and ${fileInNoteSpace(visibleGroupId, visible.ownerId)} and ${spaceItems.id} in (select ${sql.identifier("item_id")} from ${refTextHits}))`;
+  const bodyHit = sql`(${sectionHit} or ${refNameHit} or ${refTextHit})`;
+  const rankExpr = sql<number>`case
+    when lower(${visible.title}) = lower(${q}) then 0
+    when position(lower(${q}) in lower(${visible.title})) = 1 then 1
+    when ${titleHit} then 2
+    else 3 end`;
+  const rank = sql<number>`${rankExpr}`.as("rank");
+  const titleHitCol = sql<boolean>`${titleHit}`.as("title_hit");
+  const bodyHitCol = sql<boolean>`${bodyHit}`.as("body_hit");
+  const page = opts.page;
+  const after = page?.after ?? null;
+  const keysetCond =
+    after === null
+      ? undefined
+      : or(
+          sql`${rankExpr} > ${after.rank}`,
+          and(sql`${rankExpr} = ${after.rank}`, sql`(${visible.updatedAt}, ${visible.id}) < (${after.updatedAtKey}::timestamptz, ${after.id}::uuid)`),
+        );
+  const updatedAtKey = sql<string>`to_char(${visible.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("updated_at_key");
+
+  return db
+    .with(visible, refItems, refTextHits)
+    .select({
+      id: visible.id,
+      title: visible.title,
+      ownerId: visible.ownerId,
+      slug: visible.slug,
+      slugIsCustom: visible.slugIsCustom,
+      prevSlug: visible.prevSlug,
+      ownerHandle: visible.ownerHandle,
+      createdAt: visible.createdAt,
+      updatedAt: visible.updatedAt,
+      lastEditedAt: visible.lastEditedAt,
+      lastEditedAgentLabel: visible.lastEditedAgentLabel,
+      editorHandle: visible.editorHandle,
+      groupId: visible.groupId,
+      groupName: visible.groupName,
+      groupCanDelete: visible.groupCanDelete,
+      groupCanManagePublicLink: visible.groupCanManagePublicLink,
+      viewerFolderId: visible.viewerFolderId,
+      rank,
+      titleHit: titleHitCol,
+      bodyHit: bodyHitCol,
+      ...(page !== undefined ? { updatedAtKey } : {}),
+      role: visible.role,
+    })
+    .from(visible)
+    .where(and(opts.bodyOnly === true ? bodyHit : or(titleHit, bodyHit), keysetCond))
+    .orderBy(asc(sql.raw('"rank"')), desc(visible.updatedAt), desc(visible.id))
     .limit(opts.limit + 1);
 }
 
