@@ -830,6 +830,33 @@
       "deleteActionTitle": "刪除此動作？",
       "deleteActionDescription": "這將移除「{{name}}」。",
       "actionEmpty": "尚無動作。"
+    },
+    "aiActions": {
+      "title": "我的 AI 動作",
+      "description": "把常用的指示存起來，只有你看得到。它們會排在 AI 框裡站台動作的後面，執行起來跟手打的指示一樣：結果會先預覽，按「套用」才會改動筆記。",
+      "sentNotice": "執行時，指示和選取的內容會送到站台管理員設定的 AI 服務；在群組筆記裡也一樣。",
+      "unavailable": "目前無法使用：這個站台的 AI 框不能輸入指示。請洽站台管理員。",
+      "empty": "還沒有存下的動作。",
+      "loadError": "無法載入你的動作。",
+      "retry": "重試",
+      "count": "已存 {{used}}／{{max}} 個",
+      "add": "新增動作",
+      "addTitle": "新增 AI 動作",
+      "editTitle": "編輯 AI 動作",
+      "name": "名稱",
+      "nameHint": "顯示在 AI 框的按鈕上，最多 40 個字。",
+      "instruction": "指示",
+      "instructionHint": "要 AI 怎麼處理選取的內容，跟在 AI 框裡手打的一樣。最多 500 個字。",
+      "editLabel": "編輯 {{name}}",
+      "deleteLabel": "刪除 {{name}}",
+      "deleteTitle": "刪除這個動作？",
+      "deleteDescription": "「{{name}}」會從你的 AI 框移除，無法復原。",
+      "limitReached": "最多可存 {{max}} 個動作，刪掉一個才能再新增。",
+      "errors": {
+        "invalidChars": "名稱或指示含有無法儲存的字元，例如控制字元。",
+        "gone": "這個動作已在別處被修改或刪除，清單已重新整理。",
+        "conflict": "你的動作已在別處變動，清單已重新整理。"
+      }
     }
   }
 }

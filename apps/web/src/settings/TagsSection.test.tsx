@@ -275,8 +275,9 @@ describe("Settings navigation", () => {
     const tags = labels.indexOf("Tags");
     expect(tags).toBeGreaterThan(-1);
     expect(labels[tags - 1]).toBe("Storage");
-    expect(labels[tags + 1]).toBe("References");
-    expect(labels[tags + 2]).toBe("Groups");
+    expect(labels[tags + 1]).toBe("My AI actions");
+    expect(labels[tags + 2]).toBe("References");
+    expect(labels[tags + 3]).toBe("Groups");
     const link = within(nav).getByRole("link", { name: "Tags" });
     expect(link).toHaveAttribute("href", "/settings/tags");
     fireEvent.click(link);
