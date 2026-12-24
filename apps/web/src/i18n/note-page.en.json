@@ -189,6 +189,7 @@
       "placeholder": "Tell the AI what to do with the selection…",
       "send": "Send",
       "instructLabel": "Your instruction",
+      "personalGroup": "My actions",
       "streaming": "Generating…",
       "cancel": "Cancel",
       "stale": "The original text has changed since this was opened."
