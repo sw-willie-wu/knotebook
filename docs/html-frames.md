@@ -5,8 +5,9 @@ a styled card, a small chart drawn as SVG, or a layout that a note's normal bloc
 its **source text**, not as an image, so it stays editable, searchable and readable by agents, and it is shown in a
 sandbox that keeps it apart from the rest of the page.
 
-In this version a frame is **static**: it is drawn, but scripts in it do not run. If the source has something that
-looks executable, the frame says **Scripts off** (see [What a reader sees](#what-a-reader-sees)).
+A frame is **static** until a reader runs it: it is drawn, but scripts in it do not run. If the source has something
+that looks executable, the block offers **Run** where the site allows scripts and says **Scripts off** where it does not
+(see [What a reader sees](#what-a-reader-sees) and [Running scripts](#running-scripts)).
 
 ## Using HTML frames
 
@@ -49,11 +50,14 @@ The frame is drawn in a sandbox where the block is, at the height stored with th
 loaded when it comes within about 600 px of the visible part of the page, and stays loaded after that.
 
 - **Scripts off.** When the source looks like it holds something executable (a `<script` tag, an event handler
-  attribute such as `onclick=`, `javascript:`, or `srcdoc`), the block shows a **Scripts off** label among its buttons (**不執行程式** in
-  Traditional Chinese). It only says that scripts do not run here. It is a plain text search of the source, so it can
-  appear when the source only mentions one of these words, and it can miss executable code that is written in an
-  unusual way. Do not use it to decide whether a frame is safe: scripts are refused by the host page's policy (see
-  [For self-hosters](#for-self-hosters)), whether or not the label shows.
+  attribute such as `onclick=`, `javascript:`, or `srcdoc`) and **Run** isn't offered on the page you are looking at, the
+  block shows a **Scripts off** label among its buttons (**不執行程式** in Traditional Chinese). It only says that scripts
+  do not run here; [Running scripts](#running-scripts) says where **Run** is offered. It is a plain text search of the
+  source, so it can appear when the source only mentions one of these words, and it can miss executable code that is
+  written in an unusual way. **Run** is offered by the same search, so a frame that the search misses shows neither the
+  label nor **Run**, and its scripts do not run. Do not use the label to decide whether a frame is safe: scripts in a
+  frame that has not been run are refused by the host page's policy (see [For self-hosters](#for-self-hosters)),
+  whether or not the label shows.
 - **A frame that loads its own page again** (for example through a link to its own address) is stopped. The block says
   so and offers **Show again**. Links to other addresses don't open; see
   [HTML frames](./known-limitations/html-frames.md).
@@ -64,7 +68,67 @@ loaded when it comes within about 600 px of the visible part of the page, and st
 
 ## Running scripts
 
-This version does not run scripts in a frame.
+A frame never runs scripts because its note was opened. A reader starts them, one frame at a time, and only where the
+site allows it ([Who can run scripts](#who-can-run-scripts)).
+
+**Run.** When the source looks like it holds something executable (the same search as for the **Scripts off** label),
+a frame that is shown has a **▶ Run** button among its buttons (**執行** in Traditional Chinese), if the site's setting
+allows scripts on the page you are looking at. A frame that is being edited, is over the size limit or has not been
+shown yet has no **Run**. Pressing **Run** first asks the server for the site's current setting, and the scripts start
+only if it still allows them.
+
+**Stop.** While the scripts run, the button reads **■ Stop** (**停止**). It puts the frame back as the static frame it
+was, with **Run** again.
+
+**A run is not remembered.** Reloading the page, opening the note again, another browser tab and another person's view
+all show the frame static. A run also ends, and does not start again by itself, when:
+
+- the frame's source changes, whether you or someone else changed it: press **Run** again to run the new source;
+- you open the source with **Edit** (**Show source** if you can only read the note);
+- the note moves the frame, for example when you drag it: it comes back as a static frame with **Run**;
+- the site's setting changes to one that doesn't allow scripts on this page, as soon as the page reads it again;
+- the frame loads its own page again (for example through a link to its own address): it is stopped and offers
+  **Show again**.
+
+Switching the interface language is different: it restarts a running frame, so its scripts begin again from the
+start.
+
+**Where Run is not offered.** A frame whose source looks executable shows **Scripts off** instead of **Run** in:
+
+- the preview of an earlier version in the version history, and a note in the trash;
+- a public page, unless the site's setting is **Visitors of public pages can run them too**. A signed-in person who
+  opens a public page counts as a visitor there;
+- every page, when the setting is **Never run**.
+
+There is no **Run** either while the page has not yet read the site's setting, or when it could not read it.
+
+**When the site has turned scripts off.** If the server answers a request to run a frame with the static page, the
+block shows **Scripts are turned off on this site.** among its buttons in place of **Run**, and the frame stays static.
+It happens when a site admin has just chosen **Never run**, and also when the server could not read the setting at that
+moment. Reload the page to try again.
+
+**Presentations.** A frame in a slide has the same **Run** and **Stop**, and the same rule for where they appear; a
+presentation opened from a public link follows the public page rule. **Run** works only on the slide that is showing:
+leaving the slide, closing the presentation, or the slide being rebuilt after an edit stops the frame. In the overview
+(`O`), a click on a slide only goes to that slide. Frames start static whenever a presentation opens, and a frame that
+is running in the note keeps running behind the open presentation.
+
+### What a running frame can do
+
+A frame that has not been run cannot run scripts. A running frame stays in the sandbox described under
+[For self-hosters](#for-self-hosters). In the browsers tested:
+
+- It can't read the note, the app's cookies or storage, or anything the app's API returns.
+- Its ordinary web requests (fetch, XHR, WebSocket, EventSource, beacons, images, CSS images, pop-ups and form
+  submissions) were blocked in Chromium, Firefox and WebKit, and links and forms inside it go nowhere.
+- That does not make a running frame unable to send data out. In Chromium it can, through WebRTC and through prerender
+  links, and a frame it creates opens a connection to another host. So whatever you type into a running frame can reach
+  a server that the frame's author chose, which also learns your network address.
+- In Chromium, when you have allowed notifications for the site, a running frame can show a notification that looks
+  as if it comes from the site. A frame that has not been run can't.
+
+The entries are in [HTML frames](./known-limitations/html-frames.md), with what else a running frame can do to the
+page it is on.
 
 ## Copying and exporting
 
@@ -93,28 +157,40 @@ in it too. After an upgrade, notes are indexed again in the background (see
 [Search](./known-limitations/search.md)).
 
 **Presentations.** A frame is shown in a slide as a static frame, on presentations opened from the app and from public
-links. Every frame in a presentation is loaded when the presentation opens
-([Presentations](./known-limitations/presentations.md)).
+links, and can be run there ([Running scripts](#running-scripts)). Every frame in a presentation is loaded when the
+presentation opens ([Presentations](./known-limitations/presentations.md)).
 
 ## For self-hosters
 
 **What a frame can reach.** Each frame is an `<iframe>` with `sandbox="allow-scripts"` and no other sandbox
-permission, so it has no access to the app's cookies, local storage, notes or API, and can't open windows, submit
-forms or navigate the page. `allow` is empty (no camera, location or other browser features) and the referrer is
-not sent.
+permission, so it can't read the app's cookies, local storage or notes, or what the app's API returns, and can't open
+windows, submit forms or load another page in place of the note, except that in Firefox and WebKit a running frame can
+send the note page back in history (see [HTML frames](./known-limitations/html-frames.md)). `allow` is empty (no camera, location or other browser features) and the referrer is
+not sent. A running frame is held by the same sandbox; that does not cut it off from the network (see
+[What a running frame can do](#what-a-running-frame-can-do)).
 
 **A separate page hosts the frame.** The iframe loads `/frame-host`, a fixed page that Knotebook serves with its own
 `Content-Security-Policy`: nothing may be loaded from anywhere (`default-src 'none'`), styles may be inline, images and
 media only as `data:` or `blob:` URLs, fonts only as `data:` URLs, no forms, and no page but Knotebook itself may
-embed it. The page runs one built-in script, and the policy allows that script and no other, so a script written in a
-frame's source is refused by the browser. The note's page never reads the source as HTML: it sends the text to the
-frame by `postMessage` once the host page reports that it is ready, and the host page parses it into an inert document.
-In that step it removes `iframe`, `frame`, `frameset`, `object`, `embed`, `fencedframe`, `portal`, `noscript`, `link` and
-`meta http-equiv` elements.
+embed it. For a frame that has not been run, the page runs one built-in script, and the policy allows that script and no
+other, so a script written in a frame's source is refused by the browser. The note's page never reads the source as
+HTML: it sends the text to the frame by `postMessage` once the host page reports that it is ready, and the host page
+parses it into an inert document. In that step it removes `iframe`, `frame`, `frameset`, `object`, `embed`,
+`fencedframe`, `portal`, `noscript`, `link` and `meta http-equiv` elements.
+
+**The run page.** A frame that is being run loads `/frame-host?mode=run` instead. Its policy is the same except that
+scripts are allowed (`script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'`); it still allows nothing to be
+loaded from anywhere (`default-src 'none'`), no forms, and no framing but by Knotebook itself. The source is written
+into the page as it is, without removing any element. The server serves the run page only when the request's `mode`
+parameter is `run` (once, in lower case) and the setting is **Signed-in members can run them** or **Visitors of public pages can run them too**;
+every other request, a run request under **Never run**, and a run request while the server can't read the setting get
+the static page. The server does not check who is asking: under **Signed-in members can run them**, it is the app's
+pages that don't offer **Run** on a public page.
 
 **The page checks its own protection.** Before it shows anything, the host page tries to run an inline script and to
 fetch a `data:` address. If either works, its policy is not in force (for example a proxy removed it), and the frame
-shows **This frame couldn't be loaded.** instead of the source. The browser's console logs a few Content Security
+shows **This frame couldn't be loaded.** instead of the source. The run page makes only the second check, because its
+policy allows inline scripts. The browser's console logs a few Content Security
 Policy errors for each frame as it loads: these are that check being refused, and are expected.
 
 **Proxy settings matter.** The app's own policy lists `/frame-host` and the upload paths in `frame-src`, with the
@@ -123,5 +199,35 @@ must not do.
 
 **What this does not promise.** The sandbox is what keeps a frame from the rest of the app, and it is a browser
 feature: it is as strong as the browser's. Like an image in a note, a frame may still make a reader's browser send a
-request to another address, and some behaviours differ by browser. These and the rest are listed in
-[HTML frames](./known-limitations/html-frames.md).
+request to another address, a running frame can send data out in Chromium, and some behaviours differ by browser.
+These and the rest are listed in [HTML frames](./known-limitations/html-frames.md).
+
+### Who can run scripts
+
+A site admin chooses under **Site admin → Content**, in the group **HTML frames**, **Scripts in HTML frames**. A choice
+is saved as soon as it is selected.
+
+| Setting | Who can press **Run** |
+|---|---|
+| **Never run** | No one. Frames show HTML, CSS and SVG only. |
+| **Signed-in members can run them** (the default, also for a site that is upgraded) | A signed-in person who opens a note in the app. A public page has no **Run**. |
+| **Visitors of public pages can run them too** | The same people, and anyone who opens a public page, signed in or not. |
+
+What the choice means:
+
+- Scripts in a frame are written by whoever can edit the note, and they run in the browser of whoever presses **Run**.
+  Under **Signed-in members can run them**, that is every member who can read the note. On a site whose members don't
+  all trust each other, anyone who can edit a note can put scripts in front of its readers; they start only when a
+  reader presses **Run**, and what they can do is listed under
+  [What a running frame can do](#what-a-running-frame-can-do).
+- **Never run** takes all of that away for every run after the change (frames already running in an open tab: see
+  below), since no frame runs a script. A frame that has not been run still behaves as
+  described in [HTML frames](./known-limitations/html-frames.md).
+- A public page can run scripts only under **Visitors of public pages can run them too**, so choose it only if frames on
+  public pages need to run their scripts. A visitor needs no account.
+
+The setting is stored in `site_settings` (migration 0061). The web app reads it from the `frameScripts` field of
+`GET /api/auth/config`, which needs no sign-in, and the server reads it each time the run page is requested. Admins can
+read and change it with `GET` and `PATCH /api/admin/content-settings` ([API](./api.md)). A change applies to the next
+run at once. A frame that is already running in an open tab stops when that tab is shown again or reloaded.
+
