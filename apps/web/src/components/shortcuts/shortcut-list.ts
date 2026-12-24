@@ -60,6 +60,7 @@ export const SHORTCUTS: readonly ShortcutEntry[] = [
   { id: "addTag", category: "typing", keys: [typed("#…", true), typed("/tag")], sep: "or" },
   { id: "knowledgeInfo", category: "typing", keys: [typed("/info")] },
   { id: "mathBlock", category: "typing", keys: [typed("/math"), typed("```math")], sep: "or" },
+  { id: "frameFence", category: "typing", keys: [typed("/frame"), typed("```frame")], sep: "or" },
   { id: "mermaidFence", category: "typing", keys: [typed("```mermaid")] },
   { id: "heading", category: "markdown", keys: [typed("#", true), typed("##", true), typed("###", true)], sep: "pair" },
   { id: "bullet", category: "markdown", keys: [typed("-", true), typed("*", true), typed("+", true)], sep: "or" },

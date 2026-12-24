@@ -6,7 +6,7 @@ import { createPmPlugin } from "./pm-plugin";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- EditorState/Transaction types can't be imported: prosemirror-state isn't an apps/web dependency
 type Any = any;
 
-/** What a typed fence turns into. `mermaid-fence.ts` and `math-fence.ts` each supply one. */
+/** What a typed fence turns into. `mermaid-fence.ts`, `math-fence.ts` and `frame-fence.ts` each supply one. */
 export interface TypedFence {
   /** The fence language as its canonical lowercase id. The typed name matches it whole and without regard to case (#590): ```Math matches ```math, ```latex and ```mathematica never do. Must not contain regex special characters: it is put into a `RegExp` unescaped. */
   language: string;
@@ -62,7 +62,7 @@ function fencePattern(fence: TypedFence): RegExp {
 
 /**
  * BlockNote's own "```lang" input rule always makes a `codeBlock`; for the language of a `TypedFence` the user means a leaf block instead:
- * `mermaid` a diagram (`MERMAID_FENCE` below), `math` a formula (`math-fence.ts`). Pasting already converts both, see `mermaid-paste.ts`.
+ * `mermaid` a diagram (`MERMAID_FENCE` below), `math` a formula (`math-fence.ts`), `frame` an HTML frame (`frame-fence.ts`). Pasting already converts them, see `mermaid-paste.ts`.
  * The typed name is matched whole and without regard to case (#590): ```Mermaid, ```Math and ```MATH convert, because code block language
  * normalization stores them as the lowercase id this compares with; ```latex or ```mathx stay code blocks.
  * Done in `appendTransaction` so the conversion is part of the same dispatch as the input rule, and only for a transaction whose previous

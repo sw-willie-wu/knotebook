@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BlockNoteView } from "@blocknote/mantine";
 import { BlockNoteEditor } from "@blocknote/core";
 import { FRAME_HTML_MAX_BYTES, createHeadlessNoteSchema } from "@knotebook/shared";
 import { noteSchema } from "@/collab/schema";
+import { ThemeProvider } from "@/theme";
+import { consumeFrameEdit, peekFrameEdit, requestFrameEdit } from "./auto-edit";
 import { FRAME_LANGUAGE, FrameExternalHTML, commitFrameProps, frameBlockConfig } from "./spec";
 
 const SOURCE = '<div onclick="go()">\n  <script>alert(1)</script>\n  </code></pre>\n  &amp; &lt;b&gt;\n</div>';
@@ -79,5 +84,37 @@ describe("commitFrameProps", () => {
       throw new Error("Block with ID b1 not found");
     });
     expect(() => commitFrameProps({ updateBlock } as never, { id: "b1" } as never, { html: "x" })).not.toThrow();
+  });
+});
+
+describe("auto-edit request on mount", () => {
+  function mountFrame(id: string) {
+    const editor = BlockNoteEditor.create({ schema: noteSchema, initialContent: [{ id, type: "frame", props: { html: "<p>x</p>" } }] as never });
+    return render(
+      <ThemeProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <BlockNoteView editor={editor} editable />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ThemeProvider>,
+    );
+  }
+
+  it("opens the source editor once: a remount of the same block starts closed", async () => {
+    requestFrameEdit("auto-fr");
+    try {
+      const first = mountFrame("auto-fr");
+      await waitFor(() => expect(first.container.querySelector("textarea")).not.toBeNull());
+      expect(peekFrameEdit("auto-fr")).toBe(false);
+      first.unmount();
+
+      const second = mountFrame("auto-fr");
+      await waitFor(() => expect(second.container.querySelector('[data-content-type="frame"]')).not.toBeNull());
+      expect(second.container.querySelector("textarea")).toBeNull();
+      second.unmount();
+    } finally {
+      consumeFrameEdit("auto-fr");
+    }
   });
 });

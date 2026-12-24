@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CB, H, P, mountEditor, row, shape, type AnyEditor } from "@/test/columns-fixtures";
+import { attachTestElementRenderer } from "@/test/element-renderer";
 import { replaceBlocksKeepColumns } from "./columns/keep-columns";
-import { fenceDisplayMath } from "@knotebook/shared";
+import { FRAME_HTML_MAX_BYTES, fenceDisplayMath } from "@knotebook/shared";
 import { collectBlockIds, convertPastedMermaidBlocks, emptyParagraphCaretId, findPastedFenceBlocks } from "./mermaid-paste";
 
 // Mermaid-only view of findPastedFenceBlocks, so the pre-existing mermaid cases below keep their original assertions.
@@ -485,5 +486,103 @@ describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
         expect(r.blocks.map((b) => b.type)).not.toContain("math");
       },
     );
+  });
+});
+
+describe("pasted frames", () => {
+  let destroy: (() => void) | undefined;
+  afterEach(() => destroy?.());
+
+  const SOURCE = "<p>hi</p>";
+  const OVER_CAP = "x".repeat(FRAME_HTML_MAX_BYTES + 1);
+  const AT_CAP = "x".repeat(FRAME_HTML_MAX_BYTES);
+  const frameBlock = (id: string, html: string): TestBlock => ({ id, type: "frame", props: { html, height: 320 }, children: [] });
+
+  it("pasted frame fence becomes a frame", () => {
+    expect(findPastedFenceBlocks([codeBlock("n", "frame", SOURCE)], new Set())).toEqual([{ id: "n", block: { type: "frame", props: { html: SOURCE } } }]);
+  });
+
+  it.each(["Frame", "FRAME", " frame "])("the language %j matches case-insensitively", (language) => {
+    expect(findPastedFenceBlocks([codeBlock("n", language, SOURCE)], new Set())[0]?.block.type).toBe("frame");
+  });
+
+  it.each(["html", "iframe", "framed"])("a pasted %s code block is left alone", (language) => {
+    expect(findPastedFenceBlocks([codeBlock("n", language, SOURCE)], new Set())).toEqual([]);
+  });
+
+  it("pasted over-cap frame fence stays a code block", () => {
+    expect(findPastedFenceBlocks([codeBlock("n", "frame", OVER_CAP)], new Set())).toEqual([]);
+  });
+
+  it("pasted at-cap frame fence becomes a frame", () => {
+    expect(findPastedFenceBlocks([codeBlock("n", "frame", AT_CAP)], new Set())[0]?.block.type).toBe("frame");
+  });
+
+  it("pasted over-cap editor-internal frame becomes a frame code block with its source", () => {
+    const found = findPastedFenceBlocks([frameBlock("n", OVER_CAP)], new Set());
+    expect(found).toEqual([{ id: "n", block: { type: "codeBlock", props: { language: "frame" }, content: OVER_CAP } }]);
+  });
+
+  it("pasted at-cap frame block stays a frame", () => {
+    expect(findPastedFenceBlocks([frameBlock("n", AT_CAP)], new Set())).toEqual([]);
+  });
+
+  it("an over-cap frame that was already in the note is not touched", () => {
+    expect(findPastedFenceBlocks([frameBlock("old", OVER_CAP)], new Set(["old"]))).toEqual([]);
+  });
+
+  it("an over-cap frame nested in children is found", () => {
+    expect(findPastedFenceBlocks([paragraph("p", [frameBlock("deep", OVER_CAP)])], new Set(["p"])).map((t) => t.id)).toEqual(["deep"]);
+  });
+
+  describe("real editor", () => {
+    const paste = (apply: (editor: AnyEditor) => void): { converted: number; blocks: Array<{ type: string; props: Record<string, unknown>; content: unknown }> } => {
+      const m = mountEditor([P("x", "x"), P("", "e")]);
+      destroy = m.destroy;
+      const editor: AnyEditor = m.editor;
+      attachTestElementRenderer(editor);
+      editor.setTextCursorPosition("e", "end");
+      const before = collectBlockIds(editor.document);
+      apply(editor);
+      const converted = convertPastedMermaidBlocks(editor, before, emptyParagraphCaretId(editor));
+      return { converted, blocks: editor.document.map((b) => ({ type: b.type, props: b.props as Record<string, unknown>, content: b.content })) };
+    };
+    // The copy of a frame block as the editor itself writes it, so the paste goes through the real parse rule.
+    const pasteFrame = (html: string) => (e: AnyEditor) => e.pasteHTML(e.blocksToFullHTML([{ type: "frame", props: { html, height: 320 } } as never]));
+    const textOfCode = (b: { content: unknown }) => (b.content as Array<{ text: string }>).map((n) => n.text).join("");
+
+    it("a pasted text/html frame fence becomes a frame", () => {
+      const r = paste((e) => e.pasteHTML(`<pre><code class="language-frame">${SOURCE.replace("<", "&lt;").replace(">", "&gt;")}</code></pre>`));
+      expect(r.converted).toBe(1);
+      expect(r.blocks.map((b) => b.type)).toContain("frame");
+    });
+
+    it("a pasted markdown frame fence becomes a frame", () => {
+      const r = paste((e) => e.pasteMarkdown("```frame\n<p>hi</p>\n```"));
+      expect(r.converted).toBe(1);
+      expect(r.blocks.find((b) => b.type === "frame")?.props.html).toBe(SOURCE);
+    });
+
+    it("a pasted over-cap markdown frame fence stays a code block", () => {
+      const r = paste((e) => e.pasteMarkdown("```frame\n" + OVER_CAP + "\n```"));
+      expect(r.converted).toBe(0);
+      expect(r.blocks.map((b) => b.type)).not.toContain("frame");
+      expect(r.blocks.find((b) => b.type === "codeBlock")?.props.language).toBe("frame");
+    });
+
+    it("a pasted over-cap editor-internal frame becomes a frame code block with its source", () => {
+      const r = paste(pasteFrame(OVER_CAP));
+      expect(r.converted).toBe(1);
+      expect(r.blocks.map((b) => b.type)).not.toContain("frame");
+      const code = r.blocks.find((b) => b.type === "codeBlock");
+      expect(code?.props.language).toBe("frame");
+      expect(textOfCode(code!)).toBe(OVER_CAP);
+    });
+
+    it("a pasted at-cap editor-internal frame stays a frame", () => {
+      const r = paste(pasteFrame(AT_CAP));
+      expect(r.converted).toBe(0);
+      expect(r.blocks.find((b) => b.type === "frame")?.props.html).toBe(AT_CAP);
+    });
   });
 });

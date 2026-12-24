@@ -1,12 +1,12 @@
 /**
- * #94: both paste paths first become `codeBlock(language="mermaid" | "math")` (markdown / plain text via `tryParseMarkdownToBlocks`; HTML because BlockNote's built-in `pre` rule outranks a custom block's `parse`,
- * which is why the mermaid and math specs have no `parse` rule), so the conversion happens on blocks after BlockNote finishes inserting.
- * Only newly inserted blocks (ids not present before the paste) are converted: users can convert a diagram or formula back to code and keep it, and scanning the whole document would override that.
+ * #94: both paste paths first become `codeBlock(language="mermaid" | "math" | "frame")` (markdown / plain text via `tryParseMarkdownToBlocks`; HTML because BlockNote's built-in `pre` rule outranks a custom block's `parse`,
+ * which is why the mermaid, math and frame specs have no `parse` rule), so the conversion happens on blocks after BlockNote finishes inserting.
+ * Only newly inserted blocks (ids not present before the paste) are converted: users can convert a diagram, formula or frame back to code and keep it, and scanning the whole document would override that.
  * A paragraph that is only a `$$…$$` formula is converted on the same scan (see `paragraphDisplayMath`).
  * It runs on the local paste path only: with a global change handler, two clients would convert the same block at once and fight over it in Yjs.
  */
 
-import { displayMathSource, fenceBlockFor } from "@knotebook/shared";
+import { FRAME_LANGUAGE, displayMathSource, fenceBlockFor, frameHtmlTooLarge } from "@knotebook/shared";
 import { replaceBlocksKeepColumns } from "./columns/keep-columns";
 
 interface MinimalBlock {
@@ -57,7 +57,7 @@ function paragraphDisplayMath(block: MinimalBlock): string | null {
 
 export interface PastedFenceTarget {
   id: string;
-  block: { type: string; props: Record<string, string> };
+  block: { type: string; props: Record<string, string>; content?: string };
 }
 
 // The language -> block table lives in shared (`fenceBlockFor`), the same one import and AI edits read.
@@ -83,6 +83,14 @@ export function findPastedFenceBlocks(
       continue;
     }
     if (!isNew) continue;
+    // Pasted editor HTML keeps a frame block whatever its size; over the cap it must not stay one, and the source is kept as a code block.
+    if (block.type === "frame") {
+      const html = block.props?.html;
+      if (typeof html === "string" && frameHtmlTooLarge(html)) {
+        found.push({ id: block.id, block: { type: "codeBlock", props: { language: FRAME_LANGUAGE }, content: html } });
+      }
+      continue;
+    }
     if (block.type !== "codeBlock") continue;
     const source = codeBlockText(block);
     if (source.trim().length === 0) continue; // converting an empty code block to an empty diagram or formula would be a downgrade for the user
@@ -92,7 +100,7 @@ export function findPastedFenceBlocks(
   return found;
 }
 
-// Keeps its original name (it now converts math fences too) so existing callers and tests stay untouched.
+// Keeps its original name (it now converts math and frame fences too) so existing callers and tests stay untouched.
 // ⚠ Never throws: it runs after the paste has completed, and throwing would make a successful paste look broken. Blocks are replaced one by one so one failure doesn't affect the others.
 export function convertPastedMermaidBlocks(
   editor: MermaidPasteEditor,

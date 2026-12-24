@@ -383,6 +383,18 @@ describe("FrameView source editor", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
+
+  it("an open-by-itself request is ignored when the editor is read-only", () => {
+    const { container } = render(<FrameView html="<p>hi</p>" height={320} editable={false} initiallyEditing onChange={vi.fn()} onResize={vi.fn()} />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(stateOf(container)).not.toBe("editing");
+  });
+
+  it("an open-by-itself request opens the source editor when the editor is editable", () => {
+    const { container } = render(<FrameView html="" height={320} editable initiallyEditing onChange={vi.fn()} onResize={vi.fn()} />);
+    expect(screen.getByRole("textbox", { name: "HTML source" })).toBeInTheDocument();
+    expect(stateOf(container)).toBe("editing");
+  });
 });
 
 describe("FrameView resize", () => {
