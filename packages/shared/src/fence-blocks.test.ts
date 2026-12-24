@@ -29,6 +29,48 @@ describe("fenceBlockFor", () => {
     expect(fenceBlockFor(language, "x")).toBeNull();
   });
 
+  // A fence indented outside a list keeps its own indentation in its content (BlockNote's Markdown tokenizer does not remove it there),
+  // so the one-line formula written as `  $$x_1$$` reaches here as "  x_1". Blank lines at the end don't make a second line.
+  it.each([
+    ["  x_1", "x_1"],
+    ["   x_1", "x_1"],
+    ["\tx_1", "x_1"],
+    [" \t x_1", "x_1"],
+    ["x_1", "x_1"],
+    ["  x_1  ", "x_1  "],
+    ["  x_1\n", "x_1\n"],
+    ["\tx_1\n\n", "x_1\n\n"],
+    ["  x_1\n  ", "x_1\n  "],
+    ["  x_1\n\t\n", "x_1\n\t\n"],
+    ["   ", ""],
+  ])("a one-line math source %j loses the spaces and tabs before it", (source, tex) => {
+    expect(fenceBlockFor("math", source)).toEqual({ type: "math", props: { tex } });
+    expect(fenceBlockFor(" Math ", source)).toEqual({ type: "math", props: { tex } });
+  });
+
+  // Unlike a space or a tab, these change what KaTeX draws.
+  it.each([
+    ["a no-break space", "\u00a0x_1", "\u00a0x_1"],
+    ["an ideographic space", "\u3000x_1", "\u3000x_1"],
+    ["a byte order mark", "\ufeffx_1", "\ufeffx_1"],
+    ["a form feed", "\fx_1", "\fx_1"],
+    ["spaces before a no-break space", "  \u00a0x_1", "\u00a0x_1"],
+  ])("other whitespace before a one-line math source stays: %s", (_name, source, tex) => {
+    expect(fenceBlockFor("math", source)).toEqual({ type: "math", props: { tex } });
+  });
+
+  it.each([
+    ["every line indented", "  a_1 \\\\\n  b_1"],
+    ["only the first line indented", "  a\nb"],
+    ["a leading line break", "\n  x"],
+  ])("a math source of more than one line is kept as written: %s", (_name, source) => {
+    expect(fenceBlockFor("math", source)).toEqual({ type: "math", props: { tex: source } });
+  });
+
+  it.each(["  graph TD", "\tgraph TD", "  graph TD\n  A-->B"])("a mermaid source %j keeps its leading whitespace", (source) => {
+    expect(fenceBlockFor("mermaid", source)).toEqual({ type: "mermaid", props: { code: source } });
+  });
+
   it("is a table of exactly the two fence languages", () => {
     expect([...FENCE_BLOCKS.keys()].sort()).toEqual(["math", "mermaid"]);
   });

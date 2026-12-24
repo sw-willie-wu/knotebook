@@ -23,7 +23,18 @@ export function displayMathSource(text: string): string | null {
   const body = lines.slice(1, -1);
   // a fence-looking body line would end the fence we emit early
   if (body.some((line) => BLANK.test(line) || FENCE_LINE.test(line) || line.includes("$$"))) return null;
-  return body.join("\n");
+  return withoutOneLineIndent(body.join("\n"));
+}
+
+/**
+ * A formula source without the spaces and tabs before its only line: they are indentation from how the formula was written
+ * (an indented fence, an indented `$$` body line), not TeX. Blank lines at the end (line breaks, spaces, tabs) don't make a
+ * second line. Other whitespace (a no-break space, U+3000) changes what KaTeX draws and stays. A source of more than one line is returned as is.
+ */
+export function withoutOneLineIndent(tex: string): string {
+  const firstBreak = tex.indexOf("\n");
+  if (firstBreak !== -1 && /[^ \t\n]/.test(tex.slice(firstBreak))) return tex;
+  return tex.replace(/^[ \t]+/, "");
 }
 
 // An odd run of trailing backslashes escapes the closing `$`; an even run (`\\\\`, a TeX line break) does not.
