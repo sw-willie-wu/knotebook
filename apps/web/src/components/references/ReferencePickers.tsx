@@ -1,14 +1,16 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { formatBytes, linkHostLabel, type SpaceItemDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
-import { CANDIDATE_LIMIT, useAddReferences, useReferenceCandidates, type ReferenceTargetBody } from "@/api/references";
+import type { ReferenceTargetBody } from "@/api/references";
 import { useSpaceItems, type SpaceRef } from "@/api/space-items";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useDebounced } from "@/lib/useDebounced";
+import type { ReferencesOwner } from "./owner";
 
 const SEARCH_DEBOUNCE_MS = 250;
 // Matches MAX_TARGETS_PER_REQUEST on the server; a larger batch is refused whole.
@@ -31,7 +33,7 @@ function PickerShell({
   rows,
   status,
   loadMore,
-  noteId,
+  owner,
   hint,
   onClose,
 }: {
@@ -41,12 +43,12 @@ function PickerShell({
   rows: PickRow[];
   status: "loading" | "error" | "ready";
   loadMore: { hasMore: boolean; fetching: boolean; failed: boolean; fetch: () => void };
-  noteId: string;
+  owner: Pick<ReferencesOwner, "useAdd">;
   hint?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const add = useAddReferences(noteId);
+  const add = owner.useAdd();
   const [picked, setPicked] = useState<Map<string, ReferenceTargetBody>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const errorId = useId();
@@ -148,12 +150,13 @@ function PickerShell({
   );
 }
 
-export function NotePickerDialog({ noteId, onClose }: { noteId: string; onClose: () => void }) {
+export function NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwner, "useAdd" | "noteCandidates">; onClose: () => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS);
-  const candidates = useReferenceCandidates(noteId, q, true);
-  const rows: PickRow[] = (candidates.data?.notes ?? []).map((n) => ({
+  const { queryKey, fetch: fetchCandidates, limit, needsQuery } = owner.noteCandidates;
+  const candidates = useQuery({ queryKey: queryKey(q), queryFn: ({ signal }) => fetchCandidates(q, signal), enabled: !needsQuery || q !== "" });
+  const rows: PickRow[] = (candidates.data ?? []).map((n) => ({
     key: n.id,
     target: { kind: "note", noteId: n.id },
     main: n.title,
@@ -169,8 +172,8 @@ export function NotePickerDialog({ noteId, onClose }: { noteId: string; onClose:
       rows={rows}
       status={status}
       loadMore={{ hasMore: false, fetching: false, failed: false, fetch: () => {} }}
-      noteId={noteId}
-      hint={rows.length >= CANDIDATE_LIMIT ? t("references.picker.searchHint") : undefined}
+      owner={owner}
+      hint={rows.length >= limit ? t("references.picker.searchHint") : undefined}
       onClose={onClose}
     />
   );
@@ -179,13 +182,13 @@ export function NotePickerDialog({ noteId, onClose }: { noteId: string; onClose:
 export function LibraryPickerDialog({
   kind,
   space,
-  noteId,
+  owner,
   addedItemIds,
   onClose,
 }: {
   kind: "file" | "link";
   space: SpaceRef;
-  noteId: string;
+  owner: Pick<ReferencesOwner, "useAdd">;
   addedItemIds: ReadonlySet<string>;
   onClose: () => void;
 }) {
@@ -211,7 +214,7 @@ export function LibraryPickerDialog({
       rows={rows}
       status={status}
       loadMore={{ hasMore: items.hasNextPage, fetching: items.isFetchingNextPage, failed: items.isFetchNextPageError, fetch: () => void items.fetchNextPage() }}
-      noteId={noteId}
+      owner={owner}
       onClose={onClose}
     />
   );

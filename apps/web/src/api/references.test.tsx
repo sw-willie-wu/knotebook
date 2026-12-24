@@ -8,7 +8,7 @@ import {
   useAddLinkReference,
   useAddReferences,
   useNoteReferences,
-  useReferenceCandidates,
+  fetchReferenceCandidates,
   useReferenceEvents,
   useRemoveReference,
 } from "./references";
@@ -87,10 +87,8 @@ describe("references api", () => {
   });
 
   it("asks for candidates with q", async () => {
-    const { wrapper } = setup();
     const calls = stubFetch(() => jsonResponse(200, { notes: [] }));
-    const { result } = renderHook(() => useReferenceCandidates("n1", "a b", true), { wrapper });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await expect(fetchReferenceCandidates("n1", "a b", new AbortController().signal)).resolves.toEqual([]);
     expect(calls[0]).toMatchObject({ method: "GET", url: "/api/notes/n1/references/candidates?q=a+b&limit=50" });
   });
 

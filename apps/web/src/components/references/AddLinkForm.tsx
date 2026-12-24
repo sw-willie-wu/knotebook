@@ -2,10 +2,10 @@ import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { normalizeLinkTitle, normalizeLinkUrl } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
-import { useAddLinkReference } from "@/api/references";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
+import type { ReferencesOwner } from "./owner";
 
 const URL_ERROR_KEY = {
   invalid: "references.addLinkForm.invalid",
@@ -14,9 +14,9 @@ const URL_ERROR_KEY = {
   too_long: "references.addLinkForm.tooLong",
 } as const;
 
-export function AddLinkForm({ noteId, onClose }: { noteId: string; onClose: () => void }) {
+export function AddLinkForm({ owner, onClose }: { owner: Pick<ReferencesOwner, "useAddLink">; onClose: () => void }) {
   const { t } = useTranslation();
-  const add = useAddLinkReference(noteId);
+  const add = owner.useAddLink();
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
