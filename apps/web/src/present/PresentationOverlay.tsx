@@ -28,7 +28,7 @@ export default function PresentationOverlay(props: PresentationOverlayProps) {
   const controllerRef = useRef<DeckController | null>(null);
 
   const envRef = useRef<DeckEnv | null>(null);
-  envRef.current = { source: props, shell, theme: resolvedTheme, t: (key) => t(key), queryClient, hash: location.hash };
+  envRef.current = { source: props, shell, theme: resolvedTheme, t: (key, values) => t(key, values), queryClient, hash: location.hash };
   const routerRef = useRef({ location, realLocation, navigate, readHistoryKey });
   routerRef.current = { location, realLocation, navigate, readHistoryKey };
 

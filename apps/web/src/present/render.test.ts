@@ -11,6 +11,7 @@ import type { PostprocessContext, WikilinkResolution } from "./postprocess";
 const memberCtx = (resolve: (id: string) => WikilinkResolution = () => ({ kind: "pending" })): PostprocessContext => ({
   resolveMedia: (url) => (/^(https?:|\/|$)/.test(url) ? url : "about:blank"),
   wikilinks: { kind: "member", resolve, brokenLabel: "This linked note no longer exists." },
+  frameTooLarge: "Too large",
 });
 const publicCtx: PostprocessContext = {
   resolveMedia: (url) => {
@@ -18,6 +19,7 @@ const publicCtx: PostprocessContext = {
     return m ? `/api/public/notes/TOKEN/uploads/${m[1]}` : url;
   },
   wikilinks: { kind: "public" },
+  frameTooLarge: "Too large",
 };
 
 let editor: ReturnType<typeof createExportEditor>;
@@ -68,6 +70,28 @@ describe("renderDeck: XSS invariants (render pipeline)", () => {
       const host = slideHost(sections, 0);
       expect(sections[0].slides[0].content!.math).toEqual([]);
       expect(host.querySelector("[data-kn-math]")).toBeNull();
+      expect(host.textContent).toContain("before");
+      expect(host.textContent).not.toMatch(/42|\[object Object\]/);
+    }
+  });
+
+  it("a frame source with markup and a code-block breakout -> the job's html is the original, no element in the slide comes from it", () => {
+    const html = '<img src=x onerror="window.__hit=1"></code></pre><script>window.__hit=2</script>"><svg onload="window.__hit=3">';
+    const sections = deck([{ type: "paragraph", content: "before" }, { type: "frame", props: { html, height: 400 } }]);
+    const host = slideHost(sections, 0);
+    expect(sections[0].slides[0].content!.frame.map((job) => job.html)).toEqual([html]);
+    expect(host.querySelector("img, script, svg, iframe, kn-sandbox-frame")).toBeNull();
+    expect(host.textContent).toContain("before");
+    expect(host.textContent).not.toMatch(/__hit|onerror/);
+    expect(host.querySelector<HTMLElement>("[data-kn-frame] .kn-present-frame-box")!.style.height).toBe("400px");
+  });
+
+  it("a frame html that isn't a string draws nothing, like an empty frame", () => {
+    for (const html of [42, { a: 1 }]) {
+      const sections = deck([{ type: "paragraph", content: "before" }, { type: "frame", props: { html } }]);
+      const host = slideHost(sections, 0);
+      expect(sections[0].slides[0].content!.frame).toEqual([]);
+      expect(host.querySelector("[data-kn-frame]")).toBeNull();
       expect(host.textContent).toContain("before");
       expect(host.textContent).not.toMatch(/42|\[object Object\]/);
     }

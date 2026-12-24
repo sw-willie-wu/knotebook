@@ -103,6 +103,15 @@ describe("sanitizeSlideFragment: what is kept", () => {
     expect(div.hasAttribute("onclick")).toBe(false);
   });
 
+  it("sanitizer keeps both data attributes and still drops iframe", () => {
+    const host = clean('<div data-kn-frame="" data-kn-frame-height="480" onload="x()">a</div><iframe src="/frame-host?mode=static"></iframe>');
+    const div = host.querySelector("div")!;
+    expect(div.hasAttribute("data-kn-frame")).toBe(true);
+    expect(div.getAttribute("data-kn-frame-height")).toBe("480");
+    expect(div.hasAttribute("onload")).toBe(false);
+    expect(host.querySelector("iframe")).toBeNull();
+  });
+
   it("data-kn-media, data-kn-mermaid, data-kn-code-lang, color and alignment attributes are kept; style on code/span stays stripped", () => {
     const host = clean(
       '<a href="/api/uploads/a" data-kn-media="">f</a><div data-kn-mermaid="">graph TD</div>' +

@@ -4,7 +4,7 @@ import { postprocessSlide, runMathJob, type PostprocessContext } from "./postpro
 import { resetKatexForTests } from "@/lib/katex";
 
 /** Real KaTeX (no mock): the safety claim is about what ends up in the slide DOM after sanitize -> postprocess -> runMathJob. */
-const ctx: PostprocessContext = { resolveMedia: (u) => u, wikilinks: { kind: "public" } };
+const ctx: PostprocessContext = { resolveMedia: (u) => u, wikilinks: { kind: "public" }, frameTooLarge: "Too large" };
 
 async function render(tex: string): Promise<HTMLElement> {
   resetKatexForTests();

@@ -1,9 +1,11 @@
 import { BlockNoteSchema, createBlockSpec } from "@blocknote/core";
-import { CODE_BLOCK_BASE_OPTIONS, createKnotebookCodeBlockSpec, mathBlockConfig, mermaidBlockConfig } from "@knotebook/shared";
+import {
+  CODE_BLOCK_BASE_OPTIONS, clampFrameHeight, createKnotebookCodeBlockSpec, frameBlockConfig, mathBlockConfig, mermaidBlockConfig,
+} from "@knotebook/shared";
 import { noteSchema } from "@/collab/schema";
 
 /**
- * Headless export only, never attached to an editor. Differs from noteSchema in four places (parity test in schema.test.ts):
+ * Headless export only, never attached to an editor. Differs from noteSchema in five places (parity test in schema.test.ts):
  * 1. mermaid: `toExternalHTML` is a pure-DOM `div[data-kn-mermaid]` with `textContent = code` (same approach as shared
  *    `createHeadlessNoteSchema`); codeBlock(language=mermaid) stays `<pre><code>`.
  * 2. math: same shape as mermaid, `div[data-kn-math]` with `textContent = tex`; KaTeX runs after sanitizing (postprocess.ts).
@@ -11,6 +13,8 @@ import { noteSchema } from "@/collab/schema";
  *    URL-carrying element `data-kn-media=""` so post-processing can tell file links from text links.
  * 4. codeBlock: the uncolored `createCodeBlockSpec(CODE_BLOCK_BASE_OPTIONS)` (so the presentation chunk stays off shiki),
  *    marking `<code>` with `data-kn-code-lang` so postprocess.ts can highlight it lazily (#232).
+ * 5. frame: same shape as mermaid, `div[data-kn-frame]` with `textContent = html` and the clamped height in
+ *    `data-kn-frame-height`; the sandboxed iframe is mounted by controller.ts after sanitizing (#695).
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote generic triple; repo convention (same as shared note-schema-config.ts)
@@ -88,6 +92,17 @@ const presentationMathSpec = createBlockSpec(mathBlockConfig, {
   },
 })();
 
+const presentationFrameSpec = createBlockSpec(frameBlockConfig, {
+  render: () => ({ dom: document.createElement("div") }),
+  toExternalHTML: (block) => {
+    const div = document.createElement("div");
+    div.setAttribute("data-kn-frame", "");
+    div.setAttribute("data-kn-frame-height", String(clampFrameHeight(block.props.height)));
+    div.textContent = typeof block.props.html === "string" ? block.props.html : "";
+    return { dom: div };
+  },
+})();
+
 const specs = noteSchema.blockSpecs;
 
 export const presentationSchema = BlockNoteSchema.create({
@@ -99,6 +114,7 @@ export const presentationSchema = BlockNoteSchema.create({
     video: withMediaMarker(specs.video),
     mermaid: presentationMermaidSpec,
     math: presentationMathSpec,
+    frame: presentationFrameSpec,
     codeBlock: withCodeLang(createKnotebookCodeBlockSpec(CODE_BLOCK_BASE_OPTIONS)),
   },
   inlineContentSpecs: noteSchema.inlineContentSpecs,

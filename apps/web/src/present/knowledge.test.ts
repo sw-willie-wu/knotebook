@@ -25,7 +25,7 @@ describe("presentation slides", () => {
       ] as never,
       YDOC_FRAGMENT,
     );
-    const sections = renderDeck({ editor, doc, title: "T", titlePlaceholder: "Untitled", ctx: { resolveMedia: (u) => u, wikilinks: { kind: "public" } } });
+    const sections = renderDeck({ editor, doc, title: "T", titlePlaceholder: "Untitled", ctx: { resolveMedia: (u) => u, wikilinks: { kind: "public" }, frameTooLarge: "Too large" } });
     const html = sections
       .flatMap((s) => s.slides)
       .map((s) => {

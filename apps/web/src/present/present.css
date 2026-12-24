@@ -124,6 +124,13 @@
 .kn-present .kn-present-math { overflow-x: auto; overflow-y: auto; max-height: 75vh; }
 .kn-present .kn-present-math-error { color: var(--destructive); font-size: 0.8em; }
 .kn-present .kn-present-mermaid-error { color: var(--destructive); font-size: 0.8em; }
+.kn-present .kn-present-frame { margin: 0 0 0.75em; }
+/* The outline is always drawn, so a snippet cannot pass itself off as part of the slide or the app. */
+.kn-present .kn-present-frame-box { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 0.375rem; }
+.kn-present .kn-present-frame-notice { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5em; padding: 1em; text-align: center; font-size: 0.7em; color: var(--muted-foreground); background: var(--card); }
+.kn-present .kn-present-frame-notice p { margin: 0; }
+.kn-present .kn-present-frame-notice button { border: 1px solid var(--input); border-radius: 0.25rem; padding: 0.2em 0.6em; color: var(--foreground); cursor: pointer; }
+.kn-present .kn-present-frame-label { display: inline-block; margin-top: 0.35em; border: 1px solid var(--muted-foreground); border-radius: 0.25rem; padding: 0.05em 0.5em; font-size: 0.6em; color: var(--muted-foreground); }
 .kn-present [data-text-alignment="left"] { text-align: left; }
 .kn-present [data-text-alignment="center"] { text-align: center; }
 .kn-present [data-text-alignment="right"] { text-align: right; }
