@@ -201,6 +201,24 @@ describe("Content admin page (#695)", () => {
     expect(patches(calls)).toHaveLength(1);
   });
 
+  it("only the shown choice is in the tab order: the stored value, the pending one while saving, the stored one again after a failed save", async () => {
+    let release: (r: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    stubAdmin({ stored: "members", patch: () => held });
+    renderAt("/admin/content");
+    await radio(OPTIONS.members);
+    const tabIndexes = () => (screen.getAllByRole("radio") as HTMLInputElement[]).map((r) => [r.value, r.tabIndex]);
+    expect(tabIndexes()).toEqual([["off", -1], ["members", 0], ["everyone", -1]]);
+    fireEvent.click(screen.getByRole("radio", { name: OPTIONS.everyone }));
+    await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Scripts in HTML frames" })).toHaveAttribute("aria-busy", "true"));
+    expect(tabIndexes()).toEqual([["off", -1], ["members", -1], ["everyone", 0]]);
+    release(res(500, { error: { code: "internal", message: "Database exploded" } }));
+    expect(await screen.findByText(i18n.t("errors.internal"))).toBeInTheDocument();
+    expect(tabIndexes()).toEqual([["off", -1], ["members", 0], ["everyone", -1]]);
+  });
+
   it("while loading there are no radios", async () => {
     vi.stubGlobal(
       "fetch",

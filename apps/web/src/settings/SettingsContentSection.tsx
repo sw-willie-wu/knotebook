@@ -42,6 +42,8 @@ function ScriptsPolicyGroup({ stored }: { stored: FrameScriptsPolicy }) {
               value={value}
               className="mt-1"
               checked={shown === value}
+              // The modal's focus trap treats any tabIndex 0 element as a tab stop, but Tab skips unchecked radios, so without this Tab never leaves the group.
+              tabIndex={shown === value ? 0 : -1}
               aria-labelledby={`${name}-${value}-label`}
               aria-describedby={`${name}-${value}`}
               onChange={() => choose(value)}
