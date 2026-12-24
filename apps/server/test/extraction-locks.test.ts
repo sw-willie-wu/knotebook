@@ -3,16 +3,19 @@ import type { Pool } from "pg";
 import type { Db } from "../src/db/index.js";
 import { deleteNotesInTx } from "../src/notes/tx/delete-notes.js";
 import { trashNotesInTx } from "../src/notes/tx/trash.js";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { noteReferences, spaceItems } from "../src/db/schema.js";
 import { deleteGroupWithNotesInTx, transferGroupInTx } from "../src/groups/tx/delete-group.js";
+import { claimNextInTx } from "../src/extraction/tx/claim.js";
+import { queueRerecognizeInTx } from "../src/extraction/tx/rerecognize.js";
 import type { ExtractionTxHooks } from "../src/extraction/tx/write-result.js";
 import { deleteSpaceItemInTx } from "../src/space-items/tx/library.js";
 import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS } from "../src/storage/tx/quota.js";
 import { buildTestApp, freshDb } from "./helpers.js";
 import { cookieOf, seedGroup, seedNote, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 import {
-  claimNext, extractionRow, insertLibraryFile, insertUpload, itemExtractionRow, itemSegmentsOf, seg, segmentsOf, successBody, writeResult,
+  candidateParams, claimNext, extractionRow, insertLibraryFile, insertUpload, itemExtractionRow, itemSegmentsOf, seedItemExtraction, seg, segmentsOf, successBody,
+  writeResult,
 } from "./extraction-helpers.js";
 
 /**
@@ -261,5 +264,24 @@ describe("library file extraction and space item locks", () => {
     expect(await itemExtractionRow(pool, item)).toMatchObject({ status: "done", claimed_at: null });
     expect(await itemSegmentsOf(pool, item)).toHaveLength(1);
     expect((await db.select({ id: spaceItems.id }).from(spaceItems)).map(r => r.id)).toEqual([item]);
+  });
+
+  it("queueing re-recognition skips a library row a claim holds instead of waiting for it", async () => {
+    const { db, pool, alice } = await scene();
+    const item = await insertLibraryFile(db, { ownerId: alice.id });
+    await seedItemExtraction(db, item, { status: "done", extractorVersion: 1, segments: [{ number: 1, source: "text_layer" }, { number: 2, source: "none" }] });
+    const state: { other?: Promise<number>; interleave?: string } = {};
+
+    const claim = await db.transaction(async tx => {
+      const c = await claimNextInTx(tx, candidateParams({ extractorVersion: 2 }));
+      expect((await tx.execute<{ claimed: boolean }>(sql`select claimed_at is not null as claimed from space_item_extractions where item_id = ${item}`)).rows).toEqual([{ claimed: true }]);
+      state.other = db.transaction(t => queueRerecognizeInTx(t, 660_000));
+      state.interleave = await waitForBlockedOrSettled(pool, state.other);
+      return c;
+    });
+    expect(state.interleave).toBe("settled");
+    expect(claim?.file).toEqual({ kind: "item", itemId: item });
+    expect(await state.other).toBe(0);
+    expect(await itemExtractionRow(pool, item)).toMatchObject({ status: "done", reextract_requested_at: null });
   });
 });
