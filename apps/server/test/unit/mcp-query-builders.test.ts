@@ -164,6 +164,44 @@ describe("#93 notes/search-sql", () => {
     const trigramOnly = buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["qqq", "rrr"], mode: "all", limit: 20, includeAttachments: true }).toSQL().sql;
     expect(mixed.split("offset 0").length - trigramOnly.split("offset 0").length).toBe(1);
   });
+  it("#712 every configured statement skips parts with source none", () => {
+    const dialect = new PgDialect();
+    const texts = [
+      buildFullTextQuery(db, { userId: USER, query: "q", limit: 20, includeAttachments: true }).toSQL().sql,
+      buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["q", "r"], mode: "all", limit: 20, includeAttachments: true }).toSQL().sql,
+      dialect.sqlToQuery(buildSearchMatchesQuery({ query: "q", ids: GOLDEN_MATCH_IDS, includeAttachments: true })).sql,
+      dialect.sqlToQuery(buildMultiTermSearchMatchesQuery({ terms: ["q", "r"], ids: GOLDEN_MATCH_IDS, includeAttachments: true })).sql,
+    ];
+    for (const t of texts) {
+      const scans = t.split(`from "space_item_segments" s where s."item_id" = `).length - 1;
+      expect(scans).toBeGreaterThanOrEqual(1);
+      expect(t.split(`s."source" <> 'none'`).length - 1).toBe(scans);
+    }
+  });
+  it("#712 configured matches read segments once per file in a materialized CTE; file names rank after file text", () => {
+    const dialect = new PgDialect();
+    const one = dialect.sqlToQuery(buildSearchMatchesQuery({ query: "q", ids: GOLDEN_MATCH_IDS, includeAttachments: true })).sql;
+    const multi = dialect.sqlToQuery(buildMultiTermSearchMatchesQuery({ terms: ["q", "r"], ids: GOLDEN_MATCH_IDS, includeAttachments: true })).sql;
+    for (const t of [one, multi]) {
+      expect(t).toContain(`"ref_items" as materialized (select distinct "space_items"."id" as item_id from "note_references"`);
+      expect(t).toContain(`"ref_seg_hits" as materialized (`);
+      expect(t.match(/from "space_item_segments"/g)).toHaveLength(1);
+      // One lateral subquery per distinct item, fenced so it can't be flattened into a join over every file's parts.
+      expect(t).toContain(`from "ref_items" d cross join lateral (select `);
+      expect(t).toContain(`from "space_item_segments" s where s."item_id" = d."item_id" and s."source" <> 'none'`);
+      expect(t).toMatch(/offset 0\) x\s+where /);
+      expect(t).toMatch(/\$\d+::text, 0, ''::text, "space_items"\."file_name",\s+3,/);
+      expect(t).toMatch(/from "ref_seg_hits" h\s+inner join "note_references" on "note_references"\."target_item_id" = h\."item_id"/);
+    }
+    for (const terms of [["q"], ["q", "r"]]) {
+      const off = terms.length === 1
+        ? dialect.sqlToQuery(buildSearchMatchesQuery({ query: "q", ids: GOLDEN_MATCH_IDS })).sql
+        : dialect.sqlToQuery(buildMultiTermSearchMatchesQuery({ terms, ids: GOLDEN_MATCH_IDS })).sql;
+      expect(off).not.toContain("space_item_segments");
+      expect(off).not.toContain("ref_items");
+      expect(off).toMatch(/\$\d+::text, 0, ''::text, "space_items"\."file_name",\s+2,/);
+    }
+  });
   it("#664 includeAttachments omitted and false are byte-identical, in all four builders", () => {
     const ids = [randomUUID()];
     const dialect = new PgDialect();

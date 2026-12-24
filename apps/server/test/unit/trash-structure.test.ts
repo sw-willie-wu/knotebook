@@ -130,8 +130,9 @@ const REGISTRY: Record<string, Disposition> = {
   "notes/public-links.ts": { excludes: 1 },
   // excludes: pre-read, and the existence + title lookup after 0 rows (expectTitle and expectTitleFingerprint share this statement; both statements carry deleted_at IS NULL); write: UPDATE.
   "notes/rename-note.ts": { excludes: 2, write: 1 },
-  // The matches statement reads the space of the notes whose ids the first statement returned (that one has deleted_at IS NULL).
-  "notes/search-sql.ts": { excludes: 1 },
+  // The matches statements read the space of the notes whose ids the first statement returned (that one has deleted_at IS NULL):
+  // for referenced file names, and for the referenced files and file text rows on a site with the extractor.
+  "notes/search-sql.ts": { excludes: 3 },
   // excludes: accessQuery, noteIsLive; trashOnly: trashedAccessQuery; includes: loadNoteAudience.
   "notes/service.ts": { excludes: 2, trashOnly: 1, includes: 1, why: "loads the audience before moving to trash" },
   "notes/site-link-resolver.ts": { excludes: 2 },

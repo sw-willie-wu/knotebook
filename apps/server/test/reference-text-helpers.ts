@@ -1,7 +1,8 @@
 import type { Pool } from "pg";
 import type { Db } from "../src/db/index.js";
-import { noteReferences } from "../src/db/schema.js";
-import { insertLibraryFile, seedItemExtraction } from "./extraction-helpers.js";
+import { noteReferences, noteSearchSections } from "../src/db/schema.js";
+import { ATTACHMENT_SOURCE } from "../src/notes/search-source.js";
+import { insertLibraryFile, insertUpload, seedExtraction, seedItemExtraction } from "./extraction-helpers.js";
 
 export type RtSeg = { kind?: "page" | "slide" | "sheet" | "section"; number: number; text: string; label?: string; source?: "text_layer" | "ocr" | "none" };
 
@@ -24,6 +25,14 @@ export async function seedLibraryFileWithText(
 
 export async function referenceItem(db: Db, noteId: string, itemId: string): Promise<void> {
   await db.insert(noteReferences).values({ noteId, targetItemId: itemId });
+}
+
+/** A one-page extracted attachment of `noteId` with the index row the attachment sync writes for it. */
+export async function seedAttachmentWithText(db: Db, noteId: string, uploaderId: string, text: string): Promise<string> {
+  const uploadId = await insertUpload(db, noteId, uploaderId);
+  await seedExtraction(db, uploadId, { status: "done", segments: [{ number: 1, source: "text_layer", text }] });
+  await db.insert(noteSearchSections).values({ noteId, sourceKind: ATTACHMENT_SOURCE, sourceId: uploadId, sectionId: "p1", ord: 0, heading: "", body: text });
+  return uploadId;
 }
 
 export type PlanNode = {
