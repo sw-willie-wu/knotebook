@@ -229,6 +229,17 @@
       "fieldKeyTaken": "Another field already uses this key (turned-off fields count).",
       "selectNeedsOption": "A single-choice field needs at least one option."
     },
+    "content": {
+      "title": "Content",
+      "framesGroup": "HTML frames",
+      "scriptsLabel": "Scripts in HTML frames",
+      "scripts": {
+        "off": { "label": "Never run", "description": "Frames show HTML, CSS and SVG only." },
+        "members": { "label": "Signed-in members can run them", "description": "A signed-in member can press Run on a frame in a note. Frames on public pages have no Run." },
+        "everyone": { "label": "Visitors of public pages can run them too", "description": "Visitors of a public page can press Run on its frames as well." }
+      },
+      "saved": "Content settings saved"
+    },
     "limits": {
       "title": "Site limits",
       "description": "Changes take effect right away. Settings made in the server's .env file are locked here; change them in .env and restart the server.",

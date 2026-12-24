@@ -229,6 +229,17 @@
       "fieldKeyTaken": "已經有欄位用這個 key（含已關閉的），請換一個。",
       "selectNeedsOption": "單選欄位至少要有一個選項。"
     },
+    "content": {
+      "title": "內容",
+      "framesGroup": "HTML 區塊",
+      "scriptsLabel": "HTML 區塊裡的程式",
+      "scripts": {
+        "off": { "label": "一律不執行", "description": "HTML 區塊只顯示 HTML、CSS 和 SVG。" },
+        "members": { "label": "登入的成員可以執行", "description": "登入的成員可以按筆記裡 HTML 區塊上的「執行」。公開分享頁上的 HTML 區塊沒有「執行」。" },
+        "everyone": { "label": "公開分享頁的訪客也可以執行", "description": "公開分享頁的訪客也可以按那一頁 HTML 區塊上的「執行」。" }
+      },
+      "saved": "已儲存內容設定"
+    },
     "limits": {
       "title": "站台限制",
       "description": "改了立即生效。由伺服器 .env 設定的項目在這裡是鎖住的，要改請改 .env 並重啟伺服器。",

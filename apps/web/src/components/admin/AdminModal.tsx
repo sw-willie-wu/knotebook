@@ -28,6 +28,7 @@ export function AdminModal() {
     { to: "/admin/storage", label: t("admin.nav.storage") },
     { to: "/admin/ai", label: t("admin.nav.ai") },
     { to: "/admin/knowledge-fields", label: t("admin.nav.knowledgeFields") },
+    { to: "/admin/content", label: t("admin.nav.content") },
     { to: "/admin/limits", label: t("admin.nav.limits") },
   ];
 
