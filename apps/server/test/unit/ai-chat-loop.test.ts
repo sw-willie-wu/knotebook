@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { getEventListeners } from "node:events";
+import { createServer, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { runChatLoop, type ChatLoopInput, type ChatLoopLimits, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { CLOSING_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
+import { UpstreamError } from "../../src/ai/upstream.js";
 import { c, callReply, emptyReply, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
 
 const LIMITS: ChatLoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 10_000, responseBytes: 4_194_304 };
@@ -359,5 +363,565 @@ describe("runChatLoop: tool execution rules", () => {
       ["assistant", "before"],
       ["user", "question"],
     ]);
+  });
+});
+
+describe("runChatLoop: time limits, abort and upstream errors", () => {
+  const opening = (res: ServerResponse, text?: string) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    if (text !== undefined) res.write(`data: ${JSON.stringify(c({ content: text }))}\n\n`);
+  };
+  const callStart = () => `data: ${JSON.stringify(callReply("list_notes", {})[0])}\n\n`;
+
+  it("stall: no bytes for idleMs → stopped idle_timeout; text streamed before the stall is kept", async () => {
+    const up = await startFakeUpstream((_b, res) => opening(res, "half"));
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, idleMs: 200, timeoutMs: 5_000 } }));
+    expect(result).toMatchObject({ status: "stopped", code: "idle_timeout", answer: "half" });
+  });
+
+  it("a stall after only whitespace stores an empty answer and sends no event", async () => {
+    const events: unknown[] = [];
+    const up = await startFakeUpstream((_b, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify(c({ content: "\n\n" }))}\n\n`);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { emit: e => events.push(e), limits: { ...LIMITS, idleMs: 200, timeoutMs: 5_000 } }));
+    expect(result).toMatchObject({ status: "stopped", code: "idle_timeout", answer: "" });
+    expect(events).toEqual([]);
+  });
+
+  it("a stall after a tool call has started → idle_timeout with an empty answer, the tool not run", async () => {
+    const exec = executor();
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res, "Let me look.");
+      res.write(callStart());
+    });
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, limits: { ...LIMITS, idleMs: 200, timeoutMs: 5_000 } }));
+    expect(result).toMatchObject({ status: "stopped", code: "idle_timeout", answer: "" });
+    expect(exec.run).not.toHaveBeenCalled();
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("idle longer than the total time: the total time bounds idle too", async () => {
+    const up = await startFakeUpstream((_b, res) => opening(res));
+    const t0 = Date.now();
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, idleMs: 5_000, timeoutMs: 300 } }));
+    expect(result.code).toBe("time_limit");
+    expect(Date.now() - t0).toBeLessThan(2_000);
+  });
+
+  it("trickle: bytes keep coming but the total time runs out → time_limit with the text so far", async () => {
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res);
+      const t = setInterval(() => {
+        if (!res.destroyed) res.write(`data: ${JSON.stringify(c({ content: "." }))}\n\n`);
+      }, 50);
+      res.on("close", () => clearInterval(t));
+    });
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, idleMs: 1_000, timeoutMs: 400 } }));
+    expect(result).toMatchObject({ status: "stopped", code: "time_limit" });
+    expect(result.answer).toMatch(/^\.+$/);
+  });
+
+  // Lines 40 ms apart against a 500 ms idle limit, for about 1 s in all: only a single gap stretched past 500 ms would end the step as idle.
+  const spaced = (res: ServerResponse, piece: (i: number) => unknown, then: unknown[]) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    let i = 0;
+    const t = setInterval(() => {
+      if (res.destroyed) return clearInterval(t);
+      if (i < 25) return void res.write(`data: ${JSON.stringify(piece(i++))}\n\n`);
+      clearInterval(t);
+      for (const e of then) res.write(`data: ${JSON.stringify(e)}\n\n`);
+      res.end("data: [DONE]\n\n");
+    }, 40);
+    res.on("close", () => clearInterval(t));
+  };
+
+  it("a step that streams only reasoning for longer than idleMs, each line sooner than idleMs, is not idle", async () => {
+    const up = await startFakeUpstream((_b, res) => spaced(res, () => c({ reasoning_content: "." }), textReply("done")));
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, idleMs: 500, timeoutMs: 5_000 } }));
+    expect(result).toMatchObject({ status: "complete", answer: "done" });
+  });
+
+  it("a step that streams only tool-call argument pieces for longer than idleMs, each sooner than idleMs, is not idle", async () => {
+    const exec = executor();
+    const args = '{"query":"' + "q".repeat(13) + '"}';
+    const piece = (i: number) =>
+      c({ tool_calls: [i === 0 ? { index: 0, id: "call_1", type: "function", function: { name: "search_notes", arguments: args[0] } } : { index: 0, function: { arguments: args[i] } }] });
+    const up = await startFakeUpstream((_b, res, n) => (n === 1 ? spaced(res, piece, [c({}, "tool_calls")]) : writeSse(res, textReply("done"))));
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, limits: { ...LIMITS, idleMs: 500, timeoutMs: 5_000 } }));
+    expect(args).toHaveLength(25);
+    expect(exec.run).toHaveBeenCalledWith("search_notes", { query: "q".repeat(13) }, expect.anything(), expect.anything());
+    expect(result).toMatchObject({ status: "complete", answer: "done" });
+  });
+
+  it("a tool that runs longer than idleMs is not idle: the idle timer covers the model request only", async () => {
+    const exec = executor(() => new Promise(resolve => setTimeout(() => resolve(ok()), 900)));
+    const up = await startFakeUpstream((_b, res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("done")));
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, limits: { ...LIMITS, idleMs: 400, timeoutMs: 5_000 } }));
+    expect(result).toMatchObject({ status: "complete", answer: "done", steps: 2 });
+  });
+
+  it("time_limit during the re-send: the total time keeps running across it", async () => {
+    const up = await startFakeUpstream((_b, res, n) => (n === 1 ? writeSse(res, emptyReply()) : opening(res)));
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, idleMs: 5_000, timeoutMs: 400 } }));
+    expect(up.requests).toHaveLength(2);
+    expect(up.raw[1]).toBe(up.raw[0]);
+    expect(result).toMatchObject({ status: "stopped", code: "time_limit", answer: "", steps: 2 });
+  });
+
+  // Each reasoning line stays under the 1 MiB line cap; three of them pass 2 MiB but not the reader's 4 MiB default, so the cap must come from the limit.
+  const reasoningLines = (res: ServerResponse) => {
+    for (let i = 0; i < 3; i++) res.write(`data: ${JSON.stringify(c({ reasoning_content: "r".repeat(1_000_000) }))}\n\n`);
+    res.end("data: [DONE]\n\n");
+  };
+
+  it("a step's response over responseBytes after answer text → stopped upstream_length with the text written so far; no further request", async () => {
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res, "kept");
+      setTimeout(() => reasoningLines(res), 50);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, responseBytes: 2_097_152 } }));
+    expect(result).toMatchObject({ status: "stopped", code: "upstream_length", answer: "kept" });
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("a step's response over responseBytes with only reasoning and blank text → error upstream_error, empty answer", async () => {
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res, " ");
+      setTimeout(() => reasoningLines(res), 50);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { limits: { ...LIMITS, responseBytes: 2_097_152 } }));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("a step's response over responseBytes after text and then a tool-call start → error upstream_error, empty answer, the tool not run", async () => {
+    const exec = executor();
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res, "Let me look.");
+      res.write(callStart());
+      setTimeout(() => reasoningLines(res), 50);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, limits: { ...LIMITS, responseBytes: 2_097_152 } }));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+    expect(exec.run).not.toHaveBeenCalled();
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("a step's response over responseBytes after a tool-call start and no text → error upstream_error, the tool not run", async () => {
+    const exec = executor();
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res);
+      res.write(callStart());
+      setTimeout(() => reasoningLines(res), 50);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, limits: { ...LIMITS, responseBytes: 2_097_152 } }));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+    expect(exec.run).not.toHaveBeenCalled();
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("a line longer than the line cap → upstream_error", async () => {
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res);
+      res.write(`data: ${JSON.stringify(c({ content: "x".repeat(1_100_000) }))}`);
+    });
+    const result = await runChatLoop(base(up.baseUrl));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+  });
+
+  it("client abort while a tool runs: no further upstream request, the result is dropped, the stored answer is empty", async () => {
+    const client = new AbortController();
+    let release!: () => void;
+    const exec = executor(
+      () =>
+        new Promise<ChatToolOutcome>(resolve => {
+          release = () => resolve(ok("late", { sourceNoteId: "n1" }));
+          client.abort();
+        }),
+    );
+    const events: unknown[] = [];
+    const up = await startFakeUpstream((_b, res) => writeSse(res, callReply("list_notes", {})));
+    const running = runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit: e => events.push(e) }));
+    await vi.waitFor(() => expect(exec.run).toHaveBeenCalledTimes(1));
+    release();
+    expect(await running).toMatchObject({ status: "stopped", code: "aborted", answer: "", toolChars: 0, sourceNoteIds: [] });
+    expect(events).toEqual([]);
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("client abort while a tool runs whose result is over the budget: still no tool event", async () => {
+    const client = new AbortController();
+    const exec = executor(async () => {
+      client.abort();
+      return ok("x".repeat(LIMITS.toolResultChars + 1));
+    });
+    const events: unknown[] = [];
+    const up = await startFakeUpstream((_b, res) => writeSse(res, callReply("list_notes", {})));
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit: e => events.push(e) }));
+    expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "" });
+    expect(events.filter(e => (e as { type: string }).type === "tool")).toEqual([]);
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("client abort right after a tool result is sent: no further tool or request, the stored answer is empty", async () => {
+    const client = new AbortController();
+    const exec = executor();
+    const two = [c({ tool_calls: [0, 1].map(i => ({ index: i, id: `k${i}`, type: "function", function: { name: "list_notes", arguments: "{}" } })) }), c({}, "tool_calls")];
+    const up = await startFakeUpstream((_b, res, n) => writeSse(res, n === 1 ? two : textReply("x")));
+    const emit = (e: { type: string }) => {
+      if (e.type === "tool") client.abort();
+    };
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit }));
+    expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "", steps: 1 });
+    expect(exec.run).toHaveBeenCalledTimes(1);
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("client abort while text streams: no further request, the streamed text is kept", async () => {
+    const client = new AbortController();
+    const up = await startFakeUpstream((_b, res) => opening(res, "so far"));
+    const result = await runChatLoop(base(up.baseUrl, { signal: client.signal, emit: () => client.abort() }));
+    expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "so far" });
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["at the step cap", (n: number) => (n === 1 ? callReply("list_notes", {}) : null), () => ({ limits: { ...LIMITS, maxSteps: 2 } })],
+    ["after budget_exhausted", (n: number) => (n === 1 ? callReply("list_notes", {}) : null), () => ({ executor: executor(async () => ({ kind: "budget_exhausted" as const })) })],
+    ["after an empty step that isn't re-sent", (n: number) => (n <= 2 ? emptyReply() : null), () => ({})],
+  ] as const)("client abort while the closing step streams text (%s): the streamed text is kept", async (_name, reply, over) => {
+    const client = new AbortController();
+    const up = await startFakeUpstream((_b, res, n) => {
+      const r = reply(n);
+      if (r) return writeSse(res, r);
+      writeSse(res, [c({ content: "partial" })], { done: false, keepOpen: true });
+    });
+    const emit = (e: { type: string }) => {
+      if (e.type === "delta") client.abort();
+    };
+    const result = await runChatLoop(base(up.baseUrl, { ...over(), signal: client.signal, emit }));
+    expect(up.requests[up.requests.length - 1]!.tools).toBeUndefined();
+    expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "partial" });
+  });
+
+  it("client abort after a tool call has started in the step: the stored answer is empty, the tool not run", async () => {
+    const client = new AbortController();
+    const exec = executor();
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res);
+      res.write(callStart());
+      res.write(`data: ${JSON.stringify(c({ content: "text after the call" }))}\n\n`);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit: () => client.abort() }));
+    expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "" });
+    expect(exec.run).not.toHaveBeenCalled();
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it("answer_limit keeps the step's text even after a tool call has started in it", async () => {
+    const exec = executor();
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res, "a".repeat(900));
+      res.write(callStart());
+      res.write(`data: ${JSON.stringify(c({ content: "b".repeat(300) }))}\n\n`);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec }));
+    expect(result).toMatchObject({ status: "stopped", code: "answer_limit", answer: "a".repeat(900) + "b".repeat(100) });
+    expect(exec.run).not.toHaveBeenCalled();
+  });
+
+  it("an already-aborted signal sends nothing", async () => {
+    const client = new AbortController();
+    client.abort();
+    const up = await startFakeUpstream((_b, res) => writeSse(res, textReply("x")));
+    expect(await runChatLoop(base(up.baseUrl, { signal: client.signal }))).toMatchObject({ status: "stopped", code: "aborted", answer: "", steps: 0 });
+    expect(up.requests).toHaveLength(0);
+  });
+
+  it("the connection closing mid-stream is upstream_error", async () => {
+    const up = await startFakeUpstream((_b, res) => {
+      opening(res, "x");
+      setTimeout(() => res.socket?.destroy(), 30);
+    });
+    const result = await runChatLoop(base(up.baseUrl));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+    expect(result.upstreamFailure).toMatchObject({ status: undefined, bodyLength: undefined });
+    expect(result.upstreamFailure!.error).toBeInstanceOf(Error);
+  });
+
+  it("a 400 on the first step (a model without tool support) → upstream_error; upstreamFailure has the request size and the body length, not the body", async () => {
+    const body = '{"error":{"message":"tools not supported"}}';
+    const up = await startFakeUpstream((_b, res) => {
+      res.writeHead(400);
+      res.end(body);
+    });
+    const result = await runChatLoop(base(up.baseUrl));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+    expect(result.upstreamFailure).toMatchObject({ status: 400, bodyLength: body.length });
+    expect(result.upstreamFailure!.requestChars).toBe(up.raw[0]!.length);
+  });
+
+  it("upstreamFailure has exactly the failing step's request size, the status, the truncated body's length and the raw error; the body itself is not in the result", async () => {
+    const secret = "NOTE-TEXT-ECHO ".repeat(400);
+    const up = await startFakeUpstream((_b, res, n) => {
+      if (n === 1) return writeSse(res, callReply("list_notes", {}));
+      res.writeHead(500);
+      res.end(secret);
+    });
+    const result = await runChatLoop(base(up.baseUrl));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "", steps: 2 });
+    const f = result.upstreamFailure!;
+    expect(Object.keys(f).sort()).toEqual(["bodyLength", "error", "requestChars", "status"]);
+    expect(f.requestChars).toBe(up.raw[1]!.length);
+    expect(f.requestChars).not.toBe(up.raw[0]!.length);
+    expect(f.status).toBe(500);
+    expect(f.bodyLength).toBe(2_048 + "...(truncated)".length);
+    expect(f.error).toBeInstanceOf(UpstreamError);
+    expect(JSON.stringify({ ...result, upstreamFailure: { ...f, error: undefined } })).not.toContain("NOTE-TEXT-ECHO");
+  });
+
+  it("a refused connection → upstream_error with no status and no body length", async () => {
+    const closed = await new Promise<string>(resolve => {
+      const s = createServer();
+      s.listen(0, "127.0.0.1", () => {
+        const port = (s.address() as AddressInfo).port;
+        s.close(() => resolve(`http://127.0.0.1:${port}/v1`));
+      });
+    });
+    const result = await runChatLoop(base(closed));
+    expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+    expect(result.upstreamFailure).toMatchObject({ status: undefined, bodyLength: undefined });
+    expect(result.upstreamFailure!.requestChars).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [401, false, "provider_unavailable"],
+    [403, false, "provider_unavailable"],
+    [401, true, "upstream_error"],
+    [403, true, "upstream_error"],
+    [400, false, "upstream_error"],
+    [500, false, "upstream_error"],
+  ] as const)("%i with stored key %s → %s", async (status, hasStoredKey, code) => {
+    const up = await startFakeUpstream((_b, res) => {
+      res.writeHead(status);
+      res.end();
+    });
+    const result = await runChatLoop(base(up.baseUrl, { upstream: { baseUrl: up.baseUrl, model: "m", hasStoredKey } }));
+    expect(result).toMatchObject({ status: "error", code, answer: "" });
+    expect(result.upstreamFailure).toMatchObject({ status });
+  });
+});
+
+describe("runChatLoop: failures of our own, and what a stop leaves behind", () => {
+  it("emit throwing while text streams (the client is gone) → internal with internalError, no upstreamFailure", async () => {
+    const gone = new Error("client gone");
+    const up = await startFakeUpstream((_b, res) => writeSse(res, textReply("x")));
+    const result = await runChatLoop(
+      base(up.baseUrl, {
+        emit: () => {
+          throw gone;
+        },
+      }),
+    );
+    expect(result).toMatchObject({ status: "error", code: "internal", answer: "" });
+    expect(result.internalError).toBe(gone);
+    expect(result.upstreamFailure).toBeUndefined();
+  });
+
+  it("emit throwing on a tool event → internal with internalError, no upstreamFailure, no next request", async () => {
+    const gone = new Error("client gone");
+    const up = await startFakeUpstream((_b, res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")));
+    const emit = (e: { type: string }) => {
+      if (e.type === "tool") throw gone;
+    };
+    const result = await runChatLoop(base(up.baseUrl, { emit }));
+    expect(result).toMatchObject({ status: "error", code: "internal", answer: "" });
+    expect(result.internalError).toBe(gone);
+    expect(result.upstreamFailure).toBeUndefined();
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["aborted", {}],
+    ["time_limit", { timeoutMs: 300 }],
+  ] as const)("an executor that honours the signal by throwing ends %s, not internal", async (code, limits) => {
+    const client = new AbortController();
+    const exec = executor(
+      (_n, _a, _b, signal) =>
+        new Promise<ChatToolOutcome>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("query cancelled")), { once: true });
+          if (code === "aborted") client.abort();
+        }),
+    );
+    const up = await startFakeUpstream((_b, res) => writeSse(res, callReply("list_notes", {})));
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, limits: { ...LIMITS, ...limits } }));
+    expect(result).toMatchObject({ status: "stopped", code, answer: "" });
+    expect(result.internalError).toBeUndefined();
+    expect(up.requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["delta", (n: number) => (n === 1 ? textReply("x") : textReply("y"))],
+    ["tool", (n: number) => (n === 1 ? callReply("list_notes", {}) : textReply("y"))],
+  ] as const)("emit throwing on a %s event after the client's abort ends aborted, not internal", async (type, reply) => {
+    const client = new AbortController();
+    const up = await startFakeUpstream((_b, res, n) => writeSse(res, reply(n)));
+    const emit = (e: { type: string }) => {
+      if (e.type !== type) return;
+      client.abort();
+      throw new Error("write after close");
+    };
+    const result = await runChatLoop(base(up.baseUrl, { signal: client.signal, emit }));
+    expect(result).toMatchObject({ status: "stopped", code: "aborted" });
+    expect(result.internalError).toBeUndefined();
+    expect(up.requests).toHaveLength(1);
+  });
+
+  // Step 1 calls a tool, which keeps its signal; step 2 then ends the question the given way.
+  it.each([
+    ["aborted", (res: ServerResponse) => writeSse(res, textReply("x"), { done: false, keepOpen: true }), {}],
+    ["time_limit", (res: ServerResponse) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const t = setInterval(() => (res.destroyed ? clearInterval(t) : res.write(`data: ${JSON.stringify(c({ reasoning_content: "." }))}\n\n`)), 30);
+    }, { timeoutMs: 400 }],
+    ["idle_timeout", (res: ServerResponse) => res.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders(), { idleMs: 400 }],
+    ["answer_limit", (res: ServerResponse) => writeSse(res, textReply("z".repeat(1_200))), {}],
+  ] as const)("%s: the stop aborts the signal the executor was given", async (code, step2, limits) => {
+    const client = new AbortController();
+    let given: AbortSignal | undefined;
+    const exec = executor(async (_n, _a, _b, signal) => {
+      given = signal;
+      return ok();
+    });
+    const up = await startFakeUpstream((_b, res, n) => (n === 1 ? writeSse(res, callReply("list_notes", {})) : step2(res)));
+    const emit = (e: { type: string }) => {
+      if (code === "aborted" && e.type === "delta") client.abort();
+    };
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit, limits: { ...LIMITS, ...limits } }));
+    expect(result.code).toBe(code);
+    expect(given!.aborted).toBe(true);
+  });
+
+  it("a question that completes leaves the executor's signal un-aborted", async () => {
+    let given: AbortSignal | undefined;
+    const exec = executor(async (_n, _a, _b, signal) => {
+      given = signal;
+      return ok();
+    });
+    const up = await startFakeUpstream((_b, res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")));
+    expect((await runChatLoop(base(up.baseUrl, { executor: exec }))).status).toBe("complete");
+    expect(given!.aborted).toBe(false);
+  });
+
+  it("an executor that ignores the signal holds the question until it returns; its late result is then dropped, and a client abort meanwhile doesn't replace the first stop", async () => {
+    const client = new AbortController();
+    let given: AbortSignal | undefined;
+    let release!: () => void;
+    const exec = executor(
+      (_n, _a, _b, signal) =>
+        new Promise<ChatToolOutcome>(resolve => {
+          given = signal;
+          release = () => resolve(ok("late", { sourceNoteId: "n1" }));
+        }),
+    );
+    const events: unknown[] = [];
+    const up = await startFakeUpstream((_b, res) => writeSse(res, callReply("list_notes", {})));
+    let settled = false;
+    const running = runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit: e => events.push(e), limits: { ...LIMITS, timeoutMs: 500 } })).finally(() => {
+      settled = true;
+    });
+    await vi.waitFor(() => expect(given?.aborted).toBe(true), { timeout: 5_000 });
+    expect(settled).toBe(false);
+    client.abort();
+    release();
+    expect(await running).toMatchObject({ status: "stopped", code: "time_limit", answer: "", toolChars: 0, sourceNoteIds: [] });
+    expect(events).toEqual([]);
+    expect(up.requests).toHaveLength(1);
+  });
+});
+
+describe("runChatLoop: every exit clears its timers and the caller's abort listener", () => {
+  // Odd delays pick out the loop's own two timers among anything else that sets one.
+  const T = 9_871;
+  const I = 4_937;
+  type Case = { handler: (res: ServerResponse, n: number) => void; limits?: Partial<ChatLoopLimits>; over?: (client: AbortController) => Partial<ChatLoopInput>; code?: string };
+  const cases: Record<string, Case> = {
+    complete: { handler: res => writeSse(res, textReply("x")) },
+    "complete after a tool step": { handler: (res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")) },
+    time_limit: { handler: res => void res.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders(), limits: { timeoutMs: 301 }, code: "time_limit" },
+    idle_timeout: { handler: res => void res.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders(), limits: { idleMs: 151 }, code: "idle_timeout" },
+    "aborted while streaming": { handler: res => writeSse(res, textReply("x"), { done: false, keepOpen: true }), over: client => ({ emit: () => client.abort() }), code: "aborted" },
+    "aborted while a tool runs": {
+      handler: res => writeSse(res, callReply("list_notes", {})),
+      over: client => ({
+        executor: executor(async () => {
+          client.abort();
+          return ok();
+        }),
+      }),
+      code: "aborted",
+    },
+    answer_limit: { handler: res => writeSse(res, textReply("z".repeat(1_200))), code: "answer_limit" },
+    upstream_error: {
+      handler: res => {
+        res.writeHead(500);
+        res.end();
+      },
+      code: "upstream_error",
+    },
+    internal: {
+      handler: res => writeSse(res, callReply("list_notes", {})),
+      over: () => ({
+        executor: executor(async () => {
+          throw new Error("db down");
+        }),
+      }),
+      code: "internal",
+    },
+    too_many_requests: { handler: (res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")), over: () => ({ chargeStep: () => false }), code: "too_many_requests" },
+    empty_answer: { handler: res => writeSse(res, emptyReply()), limits: { maxSteps: 1 }, code: "empty_answer" },
+  };
+
+  it.each(Object.entries(cases))("%s", async (_name, k) => {
+    const limits = { ...LIMITS, timeoutMs: T, idleMs: I, ...k.limits };
+    const pending = new Set<unknown>();
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    const tracked = [limits.timeoutMs, Math.min(limits.idleMs, limits.timeoutMs)];
+    const setSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+      if (ms === undefined || !tracked.includes(ms)) return realSet(fn, ms, ...args);
+      const h: NodeJS.Timeout = realSet(
+        (...a: unknown[]) => {
+          pending.delete(h);
+          fn(...a);
+        },
+        ms,
+        ...args,
+      );
+      pending.add(h);
+      return h;
+    }) as typeof setTimeout);
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout").mockImplementation(((h?: NodeJS.Timeout | string | number) => {
+      pending.delete(h);
+      realClear(h);
+    }) as typeof clearTimeout);
+    onTestFinished(() => {
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+    });
+
+    const client = new AbortController();
+    const during: Array<[number, number]> = [];
+    const up = await startFakeUpstream((_b, res, n) => {
+      during.push([pending.size, getEventListeners(client.signal, "abort").length]);
+      k.handler(res, n);
+    });
+    const result = await runChatLoop(base(up.baseUrl, { signal: client.signal, limits, ...k.over?.(client) }));
+    expect(result.code).toBe(k.code);
+    expect(during[0]).toEqual([2, 1]);
+    expect(pending.size).toBe(0);
+    expect(getEventListeners(client.signal, "abort")).toHaveLength(0);
   });
 });

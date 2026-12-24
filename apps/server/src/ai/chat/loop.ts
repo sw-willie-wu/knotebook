@@ -105,6 +105,16 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   let streamed = 0;
   let requestChars = 0;
   let inStep = false;
+  // Deltas are sent from inside the model request, so a throw there would otherwise be taken for an upstream failure.
+  let emitFailed = false;
+  const emit = (e: ChatLoopEvent): void => {
+    try {
+      input.emit(e);
+    } catch (err) {
+      emitFailed = true;
+      throw err;
+    }
+  };
   const done = (status: ChatMessageStatus, code: ChatEndCode | undefined, answer: string, extra: Partial<ChatLoopResult> = {}): ChatLoopResult => ({
     status,
     ...(code ? { code } : {}),
@@ -156,7 +166,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
           stepText += t;
           // While the step has only whitespace it may still turn out to be an empty step, which sends no events.
           if (streamed === 0 && t.trim() === "") return;
-          input.emit({ type: "delta", step: stepNo, text: stepText.slice(streamed) });
+          emit({ type: "delta", step: stepNo, text: stepText.slice(streamed) });
           streamed = stepText.length;
         },
       });
@@ -190,13 +200,13 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
         if (stopCode !== null) break;
         if (r === "exhausted") {
           exhausted = true;
-          input.emit({ type: "tool", step: stepNo, display: failed("budget_exhausted") });
+          emit({ type: "tool", step: stepNo, display: failed("budget_exhausted") });
           messages.push({ role: "tool", tool_call_id: call.id, content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE) });
           continue;
         }
         toolChars += r.chars;
         if (r.sourceNoteId !== undefined && !sources.includes(r.sourceNoteId)) sources.push(r.sourceNoteId);
-        input.emit({ type: "tool", step: stepNo, display: r.display });
+        emit({ type: "tool", step: stepNo, display: r.display });
         messages.push({ role: "tool", tool_call_id: call.id, content: r.content });
       }
       if (exhausted) closingAfter = "budget";
@@ -204,7 +214,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   } catch (err) {
     if (stopCode === null) {
       // Only the model request is upstream; anything else that throws (the executor, a closed client) is ours.
-      if (!inStep) return done("error", "internal", "", { internalError: err });
+      if (emitFailed || !inStep) return done("error", "internal", "", { internalError: err });
       // The reader refuses the read that went over before handing on its lines, so only text within the cap was streamed.
       // Once a tool call has started, the text before it was a preamble, not an answer cut short.
       if (err instanceof UpstreamResponseTooLargeError && !stepSawCall && stepText.trim() !== "") return done("stopped", "upstream_length", stepText);
@@ -222,7 +232,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   const code = stopCode as ChatEndCode;
   if (code === "answer_limit") return done("stopped", code, stepText);
   // A step that had started calling tools has no answer text worth keeping.
-  return done("stopped", code, stepSawCall ? "" : stepText);
+  return done("stopped", code, stepSawCall || stepText.trim() === "" ? "" : stepText);
 
   async function runOne(call: ChatStepCall, exhausted: boolean): Promise<CallResult | "exhausted"> {
     calls += 1;
@@ -239,6 +249,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       return refused("invalid_arguments", INVALID_JSON_MESSAGE);
     }
     const remaining = limits.toolResultChars - toolChars;
+    // The signal only asks a running tool to stop; the loop still waits for it, so the total time can't end a question before the executor returns.
     const outcome = await input.executor.run(call.name, args, { chars: remaining, calls: limits.maxToolCalls - calls + 1 }, abort.signal);
     if (outcome.kind !== "budget_exhausted" && outcome.calls !== undefined && outcome.calls > 1) calls += outcome.calls - 1;
     if (outcome.kind === "refused") return { content: outcome.content, chars: 0, display: outcome.display };
