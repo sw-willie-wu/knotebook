@@ -1002,3 +1002,37 @@ describe("POST /api/ai - fixed notice for columns and sizes", () => {
     expect(eventSequence(res.body)).toEqual(["delta", "done"]);
   });
 });
+
+describe("POST /api/ai - saved AI actions (#697)", () => {
+  it("saved AI action writes are charged to their own limiter, not ai", async () => {
+    const fakeUpstream = await startFakeUpstream((_req, res) => {
+      res.writeHead(200, SSE_HEADERS);
+      res.end(`${sseDelta("ok")}data: [DONE]\n\n`);
+    });
+    const ai = new FixedWindowLimiter({ limit: 1, windowMs: 60_000 });
+    const personalAiAction = new FixedWindowLimiter({ limit: 2, windowMs: 60_000 });
+    const { app, db } = await buildTestApp({ limiters: { ...limitersWithAi(ai), personalAiAction } });
+    const access = await setupNoteAccess(db);
+    const provider = await insertProvider(db, { baseUrl: fakeUpstream.baseUrl });
+    await insertModel(db, provider.id);
+    const cookies = { [SESSION_COOKIE]: access.editorCookie };
+
+    const created = await app.inject({ method: "POST", url: "/api/ai/personal-actions", cookies, payload: { name: "Shorter", instruction: "Make it shorter" } });
+    expect(created.statusCode).toBe(201);
+    const renamed = await app.inject({ method: "PATCH", url: `/api/ai/personal-actions/${created.json().id}`, cookies, payload: { name: "Short" } });
+    expect(renamed.statusCode).toBe(200);
+    const over = await app.inject({ method: "DELETE", url: `/api/ai/personal-actions/${created.json().id}`, cookies });
+    expect(over.statusCode).toBe(429);
+    expect(over.json().error.code).toBe("too_many_requests");
+
+    const run = await app.inject({
+      method: "POST",
+      url: "/api/ai",
+      cookies,
+      payload: { action_id: INSTRUCT_ACTION_ID, note_id: access.noteId, text: "hi", instruction: "Make it shorter" },
+    });
+    expect(run.statusCode).toBe(200);
+    expect(eventSequence(run.body)).toEqual(["delta", "done"]);
+    expect(fakeUpstream.requestBodies).toHaveLength(1);
+  });
+});
