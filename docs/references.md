@@ -19,7 +19,7 @@ A reference only points at its target. Removing one takes it off that note and d
 
 Picking something the note already references adds nothing. A note holds at most 200 references, notes, files and links together; at the limit the panel asks you to remove one first.
 
-**Searching.** On every site, search finds a note by the name of a file it references when that file is in the same space as the note; the name is matched case-insensitively and as typed. The contents of library files, and the titles and addresses of links, aren't searched. The sidebar lists a note found only by that name by its title, without an excerpt.
+**Searching.** On every site, search finds a note by the name of a file it references when that file is in the same space as the note; the name is matched case-insensitively and as typed. The contents of library files, and the titles and addresses of links, aren't searched. In the sidebar such a match shows **Referenced file “name”** with your keywords marked and no excerpt, and clicking it opens the note with its References panel.
 
 **Removing.** The remove button on a row is named **Remove reference (does not delete)**. It takes the reference off this note only.
 

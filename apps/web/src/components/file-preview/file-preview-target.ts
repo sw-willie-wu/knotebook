@@ -36,6 +36,22 @@ export function isSiteUploadUrl(href: string, base: string = window.location.hre
   return url.origin === new URL(base).origin && UPLOAD_PATH.test(url.pathname);
 }
 
+export function isUploadLinkFor(href: string, uploadId: string, base: string = window.location.href): boolean {
+  if (href === "") return false;
+  let url: URL;
+  try {
+    url = new URL(href, base);
+  } catch {
+    return false;
+  }
+  return url.origin === new URL(base).origin && url.pathname.toLowerCase() === `/api/uploads/${uploadId}`.toLowerCase();
+}
+
+export function withPdfPage(url: string, page: number): string {
+  const hash = url.indexOf("#");
+  return `${hash === -1 ? url : url.slice(0, hash)}#page=${page}`;
+}
+
 export function filePreviewKind(name: string): FilePreviewKind | null {
   const trimmed = name.trim();
   const dot = trimmed.lastIndexOf(".");

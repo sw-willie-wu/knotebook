@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NoteDto, NoteSearchHitDto, NoteSearchMatchDto } from "@knotebook/shared";
 import { OWNER_PERMS } from "@/test/fixtures";
-import { flattenRows, mergeSearchRows } from "./search-merge";
+import { flattenRows, matchKey, mergeSearchRows } from "./search-merge";
 
 function note(id: string, title: string): NoteDto {
   return {
@@ -20,26 +20,34 @@ const hit = (n: NoteDto, matches: NoteSearchMatchDto[]): NoteSearchHitDto => ({ 
 const N1 = note("n1", "First");
 
 describe("mergeSearchRows with attachment and reference matches", () => {
-  it("attachment and reference matches are dropped", () => {
+  it("attachment and reference matches are kept in server order", () => {
     const rows = mergeSearchRows([], [hit(N1, [section("b1"), attachmentMatch("p1"), referenceMatch("i1"), section("b2")])], [N1]);
-    expect(rows[0]!.matches.map(m => m.sectionId)).toEqual(["b1", "b2"]);
+    expect(rows[0]!.matches.map(m => m.sectionId)).toEqual(["b1", "p1", "_refs", "b2"]);
   });
 
-  it("a body hit left with no matches shows as a title row", () => {
-    const rows = mergeSearchRows([], [hit(N1, [attachmentMatch("p1"), referenceMatch("i1")])], [N1]);
-    expect(rows).toHaveLength(1);
-    expect(flattenRows(rows)).toEqual([{ kind: "title", note: N1 }]);
-  });
-
-  it("two attachment matches with the same sectionId never reach the item list", () => {
-    const rows = mergeSearchRows([], [hit(N1, [referenceMatch("i1"), referenceMatch("i2"), attachmentMatch("p1"), attachmentMatch("p1")])], [N1]);
-    const keys = flattenRows(rows).map(i => (i.kind === "match" ? i.match.sectionId : i.kind));
-    expect(keys).toEqual(["title"]);
-  });
-
-  it("a title hit keeps its note when the body hit only has attachment matches", () => {
+  it("a title hit whose body hit has only attachment matches lists those matches", () => {
     const rows = mergeSearchRows([N1], [hit(N1, [attachmentMatch("p1")])], [N1]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.matches).toEqual([]);
+    expect(rows[0]!.titleHit).toBe(true);
+    expect(rows[0]!.matches.map(m => m.sectionId)).toEqual(["p1"]);
+  });
+
+  it("flattenRows gives one item per match", () => {
+    const rows = mergeSearchRows([], [hit(N1, [referenceMatch("i1"), referenceMatch("i2"), attachmentMatch("p1"), attachmentMatch("p1")])], [N1]);
+    expect(flattenRows(rows).map(i => i.kind)).toEqual(["match", "match", "match", "match"]);
+  });
+});
+
+describe("matchKey", () => {
+  it("differs for two attachments with the same sectionId and for two references", () => {
+    const a = attachmentMatch("p1");
+    const b: NoteSearchMatchDto = { ...a, attachment: { ...a.attachment!, uploadId: "other" } };
+    expect(matchKey(a)).not.toBe(matchKey(b));
+    expect(matchKey(referenceMatch("i1"))).not.toBe(matchKey(referenceMatch("i2")));
+  });
+
+  it("a plain section keeps its section id as the key, apart from an attachment part with the same id", () => {
+    expect(matchKey(section("p1"))).toBe("s:p1");
+    expect(matchKey(section("p1"))).not.toBe(matchKey(attachmentMatch("p1")));
   });
 });

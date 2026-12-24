@@ -26,7 +26,7 @@ function SidebarProbe() {
 function Page() {
   const leavingRef = useRef(false);
   const controls = useMemo<NotePageControls>(
-    () => ({ noteId: "note-1", state: { phase: "connecting" } as NotePageControls["state"], leavingRef, openEdits: () => {} }),
+    () => ({ noteId: "note-1", state: { phase: "connecting" } as NotePageControls["state"], leavingRef, openEdits: () => {}, openReferences: () => {} }),
     [],
   );
   const anchors = useMemo<BlockAnchorApi>(() => ({ currentNoteId: "note-1", requestAnchor: () => {}, scrollToTop: () => {} }), []);

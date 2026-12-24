@@ -369,7 +369,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Only the first 10,000 parts, or about four million characters, of a note's attachment text are searchable.](./known-limitations/search.md)
 - [A note's attachment and reference matches share its three match slots.](./known-limitations/search.md)
 - [Text recognised by OCR can contain mistakes.](./known-limitations/search.md)
-- [The sidebar doesn't show which attachment or referenced file matched.](./known-limitations/search.md)
+- [Clicking an attachment match opens a PDF at its page only on a computer, and only as far as the browser's PDF viewer follows the page number.](./known-limitations/search.md)
 - [The first start after an upgrade to attachment search rebuilds the whole search index in the background.](./known-limitations/search.md)
 - [The sidebar searches body text only from the second character, 20 notes at a time.](./known-limitations/search.md)
 - [Clicking a body-text match jumps to the first block in its section that contains the search text (with several keywords, any of them); if none is found it stops at the section heading, also scrolled to the middle (or, for a match before the first heading, at the top of the note), and a reload jumps there again.](./known-limitations/search.md)

@@ -399,6 +399,8 @@ export interface NoteEditorProps {
   doc: Y.Doc;
   provider: HocuspocusProvider;
   editable: boolean;
+  /** This note, not the previous one, has had its first sync. */
+  synced?: boolean;
   user: { id: string; name: string };
   noteId: string;
   /** A plain `ReactNode`: a new node each render does not rebuild the editor. */
@@ -436,6 +438,7 @@ export function NoteEditor({
   doc,
   provider,
   editable,
+  synced = false,
   user,
   noteId,
   headerSlot,
@@ -793,7 +796,8 @@ export function NoteEditor({
                 <ImageZoomLayer container={columnEl} editable={editable} editor={editor} />
                 {editable && <CellImagePanel editor={editor} noteId={noteId} precheckCtx={readPrecheckCtx} />}
               </MediaZoomProvider>
-              <FilePreviewLayer container={columnEl} />
+              {/* `editable` flips on the first sync and the view is rebuilt: a jump made before that is undone when the old view's DOM goes. */}
+              <FilePreviewLayer container={columnEl} pendingFor={synced ? noteId : undefined} />
               {/* nothing to resize when read-only */}
               {editable && <ColumnDividers container={columnEl} editor={editor} />}
               {mobileToolbar && !footerInScroll && <MobileToolbarSpacer />}
