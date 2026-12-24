@@ -540,7 +540,7 @@ services:
 
 ### Search and the MCP tools
 
-While `EXTRACTOR_URL` is set, the sidebar's search, `GET /api/search` and MCP `search_notes` also look in the extracted text of a note's attachments, and a match there counts as a match in the note's body. MCP clients get a `read_note_attachment` tool that reads one page, slide, sheet or section at a time.
+While `EXTRACTOR_URL` is set, the sidebar's search, `GET /api/search` and MCP `search_notes` also look in the extracted text of a note's attachments, and a match there counts as a match in the note's body. In the sidebar such a match names the file and its page, slide, sheet or section, and clicking it opens the note at the file's block (see [Search](./known-limitations/search.md)). MCP clients get a `read_note_attachment` tool that reads one page, slide, sheet or section at a time.
 
 - **Which files.** Those uploaded to the note that its content shows as an image, audio, video or file block, with a result of **Extracted** or **Partly extracted**. A file linked only by a text link isn't searched. Pages a file's extractor couldn't read, such as scanned pages without OCR, have no text to find.
 - **How soon.** After extraction, a run every 15 seconds adds the text to the index. When a file's result is replaced (a new extractor version, **Recognise scanned pages again**), its old text leaves the search at once and the new text is found on the next run. A file removed from a note leaves the search when the note's change is indexed.
