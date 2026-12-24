@@ -17,6 +17,7 @@ import type { AppConfig } from "../config.js";
 import { aiActions, aiModels, aiProviders } from "../db/schema.js";
 import { AiKeyDecryptError, decryptApiKey, encryptApiKey, type EncryptedApiKey } from "../ai/crypto.js";
 import type { AiRuntime } from "../ai/runtime.js";
+import { readErrorBody } from "../ai/upstream.js";
 import { isForeignKeyViolation, isUniqueViolation } from "../db/pg-errors.js";
 import { UUID_RE } from "../notes/service.js";
 import { safeTarget } from "../lib/safe-target.js";
@@ -354,8 +355,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000), redirect: "manual" });
         if (!res.ok) {
           // Logged only (may hold key fragments), cut to 2 KiB so a hostile upstream can't flood the log.
-          const bodyText = await res.text();
-          const truncatedBody = bodyText.length > 2048 ? `${bodyText.slice(0, 2048)}...(truncated)` : bodyText;
+          const truncatedBody = await readErrorBody(res);
           request.log.warn({ providerId: id, status: res.status, body: truncatedBody }, "AI provider 測試連線失敗（上游非 2xx）");
           return sendError(reply, 502, "upstream_error", "The AI provider returned an error.");
         }
