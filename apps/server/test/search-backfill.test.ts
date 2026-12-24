@@ -9,6 +9,7 @@ import { backfillSearchIndex, writeSearchIndex } from "../src/notes/search-index
 import { SEARCH_EXTRACTOR_VERSION } from "../src/notes/search-text.js";
 import { searchDoc } from "./search-doc.js";
 import { captureLog, extractOf, indexRows, noteStateVersion, seedNoteState, setNoteState, stateRow } from "./search-helpers.js";
+import { insertUpload, uploadBlock } from "./attachment-search-helpers.js";
 
 const body = (t: string) => [{ id: "p", text: t }];
 
@@ -187,5 +188,21 @@ describe("restore runbook", () => {
   });
   it("neither done -> pre-restore text stays in the index (the consequence documented in docs/backup-restore.md)", async () => {
     expect(await restored({ bump: false, purge: false })).toEqual(["before restore"]);
+  });
+});
+
+describe("backfill after the extractor version changes", () => {
+  it("an index written by the previous extractor version is rebuilt with the note's upload ids and marked dirty", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedNote(db, { ownerId: u.id });
+    const up = await insertUpload(db, n.id, u.id);
+    const blocks = [{ id: "p", text: "with a file" }, uploadBlock("f", up)];
+    await seedNoteState(db, n.id, searchDoc(blocks), 1);
+    await writeSearchIndex(db, n.id, 1, extractOf(blocks));
+    await db.execute(sql`update note_search_state set extractor_version = ${SEARCH_EXTRACTOR_VERSION - 1}, upload_ids = '{}', attachments_dirty = false where note_id = ${n.id}::uuid`);
+    expect(await backfillSearchIndex(db, captureLog().log)).toMatchObject({ candidates: 1, done: 1, failed: 0 });
+    expect(await stateRow(db, n.id)).toMatchObject({ extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [up], attachmentsDirty: true });
+    expect(await bodies(db, n.id)).toEqual(["with a file"]);
   });
 });

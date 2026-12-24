@@ -47,7 +47,7 @@ Each of these tools does something well that Knotebook doesn't try to do. Knoteb
 - **Your server**: one app container and PostgreSQL with `docker compose` ([Self-hosting guide](docs/self-hosting.md)).
 - **Co-editing**: everyone edits at once and sees each other's cursors and who has the note open.
 - **Any number of people**: MIT-licensed, with no seat limits or license gate.
-- **Agents**: a built-in MCP endpoint with up to twenty-eight tools, and notes as Markdown files for agents with a shell ([MCP](docs/mcp.md)).
+- **Agents**: a built-in MCP endpoint with up to twenty-nine tools, and notes as Markdown files for agents with a shell ([MCP](docs/mcp.md)).
 - **Agent edits**: each one goes into the note's AI edit history and can usually be reverted on its own ([Revert](docs/ai-editing.md#revert)).
 - **AI in the editor**: a site admin points it at a model you host through any OpenAI-compatible API (Ollama, vLLM and others), or at Anthropic ([AI quick actions](docs/ai.md)).
 
@@ -69,7 +69,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Images and diagrams**: PNG, JPEG, GIF, WebP and SVG images you can resize, counted toward the storage plan of the note's space; Mermaid diagrams stored as their source text ([Diagrams](docs/diagrams.md)); both zoom full screen. Table cells can hold images too ([Images in table cells](docs/table-images.md)).
 - **Audio, video and documents**: upload MP3, M4A, Ogg, WAV and FLAC audio, MP4, WebM, Ogg and MOV video, PDF, Office and OpenDocument files and text files as attachments, by dropping, pasting or the block's **Upload** tab, with progress, **Retry** and an **Upload finished** notification when a file ends up in a note you left; clicking a text file's or PDF's name opens it in a viewer on the page; agents read and write them as `<audio>`, `<video>` and `<embed>` ([AI editing](docs/ai-editing.md#audio-video-and-files)).
 - **Math**: LaTeX formulas drawn with KaTeX and stored as their source text; insert one with `/math` or by typing ```` ```math ```` ([Math](docs/math.md)).
-- **HTML frames**: HTML, CSS and SVG shown inside a note in a sandbox, stored as their source text; insert one with `/frame` or by typing ```` ```frame ````. Scripts in a frame do not run ([HTML frames](docs/html-frames.md)).
+- **HTML frames**: HTML, CSS and SVG shown inside a note in a sandbox, stored as their source text; insert one with `/frame` or by typing ```` ```frame ````. Scripts in a frame run only when a reader presses Run, and only where the site allows it ([HTML frames](docs/html-frames.md)).
 - **Side-by-side columns**: rows of two to four columns, made with `/grid` or by dragging a block beside another, resized by dragging the divider ([Side-by-side columns](docs/columns.md)).
 - **Heading outline**: a thin line on the right of a note with one tick per heading (H1 to H3); hover or tap it to see the headings and jump to one. On a wide enough window it can be pinned open beside a Standard-width note; on a phone or a window narrower than 768 px, a bubble shows where you are while you scroll and opens the list, and so does **Heading outline** in the note's `⋮` menu.
 - **Knowledge info**: a heading can carry when to read it, a one-line conclusion, its basis, when it was last verified and whether it is verified, needs review or outdated, shown as a small status icon after the heading (a site admin chooses which of these fields are used, edits the basis options and can add custom fields of text, choice, date, link or person), with an index of it for each folder and space ([Knowledge info](docs/knowledge.md), [the index](docs/knowledge.md#the-index)).
@@ -90,7 +90,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 **Works today**
 
-- **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-eight tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, list the mentions and replies addressed to them, list a note's references and its space's library, and add and remove references ([MCP](docs/mcp.md)).
+- **MCP endpoint**: `/api/mcp` gives Claude Code, Claude Desktop and other MCP clients up to twenty-nine tools to search, read a note section by section, create, edit, rename, copy and move notes, manage folders, move notes to the trash and back, read images, read and post comments, list the mentions and replies addressed to them, list a note's references and its space's library, and add and remove references ([MCP](docs/mcp.md)).
 - **Notes as files**: with `open_notes_as_files`, an assistant that has a shell downloads many notes as Markdown files and sends the changed files back; only the parts a file changed are written ([MCP](docs/mcp.md#open_notes_as_files)).
 - **Comments, @mentions and notifications**: anyone who can read a note can comment on it or on a passage, in a panel beside the note; `@handle` notifies a person and `@handle/label` one of their agents, with a bell in the app and `read_comments`, `post_comment` and `list_notifications` for agents; the bell also tells you when a note is shared with you and when you lose one that was shared with you ([Comments](docs/comments.md), [Notifications](docs/comments.md#notifications)).
 - **Browser notifications**: your browser shows a notification when something new arrives in the bell, even with no tab open; needs HTTPS ([Browser notifications](docs/browser-notifications.md)).
@@ -140,7 +140,8 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Sign-in**: passwords, and any number of OpenID Connect providers (GitLab, Google or another), which can create an account on someone's first sign-in or be made the only way in; self-registration with a password (on unless a site admin turns it off), invitation links and one-time password-reset links ([Sign-in providers](docs/self-hosting.md#sign-in-providers), [Accounts](docs/self-hosting.md#accounts)).
 - **Profile pictures**: upload and crop your own, or use the picture your identity provider sends; it shows on your account button, in the avatars at the top of a note and next to your name in lists such as a group's members.
 - **Storage quotas**: every personal space and group is on a storage plan that can cap its attachments, and the storage pages show how much room notes and version history take ([Storage quotas](docs/self-hosting.md#storage-quotas)).
-- **Site admin**: users, groups, sign-in services, storage plans, AI providers, and 18 limits (upload size, note size, request rates and more) that take effect without restarting the server ([Site limits](docs/self-hosting.md#site-limits)).
+- **Site admin**: users, groups, sign-in services, storage plans, AI providers, plugins (attachment text extraction), content (who can run the scripts in HTML frames), and 28 limits (upload size, note size, request rates and more) that take effect without restarting the server ([Site limits](docs/self-hosting.md#site-limits)).
+- **Attachment text extraction (optional)**: a second container reads the text of PDF, Word, PowerPoint, Excel and text attachments, with an OCR image for scanned PDF pages, and the server stores and searches it, so a note is found by the words inside its attachments ([Attachment text extraction](docs/self-hosting.md#attachment-text-extraction-optional)).
 - **Phone layout**: below 640 px the note list is the home screen, a note slides in from the right over it, dialogs and menus rise from the bottom, and an editing toolbar sits above the on-screen keyboard; from 640 to 1279 px the sidebar is a drawer ([Known limitations](docs/known-limitations/phone.md)).
 - **Install as an app**: add Knotebook to a phone's or computer's home screen, or install it from Chrome or Edge; like a browser tab, it needs the server ([Installing Knotebook as an app](docs/install-app.md)).
 - **Help and feature tour**: **Help** in the user menu, or Ctrl+/ (⌘/ on a Mac), opens a feature tour on a sample note, What's new (the last three releases), short guides to features such as knowledge info, references and comments with links to the full guides, and the keyboard shortcuts ([Help and the feature tour](docs/feature-tour.md)).
@@ -236,7 +237,8 @@ For connecting AI and scripts:
 
 For running a server:
 
-- [Self-hosting guide](docs/self-hosting.md): deployment prerequisites, reverse proxy and TLS, environment variables, site limits, sign-in providers, accounts, storage quotas, the app image, upgrading and rolling back, and troubleshooting.
+- [Self-hosting guide](docs/self-hosting.md): deployment prerequisites, reverse proxy and TLS, environment variables, site limits, sign-in providers, accounts, storage quotas, attachment text extraction, the app image, upgrading and rolling back, and troubleshooting.
+- [Writing your own extractor](docs/extractor-interface.md): the HTTP interface the server uses to talk to the attachment text extractor, for a service of your own in its place.
 - [AI quick actions](docs/ai.md): setting up AI providers, models and actions in **Site admin → AI agents**, and how the actions behave in the editor.
 - [Restoring note content from a backup](docs/backup-restore.md): restoring a note's content from a snapshot or from a `pg_dump`.
 
@@ -260,4 +262,4 @@ The GitLab and Google sign-in templates only use those names to prefill the issu
 
 ## License
 
-MIT, see [LICENSE](./LICENSE). Bundled third-party components (a font asset, the KaTeX fonts, jsdiff, BlockNote, Lucide icon paths) carry their own licenses, see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+MIT, see [LICENSE](./LICENSE). Bundled third-party components (a font asset, the KaTeX fonts, jsdiff, BlockNote, Lucide icon paths) carry their own licenses, see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md), which also lists what the optional extractor images contain.

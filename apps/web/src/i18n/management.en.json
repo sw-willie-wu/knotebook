@@ -229,6 +229,17 @@
       "fieldKeyTaken": "Another field already uses this key (turned-off fields count).",
       "selectNeedsOption": "A single-choice field needs at least one option."
     },
+    "content": {
+      "title": "Content",
+      "framesGroup": "HTML frames",
+      "scriptsLabel": "Scripts in HTML frames",
+      "scripts": {
+        "off": { "label": "Never run", "description": "Frames show HTML, CSS and SVG only." },
+        "members": { "label": "Signed-in members can run them", "description": "A signed-in member can press Run on a frame in a note. Frames on public pages have no Run." },
+        "everyone": { "label": "Visitors of public pages can run them too", "description": "Visitors of a public page can press Run on its frames as well." }
+      },
+      "saved": "Content settings saved"
+    },
     "limits": {
       "title": "Site limits",
       "description": "Changes take effect right away. Settings made in the server's .env file are locked here; change them in .env and restart the server.",
@@ -237,6 +248,7 @@
         "parseWorkers": "Parse workers",
         "rateLimits": "Rate limits",
         "bulkTransfer": "Bulk transfer",
+        "attachmentExtraction": "Attachment text extraction",
         "signIn": "Session and tokens"
       },
       "items": {
@@ -328,6 +340,22 @@
           "label": "Idle limit while sending",
           "description": "Longest the server waits for a client that stopped reading a finished download before cutting the connection."
         },
+        "extractFileMaxBytes": {
+          "label": "Largest file to extract",
+          "description": "Attachments larger than this are not extracted. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
+        },
+        "extractMaxPages": {
+          "label": "Most pages per file",
+          "description": "Pages past this limit are not extracted. A change applies from the next file to be extracted; files already extracted, including those cut short at the old page limit, are not extracted again."
+        },
+        "extractTextMaxChars": {
+          "label": "Most extracted text per file",
+          "description": "Text past this limit is not kept. A change applies from the next file to be extracted; files already extracted, including those cut short at the old limit, are not extracted again."
+        },
+        "extractTimeoutMs": {
+          "label": "Extraction time limit",
+          "description": "Longest the extractor works on one file; the text extracted by then is kept. A change applies from the next file to be extracted; files already extracted, including those cut short by the old time limit, are not extracted again."
+        },
         "sessionTtlSeconds": {
           "label": "Web sign-in lasts",
           "description": "How long a web sign-in stays valid. Only affects people who sign in afterwards."
@@ -355,7 +383,11 @@
         "tokens_other": "tokens",
         "bytes_one": "byte",
         "bytes_other": "bytes",
-        "ms": "ms"
+        "ms": "ms",
+        "pages_one": "page",
+        "pages_other": "pages",
+        "characters_one": "char",
+        "characters_other": "chars"
       },
       "defaultAndRange": "Default {{default}} · Range {{min}}–{{max}}",
       "defaultAndRangeWindow": "Default {{default}} · Range {{min}}–{{max}} · per {{window}}",
@@ -423,6 +455,65 @@
         "outOfRange": "Enter a whole number from {{min}} to {{max}}."
       },
       "invalidRange": "A value is outside the range that can be set."
+    },
+    "plugins": {
+      "title": "Plugins",
+      "description": "Optional services this site can connect to. Each one does nothing until it is set up on the server.",
+      "extraction": {
+        "title": "Attachment text extraction",
+        "status": {
+          "notConfigured": "Not set up",
+          "connected": "Connected",
+          "unreachable": "Can't reach the extractor",
+          "unauthorized": "Secret doesn't match",
+          "incompatible": "Incompatible version",
+          "notChecked": "Not checked yet"
+        },
+        "summary": {
+          "image": "{{flavor}} · version {{release}}",
+          "imageLastSeen": "{{flavor}} · version {{release}} (as of the last successful check)",
+          "imageChecked": "{{image}} · last checked {{time}}",
+          "checked": "Last checked {{time}}"
+        },
+        "flavor": {
+          "standard": "Standard image",
+          "ocr": "OCR image"
+        },
+        "notConfigured": "To extract text from attachments, run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET.",
+        "docsLink": "Setup guide",
+        "progress": {
+          "title": "Extraction progress",
+          "pending": "Not yet extracted: {{number}}",
+          "done": "Extracted: {{number}}",
+          "partial": "Partly extracted: {{number}}",
+          "failed": "Failed: {{number}}",
+          "unsupported": "Unsupported format: {{number}}"
+        },
+        "ocr": {
+          "title": "Recognise scanned pages (OCR)",
+          "description": "Reads the text of scanned pages with OCR, which only the extractor's OCR image has. A change applies from the next file to be extracted; files already extracted are recognised again only with the button below.",
+          "noOcrImage": "This extractor image has no OCR. Run the OCR image to change this.",
+          "noOcrImageOn": "This extractor image has no OCR, so scanned pages aren't recognised even with this on. Run the OCR image, or turn this off.",
+          "notConnected": "The extractor isn't connected. The setting is saved and applies once it connects.",
+          "other": "The saved setting isn't one this page offers, so OCR is off. Use the switch to change it."
+        },
+        "rerecognize": {
+          "title": "Recognise scanned pages again",
+          "button": "Recognise again",
+          "eligible_one": "{{count}} file still has scanned pages not recognised.",
+          "eligible_other": "{{count}} files still have scanned pages not recognised.",
+          "queued": "Queued or in progress: {{number}}.",
+          "hint": "Files that can no longer be read, or whose scanned pages OCR can't recognise, stay in this count; each press tries them again.",
+          "needsOcr": "Needs OCR turned on and an extractor image with OCR.",
+          "confirmTitle": "Recognise scanned pages again?",
+          "confirmBody_one": "The scanned pages of {{count}} file will be recognised again. Files are done one at a time and OCR is slow, so this can keep the extractor busy for a long time.",
+          "confirmBody_other": "The scanned pages of {{count}} files will be recognised again. Files are done one at a time and OCR is slow, so this can keep the extractor busy for a long time.",
+          "confirm": "Recognise again",
+          "queuedResult_one": "Queued {{count}} file to recognise again.",
+          "queuedResult_other": "Queued {{count}} files to recognise again.",
+          "nothingQueued": "Nothing was queued this time. Some files may be busy right now; you can try again in a moment."
+        }
+      }
     },
     "invites": {
       "create": "Create invitation",
@@ -580,7 +671,7 @@
         "copy": "Copy",
         "copied": "Copied.",
         "copyFailed": "Couldn't copy automatically — select it by hand.",
-        "scopes": "Read: list_notes, search_notes, read_note_outline, read_note_section, read_note_image, list_trash, list_folders, read_comments, list_notifications, list_note_references (a note's references), list_space_items (the files or links in the library of a note's space, for library members), create_transfer_token (download, or space_file_download for a file the note references and you can open) and open_notes_as_files (downloading one or many notes as files). Edit adds edit_note, create_note, copy_note (into your own notes), create_folder, rename_folder, move_folder, move_note_to_folder, post_comment, add_note_reference, add_link_reference, remove_note_reference (adding and removing a note's references) and create_transfer_token uploads (upload, or space_file_upload into the library of a note's space), and lets the files from open_notes_as_files be sent back. Move to groups is needed for move_note_to_group and copying into a group (moving into a group can't be undone, so it is a separate permission). Move to trash is needed for delete_note and restore_note, which move notes to the trash and back, and for delete_folder, which can move the notes in a folder to the trash; no tool here deletes a note permanently, but a note left in the trash can still be deleted permanently later, by the site's trash setting or by someone in the web app."
+        "scopes": "Read: list_notes, search_notes, read_note_outline, read_note_section, read_note_image, read_note_attachment (the text extracted from a file attached to a note, when the site has attachment text extraction turned on), list_trash, list_folders, read_comments, list_notifications, list_note_references (a note's references), list_space_items (the files or links in the library of a note's space, for library members), create_transfer_token (download, or space_file_download for a file the note references and you can open) and open_notes_as_files (downloading one or many notes as files). Edit adds edit_note, create_note, copy_note (into your own notes), create_folder, rename_folder, move_folder, move_note_to_folder, post_comment, add_note_reference, add_link_reference, remove_note_reference (adding and removing a note's references) and create_transfer_token uploads (upload, or space_file_upload into the library of a note's space), and lets the files from open_notes_as_files be sent back. Move to groups is needed for move_note_to_group and copying into a group (moving into a group can't be undone, so it is a separate permission). Move to trash is needed for delete_note and restore_note, which move notes to the trash and back, and for delete_folder, which can move the notes in a folder to the trash; no tool here deletes a note permanently, but a note left in the trash can still be deleted permanently later, by the site's trash setting or by someone in the web app."
       },
       "tokens": {
         "name": "Name",
@@ -830,6 +921,34 @@
       "deleteActionTitle": "Delete this action?",
       "deleteActionDescription": "This will remove \"{{name}}\".",
       "actionEmpty": "No actions yet."
+    },
+    "aiActions": {
+      "title": "My AI actions",
+      "description": "Save instructions you use often. Only you see them. In the AI box they come after the site's actions, and each runs like an instruction you type: the result is shown first and nothing changes until you apply it.",
+      "sentNotice": "When you run one, its instruction and the selected text are sent to the AI service your site admin set up, in group notes too.",
+      "unavailable": "You can't use these right now: typing an instruction in the AI box isn't available on this site. Ask your site admin.",
+      "empty": "No saved actions yet.",
+      "loadError": "Couldn't load your actions.",
+      "retry": "Try again",
+      "count": "{{used}} of {{max}} saved",
+      "add": "Add action",
+      "addTitle": "Add an AI action",
+      "editTitle": "Edit AI action",
+      "saveTitle": "Save as my AI action",
+      "name": "Name",
+      "nameHint": "Shown on its button in the AI box. Up to 40 characters.",
+      "instruction": "Instruction",
+      "instructionHint": "What the AI should do with the selected text, as you would type it in the AI box. Up to 500 characters.",
+      "editLabel": "Edit {{name}}",
+      "deleteLabel": "Delete {{name}}",
+      "deleteTitle": "Delete this action?",
+      "deleteDescription": "“{{name}}” will be removed from your AI box. This can't be undone.",
+      "limitReached": "You can save up to {{max}} actions. Delete one to add another.",
+      "errors": {
+        "invalidChars": "The name or instruction contains characters that can't be saved, such as control characters.",
+        "gone": "This action was changed or deleted somewhere else. The list has been refreshed.",
+        "conflict": "Your actions changed somewhere else. The list has been refreshed."
+      }
     }
   }
 }

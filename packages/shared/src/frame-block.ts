@@ -83,3 +83,19 @@ export function findOversizeFrame(blocks: readonly unknown[]): boolean {
   }
   return false;
 }
+
+export const FRAME_SCRIPTS_POLICIES = ["off", "members", "everyone"] as const;
+export type FrameScriptsPolicy = (typeof FRAME_SCRIPTS_POLICIES)[number];
+
+/** Who is looking: a signed-in reader in the app, a visitor of a public share page (even when signed in), or a surface that never runs frames. */
+export type FrameRunContext = "member" | "public" | "none";
+
+/** Anything but a known context and a known policy (absent, older server, unknown value) denies. */
+export function frameRunAllowed(context: FrameRunContext, policy: FrameScriptsPolicy | undefined): boolean {
+  if (policy === "everyone") return context === "member" || context === "public";
+  return policy === "members" && context === "member";
+}
+
+export interface ContentSettingsDto {
+  frameScripts: FrameScriptsPolicy;
+}

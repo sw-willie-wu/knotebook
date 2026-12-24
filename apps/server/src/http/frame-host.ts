@@ -1,5 +1,8 @@
 import { FRAME_HOST_PATH } from "@knotebook/shared";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import type { Db } from "../db/index.js";
+import { siteSettings } from "../db/schema.js";
 import { inlineScriptHashes } from "./security-headers.js";
 
 export type FrameHostMode = "static" | "run";
@@ -90,18 +93,35 @@ export function frameHostCsp(mode: FrameHostMode): string {
   return CSP[mode];
 }
 
-// Always the static policy; the query parameter keeps the mode decision in this one place.
-export function frameHostMode(query: unknown): FrameHostMode {
-  void query;
-  return "static";
+function wantsRun(query: unknown): boolean {
+  return typeof query === "object" && query !== null && (query as { mode?: unknown }).mode === "run";
+}
+
+// The policy column is a plain string, so only the two known values that allow scripts may run; anything else is static.
+export function frameHostMode(query: unknown, policy: string | undefined): FrameHostMode {
+  return wantsRun(query) && (policy === "members" || policy === "everyone") ? "run" : "static";
 }
 
 // The body and every header are constants chosen by the mode: nothing from the request may be echoed into a document
 // that the app's frame-src trusts.
-export function frameHostRoutes() {
+export function frameHostRoutes(deps: { db: Db }) {
+  async function readPolicy(): Promise<string | undefined> {
+    const [row] = await deps.db.select({ frameScripts: siteSettings.frameScripts }).from(siteSettings).where(eq(siteSettings.singleton, true)).limit(1);
+    return row?.frameScripts;
+  }
+
   return async function register(app: FastifyInstance): Promise<void> {
     app.get(FRAME_HOST_PATH, async (request, reply) => {
-      const mode = frameHostMode(request.query);
+      let policy: string | undefined;
+      if (wantsRun(request.query)) {
+        // A failed read serves the static page: a 500 is something an embedding page could misread as a broken frame.
+        try {
+          policy = await readPolicy();
+        } catch (err) {
+          request.log.warn({ err }, "frame host could not read the scripts setting; serving static");
+        }
+      }
+      const mode = frameHostMode(request.query, policy);
       return reply
         .header("content-type", "text/html; charset=utf-8")
         .header("content-security-policy", frameHostCsp(mode))

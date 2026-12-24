@@ -2,14 +2,17 @@ import type * as Y from "yjs";
 import type { QueryClient } from "@tanstack/react-query";
 import Reveal from "reveal.js";
 import type { RevealApi } from "reveal.js";
-import { canonicalNotePath, FRAME_HTML_MAX_BYTES, YDOC_FRAGMENT, type NoteDto } from "@knotebook/shared";
+import {
+  canonicalNotePath, FRAME_HTML_MAX_BYTES, frameRunAllowed, YDOC_FRAGMENT, type FrameRunContext, type FrameScriptsPolicy, type NoteDto,
+} from "@knotebook/shared";
+import { fetchAuthConfig } from "@/api/authConfig";
 import "@/i18n/frame-strings";
 import { safeMediaUrl } from "@/lib/media-url";
 import { sameNoteId } from "@/lib/note-id";
 import { formatNoteLimit } from "@/lib/note-size-guard";
 import { publicMediaUrl } from "@/lib/public-media-url";
 import type { PublicNoteRef } from "@/lib/public-note-ref";
-import { hasExecutableContent, mountSandboxFrame, type SandboxFrameHandle, type SandboxFrameState } from "@/lib/sandbox-frame";
+import { hasExecutableContent, mountSandboxFrame, type SandboxFrameHandle, type SandboxFrameMode, type SandboxFrameState } from "@/lib/sandbox-frame";
 import type { PresentationShellContextValue } from "./PresentationShell";
 import { restackSlideBody } from "./columns";
 import { createDebouncer } from "./debounce";
@@ -41,6 +44,17 @@ export type PresentationSource =
   | { variant: "member"; doc: Y.Doc; title: string }
   | { variant: "public"; doc: Y.Doc; title: string; publicRef: PublicNoteRef };
 
+export interface DeckFrameRun {
+  context: FrameRunContext;
+  /** Undefined while the site's setting is not known (not asked, loading, failed): unknown never runs. */
+  policy?: FrameScriptsPolicy;
+}
+
+/** A presentation opened from a public share page is `public` even when the visitor is signed in. */
+export function frameRunContextOf(variant: unknown): FrameRunContext {
+  return variant === "member" ? "member" : variant === "public" ? "public" : "none";
+}
+
 export interface DeckEnv {
   source: PresentationSource;
   shell: PresentationShellContextValue;
@@ -48,13 +62,26 @@ export interface DeckEnv {
   t: (key: string, values?: Record<string, string>) => string;
   queryClient: QueryClient;
   hash: string;
+  frameRun: DeckFrameRun;
+  /** Called when a frame that could run is mounted: only then does the overlay ask for the site's setting. */
+  wantFrameRunSetting: () => void;
 }
 
 export interface DeckController {
   sourceChanged(): void;
   themeChanged(): void;
+  /** Call after `env().frameRun` changed. */
+  frameRunChanged(): void;
   dispose(): void;
 }
+
+interface MountedFrame {
+  slideChanged(): void;
+  frameRunChanged(): void;
+  destroy(): void;
+}
+
+type FrameView = "pending" | "static" | "running" | "siteOff" | "stopped" | "hostFailed";
 
 interface KeyTargetBox {
   current: { reveal: () => RevealApi | null; shell: () => PresentationShellContextValue } | null;
@@ -85,6 +112,25 @@ function createKeyHandlers(box: KeyTargetBox): RevealKeyHandlers {
   };
 }
 
+function frameRunButton(glyph: string, text: string, label: string, onPress: (event: MouseEvent) => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "kn-present-frame-run";
+  button.setAttribute("aria-label", label);
+  const mark = document.createElement("span");
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = `${glyph} `;
+  button.append(mark, text);
+  // As the shell's toolbar buttons: a mouse press leaves the focus where it was, so the slide keys keep going to the deck.
+  button.addEventListener("mousedown", (event) => event.preventDefault());
+  // Space is the deck's next-slide key; a focused button would also take its release as a press.
+  button.addEventListener("keyup", (event) => {
+    if (event.key === " ") event.preventDefault();
+  });
+  button.addEventListener("click", onPress);
+  return button;
+}
+
 export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: HashWriter): DeckController {
   let disposed = false;
   let resolved = false;
@@ -101,7 +147,7 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
   const dom = createDeckDom();
   const mermaidGeneration = new WeakMap<Element, number>();
   const codeHighlightGeneration = new WeakMap<Element, number>();
-  const frameHandles = new Map<HTMLElement, SandboxFrameHandle>();
+  const frames = new Map<HTMLElement, MountedFrame>();
 
   const live = () => resolved && !destroyed && !disposed && reveal !== null && editor !== null;
 
@@ -168,45 +214,177 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     }
   };
 
+  // A rebuilt slide's old element still sits in a detached section with the same slide id.
+  const onCurrentSlide = (el: HTMLElement) => el.isConnected && el.closest(`[${SLIDE_ID_ATTR}]`)?.getAttribute(SLIDE_ID_ATTR) === currentId;
+
+  /** Running state lives in these closures only: a new presentation, slide element or mount starts static. */
   const mountFrame = (job: FrameJob) => {
-    if (destroyed || disposed || frameHandles.has(job.el)) return;
-    const { t } = env();
+    if (destroyed || disposed || frames.has(job.el)) return;
     const executable = hasExecutableContent(job.html);
-    const title = t(executable ? "note.frame.frameTitleNoRun" : "note.frame.frameTitle");
-    let label: HTMLElement | null = null;
+    const allowed = () => executable && frameRunAllowed(env().frameRun.context, env().frameRun.policy);
+    const titleFor = () => env().t(executable && !allowed() ? "note.frame.frameTitleNoRun" : "note.frame.frameTitle");
+
+    let handle: SandboxFrameHandle | null = null;
+    let mounts = 0;
+    let mode: SandboxFrameMode = "static";
+    let title = "";
+    let view: FrameView = "pending";
+    let runEnded = false;
+    let over = false;
+    // Bumped by anything that changes what a pending press would run: a new mount, a slide change, the end of this frame.
+    let pressEpoch = 0;
+    let pressing = false;
+
+    let controls: { label: HTMLElement; siteOff: HTMLElement; run: HTMLButtonElement; stop: HTMLButtonElement; status: HTMLElement } | null = null;
+
+    const sync = () => {
+      job.el.setAttribute("data-state", view === "siteOff" ? "static" : view);
+      if (!controls) return;
+      const { t } = env();
+      controls.label.hidden = !(view === "static" && !allowed());
+      controls.siteOff.hidden = view !== "siteOff";
+      controls.run.hidden = !(view === "static" && mode === "static" && allowed());
+      controls.stop.hidden = !(mode === "run" && (view === "pending" || view === "running"));
+      controls.status.textContent =
+        view === "running"
+          ? t("note.frame.running")
+          : view === "siteOff"
+            ? t("note.frame.scriptsSiteOff")
+            : view === "stopped"
+              ? t("note.frame.navigated")
+              : view === "hostFailed"
+                ? t("note.frame.hostFailed")
+                : runEnded
+                  ? t("note.frame.stoppedStatus")
+                  : "";
+    };
+
+    const showAgain = () => {
+      if (!over && !destroyed && !disposed) show("static");
+    };
+
+    const onState = (state: SandboxFrameState, shown: SandboxFrameMode) => {
+      // A run frame moved in the DOM reloads as static: the reader gets the static frame and Run back, not a running label.
+      if (mode === "run" && state === "loading" && shown === "static") return backToStatic();
+      view =
+        state === "loading"
+          ? "pending"
+          : state === "shown"
+            ? mode === "static" ? "static" : shown === "run" ? "running" : "siteOff"
+            : state === "stopped" ? "stopped" : "hostFailed";
+      if (state === "stopped" || state === "failed") {
+        const { t } = env();
+        const notice = document.createElement("div");
+        notice.className = "kn-present-frame-notice";
+        const text = document.createElement("p");
+        text.textContent = t(state === "stopped" ? "note.frame.navigated" : "note.frame.hostFailed");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = t("note.frame.showAgain");
+        button.addEventListener("click", showAgain);
+        notice.append(text, button);
+        job.box.append(notice);
+      }
+      sync();
+    };
+
+    const show = (next: SandboxFrameMode) => {
+      handle?.destroy();
+      handle = null;
+      pressEpoch += 1;
+      mode = next;
+      title = titleFor();
+      view = "pending";
+      job.box.replaceChildren();
+      const mount = ++mounts;
+      const created = mountSandboxFrame(job.box, {
+        html: job.html,
+        mode: next,
+        title,
+        onState: (state, shown) => {
+          if (mount === mounts && !over) onState(state, shown);
+        },
+      });
+      if (mount === mounts) handle = created;
+      else created.destroy();
+      sync();
+    };
+
+    const backToStatic = () => {
+      runEnded = true;
+      show("static");
+    };
+
+    const pressRun = async () => {
+      if (over || pressing || destroyed || disposed) return;
+      if (view !== "static" || mode !== "static" || !allowed() || !onCurrentSlide(job.el)) return;
+      pressing = true;
+      const epoch = pressEpoch;
+      try {
+        const fresh = await fetchAuthConfig(env().queryClient);
+        if (over || destroyed || disposed || pressEpoch !== epoch || view !== "static" || mode !== "static" || !onCurrentSlide(job.el)) return;
+        // A refused answer is already in the cache; the overlay passes it back through frameRunChanged, which hides Run.
+        if (!frameRunAllowed(env().frameRun.context, fresh.frameScripts)) return;
+        runEnded = false;
+        show("run");
+      } catch {
+        // A failed request leaves the setting unknown, which takes Run away; a superseded one runs nothing.
+      } finally {
+        pressing = false;
+      }
+    };
+
     if (executable) {
-      label = document.createElement("span");
+      const { t } = env();
+      const group = document.createElement("div");
+      group.className = "kn-present-frame-controls";
+      const label = document.createElement("span");
       label.className = "kn-present-frame-label";
       label.title = t("note.frame.scriptsOffHint");
       label.textContent = t("note.frame.scriptsOff");
-      label.hidden = true;
-      job.el.append(label);
+      const siteOff = document.createElement("span");
+      siteOff.className = "kn-present-frame-site-off";
+      siteOff.textContent = t("note.frame.scriptsSiteOff");
+      const run = frameRunButton("▶", t("note.frame.run"), t("note.frame.runLabel"), (event) => {
+        // In the overview reveal takes a click on a slide as "go to this slide", in the capture phase and with preventDefault.
+        if (!event.defaultPrevented) void pressRun();
+      });
+      const stop = frameRunButton("■", t("note.frame.stop"), t("note.frame.stopLabel"), () => {
+        if (mode === "run") backToStatic();
+      });
+      const status = document.createElement("p");
+      status.className = "sr-only";
+      status.setAttribute("role", "status");
+      for (const el of [label, siteOff, run, stop]) el.hidden = true;
+      group.append(label, siteOff, run, stop);
+      job.el.append(group, status);
+      controls = { label, siteOff, run, stop, status };
     }
-    const showAgain = () => {
-      if (destroyed || disposed || !frameHandles.has(job.el)) return;
-      frameHandles.get(job.el)!.destroy();
-      show();
-    };
-    const onState = (state: SandboxFrameState) => {
-      job.el.setAttribute("data-state", state === "loading" ? "pending" : state === "shown" ? "static" : state === "stopped" ? "stopped" : "hostFailed");
-      if (label) label.hidden = state !== "shown";
-      if (state !== "stopped" && state !== "failed") return;
-      const notice = document.createElement("div");
-      notice.className = "kn-present-frame-notice";
-      const text = document.createElement("p");
-      text.textContent = t(state === "stopped" ? "note.frame.navigated" : "note.frame.hostFailed");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = t("note.frame.showAgain");
-      button.addEventListener("click", showAgain);
-      notice.append(text, button);
-      job.box.append(notice);
-    };
-    const show = () => {
-      job.box.replaceChildren();
-      frameHandles.set(job.el, mountSandboxFrame(job.box, { html: job.html, mode: "static", title, onState }));
-    };
-    show();
+
+    frames.set(job.el, {
+      slideChanged: () => {
+        pressEpoch += 1;
+        if (mode === "run" && (view === "pending" || view === "running") && !onCurrentSlide(job.el)) backToStatic();
+      },
+      frameRunChanged: () => {
+        if (over) return;
+        if (mode === "run") {
+          if (view === "siteOff" && !allowed()) return show("static");
+          if ((view === "pending" || view === "running") && !allowed()) return backToStatic();
+          return sync();
+        }
+        if ((view === "pending" || view === "static") && titleFor() !== title) return show("static");
+        sync();
+      },
+      destroy: () => {
+        over = true;
+        pressEpoch += 1;
+        handle?.destroy();
+        handle = null;
+      },
+    });
+    show("static");
+    if (executable) env().wantFrameRunSetting();
   };
 
   const runFrames = (jobs: readonly FrameJob[]) => {
@@ -215,10 +393,10 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
 
   // A frame whose slide was rebuilt or removed is destroyed for good, so that putting its element back creates nothing.
   const dropDetachedFrames = () => {
-    for (const [el, handle] of frameHandles) {
+    for (const [el, frame] of frames) {
       if (el.isConnected) continue;
-      handle.destroy();
-      frameHandles.delete(el);
+      frame.destroy();
+      frames.delete(el);
     }
   };
 
@@ -286,6 +464,7 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     const id = slide?.getAttribute(SLIDE_ID_ATTR);
     if (!id) return;
     currentId = id;
+    for (const frame of frames.values()) frame.slideChanged();
     hashWriter.request(id);
     swipe?.refresh(slide);
     const body = dom.els.get(id)?.body;
@@ -314,8 +493,8 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     dom.revealEl.remove();
     // Mitigation for the interval leak (see createKeyHandlers).
     keyTarget.current = null;
-    for (const handle of frameHandles.values()) handle.destroy();
-    frameHandles.clear();
+    for (const frame of frames.values()) frame.destroy();
+    frames.clear();
     for (const els of dom.els.values()) els.body.replaceChildren();
     dom.slidesEl.replaceChildren();
     dom.els.clear();
@@ -424,6 +603,9 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     },
     themeChanged() {
       if (live()) runMermaid(mermaidJobsIn(dom.slidesEl));
+    },
+    frameRunChanged() {
+      if (live()) for (const frame of frames.values()) frame.frameRunChanged();
     },
     dispose() {
       disposed = true;

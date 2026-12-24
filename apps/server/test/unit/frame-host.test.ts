@@ -9,6 +9,7 @@ import {
   frameHostMode,
   frameHostRoutes,
 } from "../../src/http/frame-host.js";
+import type { Db } from "../../src/db/index.js";
 import { inlineScriptHashes } from "../../src/http/security-headers.js";
 
 // Written out by hand, not built from the module's parts: these strings are the security boundary of #695.
@@ -77,19 +78,54 @@ describe("frame host strings", () => {
     expect(FRAME_HOST_BOOTSTRAP).toContain('document.write("<!doctype html>" + ');
   });
 
-  it("frameHostMode is static for run, RUN, repeated mode, missing mode", () => {
-    for (const query of [{ mode: "run" }, { mode: "RUN" }, { mode: ["run", "run"] }, { mode: ["static", "run"] }, {}, undefined, null, "mode=run"]) {
-      expect(frameHostMode(query), JSON.stringify(query)).toBe("static");
+  it("frameHostMode is run only for the string run and a members or everyone policy", () => {
+    const policies = ["off", "members", "everyone", undefined, "bogus", "", "MEMBERS", null, 1];
+    const queries: [unknown, boolean][] = [
+      [{ mode: "run" }, true],
+      [{ mode: "run", other: "x" }, true],
+      [{ mode: "RUN" }, false],
+      [{ mode: "Run" }, false],
+      [{ mode: " run" }, false],
+      [{ mode: ["run", "run"] }, false],
+      [{ mode: ["static", "run"] }, false],
+      [{ mode: "static" }, false],
+      [{ mode: "" }, false],
+      [{}, false],
+      [undefined, false],
+      [null, false],
+      ["mode=run", false],
+    ];
+    for (const [query, wantsRun] of queries) {
+      for (const policy of policies) {
+        const expected = wantsRun && (policy === "members" || policy === "everyone") ? "run" : "static";
+        expect(frameHostMode(query, policy as string | undefined), `${JSON.stringify(query)} x ${String(policy)}`).toBe(expected);
+      }
     }
   });
 });
 
+type Setting = { frameScripts: string } | undefined | Error;
+
+function fakeDb(state: { setting: Setting; reads: number }): Db {
+  const chain = {
+    from: () => chain,
+    where: () => chain,
+    limit: async () => {
+      state.reads += 1;
+      if (state.setting instanceof Error) throw state.setting;
+      return state.setting ? [state.setting] : [];
+    },
+  };
+  return { select: () => chain } as unknown as Db;
+}
+
 describe(`GET ${FRAME_HOST_PATH}`, () => {
   let app: FastifyInstance;
+  const state: { setting: Setting; reads: number } = { setting: { frameScripts: "off" }, reads: 0 };
 
   beforeAll(async () => {
     app = Fastify({ logger: false });
-    await app.register(frameHostRoutes());
+    await app.register(frameHostRoutes({ db: fakeDb(state) }));
     await app.ready();
   });
 
@@ -98,15 +134,76 @@ describe(`GET ${FRAME_HOST_PATH}`, () => {
   });
 
   it("CSP and data-mode always agree", async () => {
-    for (const query of ["", "?mode=run", "?mode=RUN", "?mode=run&mode=run", "?mode=static", "?mode=", "?mode[]=run"]) {
-      const res = await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}${query}` });
-      const mode = dataModeOf(res.body);
-      expect(mode, query).toBe("static");
-      expect(res.headers["content-security-policy"], query).toBe(frameHostCsp(mode as "static"));
+    const queries = ["", "?mode=run", "?mode=RUN", "?mode=run&mode=run", "?mode=run&mode=static", "?mode=static", "?mode=", "?mode[]=run", "?mode=run&x=1"];
+    for (const setting of ["off", "members", "everyone", "bogus"]) {
+      state.setting = { frameScripts: setting };
+      for (const query of queries) {
+        const res = await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}${query}` });
+        const mode = dataModeOf(res.body) as "static" | "run";
+        const expected = query === "?mode=run" || query === "?mode=run&x=1" ? (setting === "members" || setting === "everyone" ? "run" : "static") : "static";
+        expect(mode, `${setting} ${query}`).toBe(expected);
+        expect(res.body).toBe(frameHostDocument(mode));
+        expect(res.headers["content-security-policy"], `${setting} ${query}`).toBe(frameHostCsp(mode));
+      }
     }
   });
 
+  it("mode=run with a members or everyone setting serves the run CSP and data-mode run", async () => {
+    for (const setting of ["members", "everyone"]) {
+      state.setting = { frameScripts: setting };
+      const res = await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=run` });
+      expect(res.statusCode).toBe(200);
+      expect(dataModeOf(res.body)).toBe("run");
+      expect(res.headers["content-security-policy"]).toBe(RUN_CSP);
+    }
+  });
+
+  it("mode=run with off, an unknown value, a missing row or a failing read serves static", async () => {
+    const failures: Setting[] = [{ frameScripts: "off" }, { frameScripts: "bogus" }, { frameScripts: "" }, undefined, new Error("connection lost")];
+    for (const setting of failures) {
+      state.setting = setting;
+      const res = await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=run` });
+      expect(res.statusCode, String(setting)).toBe(200);
+      expect(dataModeOf(res.body), String(setting)).toBe("static");
+      expect(res.headers["content-security-policy"], String(setting)).toBe(STATIC_CSP_FOR(BOOTSTRAP_HASH));
+      expect(res.body, String(setting)).toBe(frameHostDocument("static"));
+    }
+  });
+
+  it("the setting is read once per mode=run request and never for anything else", async () => {
+    state.setting = { frameScripts: "members" };
+    state.reads = 0;
+    for (const query of ["", "?mode=static", "?mode=RUN", "?mode=run&mode=run", "?mode=", "?mode[]=run"]) {
+      await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}${query}` });
+    }
+    expect(state.reads).toBe(0);
+    await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=run` });
+    expect(state.reads).toBe(1);
+    await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=run` });
+    expect(state.reads).toBe(2);
+  });
+
+  it("a changed setting takes effect on the next request", async () => {
+    state.setting = { frameScripts: "members" };
+    expect(dataModeOf((await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=run` })).body)).toBe("run");
+    state.setting = { frameScripts: "off" };
+    expect(dataModeOf((await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=run` })).body)).toBe("static");
+  });
+
+  it("run and static responses differ only in the CSP and the body", async () => {
+    state.setting = { frameScripts: "members" };
+    const staticRes = await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=static` });
+    const runRes = await app.inject({ method: "GET", url: `${FRAME_HOST_PATH}?mode=run` });
+    const without = (headers: Record<string, unknown>) => {
+      const { "content-security-policy": _csp, "content-length": _length, date: _date, ...rest } = headers;
+      return rest;
+    };
+    expect(without(runRes.headers)).toEqual(without(staticRes.headers));
+    expect(runRes.headers["cache-control"]).toBe("no-store");
+  });
+
   it("GET /frame-host sends the documented headers and status 200", async () => {
+    state.setting = { frameScripts: "off" };
     const res = await app.inject({ method: "GET", url: FRAME_HOST_PATH });
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
@@ -121,6 +218,7 @@ describe(`GET ${FRAME_HOST_PATH}`, () => {
 
   it("nothing from the request reaches the body or a header", async () => {
     const marker = "zq-marker-7f3a";
+    state.setting = { frameScripts: "off" };
     const res = await app.inject({
       method: "GET",
       url: `${FRAME_HOST_PATH}?mode=run&${marker}=<script>${marker}</script>&html=${marker}`,
@@ -140,6 +238,7 @@ describe(`GET ${FRAME_HOST_PATH}`, () => {
   });
 
   it("HEAD /frame-host is 200 with the same CSP", async () => {
+    state.setting = { frameScripts: "off" };
     const res = await app.inject({ method: "HEAD", url: `${FRAME_HOST_PATH}?mode=run` });
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-security-policy"]).toBe(STATIC_CSP_FOR(BOOTSTRAP_HASH));

@@ -4,9 +4,12 @@ import { describe, expect, it } from "vitest";
 import { eq, ne } from "drizzle-orm";
 import { buildTestApp } from "./helpers.js";
 import { cookieOf, seedNote, seedUser } from "./group-helpers.js";
-import { noteSearchSections, noteSearchState, notes } from "../src/db/schema.js";
+import { noteSearchSections, noteSearchState, notes, uploads } from "../src/db/schema.js";
+import { extractForIndex, writeSearchIndex } from "../src/notes/search-index.js";
 import { searchDoc } from "./search-doc.js";
 import { indexRows, seedNoteState, stateRow } from "./search-helpers.js";
+import { loadDoc, seedUpload } from "./copy-helpers.js";
+import { attachmentIndexRows, insertAttachmentIndexRows, seedExtraction, uploadBlock } from "./attachment-search-helpers.js";
 
 const copy = async (app: Awaited<ReturnType<typeof buildTestApp>>["app"], noteId: string, userId: string) =>
   app.inject({ method: "POST", url: `/api/notes/${noteId}/copy`, cookies: await cookieOf(userId), payload: {} });
@@ -35,6 +38,36 @@ describe("copy", () => {
     expect(await db.select({ id: notes.id }).from(notes).where(ne(notes.id, src.id))).toEqual([]);
     expect(await db.select().from(noteSearchSections).where(ne(noteSearchSections.noteId, src.id))).toEqual([]);
     expect(await db.select().from(noteSearchState).where(ne(noteSearchState.noteId, src.id))).toEqual([]);
+  });
+
+  it("copy remaps upload ids and recomputes the hash", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const u = await seedUser(db);
+    const src = await seedNote(db, { ownerId: u.id }, { title: "Src" });
+    const other = await seedNote(db, { ownerId: u.id }, { title: "Other" });
+    const own = await seedUpload(db, uploadsDir, src.id, u.id, undefined, { mime: "application/pdf", fileName: "own.pdf" });
+    const foreign = await seedUpload(db, uploadsDir, other.id, u.id, undefined, { mime: "application/pdf", fileName: "foreign.pdf" });
+    await seedExtraction(db, own, { status: "done", segments: [{ number: 1, source: "text_layer", text: "own text" }] });
+    const blocks = [{ id: "p", text: "copy-files" }, uploadBlock("f1", own), uploadBlock("f2", foreign)];
+    await seedNoteState(db, src.id, searchDoc(blocks), 1);
+    expect(await writeSearchIndex(db, src.id, 1, extractForIndex(searchDoc(blocks)))).toBe("written");
+    await insertAttachmentIndexRows(db, src.id, own, [{ sectionId: "p1", ord: 0, body: "own text" }]);
+    await db.update(noteSearchState).set({ attachmentsDirty: false }).where(eq(noteSearchState.noteId, src.id));
+    const srcState = await stateRow(db, src.id);
+    const srcRows = await attachmentIndexRows(db, src.id);
+
+    const res = await copy(app, src.id, u.id);
+    expect(res.statusCode).toBe(201);
+    const id = res.json().id as string;
+    const [copied] = await db.select({ id: uploads.id }).from(uploads).where(eq(uploads.noteId, id));
+    expect(copied).toBeDefined();
+    const state = await stateRow(db, id);
+    expect(state!.uploadIds).toEqual([copied!.id, foreign].sort());
+    expect(state!.contentHash).toBe(extractForIndex((await loadDoc(db, id))!).contentHash);
+    expect(state!.attachmentsDirty).toBe(true);
+    expect(await attachmentIndexRows(db, id)).toEqual([]);
+    expect(await stateRow(db, src.id)).toEqual(srcState);
+    expect(await attachmentIndexRows(db, src.id)).toEqual(srcRows);
   });
 
   it("copying a note that was never opened (no note_states) -> 201, the new note has a state row and 0 section rows", async () => {

@@ -428,6 +428,34 @@
       "when": 1797495291149,
       "tag": "0060_agent-notification-reads",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798014639817,
+      "tag": "0061_attachment-extractions",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798058119184,
+      "tag": "0062_attachment-search",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798102444227,
+      "tag": "0063_personal-ai-actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798108367408,
+      "tag": "0064_frame-scripts",
+      "breakpoints": true
     }
   ]
 }

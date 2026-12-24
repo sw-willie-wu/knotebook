@@ -9,6 +9,7 @@ import { AppRoutes } from "@/App";
 import { adminRole, customRole, groupDto, memberRole } from "@/test/fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { siteLimitChange, siteLimitsDto } from "@/test/site-limits-fixtures";
+import { extractionStatusDto } from "@/test/extraction-fixtures";
 
 /**
  * #247: the right card of the three management panels contains no solid button (brandDeep / brandSolid / default). Scanned at render time:
@@ -18,7 +19,7 @@ import { siteLimitChange, siteLimitsDto } from "@/test/site-limits-fixtures";
  * Matching is per token exactly: `hover:bg-brand-deep`, `bg-brand-soft` and `data-[state=checked]:bg-brand` are different tokens and unaffected.
  * `minButtons` guards against vacuous passes: the page must scan at least this many panel-level elements (button / a[class] / role=button).
  *
- * PANEL_PAGES ends with the four group pages and seven site pages (endpoint fixtures in `PANEL3_GETS`, matched on exact URL by panelFetch).
+ * PANEL_PAGES ends with the four group pages and nine site pages (endpoint fixtures in `PANEL3_GETS`, matched on exact URL by panelFetch).
  */
 const SOLID_TOKENS = ["bg-brand-deep", "bg-brand", "bg-primary", "bg-destructive"];
 
@@ -66,6 +67,7 @@ const TAG_LIST = [
 ];
 /** Maximum-permission fixtures for the ten group/site pages (admin, canManageGroup/canManageMembers both true, at least one row per table). */
 const PANEL3_GETS: Record<string, unknown> = {
+  "/api/admin/content-settings": { frameScripts: "members" },
   "/api/admin/knowledge-fields": {
     fields: DEFAULT_KNOWLEDGE_FIELD_VIEW.fields,
     limits: { customEnabledMax: 20, customTotalMax: 100, optionsMax: 30, nameMax: 60 },
@@ -110,6 +112,14 @@ const PANEL3_GETS: Record<string, unknown> = {
   "/api/admin/ai/models": { models: [{ id: "m1", providerId: "p1", modelId: "claude", displayName: "Claude Sonnet", purpose: "chat", isDefault: true, enabled: true, createdAt: T }] },
   "/api/admin/ai/actions": { actions: [{ id: "a1", name: "Custom action", systemPrompt: "x", userTemplate: "{{text}}", modelId: null, applyMode: "preview", sortOrder: 1, enabled: true, builtin: false, kind: "quick" }] },
   "/api/admin/limits": SITE_LIMITS_FIXTURE,
+  "/api/ai/actions": { actions: [{ id: "i1", name: "Instruct", applyMode: "preview", kind: "instruct" }] },
+  "/api/ai/personal-actions": {
+    actions: [
+      { id: "pa1", name: "Summarize", instruction: "Summarize in one line" },
+      { id: "pa2", name: "Translate", instruction: "Translate to French" },
+    ],
+  },
+  "/api/admin/extraction": extractionStatusDto(),
 };
 
 function json(body: unknown): Response {
@@ -192,6 +202,7 @@ export const PANEL_PAGES: PanelPageCase[] = [
   // The switch depends only on config; the usage group (no button, but on the same page) counts as loaded only once `/api/storage` arrives.
   { name: "personal: storage", path: "/settings/storage", ready: async () => { await screen.findByRole("switch"); return screen.findByText(/\(Basic\)/); }, minButtons: 1 },
   { name: "personal: tags", path: "/settings/tags", ready: () => screen.findByRole("row", { name: "Work" }), minButtons: 8 }, // 8: two tags, each with a color dropdown trigger and three icon buttons (rename, merge, red trash)
+  { name: "personal: AI actions", path: "/settings/ai-actions", ready: () => screen.findByRole("row", { name: "Translate" }), minButtons: 9 }, // 9: Add action, plus move up, move down, pencil and red trash on each of the two rows
   { name: "personal: groups", path: "/settings/groups", ready: async () => within(await screen.findByRole("dialog")).findByText("Team Alpha"), minButtons: 0 }, // the background NoteList sidebar also has a group with the same name
   { name: "personal: about", path: "/settings/about", ready: () => screen.findByText("LICENSE"), minButtons: 3 }, // three external <a class> links (repo, docs/, LICENSE)
   { name: "group: members", path: `/groups/${GROUP_ID}`, ready: () => screen.findByText("b@example.com"), minButtons: 9 }, // 9: three red trash (Remove <email>) + "Add" + three row role dropdown triggers + the add-member role dropdown trigger (a Select trigger is a button with no solid background)
@@ -204,7 +215,9 @@ export const PANEL_PAGES: PanelPageCase[] = [
   { name: "site: sign-in", path: "/admin/login", ready: adminLoginReady, minButtons: 11 }, // 11: two access switches, Save of the "sign-in period and token" group (both items at default, so no restore-default button), Add sign-in service, the in-row auto-create-account switch, plug/pencil/icon/red trash, enable switch, details Copy
   { name: "site: storage plans", path: "/admin/storage", ready: async () => { await screen.findByRole("button", { name: "Edit Basic" }); await screen.findByLabelText("Keep all for (days)"); await within(await screen.findByRole("region", { name: "Trash" })).findByRole("switch", { name: "Delete automatically" }); return within(await screen.findByRole("region", { name: "Notifications" })).findByRole("switch", { name: "Delete old notifications automatically" }); }, minButtons: 12 }, // 12: New plan, Edit/Delete Basic, Save defaults, two default-plan dropdown triggers, the auto-versions switch, versions settings Save, trash switch, trash Save, notifications switch, notifications Save
   { name: "site: AI agents", path: "/admin/ai", ready: adminAiReady, minButtons: 15 }, // 15: providers (Add provider + plug/pencil/trash + switch), models (Add model + switch + pencil/trash), actions (Add action + move up/down + switch + pencil/trash)
+  { name: "site: plugins", path: "/admin/plugins", ready: async () => { await screen.findByRole("switch", { name: "Recognise scanned pages (OCR)" }); return within(await screen.findByRole("region", { name: "Attachment text extraction" })).findByRole("button", { name: "Save" }); }, minButtons: 3 }, // 3: the OCR switch, Recognise again, the limits Save
   { name: "site: knowledge fields", path: "/admin/knowledge-fields", ready: () => screen.findByRole("switch", { name: "Show When to read" }), minButtons: 18 }, // 18: six field switches (status locked one included), three option Show switches, six move arrows, Add option, Discard, Save
+  { name: "site: content", path: "/admin/content", ready: () => screen.findByRole("radio", { name: "Never run" }), minButtons: 0 }, // 0: the page is one radio group, no button
   { name: "site: site limits", path: "/admin/limits", ready: async () => within(await screen.findByRole("region", { name: "Rate limits" })).findByRole("button", { name: "Save" }), minButtons: 5 }, // 5: one Save in each of the three blocks, Back to auto for the parse worker count, Restore default for the note write count
 ];
 

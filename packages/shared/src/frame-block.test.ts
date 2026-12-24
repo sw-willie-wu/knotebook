@@ -4,11 +4,13 @@ import {
   FRAME_HEIGHT_MAX,
   FRAME_HEIGHT_MIN,
   FRAME_HTML_MAX_BYTES,
+  FRAME_SCRIPTS_POLICIES,
   carryFrameHeights,
   clampFrameHeight,
   findOversizeFrame,
   frameHtmlBytes,
   frameHtmlTooLarge,
+  frameRunAllowed,
 } from "./frame-block.js";
 
 type Blk = { id?: string; type: string; props?: Record<string, unknown>; content?: unknown; children?: Blk[] };
@@ -174,5 +176,34 @@ describe("findOversizeFrame", () => {
 
   it("ignores other code blocks, non-string html and non-array input pieces", () => {
     expect(findOversizeFrame([codeBlock("html", big), codeBlock(undefined, big), { type: "frame", props: { html: 7 } }, { type: "frame" }])).toBe(false);
+  });
+});
+
+describe("frameRunAllowed", () => {
+  const policies = ["off", "members", "everyone"] as const;
+  const contexts = ["member", "public", "none"] as const;
+  const expected: Record<(typeof contexts)[number], Record<(typeof policies)[number], boolean>> = {
+    member: { off: false, members: true, everyone: true },
+    public: { off: false, members: false, everyone: true },
+    none: { off: false, members: false, everyone: false },
+  };
+
+  it("3x3 matrix plus undefined and unknown", () => {
+    expect([...FRAME_SCRIPTS_POLICIES]).toEqual(["off", "members", "everyone"]);
+    for (const context of contexts) {
+      for (const policy of policies) {
+        expect(frameRunAllowed(context, policy), `${context} / ${policy}`).toBe(expected[context][policy]);
+      }
+      expect(frameRunAllowed(context, undefined), `${context} / undefined`).toBe(false);
+      expect(frameRunAllowed(context, "bogus" as never), `${context} / bogus`).toBe(false);
+      for (const policy of ["Everyone", "MEMBERS", null, 1, true] as never[]) {
+        expect(frameRunAllowed(context, policy), `${context} / ${String(policy)}`).toBe(false);
+      }
+    }
+    for (const context of ["Member", "PUBLIC", "", "bogus", undefined, null, 1] as never[]) {
+      for (const policy of [...policies, undefined]) {
+        expect(frameRunAllowed(context, policy), `${String(context)} / ${policy}`).toBe(false);
+      }
+    }
   });
 });

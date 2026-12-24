@@ -315,7 +315,7 @@ test("106-5 a submitted form goes nowhere", async ({ browser }) => {
   }
 });
 
-test("106-6 scripts and event handlers in a static frame never run, the page gets nothing from the source, CSS animation runs, and Scripts off shows", async ({ browser }) => {
+test("106-6 scripts and event handlers in a static frame never run, the page gets nothing from the source, CSS animation runs, and the member is offered Run", async ({ browser }) => {
   test.setTimeout(120_000);
   const source = [
     "<style>@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}} #spin{width:20px;height:20px;background:teal;animation:spin 1s linear infinite}</style>",
@@ -347,10 +347,10 @@ test("106-6 scripts and event handlers in a static frame never run, the page get
     }));
     expect(pageGot).toEqual({ out: false, spin: false, ran: null, scripts: 0 });
 
-    const label = block.getByText("Scripts off", { exact: true });
-    await expect(label).toBeVisible();
-    await expect(label).toHaveAttribute("title", "Scripts in this frame don't run here.");
-    await expect(block.locator("iframe")).toHaveAttribute("title", "HTML frame — scripts don't run here");
+    // The default setting lets members run scripts, and nothing above ran without a press; the off case is in 110-frame-run.
+    await expect(block.getByRole("button", { name: "Run the scripts in this frame" })).toBeVisible();
+    await expect(block.getByText("Scripts off", { exact: true })).toHaveCount(0);
+    await expect(block.locator("iframe")).toHaveAttribute("title", "HTML frame");
     expect(await violations(page)).toEqual([]);
   } finally {
     await context.close();

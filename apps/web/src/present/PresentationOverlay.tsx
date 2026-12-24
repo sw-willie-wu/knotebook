@@ -1,13 +1,14 @@
 // Load only through lazy.ts: reveal.js must stay out of the main bundle (scripts/check-bundle-size.mjs).
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import "reveal.js/reveal.css";
 import "./present.css";
+import { useAuthConfig } from "@/api/authConfig";
 import { useHistoryLocationKey, useRealLocation } from "@/lib/real-location";
 import { useTheme } from "@/theme";
-import { startDeck, type DeckController, type DeckEnv, type PresentationSource } from "./controller";
+import { frameRunContextOf, startDeck, type DeckController, type DeckEnv, type DeckFrameRun, type PresentationSource } from "./controller";
 import { createHashWriter, type HashWriter } from "./hash-writer";
 import { usePresentationShell } from "./PresentationShell";
 import { PRESENT_SEARCH } from "./present-url";
@@ -27,8 +28,22 @@ export default function PresentationOverlay(props: PresentationOverlayProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<DeckController | null>(null);
 
+  const [frameRunSettingWanted, setFrameRunSettingWanted] = useState(false);
+  const authConfig = useAuthConfig({ enabled: frameRunSettingWanted });
+  // Only a successful answer counts: a cached value whose refetch failed is unknown, and unknown never runs.
+  const frameRun: DeckFrameRun = { context: frameRunContextOf(props.variant), policy: authConfig.isSuccess ? authConfig.data.frameScripts : undefined };
+
   const envRef = useRef<DeckEnv | null>(null);
-  envRef.current = { source: props, shell, theme: resolvedTheme, t: (key, values) => t(key, values), queryClient, hash: location.hash };
+  envRef.current = {
+    source: props,
+    shell,
+    theme: resolvedTheme,
+    t: (key, values) => t(key, values),
+    queryClient,
+    hash: location.hash,
+    frameRun,
+    wantFrameRunSetting: () => setFrameRunSettingWanted(true),
+  };
   const routerRef = useRef({ location, realLocation, navigate, readHistoryKey });
   routerRef.current = { location, realLocation, navigate, readHistoryKey };
 
@@ -66,6 +81,10 @@ export default function PresentationOverlay(props: PresentationOverlayProps) {
   useEffect(() => {
     controllerRef.current?.themeChanged();
   }, [resolvedTheme]);
+
+  useEffect(() => {
+    controllerRef.current?.frameRunChanged();
+  }, [frameRun.context, frameRun.policy]);
 
   return <div ref={hostRef} className="kn-present absolute inset-0" />;
 }

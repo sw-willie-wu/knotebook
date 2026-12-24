@@ -1,12 +1,15 @@
 name: Release
 
 # 發版的唯一入口：發版 PR（`pnpm release:prepare X.Y.Z` 改好的版號與 CHANGELOG，見 docs/releasing.md）
-# merge 進 main，main 上「那個 commit」的 CI workflow（build-unit、integration、ci、e2e 四個 job）全綠後，由 workflow_run 觸發：
+# merge 進 main，main 上「那個 commit」的 CI workflow（build-unit、integration、e2e、extractor、ci）全綠後，由 workflow_run 觸發：
 #   resolve：只有該 commit 本身改了 apps/server/package.json 的版號（相對第一個父 commit）、且
 #            tag vX.Y.Z 還不存在才發；確認 CHANGELOG 有該版段落（fail-closed），並先產生、驗證 Release
 #            附件（docker-compose.yml、env.example）。任何一項不過，什麼都不推。
 #   image-build → image-merge：build docker/Dockerfile，推 multi-arch（amd64＋arm64）映像到
 #            ghcr.io/sw-willie-wu/knotebook:X.Y.Z（build 用 resolve 定下的 sha，不依賴 tag）。
+#            The extractor images (#664) go out with it, for the same platforms:
+#            ghcr.io/sw-willie-wu/knotebook-extractor:X.Y.Z and :X.Y.Z-ocr. A commit without
+#            apps/extractor/ (a tag made before it) publishes the app image only.
 #   release：映像推好之後才在該 commit 打 annotated tag 並推上去 → 建 GitHub Release（先 draft、
 #            上傳附件後才公開）→ 公開成功後才把 X.Y／latest 指到 X.Y.Z。映像失敗就不打 tag、不建
 #            Release；Release 失敗時 X.Y／latest 也不會動（用 repo 版 compose 跟 latest 的人不會先升級）。
@@ -47,6 +50,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/sw-willie-wu/knotebook
+  EXTRACTOR_IMAGE: ghcr.io/sw-willie-wu/knotebook-extractor
 
 jobs:
   resolve:
@@ -67,6 +71,7 @@ jobs:
       sha: ${{ steps.decide.outputs.sha }}
       latest: ${{ steps.decide.outputs.latest }}
       minor_latest: ${{ steps.decide.outputs.minor_latest }}
+      extractor: ${{ steps.decide.outputs.extractor }}
       attachments: ${{ steps.attach.outputs.ready }}
     steps:
       # 輸入一律經 env 傳進 shell（不直接把 ${{ inputs.* }} 內插進指令，避免 script injection）。
@@ -176,6 +181,8 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
             echo "latest=$([ "$MAX" = "$VERSION" ] && echo true || echo false)"
             echo "minor_latest=$([ "$MAX_MINOR" = "$VERSION" ] && echo true || echo false)"
+            # Tags made before the extractor existed can still be published again: they get the app image only.
+            echo "extractor=$([ -f apps/extractor/Dockerfile ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
           echo "$TAG（$(git rev-parse --short HEAD)）：新 tag=$CREATE_TAG，最大版本 $MAX，該 minor 線最大 $MAX_MINOR"
 
@@ -191,6 +198,7 @@ jobs:
         env:
           TAG: ${{ steps.decide.outputs.tag }}
           VERSION: ${{ steps.decide.outputs.version }}
+          EXTRACTOR: ${{ steps.decide.outputs.extractor }}
         run: |
           set -euo pipefail
           if ! yq -e '.services.app.image' docker-compose.yml > /dev/null; then
@@ -203,7 +211,7 @@ jobs:
           mkdir -p "$out" "$check"
           {
             echo "# Knotebook $TAG: docker-compose.yml attached to https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
-            echo "# It runs the published image only (no build:). Put your own changes (ports, for example) in"
+            echo "# It runs the published images only (no build:). Put your own changes (ports, for example) in"
             echo "# docker-compose.override.yml next to this file: Compose reads it automatically, and downloading a"
             echo "# newer release's docker-compose.yml doesn't touch it. See docs/self-hosting.md in the repository."
             echo
@@ -214,15 +222,27 @@ jobs:
               | (.services.app.image | key) head_comment = "The published image of this release (linux/amd64, linux/arm64). Set KNOTEBOOK_VERSION in .env to run another release."
               | (.services.app.ports | key) head_comment = "Published on this machine only. To change it (LAN mode, for example), use docker-compose.override.yml; see docs/self-hosting.md."
               | .services.app.ports[] line_comment = "" | .services.app.ports[] foot_comment = "" | .services.app.ports foot_comment = ""
+              | with(select(.services | has("extractor"));
+                  del(.services.extractor.build)
+                  | .services.extractor.image = "ghcr.io/sw-willie-wu/knotebook-extractor:${KNOTEBOOK_VERSION:-" + strenv(V) + "}${EXTRACTOR_IMAGE_SUFFIX:-}"
+                  | (.services.extractor.image | key) head_comment = "The published image of this release (linux/amd64, linux/arm64). Set EXTRACTOR_IMAGE_SUFFIX=-ocr in .env for the image with OCR.")
             ' docker-compose.yml
           } > "$out/docker-compose.yml"
           grep -q '^# KNOTEBOOK_VERSION=' .env.example
           sed -E "s/^# KNOTEBOOK_VERSION=.*/# KNOTEBOOK_VERSION=$VERSION/" .env.example > "$out/env.example"
           # 在沒有 repo 的目錄裡解析一次：app 只有 image（預設標籤＝本版）、沒有 build。
+          # Without --profile extractor that service is left out of the output and only schema-checked (a missing image passes).
           cp "$out/docker-compose.yml" "$check/docker-compose.yml"
           cp "$out/env.example" "$check/.env"
-          docker compose --project-directory "$check" -f "$check/docker-compose.yml" config --format json \
-            | jq -e --arg img "$IMAGE:$VERSION" '.services.app.image == $img and .services.app.build == null'
+          config() { docker compose --project-directory "$check" -f "$check/docker-compose.yml" --profile extractor config --format json; }
+          config | jq -e --arg img "$IMAGE:$VERSION" --arg ximg "$EXTRACTOR_IMAGE:$VERSION" --arg extractor "$EXTRACTOR" '
+            .services.app.image == $img and .services.app.build == null
+            and (if $extractor == "true"
+              then .services.extractor.image == $ximg and .services.extractor.build == null
+              else (.services | has("extractor") | not) end)'
+          if [ "$EXTRACTOR" = true ]; then
+            EXTRACTOR_IMAGE_SUFFIX=-ocr config | jq -e --arg ximg "$EXTRACTOR_IMAGE:$VERSION-ocr" '.services.extractor.image == $ximg'
+          fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Keep the attachments for the release job
@@ -236,17 +256,33 @@ jobs:
 
   # 每個平台在原生 runner 上 build（不用 QEMU），只按 digest 推；標籤由 image-merge 一次打上。
   # 做法同 Docker 文件「Distribute build across multiple runners」的 matrix＋merge 版。
+  # Every step of the extractor legs is skipped for a commit without apps/extractor/. The condition is per step,
+  # not per job, because a job-level if cannot read the matrix; a leg whose steps are all skipped still succeeds.
   image-build:
     needs: resolve
     if: needs.resolve.outputs.publish == 'true'
     strategy:
       fail-fast: false
       matrix:
+        image: [app, extractor-standard, extractor-ocr]
+        platform: [linux/amd64, linux/arm64]
         include:
           - platform: linux/amd64
             runner: ubuntu-latest
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
+          - image: app
+            context: .
+            file: docker/Dockerfile
+          - image: extractor-standard
+            context: apps/extractor
+            file: apps/extractor/Dockerfile
+            flavor: standard
+          - image: extractor-ocr
+            context: apps/extractor
+            file: apps/extractor/Dockerfile
+            flavor: ocr
+            suffix: -ocr
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -254,11 +290,26 @@ jobs:
       packages: write
     steps:
       - name: Prepare
+        id: prep
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         env:
           PLATFORM: ${{ matrix.platform }}
-        run: echo "PLATFORM_PAIR=${PLATFORM//\//-}" >> "$GITHUB_ENV"
+          REPOSITORY: ${{ matrix.image == 'app' && env.IMAGE || env.EXTRACTOR_IMAGE }}
+          FLAVOR: ${{ matrix.flavor }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          {
+            echo "PLATFORM_PAIR=${PLATFORM//\//-}"
+            echo "REPOSITORY=$REPOSITORY"
+          } >> "$GITHUB_ENV"
+          # The app's Dockerfile has no FLAVOR or RELEASE; RELEASE is the version the extractor reports in /v1/health.
+          if [ -n "$FLAVOR" ]; then
+            printf 'build_args<<EOF\nFLAVOR=%s\nRELEASE=%s\nEOF\n' "$FLAVOR" "$VERSION" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Checkout the release commit
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
@@ -269,15 +320,19 @@ jobs:
       # revision 明寫：workflow_run／dispatch 時 github.sha 是 main 或分支頭，不一定是發版 commit。
       - name: Docker meta
         id: meta
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.IMAGE }}
-          flavor: latest=false
+          images: ${{ env.REPOSITORY }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }}
           tags: |
             type=semver,pattern={{version}},value=${{ needs.resolve.outputs.tag }}
           labels: org.opencontainers.image.revision=${{ needs.resolve.outputs.sha }}
 
       - name: Log in to GHCR
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -285,22 +340,26 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: docker/setup-buildx-action@v4
 
       # context 必須明寫 "."：預設是 github.ref 的 Git context，會 build 到 main／分支頭而不是發版 commit。
       - name: Build and push by digest
         id: build
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: docker/build-push-action@v7
         with:
-          context: .
-          file: docker/Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          build-args: ${{ steps.prep.outputs.build_args }}
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
-          cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
+          outputs: type=image,name=${{ env.REPOSITORY }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ env.PLATFORM_PAIR }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ env.PLATFORM_PAIR }}
 
       - name: Export digest
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
@@ -308,9 +367,10 @@ jobs:
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
       - name: Upload digest
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: digests-${{ env.PLATFORM_PAIR }}
+          name: digests-${{ matrix.image }}-${{ env.PLATFORM_PAIR }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 7
@@ -318,20 +378,35 @@ jobs:
   image-merge:
     needs: [resolve, image-build]
     if: needs.resolve.outputs.publish == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [app, extractor-standard, extractor-ocr]
+        include:
+          - image: extractor-ocr
+            suffix: -ocr
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       packages: write
     steps:
+      - name: Prepare
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        env:
+          REPOSITORY: ${{ matrix.image == 'app' && env.IMAGE || env.EXTRACTOR_IMAGE }}
+        run: echo "REPOSITORY=$REPOSITORY" >> "$GITHUB_ENV"
+
       - name: Download digests
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digests-*
+          pattern: digests-${{ matrix.image }}-*
           merge-multiple: true
 
       - name: Log in to GHCR
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -339,23 +414,28 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: docker/setup-buildx-action@v4
 
       # annotations 打在 index 上：multi-arch 映像的 org.opencontainers.image.source 等資訊要在這層。
       - name: Docker meta
         id: meta
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         uses: docker/metadata-action@v6
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         with:
-          images: ${{ env.IMAGE }}
-          flavor: latest=false
+          images: ${{ env.REPOSITORY }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }}
           tags: |
             type=semver,pattern={{version}},value=${{ needs.resolve.outputs.tag }}
           annotations: org.opencontainers.image.revision=${{ needs.resolve.outputs.sha }}
 
       # 參數用陣列組：annotation 值（例如 repo 描述）可能含空白。
       - name: Create the multi-arch manifest and push the tags
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         working-directory: ${{ runner.temp }}/digests
         run: |
           set -euo pipefail
@@ -366,10 +446,11 @@ jobs:
           args=()
           while IFS= read -r t; do args+=(--tag "$t"); done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
           while IFS= read -r a; do args+=(--annotation "$a"); done < <(jq -r '.annotations[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          for d in "${digests[@]}"; do args+=("$IMAGE@sha256:$d"); done
+          for d in "${digests[@]}"; do args+=("$REPOSITORY@sha256:$d"); done
           docker buildx imagetools create "${args[@]}"
 
       - name: Verify every tag carries linux/amd64 and linux/arm64
+        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
         run: |
           set -euo pipefail
           jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON" | while IFS= read -r t; do
@@ -473,20 +554,28 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
           LATEST: ${{ needs.resolve.outputs.latest }}
           MINOR_LATEST: ${{ needs.resolve.outputs.minor_latest }}
+          EXTRACTOR: ${{ needs.resolve.outputs.extractor }}
         run: |
           set -euo pipefail
-          tags=()
-          if [ "$MINOR_LATEST" = true ]; then tags+=("$IMAGE:${VERSION%.*}"); fi
-          if [ "$LATEST" = true ]; then tags+=("$IMAGE:latest"); fi
-          args=()
-          for t in "${tags[@]}"; do args+=(--tag "$t"); done
-          # 單一來源時 --prefer-index=false 會盡量照搬來源（X.Y.Z 的 index）而不是另包一層，只是加標籤。
-          docker buildx imagetools create --prefer-index=false "${args[@]}" "$IMAGE:$VERSION"
-          for t in "${tags[@]}"; do
-            platforms=$(docker buildx imagetools inspect --raw "$t" \
-              | jq -r '[.manifests[] | select(.platform != null) | .platform | select(.os != "unknown") | .os + "/" + .architecture] | unique | join(",")')
-            echo "$t → $platforms"
-            if [ "$platforms" != "linux/amd64,linux/arm64" ]; then
-              echo "::error::$t 的平台不是 linux/amd64＋linux/arm64：$platforms"; exit 1
-            fi
-          done
+          point() {
+            local repo=$1 suffix=$2 t platforms
+            local tags=() args=()
+            if [ "$MINOR_LATEST" = true ]; then tags+=("$repo:${VERSION%.*}$suffix"); fi
+            if [ "$LATEST" = true ]; then tags+=("$repo:latest$suffix"); fi
+            for t in "${tags[@]}"; do args+=(--tag "$t"); done
+            # 單一來源時 --prefer-index=false 會盡量照搬來源（X.Y.Z 的 index）而不是另包一層，只是加標籤。
+            docker buildx imagetools create --prefer-index=false "${args[@]}" "$repo:$VERSION$suffix"
+            for t in "${tags[@]}"; do
+              platforms=$(docker buildx imagetools inspect --raw "$t" \
+                | jq -r '[.manifests[] | select(.platform != null) | .platform | select(.os != "unknown") | .os + "/" + .architecture] | unique | join(",")')
+              echo "$t → $platforms"
+              if [ "$platforms" != "linux/amd64,linux/arm64" ]; then
+                echo "::error::$t 的平台不是 linux/amd64＋linux/arm64：$platforms"; exit 1
+              fi
+            done
+          }
+          point "$IMAGE" ""
+          if [ "$EXTRACTOR" = true ]; then
+            point "$EXTRACTOR_IMAGE" ""
+            point "$EXTRACTOR_IMAGE" -ocr
+          fi

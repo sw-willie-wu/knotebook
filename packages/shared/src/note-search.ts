@@ -56,11 +56,29 @@ export function splitSearchTerms(query: string): string[] {
   return out;
 }
 
-/** `sectionId` becomes the `#b-<sectionId>` anchor (except `_top`). */
+/** A match inside a file attached to the note; `sectionId` is the part id (`p3`, `s2`, `sh1`, `sec4`) and `heading` repeats `label`. */
+export interface NoteSearchAttachmentDto {
+  uploadId: string;
+  name: string;
+  kind: "page" | "slide" | "sheet" | "section";
+  number: number;
+  label?: string;
+  machineRecognized?: true;
+}
+
+/** A match in the file name of a library file the note references; its `sectionId` is `_refs`. */
+export interface NoteSearchReferenceDto {
+  itemId: string;
+  name: string;
+}
+
+/** `sectionId` becomes the `#b-<sectionId>` anchor (except `_top`), unless `attachment` or `reference` is set. */
 export interface NoteSearchMatchDto {
   sectionId: string;
   heading: string;
   snippet: string;
+  attachment?: NoteSearchAttachmentDto;
+  reference?: NoteSearchReferenceDto;
   /** Only for a query with more than one keyword: the keywords this section contains, in query order. */
   matchedTerms?: string[];
 }

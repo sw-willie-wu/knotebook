@@ -26,6 +26,7 @@ import { trashRoutes } from "./routes/trash.js";
 import { foldersRoutes } from "./routes/folders.js";
 import { favoritesRoutes } from "./routes/favorites.js";
 import { tagsRoutes } from "./routes/tags.js";
+import { personalAiActionsRoutes } from "./routes/personal-ai-actions.js";
 import { commentsRoutes } from "./routes/comments.js";
 import { groupsRoutes } from "./routes/groups.js";
 import { searchRoutes } from "./routes/search.js";
@@ -42,8 +43,10 @@ import { adminStorageRoutes } from "./routes/admin-storage.js";
 import { storageRoutes } from "./routes/storage.js";
 import { adminAiRoutes } from "./routes/admin-ai.js";
 import { adminAuthRoutes } from "./routes/admin-auth.js";
+import { adminContentRoutes } from "./routes/admin-content.js";
 import { adminVersionsRoutes } from "./routes/admin-versions.js";
 import { adminLimitsRoutes } from "./routes/admin-limits.js";
+import { adminExtractionRoutes } from "./routes/admin-extraction.js";
 import { adminTrashRoutes } from "./routes/admin-trash.js";
 import { adminNotificationsRoutes } from "./routes/admin-notifications.js";
 import { notificationsRoutes } from "./routes/notifications.js";
@@ -102,6 +105,11 @@ import type { KnowledgeIndexHooks } from "./knowledge/tx/index-write.js";
 import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS } from "./storage/tx/quota.js";
 import type { SiteLimits } from "./site-limits/store.js";
 import { errorLogFields } from "./lib/redact-db-error.js";
+import type { ExtractorClient } from "./extraction/client.js";
+import type { Timers } from "./extraction/health.js";
+import { createExtractionService, type ExtractionService } from "./extraction/sweep.js";
+import type { ExtractionTxHooks } from "./extraction/tx/write-result.js";
+import { MCP_SERVER_VERSION } from "./mcp/server-info.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -109,6 +117,8 @@ declare module "fastify" {
     requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void>;
     /** No-op when there is no collab server. */
     linkConversion: LinkConversion;
+    /** Inert when no extractor is configured. */
+    extraction: ExtractionService;
     /** Accepts a Bearer token or a cookie session; see `auth/bearer.ts`. */
     authenticateTokenOrSession(
       required: RequiredScope,
@@ -183,6 +193,12 @@ export interface AppDeps {
   startOrphanSweep?: boolean;
   orphanSweepFirstDelayMs?: number;
   orphanSweepIntervalMs?: number;
+  /** Starts the extractor health check and schedule on listen; ignored when no extractor is configured. Tests call `runRound` directly. */
+  startExtraction?: boolean;
+  extractionClient?: ExtractorClient;
+  extractionTimers?: Timers;
+  extractionTxHooks?: ExtractionTxHooks;
+  extractionKickDebounceMs?: number;
   notificationPurgeFirstDelayMs?: number;
   notificationPurgeIntervalMs?: number;
   /** Delay before re-verifying the older session's collab connections after the same account signs in again. */
@@ -510,6 +526,27 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     });
   }
 
+  const extraction = createExtractionService({
+    db: deps.db,
+    siteLimits: deps.siteLimits,
+    uploadsDir: deps.uploadsDir,
+    log: app.log,
+    extractor: deps.config.extractor,
+    serverRelease: MCP_SERVER_VERSION,
+    client: deps.extractionClient,
+    timers: deps.extractionTimers,
+    txHooks: deps.extractionTxHooks,
+    kickDebounceMs: deps.extractionKickDebounceMs,
+  });
+  app.decorate("extraction", extraction);
+  if (extraction.configured) {
+    // After listen, so the first health check never delays startup.
+    if (deps.startExtraction) app.addHook("onListen", async () => extraction.start());
+    app.addHook("onClose", async () => {
+      await Promise.race([extraction.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
   // Before any route registration: route plugins call app.authenticateTokenOrSession.
   app.decorate(
     "authenticateTokenOrSession",
@@ -633,10 +670,11 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(foldersRoutes({ db: deps.db, collabHooks, storageLockTimeoutMs, groupTestHook: deps.groupTestHook, limiters: { folder: limiters.folder }, notifications: deps.notifications }));
   void app.register(favoritesRoutes({ db: deps.db, limiters: { favorite: limiters.favorite }, groupTestHook: deps.groupTestHook }));
   void app.register(tagsRoutes({ db: deps.db, limiters: { tag: limiters.tag }, groupTestHook: deps.groupTestHook }));
+  void app.register(personalAiActionsRoutes({ db: deps.db, limiters: { personalAiAction: limiters.personalAiAction }, storageLockTimeoutMs }));
   void app.register(commentsRoutes({ db: deps.db, collab: deps.collab, notifications: deps.notifications, limiters: { comment: limiters.comment, commentRead: limiters.commentRead, userSuggest: limiters.userSuggest }, groupTestHook: deps.groupTestHook }));
   void app.register(groupsRoutes({ db: deps.db, collabHooks, groupTestHook: deps.groupTestHook, uploadsDir: deps.uploadsDir, storageLockTimeoutMs, versions }));
   void app.register(usersRoutes({ db: deps.db, limiters: { userSuggest: limiters.userSuggest } }));
-  void app.register(searchRoutes({ db: deps.db, limiters: { search: limiters.search } }));
+  void app.register(searchRoutes({ db: deps.db, includeAttachments: deps.config.extractor !== null, limiters: { search: limiters.search } }));
   void app.register(knowledgeRoutes({ db: deps.db, limiters: { search: limiters.search } }));
   void app.register(knowledgeFieldsRoutes({ db: deps.db }));
   void app.register(knowledgeMembersRoutes({ db: deps.db }));
@@ -649,11 +687,13 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // Same registry as the login routes, so provider edits invalidate cached runtimes.
   void app.register(adminAuthRoutes({ db: deps.db, config: deps.config, registry: oidcRegistry }));
   void app.register(adminVersionsRoutes({ db: deps.db }));
+  void app.register(adminContentRoutes({ db: deps.db }));
   void app.register(adminTrashRoutes({ db: deps.db }));
   void app.register(adminNotificationsRoutes({ db: deps.db }));
   void app.register(notificationsRoutes({ db: deps.db }));
   void app.register(pushRoutes({ db: deps.db, push: deps.push }));
   void app.register(adminLimitsRoutes({ db: deps.db, siteLimits: deps.siteLimits }));
+  void app.register(adminExtractionRoutes({ db: deps.db, siteLimits: deps.siteLimits, extraction }));
   // Only with KNOTEBOOK_E2E_TEST_HOOKS=1 and a loopback PUBLIC_URL (config.ts).
   if (deps.config.testHooks) void app.register(testHookRoutes({ versions, push: deps.push }));
   // Same oneTimeLink* instances as passwordResetRoutes, so invite and reset attempts share one budget.
@@ -705,6 +745,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       groupTestHook: deps.groupTestHook,
       storageLockTimeoutMs,
       notifications: deps.notifications,
+      extraction,
     })
   );
   void app.register(
@@ -790,7 +831,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // WebSocket upgrades bypass Fastify routing, so neither route order nor the SPA fallback affects them.
   deps.collab?.attach(app);
 
-  void app.register(frameHostRoutes());
+  void app.register(frameHostRoutes({ db: deps.db }));
 
   registerSpaFallback(app, options.webDist, deps.config.publicUrl);
 

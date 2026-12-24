@@ -29,6 +29,8 @@ export function inputUnitLabel(t: TFunction, key: SiteLimitKey, count: number = 
   if (key === "exportMaxNotes") return t("admin.limits.units.notes", { count });
   if (key === "exportConcurrency" || key === "exportPerUser" || key === "exportQueueMax") return t("admin.limits.units.downloads", { count });
   if (key === "apiTokensPerUser") return t("admin.limits.units.tokens", { count });
+  if (key === "extractMaxPages") return t("admin.limits.units.pages", { count });
+  if (key === "extractTextMaxChars") return t("admin.limits.units.characters", { count });
   return t(`admin.limits.units.${siteLimitDef(key).input.unit}`, { count });
 }
 

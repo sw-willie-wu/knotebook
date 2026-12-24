@@ -49,7 +49,7 @@
 - **自己的伺服器**：用 `docker compose` 跑一個 app 容器加 PostgreSQL（[自行架設指南](docs/self-hosting.md)）。
 - **共同編輯**：大家同時編輯，看得到彼此的游標，也知道還有誰開著這篇。
 - **不限人數**：MIT 授權，沒有人數上限，也沒有授權門檻。
-- **agent**：內建 MCP 端點，最多二十八項工具；有 shell 的 agent 也能把筆記當 Markdown 檔讀寫（[MCP](docs/mcp.md)）。
+- **agent**：內建 MCP 端點，最多二十九項工具；有 shell 的 agent 也能把筆記當 Markdown 檔讀寫（[MCP](docs/mcp.md)）。
 - **agent 的修改**：每一筆都記在筆記的 AI 修改紀錄，通常可以單獨還原（[還原](docs/ai-editing.md#revert)）。
 - **編輯器裡的 AI**：站台管理員可以透過 OpenAI 相容的 API 接上你自己架的模型（Ollama、vLLM 等），也可以接 Anthropic（[AI 快速動作](docs/ai.md)）。
 
@@ -71,7 +71,7 @@
 - **圖片與圖表**：PNG、JPEG、GIF、WebP、SVG 圖片，可以調整大小，計入筆記所屬空間的儲存方案；Mermaid 圖表以原始碼儲存（[圖表](docs/diagrams.md)）；兩者都能全螢幕放大檢視。表格儲存格也能放圖片（[表格儲存格裡的圖片](docs/table-images.md)）。
 - **音訊、影片與文件**：可以上傳 MP3、M4A、Ogg、WAV、FLAC 音訊，MP4、WebM、Ogg、MOV 影片，以及 PDF、Office、OpenDocument 與文字檔作為附件，可以拖放、貼上或用區塊的**上傳**分頁加入，有進度與**重試**，檔案在你離開筆記後才傳完時，鈴鐺會有「上傳完成」通知；點文字檔或 PDF 的檔名會在頁面內的檢視器開啟；agent 以 `<audio>`、`<video>`、`<embed>` 讀寫（[AI 編輯](docs/ai-editing.md#audio-video-and-files)）。
 - **數學式**：用 LaTeX 寫、以 KaTeX 繪製的公式，以原始碼儲存；用 `/math` 或輸入 ```` ```math ```` 插入（[數學式](docs/math.md)）。
-- **HTML 區塊**：在筆記裡用沙盒顯示 HTML、CSS 與 SVG，以原始碼儲存；用 `/frame` 或輸入 ```` ```frame ```` 插入。區塊裡的程式不會執行（[HTML 區塊](docs/html-frames.md)）。
+- **HTML 區塊**：在筆記裡用沙盒顯示 HTML、CSS 與 SVG，以原始碼儲存；用 `/frame` 或輸入 ```` ```frame ```` 插入。區塊裡的程式只有在讀者按下「執行」、而且網站允許時才會執行（[HTML 區塊](docs/html-frames.md)）。
 - **並排**：兩到四欄的並排，用 `/grid` 或把區塊拖到另一個區塊旁邊建立，拖分隔線調整欄寬（[並排](docs/columns.md)）。
 - **標題導覽**：筆記右側一條細線，每個標題（H1 到 H3）一個刻度，滑過或點它列出標題，點一個就跳過去。視窗夠寬時，標準寬的筆記可以把導覽釘在文字旁；在手機或窄於 768 px 的視窗，捲動時會出現標出目前位置的泡泡，點它開啟清單，筆記 ⋮ 選單裡的「標題導覽」也能開啟。
 - **知識資訊**：標題可以記下何時讀、一句結論、依據、最後驗證日，以及是否仍有效、待驗證或已過時，標題後面會有小狀態圖示（站台管理員決定要用哪些欄位、編輯依據的選項，也能新增文字、單選、日期、連結或成員的自訂欄位）；每個資料夾與空間各有一份索引（[知識資訊](docs/knowledge.md)、[索引](docs/knowledge.md#the-index)）。
@@ -92,7 +92,7 @@
 
 **現在就能用**
 
-- **MCP 端點**：`/api/mcp` 提供 Claude Code、Claude Desktop 與其他 MCP 用戶端最多二十八項工具，可以搜尋、逐段讀取、建立、編輯、改名、複製與搬移筆記，管理資料夾，把筆記移到垃圾桶與還原，讀取圖片，讀取與發表留言，列出提及與回覆的通知，列出筆記的參考資料與空間資料庫，以及加入與移除參考資料（[MCP](docs/mcp.md)）。
+- **MCP 端點**：`/api/mcp` 提供 Claude Code、Claude Desktop 與其他 MCP 用戶端最多二十九項工具，可以搜尋、逐段讀取、建立、編輯、改名、複製與搬移筆記，管理資料夾，把筆記移到垃圾桶與還原，讀取圖片，讀取與發表留言，列出提及與回覆的通知，列出筆記的參考資料與空間資料庫，以及加入與移除參考資料（[MCP](docs/mcp.md)）。
 - **以檔案讀寫筆記**：用 `open_notes_as_files`，有 shell 的 AI 助理可以把大量筆記下載成 Markdown 檔，再把改過的檔案送回；伺服器只寫入檔案改到的部分（[MCP](docs/mcp.md#open_notes_as_files)）。
 - **留言、@提及與通知**：能讀一篇筆記的人都可以留言，對整篇或對選取的段落，在筆記旁的面板裡；`@handle` 通知一個人，`@handle/label` 通知他的某個 agent，app 裡有鈴鐺，agent 用 `read_comments`、`post_comment` 與 `list_notifications`；有人把筆記分享給你、或分享給你的筆記你再也不能讀時，鈴鐺也會通知你（[留言](docs/comments.md)、[通知](docs/comments.md#notifications)）。
 - **瀏覽器通知**：鈴鐺有新通知時，瀏覽器也會跳出通知，就算沒有開著任何分頁；需要 HTTPS（[瀏覽器通知](docs/browser-notifications.md)）。
@@ -142,7 +142,8 @@
 - **登入**：帳號密碼，以及任意數量的 OpenID Connect 身分提供者（GitLab、Google 或其他），可設成首次登入時自動建立帳號，或設成唯一的登入方式；帳號密碼自行註冊（除非站台管理員關閉，否則開著）、邀請連結與一次性的密碼重設連結（[登入服務](docs/self-hosting.md#sign-in-providers)、[帳號](docs/self-hosting.md#accounts)）。
 - **頭貼**：上傳並裁切自己的照片，或使用身分提供者給的照片；它會顯示在你的帳號按鈕、筆記頂端的頭像，以及群組成員等清單裡你的名字旁邊。
 - **容量上限**：每個個人空間與群組都屬於一個儲存方案，可以限制附件的總大小，儲存頁面也會顯示筆記與版本歷史佔了多少空間（[容量上限](docs/self-hosting.md#storage-quotas)）。
-- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商，以及 18 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率等）（[站台限制](docs/self-hosting.md#site-limits)）。
+- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商、外掛（附件內文抽取）、內容（誰能執行 HTML 區塊裡的程式），以及 28 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率等）（[站台限制](docs/self-hosting.md#site-limits)）。
+- **附件內文抽取（選配）**：另一個容器讀出 PDF、Word、PowerPoint、Excel 與文字檔附件的文字，掃描的 PDF 頁面可用 OCR 版映像辨識，由伺服器存起來並納入搜尋，可以用附件裡的字找到筆記（[附件內文抽取](docs/self-hosting.md#attachment-text-extraction-optional)，英文）。
 - **手機版面**：視窗窄於 640 px 時，筆記清單就是首頁，筆記從右側滑入疊在清單上，對話框與選單從底部升起，螢幕鍵盤上方有編輯工具列；640 到 1279 px 時側邊欄是抽屜（[已知限制](docs/known-limitations/phone.md)）。
 - **安裝成 app**：把 Knotebook 加到手機或電腦的主畫面，或從 Chrome、Edge 安裝；和瀏覽器分頁一樣，它要連得到伺服器（[把 Knotebook 安裝成 app](docs/install-app.md)）。
 - **說明與功能導覽**：使用者選單的**說明**，或 Ctrl+/（Mac 為 ⌘/），會開啟在示範筆記上進行的功能導覽、最近三個版本的更新，以及知識資訊、參考資料、留言等功能的簡短說明（附完整說明連結）和快捷鍵（[說明與功能導覽](docs/feature-tour.md)）。
@@ -238,7 +239,8 @@ Claude Desktop 與其他用戶端怎麼接、每項工具做什麼，見 [MCP](d
 
 架設伺服器：
 
-- [自行架設指南](docs/self-hosting.md)：部署前提、反向代理與 TLS、環境變數、站台限制、登入服務、帳號、容量上限、App 映像、升級與回滾，以及疑難排解。
+- [自行架設指南](docs/self-hosting.md)：部署前提、反向代理與 TLS、環境變數、站台限制、登入服務、帳號、容量上限、附件內文抽取、App 映像、升級與回滾，以及疑難排解。
+- [自己寫抽取工具](docs/extractor-interface.md)：伺服器與附件內文抽取工具之間的 HTTP 介面，給想用自己的服務代替它的人（英文）。
 - [AI 快速動作](docs/ai.md)：在**站台管理 → AI 代理**設定 AI 供應商、模型與動作，以及這些動作在編輯器裡的行為。
 - [從備份還原筆記內容](docs/backup-restore.md)：從快照或 `pg_dump` 還原筆記內容。
 
@@ -262,4 +264,4 @@ Knotebook 與 GitLab、Google 沒有隸屬關係，也未獲其背書。登入�
 
 ## 授權
 
-MIT，見 [LICENSE](./LICENSE)。隨附的第三方元件（一個字型資源、KaTeX 字型、jsdiff、BlockNote、Lucide 圖示路徑）各有自己的授權，見 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+MIT，見 [LICENSE](./LICENSE)。隨附的第三方元件（一個字型資源、KaTeX 字型、jsdiff、BlockNote、Lucide 圖示路徑）各有自己的授權，見 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)；選配的抽取工具映像包含哪些元件也列在那裡。

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ERROR_CODES } from "./index.js";
 import {
   BUILTIN_ACTION_IDS, CONTINUE_WRITING_ACTION_ID, FOCUS_MAX_CODE_POINTS, INSTRUCT_ACTION_ID, INSTRUCTION_MAX_CODE_POINTS,
+  PERSONAL_AI_ACTIONS_MAX, PERSONAL_AI_ACTION_NAME_MAX,
   REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, TRANSLATE_ACTION_ID, aiActionKind, codePointLength, truncateCodePoints,
 } from "./ai.js";
 
@@ -37,6 +38,11 @@ describe("AI action constants (#263)", () => {
     expect(truncateCodePoints(emoji, 2)).toBe("😀😀");
     expect(truncateCodePoints("abc", 5)).toBe("abc");
     expect(truncateCodePoints("", 0)).toBe("");
+  });
+
+  it("personal action limits are 20 actions and 40-character names", () => {
+    expect(PERSONAL_AI_ACTIONS_MAX).toBe(20);
+    expect(PERSONAL_AI_ACTION_NAME_MAX).toBe(40);
   });
 
   it("error code instruct_preview_only is in ERROR_CODES", () => {

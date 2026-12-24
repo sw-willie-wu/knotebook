@@ -1,15 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { buildCollabTestApp, buildTestApp } from "./helpers.js";
+import { buildCollabTestApp, buildTestApp, testConfig } from "./helpers.js";
+import type { Db } from "../src/db/index.js";
+import { attachmentExtractions, attachmentSegments, noteReferences, noteSearchSections, spaceItems, uploads } from "../src/db/schema.js";
+import { ATTACHMENT_SOURCE } from "../src/notes/search-source.js";
 import { seedContent, seedTokenForUser } from "./editing-helpers.js";
 import { seedNote, seedUser } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
 import { seedIndexedNote, waitIndexed } from "./search-helpers.js";
-import { SEARCH_NOTES_DESCRIPTION_NO_READ, SEARCH_NOTES_DESCRIPTION_READ } from "../src/mcp/tools/search-notes.js";
 
 const PASSWORD = "correct-horse-battery";
-type Hit = { id: string; matchedOn: string; matches: Array<{ sectionId: string; heading: string; headingTruncated?: true; snippet: string }> } & Record<string, unknown>;
+const configured = { ...testConfig, extractor: { url: new URL("http://127.0.0.1:9"), secret: "s".repeat(40) } };
+type Attachment = { uploadId: string; name: string; kind: string; number: number; label?: string; machineRecognized?: true };
+type Match = { sectionId: string; heading: string; headingTruncated?: true; snippet: string; attachment?: Attachment; reference?: { itemId: string; name: string } };
+type Hit = { id: string; matchedOn: string; matches: Match[] } & Record<string, unknown>;
 
 async function call(app: FastifyInstance, token: string, name: string, args: unknown) {
   const res = await mcpPost(app, rpc("tools/call", { name, arguments: args }), { token });
@@ -21,9 +26,9 @@ async function call(app: FastifyInstance, token: string, name: string, args: unk
 }
 const hitsOf = (p: Record<string, unknown>) => p.notes as Hit[];
 
-type Described = { description?: string };
-type MatchSchema = { properties: { sectionId: Described } };
-type HitSchema = { properties: { matchedOn: Described; matches: Described & { items: MatchSchema } } };
+type Described = { description?: string; properties?: Record<string, Described> };
+type MatchSchema = { properties: Record<"sectionId" | "heading" | "headingTruncated" | "snippet" | "matchedTerms" | "reference" | "attachment", Described> };
+type HitSchema = { properties: { matchedOn: Described; matchedTerms: Described; matches: Described & { items: MatchSchema } } };
 interface ListedTool {
   name: string;
   description: string;
@@ -37,39 +42,104 @@ async function toolsList(app: FastifyInstance, token: string) {
   return { body: res.body, tools: res.json().result.tools as ListedTool[] };
 }
 
-describe("verbatim descriptions (two deployment shapes)", () => {
-  it("with collab (read tools present): description, query and sectionId descriptions are verbatim; the old sentence is absent", async () => {
-    const ctx = await buildCollabTestApp();
-    const u = await ctx.createUser({ email: `m8-${randomUUID()}@example.com`, password: PASSWORD });
-    const { token } = await seedTokenForUser(ctx.db, u.id, "notes:read");
-    const { body, tools } = await toolsList(ctx.app, token);
-    const t = tools.find(x => x.name === "search_notes")!;
-    expect(t.description).toBe(SEARCH_NOTES_DESCRIPTION_READ);
-    expect(SEARCH_NOTES_DESCRIPTION_READ).toBe(
-      "Find notes among the ones you can see by text in their title or body. Matching is case-insensitive and literal. Separate keywords with spaces (there is no word segmentation, so CJK keywords need spaces too) and put a phrase in double quotes; up to 8 keywords. By default a note must contain every keyword, each in its title or body; set `keywords` to `any` to match any of them. Notes whose title matches come first — exact titles, then titles that start with your text, then the rest — then notes that match only in the body; with several keywords, notes containing more of them come first. A body match lists up to 3 sections, those containing the most keywords first and then in document order, each with an excerpt near the first hit; pass a `sectionId` to read_note_section. `matches` can be empty for a body match; read the note's outline then. Saved changes are usually searchable within seconds, but right after an upgrade older notes may match by title only for a while. Attachments are not searched.",
-    );
-    expect(t.inputSchema.properties.query.description).toBe("Keywords to look for in note titles and body text, separated by spaces; a phrase in double quotes is one keyword. Matched literally — `%` and `_` are not wildcards.");
-    expect(t.inputSchema.properties.keywords).toMatchObject({ enum: ["all", "any"], description: "`all` (default): a note must contain every keyword. `any`: at least one, notes with more keywords first." });
-    const item = t.outputSchema.properties.notes.items.properties;
-    expect(item.matches.items.properties.sectionId.description).toBe("Pass this to read_note_section.");
-    expect(item.matchedOn.description).toBe("Whether your text was found in the title, the body, or both.");
-    expect(t.outputSchema.properties.matchesTruncated.description).toBe("Present when some matches were left out to keep this reply small. Ask for fewer notes with `limit`.");
-    expect(body).not.toContain("Searches note titles only");
-  });
+const HEAD =
+  "Find notes among the ones you can see by text in their title or body. Matching is case-insensitive and literal. Separate keywords with spaces (there is no word segmentation, so CJK keywords need spaces too) and put a phrase in double quotes; up to 8 keywords. By default a note must contain every keyword, each in its title or body; set `keywords` to `any` to match any of them. Notes whose title matches come first — exact titles, then titles that start with your text, then the rest — then notes that match only in the body; with several keywords, notes containing more of them come first. ";
+const SCOPE_UNCONFIGURED = "Also matches the names of library files the note references in its own space; such a match counts as a body match. Attachments are not searched. ";
+const SCOPE_CONFIGURED =
+  "Also searches the text extracted from the note's attachments and the names of library files it references in its own space; such a match counts as a body match. Read an attachment match with read_note_attachment. ";
+const VARIANTS = [
+  {
+    name: "with collab, not configured",
+    build: () => buildCollabTestApp(),
+    description:
+      HEAD + SCOPE_UNCONFIGURED +
+      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then referenced file names, each with an excerpt near the first hit; pass a note section's `sectionId` to read_note_section. `matches` can be empty for a body match; read the note's outline then. Saved changes are usually searchable within seconds, but right after an upgrade older notes may match by title only for a while.",
+    sectionId: "For a note section, pass this to read_note_section. `_refs`: a referenced library file's name matched; list_note_references lists them.",
+    heading: "The section's heading, cut at 200 characters as written in JSON. Empty for `_top` and `_refs`.",
+    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name counts as the body).",
+  },
+  {
+    name: "with collab, configured",
+    build: () => buildCollabTestApp({ config: configured }),
+    description:
+      HEAD + SCOPE_CONFIGURED +
+      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then attachments, then referenced file names, each with an excerpt near the first hit; pass a note section's `sectionId` to read_note_section. `matches` can be empty for a body match; read the note's outline then. Saved changes are usually searchable within seconds (an attachment's text once extracted), but right after an upgrade older notes may match by title only for a while.",
+    sectionId: "For a note section, pass this to read_note_section; with `attachment`, pass it to read_note_attachment as `section_id`. `_refs`: a referenced library file's name matched; list_note_references lists them.",
+    heading: "The section's heading or attachment part's label, cut at 200 characters as written in JSON. Empty for `_top`, `_refs` and an unlabelled attachment part.",
+    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name or an attachment's text counts as the body).",
+  },
+  {
+    name: "without collab, not configured",
+    build: () => buildTestApp(),
+    description:
+      HEAD + SCOPE_UNCONFIGURED +
+      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then referenced file names, each with an excerpt near the first hit; `matches` can be empty for a body match.",
+    sectionId: "For a note section, the section's id. `_refs`: a referenced library file's name matched; list_note_references lists them.",
+    heading: "The section's heading, cut at 200 characters as written in JSON. Empty for `_top` and `_refs`.",
+    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name counts as the body).",
+  },
+  {
+    name: "without collab, configured",
+    build: () => buildTestApp({ config: configured }),
+    description:
+      HEAD + SCOPE_CONFIGURED +
+      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then attachments, then referenced file names, each with an excerpt near the first hit; `matches` can be empty for a body match.",
+    sectionId: "For a note section, the section's id; with `attachment`, pass it to read_note_attachment as `section_id`. `_refs`: a referenced library file's name matched; list_note_references lists them.",
+    heading: "The section's heading or attachment part's label, cut at 200 characters as written in JSON. Empty for `_top`, `_refs` and an unlabelled attachment part.",
+    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name or an attachment's text counts as the body).",
+  },
+] as const;
 
-  it("without collab: description and sectionId descriptions are another version, not containing read_note_section / outline / seconds", async () => {
-    const { app, db } = await buildTestApp();
-    const u = await seedUser(db);
-    const { token } = await seedTokenForUser(db, u.id, "notes:read");
-    const { tools } = await toolsList(app, token);
-    const t = tools.find(x => x.name === "search_notes")!;
-    expect(t.description).toBe(SEARCH_NOTES_DESCRIPTION_NO_READ);
-    expect(SEARCH_NOTES_DESCRIPTION_NO_READ).toBe(
-      "Find notes among the ones you can see by text in their title or body. Matching is case-insensitive and literal. Separate keywords with spaces (there is no word segmentation, so CJK keywords need spaces too) and put a phrase in double quotes; up to 8 keywords. By default a note must contain every keyword, each in its title or body; set `keywords` to `any` to match any of them. Notes whose title matches come first — exact titles, then titles that start with your text, then the rest — then notes that match only in the body; with several keywords, notes containing more of them come first. A body match lists up to 3 sections, those containing the most keywords first and then in document order, each with an excerpt near the first hit; `matches` can be empty for a body match. Attachments are not searched.",
-    );
-    for (const banned of ["read_note_section", "outline", "seconds"]) expect(t.description).not.toContain(banned);
-    expect(t.outputSchema.properties.notes.items.properties.matches.items.properties.sectionId.description).toBe("The section's id.");
-  });
+describe("four description variants", () => {
+  for (const v of VARIANTS) {
+    it(`${v.name}: description and every match field's description are verbatim`, async () => {
+      const ctx = await v.build();
+      const u = await seedUser(ctx.db);
+      const { token } = await seedTokenForUser(ctx.db, u.id, "notes:read");
+      const { tools } = await toolsList(ctx.app, token);
+      const t = tools.find(x => x.name === "search_notes")!;
+      const schemaText = JSON.stringify(t);
+      const isConfigured = v.name.endsWith(", configured");
+      const hasCollab = v.name.startsWith("with collab");
+
+      expect(t.description).toBe(v.description);
+      expect(t.description.startsWith("Find notes among the ones you can see by text in their title or body. ")).toBe(true);
+      expect(t.description).toContain("counts as a body match");
+      expect(t.description).not.toContain("pass a `sectionId` to read_note_section");
+      expect(t.inputSchema.properties.query.description).toBe("Keywords to look for in note titles and body text, separated by spaces; a phrase in double quotes is one keyword. Matched literally — `%` and `_` are not wildcards.");
+      expect(t.inputSchema.properties.keywords).toMatchObject({ enum: ["all", "any"], description: "`all` (default): a note must contain every keyword. `any`: at least one, notes with more keywords first." });
+
+      const item = t.outputSchema.properties.notes.items.properties;
+      const match = item.matches.items.properties;
+      expect(match.sectionId.description).toBe(v.sectionId);
+      expect(match.sectionId.description!.startsWith("For a note section")).toBe(true);
+      expect(match.heading.description).toBe(v.heading);
+      expect(match.headingTruncated.description).toBe("Present only when `heading` was cut.");
+      expect(match.snippet.description).toBe("An excerpt near the first hit, cut at 160 characters as written in JSON.");
+      expect(match.matchedTerms.description).toBe("Only with several keywords: the ones this match contains.");
+      expect(match.reference.description).toBe("For `_refs`: the referenced library file.");
+      expect(Object.keys(match.reference.properties!)).toEqual(["itemId", "name"]);
+      expect(item.matchedOn.description).toBe(v.matchedOn);
+      expect(item.matches.description).toBe("Up to 3 places that contain your text, in the order the tool description gives. Empty when `matchedOn` is `title`, and can be empty for a body match.");
+      expect(item.matchedTerms.description).toBe("Only with several keywords: the ones this note contains, in its title or body.");
+      expect(t.outputSchema.properties.matchesTruncated.description).toBe("Present when some matches were left out to keep this reply small. Ask for fewer notes with `limit`.");
+      for (const old of ["Pass this to read_note_section.", "The section's id."]) expect(match.sectionId.description!.startsWith(old)).toBe(false);
+
+      if (isConfigured) {
+        expect(t.description).not.toContain("Attachments are not searched.");
+        expect(match.attachment.description).toBe("For a match in an attachment.");
+        expect(Object.keys(match.attachment.properties!)).toEqual(["uploadId", "name", "kind", "number", "label", "machineRecognized"]);
+        expect(match.attachment.properties!.machineRecognized!.description).toBe("Recognised by OCR; may contain errors.");
+        expect(tools.some(x => x.name === "read_note_attachment")).toBe(true);
+      } else {
+        expect(t.description).toContain("Attachments are not searched.");
+        expect(match.attachment).toBeUndefined();
+        expect(schemaText).not.toContain("read_note_attachment");
+        expect(schemaText).not.toContain("attachment's");
+      }
+      if (!hasCollab) for (const banned of ["read_note_section", "outline", "seconds"]) expect(schemaText).not.toContain(banned);
+    });
+  }
 });
 
 describe("MCP layer", () => {
@@ -172,5 +242,121 @@ describe("#399 several keywords", () => {
       expect(r.isError).toBe(true);
       expect(r.structuredContent).toEqual({ code: "invalid_body", message: "Give 1 to 8 keywords: separate them with spaces, or put a phrase in double quotes." });
     }
+  });
+});
+
+describe("attachment and reference matches (#664)", () => {
+  async function seedAttachment(
+    db: Db,
+    noteId: string,
+    seg: { text: string; label?: string; source?: "text_layer" | "ocr"; number?: number },
+    fileName = "report.pdf",
+  ): Promise<string> {
+    const [u] = await db.insert(uploads).values({ noteId, mime: "application/pdf", size: 1000, fileName }).returning({ id: uploads.id });
+    const uploadId = u!.id;
+    const number = seg.number ?? 2;
+    await db.insert(attachmentExtractions).values({ uploadId, status: "done", extractorVersion: 1, flavor: "standard", toolRelease: "0.22.0", extractedAt: new Date() });
+    await db.insert(attachmentSegments).values({ uploadId, ord: 0, kind: "page", number, label: seg.label ?? "", format: "text", source: seg.source ?? "text_layer", text: seg.text });
+    await db.insert(noteSearchSections).values({ noteId, sourceKind: ATTACHMENT_SOURCE, sourceId: uploadId, sectionId: `p${number}`, ord: 0, heading: seg.label ?? "", body: seg.text });
+    return uploadId;
+  }
+
+  async function seedReference(db: Db, noteId: string, space: { ownerId: string } | { groupId: string }, fileName: string): Promise<string> {
+    const [i] = await db.insert(spaceItems).values({ ...space, kind: "file", fileName, mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
+    await db.insert(noteReferences).values({ noteId, targetItemId: i!.id });
+    return i!.id;
+  }
+
+  /** Every field a match carries must be declared in this server's output schema, or a client drops or rejects it. */
+  async function expectDeclared(app: FastifyInstance, token: string, matches: Match[]): Promise<void> {
+    const t = (await toolsList(app, token)).tools.find(x => x.name === "search_notes")!;
+    const declared = t.outputSchema.properties.notes.items.properties.matches.items.properties;
+    for (const m of matches) {
+      for (const key of Object.keys(m)) expect(Object.keys(declared), key).toContain(key);
+      for (const nested of ["attachment", "reference"] as const) {
+        const value = m[nested];
+        if (value !== undefined) for (const key of Object.keys(value)) expect(Object.keys(declared[nested].properties!), `${nested}.${key}`).toContain(key);
+      }
+    }
+  }
+
+  it("configured: an attachment hit carries attachment, and its uploadId and sectionId read that part with read_note_attachment", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p", text: "nothing here" }]);
+    const scan = await seedAttachment(db, n.id, { text: "scanned quokkaword text", source: "ocr", label: "Cover", number: 3 });
+    const hit = hitsOf(await call(app, token, "search_notes", { query: "quokkaword" })).find(h => h.id === n.id)!;
+    expect(hit.matchedOn).toBe("body");
+    const m = hit.matches[0]!;
+    expect(m).toMatchObject({ sectionId: "p3", heading: "Cover" });
+    expect(m.snippet).toContain("quokkaword");
+    expect(m.attachment).toEqual({ uploadId: scan, name: "report.pdf", kind: "page", number: 3, label: "Cover", machineRecognized: true });
+    expect(m).not.toHaveProperty("reference");
+    await expectDeclared(app, token, hit.matches);
+
+    const read = await call(app, token, "read_note_attachment", { note_id: n.id, upload_id: m.attachment!.uploadId, section_id: m.sectionId });
+    expect(read.part).toMatchObject({ id: "p3", machineRecognized: true, text: "scanned quokkaword text" });
+
+    const layer = await seedAttachment(db, n.id, { text: "typed zebraword text", number: 1 });
+    const t = hitsOf(await call(app, token, "search_notes", { query: "zebraword" })).find(h => h.id === n.id)!.matches[0]!;
+    expect(t.attachment).toEqual({ uploadId: layer, name: "report.pdf", kind: "page", number: 1 });
+  });
+
+  it("configured: an attachment's name and label are cut at 200 characters as written in JSON", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p", text: "nothing here" }]);
+    await seedAttachment(db, n.id, { text: "longlabelword", label: '"'.repeat(300) }, `${'"'.repeat(196)}.pdf`);
+    const m = hitsOf(await call(app, token, "search_notes", { query: "longlabelword" })).find(h => h.id === n.id)!.matches[0]!;
+    expect(m.heading).toBe('"'.repeat(100));
+    expect(m.headingTruncated).toBe(true);
+    expect(m.attachment!.label).toBe('"'.repeat(100));
+    expect(JSON.stringify(m.attachment!.name).length - 2).toBeLessThanOrEqual(200);
+    expect(m.attachment!.name.startsWith('"'.repeat(90))).toBe(true);
+  });
+
+  it("not configured: no attachment field, and a word only in an attachment is not a hit", async () => {
+    const { app, db } = await buildTestApp();
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "kappa plain", [{ id: "p", text: "kappa body" }]);
+    await seedAttachment(db, n.id, { text: "kappa and quokkaword" });
+    expect(hitsOf(await call(app, token, "search_notes", { query: "quokkaword" }))).toEqual([]);
+    const hit = hitsOf(await call(app, token, "search_notes", { query: "kappa" })).find(h => h.id === n.id)!;
+    expect(hit.matches.length).toBeGreaterThan(0);
+    for (const m of hit.matches) expect(m).not.toHaveProperty("attachment");
+    await expectDeclared(app, token, hit.matches);
+  });
+
+  it("reference hit in both: sectionId _refs, empty heading, reference with the itemId list_note_references gives", async () => {
+    for (const config of [testConfig, configured]) {
+      const { app, db } = await buildTestApp({ config });
+      const u = await seedUser(db);
+      const { token } = await seedTokenForUser(db, u.id, "notes:read");
+      const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p", text: "nothing here" }]);
+      const item = await seedReference(db, n.id, { ownerId: u.id }, "Quarterly Refword.pdf");
+      const hit = hitsOf(await call(app, token, "search_notes", { query: "refword" })).find(h => h.id === n.id)!;
+      expect(hit.matchedOn).toBe("body");
+      expect(hit.matches).toEqual([{ sectionId: "_refs", heading: "", snippet: "Quarterly Refword.pdf", reference: { itemId: item, name: "Quarterly Refword.pdf" } }]);
+      await expectDeclared(app, token, hit.matches);
+      const refs = (await call(app, token, "list_note_references", { note_id: n.id })).references as Array<{ itemId?: string }>;
+      expect(refs.map(r => r.itemId)).toContain(item);
+    }
+  });
+
+  it("a cross-space reference never appears in matches of a note that matches otherwise", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const [u, bob] = await Promise.all([seedUser(db), seedUser(db)]);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p", text: "a crossword here" }]);
+    await seedReference(db, n.id, { ownerId: bob.id }, "crossword-secret.pdf");
+    await seedReference(db, n.id, { ownerId: u.id }, "crossword-own.pdf");
+    const hit = hitsOf(await call(app, token, "search_notes", { query: "crossword" })).find(h => h.id === n.id)!;
+    const names = hit.matches.map(m => m.reference?.name);
+    expect(names).toContain("crossword-own.pdf");
+    expect(names).not.toContain("crossword-secret.pdf");
+    expect(JSON.stringify(hit)).not.toContain("crossword-secret");
   });
 });

@@ -264,8 +264,10 @@
       "groups": "群組",
       "storage": "儲存方案",
       "ai": "AI 代理",
+      "plugins": "外掛",
       "auth": "登入",
       "knowledgeFields": "知識欄位",
+      "content": "內容",
       "limits": "站台限制"
     }
   },
@@ -369,6 +371,7 @@
       "login": "登入",
       "authorization": "授權",
       "groups": "群組",
+      "aiActions": "我的 AI 動作",
       "references": "參考資料",
       "storage": "儲存空間",
       "about": "關於"
@@ -636,6 +639,8 @@
     "tag_not_found": "這個標籤已經不存在。",
     "invalid_tags": "這個標籤已無法使用。",
     "merge_same_tag": "請選另一個標籤來合併。",
+    "ai_action_limit": "已存的 AI 動作已達上限，請先刪除一個再新增。",
+    "ai_action_name_taken": "你已經有同名的 AI 動作。",
     "invalid_knowledge": "那段文字裡的知識註解格式不對，所以沒有改動。",
     "knowledge_key_invalid": "這個選項的 key 不合格式。請用小寫英文字母、數字與連字號，且不能用保留字。",
     "knowledge_key_taken": "有兩個選項的 key 相同。",
@@ -651,6 +656,8 @@
     "invalid_title": "連結標題最多 {{linkTitleMax}} 字元。",
     "reference_gone": "這筆變更加入的參考已經被移除，沒有東西可以撤回。",
     "cannot_restore": "無法加回被移除的參考：項目已不存在或不在這個空間、你沒有權限、這篇已參考它，或已達 {{maxNoteReferences}} 筆參考。",
+    "ocr_unavailable": "無法辨識掃描頁：OCR 已關閉，或抽取工具的映像沒有 OCR。",
+    "not_extracted": "這個檔案沒有可用的抽取文字。",
     "fallback": "發生未預期的錯誤。"
   }
 }

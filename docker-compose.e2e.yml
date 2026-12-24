@@ -11,6 +11,8 @@ services:
       ADMIN_EMAIL: admin@e2e.local
       ADMIN_PASSWORD: e2e-admin-password
       KNOTEBOOK_E2E_TEST_HOOKS: "1" # #272：自動存版等待可壓成秒（PUBLIC_URL 是 localhost 才生效；只給 e2e 疊）
+      EXTRACTOR_URL: http://extractor:8080
+      EXTRACTOR_SECRET: &extractor-secret "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
     ports: !override
       - "127.0.0.1:${E2E_PORT:-3100}:3000"
   db:
@@ -27,3 +29,18 @@ services:
     build: { context: ./e2e, dockerfile: Dockerfile.stub }
     command: ["node", "stubs/ai-stub.mjs"]
     # 只有 app 容器需要打它，不發布 host port
+  # The base service's network, read-only root and limits stay, so e2e goes through the same internal network as a real install.
+  extractor:
+    image: !reset null
+    profiles: !reset []
+    build: !override { context: ./e2e, dockerfile: Dockerfile.stub }
+    command: ["node", "stubs/extractor-stub.mjs"]
+    environment:
+      # Pinned: the base's ${EXTRACTOR_SECRET:-} is empty in CI, and the stub refuses every request without a secret.
+      EXTRACTOR_SECRET: *extractor-secret
+    # The real image carries its own HEALTHCHECK; this one lets `up --wait` see the stub listening.
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(8080, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

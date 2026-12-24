@@ -64,6 +64,9 @@ const PersonalTagsSection = lazy(() =>
 const PersonalReferencesSection = lazy(() =>
   import("./settings/SpaceLibrarySection").then(m => ({ default: m.PersonalReferencesSection })),
 );
+const PersonalAiActionsSection = lazy(() =>
+  import("./settings/PersonalAiActionsSection").then(m => ({ default: m.PersonalAiActionsSection })),
+);
 const SettingsGroupsOverview = lazy(() =>
   import("./settings/SettingsGroupsOverview").then(m => ({ default: m.SettingsGroupsOverview })),
 );
@@ -93,7 +96,9 @@ const AdminGroupsSection = lazy(() => import("./components/admin/AdminSections")
 const AdminLoginSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminLoginSection })));
 const AdminStorageSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminStorageSection })));
 const AdminAiSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminAiSection })));
+const AdminPluginsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminPluginsSection })));
 const AdminKnowledgeFieldsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminKnowledgeFieldsSection })));
+const AdminContentSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminContentSection })));
 const AdminLimitsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminLimitsSection })));
 
 // `key={chunk}`: sibling routes share element type and position, so React would reuse one boundary and carry its
@@ -306,6 +311,7 @@ export function AppRoutes() {
               {/* Personal storage usage. */}
               <Route path="/settings/storage" element={<SettingsStorageUsageSection />} />
               <Route path="/settings/tags" element={<PersonalTagsSection />} />
+              <Route path="/settings/ai-actions" element={<PersonalAiActionsSection />} />
               <Route path="/settings/references" element={<PersonalReferencesSection />} />
               {/* Read-only, any logged-in user. */}
               <Route path="/settings/groups" element={<SettingsGroupsOverview />} />
@@ -333,7 +339,9 @@ export function AppRoutes() {
                 <Route path="/admin/login" element={<AdminLoginSection />} />
                 <Route path="/admin/storage" element={<AdminStorageSection />} />
                 <Route path="/admin/ai" element={<AdminAiSection />} />
+                <Route path="/admin/plugins" element={<AdminPluginsSection />} />
                 <Route path="/admin/knowledge-fields" element={<AdminKnowledgeFieldsSection />} />
+                <Route path="/admin/content" element={<AdminContentSection />} />
                 <Route path="/admin/limits" element={<AdminLimitsSection />} />
               </Route>
               <Route path="/admin/*" element={<Navigate to="/admin/users" replace />} />

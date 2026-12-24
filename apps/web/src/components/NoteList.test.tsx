@@ -1288,6 +1288,7 @@ describe("note row more menu", () => {
       state: { phase: "connected", role: "editor" },
       leavingRef,
       openEdits,
+      openReferences: () => {},
     });
 
     let menu = await openRowMenu(await ownerRowTrigger());
@@ -1315,6 +1316,7 @@ describe("note row more menu", () => {
       state: { phase: "connected", role: "owner" },
       leavingRef,
       openEdits,
+      openReferences: () => {},
     });
 
     let menu = await openRowMenu(await ownerRowTrigger());

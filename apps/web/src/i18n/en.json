@@ -264,8 +264,10 @@
       "groups": "Groups",
       "storage": "Storage plans",
       "ai": "AI agents",
+      "plugins": "Plugins",
       "auth": "Sign-in",
       "knowledgeFields": "Knowledge fields",
+      "content": "Content",
       "limits": "Site limits"
     }
   },
@@ -369,6 +371,7 @@
       "login": "Sign-in",
       "authorization": "Authorization",
       "groups": "Groups",
+      "aiActions": "My AI actions",
       "references": "References",
       "storage": "Storage",
       "about": "About"
@@ -636,6 +639,8 @@
     "tag_not_found": "That tag no longer exists.",
     "invalid_tags": "That tag is no longer available.",
     "merge_same_tag": "Pick a different tag to merge into.",
+    "ai_action_limit": "You've reached the limit of saved AI actions. Delete one before adding another.",
+    "ai_action_name_taken": "You already have a saved AI action with that name.",
     "invalid_knowledge": "A knowledge comment in that text is not valid, so nothing was changed.",
     "knowledge_key_invalid": "That option key is not valid. Use lowercase letters, digits and hyphens, and avoid reserved words.",
     "knowledge_key_taken": "Two options have the same key.",
@@ -651,6 +656,8 @@
     "invalid_title": "Link titles can be at most {{linkTitleMax}} characters.",
     "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
     "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",
+    "ocr_unavailable": "Scanned pages can't be recognised: OCR is turned off, or the extractor image has no OCR.",
+    "not_extracted": "No extracted text is available for this file.",
     "fallback": "An unexpected error occurred."
   }
 }

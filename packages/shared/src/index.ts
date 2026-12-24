@@ -58,3 +58,4 @@ export * from "./knowledge-index.js";
 export * from "./comments.js";
 export * from "./push.js";
 export * from "./references.js";
+export * from "./extraction.js";
