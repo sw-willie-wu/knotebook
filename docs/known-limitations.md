@@ -596,6 +596,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [AI quick-action requests are rate-limited to 30 per user per minute by default (a site admin can lower it), in-memory.](./known-limitations/ai.md)
 - [AI quick actions round-trip your note content through Markdown, which can lose fidelity.](./known-limitations/ai.md)
 - [Anthropic responses are capped at 4096 output tokens (`max_tokens`), with no error on truncation.](./known-limitations/ai.md)
+- [A saved AI action's name can be made only of invisible characters.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

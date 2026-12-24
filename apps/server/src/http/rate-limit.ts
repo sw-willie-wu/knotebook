@@ -179,6 +179,10 @@ export const FAVORITE_LIMIT = { limit: 600, windowMs: 60_000 } as const;
 // Charged only after authorization; 400s and 404s before it don't count. Fixed, not site-adjustable.
 export const TAG_LIMIT = { limit: 600, windowMs: 60_000 } as const;
 
+// Writes to saved AI actions (GET isn't charged), after body validation. Not shared with `ai`: managing saved actions must not eat the quota for running them.
+// 120 because moving the last of 20 actions to the top one step at a time is 19 requests. Fixed, not site-adjustable.
+export const PERSONAL_AI_ACTION_LIMIT = { limit: 120, windowMs: 60_000 } as const;
+
 // Posting or editing a comment (web, REST and MCP `post_comment`). Not shared with `edit`: comments are not note content.
 // Charged after authorization and schema validation, so 404s and schema 400s don't count, but a body refused inside the transaction (empty, over
 // the cap, NUL, bad replyToId or anchor) does. Fixed, not site-adjustable.

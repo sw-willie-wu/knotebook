@@ -2,7 +2,7 @@ import type { SiteLimitKey } from "@knotebook/shared";
 import type { SiteLimits } from "../site-limits/store.js";
 import {
   AI_LIMIT, AUTHORIZE_LIMIT, AVATAR_REFRESH_LIMIT, BEARER_MISS_LIMIT, COLLAB_TOKEN_LIMIT, COMMENT_LIMIT, COMMENT_READ_LIMIT, CONTENT_READ_LIMIT, DCR_LIMIT, EDIT_LIMIT, FAVORITE_LIMIT, FixedWindowLimiter, FOLDER_LIMIT,
-  OIDC_LIMIT, ONE_TIME_LINK_ATTEMPT_LIMIT, ONE_TIME_LINK_MISS_LIMIT, PAT_CREATE_LIMIT, PUBLIC_LINK_LIMIT, PUBLIC_MISS_LIMIT, PUBLIC_NOTE_LIMIT,
+  OIDC_LIMIT, ONE_TIME_LINK_ATTEMPT_LIMIT, ONE_TIME_LINK_MISS_LIMIT, PAT_CREATE_LIMIT, PERSONAL_AI_ACTION_LIMIT, PUBLIC_LINK_LIMIT, PUBLIC_MISS_LIMIT, PUBLIC_NOTE_LIMIT,
   PUBLIC_UPLOAD_LIMIT, PUBLIC_WIDTH_LIMIT, REGISTER_LIMIT, SEARCH_LIMIT, SLUG_PATCH_LIMIT, TAG_LIMIT, TOKEN_ENDPOINT_LIMIT, TOKEN_READ_LIMIT, TOKEN_RENAME_LIMIT,
   TOKEN_WRITE_LIMIT, TRANSFER_EXPORT_LIMIT, TRANSFER_WRITE_LIMIT, UPLOAD_LIMIT, USER_SUGGEST_LIMIT,
 } from "./rate-limit.js";
@@ -37,6 +37,7 @@ export type Limiters = {
   folder: FixedWindowLimiter;
   favorite: FixedWindowLimiter;
   tag: FixedWindowLimiter;
+  personalAiAction: FixedWindowLimiter;
   comment: FixedWindowLimiter;
   commentRead: FixedWindowLimiter;
   register: FixedWindowLimiter;
@@ -102,6 +103,7 @@ export function buildFixedLimiters(): FixedLimiters {
     folder: new FixedWindowLimiter(FOLDER_LIMIT),
     favorite: new FixedWindowLimiter(FAVORITE_LIMIT),
     tag: new FixedWindowLimiter(TAG_LIMIT),
+    personalAiAction: new FixedWindowLimiter(PERSONAL_AI_ACTION_LIMIT),
     comment: new FixedWindowLimiter(COMMENT_LIMIT),
     commentRead: new FixedWindowLimiter(COMMENT_READ_LIMIT),
     register: new FixedWindowLimiter(REGISTER_LIMIT),
