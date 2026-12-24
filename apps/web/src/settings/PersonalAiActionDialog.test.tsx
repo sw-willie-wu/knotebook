@@ -83,4 +83,21 @@ describe("PersonalAiActionDialog", () => {
     expect(within(blank).getByLabelText("Name")).toHaveValue("");
     expect(within(blank).getByLabelText("Instruction")).toHaveValue("");
   });
+
+  it("with a fixed instruction only the name is editable and the instruction is shown as text", async () => {
+    const onSaved = vi.fn();
+    const { fetchMock, onOpenChange } = renderDialog({ fixedInstruction: "rewrite <b>as</b> a list", onSaved });
+    const dialog = await screen.findByRole("dialog", { name: "Save as my AI action" });
+    expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("");
+    expect(within(dialog).getByRole("group", { name: "Instruction" })).toHaveTextContent("rewrite <b>as</b> a list");
+    expect(dialog.querySelector("b")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "List it" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(String(post[1]?.body))).toEqual({ name: "List it", instruction: "rewrite <b>as</b> a list" });
+  });
 });

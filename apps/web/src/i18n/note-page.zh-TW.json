@@ -190,6 +190,8 @@
       "send": "送出",
       "instructLabel": "你的指令",
       "personalGroup": "我的動作",
+      "saveInstruction": "存成我的動作",
+      "instructionSaved": "已存成我的動作",
       "streaming": "產生中…",
       "cancel": "取消",
       "stale": "原文已變更。"

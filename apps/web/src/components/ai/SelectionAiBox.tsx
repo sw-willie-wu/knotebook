@@ -285,6 +285,7 @@ export function SelectionAiBox() {
   }, [state, editor]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented) return; // A Radix layer already handled this Esc; React still delivers it through the dialog's portal while the phone sheet animates closed.
     if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
     event.preventDefault(); // NotePage's page-wide Esc ignores defaultPrevented events
     event.stopPropagation();

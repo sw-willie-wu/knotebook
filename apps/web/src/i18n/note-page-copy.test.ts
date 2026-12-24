@@ -90,6 +90,7 @@ const NOTE_PAGE_ONLY = new Set([
   "src/components/ShareDialog.tsx",
   "src/components/TitleInput.tsx",
   "src/components/ai/AiSession.tsx",
+  "src/components/ai/SaveInstructionButton.tsx",
   "src/components/ai/SelectionAiBox.tsx",
   "src/components/ai/SelectionAiResult.tsx",
   "src/components/ai/use-ai-overlay-host.ts",

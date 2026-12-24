@@ -190,6 +190,8 @@
       "send": "Send",
       "instructLabel": "Your instruction",
       "personalGroup": "My actions",
+      "saveInstruction": "Save as my action",
+      "instructionSaved": "Saved to my actions",
       "streaming": "Generating…",
       "cancel": "Cancel",
       "stale": "The original text has changed since this was opened."

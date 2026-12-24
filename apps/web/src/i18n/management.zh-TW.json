@@ -843,6 +843,7 @@
       "add": "新增動作",
       "addTitle": "新增 AI 動作",
       "editTitle": "編輯 AI 動作",
+      "saveTitle": "存成我的 AI 動作",
       "name": "名稱",
       "nameHint": "顯示在 AI 框的按鈕上，最多 40 個字。",
       "instruction": "指示",

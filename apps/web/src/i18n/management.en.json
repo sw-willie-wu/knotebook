@@ -843,6 +843,7 @@
       "add": "Add action",
       "addTitle": "Add an AI action",
       "editTitle": "Edit AI action",
+      "saveTitle": "Save as my AI action",
       "name": "Name",
       "nameHint": "Shown on its button in the AI box. Up to 40 characters.",
       "instruction": "Instruction",

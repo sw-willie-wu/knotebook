@@ -5,6 +5,7 @@ import type { AiPreview } from "@/ai/preview";
 import { Button } from "@/components/ui/button";
 import { VersionsLazyBoundary } from "@/components/versions/VersionsLazyBoundary";
 import { useAiSession, type AiSessionState } from "./AiSession";
+import { SaveInstructionButton } from "./SaveInstructionButton";
 import { SelectionAiIgnored } from "./SelectionAiIgnored";
 import { useAiOverlayHost } from "./use-ai-overlay-host";
 
@@ -94,6 +95,7 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
           </>
         ) : (
           <>
+            <SaveInstructionButton request={state.request} />
             {anchorOk && (
               <Button
                 type="button"

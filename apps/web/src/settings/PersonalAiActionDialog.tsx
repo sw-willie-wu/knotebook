@@ -40,27 +40,42 @@ function cutName(value: string): string {
   return truncateCodePoints(value.normalize("NFC"), PERSONAL_AI_ACTION_NAME_MAX);
 }
 
-function PersonalAiActionForm({ action, onDone }: { action: PersonalAiActionDto | undefined; onDone: () => void }) {
+function PersonalAiActionForm({
+  action,
+  fixedInstruction,
+  onSaved,
+  onDone,
+}: {
+  action: PersonalAiActionDto | undefined;
+  fixedInstruction: string | undefined;
+  onSaved: (() => void) | undefined;
+  onDone: () => void;
+}) {
   const { t } = useTranslation();
   const createAction = useCreatePersonalAiAction();
   const patchAction = usePatchPersonalAiAction();
   const [name, setName] = useState(action?.name ?? "");
   const [instruction, setInstruction] = useState(action?.instruction ?? "");
+  const saving = fixedInstruction !== undefined;
   const [error, setError] = useState<string | null>(null);
   const nameId = useId();
   const instructionId = useId();
   const editing = action !== undefined;
   const pending = createAction.isPending || patchAction.isPending;
-  const blank = name.trim() === "" || instruction.trim() === "";
+  const blank = name.trim() === "" || (!saving && instruction.trim() === "");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (blank || pending) return;
     setError(null);
-    const body = { name: cutName(name).trim(), instruction: truncateCodePoints(instruction, INSTRUCTION_MAX_CODE_POINTS).trim() };
+    const body = {
+      name: cutName(name).trim(),
+      instruction: saving ? fixedInstruction : truncateCodePoints(instruction, INSTRUCTION_MAX_CODE_POINTS).trim(),
+    };
     try {
       if (action) await patchAction.mutateAsync({ id: action.id, patch: body });
       else await createAction.mutateAsync(body);
+      onSaved?.();
       onDone();
     } catch (err) {
       if (editing && isPersonalAiActionGone(err)) {
@@ -75,7 +90,7 @@ function PersonalAiActionForm({ action, onDone }: { action: PersonalAiActionDto 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{editing ? t("settings.aiActions.editTitle") : t("settings.aiActions.addTitle")}</DialogTitle>
+        <DialogTitle>{editing ? t("settings.aiActions.editTitle") : saving ? t("settings.aiActions.saveTitle") : t("settings.aiActions.addTitle")}</DialogTitle>
       </DialogHeader>
       <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
         <div className="space-y-1">
@@ -94,20 +109,32 @@ function PersonalAiActionForm({ action, onDone }: { action: PersonalAiActionDto 
         </div>
 
         <div className="space-y-1">
-          <label htmlFor={instructionId} className="text-sm font-medium">
+          <label id={`${instructionId}-label`} htmlFor={saving ? undefined : instructionId} className="text-sm font-medium">
             {t("settings.aiActions.instruction")}
           </label>
-          <textarea
-            id={instructionId}
-            rows={5}
-            value={instruction}
-            aria-describedby={`${instructionId}-hint`}
-            onChange={(event) => setInstruction(truncateCodePoints(event.target.value, INSTRUCTION_MAX_CODE_POINTS))}
-            className={SETTINGS_TEXTAREA_CLASS}
-          />
-          <p id={`${instructionId}-hint`} className="text-xs text-muted-foreground">
-            {t("settings.aiActions.instructionHint")}
-          </p>
+          {saving ? (
+            <p
+              role="group"
+              aria-labelledby={`${instructionId}-label`}
+              className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+            >
+              {fixedInstruction}
+            </p>
+          ) : (
+            <>
+              <textarea
+                id={instructionId}
+                rows={5}
+                value={instruction}
+                aria-describedby={`${instructionId}-hint`}
+                onChange={(event) => setInstruction(truncateCodePoints(event.target.value, INSTRUCTION_MAX_CODE_POINTS))}
+                className={SETTINGS_TEXTAREA_CLASS}
+              />
+              <p id={`${instructionId}-hint`} className="text-xs text-muted-foreground">
+                {t("settings.aiActions.instructionHint")}
+              </p>
+            </>
+          )}
         </div>
 
         {error && (
@@ -118,7 +145,7 @@ function PersonalAiActionForm({ action, onDone }: { action: PersonalAiActionDto 
 
         <DialogFooter>
           <Button type="submit" variant="brandDeep" disabled={blank || pending}>
-            {editing
+            {editing || saving
               ? pending
                 ? t("settings.ai.saving")
                 : t("settings.ai.save")
@@ -140,18 +167,24 @@ export function PersonalAiActionDialog({
   open,
   onOpenChange,
   action,
+  fixedInstruction,
+  onSaved,
   onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Present: edit this action. Absent: add a new one. */
   action?: PersonalAiActionDto;
+  /** Save mode (no `action`): this exact text is saved under the typed name and is shown read-only. */
+  fixedInstruction?: string;
+  /** Called after a successful save, before the dialog closes. */
+  onSaved?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent dismissOnOutside={false} onCloseAutoFocus={onCloseAutoFocus}>
-        <PersonalAiActionForm action={action} onDone={() => onOpenChange(false)} />
+        <PersonalAiActionForm action={action} fixedInstruction={fixedInstruction} onSaved={onSaved} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
