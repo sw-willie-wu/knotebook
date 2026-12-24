@@ -69,7 +69,7 @@ describe("GET /api/auth/config", () => {
     const { app } = await buildTestApp();
     const res = await app.inject({ method: "GET", url: "/api/auth/config" });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ providers: [], registration: { enabled: true, providerIds: [] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
+    expect(res.json()).toEqual({ providers: [], registration: { enabled: true, providerIds: [] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, frameScripts: "members", noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
   });
 
   it("lists only enabled providers, ordered by sort_order; no issuer/client id/secret", async () => {
@@ -78,8 +78,17 @@ describe("GET /api/auth/config", () => {
     const a = await seedAuthProvider(db, { issuerUrl: "https://a.example", displayName: "A", sortOrder: 1 });
     await seedAuthProvider(db, { issuerUrl: "https://off.example", displayName: "Off", enabled: false });
     const res = await app.inject({ method: "GET", url: "/api/auth/config" });
-    expect(res.json()).toEqual({ providers: [{ id: a.id, displayName: "A", icon: GENERIC }, { id: b.id, displayName: "B", icon: GENERIC }], registration: { enabled: true, providerIds: [a.id, b.id] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
+    expect(res.json()).toEqual({ providers: [{ id: a.id, displayName: "A", icon: GENERIC }, { id: b.id, displayName: "B", icon: GENERIC }], registration: { enabled: true, providerIds: [a.id, b.id] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, frameScripts: "members", noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
     expect(res.body).not.toMatch(/a\.example|test-client|"ct"/);
+  });
+
+  it("auth/config includes frameScripts and follows the stored value", async () => {
+    const { app, db } = await buildTestApp();
+    expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json().frameScripts).toBe("members");
+    await db.update(siteSettings).set({ frameScripts: "everyone" });
+    expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json().frameScripts).toBe("everyone");
+    await db.update(siteSettings).set({ frameScripts: "off" });
+    expect((await app.inject({ method: "GET", url: "/api/auth/config" })).json().frameScripts).toBe("off");
   });
 
   it("noteMaxBytes = the configured NOTE_MAX_BYTES (used by the web editor's note size check)", async () => {
@@ -92,7 +101,7 @@ describe("GET /api/auth/config", () => {
     const { app, db } = await buildTestApp();
     await db.update(siteSettings).set({ registrationEnabled: false });
     const res = await app.inject({ method: "GET", url: "/api/auth/config" });
-    expect(res.json()).toEqual({ providers: [], registration: { enabled: false, providerIds: [] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
+    expect(res.json()).toEqual({ providers: [], registration: { enabled: false, providerIds: [] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, frameScripts: "members", noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
   });
 
   it("site_settings row unreadable -> registration.enabled false + error log", async () => {
@@ -113,7 +122,7 @@ describe("GET /api/auth/config", () => {
     );
     await db.delete(siteSettings);
     const res = await app.inject({ method: "GET", url: "/api/auth/config" });
-    expect(res.json()).toEqual({ providers: [], registration: { enabled: false, providerIds: [] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
+    expect(res.json()).toEqual({ providers: [], registration: { enabled: false, providerIds: [] }, passwordLogin: { enabled: true }, autoVersionsEnabled: true, frameScripts: "off", noteMaxBytes: DEFAULT_NOTE_MAX_BYTES, maxUploadBytes: MAX_UPLOAD_BYTES, maxMediaUploadBytes: MAX_MEDIA_UPLOAD_BYTES });
     expect(logged.some((a) => a.some((x) => typeof x === "string" && x.includes("site_settings")))).toBe(true);
     expect(logged.some((a) => a.some((x) => typeof x === "string" && x.includes("帳密登入視同開啟")))).toBe(true);
   });

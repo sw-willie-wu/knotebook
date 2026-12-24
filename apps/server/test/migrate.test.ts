@@ -15,7 +15,7 @@ import { agentNotificationReads, apiTokens, authProviders, folders, groupMembers
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0060_snapshot.json";
+const SNAPSHOT_FILE = "meta/0061_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -1442,7 +1442,7 @@ describe("0009_api-tokens", () => {
       site_settings: [
         "singleton", "registration_enabled", "password_login_enabled", "legacy_oidc_env_handled_at", "updated_at",
         "default_user_storage_plan_id", "default_group_storage_plan_id",
-        "version_keep_all_days", "version_daily_until_days", "auto_versions_enabled", "version_auto_wait_minutes", "trash_retention_days", "notification_retention_days",
+        "version_keep_all_days", "version_daily_until_days", "auto_versions_enabled", "frame_scripts", "version_auto_wait_minutes", "trash_retention_days", "notification_retention_days",
       ],
       note_search_sections: ["id", "note_id", "source_kind", "source_id", "section_id", "ord", "heading", "body"],
       note_search_state: ["note_id", "extractor_version", "source_version", "content_hash", "indexed_units", "capped", "indexed_at"],
@@ -4415,7 +4415,7 @@ describe("0050_comments-notifications", () => {
     expect(settingsBefore).toHaveLength(1);
     await runMigrations(db);
     expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
-    expect((await pool.query(`select * from site_settings`)).rows).toEqual(settingsBefore.map(r => ({ ...r, notification_retention_days: 30 })));
+    expect((await pool.query(`select * from site_settings`)).rows).toEqual(settingsBefore.map(r => ({ ...r, notification_retention_days: 30, frame_scripts: "members" })));
     expect(await tables()).toEqual(["comment_notified", "note_comment_mentions", "note_comment_reads", "note_comments", "notification_seen", "notifications"]);
   });
 
@@ -5115,5 +5115,40 @@ describe("0060_agent-notification-reads", () => {
       [bob],
     )).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
     expect(plan).toContain(NAME);
+  });
+});
+
+describe("0061_frame-scripts", () => {
+  const TAG = "0061_frame-scripts";
+  const PREV_TAG = "0060_agent-notification-reads";
+
+  it("an existing site keeps its settings and gets members", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    await pool.query(`update site_settings set registration_enabled = false, trash_retention_days = 11`);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select frame_scripts, registration_enabled, trash_retention_days from site_settings`)).rows).toEqual([
+      { frame_scripts: "members", registration_enabled: false, trash_retention_days: 11 },
+    ]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the column and the CHECK", async () => {
+    const { pool } = await freshDb();
+    const col = getTableConfig(siteSettings).columns.find(c => c.name === "frame_scripts")!;
+    expect(col.notNull).toBe(true);
+    expect(col.default).toBe("members");
+    const snapTable = snapshotLatest.tables["public.site_settings"]!;
+    expect(snapTable.columns!["frame_scripts"]!.notNull).toBe(true);
+    const check = snapTable.checkConstraints!["site_settings_frame_scripts_chk"];
+    expect(check?.value).toBe(`"site_settings"."frame_scripts" in ('off', 'members', 'everyone')`);
+    const decl = getTableConfig(siteSettings).checks.find(c => c.name === "site_settings_frame_scripts_chk");
+    expect(pgDialect.sqlToQuery(decl!.value).sql).toBe(check!.value);
+    expect((await pool.query(`select frame_scripts from site_settings`)).rows).toEqual([{ frame_scripts: "members" }]);
+    for (const v of ["off", "members", "everyone"]) await pool.query(`update site_settings set frame_scripts = $1`, [v]);
+    for (const bad of ["", "Off", "all"]) {
+      await expect(pool.query(`update site_settings set frame_scripts = $1`, [bad])).rejects.toMatchObject({ code: "23514", constraint: "site_settings_frame_scripts_chk" });
+    }
+    await expect(pool.query(`update site_settings set frame_scripts = null`)).rejects.toMatchObject({ code: "23502" });
   });
 });

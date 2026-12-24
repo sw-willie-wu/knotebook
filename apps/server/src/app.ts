@@ -42,6 +42,7 @@ import { adminStorageRoutes } from "./routes/admin-storage.js";
 import { storageRoutes } from "./routes/storage.js";
 import { adminAiRoutes } from "./routes/admin-ai.js";
 import { adminAuthRoutes } from "./routes/admin-auth.js";
+import { adminContentRoutes } from "./routes/admin-content.js";
 import { adminVersionsRoutes } from "./routes/admin-versions.js";
 import { adminLimitsRoutes } from "./routes/admin-limits.js";
 import { adminTrashRoutes } from "./routes/admin-trash.js";
@@ -649,6 +650,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // Same registry as the login routes, so provider edits invalidate cached runtimes.
   void app.register(adminAuthRoutes({ db: deps.db, config: deps.config, registry: oidcRegistry }));
   void app.register(adminVersionsRoutes({ db: deps.db }));
+  void app.register(adminContentRoutes({ db: deps.db }));
   void app.register(adminTrashRoutes({ db: deps.db }));
   void app.register(adminNotificationsRoutes({ db: deps.db }));
   void app.register(notificationsRoutes({ db: deps.db }));
