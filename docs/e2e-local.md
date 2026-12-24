@@ -1,6 +1,6 @@
 # Running the e2e suite locally
 
-The end-to-end suite (Playwright, `e2e/`) runs against a throwaway Docker Compose stack (`docker-compose.yml` plus the `docker-compose.e2e.yml` overlay: app, Postgres, a fake OIDC provider, an AI stub). On Windows everything runs **inside WSL**: Docker, Playwright and its browser, and the copy of the code all live on WSL's own filesystem. The script only syncs the repo into WSL and runs there; do not run Playwright from Windows or from `/mnt/c`.
+The end-to-end suite (Playwright, `e2e/`) runs against a throwaway Docker Compose stack (`docker-compose.yml` plus the `docker-compose.e2e.yml` overlay: app, Postgres, a fake OIDC provider, an AI stub, an extractor stub). On Windows everything runs **inside WSL**: Docker, Playwright and its browser, and the copy of the code all live on WSL's own filesystem. The script only syncs the repo into WSL and runs there; do not run Playwright from Windows or from `/mnt/c`.
 
 ```bash
 bash scripts/test-e2e.sh                         # whole suite
@@ -44,7 +44,7 @@ Measured with three stacks running the same 20 specs at the same time on a 24-co
 
 | Per stack | Typical | Notes |
 | --- | --- | --- |
-| Containers (app, Postgres, fake OIDC provider, AI stub) | about 0.65 GB | app about 0.55-0.7 GB, Postgres about 0.05 GB, the two stubs about 0.015 GB each |
+| Containers (app, Postgres, fake OIDC provider, AI stub, extractor stub) | about 0.65 GB | app about 0.55-0.7 GB, Postgres about 0.05 GB, the fake OIDC provider and the AI stub about 0.015 GB each; measured before the extractor stub was added, which runs on the same small Node.js image as those two |
 | Playwright's Chromium + test runner | about 0.6 GB | one worker per run |
 | Image build at start | about +1 GB for a minute | the workspace deploy step in the Docker build; starts are serialized, so builds do not pile up |
 | CPU | under 1 core on average, short bursts to about 2.4 cores for all three stacks together | three runs kept a 24-core host about 13% busy on average, 27% at most (including load from other things running on that machine) |

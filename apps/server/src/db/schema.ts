@@ -252,10 +252,13 @@ export const siteSettings = pgTable(
     trashRetentionDays: integer("trash_retention_days").default(7),
     // NULL = never expire.
     notificationRetentionDays: integer("notification_retention_days").default(30),
+    // `model` is reserved for a later engine; the admin API refuses it.
+    attachmentOcrMode: text("attachment_ocr_mode").notNull().default("sidecar"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   t => [
     check("site_settings_singleton_chk", sql`${t.singleton}`),
+    check("site_settings_attachment_ocr_mode_chk", sql`${t.attachmentOcrMode} in ('off', 'sidecar', 'model')`),
     check(
       "site_settings_trash_retention_chk",
       sql`${t.trashRetentionDays} is null or (${t.trashRetentionDays} >= 1 and ${t.trashRetentionDays} <= 3650)`,
@@ -503,8 +506,8 @@ export const noteVersions = pgTable(
   ],
 );
 
-// #93: written only by `notes/tx/search-index.ts`. `section_id` always matches SECTION_ID_RE and is unique per note by the extractor, not an index, because
-// attachment rows (reserved `source_kind`, unused) may need other rules.
+// #93: written by the note index (`notes/tx/search-index.ts`), the extraction result write and the attachment index sync (#664). `section_id` always matches
+// SECTION_ID_RE; a note row's is unique per note by the extractor, not an index, because attachment rows repeat section ids across uploads.
 export const noteSearchSections = pgTable(
   "note_search_sections",
   {
@@ -528,15 +531,24 @@ export const noteSearchSections = pgTable(
 );
 
 // #93: `content_hash` (`searchContentHash`) instead of a per-note clock: Yjs deletions don't advance the state vector.
-export const noteSearchState = pgTable("note_search_state", {
-  noteId: uuid("note_id").primaryKey().references(() => notes.id, { onDelete: "cascade" }),
-  extractorVersion: smallint("extractor_version").notNull(),
-  sourceVersion: integer("source_version").notNull(),
-  contentHash: text("content_hash").notNull(),
-  indexedUnits: integer("indexed_units").notNull(),
-  capped: boolean().notNull(),
-  indexedAt: timestamp("indexed_at", { withTimezone: true }).notNull().defaultNow(),
-});
+// #664: `upload_ids` is as of the last note index write, which sets it and may set `attachments_dirty`; the result write may also set dirty, and only the attachment sync clears it.
+export const noteSearchState = pgTable(
+  "note_search_state",
+  {
+    noteId: uuid("note_id").primaryKey().references(() => notes.id, { onDelete: "cascade" }),
+    extractorVersion: smallint("extractor_version").notNull(),
+    sourceVersion: integer("source_version").notNull(),
+    contentHash: text("content_hash").notNull(),
+    indexedUnits: integer("indexed_units").notNull(),
+    capped: boolean().notNull(),
+    indexedAt: timestamp("indexed_at", { withTimezone: true }).notNull().defaultNow(),
+    uploadIds: uuid("upload_ids").array().notNull().default([]),
+    attachmentUnits: integer("attachment_units").notNull().default(0),
+    attachmentCapped: boolean("attachment_capped").notNull().default(false),
+    attachmentsDirty: boolean("attachments_dirty").notNull().default(false),
+  },
+  t => [index("note_search_state_dirty_idx").on(t.noteId).where(sql`${t.attachmentsDirty}`)],
+);
 
 // Derived cache of the knowledge info on headings, rebuilt from `note_states` by `knowledge/index-write.ts`; the note's document stays the source of truth.
 // Space and folder are not stored: queries join `notes`, so moving a note needs no update here. Several CHECKs mirror constants in shared (knowledge-check-sync.test.ts).
@@ -757,6 +769,65 @@ export const uploads = pgTable("uploads", {
   index("uploads_note_idx").on(t.noteId),
   check("uploads_file_name_len_chk", sql`${t.fileName} is null or octet_length(${t.fileName}) between 1 and 200`),
 ]);
+
+export type ExtractionRowStatus = "pending" | "done" | "partial" | "failed" | "unsupported";
+
+// #664. Also the extraction work queue: there is no separate queue table.
+export const attachmentExtractions = pgTable(
+  "attachment_extractions",
+  {
+    uploadId: uuid("upload_id").primaryKey().references(() => uploads.id, { onDelete: "cascade" }),
+    status: text().$type<ExtractionRowStatus>().notNull(),
+    // The sidecar's extractor_version this row was last settled against; a different sidecar version makes the row a candidate again.
+    extractorVersion: smallint("extractor_version"),
+    toolRelease: text("tool_release"),
+    flavor: text(),
+    errorCode: text("error_code"),
+    // UTF-16 code units, summed over the segments.
+    chars: integer().notNull().default(0),
+    pageCount: integer("page_count"),
+    pagesWithoutText: integer("pages_without_text").notNull().default(0),
+    truncatedReason: text("truncated_reason"),
+    attempts: smallint().notNull().default(0),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    reextractRequestedAt: timestamp("reextract_requested_at", { withTimezone: true }),
+    extractedAt: timestamp("extracted_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  t => [
+    check("attachment_extractions_status_chk", sql`${t.status} in ('pending', 'done', 'partial', 'failed', 'unsupported')`),
+    check("attachment_extractions_version_chk", sql`${t.status} = 'pending' or ${t.extractorVersion} is not null`),
+    check("attachment_extractions_flavor_chk", sql`${t.flavor} is null or ${t.flavor} in ('standard', 'ocr')`),
+    check(
+      "attachment_extractions_truncated_reason_chk",
+      sql`${t.truncatedReason} is null or ${t.truncatedReason} in ('max_pages', 'max_chars', 'max_segments', 'time')`,
+    ),
+  ],
+);
+
+export const attachmentSegments = pgTable(
+  "attachment_segments",
+  {
+    uploadId: uuid("upload_id").notNull(),
+    ord: integer().notNull(),
+    kind: text().notNull(),
+    number: integer().notNull(),
+    label: text().notNull().default(""),
+    format: text().notNull(),
+    source: text().notNull(),
+    text: text().notNull(),
+  },
+  t => [
+    primaryKey({ columns: [t.uploadId, t.ord] }),
+    unique("attachment_segments_kind_number_uq").on(t.uploadId, t.kind, t.number),
+    // Named explicitly: the generated name would pass Postgres's 63-byte identifier limit.
+    foreignKey({ name: "attachment_segments_upload_fk", columns: [t.uploadId], foreignColumns: [attachmentExtractions.uploadId] }).onDelete("cascade"),
+    check("attachment_segments_kind_chk", sql`${t.kind} in ('page', 'slide', 'sheet', 'section')`),
+    check("attachment_segments_number_chk", sql`${t.number} >= 1`),
+    check("attachment_segments_format_chk", sql`${t.format} in ('text', 'markdown')`),
+    check("attachment_segments_source_chk", sql`${t.source} in ('text_layer', 'ocr', 'vlm', 'none')`),
+  ],
+);
 
 // Space FKs use RESTRICT, not CASCADE: deleting a group or user must first remove or transfer the stored files,
 // otherwise the database would silently drop rows and leave orphan files on disk.

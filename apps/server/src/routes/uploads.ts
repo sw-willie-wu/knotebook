@@ -19,6 +19,7 @@ import {
   type UploadResponseDto,
 } from "@knotebook/shared";
 import { uploads } from "../db/schema.js";
+import type { ExtractionService } from "../extraction/sweep.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { resolveNoteAccess, resolveRole, UUID_RE } from "../notes/service.js";
 import type { NotificationHub } from "../notifications/hub.js";
@@ -43,6 +44,7 @@ export interface UploadsRouteDeps {
   groupTestHook?: GroupTestHook;
   storageLockTimeoutMs: number;
   notifications?: NotificationHub;
+  extraction?: Pick<ExtractionService, "kick">;
 }
 
 const finishedBodySchema = z.object({ blockId: z.string() }).strict();
@@ -142,6 +144,7 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
         if (isRetryableTxError(err)) return sendError(reply, 409, "server_busy", "The server is busy. Try again in a moment.");
         throw err;
       }
+      deps.extraction?.kick();
 
       const body: UploadResponseDto = { id, url: `/api/uploads/${id}`, mime, kind: uploadKindOfMime(mime) };
       return reply.code(201).send(body);

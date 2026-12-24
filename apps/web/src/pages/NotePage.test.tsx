@@ -69,6 +69,7 @@ vi.mock("@/components/NoteEditor", async () => {
   const { useNoteWidth } = await import("@/components/note-width");
   function NoteEditorMock({
     editable,
+    synced,
     noteId,
     headerSlot,
     contentTopSlot,
@@ -84,6 +85,7 @@ vi.mock("@/components/NoteEditor", async () => {
     mobileToolbar?: boolean;
     fabClearance?: boolean;
     editable: boolean;
+    synced?: boolean;
     noteId: string;
     headerSlot?: ReactNode;
     contentTopSlot?: ReactNode;
@@ -107,7 +109,7 @@ vi.mock("@/components/NoteEditor", async () => {
       return () => onCursorScroller?.(null);
     }, [onCursorScroller]);
     return (
-      <div data-testid="note-editor" data-editable={String(editable)} data-fab-clearance={String(fabClearance === true)} data-tag-entry={String(tagEntry !== undefined)}>
+      <div data-testid="note-editor" data-editable={String(editable)} data-synced={String(synced === true)} data-fab-clearance={String(fabClearance === true)} data-tag-entry={String(tagEntry !== undefined)}>
         {tagEntry && (
           <button type="button" onClick={() => tagEntry.open()}>
             mock-slash-tag
@@ -607,6 +609,27 @@ describe("NotePage", () => {
       await waitFor(() => expect(editorMock.noteMaxBytes).toBe(10));
       expect(screen.queryByText(/over the size limit/), "還沒同步").toBeNull();
     });
+  });
+
+  it("#664: the editor is told this note has synced only after its first sync, which is when a waiting search target may jump into it", async () => {
+    vi.stubGlobal("fetch", mockFetch());
+    collab.provider.synced = false;
+    const first = renderNotePage("my-note");
+    await waitFor(() => expect(screen.getByTestId("note-editor")).toHaveAttribute("data-editable", "false"));
+    expect(screen.getByTestId("note-editor")).toHaveAttribute("data-synced", "false");
+    first.unmount();
+    collab.provider.synced = true;
+    renderNotePage("my-note");
+    await waitFor(() => expect(screen.getByTestId("note-editor")).toHaveAttribute("data-synced", "true"));
+  });
+
+  it("#664: a viewer's editor is told the note has synced too, though it stays read-only", async () => {
+    vi.stubGlobal("fetch", mockFetch({ ...NOTE, role: "viewer" }));
+    collab.state = { phase: "connected", role: "viewer" };
+    collab.provider.synced = true;
+    renderNotePage("my-note");
+    await waitFor(() => expect(screen.getByTestId("note-editor")).toHaveAttribute("data-synced", "true"));
+    expect(screen.getByTestId("note-editor")).toHaveAttribute("data-editable", "false");
   });
 
   it("issue #48: editable after syncing once (owner)", async () => {

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tool": { "name": "knotebook-extractor", "release": "0.22.0", "extractor_version": 1, "flavor": "ocr" },
+  "status": "partial",
+  "page_count": 6,
+  "segments": [
+    { "kind": "page", "number": 1, "label": "", "format": "text", "source": "text_layer", "text": "Inspection record" },
+    { "kind": "page", "number": 2, "label": "", "format": "text", "source": "ocr", "text": "掃描頁的辨識結果" },
+    { "kind": "page", "number": 3, "label": "", "format": "text", "source": "none", "text": "" }
+  ],
+  "pages_without_text": [2, 3],
+  "truncated": { "reason": "max_pages", "at": { "kind": "page", "number": 4 } },
+  "warnings": [ { "code": "ocr_page_failed", "message": "OCR failed on page 3" } ]
+}

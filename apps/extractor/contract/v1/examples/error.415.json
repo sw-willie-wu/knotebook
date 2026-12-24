@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "tool": { "name": "knotebook-extractor", "release": "0.22.0", "extractor_version": 1, "flavor": "standard" },
+  "error": { "code": "unsupported_type", "message": "no parser for this media type" }
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "tool": { "name": "knotebook-extractor", "release": "0.22.0", "extractor_version": 1, "flavor": "standard" },
+  "status": "done",
+  "page_count": 2,
+  "segments": [
+    { "kind": "page", "number": 1, "label": "", "format": "text", "source": "text_layer", "text": "Quarterly report\n\nRevenue grew in every region." },
+    { "kind": "page", "number": 2, "label": "", "format": "text", "source": "text_layer", "text": "季度報告：各區營收皆成長。" }
+  ],
+  "pages_without_text": [],
+  "truncated": null,
+  "warnings": []
+}

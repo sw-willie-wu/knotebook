@@ -70,6 +70,12 @@ import {
   readNoteImageInput,
   readNoteImageOutput,
 } from "./tools/read-note-image.js";
+import {
+  READ_NOTE_ATTACHMENT_DESCRIPTION,
+  readNoteAttachment,
+  readNoteAttachmentInput,
+  readNoteAttachmentOutput,
+} from "./tools/read-note-attachment.js";
 import { LIST_TRASH_DESCRIPTION, listTrash, listTrashInput, listTrashOutput } from "./tools/list-trash.js";
 import { DELETE_NOTE_DESCRIPTION, deleteNoteInput, deleteNoteOutput, deleteNoteTool } from "./tools/delete-note.js";
 import { RESTORE_NOTE_DESCRIPTION, restoreNoteInput, restoreNoteOutput, restoreNoteTool } from "./tools/restore-note.js";
@@ -138,7 +144,11 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
 
   register(
     "search_notes",
-    { description: searchNotesDescription(canRead), inputSchema: z.object(searchNotesInput).strict(), outputSchema: searchNotesOutputFor(canRead) },
+    {
+      description: searchNotesDescription(canRead, ctx.attachmentText !== null),
+      inputSchema: z.object(searchNotesInput).strict(),
+      outputSchema: searchNotesOutputFor(canRead, ctx.attachmentText !== null),
+    },
     async args => runTool("search_notes", run, () => searchNotes(args, ctx))
   );
 
@@ -353,6 +363,19 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
     },
     async args => runTool("read_note_image", run, () => readNoteImage(args, ctx))
   );
+
+  // Outside the collab gate: it reads only the DB.
+  if (ctx.attachmentText) {
+    register(
+      "read_note_attachment",
+      {
+        description: READ_NOTE_ATTACHMENT_DESCRIPTION,
+        inputSchema: z.object(readNoteAttachmentInput).strict(),
+        outputSchema: readNoteAttachmentOutput,
+      },
+      async args => runTool("read_note_attachment", run, () => readNoteAttachment(args, ctx))
+    );
+  }
 
   // Inside the gate: both read the live doc, for an anchor's current section.
   if (canRead) {

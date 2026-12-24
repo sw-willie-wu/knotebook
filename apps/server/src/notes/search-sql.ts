@@ -21,18 +21,23 @@
  * The second (matches) statement takes only the ids on the first statement's page whose `body_hit` is true (a list the
  * server built itself) and passes them with `inArray`. **Do not** write `` sql`= ANY(${ids})` ``: drizzle expands a JS
  * array in an sql template into `($1, $2, …)`, and `ANY(($1,$2))` is an error.
- * Up to `SEARCH_MATCHES_PER_NOTE` matches per note, in `ord` order; the window is 40 code points before the hit, the hit
- * and 160 after (a PG character is a code point); the snippet is picked in JS (`notes/search-snippet.ts`).
+ * Up to `SEARCH_MATCHES_PER_NOTE` matches per note: the note's own sections in `ord` order, then attachment rows by
+ * (`source_id`, `ord`), then referenced file names; the window is 40 code points before the hit, the hit and 160 after
+ * (a PG character is a code point); the snippet is picked in JS (`notes/search-snippet.ts`).
+ *
+ * #664: attachment rows are read only with `includeAttachments` and, like note rows, carry no permissions of their own.
+ * Referenced library file names of the note's own space are matched on every site, at query time (they have no index rows).
  */
 import { SEARCH_TERMS_MAX, type SearchTermsMode } from "@knotebook/shared";
-import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "../db/tx.js";
 import { escapeLike } from "../db/like.js";
 import { pgErrorSummary } from "../db/pg-errors.js";
-import { noteSearchSections, notes } from "../db/schema.js";
+import { attachmentSegments, noteReferences, noteSearchSections, notes, spaceItems, uploads } from "../db/schema.js";
 import { notesHavingAllTagsSql } from "../tags/queries.js";
 import { visibleNoteBranches } from "./list-query.js";
+import { ATTACHMENT_SOURCE } from "./search-source.js";
 
 /**
  * Whether the database's pg_trgm extracts trigrams from CJK text. pg_trgm decides what is a word character from the
@@ -104,7 +109,22 @@ export interface NoteSearchQueryOpts {
   /** Only notes carrying every one of these tags; the caller has already checked the ids belong to a space they are in. */
   tagIds?: readonly string[];
   page?: { after: SearchPageKey | null };
+  includeAttachments?: boolean;
 }
+
+/**
+ * A referenced library file counts only when it is in the note's own space. Every statement uses this one fragment: the
+ * matches statements need it as well, or a note that hits otherwise would return a file name from a space whose library
+ * the reader may not be a member of.
+ */
+function referenceInNoteSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper): SQL {
+  return sql`${spaceItems.kind} = 'file' and ${spaceItems.fileName} is not null and ((${noteGroupId} is not null and ${spaceItems.groupId} = ${noteGroupId}) or (${noteGroupId} is null and ${spaceItems.groupId} is null and ${spaceItems.ownerId} = ${noteOwnerId}))`;
+}
+
+const andNoteRowsOnly = (includeAttachments: boolean | undefined): SQL =>
+  includeAttachments === true ? sql`` : sql` and ${noteSearchSections.sourceKind} = 'note'`;
+
+const fileNameMatches = (q: string): SQL => sql`position(lower(${q}) in lower(${spaceItems.fileName})) > 0`;
 
 export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
   const q = opts.query;
@@ -116,7 +136,9 @@ export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
   const bodyMatch = usesTrigramPath(q)
     ? sql`lower(${noteSearchSections.body}) like lower(${"%" + escapeLike(q) + "%"})`
     : sql`position(lower(${q}) in lower(${noteSearchSections.body})) > 0`;
-  const bodyHit = sql`exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${notes.id} and ${noteSearchSections.sourceKind} = 'note' and ${bodyMatch})`;
+  const sectionHit = sql`exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${notes.id}${andNoteRowsOnly(opts.includeAttachments)} and ${bodyMatch})`;
+  const referenceHit = sql`exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId} where ${noteReferences.noteId} = ${notes.id} and ${referenceInNoteSpace(notes.groupId, notes.ownerId)} and ${fileNameMatches(q)})`;
+  const bodyHit = sql`(${sectionHit} or ${referenceHit})`;
   // WHERE can't reference output aliases, so rank is re-embedded unaliased.
   const rankExpr = sql<number>`case
     when lower(${notes.title}) = lower(${q}) then 0
@@ -160,25 +182,80 @@ export type SearchMatchRow = {
   body_len: number;
   /** Multi-keyword query only: each keyword's 1-based position in the body (0 = absent), in query order. */
   ps?: number[];
+  /** `note`, the attachment source, or `reference` for a referenced file name. */
+  source_kind: string;
+  source_id: string | null;
+  att_name: string | null;
+  att_mime: string | null;
+  att_kind: string | null;
+  att_number: number | null;
+  att_source: string | null;
+  ref_item_id: string | null;
+  ref_name: string | null;
 } & Record<string, unknown>;
 
-export function buildSearchMatchesQuery(opts: { query: string; ids: string[] }): SQL {
+export const REFERENCE_MATCH_SOURCE = "reference";
+export const REFERENCE_SECTION_ID = "_refs";
+
+const MATCH_COLUMNS = sql.raw(
+  "note_id, section_id, ord, heading, p, source_kind, source_id, att_name, att_mime, att_kind, att_number, att_source, ref_item_id, ref_name",
+);
+
+/**
+ * Every candidate of the matches statements with its source rank (note 0, attachment 1, reference 2). Attachment rows
+ * use inner joins and require the upload to belong to the row's note, so a row that doesn't line up gives no match
+ * rather than another note's file name.
+ */
+function matchSources(ids: string[], includeAttachments: boolean | undefined): SQL {
+  const nss = noteSearchSections;
+  const noteRows = sql`select ${nss.noteId} as note_id, ${nss.sectionId} as section_id, ${nss.ord} as ord, ${nss.heading} as heading, ${nss.body} as body,
+           0 as src_rank, ${nss.sourceKind} as source_kind, ${nss.sourceId} as source_id,
+           null::text as att_name, null::text as att_mime, null::text as att_kind, null::integer as att_number, null::text as att_source,
+           null::uuid as ref_item_id, null::text as ref_name
+    from ${nss}
+    where ${inArray(nss.noteId, ids)} and ${nss.sourceKind} = 'note'`;
+  const attachmentRows = sql`select ${nss.noteId}, ${nss.sectionId}, ${nss.ord}, ${nss.heading}, ${nss.body},
+           1, ${nss.sourceKind}, ${nss.sourceId},
+           ${uploads.fileName}, ${uploads.mime}, ${attachmentSegments.kind}, ${attachmentSegments.number}, ${attachmentSegments.source},
+           null::uuid, null::text
+    from ${nss}
+    inner join ${uploads} on ${uploads.id} = ${nss.sourceId} and ${uploads.noteId} = ${nss.noteId}
+    inner join ${attachmentSegments} on ${attachmentSegments.uploadId} = ${nss.sourceId} and ${attachmentSegments.ord} = ${nss.ord}
+    where ${inArray(nss.noteId, ids)} and ${nss.sourceKind} = ${ATTACHMENT_SOURCE}`;
+  const referenceRows = sql`select ${noteReferences.noteId}, ${REFERENCE_SECTION_ID}::text, 0, ''::text, ${spaceItems.fileName},
+           2, ${REFERENCE_MATCH_SOURCE}::text, null::uuid,
+           null::text, null::text, null::text, null::integer, null::text,
+           ${spaceItems.id}, ${spaceItems.fileName}
+    from ${noteReferences}
+    inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
+    inner join ${notes} on ${notes.id} = ${noteReferences.noteId}
+    where ${inArray(noteReferences.noteId, ids)} and ${referenceInNoteSpace(notes.groupId, notes.ownerId)}`;
+  return includeAttachments === true
+    ? sql`${noteRows}
+    union all
+    ${attachmentRows}
+    union all
+    ${referenceRows}`
+    : sql`${noteRows}
+    union all
+    ${referenceRows}`;
+}
+
+export function buildSearchMatchesQuery(opts: { query: string; ids: string[]; includeAttachments?: boolean }): SQL {
   const q = opts.query;
-  return sql`with hits as (
-    select ${noteSearchSections.noteId} as note_id, ${noteSearchSections.sectionId} as section_id, ${noteSearchSections.ord} as ord,
-           ${noteSearchSections.heading} as heading, ${noteSearchSections.body} as body,
-           position(lower(${q}) in lower(${noteSearchSections.body})) as p
-    from ${noteSearchSections}
-    where ${inArray(noteSearchSections.noteId, opts.ids)} and ${noteSearchSections.sourceKind} = 'note'
+  return sql`with src as (
+    ${matchSources(opts.ids, opts.includeAttachments)}
+  ), hits as (
+    select *, position(lower(${q}) in lower(body)) as p from src
   ), ranked as (
-    select *, row_number() over (partition by note_id order by ord) as rn from hits where p > 0
+    select *, row_number() over (partition by note_id order by src_rank, source_id, ref_item_id, ord) as rn from hits where p > 0
   )
-  select note_id, section_id, ord, heading, p,
+  select ${MATCH_COLUMNS},
          greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
          substr(body, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP} + char_length(${q}) + ${SNIPPET_TAIL_CP}) as win,
          char_length(body) as body_len
   from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}
-  order by note_id, ord`;
+  order by note_id, rn`;
 }
 
 /**
@@ -199,20 +276,18 @@ export interface MultiTermSearchQueryOpts extends Omit<NoteSearchQueryOpts, "que
   mode: SearchTermsMode;
 }
 
-function bodyMatchesTerm(t: string): SQL {
+function bodyMatchesTerm(t: string, body: SQL): SQL {
   return usesTrigramPath(t)
-    ? sql`lower(${noteSearchSections.body}) like lower(${"%" + escapeLike(t) + "%"})`
-    : sql`position(lower(${t}) in lower(${noteSearchSections.body})) > 0`;
+    ? sql`lower(${body}) like lower(${"%" + escapeLike(t) + "%"})`
+    : sql`position(lower(${t}) in lower(${body})) > 0`;
 }
 
 const countTrue = (conds: SQL[]): SQL => sql`(${sql.join(conds.map(c => sql`(case when ${c} then 1 else 0 end)`), sql` + `)})`;
 
 /**
  * Multi-keyword note search (#399). Visibility (owned ∪ shared ∪ grouped) and any tag filter run once in the `visible`
- * CTE, and `body_hits` scans `note_search_sections` once across all keywords with `bool_or(...)` grouped by `note_id`.
- * Because `visible` is referenced twice (by `body_hits` and the outer query), PostgreSQL materializes it and `body_hits`
- * aggregates once, avoiding per-branch / per-expression repeated subplans while still allowing `nss_body_trgm_idx`
- * (BitmapOr) or `nss_note_idx` (per visible note).
+ * CTE, which PostgreSQL materializes because `body_hits` and the outer query both reference it, so it is not recomputed
+ * per union branch or expression. The single-scan form tests section rows directly and can use `nss_body_trgm_idx`.
  */
 export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQueryOpts) {
   const terms = opts.terms;
@@ -221,26 +296,59 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
     extraWhere: notesHavingAllTagsSql(opts.tagIds ?? []),
   });
   const visible = db.$with("visible").as(unionAll(owned, shared, grouped));
-  const bodyMatches = terms.map(bodyMatchesTerm);
-  const bodyAggSelection: Record<string, SQL.Aliased<boolean> | typeof noteSearchSections.noteId> = {
-    noteId: noteSearchSections.noteId,
+  const visibleSpace = referenceInNoteSpace(sql`${visible}.${sql.identifier("group_id")}`, visible.ownerId);
+
+  const singleScanBodyHits = () => {
+    const srcBody = sql.raw(`"src"."body"`);
+    const srcNoteId = sql.raw(`"src"."note_id"`);
+    const bodyMatches = terms.map(t => bodyMatchesTerm(t, srcBody));
+    const bodyAggSelection: Record<string, SQL.Aliased> = {
+      noteId: sql<string>`${srcNoteId}`.as("note_id"),
+    };
+    for (let i = 0; i < terms.length; i += 1) {
+      bodyAggSelection[`bh${i}`] = sql<boolean>`bool_or(${bodyMatches[i]!})`.as(`bh${i}`);
+    }
+    // The keyword test sits above the union all; PostgreSQL pushes it into both branches, so the sections branch can
+    // still use nss_body_trgm_idx.
+    const src = sql`(select ${noteSearchSections.noteId} as note_id, ${noteSearchSections.body} as body from ${noteSearchSections}
+      where ${noteSearchSections.noteId} in (select ${visible.id} from ${visible})${andNoteRowsOnly(opts.includeAttachments)}
+    union all
+    select ${noteReferences.noteId}, ${spaceItems.fileName} from ${noteReferences}
+      inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
+      inner join ${visible} on ${visible.id} = ${noteReferences.noteId}
+      where ${visibleSpace}) as "src"`;
+    return db.$with("body_hits").as(
+      db
+        .select(bodyAggSelection)
+        .from(src)
+        .where(sql`(${sql.join(bodyMatches, sql` or `)})`)
+        .groupBy(srcNoteId),
+    );
   };
-  for (let i = 0; i < terms.length; i += 1) {
-    bodyAggSelection[`bh${i}`] = sql<boolean>`bool_or(${bodyMatches[i]!})`.as(`bh${i}`);
-  }
-  const bodyHitsCte = db.$with("body_hits").as(
-    db
-      .select(bodyAggSelection)
-      .from(noteSearchSections)
-      .where(
-        and(
-          sql`${noteSearchSections.noteId} in (select ${visible.id} from ${visible})`,
-          sql`${noteSearchSections.sourceKind} = 'note'`,
-          sql`(${sql.join(bodyMatches, sql` or `)})`,
-        ),
-      )
-      .groupBy(noteSearchSections.noteId),
-  );
+
+  const perKeywordBodyHits = () => {
+    const termHit = (t: string): SQL =>
+      sql`(exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${visible.id}${andNoteRowsOnly(opts.includeAttachments)} and ${bodyMatchesTerm(t, sql`${noteSearchSections.body}`)})
+      or exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
+        where ${noteReferences.noteId} = ${visible.id} and ${visibleSpace} and ${bodyMatchesTerm(t, sql`${spaceItems.fileName}`)}))`;
+    const termCol = (i: number) => sql`"terms".${sql.identifier(`bh${i}`)}`;
+    // offset 0 keeps the subquery from being pulled up, which would evaluate every EXISTS a second time in the WHERE.
+    const perTerm = sql`(select ${visible.id} as note_id, ${sql.join(terms.map((t, i) => sql`${termHit(t)} as ${sql.identifier(`bh${i}`)}`), sql`, `)}
+      from ${visible} offset 0) as "terms"`;
+    const selection: Record<string, SQL.Aliased> = { noteId: sql<string>`"terms"."note_id"`.as("note_id") };
+    for (let i = 0; i < terms.length; i += 1) selection[`bh${i}`] = sql<boolean>`${termCol(i)}`.as(`bh${i}`);
+    return db.$with("body_hits").as(
+      db
+        .select(selection)
+        .from(perTerm)
+        .where(sql`(${sql.join(terms.map((_, i) => termCol(i)), sql` or `)})`),
+    );
+  };
+
+  // With attachment rows a single scan evaluates lower(body) for every keyword on every visible row, so each
+  // keyword gets an EXISTS that stops at a note's first hit; without them the single scan with its trigram prefilter
+  // is cheaper, notably when a keyword is absent.
+  const bodyHitsCte = opts.includeAttachments === true ? perKeywordBodyHits() : singleScanBodyHits();
 
   const titleHits = terms.map(t => sql`position(lower(${t}) in lower(${visible.title})) > 0`);
   const bodyHits = terms.map((_, i) => sql`coalesce("body_hits".${sql.identifier(`bh${i}`)}, false)`);
@@ -309,30 +417,29 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
 
 /**
  * Multi-keyword sections: a section counts when it contains any keyword. Up to `SEARCH_MATCHES_PER_NOTE` per note, the
- * ones with the most distinct keywords first, then document order. `p` is the earliest hit of any keyword (the snippet is
+ * ones with the most distinct keywords first, then in the one-keyword order. `p` is the earliest hit of any keyword (the snippet is
  * centred on it), `ps` every keyword's position. The window is sized for the longest keyword.
  */
-export function buildMultiTermSearchMatchesQuery(opts: { terms: readonly string[]; ids: string[] }): SQL {
-  const positions = opts.terms.map(t => sql`position(lower(${t}) in lower(${noteSearchSections.body}))`);
+export function buildMultiTermSearchMatchesQuery(opts: { terms: readonly string[]; ids: string[]; includeAttachments?: boolean }): SQL {
+  const positions = opts.terms.map(t => sql`position(lower(${t}) in lower(body))`);
   const cols = opts.terms.map((_, i) => sql.raw(`p${i}`));
   const maxLen = Math.max(...opts.terms.map(t => Array.from(t).length));
-  return sql`with hits as (
-    select ${noteSearchSections.noteId} as note_id, ${noteSearchSections.sectionId} as section_id, ${noteSearchSections.ord} as ord,
-           ${noteSearchSections.heading} as heading, ${noteSearchSections.body} as body,
-           ${sql.join(positions.map((p, i) => sql`${p} as ${cols[i]!}`), sql`, `)}
-    from ${noteSearchSections}
-    where ${inArray(noteSearchSections.noteId, opts.ids)} and ${noteSearchSections.sourceKind} = 'note'
+  return sql`with src as (
+    ${matchSources(opts.ids, opts.includeAttachments)}
+  ), hits as (
+    select *, ${sql.join(positions.map((p, i) => sql`${p} as ${cols[i]!}`), sql`, `)}
+    from src
   ), scored as (
     select *, ${sql.join(cols.map(c => sql`(case when ${c} > 0 then 1 else 0 end)`), sql` + `)} as k,
            least(${sql.join(cols.map(c => sql`nullif(${c}, 0)`), sql`, `)}) as p
     from hits
   ), ranked as (
-    select *, row_number() over (partition by note_id order by k desc, ord) as rn from scored where k > 0
+    select *, row_number() over (partition by note_id order by k desc, src_rank, source_id, ref_item_id, ord) as rn from scored where k > 0
   )
-  select note_id, section_id, ord, heading, p, array[${sql.join(cols, sql`, `)}] as ps,
+  select ${MATCH_COLUMNS}, array[${sql.join(cols, sql`, `)}] as ps,
          greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
          substr(body, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP + maxLen + SNIPPET_TAIL_CP}) as win,
          char_length(body) as body_len
   from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}
-  order by note_id, k desc, ord`;
+  order by note_id, rn`;
 }

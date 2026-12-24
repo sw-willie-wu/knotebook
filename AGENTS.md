@@ -8,6 +8,7 @@ Notes for AI coding agents working in this repository. The rules are in [CONTRIB
 |---|---|
 | `apps/server` | `@knotebook/server`: Fastify server for the REST API, MCP, OAuth and the `/collab` WebSocket. Schema in `apps/server/src/db/schema.ts`, migrations in `apps/server/drizzle/`, unit tests in `apps/server/test/unit/`, integration tests in `apps/server/test/`. |
 | `apps/web` | `@knotebook/web`: React app built with Vite, with the BlockNote editor. Interface strings are in `apps/web/src/i18n/`. |
+| `apps/extractor` | The optional attachment text extractor: a Python service managed with uv, outside the pnpm workspace. Its checks are in [The attachment text extractor](CONTRIBUTING.md#the-attachment-text-extractor); its HTTP interface is in `docs/extractor-interface.md`. |
 | `packages/shared` | `@knotebook/shared`: code both apps import from its built `dist/` (note schema, Markdown rules, DTOs). |
 | `e2e` | `@knotebook/e2e`: Playwright tests in `e2e/tests/`, run against a Docker Compose stack. |
 | `docs` | User, operator and contributor documentation; known limitations in `docs/known-limitations/`. |
