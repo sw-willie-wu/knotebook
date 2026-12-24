@@ -137,6 +137,7 @@ const REGISTRY: Record<string, Disposition> = {
   "notes/site-link-resolver.ts": { excludes: 2 },
   // excludes: legacy ref (authorization follows); includes: slug probe.
   "notes/slug.ts": { excludes: 1, includes: 1, why: "a trashed note still holds its slug" },
+  "notes/tx/attachment-index.ts": { includes: 1, why: "a trashed note's attachments are synced too, so restoring the note makes them searchable at once" },
   // excludes: the unlocked read of the source's group (deleted_at IS NULL); includes: the one KEY SHARE statement over the source and the notes it references, trashed ones too (restoring them brings the reference back; the source's own state is checked on the returned row).
   "notes/tx/copy.ts": { excludes: 1, includes: 1, why: "a reference to a trashed note is copied with the rest" },
   "notes/tx/delete-notes.ts": { includes: 2, why: "the caller decides the set (permanent delete passes only trashed ids, delete-all passes all)" },

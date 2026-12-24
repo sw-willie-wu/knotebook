@@ -1,6 +1,7 @@
 /**
  * Lock order: notes KEY SHARE → uploads KEY SHARE (the FK check of the placeholder insert) → attachment_extractions row. The result write takes no
- * uploads lock; it shares the notes → attachment_extractions part of this order. Deleting a note takes notes FOR UPDATE before it reaches uploads
+ * uploads lock; it takes notes KEY SHARE, then the note's search state row, then attachment_extractions. The claim never takes the state row, so the
+ * two can't cycle. Deleting a note takes notes FOR UPDATE before it reaches uploads
  * (`delete-notes.ts`), so it waits here instead of crossing these locks.
  */
 import { and, eq, isNull, sql } from "drizzle-orm";
