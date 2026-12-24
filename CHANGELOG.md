@@ -36,6 +36,7 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 ### Fixed
 
+- **A one-line ```` ```math ```` fence no longer keeps the spaces before its formula** (#338). A fence indented one to three spaces outside a list, or one whose only line started with spaces or tabs, became a formula whose source began with them when it was pasted, imported, written over the API or MCP, or came from an AI edit. Those spaces and tabs are now dropped; this applies to a formula of one line only. An indented `$$x$$` paragraph, and a `$$` paragraph whose formula is one indented line between the `$$` lines, give the same source. See [Math](docs/math.md#what-becomes-a-formula).
 - **Undo puts the caret back where it was before the change, and redo where it was before the undo** (#692). The caret used to stay where the undone change left it, often at the start of the next line, so the next keystroke went into another block. This also works while someone else edits the note; if they deleted that spot, the caret goes to where it was.
 - **Scrolling the note outline past its top or bottom no longer scrolls the note behind it** (#677). The outline follows the reading position, so it used to jump back.
 
