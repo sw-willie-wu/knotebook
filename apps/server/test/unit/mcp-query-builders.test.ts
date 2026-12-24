@@ -220,4 +220,26 @@ describe("#93 notes/search-sql", () => {
     expect(params).toContain("%alpha%");
     expect(params).toContain(tag);
   });
+  it("#664 multi-term query with includeAttachments: one note_search_sections test per keyword, binds terms and tags as parameters", () => {
+    const tag = randomUUID();
+    const key = { rank: 4, updatedAtKey: "2026-01-01T00:00:00.123456Z", id: randomUUID() };
+    const { sql, params } = buildMultiTermNoteSearchQuery(db, {
+      userId: USER,
+      terms: ["alpha", "beta", "gamma", "delta"],
+      mode: "any",
+      limit: 20,
+      bodyOnly: true,
+      tagIds: [tag],
+      page: { after: key },
+      includeAttachments: true,
+    }).toSQL();
+    expect(countUnionAll(sql)).toBe(2);
+    expect(sql.split(`from "note_search_sections"`).length - 1).toBe(4);
+    expect(sql).toContain(`"body_hits"`);
+    expect(sql).not.toContain(`bool_or(`);
+    expect(sql).not.toContain("alpha");
+    expect(sql).not.toContain(tag);
+    expect(params).toContain("%alpha%");
+    expect(params).toContain(tag);
+  });
 });

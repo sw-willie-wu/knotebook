@@ -109,7 +109,6 @@ export interface NoteSearchQueryOpts {
   /** Only notes carrying every one of these tags; the caller has already checked the ids belong to a space they are in. */
   tagIds?: readonly string[];
   page?: { after: SearchPageKey | null };
-  /** Read attachment rows too; false or omitted gives the note-only SQL. */
   includeAttachments?: boolean;
 }
 
@@ -122,7 +121,6 @@ function referenceInNoteSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper):
   return sql`${spaceItems.kind} = 'file' and ${spaceItems.fileName} is not null and ((${noteGroupId} is not null and ${spaceItems.groupId} = ${noteGroupId}) or (${noteGroupId} is null and ${spaceItems.groupId} is null and ${spaceItems.ownerId} = ${noteOwnerId}))`;
 }
 
-/** Appended to a WHERE on `note_search_sections`: empty when attachment rows are read too. */
 const andNoteRowsOnly = (includeAttachments: boolean | undefined): SQL =>
   includeAttachments === true ? sql`` : sql` and ${noteSearchSections.sourceKind} = 'note'`;
 
@@ -186,7 +184,6 @@ export type SearchMatchRow = {
   ps?: number[];
   /** `note`, the attachment source, or `reference` for a referenced file name. */
   source_kind: string;
-  /** The upload id of an attachment row; null otherwise. */
   source_id: string | null;
   att_name: string | null;
   att_mime: string | null;
@@ -289,10 +286,8 @@ const countTrue = (conds: SQL[]): SQL => sql`(${sql.join(conds.map(c => sql`(cas
 
 /**
  * Multi-keyword note search (#399). Visibility (owned ∪ shared ∪ grouped) and any tag filter run once in the `visible`
- * CTE, and `body_hits` scans `note_search_sections` once across all keywords with `bool_or(...)` grouped by `note_id`.
- * Because `visible` is referenced twice (by `body_hits` and the outer query), PostgreSQL materializes it and `body_hits`
- * aggregates once, avoiding per-branch / per-expression repeated subplans while still allowing `nss_body_trgm_idx`
- * (BitmapOr) or `nss_note_idx` (per visible note).
+ * CTE, which PostgreSQL materializes because `body_hits` and the outer query both reference it, so it is not recomputed
+ * per union branch or expression. The single-scan form tests section rows directly and can use `nss_body_trgm_idx`.
  */
 export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQueryOpts) {
   const terms = opts.terms;
@@ -301,31 +296,59 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
     extraWhere: notesHavingAllTagsSql(opts.tagIds ?? []),
   });
   const visible = db.$with("visible").as(unionAll(owned, shared, grouped));
-  const srcBody = sql.raw(`"src"."body"`);
-  const srcNoteId = sql.raw(`"src"."note_id"`);
-  const bodyMatches = terms.map(t => bodyMatchesTerm(t, srcBody));
-  const bodyAggSelection: Record<string, SQL.Aliased> = {
-    noteId: sql<string>`${srcNoteId}`.as("note_id"),
-  };
-  for (let i = 0; i < terms.length; i += 1) {
-    bodyAggSelection[`bh${i}`] = sql<boolean>`bool_or(${bodyMatches[i]!})`.as(`bh${i}`);
-  }
-  // The keyword test sits above the union all; PostgreSQL pushes it into both branches, so the sections branch can
-  // still use nss_body_trgm_idx.
-  const src = sql`(select ${noteSearchSections.noteId} as note_id, ${noteSearchSections.body} as body from ${noteSearchSections}
+  const visibleSpace = referenceInNoteSpace(sql`${visible}.${sql.identifier("group_id")}`, visible.ownerId);
+
+  const singleScanBodyHits = () => {
+    const srcBody = sql.raw(`"src"."body"`);
+    const srcNoteId = sql.raw(`"src"."note_id"`);
+    const bodyMatches = terms.map(t => bodyMatchesTerm(t, srcBody));
+    const bodyAggSelection: Record<string, SQL.Aliased> = {
+      noteId: sql<string>`${srcNoteId}`.as("note_id"),
+    };
+    for (let i = 0; i < terms.length; i += 1) {
+      bodyAggSelection[`bh${i}`] = sql<boolean>`bool_or(${bodyMatches[i]!})`.as(`bh${i}`);
+    }
+    // The keyword test sits above the union all; PostgreSQL pushes it into both branches, so the sections branch can
+    // still use nss_body_trgm_idx.
+    const src = sql`(select ${noteSearchSections.noteId} as note_id, ${noteSearchSections.body} as body from ${noteSearchSections}
       where ${noteSearchSections.noteId} in (select ${visible.id} from ${visible})${andNoteRowsOnly(opts.includeAttachments)}
     union all
     select ${noteReferences.noteId}, ${spaceItems.fileName} from ${noteReferences}
       inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
       inner join ${visible} on ${visible.id} = ${noteReferences.noteId}
-      where ${referenceInNoteSpace(sql`${visible}.${sql.identifier("group_id")}`, visible.ownerId)}) as "src"`;
-  const bodyHitsCte = db.$with("body_hits").as(
-    db
-      .select(bodyAggSelection)
-      .from(src)
-      .where(sql`(${sql.join(bodyMatches, sql` or `)})`)
-      .groupBy(srcNoteId),
-  );
+      where ${visibleSpace}) as "src"`;
+    return db.$with("body_hits").as(
+      db
+        .select(bodyAggSelection)
+        .from(src)
+        .where(sql`(${sql.join(bodyMatches, sql` or `)})`)
+        .groupBy(srcNoteId),
+    );
+  };
+
+  const perKeywordBodyHits = () => {
+    const termHit = (t: string): SQL =>
+      sql`(exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${visible.id}${andNoteRowsOnly(opts.includeAttachments)} and ${bodyMatchesTerm(t, sql`${noteSearchSections.body}`)})
+      or exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
+        where ${noteReferences.noteId} = ${visible.id} and ${visibleSpace} and ${bodyMatchesTerm(t, sql`${spaceItems.fileName}`)}))`;
+    const termCol = (i: number) => sql`"terms".${sql.identifier(`bh${i}`)}`;
+    // offset 0 keeps the subquery from being pulled up, which would evaluate every EXISTS a second time in the WHERE.
+    const perTerm = sql`(select ${visible.id} as note_id, ${sql.join(terms.map((t, i) => sql`${termHit(t)} as ${sql.identifier(`bh${i}`)}`), sql`, `)}
+      from ${visible} offset 0) as "terms"`;
+    const selection: Record<string, SQL.Aliased> = { noteId: sql<string>`"terms"."note_id"`.as("note_id") };
+    for (let i = 0; i < terms.length; i += 1) selection[`bh${i}`] = sql<boolean>`${termCol(i)}`.as(`bh${i}`);
+    return db.$with("body_hits").as(
+      db
+        .select(selection)
+        .from(perTerm)
+        .where(sql`(${sql.join(terms.map((_, i) => termCol(i)), sql` or `)})`),
+    );
+  };
+
+  // With attachment rows a single scan evaluates lower(body) for every keyword on every visible row, so each
+  // keyword gets an EXISTS that stops at a note's first hit; without them the single scan with its trigram prefilter
+  // is cheaper, notably when a keyword is absent.
+  const bodyHitsCte = opts.includeAttachments === true ? perKeywordBodyHits() : singleScanBodyHits();
 
   const titleHits = terms.map(t => sql`position(lower(${t}) in lower(${visible.title})) > 0`);
   const bodyHits = terms.map((_, i) => sql`coalesce("body_hits".${sql.identifier(`bh${i}`)}, false)`);

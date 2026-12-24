@@ -1,4 +1,3 @@
-/** Search over attachment index rows and referenced library file names (#664), at the query level. */
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
@@ -274,6 +273,71 @@ describe("referenced library file names", () => {
       }
     });
   }
+});
+
+const hitsOf = (r: { rows: Array<{ id: string; rank: number; titleHit: boolean; bodyHit: boolean; termHits?: boolean[] }> }) =>
+  Object.fromEntries(r.rows.map(x => [x.id, { rank: x.rank, titleHit: x.titleHit, bodyHit: x.bodyHit, termHits: x.termHits }]));
+
+describe("several keywords: each keyword is tested on its own", () => {
+  // "qx" and "qj" are too short for the trigram path; "longword" takes it.
+  async function seedTermNotes(db: Db, ownerId: string) {
+    const both = await seedIndexedNote(db, { ownerId }, "n both", [{ id: "p", text: "the longword and qx here" }]);
+    const longOnly = await seedIndexedNote(db, { ownerId }, "n long", [{ id: "p", text: "only longword" }]);
+    const shortOnly = await seedIndexedNote(db, { ownerId }, "n short", [{ id: "p", text: "just qx" }]);
+    const titleShort = await seedIndexedNote(db, { ownerId }, "qx title", [{ id: "p", text: "longword" }]);
+    const late = await seedIndexedNote(db, { ownerId }, "n late", [
+      { id: "h0", type: "heading", text: "One" }, { id: "p0", text: "longword" },
+      { id: "h1", type: "heading", text: "Two" }, { id: "p1", text: "filler" },
+      { id: "h2", type: "heading", text: "Three" }, { id: "p2", text: "late qx" },
+    ]);
+    const attOnly = await seedIndexedNote(db, { ownerId }, "n att", [{ id: "p", text: "longword" }]);
+    await seedAttachment(db, attOnly.id, [{ number: 1, text: "filler" }, { number: 2, text: "filler" }, { number: 3, text: "qx in the attachment" }]);
+    const refShort = await seedIndexedNote(db, { ownerId }, "n ref", [{ id: "p", text: "longword" }]);
+    await reference(db, refShort.id, await seedLibraryFile(db, { ownerId }, "qx-sheet.pdf"));
+    const titleOnly = await seedIndexedNote(db, { ownerId }, "longword in the title", [{ id: "p", text: "filler" }]);
+    return { both, longOnly, shortOnly, titleShort, late, attOnly, refShort, titleOnly };
+  }
+
+  it("a short keyword that matches in some notes only, in the title, in a later section, an attachment or a file name", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedTermNotes(db, u.id);
+    for (const inc of [false, true]) {
+      const any = hitsOf(await search(db, u.id, ["longword", "qx"], inc, { mode: "any" }));
+      const body = (termHits: boolean[], rank: number) => ({ rank, titleHit: false, bodyHit: true, termHits });
+      expect(any, `includeAttachments ${inc}`).toEqual({
+        [n.both.id]: body([true, true], 4),
+        [n.longOnly.id]: body([true, false], 9),
+        [n.shortOnly.id]: body([false, true], 9),
+        [n.titleShort.id]: { rank: 3, titleHit: true, bodyHit: true, termHits: [true, true] },
+        [n.late.id]: body([true, true], 4),
+        [n.attOnly.id]: inc ? body([true, true], 4) : body([true, false], 9),
+        [n.refShort.id]: body([true, true], 4),
+        [n.titleOnly.id]: { rank: 7, titleHit: true, bodyHit: false, termHits: [true, false] },
+      });
+      const all = idsOf(await search(db, u.id, ["longword", "qx"], inc, { mode: "all" }));
+      const withBoth = [n.both, n.titleShort, n.late, n.refShort, ...(inc ? [n.attOnly] : [])].map(x => x.id).sort();
+      expect(all, `includeAttachments ${inc}`).toEqual(withBoth);
+    }
+  });
+
+  it("any mode with an absent short keyword: its term hit is false everywhere and it counts as missing", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedTermNotes(db, u.id);
+    for (const inc of [false, true]) {
+      const r = hitsOf(await search(db, u.id, ["longword", "qx", "qj"], inc, { mode: "any" }));
+      expect(Object.values(r).every(h => h.termHits?.[2] === false), `includeAttachments ${inc}`).toBe(true);
+      expect(r[n.both.id]).toEqual({ rank: 9, titleHit: false, bodyHit: true, termHits: [true, true, false] });
+      expect(r[n.shortOnly.id]).toEqual({ rank: 14, titleHit: false, bodyHit: true, termHits: [false, true, false] });
+      expect(r[n.titleOnly.id]).toEqual({ rank: 12, titleHit: true, bodyHit: false, termHits: [true, false, false] });
+      expect(r[n.attOnly.id]!.termHits).toEqual([true, inc, false]);
+      const bodyOnly = idsOf(await search(db, u.id, ["longword", "qx", "qj"], inc, { mode: "any", bodyOnly: true }));
+      expect(bodyOnly).not.toContain(n.titleOnly.id);
+      expect(bodyOnly).toHaveLength(7);
+      expect((await search(db, u.id, ["qj", "zzabsentword"], inc, { mode: "any" })).rows).toEqual([]);
+    }
+  });
 });
 
 describe("visibility of attachment hits (includeAttachments: true)", () => {
