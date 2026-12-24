@@ -792,7 +792,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // WebSocket upgrades bypass Fastify routing, so neither route order nor the SPA fallback affects them.
   deps.collab?.attach(app);
 
-  void app.register(frameHostRoutes());
+  void app.register(frameHostRoutes({ db: deps.db }));
 
   registerSpaFallback(app, options.webDist, deps.config.publicUrl);
 
