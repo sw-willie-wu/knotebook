@@ -33,7 +33,7 @@ Knotebook is a pnpm workspace (`pnpm-workspace.yaml`) with three packages and an
 4. creates the first admin account on an empty database (`apps/server/src/auth/bootstrap.ts`, from `ADMIN_EMAIL`/`ADMIN_PASSWORD`) and runs a few idempotent backfills that must finish before the server accepts requests;
 5. creates the collaboration server (`createCollabServer` in `apps/server/src/collab/server.ts`);
 6. builds the Fastify app (`buildApp` in `apps/server/src/app.ts`) and listens on port 3000;
-7. after listening, starts background work: the search index backfill, a one-time link conversion and, when `EXTRACTOR_URL` is set, the extractor's health checks and extraction rounds.
+7. after listening, starts background work: the search index backfill, the attachment index sync (every 15 seconds; it doesn't look at `EXTRACTOR_URL`), a one-time link conversion and, when `EXTRACTOR_URL` is set, the extractor's health checks and extraction rounds.
 
 On `SIGTERM`/`SIGINT` it stops background scans, then calls `collab.destroy()` **before** `app.close()`: Fastify does not close sockets that were upgraded to WebSockets, and destroying the collab server is what flushes unsaved documents to the database.
 
@@ -163,6 +163,7 @@ Search covers note titles and body text. The body is indexed one row per section
 - extraction: `apps/server/src/notes/search-text.ts`;
 - writing: `apps/server/src/notes/search-index.ts` and `apps/server/src/notes/tx/search-index.ts`, called from `onStoreDocument`, when a note is copied, and by the backfill;
 - backfill: `backfillSearchIndex` in `search-index.ts` runs in the background after the server starts listening, picking up notes whose index is missing or was built by an older extractor version. It can be resumed and is aborted on shutdown;
+- attachment text: the extraction result write (`apps/server/src/extraction/tx/write-result.ts`) removes an attachment's old rows and marks the note's `note_search_state` row dirty; `apps/server/src/notes/attachment-index.ts` and `notes/tx/attachment-index.ts` copy the extracted text of the note's own uploads that its content links to into `note_search_sections` rows with `source_kind = 'attachment'`, one transaction per note, and clear the flag. The note index write, the result write and this sync all take the notes row and then the `note_search_state` row in that order. Attachment rows carry no permissions and are read only when `EXTRACTOR_URL` is set (`includeAttachments`); the names of referenced library files in the note's own space are matched at query time on every site;
 - querying: `apps/server/src/notes/search-sql.ts` builds the SQL (case-insensitive substring match on titles and sections, joined with the notes the user can see), `notes/search-query.ts` runs it, and `notes/search-snippet.ts` picks the snippets. REST (`routes/search.ts`) and MCP `search_notes` share it. A `pg_trgm` GIN index on `lower(note_search_sections.body)` (`nss_body_trgm_idx`) serves body matches for queries with three letters or digits in a row; shorter queries use `position()`. Which characters count depends on the database's `LC_CTYPE`, which the server checks once at startup (`initCjkTrigramMode` in `search-sql.ts`).
 
 ## Knowledge index

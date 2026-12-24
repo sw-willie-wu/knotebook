@@ -4,13 +4,14 @@ The optional extractor that reads the text of attachments: what it reads, when i
 
 ## What is extracted
 
-- **The extracted text isn't used yet.** It is stored, and the Plugins page counts the files, but search and the MCP tools don't read it: the contents of attachments still can't be searched (see [Search](./search.md)).
+- **Search and `read_note_attachment` use the extracted text only while `EXTRACTOR_URL` is set.** The text is stored whether or not it is, and the Plugins page counts the files; with `EXTRACTOR_URL` removed, attachments aren't searched and `read_note_attachment` isn't offered, but the text stays and is used again once the setting is back, without extracting the files again. What search covers, and where it stops, is in [Search](./search.md).
 - **Only attachments in notes are extracted.** Files in a space's library aren't, and neither are attachments of notes in the trash (they are picked up again if the note is restored).
 - **Only some file types are read.** PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`) and text files. Images, audio and video, the older `.doc`, `.xls` and `.ppt` formats and OpenDocument files aren't, and a password-protected PDF fails as `encrypted`. An Excel file that has only chart sheets can fail as `unreadable`.
 - **Text files are read only when they are UTF-8.** A text file in Big5 or another encoding, or in UTF-16, isn't extracted at all.
 - **A scanned page with a little text in its text layer isn't recognised.** OCR reads only PDF pages with no text at all, so a scanned page whose text layer holds just a page number or a stamp keeps only that.
 - **A PDF that lists pages that can't be loaded gets empty pages.** Each such page is stored as a page without text; with OCR on, it is also a page OCR couldn't read, so the file is **Partly extracted**.
 - **In a Word file whose own style map makes a style preformatted text, backslashes before punctuation in that text are dropped.** The rest of the file's text keeps them.
+- **Search indexes at most 10,000 parts and about four million characters of a note's attachment text.** All the attachments of one note count together, however much the extractor returned; see [Search](./search.md). `read_note_attachment` still reads all of it.
 - **Extracted text doesn't count toward storage quotas.** It is kept in the database. The bundled extractor returns at most the **Most extracted text per file** limit for each attachment, but `app` doesn't check the total, so another extractor can store more.
 
 ## When a file is read, and read again
