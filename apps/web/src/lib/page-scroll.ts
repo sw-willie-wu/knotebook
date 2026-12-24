@@ -97,7 +97,7 @@ function inPageScrollFrame(el: Element): boolean {
 
 /**
  * Removes only the value this instance wrote (another instance may have rewritten it). Not
- * written outside the document-scroll frame (e.g. a list in a drawer); measures 0 when hidden.
+ * written outside the document-scroll frame (e.g. a list in a drawer).
  */
 export function useStickyTopVar(ref: RefObject<HTMLElement | null>, enabled: boolean, name: string = STICKY_TOP_VAR): void {
   useEffect(() => {
@@ -108,6 +108,9 @@ export function useStickyTopVar(ref: RefObject<HTMLElement | null>, enabled: boo
     let written: string | null = null;
     const write = () => {
       const rect = element.getBoundingClientRect();
+      // 0×0 = no box: the page behind the phone list or search layer is hidden. Keep the last value, or a jump made as the page
+      // shows again runs before this observer re-measures and lands under the header.
+      if (rect.width === 0 && rect.height === 0) return;
       const top = parseFloat(getComputedStyle(element).top);
       const value = `${Math.round((rect.height > 0 && Number.isFinite(top) ? top : 0) + rect.height)}px`;
       written = value;

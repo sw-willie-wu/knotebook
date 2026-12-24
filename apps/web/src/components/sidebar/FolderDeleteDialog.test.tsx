@@ -111,7 +111,7 @@ const deleted = (ids: string[]) => () => json({ trashedNoteIds: ids, deletedFold
 const DF3_A = "The folder and its 1 subfolder will be deleted. The 2 notes in it will move to the trash. Notes in the trash are permanently deleted after 7 days. Restoring from the trash rebuilds the folders along the original path.";
 
 function controls(state: CollabState): NotePageControls {
-  return { noteId: "p2", state, leavingRef: { current: false }, openEdits: () => {} };
+  return { noteId: "p2", state, leavingRef: { current: false }, openEdits: () => {}, openReferences: () => {} };
 }
 
 describe("FolderDeleteDialog", () => {
@@ -262,7 +262,7 @@ describe("FolderDeleteDialog", () => {
   });
 
   it("the open note is inside the removed shared folder: it does not leave: location unchanged, leavingRef stays false, one toast", async () => {
-    const ctl: NotePageControls = { noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef: { current: false }, openEdits: () => {} };
+    const ctl: NotePageControls = { noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef: { current: false }, openEdits: () => {}, openReferences: () => {} };
     let leavingAtDelete: boolean | null = null;
     stubServer({
       onDelete: () => {

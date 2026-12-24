@@ -14,6 +14,7 @@ Thanks for your interest in Knotebook. This page covers how to get the code runn
 - **Node.js 24 or later** (`engines` in `package.json`; the exact version CI uses is in `.nvmrc`).
 - **pnpm**, at the version pinned by `packageManager` in `package.json`. Get it through Corepack, as CI does: run `corepack enable` once, and `pnpm` then uses the pinned version in this repository. Newer Node.js releases no longer bundle Corepack; if the `corepack` command isn't found, install it first with `npm i -g corepack@latest` (CI runs that too).
 - **Docker**, for the server integration tests (Testcontainers starts PostgreSQL), the end-to-end tests (Docker Compose), and for running a local database.
+- **uv**, only to work on the optional attachment text extractor in `apps/extractor` (Python 3.12; CI uses uv 0.12.3, see [The attachment text extractor](#the-attachment-text-extractor)).
 
 Install the dependencies and build every package once from the repository root:
 
@@ -102,6 +103,7 @@ CI (`.github/workflows/ci.yml`) runs all of the following on every pull request,
 | Server unit tests | `pnpm --filter @knotebook/server test:unit` |
 | Server integration tests (needs Docker) | `pnpm --filter @knotebook/server test:integration` |
 | End-to-end tests (needs Docker) | see below |
+| The attachment text extractor (only when it changed) | see [The attachment text extractor](#the-attachment-text-extractor) |
 
 `pnpm test` runs the shared, web and server suites together, server integration tests included.
 
@@ -137,6 +139,33 @@ pnpm --filter @knotebook/e2e stack:down
 On Linux, `--with-deps` installs the browser's system libraries with the package manager and asks for `sudo`; leave it out if they are already installed. The stack is rebuilt from your working tree on `stack:up`, so rerun it after changing application code.
 
 Spec files in `e2e/tests/` start with a number: give a new file the next free one (check `ls e2e/tests`) rather than one already in use. Every test runs in CI, so don't make one return early or skip there; a test that does passes without checking anything. If something can only be tested outside the Compose stack, test it in the server integration tests instead.
+
+### The attachment text extractor
+
+`apps/extractor` is a Python project managed with uv, separate from the pnpm workspace. CI's `extractor` job runs these when the extractor, a `docker-compose*.yml` file or the workflow changed:
+
+```sh
+cd apps/extractor
+export ORT_DISABLE_TELEMETRY=1   # markitdown loads onnxruntime, which otherwise records telemetry
+uv sync --locked
+uv run --no-sync ruff check
+uv run --no-sync pytest -m "not ocr"
+uv run --no-sync python scripts/check_licenses.py            # standard image's packages
+uv sync --locked --extra ocr
+uv run --no-sync python scripts/check_licenses.py            # OCR image's packages
+```
+
+The OCR tests run inside the OCR test image, and the container tests run the `extractor` service of `docker-compose.yml` from images you built, under the tags the script's header lists:
+
+```sh
+docker build --build-arg FLAVOR=standard -t ghcr.io/sw-willie-wu/knotebook-extractor:dev apps/extractor
+docker build --build-arg FLAVOR=ocr -t ghcr.io/sw-willie-wu/knotebook-extractor:dev-ocr apps/extractor
+docker build --target test --build-arg FLAVOR=ocr -t knotebook-extractor-test:dev apps/extractor
+docker run --rm --network none knotebook-extractor-test:dev pytest -q -m ocr
+KNOTEBOOK_VERSION=dev bash apps/extractor/scripts/container_test.sh standard   # and: ... ocr
+```
+
+`scripts/check_licenses.py` applies the same rule as `pnpm check-licenses` to the Python packages, and also fails on a native library bundled inside a wheel that isn't listed, with its license, in its `BUNDLED_LIBRARIES`. A change to the extractor's dependencies updates that list and the extractor section of [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The HTTP interface between the server and the extractor is in [Writing your own extractor](docs/extractor-interface.md); a change to it updates the examples in `apps/extractor/contract/v1/examples/`, which the tests of both sides read.
 
 ## Conventions
 

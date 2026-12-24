@@ -17,3 +17,6 @@ apps/server/uploads/
 # 乾淨 build 驗證發現 pnpm --frozen-lockfile 需要 e2e/package.json 才會用到。
 e2e/
 !e2e/package.json
+
+# The extractor sidecar has its own build context; in this one, any change to it would invalidate the app's COPY . . layer.
+apps/extractor/

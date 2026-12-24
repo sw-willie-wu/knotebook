@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import * as Y from "yjs";
@@ -15,6 +15,7 @@ import { stubLayoutTier } from "@/test/layout-tier";
 import { pressTrigger } from "@/test/menu-trigger";
 import { createLiveSource } from "@/test/comment-fixtures";
 import { referencesDto } from "@/test/reference-fixtures";
+import { useNotePageControls, type NotePageControls } from "@/lib/note-page-controls";
 
 // The editor is a stand-in (as in NotePage.test.tsx): it hosts the corner stack, the references panel slot and the floating-panel Esc handler.
 vi.mock("@/components/NoteEditor", async () => {
@@ -32,6 +33,7 @@ vi.mock("@/components/NoteEditor", async () => {
     return (
       <div data-testid="note-editor" onKeyDown={onKeyDown}>
         {headerSlot}
+        <ControlsProbe />
         <span data-testid="panels">
           {JSON.stringify({ versionsOpen: versions.panelOpen, commentsOpen: comments.panelOpen, referencesMode: references.mode, referencesEnabled: references.enabled })}
         </span>
@@ -136,7 +138,20 @@ function SearchProbe() {
   return <span data-testid="search">{location.search}</span>;
 }
 
-function renderPage(entry = "/notes/my-note") {
+let lastLocation: { key: string; pathname: string; state: unknown } = { key: "", pathname: "", state: null };
+const controlsRef: { current: NotePageControls | null } = { current: null };
+function ControlsProbe() {
+  controlsRef.current = useNotePageControls();
+  return null;
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  lastLocation = { key: location.key, pathname: location.pathname, state: location.state };
+  return null;
+}
+
+function renderPage(entry: string | { pathname: string; state: unknown } = "/notes/my-note") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
@@ -144,6 +159,7 @@ function renderPage(entry = "/notes/my-note") {
         <MemoryRouter initialEntries={[entry]}>
           <ActiveNoteProvider>
             <SearchProbe />
+            <LocationProbe />
             <Routes>
               <Route element={<AppShellLayout />}>
                 <Route path="/notes/:ref" element={<NotePage />} />
@@ -221,5 +237,50 @@ describe("NotePage references", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Back" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "References" })).toBeNull());
     expect(panels().referencesMode).toBeNull();
+  });
+
+  it("openReferences state opens the panel once and is cleared", async () => {
+    stubLayoutTier("docked");
+    stubFetch(ownerNote);
+    renderPage({ pathname: "/notes/my-note", state: { openReferences: true, other: 1 } });
+    await waitFor(() => expect(panels().referencesMode).toBe("panel"));
+    await waitFor(() => expect(lastLocation.state).not.toHaveProperty("openReferences"));
+    expect(lastLocation.state).toMatchObject({ other: 1 });
+    fireEvent.click(await screen.findByRole("button", { name: "mock-open-comments" }));
+    expect(panels()).toMatchObject({ commentsOpen: true, referencesMode: null });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(panels().referencesMode).toBeNull();
+  });
+
+  it("openReferences state does nothing while references are unavailable", async () => {
+    stubLayoutTier("docked");
+    stubFetch(ownerNote);
+    collab.state = { phase: "outdated" };
+    renderPage({ pathname: "/notes/my-note", state: { openReferences: true } });
+    await waitFor(() => expect(lastLocation.pathname).toBe("/n/alice/my-note"));
+    expect(panels()).toMatchObject({ referencesEnabled: false, referencesMode: null });
+    expect(lastLocation.state).toMatchObject({ openReferences: true });
+  });
+
+  it("phone: openReferences state opens the sheet", async () => {
+    stubLayoutTier("phone");
+    stubFetch(ownerNote);
+    renderPage({ pathname: "/notes/my-note", state: { openReferences: true } });
+    expect(await screen.findByRole("dialog", { name: "References" })).toBeInTheDocument();
+  });
+
+  it("openReferences from the page controls opens the panel without navigating", async () => {
+    stubLayoutTier("docked");
+    stubFetch(ownerNote);
+    renderPage("/notes/my-note");
+    await screen.findByTestId("panels");
+    await waitFor(() => expect(lastLocation.pathname).toBe("/n/alice/my-note"));
+    const keyBefore = lastLocation.key;
+    expect(panels().referencesEnabled).toBe(true);
+    await act(async () => {
+      controlsRef.current?.openReferences();
+    });
+    expect(panels().referencesMode).toBe("panel");
+    expect(lastLocation.key).toBe(keyBefore);
   });
 });

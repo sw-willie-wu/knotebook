@@ -53,6 +53,8 @@ export interface McpToolCtx {
   /** Same instance as `notesRoutes`. */
   collabHooks: CollabHooks;
   uploadsDir: string;
+  /** `null` = the site has no extractor; `formats()` is what the sidecar last reported, empty until the first health check succeeds. */
+  attachmentText: { formats(): readonly string[] } | null;
   /** Milliseconds; same value as `notesRoutes`. */
   storageLockTimeoutMs: number;
   /** Same instance as `notesRoutes`. */

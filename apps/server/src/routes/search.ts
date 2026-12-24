@@ -17,7 +17,7 @@ import { truncateCodeUnits } from "../mcp/limits.js";
 import { accessFromListRow } from "../notes/list-query.js";
 import { toNoteDto } from "../notes/note-dto.js";
 import { noNul } from "../notes/schemas.js";
-import { groupMatchesByNote, matchedTermsOf, searchNotesForUser, snippetWindowOf } from "../notes/search-query.js";
+import { groupMatchesByNote, matchedTermsOf, matchOrigin, searchNotesForUser, snippetWindowOf } from "../notes/search-query.js";
 import { maxSearchRank, type NoteSearchRow, type SearchMatchRow, type SearchPageKey } from "../notes/search-sql.js";
 import { buildSnippet } from "../notes/search-snippet.js";
 import { UUID_RE } from "../notes/service.js";
@@ -88,16 +88,20 @@ function matchedOnOf(row: NoteSearchRow): NoteSearchHitDto["matchedOn"] {
 
 function toMatchDto(m: SearchMatchRow, terms: readonly string[]): NoteSearchMatchDto {
   const matchedTerms = matchedTermsOf(m.ps, terms);
+  const heading = truncateCodeUnits(m.heading, REST_HEADING_MAX).text;
   return {
     sectionId: m.section_id,
-    heading: truncateCodeUnits(m.heading, REST_HEADING_MAX).text,
+    heading,
     snippet: buildSnippet(snippetWindowOf(m, terms), REST_SNIPPET_MAX, cp => cp.length),
     ...(matchedTerms !== undefined ? { matchedTerms } : {}),
+    ...matchOrigin(m, heading),
   };
 }
 
 export interface SearchRouteDeps {
   db: Db;
+  /** Reference file names are searched whatever this says. */
+  includeAttachments: boolean;
   limiters: { search: FixedWindowLimiter };
 }
 
@@ -127,7 +131,7 @@ export function searchRoutes(deps: SearchRouteDeps) {
       }
       if (!deps.limiters.search.consume(userId)) return sendError(reply, 429, "too_many_requests", RATE_LIMITED);
 
-      const { rows, matches } = await searchNotesForUser(deps.db, { userId, terms, mode, limit, bodyOnly: match === "body", tagIds, page: { after } });
+      const { rows, matches } = await searchNotesForUser(deps.db, { userId, terms, mode, limit, bodyOnly: match === "body", tagIds, page: { after }, includeAttachments: deps.includeAttachments });
       const page = rows.slice(0, limit);
       let nextCursor: string | null = null;
       if (rows.length > limit) {

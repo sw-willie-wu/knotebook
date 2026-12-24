@@ -22,6 +22,7 @@ const KEPT_IN_MAIN = [
   "admin.nav.groups",
   "admin.nav.storage",
   "admin.nav.ai",
+  "admin.nav.plugins",
   "admin.nav.auth",
   "admin.nav.knowledgeFields",
   "admin.nav.limits",

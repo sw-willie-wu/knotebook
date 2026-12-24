@@ -1,0 +1,24 @@
+services:
+  app:
+    # There is no .env in CI, and the base file's env_file would make every compose command fail.
+    env_file: !reset []
+  extractor:
+    # The images under test are built beforehand; a pull could replace them with a published one.
+    pull_policy: never
+  probe:
+    profiles: ["extractor"]
+    image: knotebook-extractor-test:${KNOTEBOOK_VERSION:-latest}
+    pull_policy: never
+    command: ["sleep", "infinity"]
+    # sleep as PID 1 ignores SIGTERM, which would hold up every stop for 10 s.
+    init: true
+    environment:
+      EXTRACTOR_SECRET: ${EXTRACTOR_SECRET:-}
+    # The same two networks as app, so it reaches the extractor the way app does.
+    networks: [default, extractor]
+    # Not `disable: true`: Compose 2.39 and earlier fail `up --wait` on a container whose healthcheck is disabled.
+    # With a trivial one, the wait also covers the probe still running.
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 1s
+      retries: 3
