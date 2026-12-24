@@ -55,8 +55,8 @@ describe("fenceBlockFor", () => {
     expect(fenceBlockFor("math", big)).toEqual({ type: "math", props: { tex: big } });
   });
 
-  // A fence indented outside a list keeps its own indentation in its content (BlockNote's Markdown tokenizer does not remove it there),
-  // so the one-line formula written as `  $$x_1$$` reaches here as "  x_1". Blank lines at the end don't make a second line.
+  // A fence's content keeps the spaces a line has past the fence's own indentation, so ```math with the line `  x_1` reaches here
+  // as "  x_1". Blank lines at the end don't make a second line.
   it.each([
     ["  x_1", "x_1"],
     ["   x_1", "x_1"],

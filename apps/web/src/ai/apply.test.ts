@@ -320,6 +320,19 @@ describe("AI apply chain", () => {
     expect(mermaidOf("前文\n\n```math\n  x_2\n```\n\n後文", "top")[1]!.props).toEqual({ tex: "x_2" });
   });
 
+  it("#703: a fence indented outside a list loses up to its own indentation on every line; unindented and in a list item it is unchanged (AI path)", () => {
+    const blocks = mermaidOf("  ```js\n  if (x) {\n    y();\n  }\n  ```\n\n  ```math\n  a_1 \\\\\n  b_1\n  ```\n\n  ```mermaid\n  graph TD\n   A-->B\n  ```\n\n  ```frame\n  <pre>\n x\n  </pre>\n  ```", "top");
+    expect(blocks.map((b) => [b.type, b.type === "codeBlock" ? b.content : b.props])).toEqual([
+      ["codeBlock", [{ type: "text", text: "if (x) {\n  y();\n}", styles: {} }]],
+      ["math", { tex: "a_1 \\\\\nb_1" }],
+      ["mermaid", { code: "graph TD\n A-->B" }],
+      ["frame", { html: "<pre>\nx\n</pre>" }],
+    ]);
+    expect(mermaidOf("```mermaid\n  graph TD\n```", "top")[0]!.props).toEqual({ code: "  graph TD" });
+    const [item] = mermaidOf("- item\n\n  ```mermaid\n    graph TD\n  ```", "top");
+    expect(item!.children!.map((b) => b.props)).toEqual([{ code: "  graph TD" }]);
+  });
+
   it("math fence inside a column -> math block in the column", () => {
     const rowMd = `<div data-kb-columns style="display:flex;gap:16px">\n<div data-kb-column style="flex:1">\n\n${MATH_FENCE}\n\n</div>\n<div data-kb-column style="flex:1">\n\nB\n\n</div>\n</div>`;
     const [list] = mermaidOf(rowMd, "top");

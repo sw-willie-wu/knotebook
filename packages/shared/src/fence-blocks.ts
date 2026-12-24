@@ -20,8 +20,8 @@ export function fenceBlockFor(language: unknown, source: string): { type: string
   const target = FENCE_BLOCKS.get(language.trim().toLowerCase());
   if (target === undefined) return null;
   if (target.maxBytes !== undefined && frameHtmlBytes(source) > target.maxBytes) return null;
-  // A fence indented outside a list keeps its own indentation in its text (BlockNote's Markdown tokenizer does not remove it there),
-  // so a formula of one line would start with it. The `$$` paragraph route applies the same rule in `displayMathSource`.
+  // The only line of a formula can still start with spaces (a fence whose line is indented past the fence, or a `<pre>` paste),
+  // and they are not TeX. The `$$` paragraph route applies the same rule in `displayMathSource`.
   const value = target.type === "math" ? withoutOneLineIndent(source) : source;
   return { type: target.type, props: { [target.prop]: value } };
 }

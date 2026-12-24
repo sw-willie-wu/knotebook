@@ -408,7 +408,6 @@ describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
       expect(items).toEqual([["numberedListItem", [["math \\mu_1 = x_1"], ["paragraph"]]], ["numberedListItem"]]);
     });
 
-    // #681 review: outside a list nothing takes the fence's indentation away, so the parsed code block reads "  x_1"; a one-line formula drops it when it becomes a block.
     it.each([
       ["two spaces", "intro\n\n  $$x_1$$\n\noutro\n"],
       ["three spaces", "intro\n\n   $$x_1$$\n\noutro\n"],
@@ -609,5 +608,46 @@ describe("pasted frames", () => {
       expect(r.converted).toBe(0);
       expect(r.blocks.find((b) => b.type === "frame")?.props.html).toBe(AT_CAP);
     });
+  });
+});
+
+// #703: the same steps as the Markdown paste handler, through BlockNote's own Markdown parse.
+describe("real editor: a pasted fence indented outside a list", () => {
+  let destroy: (() => void) | undefined;
+  afterEach(() => destroy?.());
+
+  type Node = { type: string; props: Record<string, unknown>; content?: unknown; children?: Node[] };
+  const sourceOf = (b: Node): unknown =>
+    b.type === "math" ? b.props.tex : b.type === "mermaid" ? b.props.code : b.type === "frame" ? b.props.html : (b.content as Array<{ text: string }>).map((n) => n.text).join("");
+  const pasted = (markdown: string): Array<[string, unknown]> => {
+    const m = mountEditor([P("x", "x"), P("", "e")]);
+    destroy = m.destroy;
+    const editor: AnyEditor = m.editor;
+    attachTestElementRenderer(editor);
+    editor.setTextCursorPosition("e", "end");
+    const before = collectBlockIds(editor.document);
+    const caret = emptyParagraphCaretId(editor);
+    editor.pasteMarkdown(fenceDisplayMath(markdown, { leaveFirstBlock: caret === null, leaveLastBlock: false }));
+    convertPastedMermaidBlocks(editor, before, caret, { dollarParagraphs: false });
+    const flat = (blocks: Node[], depth: number): Array<[string, unknown]> =>
+      blocks.flatMap((b) => [[`${"  ".repeat(depth)}${b.type}`, sourceOf(b)] as [string, unknown], ...flat(b.children ?? [], depth + 1)]);
+    return flat(editor.document as Node[], 0).filter(([type]) => type.trim() !== "paragraph");
+  };
+
+  it("code, math, mermaid and frame fences lose up to the fence's indentation on every line", () => {
+    expect(pasted("intro\n\n  ```js\n  if (x) {\n    y();\n  }\n  ```\n\n   ```math\n   a_1 \\\\\n b_1\n   ```\n\n ```mermaid\n graph TD\n   A-->B\n ```\n\n  ~~~frame\n  <pre>\n    x\n  </pre>\n  ~~~\n\noutro\n")).toEqual([
+      ["codeBlock", "if (x) {\n  y();\n}"],
+      ["math", "a_1 \\\\\nb_1"],
+      ["mermaid", "graph TD\n  A-->B"],
+      ["frame", "<pre>\n  x\n</pre>"],
+    ]);
+  });
+
+  it("an unindented fence and a fence at a list item's content column are unchanged", () => {
+    expect(pasted("intro\n\n```mermaid\n  graph TD\n```\n\n- item\n\n  ```js\n  a\n    b\n  ```\n\noutro\n")).toEqual([
+      ["mermaid", "  graph TD"],
+      ["bulletListItem", "item"],
+      ["  codeBlock", "a\n  b"],
+    ]);
   });
 });
