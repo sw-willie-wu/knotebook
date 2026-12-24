@@ -7,12 +7,17 @@ export interface NotePageControls {
   state: CollabState;
   leavingRef: RefObject<boolean>;
   openEdits: () => void;
+  openReferences: () => void;
 }
 
 export const NotePageControlsContext = createContext<NotePageControls | null>(null);
 
 export interface OpenEditsState {
   openEdits: true;
+}
+
+export interface OpenReferencesState {
+  openReferences: true;
 }
 
 export function useNotePageControls(): NotePageControls | null {

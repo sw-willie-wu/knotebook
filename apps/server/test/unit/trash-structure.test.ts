@@ -94,6 +94,14 @@ const REGISTRY: Record<string, Disposition> = {
   "collab/store.ts": { includes: 1, why: "links_clock clamp on load, unrelated to whether the note is live" },
   // excludes: scanRound (scanDue).
   "collab/versions.ts": { excludes: 1, includes: 7, why: "version state is written on persist and when the base is written back after applying a version; readVersionMeta is left unchanged; sweep runs as usual" },
+  // Admin page counts and the "recognise scanned pages again" eligibility, both with deleted_at IS NULL.
+  "extraction/admin-queries.ts": { excludes: 2 },
+  "extraction/candidates.ts": { excludes: 1 },
+  // excludes: the note KEY SHARE lock-read and the re-check join of the claimed row, both with deleted_at IS NULL.
+  "extraction/tx/claim.ts": { excludes: 2 },
+  // The selection carries the eligibility condition, deleted_at IS NULL included.
+  "extraction/tx/rerecognize.ts": { excludes: 1 },
+  "extraction/tx/write-result.ts": { includes: 1, why: "a result arriving after the note went to the trash is still written, so restoring the note needs no new extraction" },
   // Folder delete pre-reads the live notes of the subtree.
   "folders/service.ts": { excludes: 1 },
   // includes: lock-read of the subtree's notes; trashOnly: refreshes the path snapshot of the subtree's trashed notes (folder delete).
@@ -122,11 +130,14 @@ const REGISTRY: Record<string, Disposition> = {
   "notes/public-links.ts": { excludes: 1 },
   // excludes: pre-read, and the existence + title lookup after 0 rows (expectTitle and expectTitleFingerprint share this statement; both statements carry deleted_at IS NULL); write: UPDATE.
   "notes/rename-note.ts": { excludes: 2, write: 1 },
+  // The matches statement reads the space of the notes whose ids the first statement returned (that one has deleted_at IS NULL).
+  "notes/search-sql.ts": { excludes: 1 },
   // excludes: accessQuery, noteIsLive; trashOnly: trashedAccessQuery; includes: loadNoteAudience.
   "notes/service.ts": { excludes: 2, trashOnly: 1, includes: 1, why: "loads the audience before moving to trash" },
   "notes/site-link-resolver.ts": { excludes: 2 },
   // excludes: legacy ref (authorization follows); includes: slug probe.
   "notes/slug.ts": { excludes: 1, includes: 1, why: "a trashed note still holds its slug" },
+  "notes/tx/attachment-index.ts": { includes: 1, why: "a trashed note's attachments are synced too, so restoring the note makes them searchable at once" },
   // excludes: the unlocked read of the source's group (deleted_at IS NULL); includes: the one KEY SHARE statement over the source and the notes it references, trashed ones too (restoring them brings the reference back; the source's own state is checked on the returned row).
   "notes/tx/copy.ts": { excludes: 1, includes: 1, why: "a reference to a trashed note is copied with the rest" },
   "notes/tx/delete-notes.ts": { includes: 2, why: "the caller decides the set (permanent delete passes only trashed ids, delete-all passes all)" },

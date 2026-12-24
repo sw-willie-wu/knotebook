@@ -156,5 +156,9 @@ export const ERROR_CODES = [
   // Reverting an agent's reference change: `reference_gone` for an add whose reference row is already removed, `cannot_restore` for a removal whose target can't be added back.
   "reference_gone",
   "cannot_restore",
+  // Recognising scanned pages again needs the OCR mode on and an extractor image that reports OCR.
+  "ocr_unavailable",
+  // An attachment whose text is not (yet) available to read: still queued, failed, or of a type the extractor refuses.
+  "not_extracted",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

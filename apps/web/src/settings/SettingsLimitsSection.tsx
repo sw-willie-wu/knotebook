@@ -20,7 +20,7 @@ import { initialDraft, isSiteLimitKey, limitValueText, MEDIA_LIMIT_KEY, SiteLimi
 import { effectiveWorkers, estimateParseMemoryMb, formatMib, fromInput, toInput } from "./site-limit-format";
 import "@/i18n/management-strings";
 
-/** `signIn` lives on the sign-in tab; categories with no registry items aren't drawn. */
+/** `signIn` lives on the sign-in tab and `attachmentExtraction` on the plugins page; categories with no registry items aren't drawn. */
 export const PAGE_CATEGORIES: readonly SiteLimitCategory[] = ["uploadsNotes", "parseWorkers", "rateLimits", "bulkTransfer"];
 
 const MiB = 1024 * 1024;
@@ -81,13 +81,11 @@ function MachineLine({ machine }: { machine: SiteLimitsDto["machine"] }) {
  * checks. For items that default to auto, blank = auto: an adjusted one sends `null` to revert, an already-auto one isn't
  * sent. "Restore default"/"Back to auto" send `null` at once. Server errors show at the top of the group.
  */
-export function SiteLimitsGroup({
-  title,
+export function SiteLimitsForm({
   keys,
   data,
   header,
 }: {
-  title: string;
   keys: readonly SiteLimitKey[];
   data: SiteLimitsDto;
   header?: (draftOf: (item: SiteLimitItemDto) => string) => ReactNode;
@@ -157,39 +155,55 @@ export function SiteLimitsGroup({
   }
 
   return (
-    <SettingsGroup labelledByTitle title={title}>
-      <div className="space-y-4">
-        {serverError && (
-          <p role="alert" className="text-sm text-destructive">
-            {serverError}
-          </p>
-        )}
-        {header?.(draftOf)}
-        <div className="divide-y divide-border">
-          {items.map((item) => (
-            <SiteLimitRow
-              key={item.key}
-              item={item}
-              draft={draftOf(item)}
-              disabled={update.isPending}
-              error={errors[item.key] ?? null}
-              onDraft={(text) => {
-                setDrafts((prev) => ({ ...prev, [item.key]: text }));
-                setErrors((prev) => {
-                  const next = { ...prev };
-                  delete next[item.key];
-                  return next;
-                });
-                setServerError(null);
-              }}
-              onReset={() => void send({ [item.key]: null })}
-            />
-          ))}
-        </div>
-        <Button type="button" variant="outline" disabled={update.isPending} onClick={handleSave}>
-          {update.isPending ? t("admin.limits.actions.saving") : t("admin.limits.actions.save")}
-        </Button>
+    <div className="space-y-4">
+      {serverError && (
+        <p role="alert" className="text-sm text-destructive">
+          {serverError}
+        </p>
+      )}
+      {header?.(draftOf)}
+      <div className="divide-y divide-border">
+        {items.map((item) => (
+          <SiteLimitRow
+            key={item.key}
+            item={item}
+            draft={draftOf(item)}
+            disabled={update.isPending}
+            error={errors[item.key] ?? null}
+            onDraft={(text) => {
+              setDrafts((prev) => ({ ...prev, [item.key]: text }));
+              setErrors((prev) => {
+                const next = { ...prev };
+                delete next[item.key];
+                return next;
+              });
+              setServerError(null);
+            }}
+            onReset={() => void send({ [item.key]: null })}
+          />
+        ))}
       </div>
+      <Button type="button" variant="outline" disabled={update.isPending} onClick={handleSave}>
+        {update.isPending ? t("admin.limits.actions.saving") : t("admin.limits.actions.save")}
+      </Button>
+    </div>
+  );
+}
+
+export function SiteLimitsGroup({
+  title,
+  keys,
+  data,
+  header,
+}: {
+  title: string;
+  keys: readonly SiteLimitKey[];
+  data: SiteLimitsDto;
+  header?: (draftOf: (item: SiteLimitItemDto) => string) => ReactNode;
+}) {
+  return (
+    <SettingsGroup labelledByTitle title={title}>
+      <SiteLimitsForm keys={keys} data={data} header={header} />
     </SettingsGroup>
   );
 }

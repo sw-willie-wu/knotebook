@@ -105,7 +105,7 @@ describe("more menu - Presentation mode", () => {
   it("sidebar, the open note: same as the header (flag), the drawer is closed first", async () => {
     const leavingRef = { current: false };
     const { setOpen } = renderWith(
-      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef, openEdits: () => {} }}>
+      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef, openEdits: () => {}, openReferences: () => {} }}>
         <SidebarNoteMenu note={NOTE} />
       </NotePageControlsContext.Provider>,
     );
@@ -116,7 +116,7 @@ describe("more menu - Presentation mode", () => {
 
   it("sidebar, another note (viewer): that note's canonical + ?present, push, no flag; the drawer is closed first", async () => {
     const { setOpen } = renderWith(
-      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef: { current: false }, openEdits: () => {} }}>
+      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef: { current: false }, openEdits: () => {}, openReferences: () => {} }}>
         <SidebarNoteMenu note={OTHER} />
       </NotePageControlsContext.Provider>,
     );

@@ -68,12 +68,15 @@ describe("hits through the real queries", () => {
         setCjkYieldsTrigrams(cjk);
         for (const [q, ids] of expected) {
           const mode = `cjkYieldsTrigrams=${cjk} q=${q}`;
-          const mcp = await searchNotesForUser(db, { userId: u.id, terms: [q], mode: "all", limit: 20 });
-          expect(sorted(mcp.rows.map(r => r.id)), `MCP ${mode}`).toEqual(sorted(ids));
-          const bodyOnly = await db.transaction(tx => runNoteSearchInTx(tx, { userId: u.id, terms: [q], mode: "all", limit: 20, bodyOnly: true }));
-          expect(sorted(bodyOnly.rows.map(r => r.id)), `bodyOnly ${mode}`).toEqual(sorted(ids));
-          const paged = await db.transaction(tx => runNoteSearchInTx(tx, { userId: u.id, terms: [q], mode: "all", limit: 20, page: { after: null } }));
-          expect(sorted(paged.rows.map(r => r.id)), `page ${mode}`).toEqual(sorted(ids));
+          for (const includeAttachments of [false, true]) {
+            const m = `${mode} includeAttachments=${includeAttachments}`;
+            const mcp = await searchNotesForUser(db, { userId: u.id, terms: [q], mode: "all", limit: 20, includeAttachments });
+            expect(sorted(mcp.rows.map(r => r.id)), `MCP ${m}`).toEqual(sorted(ids));
+            const bodyOnly = await db.transaction(tx => runNoteSearchInTx(tx, { userId: u.id, terms: [q], mode: "all", limit: 20, bodyOnly: true, includeAttachments }));
+            expect(sorted(bodyOnly.rows.map(r => r.id)), `bodyOnly ${m}`).toEqual(sorted(ids));
+            const paged = await db.transaction(tx => runNoteSearchInTx(tx, { userId: u.id, terms: [q], mode: "all", limit: 20, page: { after: null }, includeAttachments }));
+            expect(sorted(paged.rows.map(r => r.id)), `page ${m}`).toEqual(sorted(ids));
+          }
         }
       }
     } finally {
@@ -115,8 +118,8 @@ async function seedPlanFixture(db: Db, pool: import("pg").Pool): Promise<string>
   return u.id;
 }
 
-async function explain(pool: import("pg").Pool, db: Db, userId: string, query: string, bodyOnly: boolean): Promise<PlanNode> {
-  const { sql, params } = buildNoteSearchQuery(db, { userId, query, limit: 20, ...(bodyOnly ? { bodyOnly: true } : {}) }).toSQL();
+async function explain(pool: import("pg").Pool, db: Db, userId: string, query: string, bodyOnly: boolean, includeAttachments = false): Promise<PlanNode> {
+  const { sql, params } = buildNoteSearchQuery(db, { userId, query, limit: 20, ...(bodyOnly ? { bodyOnly: true } : {}), ...(includeAttachments ? { includeAttachments } : {}) }).toSQL();
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -135,9 +138,12 @@ describe("trigram index is executed for the real query shapes", () => {
     const userId = await seedPlanFixture(db, pool);
     // The OR shape uses a query with no hits: the SELECT list's body_hit is also a hashed SubPlan, but it only runs for
     // rows that pass WHERE. With no hits it never runs, so a trigram node with Actual Loops >= 1 must come from WHERE.
-    expect(executedTrigramScans(await explain(pool, db, userId, "qzxv", false))).toBeGreaterThanOrEqual(1);
-    expect(executedTrigramScans(await explain(pool, db, userId, "qzxv", true))).toBeGreaterThanOrEqual(1);
-    // Control: a 2-character query takes the position() path.
-    expect(executedTrigramScans(await explain(pool, db, userId, "qz", false))).toBe(0);
+    for (const includeAttachments of [false, true]) {
+      const m = `includeAttachments=${includeAttachments}`;
+      expect(executedTrigramScans(await explain(pool, db, userId, "qzxv", false, includeAttachments)), m).toBeGreaterThanOrEqual(1);
+      expect(executedTrigramScans(await explain(pool, db, userId, "qzxv", true, includeAttachments)), m).toBeGreaterThanOrEqual(1);
+      // Control: a 2-character query takes the position() path.
+      expect(executedTrigramScans(await explain(pool, db, userId, "qz", false, includeAttachments)), m).toBe(0);
+    }
   });
 });

@@ -1,4 +1,4 @@
-export type SiteLimitCategory = "uploadsNotes" | "parseWorkers" | "rateLimits" | "bulkTransfer" | "signIn";
+export type SiteLimitCategory = "uploadsNotes" | "parseWorkers" | "rateLimits" | "bulkTransfer" | "attachmentExtraction" | "signIn";
 export type SiteLimitUnit = "bytes" | "mib" | "ms" | "seconds" | "count";
 
 export interface SiteLimitDef {
@@ -42,6 +42,12 @@ export const SITE_LIMITS = {
   exportQueueMax: { type: "int", unit: "count", default: 20, min: 1, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
   exportQueueWaitMs: { type: "int", unit: "ms", default: 45_000, min: 10_000, max: 86_400_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
   exportIdleMs: { type: "int", unit: "ms", default: 60_000, min: 10_000, max: 600_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
+  // Max equals uploadMaxBytes's max: every extracted format is a document upload.
+  extractFileMaxBytes: { type: "int", unit: "bytes", default: 10_485_760, min: 1_048_576, max: 10_485_760, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
+  extractMaxPages: { type: "int", unit: "count", default: 1_000, min: 10, max: 5_000, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
+  // UTF-16 code units.
+  extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
+  extractTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 10_000, max: 3_600_000, category: "attachmentExtraction", input: { unit: "seconds", step: 1 } },
   sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 2_592_000, category: "signIn", input: { unit: "hours", step: 1 } },
   apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 20, category: "signIn", input: { unit: "count", step: 1 } },
 } as const satisfies Record<string, SiteLimitDef>;
