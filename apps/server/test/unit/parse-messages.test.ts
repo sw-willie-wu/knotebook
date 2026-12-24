@@ -52,3 +52,12 @@ describe("knowledge messages", () => {
     }
   });
 });
+
+describe("frame_too_large message", () => {
+  it("frame_too_large message is identical in REST, MCP and transfer tables", () => {
+    const sentence = "An HTML frame (a ```frame fence) in that markdown is over the 131,072-byte limit for one frame, so nothing was written.";
+    expect(parseErrorMessage("unsupported_block", "fb", "frame_too_large")).toBe(sentence);
+    expect(writeFailureMessage("unsupported_block", "frame_too_large")).toBe(sentence);
+    expect(transferParseMessage("unsupported_block", "frame_too_large")).toBe(sentence);
+  });
+});

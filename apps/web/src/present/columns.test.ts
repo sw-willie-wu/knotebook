@@ -49,7 +49,7 @@ describe("present/columns: real exported slide HTML", () => {
   const exported = (blocks: PartialBlockLike[]) => {
     const editor = createExportEditor();
     const doc = blocksToYDoc(editor, blocks as never, YDOC_FRAGMENT);
-    const [cover] = renderDeck({ editor, doc, title: "T", titlePlaceholder: "U", ctx: { resolveMedia: (url) => url, wikilinks: { kind: "public" } } });
+    const [cover] = renderDeck({ editor, doc, title: "T", titlePlaceholder: "U", ctx: { resolveMedia: (url) => url, wikilinks: { kind: "public" }, frameTooLarge: "Too large" } });
     const root = document.createElement("div");
     root.append(cover.slides[0].content!.fragment);
     return root;

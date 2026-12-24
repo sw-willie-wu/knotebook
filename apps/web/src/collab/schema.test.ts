@@ -53,7 +53,7 @@ describe("noteSchema (image block enabled)", () => {
 
   it("custom blocks are attached, and only the deliberately added ones", () => {
     const custom = Object.keys(noteSchema.blockSpecs).filter((type) => !(type in defaultBlockSpecs));
-    expect(custom.sort()).toEqual(["column", "columnList", "math", "mermaid"]);
+    expect(custom.sort()).toEqual(["column", "columnList", "frame", "math", "mermaid"]);
   });
 
   it("noteSchema's heading propSchema equals the headless schema's heading propSchema", () => {
@@ -562,6 +562,9 @@ const FIXTURE: PartialBlock<any, any, any>[] = [
   { type: "math", props: { tex: "E=mc^2" } },
   { type: "math" },
   { type: "math", props: { tex: "x <img src=x onerror=1></code></pre><script>1</script>" } },
+  { type: "frame", props: { html: '<p onclick="x()">frame</p></code></pre><script>1</script>\n````', height: 480 } },
+  // Same reason as the empty mermaid block above: only the defaults exercise both schemas' `html` and `height` defaults.
+  { type: "frame" },
   { type: "codeBlock", props: { language: "typescript" }, content: "const a = 1;" },
   { type: "image", props: { url: "/api/uploads/abc123", name: "pic" } },
 ];
@@ -614,6 +617,8 @@ describe("#106 parity: headless schema and noteSchema exports are byte-identical
     expect(a).toContain("```math\nE=mc^2\n```");
     expect(a).toContain("```math\nx <img src=x onerror=1></code></pre><script>1</script>\n```");
     expect(a).toMatch(/```math\n?\n```/);
+    expect(a).toContain('`````frame\n<p onclick="x()">frame</p></code></pre><script>1</script>\n````\n`````');
+    expect(a).toMatch(/```frame\n?\n```/);
   });
 
   it("a document with table-cell images (one a placeholder) exports byte-identical lossy and full HTML from both schemas", () => {
@@ -913,6 +918,7 @@ describe("#590: case-insensitive code block language matching", () => {
       ["Dockerfile", "docker"],
       ["Plaintext", "text"],
       ["Mermaid", "mermaid"],
+      ["FRAME", "frame"],
       ["", "text"],
       ["Ruby", "Ruby"],
       ["TeX", "TeX"],

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FENCE_BLOCKS, fenceBlockFor } from "./fence-blocks.js";
-import { MATH_LANGUAGE, MERMAID_LANGUAGE, mathBlockConfig, mermaidBlockConfig } from "./note-schema-config.js";
+import { FRAME_HTML_MAX_BYTES } from "./frame-block.js";
+import { FRAME_LANGUAGE, MATH_LANGUAGE, MERMAID_LANGUAGE, frameBlockConfig, mathBlockConfig, mermaidBlockConfig } from "./note-schema-config.js";
 
 describe("fenceBlockFor", () => {
   it("maps the mermaid and math fences to their block types", () => {
@@ -29,8 +30,33 @@ describe("fenceBlockFor", () => {
     expect(fenceBlockFor(language, "x")).toBeNull();
   });
 
-  // A fence indented outside a list keeps its own indentation in its content (BlockNote's Markdown tokenizer does not remove it there),
-  // so the one-line formula written as `  $$x_1$$` reaches here as "  x_1". Blank lines at the end don't make a second line.
+  it("is a table of exactly the three fence languages", () => {
+    expect([...FENCE_BLOCKS.keys()].sort()).toEqual(["frame", "math", "mermaid"]);
+  });
+
+  it("maps the frame fence to a frame block without a height", () => {
+    expect(fenceBlockFor("frame", "<p>hi</p>")).toEqual({ type: "frame", props: { html: "<p>hi</p>" } });
+    expect(fenceBlockFor(" FRAME ", "<p>hi</p>")).toEqual({ type: "frame", props: { html: "<p>hi</p>" } });
+  });
+
+  it("over-cap frame fence returns null", () => {
+    expect(fenceBlockFor("frame", "a".repeat(FRAME_HTML_MAX_BYTES + 1))).toBeNull();
+    expect(fenceBlockFor("frame", "中".repeat(Math.floor(FRAME_HTML_MAX_BYTES / 3) + 1))).toBeNull();
+  });
+
+  it("at-cap frame fence returns a frame block without height", () => {
+    const html = "a".repeat(FRAME_HTML_MAX_BYTES);
+    expect(fenceBlockFor("frame", html)).toEqual({ type: "frame", props: { html } });
+  });
+
+  it("the size cap does not apply to mermaid or math", () => {
+    const big = "a".repeat(FRAME_HTML_MAX_BYTES + 1);
+    expect(fenceBlockFor("mermaid", big)).toEqual({ type: "mermaid", props: { code: big } });
+    expect(fenceBlockFor("math", big)).toEqual({ type: "math", props: { tex: big } });
+  });
+
+  // A fence's content keeps the spaces a line has past the fence's own indentation, so ```math with the line `  x_1` reaches here
+  // as "  x_1". Blank lines at the end don't make a second line.
   it.each([
     ["  x_1", "x_1"],
     ["   x_1", "x_1"],
@@ -69,10 +95,7 @@ describe("fenceBlockFor", () => {
 
   it.each(["  graph TD", "\tgraph TD", "  graph TD\n  A-->B"])("a mermaid source %j keeps its leading whitespace", (source) => {
     expect(fenceBlockFor("mermaid", source)).toEqual({ type: "mermaid", props: { code: source } });
-  });
-
-  it("is a table of exactly the two fence languages", () => {
-    expect([...FENCE_BLOCKS.keys()].sort()).toEqual(["math", "mermaid"]);
+    expect(fenceBlockFor("frame", source)).toEqual({ type: "frame", props: { html: source } });
   });
 });
 
@@ -80,5 +103,7 @@ describe("FENCE_BLOCKS vs the block configs", () => {
   it("the languages and prop names match the schema constants", () => {
     expect(FENCE_BLOCKS.get(MERMAID_LANGUAGE)).toEqual({ type: mermaidBlockConfig.type, prop: Object.keys(mermaidBlockConfig.propSchema)[0] });
     expect(FENCE_BLOCKS.get(MATH_LANGUAGE)).toEqual({ type: mathBlockConfig.type, prop: Object.keys(mathBlockConfig.propSchema)[0] });
+    expect(Object.keys(frameBlockConfig.propSchema)[0]).toBe("html");
+    expect(FENCE_BLOCKS.get(FRAME_LANGUAGE)).toEqual({ type: frameBlockConfig.type, prop: "html", maxBytes: FRAME_HTML_MAX_BYTES });
   });
 });

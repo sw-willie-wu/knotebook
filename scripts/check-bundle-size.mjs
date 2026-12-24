@@ -144,6 +144,10 @@ export const KATEX_CSS_MARKERS = ['.katex-display', 'KaTeX_Main'];
 export const MATH_I18N_MARKER = 'sourceFallback';
 // The key as it looks inside the bundled JSON object (key, colon, string value). A bare key also appears in code that only calls t("note.math.sourceFallback"), e.g. the presentation, which says nothing about the pack. Relies on the minifier wrapping the value in double quotes; a value containing `"` may make it switch quotes and turn the check red.
 export const MATH_I18N_PACK_SHAPE = `${MATH_I18N_MARKER}:"`;
+// A note.frame.* key that lives only in frame.en.json (the HTML frame block's lazy string pack); in entry means frame-strings is statically imported.
+export const FRAME_I18N_MARKER = 'frameTitleNoRun';
+// Same shape rule as MATH_I18N_PACK_SHAPE: only the bundled JSON object holds the key followed by a colon and a quoted value.
+export const FRAME_I18N_PACK_SHAPE = `${FRAME_I18N_MARKER}:"`;
 // A versions.menu.* key that lives only in note-page.en.json (strings for UI reachable only through NotePage or the transfer dialog); in entry means note-page-strings is statically imported.
 export const NOTE_PAGE_I18N_MARKER = 'baseNotDeletable';
 export const NOTE_PAGE_I18N_PACK_SHAPE = `${NOTE_PAGE_I18N_MARKER}:"`;
@@ -674,6 +678,15 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     throw new Error(`沒有任何 lazy chunk 含數學式字串包的鍵值 ${MATH_I18N_PACK_SHAPE}——math.*.json 的內容沒進包（或鍵改名了，請同步更新 MATH_I18N_MARKER）`);
   }
 
+  if (entrySource.includes(FRAME_I18N_MARKER)) {
+    throw new Error(
+      `entry chunk ${entryName} 含 HTML 區塊字串包的鍵名 ${FRAME_I18N_MARKER}——\`@/i18n/frame-strings\`（或 import 它的 HTML 區塊模組）被首包靜態 import；HTML 區塊字串只能經 lazy chunk 載入（#695）`
+    );
+  }
+  if (!jsNames.some(n => n !== entryName && readFileSync(join(assetsDir, n), 'utf8').includes(FRAME_I18N_PACK_SHAPE))) {
+    throw new Error(`沒有任何 lazy chunk 含 HTML 區塊字串包的鍵值 ${FRAME_I18N_PACK_SHAPE}——frame.*.json 的內容沒進包（或鍵改名了，請同步更新 FRAME_I18N_MARKER）`);
+  }
+
   if (entrySource.includes(NOTE_PAGE_I18N_MARKER)) {
     throw new Error(
       `entry chunk ${entryName} 含筆記頁字串包的鍵名 ${NOTE_PAGE_I18N_MARKER}——\`@/i18n/note-page-strings\`（或 import 它的筆記頁模組）被首包靜態 import；這些字串只能經 lazy chunk 載入`
@@ -744,7 +757,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         `NotePage 帶著 ${NOTEPAGE_STRING_MARKERS.join('、')}（entry 不含）、` +
         GROUP_LAZY_DIALOGS.map(d => `${result.groupDialogChunks[d.name].join(', ')}（entry 不含 ${d.marker}）、`).join('') +
         `${result.avatarEncodeChunks.join(', ')}（${AVATAR_IMAGE_MARKER} 只在這個 chunk，entry 與其他 chunk 都不含）、` +
-        `${result.katexChunks.join(', ')}（${KATEX_MARKER} 只在這個 chunk，沒有 chunk 靜態 import 它；entry 不含 ${MATH_I18N_MARKER}）`
+        `${result.katexChunks.join(', ')}（${KATEX_MARKER} 只在這個 chunk，沒有 chunk 靜態 import 它；entry 不含 ${MATH_I18N_MARKER}）；` +
+        `entry 不含 ${FRAME_I18N_MARKER}`
     );
   } catch (err) {
     console.error(String(err instanceof Error ? err.message : err));

@@ -329,7 +329,6 @@ test("#338 a $$ paragraph under a list item becomes a formula inside that item, 
   await expectFormulaInFirstItem("\\mu_2 = x_2");
 });
 
-// Outside a list nothing takes a fence's indentation away, so the spaces before an indented one-line `$$` formula reach the formula block's source unless they are dropped there.
 // Checked on both routes, like the list case above. `data-tex` is compared as a whole string, spaces included.
 test("#338 an indented $$ paragraph outside a list becomes a formula without the indentation in its source, over the API and when pasted", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);

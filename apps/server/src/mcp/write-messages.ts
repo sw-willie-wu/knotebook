@@ -2,6 +2,7 @@
 import { PALETTE_COLORS, type KnowledgeProblem } from "@knotebook/shared";
 import { INVALID_KNOWLEDGE_FALLBACK_MESSAGE, KNOWLEDGE_ATTR_MESSAGE, knowledgeProblemMessage } from "../notes/editing/knowledge-messages.js";
 import type { ParseDetail, ParseError } from "../notes/editing/markdown.js";
+import { FRAME_TOO_LARGE_MESSAGE } from "../http/parse-errors.js";
 
 export const PARSER_BUSY_TOOL_MESSAGE = "The server is busy processing other writes, so nothing was written. Try again in a moment.";
 
@@ -20,6 +21,7 @@ export function writeFailureMessage(code: ParseError | "empty_section", detail?:
   switch (code) {
     case "unsupported_block":
       if (detail === "knowledge_attr") return KNOWLEDGE_ATTR_MESSAGE;
+      if (detail === "frame_too_large") return FRAME_TOO_LARGE_MESSAGE;
       if (detail === "unsafe_url") return "An image in a table cell has an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address.";
       if (detail === "too_complex") return "That markdown is too complex to process within the server's time and memory limits, so nothing was written. Split it into smaller writes or simplify its formatting.";
       return "That markdown contains something this editor cannot store. Plain markdown — headings, text, lists, code, tables — works.";

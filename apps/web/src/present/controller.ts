@@ -2,11 +2,14 @@ import type * as Y from "yjs";
 import type { QueryClient } from "@tanstack/react-query";
 import Reveal from "reveal.js";
 import type { RevealApi } from "reveal.js";
-import { canonicalNotePath, YDOC_FRAGMENT, type NoteDto } from "@knotebook/shared";
+import { canonicalNotePath, FRAME_HTML_MAX_BYTES, YDOC_FRAGMENT, type NoteDto } from "@knotebook/shared";
+import "@/i18n/frame-strings";
 import { safeMediaUrl } from "@/lib/media-url";
 import { sameNoteId } from "@/lib/note-id";
+import { formatNoteLimit } from "@/lib/note-size-guard";
 import { publicMediaUrl } from "@/lib/public-media-url";
 import type { PublicNoteRef } from "@/lib/public-note-ref";
+import { hasExecutableContent, mountSandboxFrame, type SandboxFrameHandle, type SandboxFrameState } from "@/lib/sandbox-frame";
 import type { PresentationShellContextValue } from "./PresentationShell";
 import { restackSlideBody } from "./columns";
 import { createDebouncer } from "./debounce";
@@ -14,8 +17,8 @@ import { watchSlideSwipe } from "./swipe";
 import { applyRenderedDeck, createDeckDom, playingMedia, SLIDE_ID_ATTR, watchSwipeGuards, withoutTransition, type SwipeGuards } from "./deck";
 import type { HashWriter } from "./hash-writer";
 import {
-  codeHighlightJobsIn, mathJobsIn, mermaidJobsIn, runCodeHighlightJob, runMathJob, runMermaidJob,
-  type CodeHighlightJob, type MathJob, type MermaidJob, type PostprocessContext,
+  codeHighlightJobsIn, frameJobsIn, mathJobsIn, mermaidJobsIn, runCodeHighlightJob, runMathJob, runMermaidJob,
+  type CodeHighlightJob, type FrameJob, type MathJob, type MermaidJob, type PostprocessContext,
 } from "./postprocess";
 import { PRESENT_SEARCH, slideIdFromHash } from "./present-url";
 import { createExportEditor, renderDeck, type ExportEditor } from "./render";
@@ -42,7 +45,7 @@ export interface DeckEnv {
   source: PresentationSource;
   shell: PresentationShellContextValue;
   theme: "light" | "dark";
-  t: (key: string) => string;
+  t: (key: string, values?: Record<string, string>) => string;
   queryClient: QueryClient;
   hash: string;
 }
@@ -98,13 +101,16 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
   const dom = createDeckDom();
   const mermaidGeneration = new WeakMap<Element, number>();
   const codeHighlightGeneration = new WeakMap<Element, number>();
+  const frameHandles = new Map<HTMLElement, SandboxFrameHandle>();
 
   const live = () => resolved && !destroyed && !disposed && reveal !== null && editor !== null;
 
   const postprocessContext = (): PostprocessContext => {
-    const { source, queryClient } = env();
-    if (source.variant === "public") return { resolveMedia: publicMediaUrl(source.publicRef), wikilinks: { kind: "public" } };
+    const { source, queryClient, t } = env();
+    const frameTooLarge = t("note.frame.tooLarge", { limit: formatNoteLimit(FRAME_HTML_MAX_BYTES) });
+    if (source.variant === "public") return { resolveMedia: publicMediaUrl(source.publicRef), wikilinks: { kind: "public" }, frameTooLarge };
     return {
+      frameTooLarge,
       resolveMedia: (url) => safeMediaUrl(url),
       wikilinks: {
         kind: "member",
@@ -162,6 +168,60 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     }
   };
 
+  const mountFrame = (job: FrameJob) => {
+    if (destroyed || disposed || frameHandles.has(job.el)) return;
+    const { t } = env();
+    const executable = hasExecutableContent(job.html);
+    const title = t(executable ? "note.frame.frameTitleNoRun" : "note.frame.frameTitle");
+    let label: HTMLElement | null = null;
+    if (executable) {
+      label = document.createElement("span");
+      label.className = "kn-present-frame-label";
+      label.title = t("note.frame.scriptsOffHint");
+      label.textContent = t("note.frame.scriptsOff");
+      label.hidden = true;
+      job.el.append(label);
+    }
+    const showAgain = () => {
+      if (destroyed || disposed || !frameHandles.has(job.el)) return;
+      frameHandles.get(job.el)!.destroy();
+      show();
+    };
+    const onState = (state: SandboxFrameState) => {
+      job.el.setAttribute("data-state", state === "loading" ? "pending" : state === "shown" ? "static" : state === "stopped" ? "stopped" : "hostFailed");
+      if (label) label.hidden = state !== "shown";
+      if (state !== "stopped" && state !== "failed") return;
+      const notice = document.createElement("div");
+      notice.className = "kn-present-frame-notice";
+      const text = document.createElement("p");
+      text.textContent = t(state === "stopped" ? "note.frame.navigated" : "note.frame.hostFailed");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = t("note.frame.showAgain");
+      button.addEventListener("click", showAgain);
+      notice.append(text, button);
+      job.box.append(notice);
+    };
+    const show = () => {
+      job.box.replaceChildren();
+      frameHandles.set(job.el, mountSandboxFrame(job.box, { html: job.html, mode: "static", title, onState }));
+    };
+    show();
+  };
+
+  const runFrames = (jobs: readonly FrameJob[]) => {
+    for (const job of jobs) mountFrame(job);
+  };
+
+  // A frame whose slide was rebuilt or removed is destroyed for good, so that putting its element back creates nothing.
+  const dropDetachedFrames = () => {
+    for (const [el, handle] of frameHandles) {
+      if (el.isConnected) continue;
+      handle.destroy();
+      frameHandles.delete(el);
+    }
+  };
+
   const render = (previousKeys?: ReadonlyMap<string, string>) => {
     const { source, t } = env();
     lastSource = { doc: source.doc, title: source.title };
@@ -184,6 +244,7 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     const oldEls = dom.els.get(oldCurrent);
     const playing = oldEls && !currentRebuilt ? playingMedia(oldEls.section) : [];
     const { structureChanged, changed } = applyRenderedDeck(dom, rendered);
+    dropDetachedFrames();
     if (!structureChanged && changed.length === 0) return;
     const position = repositionAfterUpdate(oldSections, oldCurrent, dom.sections);
     withoutTransition(dom.revealEl, () => {
@@ -202,6 +263,7 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
       runMermaid(mermaidJobsIn(els.body));
       runMath(mathJobsIn(els.body));
       runCodeHighlight(codeHighlightJobsIn(els.body));
+      runFrames(frameJobsIn(els.body));
     }
     swipe?.refreshAll();
   };
@@ -252,6 +314,8 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
     dom.revealEl.remove();
     // Mitigation for the interval leak (see createKeyHandlers).
     keyTarget.current = null;
+    for (const handle of frameHandles.values()) handle.destroy();
+    frameHandles.clear();
     for (const els of dom.els.values()) els.body.replaceChildren();
     dom.slidesEl.replaceChildren();
     dom.els.clear();
@@ -328,6 +392,7 @@ export function startDeck(host: HTMLElement, env: () => DeckEnv, hashWriter: Has
         runMermaid(mermaidJobsIn(dom.slidesEl));
         runMath(mathJobsIn(dom.slidesEl));
         runCodeHighlight(codeHighlightJobsIn(dom.slidesEl));
+        runFrames(frameJobsIn(dom.slidesEl));
         unsubscribeSource = subscribeSource();
         requestAnimationFrame(() => {
           if (!destroyed && !disposed && htmlHasPrintClasses()) env().shell.onFatal("present.configRefused");

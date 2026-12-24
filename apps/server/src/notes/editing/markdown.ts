@@ -7,6 +7,7 @@ import {
   applyKnowledgeComments,
   checkNoteMarkdownSyntax,
   convertSiteLinks,
+  findOversizeFrame,
   findParseGuardFailure,
   findStrayKnowledgeProps,
   findStructureError,
@@ -34,7 +35,7 @@ import type { VisibleNoteTarget } from "./candidates.js";
 export const MAX_BLOCKS = 2000;
 export type ParseError = "unsupported_block" | "unsupported_color" | "unsupported_columns" | "unsupported_size" | "empty_content" | "too_many_blocks" | "invalid_knowledge";
 /** Causes beyond the error code, used only to pick HTTP file write-back messages, except `too_complex`, `knowledge_attr` and `unsafe_url`, which MCP and REST edit messages also read. `too_deep`: HTML or quote nesting beyond `MAX_HTML_DEPTH` (4). `too_complex` is decided by the worker pool (`parse-pool.ts`), not returned by this function. */
-export type ParseDetail = "event_attr" | "editor_internal" | "unknown_block" | "dropped_element" | "unclosed_comment" | "nested_paragraph" | "too_deep" | "too_complex" | "knowledge_attr" | "unsafe_url";
+export type ParseDetail = "event_attr" | "editor_internal" | "unknown_block" | "dropped_element" | "unclosed_comment" | "nested_paragraph" | "too_deep" | "too_complex" | "knowledge_attr" | "unsafe_url" | "frame_too_large";
 /** `knowledge` names the heading and the reason when `error` is `invalid_knowledge`. */
 export type ParseFailure = { error: ParseError; detail?: ParseDetail; knowledge?: KnowledgeProblem };
 /**
@@ -116,6 +117,7 @@ export function parseMarkdownForNote(editor: BlockNoteEditor<any, any, any>, mar
   // Restore first: parsing normalizes CR in attribute values, so the comment's id only matches `assigned` once put back.
   if (!restoreKnowledgeProps(raw, written) || findStrayKnowledgeProps(raw, assigned)) return { error: "unsupported_block", detail: "knowledge_attr" };
   const parsed = relativizeSiteUploads(normalizeTableWidths(restoreFenceBlocks(raw)), new URL(document.baseURI).origin);
+  if (findOversizeFrame(parsed)) return { error: "unsupported_block", detail: "frame_too_large" };
   const known = new Set(Object.keys(editor.schema.blockSchema));
   const walk = (bs: AnyPartialBlock[]): boolean => bs.every(b => known.has(b.type as string) && (!b.children || walk(b.children as AnyPartialBlock[])));
   if (!walk(parsed)) return { error: "unsupported_block", detail: "unknown_block" };

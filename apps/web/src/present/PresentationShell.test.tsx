@@ -6,7 +6,7 @@ import i18n from "@/i18n";
 import { installFakeFullscreen, type FakeFullscreen } from "@/test/fake-fullscreen";
 import { enterPresentationFullscreen } from "./fullscreen";
 import { isPresentingSearch } from "./present-url";
-import { PresentationErrorBoundary, PresentationShell, usePresentationShell, type PresentationShellContextValue, type PresentationShellStatus } from "./PresentationShell";
+import { BACK_STEP_WAIT_MS, PresentationErrorBoundary, PresentationShell, usePresentationShell, type PresentationShellContextValue, type PresentationShellStatus } from "./PresentationShell";
 
 const nav = vi.hoisted(() => ({ fn: vi.fn() }));
 vi.mock("react-router", async (importOriginal) => {
@@ -102,6 +102,48 @@ describe("PresentationShell", () => {
     pressEsc();
     await waitFor(() => expect(loc()).toBe("/n/tester/my-note|null"));
     expect(nav.fn).toHaveBeenCalledWith(-1);
+  });
+
+  it("with the entered flag, a back step that leaves -> no replace afterwards, the entry before keeps its state", () => {
+    vi.useFakeTimers();
+    renderShell([
+      { pathname: "/n/tester/my-note", state: { before: 1 } },
+      { pathname: "/n/tester/my-note", search: "?present", state: { knotebookPresentPushed: true } },
+    ]);
+    pressEsc();
+    expect(loc()).toBe('/n/tester/my-note|{"before":1}');
+    act(() => vi.advanceTimersByTime(5000));
+    expect(loc()).toBe('/n/tester/my-note|{"before":1}');
+    expect(nav.fn).toHaveBeenCalledTimes(1);
+    expect(nav.fn).toHaveBeenCalledWith(-1);
+  });
+
+  it("a back step that only moves a frame's history (no popstate, still presenting) -> replaces away the present flag; a second Esc or close click while waiting adds no back step", () => {
+    vi.useFakeTimers();
+    const pushed = { pathname: "/n/tester/my-note", search: "?present", state: { knotebookPresentPushed: true } };
+    // The middle entry stands in for the presenting entry; the last one for the entry a link click in a frame added.
+    renderShell(["/n/tester/earlier", pushed, pushed]);
+    pressEsc();
+    expect(loc()).toBe('/n/tester/my-note?present|{"knotebookPresentPushed":true}');
+    pressEsc();
+    fireEvent.click(screen.getByRole("button", { name: "Exit presentation" }));
+    act(() => vi.advanceTimersByTime(BACK_STEP_WAIT_MS - 1));
+    expect(loc()).toBe('/n/tester/my-note?present|{"knotebookPresentPushed":true}');
+    act(() => vi.advanceTimersByTime(1));
+    expect(loc()).toBe("/n/tester/my-note|null");
+    expect(nav.fn.mock.calls).toEqual([[-1], [{ pathname: "/n/tester/my-note", search: "", hash: "" }, { replace: true }]]);
+    expect(screen.getByText("note page")).toBeInTheDocument();
+  });
+
+  it("a back step that reached the page's own history (popstate, the address no longer presents) -> no replace even if the view has not caught up", () => {
+    vi.useFakeTimers();
+    const pushed = { pathname: "/n/tester/my-note", search: "?present", state: { knotebookPresentPushed: true } };
+    renderShell(["/n/tester/earlier", pushed, pushed]);
+    pressEsc();
+    window.history.replaceState(null, "", "/n/tester/my-note");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    act(() => vi.advanceTimersByTime(BACK_STEP_WAIT_MS * 2));
+    expect(nav.fn.mock.calls).toEqual([[-1]]);
   });
 
   it("the shell listener and reveal's keyboard[27] both fire in the same tick -> navigate exactly once (leaving is idempotent)", async () => {

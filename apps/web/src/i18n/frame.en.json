@@ -1,0 +1,25 @@
+{
+  "note": {
+    "frame": {
+      "slashTitle": "HTML frame",
+      "slashSubtext": "Show HTML, CSS and SVG in the note",
+      "empty": "Click to add HTML",
+      "edit": "Edit",
+      "showSource": "Show source",
+      "editArea": "Edit HTML source",
+      "sourceLabel": "HTML source",
+      "escHint": "Press Esc or click elsewhere to finish",
+      "frameTitle": "HTML frame",
+      "frameTitleNoRun": "HTML frame — scripts don't run here",
+      "scriptsOff": "Scripts off",
+      "scriptsOffHint": "Scripts in this frame don't run here.",
+      "navigated": "This frame was stopped because it reloaded or tried to open another page.",
+      "showAgain": "Show again",
+      "hostFailed": "This frame couldn't be loaded.",
+      "tooLarge": "This frame is over the {{limit}} limit and isn't shown.",
+      "tooLargeEdit": "Over the {{limit}} limit ({{size}}). Shorten it to save.",
+      "sizeCount": "{{size}} of {{limit}}",
+      "resize": "Frame height"
+    }
+  }
+}

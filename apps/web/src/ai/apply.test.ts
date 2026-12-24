@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { BlockNoteEditor, markdownToHTML } from "@blocknote/core";
-import type { SiteLinkCandidate } from "@knotebook/shared";
+import { DEFAULT_KNOWLEDGE_FIELD_VIEW, FRAME_HTML_MAX_BYTES, type SiteLinkCandidate } from "@knotebook/shared";
+import i18n from "@/i18n";
 import { noteSchema } from "@/collab/schema";
 import { replaceBlocksKeepColumns } from "@/collab/columns/keep-columns";
 import { createTestEditor } from "@/test/ai-host";
@@ -11,7 +12,7 @@ import { IMG, P, integrity, row, shape, withChildren, type PartialBlockLike } fr
 import { diffBlocks, markOf } from "@/lib/version-diff";
 import { blockSnapshot, captureAnchor, verifyAnchor } from "./anchor";
 import { buildPreview } from "./preview";
-import { anchorPlacement, applyAiResult, hasNonTextBlock, prepareAiResult, revertAiResult, type PreparedResult } from "./apply";
+import { anchorPlacement, applyAiResult, finishAiResult, hasNonTextBlock, prepareAiResult, revertAiResult, type AiKnowledgeContext, type PreparedResult } from "./apply";
 
 // Golden shared with the server's `note-markdown-goldens.test.ts` (under web's vitest `import.meta.url` is not a file: URL, so the path is computed from the apps/web root).
 const goldens = JSON.parse(readFileSync(`${process.cwd()}/../../packages/shared/test-fixtures/note-markdown-goldens.json`, "utf8")) as {
@@ -319,6 +320,19 @@ describe("AI apply chain", () => {
     expect(mermaidOf("前文\n\n```math\n  x_2\n```\n\n後文", "top")[1]!.props).toEqual({ tex: "x_2" });
   });
 
+  it("#703: a fence indented outside a list loses up to its own indentation on every line; unindented and in a list item it is unchanged (AI path)", () => {
+    const blocks = mermaidOf("  ```js\n  if (x) {\n    y();\n  }\n  ```\n\n  ```math\n  a_1 \\\\\n  b_1\n  ```\n\n  ```mermaid\n  graph TD\n   A-->B\n  ```\n\n  ```frame\n  <pre>\n x\n  </pre>\n  ```", "top");
+    expect(blocks.map((b) => [b.type, b.type === "codeBlock" ? b.content : b.props])).toEqual([
+      ["codeBlock", [{ type: "text", text: "if (x) {\n  y();\n}", styles: {} }]],
+      ["math", { tex: "a_1 \\\\\nb_1" }],
+      ["mermaid", { code: "graph TD\n A-->B" }],
+      ["frame", { html: "<pre>\nx\n</pre>" }],
+    ]);
+    expect(mermaidOf("```mermaid\n  graph TD\n```", "top")[0]!.props).toEqual({ code: "  graph TD" });
+    const [item] = mermaidOf("- item\n\n  ```mermaid\n    graph TD\n  ```", "top");
+    expect(item!.children!.map((b) => b.props)).toEqual([{ code: "  graph TD" }]);
+  });
+
   it("math fence inside a column -> math block in the column", () => {
     const rowMd = `<div data-kb-columns style="display:flex;gap:16px">\n<div data-kb-column style="flex:1">\n\n${MATH_FENCE}\n\n</div>\n<div data-kb-column style="flex:1">\n\nB\n\n</div>\n</div>`;
     const [list] = mermaidOf(rowMd, "top");
@@ -592,5 +606,109 @@ describe("table cell images in AI results", () => {
     expect(hasNonTextBlock(editor, ["pending"])).toBe(true);
     expect(hasNonTextBlock(editor, ["text"])).toBe(false);
     expect(hasNonTextBlock(editor, ["p"])).toBe(true);
+  });
+});
+
+describe("HTML frames in AI results", () => {
+  const SOURCE = "<p>hi</p>";
+  const OVER_CAP = "x".repeat(FRAME_HTML_MAX_BYTES + 1);
+  const AT_CAP = "x".repeat(FRAME_HTML_MAX_BYTES);
+  const fence = (html: string) => "```frame\n" + html + "\n```";
+  const contextOf = (replaced: readonly unknown[]): AiKnowledgeContext => ({
+    noteId: "n1",
+    replaced: replaced as AiKnowledgeContext["replaced"],
+    current: new Map(),
+    fields: DEFAULT_KNOWLEDGE_FIELD_VIEW,
+  });
+  const prepared = (editor: ReturnType<typeof mountedEditor>, markdown: string, placement: "top" | "nested", knowledge?: AiKnowledgeContext) =>
+    prepareAiResult(editor, markdown, { notes: [], placement, ...(knowledge ? { knowledge } : {}) });
+  const framesOf = (blocks: readonly { type: string; props?: unknown; children?: unknown }[]): Array<{ html: unknown; height: unknown }> =>
+    blocks.flatMap((b) => [
+      ...(b.type === "frame" ? [{ html: (b.props as Record<string, unknown>).html, height: (b.props as Record<string, unknown>).height }] : []),
+      ...framesOf((b.children ?? []) as never),
+    ]);
+
+  it("unchanged frame keeps its height in the preview and on apply", () => {
+    const editor = mountedEditor([P("old", "p1"), { id: "f", type: "frame", props: { html: SOURCE, height: 500 } }]);
+    const ids = editor.document.map((b) => b.id);
+    const result = prepared(editor, "new\n\n" + fence(SOURCE), "top", contextOf(editor.document));
+    if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
+    expect(framesOf(result.blocks)).toEqual([{ html: SOURCE, height: 500 }]);
+    const preview = buildPreview(editor, ids, result.blocks, false);
+    expect(framesOf(preview.after as never)).toEqual([{ html: SOURCE, height: 500 }]);
+    applyAiResult(editor, captureAnchor(editor, "note-1", ids), result);
+    expect(framesOf(editor.document)).toEqual([{ html: SOURCE, height: 500 }]);
+  });
+
+  it("nested placement carries too", () => {
+    const editor = mountedEditor([{ id: "f", type: "frame", props: { html: SOURCE, height: 640 } }]);
+    const result = prepared(editor, fence(SOURCE), "nested", contextOf(editor.document));
+    if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
+    expect(framesOf(result.blocks)).toEqual([{ html: SOURCE, height: 640 }]);
+  });
+
+  it("no context carries nothing", () => {
+    const editor = mountedEditor([{ id: "f", type: "frame", props: { html: SOURCE, height: 500 } }]);
+    const result = prepared(editor, fence(SOURCE), "top");
+    if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
+    expect(framesOf(result.blocks)).toHaveLength(1);
+    expect(framesOf(result.blocks)[0]!.height).not.toBe(500);
+  });
+
+  it("only frames in the replaced blocks lend their height, not one elsewhere in the note", () => {
+    const editor = mountedEditor([
+      { id: "outside", type: "frame", props: { html: SOURCE, height: 900 } },
+      { id: "inside", type: "frame", props: { html: SOURCE, height: 500 } },
+    ]);
+    const result = prepared(editor, fence(SOURCE), "top", contextOf([editor.getBlock("inside")]));
+    if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
+    expect(framesOf(result.blocks)).toEqual([{ html: SOURCE, height: 500 }]);
+  });
+
+  it("a changed source does not take another frame's height", () => {
+    const editor = mountedEditor([{ id: "f", type: "frame", props: { html: SOURCE, height: 500 } }]);
+    const result = prepared(editor, fence("<p>other</p>"), "top", contextOf(editor.document));
+    if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
+    expect(framesOf(result.blocks)[0]!.height).not.toBe(500);
+  });
+
+  it("over-cap frame block is rejected with frame_too_large", () => {
+    const parsed = { blocks: [{ id: "n", type: "frame", props: { html: OVER_CAP }, children: [] }] as never, unboundCount: 0, placement: "top" as const, hasComments: false, unknownKeys: [] };
+    expect(finishAiResult(parsed, undefined)).toEqual({ invalid: "frame_too_large" });
+  });
+
+  it("over-cap frame fence is rejected, not kept as a code block", () => {
+    const editor = mountedEditor([P("p", "p1")]);
+    expect(prepared(editor, fence(OVER_CAP), "top")).toEqual({ invalid: "frame_too_large" });
+  });
+
+  it("nested placement with an over-cap frame is rejected", () => {
+    const editor = mountedEditor([P("p", "p1")]);
+    expect(prepared(editor, fence(OVER_CAP), "nested")).toEqual({ invalid: "frame_too_large" });
+    const parsed = { blocks: [{ id: "n", type: "frame", props: { html: OVER_CAP }, children: [] }] as never, unboundCount: 0, placement: "nested" as const, hasComments: false, unknownKeys: [] };
+    expect(finishAiResult(parsed, undefined)).toEqual({ invalid: "frame_too_large" });
+  });
+
+  it("an over-cap frame nested under another block is rejected", () => {
+    const parsed = {
+      blocks: [{ id: "p", type: "paragraph", props: {}, children: [{ id: "n", type: "frame", props: { html: OVER_CAP }, children: [] }] }] as never,
+      unboundCount: 0,
+      placement: "top" as const,
+      hasComments: false,
+      unknownKeys: [],
+    };
+    expect(finishAiResult(parsed, undefined)).toEqual({ invalid: "frame_too_large" });
+  });
+
+  it("the rejection has a message in both languages", () => {
+    expect(i18n.t("errors.frame_too_large", { lng: "en" })).toContain("128 KB");
+    expect(i18n.t("errors.frame_too_large", { lng: "zh-TW" })).toContain("128 KB");
+  });
+
+  it("at-cap frame fence is applied", () => {
+    const editor = mountedEditor([P("p", "p1")]);
+    const result = prepared(editor, fence(AT_CAP), "top");
+    if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
+    expect(framesOf(result.blocks).map((f) => f.html)).toEqual([AT_CAP]);
   });
 });

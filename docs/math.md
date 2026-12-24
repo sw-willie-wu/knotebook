@@ -59,9 +59,10 @@ These turn into formula blocks, in the editor and everywhere text enters a note:
 
 Spaces and tabs before a formula of one line are not kept: `  $$x$$` outside a list, a `$$` paragraph whose one
 formula line is indented, or a ```` ```math ```` fence whose only line starts with spaces, gives a formula with
-the source `x`. This applies to a formula of one line only. The text area keeps what you type, so a one-line
-formula saved there with spaces in front loses them the next time that part of the note is written from Markdown
-(an AI edit, the API or MCP, a file sent back).
+the source `x`. A formula of more lines keeps the spaces in front of its lines, except that when its fence or its
+`$$` lines are indented (in a list item: indented past the item's text), each line loses up to that indentation.
+The text area keeps what you type, so a one-line formula saved there with spaces in front loses them the next
+time that part of the note is written from Markdown (an AI edit, the API or MCP, a file sent back).
 
 Pasted HTML is read per paragraph: a `<p>` that holds only `$$…$$` becomes a formula unless it merges into
 text that is already in the note. A formula split over several `<p>` elements is not recognised.

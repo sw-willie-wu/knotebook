@@ -75,6 +75,7 @@ import { oauthRoutes } from "./routes/oauth.js";
 import { oauthMetadataRoutes } from "./routes/oauth-metadata.js";
 import { oauthApiRoutes } from "./routes/oauth-api.js";
 import { registerSpaFallback } from "./http/spa.js";
+import { frameHostRoutes } from "./http/frame-host.js";
 import { lowercaseUuidParams } from "./http/uuid-params.js";
 import { assertUploadsDirWritable, sweepUploadTemps, UPLOAD_TEMP_MAX_AGE_MS } from "./uploads/service.js";
 import type { AiRuntime } from "./ai/runtime.js";
@@ -333,7 +334,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     done(null, body);
   });
 
-  // On every response, not only HTML (CSP is in http/spa.ts), so JSON and assets can't be MIME-sniffed.
+  // On every response, not only HTML (CSP is in http/spa.ts and http/frame-host.ts), so JSON and assets can't be MIME-sniffed.
   app.addHook("onSend", async (_request, reply) => {
     reply.header("x-content-type-options", "nosniff");
   });
@@ -789,7 +790,9 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // WebSocket upgrades bypass Fastify routing, so neither route order nor the SPA fallback affects them.
   deps.collab?.attach(app);
 
-  registerSpaFallback(app, options.webDist);
+  void app.register(frameHostRoutes());
+
+  registerSpaFallback(app, options.webDist, deps.config.publicUrl);
 
   // Keep fastify's own 4xx status (e.g. invalid JSON → 400) rather than turning it into 500; only ≥500 is logged.
   app.setErrorHandler<FastifyError>((error, request, reply) => {
