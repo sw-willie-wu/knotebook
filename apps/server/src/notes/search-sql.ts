@@ -392,7 +392,7 @@ function refTextCtes(ids: string[], terms: readonly string[], positions: readonl
  * on the page.
  */
 function refTextHitRows(ids: string[], positions: readonly SQL[]): SQL {
-  // Must match PREFIX_BY_KIND in read-note-attachment.ts.
+  // Must match PREFIX_BY_KIND in extraction/read-text.ts.
   const sectionId = sql`(case h."kind" when 'page' then 'p' when 'slide' then 's' when 'sheet' then 'sh' else 'sec' end) || h."number"`;
   return sql`select ${noteReferences.noteId}, ${sectionId}, h."ord", h."label", h."text",
            2, ${REFERENCE_TEXT_MATCH_SOURCE}::text, null::uuid,

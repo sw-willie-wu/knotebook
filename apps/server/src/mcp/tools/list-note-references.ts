@@ -25,12 +25,15 @@ const FILE_SENTENCE_TOKEN =
   "and the file's `itemId` as `space_item_id`; that works for every file listed as accessible, including one from another " +
   "space's library (after the note was moved or copied from another space) when you are a member of that library.";
 const FILE_SENTENCE_SESSION = "No tool on this connection returns the contents of a referenced file.";
+const FILE_SENTENCE_SESSION_EXTRACTED =
+  "No tool on this connection downloads a referenced file; read_note_attachment reads the text the site extracted from one, with its `itemId` as `space_item_id`.";
 const TAIL =
   "For a link, only its `url` and `title` are stored, not the page itself. " +
   "When the list is too long for one reply, `nextOffset` is a number: pass it back as `offset` for the rest; it is null on the last page.";
 
-export function listNoteReferencesDescription(token: boolean, canRead: boolean): string {
-  return [HEAD, ...(canRead ? [READ_NOTE_SENTENCE] : []), token ? FILE_SENTENCE_TOKEN : FILE_SENTENCE_SESSION, TAIL].join(" ");
+export function listNoteReferencesDescription(token: boolean, canRead: boolean, hasExtractor: boolean): string {
+  const file = token ? FILE_SENTENCE_TOKEN : hasExtractor ? FILE_SENTENCE_SESSION_EXTRACTED : FILE_SENTENCE_SESSION;
+  return [HEAD, ...(canRead ? [READ_NOTE_SENTENCE] : []), file, TAIL].join(" ");
 }
 
 export const LNR_OFFSET_DESCRIBE =
