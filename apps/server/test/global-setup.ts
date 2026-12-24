@@ -7,6 +7,8 @@ export default async function setup(): Promise<() => Promise<void>> {
   // treats as a backend crash and restarts the whole cluster (57P03). Uses the CMD form (no shell) with a looser timeout.
   // User and database keep the defaults (test/test); `--host localhost` is kept to go over TCP (avoiding the false readiness of the unix socket during initdb).
   const container: StartedPostgreSqlContainer = await new PostgreSqlContainer("pgvector/pgvector:pg17")
+    // Each test file migrates a fresh database in one transaction that holds about a thousand locks; many files do this at once and overflow the default lock table (53200).
+    .withCommand(["postgres", "-c", "max_locks_per_transaction=256"])
     .withHealthCheck({
       test: ["CMD", "pg_isready", "--host", "localhost", "--username", "test", "--dbname", "test"],
       interval: 1000,

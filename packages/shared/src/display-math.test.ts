@@ -144,6 +144,10 @@ describe("displayMathSource", () => {
     ["$$x$$", "x"],
     ["  $$ x_1 $$  ", "x_1"],
     ["$$\na_1\n$$", "a_1"],
+    // a body of one line has no spaces or tabs before it; other whitespace changes what KaTeX draws and stays
+    ["$$\n  x_1\n$$", "x_1"],
+    ["$$\n\t x_1\n$$", "x_1"],
+    ["$$\n\u00a0x_1\n$$", "\u00a0x_1"],
     [" $$\n a\n b\n $$ ", " a\n b"],
     ["$$a\\\\$$", "a\\\\"],
     ["$$a \\\\$$", "a \\\\"],

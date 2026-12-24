@@ -336,8 +336,16 @@ describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
     const targets = findPastedFenceBlocks([para("n", text)], new Set());
     expect(targets.length).toBe(converted ? 1 : 0);
     // The string layer writes the fence at the `$$` line's indentation (so a formula under a list item stays in it); the tex is the same.
+    // A body of one indented line is not listed: the fence keeps its spaces and `fenceBlockFor` drops them, see the paragraph-route test below.
     const pad = " ".repeat(text.length - text.trimStart().length);
     if (converted) expect(viaString).toBe(`${pad}\`\`\`math\n${pad}${targets[0]!.block.props.tex ?? ""}\n${pad}\`\`\``);
+  });
+
+  // The paragraph route (HTML paste) must end with the same tex as the fence route (Markdown), which the real-editor case
+  // "the three-line form with one indented body line" below checks: a body of one line has no spaces or tabs before it.
+  it("the three-line form with one indented body line has no indentation in its tex on the paragraph route", () => {
+    expect(findPastedFenceBlocks([para("n", "$$\n  x_1\n$$")], new Set())).toEqual([{ id: "n", block: { type: "math", props: { tex: "x_1" } } }]);
+    expect(findPastedFenceBlocks([para("n", "$$\n  a\n  b\n$$")], new Set())).toEqual([{ id: "n", block: { type: "math", props: { tex: "  a\n  b" } } }]);
   });
 
   // #338 review: the markdown paste runs the string rule and then the same block scan as HTML paste, so a $$ that markdown itself unwraps
@@ -397,6 +405,23 @@ describe("findPastedFenceBlocks: a standalone $$ paragraph", () => {
       const tree = (blocks: Node[]): unknown[] => blocks.map((b) => [b.type === "math" ? `math ${String(b.props.tex)}` : b.type, ...(b.children?.length ? [tree(b.children)] : [])]);
       const items = tree(editor.document as Node[]).filter((node) => (node as unknown[])[0] === "numberedListItem");
       expect(items).toEqual([["numberedListItem", [["math \\mu_1 = x_1"], ["paragraph"]]], ["numberedListItem"]]);
+    });
+
+    // #681 review: outside a list nothing takes the fence's indentation away, so the parsed code block reads "  x_1"; a one-line formula drops it when it becomes a block.
+    it.each([
+      ["two spaces", "intro\n\n  $$x_1$$\n\noutro\n"],
+      ["three spaces", "intro\n\n   $$x_1$$\n\noutro\n"],
+      ["the three-line form with one indented body line", "intro\n\n$$\n  x_1\n$$\n\noutro\n"],
+    ])("an indented $$ paragraph outside a list (%s) becomes a formula without the indentation in its tex", (_name, markdown) => {
+      const m = mountEditor([P("x", "x"), P("", "e")]);
+      destroy = m.destroy;
+      const editor: AnyEditor = m.editor;
+      editor.setTextCursorPosition("e", "end");
+      const before = collectBlockIds(editor.document);
+      const caret = emptyParagraphCaretId(editor);
+      editor.pasteMarkdown(fenceDisplayMath(markdown, { leaveFirstBlock: caret === null, leaveLastBlock: false }));
+      expect(convertPastedMermaidBlocks(editor, before, caret, { dollarParagraphs: false })).toBe(1);
+      expect(editor.document.filter((b) => b.type === "math").map((b) => (b.props as Record<string, unknown>).tex)).toEqual(["x_1"]);
     });
   });
 
