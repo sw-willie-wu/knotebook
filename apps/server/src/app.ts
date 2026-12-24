@@ -670,7 +670,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(commentsRoutes({ db: deps.db, collab: deps.collab, notifications: deps.notifications, limiters: { comment: limiters.comment, commentRead: limiters.commentRead, userSuggest: limiters.userSuggest }, groupTestHook: deps.groupTestHook }));
   void app.register(groupsRoutes({ db: deps.db, collabHooks, groupTestHook: deps.groupTestHook, uploadsDir: deps.uploadsDir, storageLockTimeoutMs, versions }));
   void app.register(usersRoutes({ db: deps.db, limiters: { userSuggest: limiters.userSuggest } }));
-  void app.register(searchRoutes({ db: deps.db, limiters: { search: limiters.search } }));
+  void app.register(searchRoutes({ db: deps.db, includeAttachments: deps.config.extractor !== null, limiters: { search: limiters.search } }));
   void app.register(knowledgeRoutes({ db: deps.db, limiters: { search: limiters.search } }));
   void app.register(knowledgeFieldsRoutes({ db: deps.db }));
   void app.register(knowledgeMembersRoutes({ db: deps.db }));

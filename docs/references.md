@@ -19,6 +19,8 @@ A reference only points at its target. Removing one takes it off that note and d
 
 Picking something the note already references adds nothing. A note holds at most 200 references, notes, files and links together; at the limit the panel asks you to remove one first.
 
+**Searching.** On every site, search finds a note by the name of a file it references when that file is in the same space as the note; the name is matched case-insensitively and as typed. The contents of library files, and the titles and addresses of links, aren't searched. The sidebar lists a note found only by that name by its title, without an excerpt.
+
 **Removing.** The remove button on a row is named **Remove reference (does not delete)**. It takes the reference off this note only.
 
 **The change log.** **Change log** at the top of the panel lists who added, removed, uploaded or reverted which reference, newest first, 50 at a time. A person's changes can't be undone from here; to take one back, add or remove the reference again. Changes an agent makes over MCP are also listed in the note's **AI edit history**, where they can usually be reverted (see [AI editing](./ai-editing.md#reference-changes)).

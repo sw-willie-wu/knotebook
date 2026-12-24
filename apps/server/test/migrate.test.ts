@@ -15,7 +15,7 @@ import { agentNotificationReads, apiTokens, attachmentExtractions, attachmentSeg
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0061_snapshot.json";
+const SNAPSHOT_FILE = "meta/0062_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -1446,7 +1446,7 @@ describe("0009_api-tokens", () => {
         "attachment_ocr_mode",
       ],
       note_search_sections: ["id", "note_id", "source_kind", "source_id", "section_id", "ord", "heading", "body"],
-      note_search_state: ["note_id", "extractor_version", "source_version", "content_hash", "indexed_units", "capped", "indexed_at"],
+      note_search_state: ["note_id", "extractor_version", "source_version", "content_hash", "indexed_units", "capped", "indexed_at", "upload_ids", "attachment_units", "attachment_capped", "attachments_dirty"],
       transfer_tokens: ["id", "token_hash", "parent_token_id", "note_id", "purpose", "expires_at", "consumed_at", "created_at", "access", "range", "space_item_id"],
       transfer_bases: [
         "key", "user_id", "note_id", "salt", "key_id", "body_sha", "title_sha", "line_hashes", "line_kinds", "segments",
@@ -5145,5 +5145,38 @@ describe("0061_attachment-extractions", () => {
     expect((await pool.query(`select trash_retention_days, attachment_ocr_mode from site_settings`)).rows).toEqual([{ trash_retention_days: 9, attachment_ocr_mode: "sidecar" }]);
     expect((await pool.query(`select count(*)::int as n from uploads`)).rows[0].n).toBe(1);
     expect((await pool.query(`select count(*)::int as n from attachment_extractions`)).rows[0].n).toBe(0);
+  });
+});
+
+describe("0062_attachment-search", () => {
+  const TAG = "0062_attachment-search";
+  const PREV_TAG = "0061_attachment-extractions";
+  const NAME = "note_search_state_dirty_idx";
+
+  it("existing state rows keep their values and get the defaults", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const alice = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-as-${randomUUID()}@example.com`])).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    await pool.query(`insert into note_search_state (note_id, extractor_version, source_version, content_hash, indexed_units, capped) values ($1, 3, 7, 'h', 12, true)`, [note]);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select extractor_version, source_version, content_hash, indexed_units, capped, upload_ids, attachment_units, attachment_capped, attachments_dirty from note_search_state`)).rows).toEqual([
+      { extractor_version: 3, source_version: 7, content_hash: "h", indexed_units: 12, capped: true, upload_ids: [], attachment_units: 0, attachment_capped: false, attachments_dirty: false },
+    ]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the partial index", async () => {
+    const { pool } = await freshDb();
+    const cfg = getTableConfig(noteSearchState);
+    const snap = snapshotLatest.tables["public.note_search_state"]!.indexes!;
+    const idx = cfg.indexes.find(i => i.config.name === NAME);
+    expect(idx).toBeDefined();
+    expect(idx!.config.unique).toBe(false);
+    expect(idx!.config.columns.map(c => (c as { name?: string }).name)).toEqual(["note_id"]);
+    expect(snap[NAME]?.isUnique).toBe(false);
+    expect(pgDialect.sqlToQuery(idx!.config.where!).sql).toBe(snap[NAME]!.where);
+    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'note_search_state' and indexname = $1`, [NAME]);
+    expect(rows[0]?.indexdef).toBe(`CREATE INDEX ${NAME} ON public.note_search_state USING btree (note_id) WHERE attachments_dirty`);
   });
 });

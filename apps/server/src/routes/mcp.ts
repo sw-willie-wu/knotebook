@@ -139,6 +139,7 @@ export function mcpRoutes(deps: McpRouteDeps) {
         groupTestHook: deps.groupTestHook,
         collabHooks: deps.collabHooks,
         uploadsDir: deps.uploadsDir,
+        attachmentText: deps.config.extractor === null ? null : { formats: () => app.extraction.status().capabilities?.formats ?? [] },
         storageLockTimeoutMs: deps.storageLockTimeoutMs,
         versions: deps.versions,
         slugUpdateTestHook: deps.slugUpdateTestHook,

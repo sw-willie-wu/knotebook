@@ -8,7 +8,7 @@ import { EditorSession } from "../src/notes/editing/session.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { loadDoc, seedDoc } from "./copy-helpers.js";
 import { seedGroup, seedNote, seedUser } from "./group-helpers.js";
-import { buildCollabTestApp, testEditingRuntime } from "./helpers.js";
+import { buildCollabTestApp, testConfig, testEditingRuntime } from "./helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
 import { seedAttachment } from "./storage-helpers.js";
 import { inject } from "./trash-helpers.js";
@@ -55,6 +55,7 @@ function perNoteCalls(noteId: string, uploadId: string, groupId: string): Array<
     ["read_note_outline", { note_id: noteId }],
     ["read_note_section", { note_id: noteId, section_id: "_top" }],
     ["read_note_image", { note_id: noteId, upload_id: uploadId }],
+    ["read_note_attachment", { note_id: noteId, upload_id: uploadId }],
     ["edit_note", { note_id: noteId, op: "append", markdown: "MC1 append" }],
     // rename has one more single-note authorization. #381: if_match is required; authorization (trash = not_found) comes before the fingerprint comparison, so any well-formed value works.
     ["edit_note:rename", { note_id: noteId, op: "rename", title: "MC1 rename", if_match: "0123456789abcdef" }],
@@ -65,8 +66,8 @@ function perNoteCalls(noteId: string, uploadId: string, groupId: string): Array<
 }
 
 describe("existing tools cannot see trashed notes", () => {
-  it("list/search do not list them; the seven single-note tools (edit_note including append and rename) return not_found, text identical to a random uuid; after restore they are listed and readable again", async () => {
-    const ctx = await buildCollabTestApp();
+  it("list/search do not list them; the eight single-note tools (edit_note including append and rename) return not_found, text identical to a random uuid; after restore they are listed and readable again", async () => {
+    const ctx = await buildCollabTestApp({ config: { ...testConfig, extractor: { url: new URL("http://127.0.0.1:9"), secret: "s".repeat(40) } } });
     const u = await seedUser(ctx.db);
     const g = await seedGroup(ctx.db, "MC1", [{ userId: u.id, role: "admin" }]);
     const t = await seedNote(ctx.db, { ownerId: u.id }, { title: "mcone-trash" });

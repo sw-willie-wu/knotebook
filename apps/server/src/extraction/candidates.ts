@@ -35,3 +35,13 @@ export function candidateUploadsSql(p: CandidateParams): SQL {
     left join ${ae} on ${ae.uploadId} = ${uploads.id}
     where ${candidateConditionSql(p)}`;
 }
+
+const trimSpaces = (s: string): string => s.replace(/^ +| +$/g, "");
+
+/** The mime part of `inScopeSql`, evaluated in JavaScript; the two must stay the same rule (`mcp-read-attachment.test.ts` compares them). */
+export function mimeInScope(mime: string, formats: readonly string[]): boolean {
+  const parts = mime.split(";");
+  const essence = trimSpaces(parts[0] ?? "").toLowerCase();
+  if (!formats.some(f => f.toLowerCase() === essence)) return false;
+  return !essence.startsWith("text/") || trimSpaces(parts[1] ?? "").toLowerCase() === "charset=utf-8";
+}

@@ -1,13 +1,24 @@
 import { describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import type { Pool } from "pg";
+import type { Db } from "../src/db/index.js";
+import { noteSearchState } from "../src/db/schema.js";
 import type { ExtractSegment, ExtractSuccess } from "../src/extraction/contract.js";
 import type { Claim } from "../src/extraction/tx/claim.js";
-import type { VersionInput } from "../src/extraction/tx/write-result.js";
+import type { ResultInput, VersionInput, WriteOutcome } from "../src/extraction/tx/write-result.js";
+import { backfillSearchIndex, bumpSearchIndexVersion, writeSearchIndex } from "../src/notes/search-index.js";
+import { searchNotesForUser } from "../src/notes/search-query.js";
+import { SEARCH_EXTRACTOR_VERSION } from "../src/notes/search-text.js";
+import { lockNoteSearchStateInTx } from "../src/notes/tx/search-index.js";
 import { freshDb } from "./helpers.js";
-import { seedNote, seedUser } from "./group-helpers.js";
+import { seedNote, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 import {
   candidateParams, claimNext, dbNow, extractionRow, insertUpload, isLater, seedExtraction, seg, segmentsOf, snapshot,
   successBody, writeResult, type SeedSegment,
 } from "./extraction-helpers.js";
+import { searchDoc, type Blk } from "./search-doc.js";
+import { captureLog, extractOf, makeGate, seedIndexedNote, seedNoteState, setNoteState, stateRow } from "./search-helpers.js";
+import { attachmentIndexRows, insertAttachmentIndexRows, uploadBlock } from "./attachment-search-helpers.js";
 
 type Seeded = Parameters<typeof seedExtraction>[2];
 
@@ -326,4 +337,236 @@ describe("writeExtractionResultInTx: replace the whole result or keep the old on
     expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "none")], { extractorVersion: 2 }) })).toBe("replaced");
     expect(await extractionRow(s.pool, s.target)).toMatchObject({ status: "done", error_code: null, extractor_version: 2 });
   });
+});
+
+const setDirty = (db: Db, noteId: string, dirty: boolean) =>
+  db.update(noteSearchState).set({ attachmentsDirty: dirty }).where(eq(noteSearchState.noteId, noteId));
+
+const rowsOf = async (db: Db, noteId: string) => (await attachmentIndexRows(db, noteId)).map(r => [r.sourceId, r.body]);
+
+/**
+ * A note indexed once whose document links `other` and, unless `linkTarget` is false, `target`; attachment rows written directly stand in for a sync
+ * that has already run, and dirty is cleared. Only `target` is a candidate.
+ */
+async function indexedScene(opts: { linkTarget?: boolean; targetRows?: boolean; prior?: Seeded } = {}) {
+  const fresh = await freshDb();
+  const { db } = fresh;
+  const alice = await seedUser(db);
+  const note = await seedNote(db, { ownerId: alice.id });
+  const target = await insertUpload(db, note.id, alice.id);
+  const other = await insertUpload(db, note.id, alice.id);
+  await seedExtraction(db, other, { status: "done", segments: [{ number: 1, source: "text_layer", text: "other file" }] });
+  if (opts.prior) await seedExtraction(db, target, opts.prior);
+  const linkTarget = opts.linkTarget ?? true;
+  const blocks: Blk[] = [{ id: "p", text: "intro" }, ...(linkTarget ? [uploadBlock("f1", target)] : []), uploadBlock("f2", other)];
+  await seedNoteState(db, note.id, searchDoc(blocks), 1);
+  expect(await writeSearchIndex(db, note.id, 1, extractOf(blocks))).toBe("written");
+  if (linkTarget && (opts.targetRows ?? true)) await insertAttachmentIndexRows(db, note.id, target, [{ sectionId: "p1", ord: 0, body: "target file" }]);
+  await insertAttachmentIndexRows(db, note.id, other, [{ sectionId: "p1", ord: 0, body: "other file" }]);
+  await setDirty(db, note.id, false);
+  const claim = await claimNext(db);
+  expect(claim?.uploadId).toBe(target);
+  return { ...fresh, alice, note, target, other, blocks, claim: claim! };
+}
+
+const reextractPrior: Seeded = { status: "done", reextract: true, pageCount: 2, segments: [{ number: 1, source: "text_layer", text: "old text" }, { number: 2, source: "ocr", text: "recognised" }] };
+
+describe("writeExtractionResultInTx: the note's attachment search rows", () => {
+  it("replaced result drops the upload's rows and marks the note dirty", async () => {
+    const s = await indexedScene({ prior: reextractPrior });
+    const before = await stateRow(s.db, s.note.id);
+    const body = successBody([seg(1, "text_layer", "new text"), seg(2, "ocr", "recognised again")]);
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body })).toBe("replaced");
+    expect(await rowsOf(s.db, s.note.id)).toEqual([[s.other, "other file"]]);
+    expect(await stateRow(s.db, s.note.id)).toEqual({ ...before, attachmentsDirty: true });
+  });
+
+  it("first success marks the note dirty when the upload is linked", async () => {
+    const s = await indexedScene({ targetRows: false });
+    expect(s.claim.priorStatus).toBe("pending");
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "text_layer")]) })).toBe("replaced");
+    expect(await rowsOf(s.db, s.note.id)).toEqual([[s.other, "other file"]]);
+    expect(await stateRow(s.db, s.note.id)).toMatchObject({ uploadIds: [s.target, s.other].sort(), attachmentsDirty: true });
+  });
+
+  it("success for an upload the document no longer links sets nothing", async () => {
+    const s = await indexedScene({ linkTarget: false, prior: reextractPrior });
+    const rows = await rowsOf(s.db, s.note.id);
+    const state = await stateRow(s.db, s.note.id);
+    expect(state).toMatchObject({ uploadIds: [s.other], attachmentsDirty: false });
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "text_layer", "new text"), seg(2, "ocr")]) })).toBe("replaced");
+    expect(await rowsOf(s.db, s.note.id)).toEqual(rows);
+    expect(await stateRow(s.db, s.note.id)).toEqual(state);
+  });
+
+  it("kept result leaves the index alone", async () => {
+    const s = await indexedScene({ prior: reextractPrior });
+    const rows = await rowsOf(s.db, s.note.id);
+    const state = await stateRow(s.db, s.note.id);
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "text_layer"), seg(2, "none")]) })).toBe("kept");
+    expect(await rowsOf(s.db, s.note.id)).toEqual(rows);
+    expect(await stateRow(s.db, s.note.id)).toEqual(state);
+  });
+
+  const nonSuccess: Array<{ name: string; input: (claim: Claim) => ResultInput; outcome: WriteOutcome }> = [
+    { name: "failed re-extraction", input: claim => ({ kind: "final_failure", claim, status: "failed", errorCode: "unreadable", version: v(1) }), outcome: "failed_kept" },
+    { name: "counted failed attempt", input: claim => ({ kind: "attempt_failed", claim, version: v(1) }), outcome: "attempt_counted" },
+    { name: "released claim", input: claim => ({ kind: "release", claim }), outcome: "released" },
+  ];
+  for (const c of nonSuccess) {
+    it(`${c.name} leaves the index alone`, async () => {
+      const s = await indexedScene({ prior: reextractPrior });
+      const rows = await rowsOf(s.db, s.note.id);
+      const state = await stateRow(s.db, s.note.id);
+      expect(await writeResult(s.db, c.input(s.claim))).toBe(c.outcome);
+      expect(await rowsOf(s.db, s.note.id)).toEqual(rows);
+      expect(await stateRow(s.db, s.note.id)).toEqual(state);
+    });
+  }
+});
+
+/** A note with one claimed upload and no search state row yet. */
+async function unindexedScene() {
+  const fresh = await freshDb();
+  const alice = await seedUser(fresh.db);
+  const note = await seedNote(fresh.db, { ownerId: alice.id });
+  const target = await insertUpload(fresh.db, note.id, alice.id);
+  const claim = await claimNext(fresh.db);
+  expect(claim?.uploadId).toBe(target);
+  expect(await stateRow(fresh.db, note.id)).toBeUndefined();
+  return { ...fresh, alice, note, target, claim: claim! };
+}
+
+const withoutKey = (row: Awaited<ReturnType<typeof stateRow>>) => {
+  const { noteId: _n, indexedAt: _i, ...rest } = row!;
+  return rest;
+};
+
+describe("writeExtractionResultInTx: a note without a search state row", () => {
+  it("a result on a note without a state row creates the placeholder", async () => {
+    const s = await unindexedScene();
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "text_layer")]) })).toBe("replaced");
+    const placeholder = await stateRow(s.db, s.note.id);
+    expect(withoutKey(placeholder)).toEqual({
+      extractorVersion: 0, sourceVersion: -1, contentHash: "", indexedUnits: 0, capped: false,
+      uploadIds: [], attachmentUnits: 0, attachmentCapped: false, attachmentsDirty: false,
+    });
+    const bystander = await seedNote(s.db, { ownerId: s.alice.id });
+    await s.db.transaction(tx => lockNoteSearchStateInTx(tx, bystander.id));
+    expect(withoutKey(placeholder)).toEqual(withoutKey(await stateRow(s.db, bystander.id)));
+    expect(await extractionRow(s.pool, s.target)).toMatchObject({ status: "done" });
+
+    const blocks = [{ id: "p", text: "intro" }, uploadBlock("f1", s.target)];
+    await seedNoteState(s.db, s.note.id, searchDoc(blocks), 1);
+    expect(await writeSearchIndex(s.db, s.note.id, 1, extractOf(blocks))).toBe("written");
+    expect(await stateRow(s.db, s.note.id)).toMatchObject({ extractorVersion: SEARCH_EXTRACTOR_VERSION, sourceVersion: 1, uploadIds: [s.target], attachmentsDirty: true });
+  });
+
+  it("backfill completes a placeholder left by a result write", async () => {
+    const s = await unindexedScene();
+    await seedNoteState(s.db, s.note.id, searchDoc([{ id: "p", text: "intro" }, uploadBlock("f1", s.target)]), 3);
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "text_layer")]) })).toBe("replaced");
+    expect(await stateRow(s.db, s.note.id)).toMatchObject({ extractorVersion: 0, sourceVersion: -1 });
+    const result = await backfillSearchIndex(s.db, captureLog().log);
+    expect(result).toMatchObject({ candidates: 1, done: 1, failed: 0 });
+    expect(await stateRow(s.db, s.note.id)).toMatchObject({ extractorVersion: SEARCH_EXTRACTOR_VERSION, sourceVersion: 3, uploadIds: [s.target], attachmentsDirty: true });
+  });
+
+  it("bumpSearchIndexVersion ignores a placeholder", async () => {
+    const s = await unindexedScene();
+    expect(await writeResult(s.db, { kind: "release", claim: s.claim })).toBe("released");
+    const placeholder = await stateRow(s.db, s.note.id);
+    expect(placeholder?.contentHash).toBe("");
+    expect(await bumpSearchIndexVersion(s.db, s.note.id, 5, "")).toBe(0);
+    expect(await stateRow(s.db, s.note.id)).toEqual(placeholder);
+  });
+
+  it("search is unaffected by a placeholder", async () => {
+    const { db } = await freshDb();
+    const alice = await seedUser(db);
+    const titled = await seedNote(db, { ownerId: alice.id }, { title: "kappa ledger" });
+    const target = await insertUpload(db, titled.id, alice.id);
+    await seedIndexedNote(db, { ownerId: alice.id }, "body holder", [{ id: "p", text: "kappa ledger in the body" }]);
+    const searchAll = () => Promise.all(["kappa", "ledger", "body"].map(t => searchNotesForUser(db, { userId: alice.id, terms: [t], mode: "all", limit: 20, includeAttachments: true })));
+    const before = await searchAll();
+    expect(before[0]!.rows).toHaveLength(2);
+    expect(await stateRow(db, titled.id)).toBeUndefined();
+
+    const claim = await claimNext(db);
+    expect(claim?.uploadId).toBe(target);
+    expect(await writeResult(db, { kind: "success", claim: claim!, body: successBody([seg(1, "text_layer", "kappa ledger body")]) })).toBe("replaced");
+    expect(await stateRow(db, titled.id)).toMatchObject({ extractorVersion: 0, contentHash: "" });
+    expect(await searchAll()).toEqual(before);
+  });
+});
+
+/** Takes the attachment row the way a second writer would, without waiting: false when someone already holds it. */
+async function extractionRowIsFree(pool: Pool, uploadId: string): Promise<boolean> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query(`select upload_id from attachment_extractions where upload_id = $1 for update nowait`, [uploadId]);
+    return true;
+  } catch (e) {
+    if ((e as { code?: string }).code === "55P03") return false;
+    throw e;
+  } finally {
+    await c.query("rollback");
+    c.release();
+  }
+}
+
+type StateHolder = (s: Awaited<ReturnType<typeof indexedScene>>) => Promise<{ release: () => Promise<void> }>;
+
+const holders: Array<{ name: string; hold: StateHolder }> = [
+  {
+    // It has rewritten the state row, so even the placeholder insert waits on it.
+    name: "a note index write held after its write",
+    hold: async s => {
+      const blocks = [...s.blocks, { id: "q", text: "edited" }];
+      await setNoteState(s.db, s.note.id, searchDoc(blocks), 2);
+      const gate = makeGate();
+      const write = writeSearchIndex(s.db, s.note.id, 2, extractOf(blocks), { hooks: { afterWriteForTest: gate.wait } });
+      await gate.reached;
+      return { release: async () => { gate.open(); expect(await write).toBe("written"); } };
+    },
+  },
+  {
+    // A lock without a write: only the result write's own FOR UPDATE on the state row can make it wait here.
+    name: "a plain row lock on the state row",
+    hold: async s => {
+      const c = await s.pool.connect();
+      await c.query("begin");
+      await c.query(`select note_id from note_search_state where note_id = $1 for update`, [s.note.id]);
+      return { release: async () => { await c.query("commit"); c.release(); } };
+    },
+  },
+];
+
+const everyKind: Array<{ kind: ResultInput["kind"]; input: (claim: Claim) => ResultInput; outcome: WriteOutcome }> = [
+  { kind: "success", input: claim => ({ kind: "success", claim, body: successBody([seg(1, "text_layer")]) }), outcome: "replaced" },
+  { kind: "final_failure", input: claim => ({ kind: "final_failure", claim, status: "failed", errorCode: "unreadable", version: v(1) }), outcome: "failed" },
+  { kind: "attempt_failed", input: claim => ({ kind: "attempt_failed", claim, version: v(1) }), outcome: "attempt_counted" },
+  { kind: "release", input: claim => ({ kind: "release", claim }), outcome: "released" },
+];
+
+describe("every kind of result write takes the state row first", () => {
+  for (const h of holders) {
+    for (const k of everyKind) {
+      it(`${k.kind} waits on ${h.name} before it locks the extraction row`, async () => {
+        const s = await indexedScene({ targetRows: false });
+        const held = await h.hold(s);
+        let settled = false;
+        const write = writeResult(s.db, k.input(s.claim)).finally(() => { settled = true; });
+        try {
+          expect(await waitForBlockedOrSettled(s.pool, write)).toBe("blocked");
+          expect(await extractionRowIsFree(s.pool, s.target)).toBe(true);
+          expect(settled).toBe(false);
+        } finally {
+          await held.release();
+        }
+        expect(await write).toBe(k.outcome);
+      });
+    }
+  }
 });

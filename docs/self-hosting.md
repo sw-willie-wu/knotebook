@@ -479,14 +479,15 @@ If one of the restrictions above blocks something you need, the escape hatch is 
 
 ## Attachment text extraction (optional)
 
-The extractor is an optional service that reads the text of attachments in notes, so that the server can store it. It runs as a second container, `extractor`, next to `app`, from its own image, and only when you turn it on. Without it, nothing changes.
+The extractor is an optional service that reads the text of attachments in notes, so that the server can store and search it. It runs as a second container, `extractor`, next to `app`, from its own image, and only when you turn it on. Without it, nothing changes.
 
-For now the text is only extracted and stored. Search and the MCP tools don't use it yet, so the contents of attachments still can't be searched (see [Known limitations](./known-limitations/search.md)). **Site admin → Plugins → Attachment text extraction** shows whether the extractor is connected and how far it has got.
+Once the text is stored, search finds a note by the words inside its attachments, and the MCP tool `read_note_attachment` reads it (see [Search and the MCP tools](#search-and-the-mcp-tools)). **Site admin → Plugins → Attachment text extraction** shows whether the extractor is connected and how far it has got.
 
 What it does:
 
 - **Which files.** Attachments uploaded to notes, of a type the running image reads (see [Images and file types](#images-and-file-types)). Files in a space's library and attachments of notes in the trash are not extracted.
 - **When.** A few seconds after an upload, and otherwise every 30 seconds while the extractor is connected. Files are done one at a time, newest upload first. When you first turn the extractor on, every attachment already on the site is waiting, so working through them can take a long time.
+- **Search.** A background run every 15 seconds copies the stored text of the files a note shows as image, audio, video or file blocks into the search index, so a file is searchable once its text has been extracted and the next run has happened. Details, and what isn't covered, are under [Search and the MCP tools](#search-and-the-mcp-tools).
 - **Where the text goes.** Into the database, in the tables `attachment_extractions` and `attachment_segments` (one row per page, slide, sheet or section). It is deleted with its attachment, is copied with it when a note is copied, and doesn't count toward storage quotas.
 - **Progress.** The Plugins page counts attachments that are **Not yet extracted**, **Extracted**, **Partly extracted** (cut short by one of the limits below, or with a page OCR failed on or a part over 100,000 characters cut), **Failed** and **Unsupported format**. **Unsupported format** counts files the extractor refused when they were sent to it; `app` sends only types the running extractor says it reads, so with the bundled images this count normally stays at 0. Attachments of types the extractor doesn't read at all, such as `.doc`, `.odt` or images, appear in no count. A file that failed is not tried again on its own; see [What extracts a file again](#what-extracts-a-file-again).
 
@@ -510,7 +511,7 @@ What it does:
 3. With a release's files, run `docker compose pull extractor` and `docker compose up -d`; `pull extractor` downloads only the extractor image, where a bare `docker compose pull` would download the `app` and `db` images again too. With a clone, run `docker compose up -d --build` instead, which builds the extractor from `apps/extractor` (see [Images and file types](#images-and-file-types)); `docker compose pull` fails there for any release that has no published extractor image yet.
 4. Check it (see [Checking that it works](#checking-that-it-works)).
 
-To turn it off, run `docker compose rm --stop --force extractor` while the lines are still there, then remove them and run `docker compose up -d`. The text extracted so far stays in the database, where nothing reads it while the extractor is off. There is no setting or command to delete it: an attachment's text is deleted only with the attachment's row, when its note is permanently deleted (removing the attachment from the note doesn't delete it).
+To turn it off, run `docker compose rm --stop --force extractor` while the lines are still there, then remove them and run `docker compose up -d`. The text extracted so far stays in the database. While `EXTRACTOR_URL` is not set, search doesn't look at it and `read_note_attachment` isn't offered; when you turn the extractor on again the stored text is used at once, without extracting the files again. There is no setting or command to delete it: an attachment's text is deleted only with the attachment's row, when its note is permanently deleted (removing the attachment from the note doesn't delete it).
 
 `app` reads only `EXTRACTOR_URL` and `EXTRACTOR_SECRET`, both or neither: with only one of them set, a URL that isn't `http(s)://host[:port]` (no path, query, fragment or user name), or a secret that is too short or has spaces or non-ASCII characters, the server doesn't start and says why. With the profile on and `EXTRACTOR_SECRET` unset, the extractor exits at once with `knotebook-extractor: EXTRACTOR_SECRET is not set` in its log, and Docker restarts it over and over.
 
@@ -536,6 +537,17 @@ services:
 ```
 
 **Recognise scanned pages (OCR)** on the Plugins page turns OCR on or off for the next files (it is on by default, and does nothing with the standard image). OCR reads only the pages of a PDF that have no text at all: a scanned page with a page number in its text layer is taken as text. OCR starts only after the text layer of every page has been read, so when time runs out the text layers come first.
+
+### Search and the MCP tools
+
+While `EXTRACTOR_URL` is set, the sidebar's search, `GET /api/search` and MCP `search_notes` also look in the extracted text of a note's attachments, and a match there counts as a match in the note's body. MCP clients get a `read_note_attachment` tool that reads one page, slide, sheet or section at a time.
+
+- **Which files.** Those uploaded to the note that its content shows as an image, audio, video or file block, with a result of **Extracted** or **Partly extracted**. A file linked only by a text link isn't searched. Pages a file's extractor couldn't read, such as scanned pages without OCR, have no text to find.
+- **How soon.** After extraction, a run every 15 seconds adds the text to the index. When a file's result is replaced (a new extractor version, **Recognise scanned pages again**), its old text leaves the search at once and the new text is found on the next run. A file removed from a note leaves the search when the note's change is indexed.
+- **How much.** At most 10,000 parts and 4,194,304 characters of attachment text per note are searchable, taking the files in the order they were uploaded.
+- **Without the extractor.** Nothing in attachments is searched, but on every site a note is also found by the name of a library file it references in its own space.
+
+What search doesn't cover, and the cost on a large site, is in [Known limitations](./known-limitations/search.md).
 
 ### Site limits for extraction
 
@@ -624,6 +636,7 @@ The extractor is only on the `extractor` network, which `docker-compose.yml` mak
 
 ### Upgrading to a release with the extractor
 
+- **The first start rebuilds the whole search index in the background, on every deployment, extractor or not.** Each note's search rows are written again, so on a site with many notes expect heavy writes to the database and its write-ahead log for a while; search keeps working note by note, and the `app` log shows `全文索引回填開始` and `全文索引回填完成`. Stopping the server partway is safe: the next start carries on. Notes that have attachments are marked once as well, and the attachment sync clears the mark (for a note without extracted text, it only clears it).
 - **Every deployment gets a second network**, even with the extractor off: `app` is now on `default` and `extractor`. A `docker-compose.override.yml` that sets `network_mode` on `app` (for example `host`) now fails: Compose reports that `network_mode` and `networks` are `mutually exclusive`.
 - **There is no extractor image for older releases.** With `KNOTEBOOK_VERSION` set to a release from before the extractor and the profile on, pulling the extractor fails because that tag doesn't exist. Turn the profile off, or set `KNOTEBOOK_VERSION` to a release that has it.
 - **Docker Compose**: the setup has been tested with Compose 2.29.7 and later. It relies on profiles and on `deploy.resources.limits` (including `pids`); with an older Compose, check with `docker compose --profile extractor config` that the limits are there.
