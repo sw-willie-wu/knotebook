@@ -21,6 +21,8 @@ Blocks that show HTML, CSS and SVG in a sandbox: inserting, editing, pasting, wr
 - **Every frame logs a few Content Security Policy errors in the browser console as it loads.** They come from the host page checking that its own policy is in force; they are expected and can be ignored.
 - **A slide may show a frame that the editor says is too large.** The editor counts a source's carriage returns, while a slide reads each `\r\n` as one line feed; a frame that is over the limit only because of those characters can be shown in a slide.
 - **In a presentation, after you click inside a frame (or Tab into it), the arrow keys and `Esc` go to the frame** until you click somewhere else on the slide.
+- **After a click on a link inside a frame on a slide, `Esc` and the exit button take about a second to close the presentation.**
+- **After leaving a presentation that way, the browser's Back button has to be pressed once more to leave the note.**
 - **On the note page, after a click on a link inside a frame, the browser's Back button first moves the frame back** (it then shows as stopped) and only the next Back leaves the page.
 - **Every frame in a presentation loads when the presentation opens.** Frames aren't loaded lazily as the slides change, so a presentation with many frames is slower to open.
 - **Not tested:** branded Chrome and Edge, Safari on macOS and iOS, Android Chrome, and Firefox with its default settings. Nothing is done against DNS-level leaks, such as a lookup started by the connection in the second item, and none was measured.

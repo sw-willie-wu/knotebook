@@ -179,6 +179,8 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Every frame logs a few Content Security Policy errors in the browser console as it loads.](./known-limitations/html-frames.md)
 - [A slide may show a frame that the editor says is too large.](./known-limitations/html-frames.md)
 - [In a presentation, after you click inside a frame (or Tab into it), the arrow keys and `Esc` go to the frame](./known-limitations/html-frames.md)
+- [After a click on a link inside a frame on a slide, `Esc` and the exit button take about a second to close the presentation.](./known-limitations/html-frames.md)
+- [After leaving a presentation that way, the browser's Back button has to be pressed once more to leave the note.](./known-limitations/html-frames.md)
 - [On the note page, after a click on a link inside a frame, the browser's Back button first moves the frame back](./known-limitations/html-frames.md)
 - [Every frame in a presentation loads when the presentation opens.](./known-limitations/html-frames.md)
 - [Not tested:](./known-limitations/html-frames.md)
