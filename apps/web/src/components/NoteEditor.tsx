@@ -793,7 +793,7 @@ export function NoteEditor({
                 <ImageZoomLayer container={columnEl} editable={editable} editor={editor} />
                 {editable && <CellImagePanel editor={editor} noteId={noteId} precheckCtx={readPrecheckCtx} />}
               </MediaZoomProvider>
-              <FilePreviewLayer container={columnEl} />
+              <FilePreviewLayer container={columnEl} pendingFor={noteId} />
               {/* nothing to resize when read-only */}
               {editable && <ColumnDividers container={columnEl} editor={editor} />}
               {mobileToolbar && !footerInScroll && <MobileToolbarSpacer />}

@@ -157,12 +157,18 @@ describe("which clicks open the preview", () => {
 describe("mount points", () => {
   // DiffEditor and the trash preview have behavioural tests (VersionPreview.test.tsx, TrashPreviewEditor.test.tsx); the note and public pages render too much to mount here.
   it.each([
-    ["src/components/NoteEditor.tsx", "<FilePreviewLayer container={columnEl} />"],
+    ["src/components/NoteEditor.tsx", "<FilePreviewLayer container={columnEl} pendingFor={noteId} />"],
     ["src/pages/PublicNotePage.tsx", "<FilePreviewLayer container={columnEl} />"],
     ["src/components/versions/VersionPreview.tsx", "<FilePreviewLayer container={box} />"],
     ["src/components/TrashPreviewEditor.tsx", "<FilePreviewLayer container={box} />"],
   ])("%s mounts the layer on the element that holds its editor", (path, tag) => {
     expect(readFileSync(join(process.cwd(), path), "utf8")).toContain(tag);
+  });
+
+  it("only the note editor's layer takes a waiting search target", () => {
+    const users = ["src/components/NoteEditor.tsx", "src/pages/PublicNotePage.tsx", "src/components/versions/VersionPreview.tsx", "src/components/TrashPreviewEditor.tsx", "src/components/references/ReferencesContent.tsx"];
+    const taking = users.filter((path) => /<FilePreviewLayer[^>]*\bpendingFor=/.test(readFileSync(join(process.cwd(), path), "utf8")));
+    expect(taking).toEqual(["src/components/NoteEditor.tsx"]);
   });
 });
 
