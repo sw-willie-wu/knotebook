@@ -9,7 +9,7 @@ export interface MergedRow {
 // Attachment parts and references repeat section ids across files, so a key built from `sectionId` alone would collide.
 export function matchKey(match: NoteSearchMatchDto): string {
   if (match.attachment !== undefined) return `a:${match.attachment.uploadId}:${match.sectionId}`;
-  if (match.reference !== undefined) return `r:${match.reference.itemId}`;
+  if (match.reference !== undefined) return `r:${match.reference.itemId}:${match.sectionId}`;
   return `s:${match.sectionId}`;
 }
 

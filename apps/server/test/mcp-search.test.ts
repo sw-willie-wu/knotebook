@@ -9,11 +9,12 @@ import { seedContent, seedTokenForUser } from "./editing-helpers.js";
 import { seedNote, seedUser } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
 import { seedIndexedNote, waitIndexed } from "./search-helpers.js";
+import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
 
 const PASSWORD = "correct-horse-battery";
 const configured = { ...testConfig, extractor: { url: new URL("http://127.0.0.1:9"), secret: "s".repeat(40) } };
 type Attachment = { uploadId: string; name: string; kind: string; number: number; label?: string; machineRecognized?: true };
-type Match = { sectionId: string; heading: string; headingTruncated?: true; snippet: string; attachment?: Attachment; reference?: { itemId: string; name: string } };
+type Match = { sectionId: string; heading: string; headingTruncated?: true; snippet: string; attachment?: Attachment; reference?: { itemId: string; name: string; kind?: string; number?: number; label?: string; machineRecognized?: true } };
 type Hit = { id: string; matchedOn: string; matches: Match[] } & Record<string, unknown>;
 
 async function call(app: FastifyInstance, token: string, name: string, args: unknown) {
@@ -344,6 +345,39 @@ describe("attachment and reference matches (#664)", () => {
       const refs = (await call(app, token, "list_note_references", { note_id: n.id })).references as Array<{ itemId?: string }>;
       expect(refs.map(r => r.itemId)).toContain(item);
     }
+  });
+
+  it("#712 configured: a referenced file part with the same section id as a note section is a separate match that carries the file, its part and label", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p1", type: "heading", text: "Intro" }, { id: "x", text: "collideword in the note" }]);
+    const item = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, label: "Chapter 1", text: "collideword in the file", source: "ocr" }], { fileName: "c.pdf" });
+    const nameless = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ kind: "sheet", number: 3, text: "collideword in a sheet" }], { fileName: null });
+    await referenceItem(db, n.id, item);
+    await referenceItem(db, n.id, nameless);
+    const hit = hitsOf(await call(app, token, "search_notes", { query: "collideword" })).find(h => h.id === n.id)!;
+    expect(hit.matches[0]).toEqual({ sectionId: "p1", heading: "Intro", snippet: expect.stringContaining("in the note") });
+    expect(hit.matches.slice(1).sort((x, y) => (x.reference!.itemId < y.reference!.itemId ? -1 : 1))).toEqual(
+      [
+        { sectionId: "p1", heading: "Chapter 1", snippet: expect.stringContaining("in the file"), reference: { itemId: item, name: "c.pdf", kind: "page", number: 1, label: "Chapter 1", machineRecognized: true } },
+        { sectionId: "sh3", heading: "", snippet: expect.stringContaining("in a sheet"), reference: { itemId: nameless, name: `${nameless}.pdf`, kind: "sheet", number: 3 } },
+      ].sort((x, y) => (x.reference.itemId < y.reference.itemId ? -1 : 1)),
+    );
+  });
+
+  it("#712 configured: a referenced file part's name and label are cut at 200 characters as written in JSON", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p", text: "nothing here" }]);
+    await referenceItem(db, n.id, await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, label: '"'.repeat(300), text: "longrefword" }], { fileName: `${'"'.repeat(196)}.pdf` }));
+    const m = hitsOf(await call(app, token, "search_notes", { query: "longrefword" })).find(h => h.id === n.id)!.matches[0]!;
+    expect(m.heading).toBe('"'.repeat(100));
+    expect(m.headingTruncated).toBe(true);
+    expect(m.reference!.label).toBe('"'.repeat(100));
+    expect(JSON.stringify(m.reference!.name).length - 2).toBeLessThanOrEqual(200);
+    expect(m.reference!.name.startsWith('"'.repeat(90))).toBe(true);
   });
 
   it("a cross-space reference never appears in matches of a note that matches otherwise", async () => {

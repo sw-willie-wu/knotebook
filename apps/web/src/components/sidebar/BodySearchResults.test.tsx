@@ -432,6 +432,9 @@ const attachment = (over: Partial<NonNullable<NoteSearchMatchDto["attachment"]>>
   sectionId: "p1", heading: "", snippet: "scanned needle text", attachment: { uploadId: "up1", name: "report.pdf", kind: "page", number: 2, ...over },
 });
 const reference = (itemId: string, name: string): NoteSearchMatchDto => ({ sectionId: "_refs", heading: "", snippet: name, reference: { itemId, name } });
+const referencePart = (itemId: string, name: string, number: number): NoteSearchMatchDto => ({
+  sectionId: `p${number}`, heading: "", snippet: "needle in the file", reference: { itemId, name, kind: "page", number },
+});
 const origins = () => Array.from(screen.getByTestId("sidebar-search-results").querySelectorAll("[data-match-origin]")).map((el) => el.textContent);
 const clickLink = (i = 0) => fireEvent.click(within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match")[i]!);
 const anchorsFor = (currentNoteId: string | null) => ({ currentNoteId, requestAnchor: vi.fn(), scrollToTop: vi.fn() });
@@ -554,6 +557,22 @@ describe("attachment and reference matches", () => {
     expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
     expect(lastLocation.state).toEqual({ openReferences: true });
     expect(activeId).toBe(N2.id);
+  });
+
+  it("a match in a referenced file's text is shown as that file, links to the note without the part's id and opens the references panel", async () => {
+    await i18n.changeLanguage("en");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderView(readyState([hit(N2, [m("p1", "", "needle in the note"), referencePart("i1", "a.pdf", 1), referencePart("i1", "a.pdf", 2)])]), { anchors: anchorsFor(null) });
+    const links = within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match");
+    expect(links).toHaveLength(3);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([`${canonicalNotePath(N2)}#b-p1`, canonicalNotePath(N2), canonicalNotePath(N2)]);
+    expect(origins()).toEqual(["Referenced file “a.pdf”", "Referenced file “a.pdf”"]);
+    expect(errors.mock.calls.filter((c) => String(c[0]).includes("key"))).toEqual([]);
+    errors.mockRestore();
+    clickLink(1);
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastLocation.hash).toBe("");
+    expect(lastLocation.state).toEqual({ openReferences: true });
   });
 
   it("a reference match of the open note calls openReferences and replaces the entry", () => {
