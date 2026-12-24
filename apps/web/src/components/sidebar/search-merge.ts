@@ -6,8 +6,12 @@ export interface MergedRow {
   matches: NoteSearchMatchDto[];
 }
 
-// Attachment and reference matches have no `#b-` anchor in the note, and every reference shares the `_refs` section id.
-const isNoteSection = (m: NoteSearchMatchDto): boolean => m.attachment === undefined && m.reference === undefined;
+// Attachment parts and references repeat section ids across files, so a key built from `sectionId` alone would collide.
+export function matchKey(match: NoteSearchMatchDto): string {
+  if (match.attachment !== undefined) return `a:${match.attachment.uploadId}:${match.sectionId}`;
+  if (match.reference !== undefined) return `r:${match.reference.itemId}`;
+  return `s:${match.sectionId}`;
+}
 
 /** Links and titles come from the `NoteDto` in the list (hits are cross-checked: a hit not in the list is dropped, so a renamed, moved or trashed old result can't link to an old path). A `matchedOn: "title"` hit has no snippet and forms no row of its own. */
 export function mergeSearchRows(titleNotes: NoteDto[], hits: NoteSearchHitDto[], notes: NoteDto[]): MergedRow[] {
@@ -18,7 +22,7 @@ export function mergeSearchRows(titleNotes: NoteDto[], hits: NoteSearchHitDto[],
     if (h.matchedOn === "title") continue;
     const listNote = byId.get(h.note.id);
     if (!listNote) continue;
-    const matches = h.matches.filter(isNoteSection);
+    const matches = h.matches;
     const existing = rows.get(listNote.id);
     if (existing) existing.matches = matches;
     else rows.set(listNote.id, { note: listNote, titleHit: false, matches });

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { AUTHORIZE_I18N_MARKER, AUTH_PAGES_I18N_MARKER, AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, COMMENTS_I18N_MARKER, REFERENCES_I18N_MARKER, SPACE_LIBRARY_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, AI_EDITS_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, NOTE_PAGE_I18N_MARKER, NOTE_PAGE_I18N_PACK_SHAPE, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
+import { AUTHORIZE_I18N_MARKER, AUTH_PAGES_I18N_MARKER, AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, SEARCH_RESULTS_I18N_MARKER, COMMENTS_I18N_MARKER, REFERENCES_I18N_MARKER, SPACE_LIBRARY_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, AI_EDITS_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, NOTE_PAGE_I18N_MARKER, NOTE_PAGE_I18N_PACK_SHAPE, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
 
 // pins the default cap of 750 KiB (reason in the constant's comment in check-bundle-size.mjs; the next two cases pass 700 * 1024 explicitly to test the judgement itself, independent of the default).
 test('default entry size cap is 750 KiB', () => {
@@ -18,6 +18,9 @@ const MGMT_PACK = { 'management-strings-Mgt000.js': `const m={${MANAGEMENT_I18N_
 
 // Fake chunk for the comments panel, carrying its string pack's marker (CommentsLazy-<hash>.js in a real build).
 const COMMENTS_PACK = { 'CommentsLazy-Ccc000.js': `const c={${COMMENTS_I18N_MARKER}:"x"}` };
+
+// Fake chunk for the body search area, carrying its string pack's marker (BodySearchLazy-<hash>.js in a real build).
+const BODY_SEARCH_PACK = { 'BodySearchLazy-Bbb000.js': `const b={${SEARCH_RESULTS_I18N_MARKER}:"x"}` };
 
 // Fake chunk for the references panel, carrying its string pack's marker (ReferencesLazy-<hash>.js in a real build).
 const REFERENCES_PACK = { 'ReferencesLazy-Rrr000.js': `const r={${REFERENCES_I18N_MARKER}:"x"}` };
@@ -53,7 +56,7 @@ const MARKER_BASE = {
   'PresentationOverlay-Pqr678.js': 10, 'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10,
   'ShortcutsLazy-Kkk000.js': 10,
   'TourLazy-Tou000.js': 10,
-  'BodySearchLazy-Bbb000.js': 10,
+  ...BODY_SEARCH_PACK,
 };
 
 function fakeAssets(files) {
@@ -80,7 +83,7 @@ test('entry within the cap and a NotePage chunk present -> passes and reports a 
     'FolderLazy-Fff000.js': 15_000,
     'ShortcutsLazy-Kkk000.js': 10_000,
     'TourLazy-Tou000.js': 12_000,
-    'BodySearchLazy-Bbb000.js': 8_000,
+    ...BODY_SEARCH_PACK,
     ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK,
     ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK, ...NOTE_PAGE_PACK,
     'index-Abc123.css': 50_000, // css is not an entry chunk; the pattern only matches .js
@@ -505,13 +508,44 @@ test('entry contains the body area\'s marker (body-match) -> throws', () => {
 
 test('marker only inside BodySearchLazy -> passes, returns bodySearchChunks', () => {
   const { assets, cleanup } = fakeAssets({
-    ...MARKER_BASE, 'BodySearchLazy-Bbb000.js': `e("section",{"data-testid":"${BODY_SEARCH_MARKER}"})`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
+    ...MARKER_BASE, 'BodySearchLazy-Bbb000.js': `e("section",{"data-testid":"${BODY_SEARCH_MARKER}"});const b={${SEARCH_RESULTS_I18N_MARKER}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
   });
   try {
     assert.deepEqual(checkBundleSize(assets).bodySearchChunks, ['BodySearchLazy-Bbb000.js']);
   } finally {
     cleanup();
   }
+});
+
+test('search results string pack key in entry -> throws', () => {
+  const { assets, cleanup } = fakeAssets({ ...MARKER_BASE, 'index-Abc123.js': `const s={${SEARCH_RESULTS_I18N_MARKER}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' });
+  try {
+    assert.throws(() => checkBundleSize(assets), (err) => err.message.startsWith('entry chunk index-Abc123.js') && err.message.includes(SEARCH_RESULTS_I18N_MARKER));
+  } finally {
+    cleanup();
+  }
+});
+
+test('search results string pack not in BodySearchLazy or anything it imports -> throws; only in a chunk it imports -> passes', () => {
+  const shared = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
+  let fixture = fakeAssets({ ...shared, 'BodySearchLazy-Bbb000.js': 'x' });
+  try {
+    assert.throws(() => checkBundleSize(fixture.assets), /BodySearchLazy-Bbb000\.js[\s\S]*attachmentSheetNumber/);
+  } finally {
+    fixture.cleanup();
+  }
+  fixture = fakeAssets({ ...shared, 'BodySearchLazy-Bbb000.js': 'import{a}from"./search-results-strings-Sss111.js";', 'search-results-strings-Sss111.js': `const c={${SEARCH_RESULTS_I18N_MARKER}:"x"}` });
+  try {
+    assert.deepEqual(checkBundleSize(fixture.assets).bodySearchChunks, ['BodySearchLazy-Bbb000.js']);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('SEARCH_RESULTS_I18N_MARKER is a searchResults.* key in search-results.en.json, not in the main en.json', () => {
+  const read = name => JSON.parse(readFileSync(fileURLToPath(new URL(`../apps/web/src/i18n/${name}`, import.meta.url)), 'utf8'));
+  assert.equal(typeof read('search-results.en.json').searchResults?.[SEARCH_RESULTS_I18N_MARKER], 'string');
+  assert.equal(read('en.json').searchResults, undefined);
 });
 
 test('BODY_SEARCH_MARKER appears only in BodySearchResults.tsx (SearchResults / gate / fallback in the entry must not use this word)', () => {
@@ -776,7 +810,7 @@ test('entry CSS contains .reveal-viewport (reveal.css entered the entry) -> thro
   const base = {
     'index-Abc123.js': 100, 'NotePage-Def456.js': 10, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10,
     'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10, 'PresentationOverlay-Pqr678.js': 10, 'TrashLazy-Ttt000.js': 10,
-    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK, ...NOTE_PAGE_PACK,
+    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, ...BODY_SEARCH_PACK, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK, ...NOTE_PAGE_PACK,
   };
   const bad = fakeAssets({ ...base, 'index-Css111.css': '.x{}.reveal-viewport{color:#000}' });
   try {
@@ -795,7 +829,7 @@ test('entry CSS contains .reveal-viewport (reveal.css entered the entry) -> thro
 test('the reveal-viewport string is only allowed in PresentationOverlay-*.js: inside the overlay passes, inside NotePage throws (reveal.js statically imported into NotePage)', () => {
   const base = {
     'index-Abc123.js': 100, 'mermaid.core-Ghi789.js': 10, 'shiki-Jkl012.js': 10, 'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10,
-    'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK, ...NOTE_PAGE_PACK,
+    'TrashLazy-Ttt000.js': 10, 'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, ...BODY_SEARCH_PACK, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK, ...NOTE_PAGE_PACK,
   };
   const ok = fakeAssets({ ...base, 'NotePage-Def456.js': 'x', 'PresentationOverlay-Pqr678.js': 'e.classList.add("reveal-viewport")' });
   try {
@@ -815,7 +849,7 @@ test('the static import closure (including indirect) of the presentation chunk r
   const base = {
     'index-Abc123.js': 100, 'NotePage-Def456.js': 10, 'mermaid.core-Ghi789.js': 10, 'AdminSections-Mno345.js': 10, 'VersionsLazy-Vvv000.js': 10,
     'shiki-Jkl012.js': 'export const s=1', 'bundle-full-Zz9.js': 'export const b=1', 'TrashLazy-Ttt000.js': 10,
-    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, 'BodySearchLazy-Bbb000.js': 10, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK, ...NOTE_PAGE_PACK,
+    'SelectLazy-Sss000.js': 10, 'FolderLazy-Fff000.js': 10, 'ShortcutsLazy-Kkk000.js': 10, 'TourLazy-Tou000.js': 10, ...BODY_SEARCH_PACK, ...MGMT_PACK, ...COMMENTS_PACK, ...REFERENCES_PACK, ...NOTIFICATIONS_PACK, ...PUSH_PACK, ...UPLOADS_PACK, ...AVATAR_PACK, ...GROUP_DIALOG_PACK, ...MATH_PACK, ...NOTE_PAGE_PACK,
   };
   const indirect = fakeAssets({ ...base, 'PresentationOverlay-Pqr678.js': 'import{a}from"./mid-Q1.js";', 'mid-Q1.js': 'import{b}from"./bundle-full-Zz9.js";export const a=1' });
   try {

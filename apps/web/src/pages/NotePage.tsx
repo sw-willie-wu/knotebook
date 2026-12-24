@@ -20,7 +20,7 @@ import {
   useRealNavigationType,
   withCanonicalizedFrom,
 } from "@/lib/real-location";
-import { NotePageControlsContext, type NotePageControls, type OpenEditsState } from "@/lib/note-page-controls";
+import { NotePageControlsContext, type NotePageControls, type OpenEditsState, type OpenReferencesState } from "@/lib/note-page-controls";
 import { useRegisterNotePage } from "@/lib/note-page-bridge";
 import { useAppShellInert } from "@/lib/app-shell-inert";
 import { isOverlayOpen, useVersionsController, VersionsProvider } from "@/lib/versions-context";
@@ -427,6 +427,19 @@ export default function NotePage() {
     },
   });
   closeReferencesRef.current = references.close;
+  const openReferencesRequested = (location.state as Partial<OpenReferencesState> | null)?.openReferences === true;
+  const referencesEnabled = references.enabled;
+  const openReferencesPanel = references.open;
+  // Only this key is dropped: the convergence effect may already have put its own marker in the same state.
+  useEffect(() => {
+    if (!openReferencesRequested || !referencesEnabled) return;
+    openReferencesPanel();
+    const { openReferences: _requested, ...rest } = location.state as Record<string, unknown>;
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: Object.keys(rest).length === 0 ? null : rest },
+    );
+  }, [openReferencesRequested, referencesEnabled, openReferencesPanel, location.state, location.pathname, location.search, location.hash, navigate]);
   const sheetOpen = versions.mode === "sheet" || comments.mode === "sheet";
   const bothPanels = versions.enabled && comments.enabled;
   useEffect(() => {
@@ -578,8 +591,8 @@ export default function NotePage() {
 
   // Only set once noteId is resolved. A sidebar delete of this note must share `leavingRef` (or it toasts "deleted" a second time); AI edit history opens this page's dialog without navigating.
   const controls = useMemo<NotePageControls | null>(
-    () => (noteId ? { noteId, state, leavingRef, openEdits } : null),
-    [noteId, state, openEdits],
+    () => (noteId ? { noteId, state, leavingRef, openEdits, openReferences: openReferencesPanel } : null),
+    [noteId, state, openEdits, openReferencesPanel],
   );
   // The sidebar lives outside the page (AppShellLayout): register this page's controls and anchor API with it; the shell is inert while presenting.
   useRegisterNotePage(controls, blockAnchor);
