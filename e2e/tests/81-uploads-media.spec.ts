@@ -54,6 +54,14 @@ function nextDownload(context: BrowserContext) {
 test("81-1 audio plays and video seeks (206); PDF, docx and csv are served as designed; the public page plays the audio", async ({ browser }) => {
   test.setTimeout(240_000);
   const ownerContext = await browser.newContext({ acceptDownloads: true });
+  await ownerContext.addInitScript(() => {
+    if (window.top !== window) return;
+    const w = window as unknown as { __frameSrcViolations: string[] };
+    w.__frameSrcViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) => {
+      if (event.violatedDirective === "frame-src") w.__frameSrcViolations.push(event.blockedURI);
+    });
+  });
   const anonContext = await browser.newContext();
   const markers: string[] = [];
   for (const c of [ownerContext, anonContext]) {
@@ -183,7 +191,13 @@ test("81-1 audio plays and video seeks (206); PDF, docx and csv are served as de
     const pdfPreview = owner.getByRole("dialog", { name: "spec.pdf" });
     await expect(pdfPreview.locator("iframe")).toHaveAttribute("src", pdfUrl);
     await expect(pdfPreview.locator("iframe")).not.toHaveAttribute("sandbox");
-    expect((await framed).headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'self'");
+    // The page's frame-src lists the upload paths (#695); a refused frame never sends its request, so wait for either.
+    const refused = owner
+      .waitForFunction(() => (window as unknown as { __frameSrcViolations: string[] }).__frameSrcViolations.length > 0)
+      .then(() => null, () => null);
+    const response = await Promise.race([framed, refused]);
+    expect(await owner.evaluate(() => (window as unknown as { __frameSrcViolations: string[] }).__frameSrcViolations)).toEqual([]);
+    expect(response!.headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'self'");
     await owner.keyboard.press("Escape");
     await expect(pdfPreview).toBeHidden();
     await expect(fileLink(owner, "spec.pdf")).toBeFocused();
