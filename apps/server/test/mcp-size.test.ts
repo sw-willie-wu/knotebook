@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import * as Y from "yjs";
 import {
-  apiTokens, attachmentExtractions, attachmentSegments, groups, noteCommentMentions, noteComments, noteReferences, noteSearchSections, noteStates, notes, notifications, spaceItems, uploads, users,
+  apiTokens, attachmentExtractions, attachmentSegments, groups, noteCommentMentions, noteComments, noteReferences, noteSearchSections, noteStates, notes, notifications, spaceItemExtractions, spaceItemSegments, spaceItems, uploads, users,
 } from "../src/db/schema.js";
 import {
   MCP_DELETE_FOLDER_IDS_MAX,
@@ -754,6 +754,55 @@ describe("#108 single response size", () => {
       expect(first[0]!.headingTruncated).toBe(true);
       if (label === "two keywords") expect(sc.notes.every(n => n.matchedTerms?.length === 2)).toBe(true);
       console.log(`[案 11c 每項] (v-c) ${label} 每個 match 最壞 ${Math.max(...first.map(itemWire))}  篇數 ${sc.notes.length}`);
+    }
+  });
+
+  /**
+   * Case (v-d) (#712): (v-c)'s note shape without attachments; every note references three library files of its group, each with a name
+   * of 200 `"` and one OCR part numbered 999 999 with a label of 300 `"`, so the first three matches of every note are referenced file
+   * text matches (they rank before file names).
+   */
+  it("(v-d) #712 search_notes with referenced-file text matches: 50 worst-case notes -> <= N, within the search budget, cut by it", async () => {
+    const ctx = await buildCollabTestApp({ config: CONFIGURED });
+    const q = (n: number): string => '"'.repeat(n);
+    const o = await owner(ctx);
+    await ctx.db.update(users).set({ handle: `h${"a".repeat(31)}` }).where(eq(users.id, o.id));
+    const g = await seedGroup(ctx.db, `${q(67)}${"\u0001".repeat(13)}`, [{ userId: o.id, role: "member" }]);
+    const chain = await seedFolderChain(ctx.db, { group: g.id }, [33, 40, 40, 40, 41].map(q));
+    const term1 = `${q(99)}a`;
+    const term2 = `${q(98)}b`;
+    const text = `${q(150)} ${term1} ${term2} ${q(150)}`;
+    const items: string[] = [];
+    for (let k = 0; k < 3; k += 1) {
+      const [item] = await ctx.db.insert(spaceItems).values({ groupId: g.id, kind: "file", fileName: q(200), mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
+      await ctx.db.insert(spaceItemExtractions).values({ itemId: item!.id, status: "done", extractorVersion: 1, flavor: "ocr", toolRelease: "0.22.0", extractedAt: new Date() });
+      await ctx.db.insert(spaceItemSegments).values({ itemId: item!.id, ord: 0, kind: "page", number: 999_999, label: q(300), format: "text", source: "ocr", text });
+      items.push(item!.id);
+    }
+    for (let i = 0; i < 50; i += 1) {
+      const n = String(i).padStart(4, "0");
+      const id = await seedMaxNote(ctx.db, { groupId: g.id }, o.id, { title: q(200), slug: `${n}-${"s".repeat(95)}`, agentLabel: "g".repeat(32) });
+      await setNoteFolder(ctx.db.$client, id, chain[4]!);
+      await ctx.db.insert(noteStates).values({ noteId: id, ydoc: Buffer.from(Y.encodeStateAsUpdate(new Y.Doc())), version: 1 });
+      const rows = [{ sectionId: "_top", ord: 0, heading: "", body: "plain" }];
+      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m712-${i}`, indexedUnits: 5, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
+      for (const itemId of items) await ctx.db.insert(noteReferences).values({ noteId: id, targetItemId: itemId });
+    }
+
+    type Hit = { matchedTerms?: string[]; matches: Array<{ reference?: { kind?: string }; headingTruncated?: true }> };
+    for (const [label, query] of [["one keyword", '""""'], ["two keywords", `${term1} ${term2}`]] as const) {
+      const { wire, sc } = await callWireResult<{ notes: Hit[]; truncated: boolean; matchesTruncated?: true }>(
+        ctx.app, o.token, `(v-d) search_notes 參考資料內文 ${label}`, "search_notes", { query, limit: 50 },
+      );
+      expect(wire).toBeLessThanOrEqual(MCP_MAX_WIRE);
+      expect(wireCost(sc)).toBeLessThanOrEqual(MCP_SEARCH_WIRE_BUDGET);
+      expect(sc.notes.length).toBeGreaterThanOrEqual(1);
+      expect(sc.matchesTruncated === true || sc.truncated).toBe(true);
+      const first = sc.notes[0]!.matches;
+      expect(first.map(m => m.reference?.kind)).toEqual(["page", "page", "page"]);
+      expect(first[0]!.headingTruncated).toBe(true);
+      if (label === "two keywords") expect(sc.notes.every(n => n.matchedTerms?.length === 2)).toBe(true);
+      console.log(`[案 11c 每項] (v-d) ${label} 每個 match 最壞 ${Math.max(...first.map(itemWire))}  篇數 ${sc.notes.length}`);
     }
   });
 
