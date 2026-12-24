@@ -7,7 +7,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   parseSearchTerms, SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_QUERY_MAX, SEARCH_TERMS_MAX, SEARCH_TERMS_MODES,
-  type NoteSearchAttachmentDto, type NoteSearchHitDto, type NoteSearchMatchDto, type NoteSearchResultDto, type SearchTermsMode, uploadServedName,
+  type NoteSearchHitDto, type NoteSearchMatchDto, type NoteSearchResultDto, type SearchTermsMode,
 } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { sendError } from "../http/errors.js";
@@ -17,9 +17,8 @@ import { truncateCodeUnits } from "../mcp/limits.js";
 import { accessFromListRow } from "../notes/list-query.js";
 import { toNoteDto } from "../notes/note-dto.js";
 import { noNul } from "../notes/schemas.js";
-import { groupMatchesByNote, matchedTermsOf, searchNotesForUser, snippetWindowOf } from "../notes/search-query.js";
-import { maxSearchRank, REFERENCE_MATCH_SOURCE, type NoteSearchRow, type SearchMatchRow, type SearchPageKey } from "../notes/search-sql.js";
-import { ATTACHMENT_SOURCE } from "../notes/search-source.js";
+import { groupMatchesByNote, matchedTermsOf, matchOrigin, searchNotesForUser, snippetWindowOf } from "../notes/search-query.js";
+import { maxSearchRank, type NoteSearchRow, type SearchMatchRow, type SearchPageKey } from "../notes/search-sql.js";
 import { buildSnippet } from "../notes/search-snippet.js";
 import { UUID_RE } from "../notes/service.js";
 import { INVALID_SEARCH_TAGS_MESSAGE, resolveSearchTagFilter } from "../tags/search-filter.js";
@@ -95,19 +94,7 @@ function toMatchDto(m: SearchMatchRow, terms: readonly string[]): NoteSearchMatc
     heading,
     snippet: buildSnippet(snippetWindowOf(m, terms), REST_SNIPPET_MAX, cp => cp.length),
     ...(matchedTerms !== undefined ? { matchedTerms } : {}),
-    ...(m.source_kind === ATTACHMENT_SOURCE ? { attachment: toAttachmentDto(m, heading) } : {}),
-    ...(m.source_kind === REFERENCE_MATCH_SOURCE ? { reference: { itemId: m.ref_item_id!, name: m.ref_name! } } : {}),
-  };
-}
-
-function toAttachmentDto(m: SearchMatchRow, label: string): NoteSearchAttachmentDto {
-  return {
-    uploadId: m.source_id!,
-    name: uploadServedName(m.att_name, m.att_mime!, m.source_id!),
-    kind: m.att_kind as NoteSearchAttachmentDto["kind"],
-    number: m.att_number!,
-    ...(label !== "" ? { label } : {}),
-    ...(m.att_source === "ocr" ? { machineRecognized: true as const } : {}),
+    ...matchOrigin(m, heading),
   };
 }
 

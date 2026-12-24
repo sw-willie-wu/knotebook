@@ -19,7 +19,7 @@ const UPLOAD_NOT_FOUND =
   "No attachment text with that id. The file may not exist, may not be of a type the site reads text from, or may belong to a note you can't read.";
 const DESCRIPTION =
   "Read the text the site extracted from a file attached to a note, one part (page, slide, sheet or section) at a time. " +
-  "Take `upload_id` from the attachment field of a search_notes match, and `section_id` from that match's `sectionId`; omit `section_id` to start at the first part. " +
+  "Take `upload_id` from `attachment.uploadId` of a search_notes match, and `section_id` from that match's `sectionId`; omit `section_id` to start at the first part. " +
   "At most 4000 characters per call: while `truncated` is true, call again with `offset` set to `nextOffset`; then continue with `nextSectionId`.";
 const GENERIC_REASON = "The extractor could not read this file.";
 const REASONS: Array<[string, string]> = [

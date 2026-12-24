@@ -14,7 +14,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import * as Y from "yjs";
-import { apiTokens, groups, noteCommentMentions, noteComments, noteReferences, noteSearchSections, noteStates, notes, notifications, spaceItems, uploads, users } from "../src/db/schema.js";
+import {
+  apiTokens, attachmentExtractions, attachmentSegments, groups, noteCommentMentions, noteComments, noteReferences, noteSearchSections, noteStates, notes, notifications, spaceItems, uploads, users,
+} from "../src/db/schema.js";
 import {
   MCP_DELETE_FOLDER_IDS_MAX,
   MCP_FOLDER_PAGE_MAX,
@@ -28,7 +30,8 @@ import {
 import { fingerprintOf } from "../src/notes/editing/fingerprint.js";
 import { writeSearchIndex } from "../src/notes/search-index.js";
 import { SEARCH_EXTRACTOR_VERSION } from "../src/notes/search-text.js";
-import { buildCollabTestApp, type CollabTestCtx } from "./helpers.js";
+import { buildCollabTestApp, testConfig, type CollabTestCtx } from "./helpers.js";
+import { ATTACHMENT_SOURCE } from "../src/notes/search-source.js";
 import { getContent, seedContent, seedTokenForUser } from "./editing-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
 import { seedUpload } from "./copy-helpers.js";
@@ -42,6 +45,7 @@ import type { Db } from "../src/db/index.js";
 import type { FastifyInstance } from "fastify";
 
 const PASSWORD = "correct-horse-battery";
+const CONFIGURED = { ...testConfig, extractor: { url: new URL("http://127.0.0.1:9"), secret: "s".repeat(40) } };
 
 /**
  * `N`: upper bound of one `tools/call` wire response (UTF-16 code units). The same number as the `bodyLimit` of `POST /api/notes/:id/edits`:
@@ -67,6 +71,16 @@ export const MCP_MAX_WIRE = 262_144;
  * and remove_note_reference (5 355 together, so 6 144).
  */
 export const N_LIST_MAX = 101_128;
+
+/**
+ * The same bound for a site with the extractor configured: read_note_attachment and the `attachment` parts of search_notes exist only there,
+ * so that site has its own cap and the default configuration keeps the tighter one above.
+ *
+ * **How it was set**: take the measured `tools/list` wire of the worst-case credential on such a site, round it up to a multiple of 512 (103,936 when it was set), and add 2,048 for normal schema and
+ * `.describe()` growth. Unlike `N_LIST_MAX` it is not the 1.3 recipe: this cap was added with the attachment tools on top of an already-measured wire, as the comment tools were above.
+ * The same rule applies when it hits the wall: find out why it grew and update this derivation, don't just raise it. The `tools/list` test logs the current value on every run.
+ */
+export const N_LIST_MAX_WITH_EXTRACTOR = 105_984;
 
 /**
  * Lower-bound sentinel for the first call of case (vii) (the worst shape of `list_trash`; group name of 80 `"`, the second call's 67+13 form is larger). Falling below 230 000 means the fixture isn't full
@@ -262,46 +276,33 @@ describe("#108 tools/list context cost", () => {
   // Measured with the worst-case credential: the read-write-move-delete credential (`delete_note`/`restore_note` only register with notes:delete, `move_note_to_group` only with notes:move,
   // `copy_note`'s description is the long version, and the input/output schemas of `edit_note`/`create_note` all enter the context). Read-write-delete, read-write-move, read-write and read-only are
   // printed alongside for comparison; the threshold is pinned only to the read-write-move-delete number (tool counts are in the assertions below).
-  it("read-write-move-delete credential's tools/list full wire response <= N_LIST_MAX (RWD, RWM, RW, R as comparison)", async () => {
-    const ctx = await buildCollabTestApp();
-    const o = await owner(ctx);
-    const { token: rwToken } = await seedTokenForUser(ctx.db, o.id, "notes:read notes:write");
-    const { token: rwmToken } = await seedTokenForUser(ctx.db, o.id, "notes:read notes:write notes:move");
-    const { token: rwdToken } = await seedTokenForUser(ctx.db, o.id, "notes:read notes:write notes:delete");
-    const { token: rwmdToken } = await seedTokenForUser(ctx.db, o.id, "notes:read notes:write notes:move notes:delete");
-
-    const roRes = await mcpPost(ctx.app, rpc("tools/list"), { token: o.token });
-    expect(roRes.statusCode).toBe(200);
-    expect((roRes.json().result.tools as unknown[]).length).toBe(13);
-    const roWire = roRes.body.length;
-
-    const rwRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwToken });
-    expect(rwRes.statusCode).toBe(200);
-    expect((rwRes.json().result.tools as unknown[]).length).toBe(24);
-    const rwWire = rwRes.body.length;
-
-    const rwmRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwmToken });
-    expect(rwmRes.statusCode).toBe(200);
-    expect((rwmRes.json().result.tools as unknown[]).length).toBe(25);
-    const rwmWire = rwmRes.body.length;
-
-    const rwdRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwdToken });
-    expect(rwdRes.statusCode).toBe(200);
-    expect((rwdRes.json().result.tools as unknown[]).length).toBe(27);
-    const rwdWire = rwdRes.body.length;
-
-    const rwmdRes = await mcpPost(ctx.app, rpc("tools/list"), { token: rwmdToken });
-    expect(rwmdRes.statusCode).toBe(200);
-    expect((rwmdRes.json().result.tools as unknown[]).length).toBe(28);
-    const rwmdWire = rwmdRes.body.length;
-
-    console.log(
-      `[案 11b] tools/list  唯讀憑證（十三支，對照）wire=${roWire}  讀寫憑證（二十四支，對照）wire=${rwWire}  ` +
-        `讀寫搬移憑證（二十五支，對照）wire=${rwmWire}  讀寫刪除憑證（二十七支，對照）wire=${rwdWire}  ` +
-        `讀寫搬移刪除憑證（二十八支，被測）wire=${rwmdWire}  門檻=${N_LIST_MAX}  用掉 ${((rwmdWire / N_LIST_MAX) * 100).toFixed(1)}%`
-    );
-    expect(rwmdWire).toBeLessThanOrEqual(N_LIST_MAX);
-  });
+  // A site with the extractor configured adds read_note_attachment and the attachment parts of search_notes, so it is measured too.
+  for (const { site, config, counts, cap } of [
+    { site: "not configured", config: testConfig, counts: [13, 24, 25, 27, 28], cap: N_LIST_MAX },
+    { site: "extractor configured", config: CONFIGURED, counts: [14, 25, 26, 28, 29], cap: N_LIST_MAX_WITH_EXTRACTOR },
+  ]) {
+    it(`${site}: read-write-move-delete credential's tools/list full wire response <= its cap (RWD, RWM, RW, R as comparison)`, async () => {
+      const ctx = await buildCollabTestApp({ config });
+      const o = await owner(ctx);
+      const scopes = ["notes:read notes:write", "notes:read notes:write notes:move", "notes:read notes:write notes:delete", "notes:read notes:write notes:move notes:delete"] as const;
+      const tokens = [o.token];
+      for (const scope of scopes) tokens.push((await seedTokenForUser(ctx.db, o.id, scope)).token);
+      const wires: number[] = [];
+      for (const [i, token] of tokens.entries()) {
+        const res = await mcpPost(ctx.app, rpc("tools/list"), { token });
+        expect(res.statusCode).toBe(200);
+        expect((res.json().result.tools as unknown[]).length).toBe(counts[i]);
+        wires.push(res.body.length);
+      }
+      const [roWire, rwWire, rwmWire, rwdWire, rwmdWire] = wires as [number, number, number, number, number];
+      console.log(
+        `[案 11b] tools/list（${site}）  唯讀憑證（${counts[0]} 支，對照）wire=${roWire}  讀寫憑證（${counts[1]} 支，對照）wire=${rwWire}  ` +
+          `讀寫搬移憑證（${counts[2]} 支，對照）wire=${rwmWire}  讀寫刪除憑證（${counts[3]} 支，對照）wire=${rwdWire}  ` +
+          `讀寫搬移刪除憑證（${counts[4]} 支，被測）wire=${rwmdWire}  門檻=${cap}  用掉 ${((rwmdWire / cap) * 100).toFixed(1)}%`
+      );
+      expect(rwmdWire).toBeLessThanOrEqual(cap);
+    });
+  }
 });
 
 describe("#108 single response size", () => {
@@ -703,6 +704,57 @@ describe("#108 single response size", () => {
     // Lower-bound sentinel: 50 copies of the returned note shape (even with empty matches) really exceed N.
     const oneNoteCost = wireCost({ ...sc.notes[0]!, matches: [] });
     expect(oneNoteCost * 50).toBeGreaterThan(MCP_MAX_WIRE);
+  });
+
+  /**
+   * Case (v-c) (#664): (v)'s and (viii)②'s note shape (worst group, worst five-level folder path) on a site with the extractor configured, where
+   * every note's three matches are two attachment parts (label of 300 `"`, file name of 200 `"`) and one referenced library file (name of 200 `"`).
+   * This is a heavy shape, not a proven worst one (a reference name is not cut and control characters escape to 6 units each); the reply stays within
+   * the budget because every match is measured against it, whatever its size. Run with one keyword and with two 200-unit keywords of `"`.
+   */
+  it("(v-c) #664 search_notes with attachment and reference matches: 50 worst-case notes -> <= N, within the search budget, cut by it", async () => {
+    const ctx = await buildCollabTestApp({ config: CONFIGURED });
+    const q = (n: number): string => '"'.repeat(n);
+    const o = await owner(ctx);
+    await ctx.db.update(users).set({ handle: `h${"a".repeat(31)}` }).where(eq(users.id, o.id));
+    const g = await seedGroup(ctx.db, `${q(67)}${"\u0001".repeat(13)}`, [{ userId: o.id, role: "member" }]);
+    const chain = await seedFolderChain(ctx.db, { group: g.id }, [33, 40, 40, 40, 41].map(q));
+    const term1 = `${q(99)}a`;
+    const term2 = `${q(98)}b`;
+    const text = `${q(150)} ${term1} ${term2} ${q(150)}`;
+    const [item] = await ctx.db.insert(spaceItems).values({ groupId: g.id, kind: "file", fileName: `${term1} ${term2}`, mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
+    for (let i = 0; i < 50; i += 1) {
+      const n = String(i).padStart(4, "0");
+      const id = await seedMaxNote(ctx.db, { groupId: g.id }, o.id, { title: q(200), slug: `${n}-${"s".repeat(95)}`, agentLabel: "g".repeat(32) });
+      await setNoteFolder(ctx.db.$client, id, chain[4]!);
+      await ctx.db.insert(noteStates).values({ noteId: id, ydoc: Buffer.from(Y.encodeStateAsUpdate(new Y.Doc())), version: 1 });
+      const rows = [{ sectionId: "_top", ord: 0, heading: "", body: "plain" }];
+      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m664-${i}`, indexedUnits: 5, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
+      for (let k = 1; k <= 2; k += 1) {
+        const [up] = await ctx.db.insert(uploads).values({ noteId: id, mime: "application/pdf", size: 1000, fileName: q(200) }).returning({ id: uploads.id });
+        await ctx.db.insert(attachmentExtractions).values({ uploadId: up!.id, status: "done", extractorVersion: 1, flavor: "ocr", toolRelease: "0.22.0", extractedAt: new Date() });
+        await ctx.db.insert(attachmentSegments).values({ uploadId: up!.id, ord: 0, kind: "page", number: 999_999, label: q(300), format: "text", source: "ocr", text });
+        await ctx.db.insert(noteSearchSections).values({ noteId: id, sourceKind: ATTACHMENT_SOURCE, sourceId: up!.id, sectionId: "p999999", ord: 0, heading: q(300), body: text });
+      }
+      await ctx.db.insert(noteReferences).values({ noteId: id, targetItemId: item!.id });
+    }
+
+    type Hit = { matchedTerms?: string[]; matches: Array<{ attachment?: { name: string }; reference?: unknown; headingTruncated?: true }> };
+    for (const [label, query] of [["one keyword", '""""'], ["two keywords", `${term1} ${term2}`]] as const) {
+      const { wire, sc } = await callWireResult<{ notes: Hit[]; truncated: boolean; matchesTruncated?: true }>(
+        ctx.app, o.token, `(v-c) search_notes 附件＋參考資料 ${label}`, "search_notes", { query, limit: 50 },
+      );
+      expect(wire).toBeLessThanOrEqual(MCP_MAX_WIRE);
+      expect(wireCost(sc)).toBeLessThanOrEqual(MCP_SEARCH_WIRE_BUDGET);
+      expect(sc.notes.length).toBeGreaterThanOrEqual(1);
+      // Cut by the budget, not by a fixture too small to reach it.
+      expect(sc.matchesTruncated === true || sc.truncated).toBe(true);
+      const first = sc.notes[0]!.matches;
+      expect(first.map(m => (m.attachment ? "attachment" : m.reference ? "reference" : "note"))).toEqual(["attachment", "attachment", "reference"]);
+      expect(first[0]!.headingTruncated).toBe(true);
+      if (label === "two keywords") expect(sc.notes.every(n => n.matchedTerms?.length === 2)).toBe(true);
+      console.log(`[案 11c 每項] (v-c) ${label} 每個 match 最壞 ${Math.max(...first.map(itemWire))}  篇數 ${sc.notes.length}`);
+    }
   });
 
   /**

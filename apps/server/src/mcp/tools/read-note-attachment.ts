@@ -15,7 +15,7 @@ import { UPLOAD_ID } from "./read-note-image.js";
 
 export const READ_NOTE_ATTACHMENT_DESCRIPTION =
   "Read the text the site extracted from a file attached to a note, one part (page, slide, sheet or section) at a time. " +
-  "Take `upload_id` from the attachment field of a search_notes match, and `section_id` from that match's `sectionId`; omit `section_id` to start at the first part. " +
+  "Take `upload_id` from `attachment.uploadId` of a search_notes match, and `section_id` from that match's `sectionId`; omit `section_id` to start at the first part. " +
   `At most ${MCP_SECTION_CHARS} characters per call: while \`truncated\` is true, call again with \`offset\` set to \`nextOffset\`; then continue with \`nextSectionId\`.`;
 
 const SECTION_ID_RE = /^(p|s|sh|sec)([1-9][0-9]{0,5})$/;
@@ -105,7 +105,7 @@ export interface ReadNoteAttachmentArgs {
 export async function readNoteAttachment(args: ReadNoteAttachmentArgs, ctx: McpToolCtx): Promise<CallToolResult> {
   const attachmentText = ctx.attachmentText;
   // Registered only when configured; `runTool()` turns this into `internal`.
-  if (attachmentText === null) throw new Error("read_note_attachment：站台沒設抽取工具（不該被註冊）");
+  if (attachmentText === null) throw new Error("read_note_attachment: no extractor is configured, so the tool should not be registered");
   const access = await authorizeNoteRead(ctx, args.note_id, undefined);
   if (!access.ok) return access.error;
   const noteId = args.note_id.toLowerCase();

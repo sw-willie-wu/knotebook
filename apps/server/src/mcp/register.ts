@@ -144,7 +144,11 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
 
   register(
     "search_notes",
-    { description: searchNotesDescription(canRead), inputSchema: z.object(searchNotesInput).strict(), outputSchema: searchNotesOutputFor(canRead) },
+    {
+      description: searchNotesDescription(canRead, ctx.attachmentText !== null),
+      inputSchema: z.object(searchNotesInput).strict(),
+      outputSchema: searchNotesOutputFor(canRead, ctx.attachmentText !== null),
+    },
     async args => runTool("search_notes", run, () => searchNotes(args, ctx))
   );
 

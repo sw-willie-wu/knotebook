@@ -451,6 +451,17 @@ describe("attachment and reference matches (#664)", () => {
     expect(m.heading).toBe("x".repeat(200));
   });
 
+  it("attachment file name is returned whole, however long", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("nothing here"));
+    const fileName = `${"n".repeat(150)}.pdf`;
+    await seedAttachment(db, n.id, { text: "longnameword" }, fileName);
+    const m = (await ok(app, auth, "?q=longnameword")).hits[0]!.matches[0]!;
+    expect(m.attachment!.name).toBe(fileName);
+  });
+
   it("a cross-space reference never appears in matches of a note that matches otherwise", async () => {
     const { app, db } = await buildTestApp({ config: configured });
     const [u, bob] = await Promise.all([seedUser(db), seedUser(db)]);
