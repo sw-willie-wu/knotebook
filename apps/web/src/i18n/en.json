@@ -636,6 +636,8 @@
     "tag_not_found": "That tag no longer exists.",
     "invalid_tags": "That tag is no longer available.",
     "merge_same_tag": "Pick a different tag to merge into.",
+    "ai_action_limit": "You've reached the limit of saved AI actions. Delete one before adding another.",
+    "ai_action_name_taken": "You already have a saved AI action with that name.",
     "invalid_knowledge": "A knowledge comment in that text is not valid, so nothing was changed.",
     "knowledge_key_invalid": "That option key is not valid. Use lowercase letters, digits and hyphens, and avoid reserved words.",
     "knowledge_key_taken": "Two options have the same key.",
