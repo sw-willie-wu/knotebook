@@ -246,6 +246,8 @@ A reply can also return fewer than `limit` notes with `truncated: true` when the
 | `if_match` | every operation except `append` (for `rename`, the title's `titleFingerprint`) |
 | `title` | `rename` only |
 
+A ```` ```frame ```` fence in `markdown` is written as an HTML frame, and one over 131,072 bytes is refused with `unsupported_block` (see [AI editing](./ai-editing.md#markdown-round-trip)).
+
 Fields that do not belong to the operation you asked for are rejected rather than ignored. What each operation does to a note — including the fact that replacing a section replaces its heading, and that section ids are block ids — is in [AI editing](./ai-editing.md#the-five-operations).
 
 `replace_all`'s `if_match` is the whole note's fingerprint, which only an earlier `edit_note` reply carries: `read_note_outline` and `read_note_section` don't return it. To rewrite all of a note whose whole-note fingerprint it doesn't have, the tool's description sends an assistant to [`open_notes_as_files`](#open_notes_as_files) when it has that tool and a shell, and otherwise to rewrite the note section by section; a connection made with the browser's sign-in session doesn't have that tool.

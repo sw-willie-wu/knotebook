@@ -124,6 +124,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Changing the slide part of the address by hand while presenting does not move to that slide.](./known-limitations/presentations.md)
 - [On touch screens, a swipe doesn't change slides on a table, on a code block too wide to fit, on a formula too wide or too tall to fit, or on a video or audio player.](./known-limitations/presentations.md)
 - [iPhone Safari can't show a presentation full screen.](./known-limitations/presentations.md)
+- [Frames in a presentation are static, and all of them load when the presentation opens.](./known-limitations/presentations.md)
 - [Diagrams in a presentation follow the same rules as in the editor](./known-limitations/presentations.md)
 - [Opening a presentation removes any other query parameters from the address.](./known-limitations/presentations.md)
 - [A link to a `#…` anchor inside a slide isn't clickable.](./known-limitations/presentations.md)
@@ -154,6 +155,33 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Typing a fence or `$$` with an input method or a phone's on-screen keyboard hasn't been checked on a real device.](./known-limitations/math.md)
 - [While the formula's source is open, `Ctrl+Z` undoes inside that text area.](./known-limitations/math.md)
 - [Rolling back to an earlier version deletes formulas.](./known-limitations/math.md)
+
+## HTML frames
+
+[HTML frames](./known-limitations/html-frames.md): blocks that show HTML, CSS and SVG in a sandbox.
+
+- [Like an image in a note, a frame can make your browser send a request to another address, without seeing the answer.](./known-limitations/html-frames.md)
+- [In Chromium, a click on a link inside a frame opens a connection to the link's host](./known-limitations/html-frames.md)
+- [Links inside a frame don't open anything.](./known-limitations/html-frames.md)
+- [A frame can replace itself with an empty page or with a file from this site](./known-limitations/html-frames.md)
+- [A frame can't load anything from another address.](./known-limitations/html-frames.md)
+- [A frame over 128 KB isn't shown, and while one is in a note, an agent or AI action that writes it back is refused.](./known-limitations/html-frames.md)
+- [Dragging a block does not check the size limit.](./known-limitations/html-frames.md)
+- [Two frames with the same source share a height when one of them goes.](./known-limitations/html-frames.md)
+- [A `frame` fence can't carry a height.](./known-limitations/html-frames.md)
+- [A frame's source is not kept byte for byte.](./known-limitations/html-frames.md)
+- [A frame that uses a form field or image `name` to hide a built-in method of the page can show up blank.](./known-limitations/html-frames.md)
+- [Shadow DOM written as `<template shadowrootmode>` is not shown.](./known-limitations/html-frames.md)
+- [Deliberately built HTML can make the page slow while a frame loads.](./known-limitations/html-frames.md)
+- [Dragging a file, link or block onto a frame does nothing, or in Chromium may turn the frame into an error page.](./known-limitations/html-frames.md)
+- [On touch screens, a scroll that starts inside a scrollable frame scrolls the frame](./known-limitations/html-frames.md)
+- [With an IPv6 address in the address bar, or when `PUBLIC_URL` is an IPv6 address, frames and PDF previews aren't shown.](./known-limitations/html-frames.md)
+- [Every frame logs a few Content Security Policy errors in the browser console as it loads.](./known-limitations/html-frames.md)
+- [A slide may show a frame that the editor says is too large.](./known-limitations/html-frames.md)
+- [In a presentation, after you click inside a frame (or Tab into it), the arrow keys and `Esc` go to the frame](./known-limitations/html-frames.md)
+- [On the note page, after a click on a link inside a frame, the browser's Back button first moves the frame back](./known-limitations/html-frames.md)
+- [Every frame in a presentation loads when the presentation opens.](./known-limitations/html-frames.md)
+- [Not tested:](./known-limitations/html-frames.md)
 
 ## Version history
 
