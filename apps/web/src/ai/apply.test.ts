@@ -313,6 +313,13 @@ describe("AI apply chain", () => {
     expect(mermaidOf("答案是 $$x_1$$ 喔", "top").map((b) => b.type)).toEqual(["paragraph"]);
   });
 
+  it("an indented one-line formula, as a $$ paragraph or in a ```math fence, has no indentation in its tex (AI path)", () => {
+    const viaDollars = mermaidOf("前文\n\n  $$x_1$$\n\n後文", "top");
+    expect(viaDollars.map((b) => b.type)).toEqual(["paragraph", "math", "paragraph"]);
+    expect(viaDollars[1]!.props).toEqual({ tex: "x_1" });
+    expect(mermaidOf("前文\n\n```math\n  x_2\n```\n\n後文", "top")[1]!.props).toEqual({ tex: "x_2" });
+  });
+
   it("math fence inside a column -> math block in the column", () => {
     const rowMd = `<div data-kb-columns style="display:flex;gap:16px">\n<div data-kb-column style="flex:1">\n\n${MATH_FENCE}\n\n</div>\n<div data-kb-column style="flex:1">\n\nB\n\n</div>\n</div>`;
     const [list] = mermaidOf(rowMd, "top");

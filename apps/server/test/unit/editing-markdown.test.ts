@@ -166,11 +166,28 @@ describe("parseMarkdownForNote", () => {
         expect(blocks.filter(line => line.includes("after"))).toHaveLength(1);
       });
     });
-    it("outside a list, an indented formula is still one math block between its neighbours; a tab-indented one stays text", async () => {
+    it("outside a list, an indented formula is still one math block between its neighbours, without the indentation in its tex; a tab-indented one stays text", async () => {
       await withSession(ed => {
-        // No container takes the indentation away here, so the fence's own indentation stays at the start of the tex (it is drawn the same).
-        expect(parse(ed, "before\n\n  $$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'math "  x_1"', 'paragraph "after"']);
+        // No container takes the indentation away here, so the fence's own indentation reaches the code block's text; a one-line formula drops it when it becomes a block.
+        expect(parse(ed, "before\n\n  $$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+        expect(parse(ed, "before\n\n   $$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
         expect(parse(ed, "before\n\n\t$$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'paragraph "\\t$$x_1$$"', 'paragraph "after"']);
+      });
+    });
+    it("outside a list, a one-line ```math fence loses the spaces before its formula, written indented or not", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n```math\n  x_1\n```\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+        expect(parse(ed, "before\n\n  ```math\n  x_1\n  ```\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+      });
+    });
+    it("outside a list, the three-line form with one indented body line gives the same tex as the one-line form", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n$$\n  x_1\n$$\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+      });
+    });
+    it("outside a list, an indented formula of more than one line keeps its lines as written", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n  $$\n  a_1 \\\\\n  b_1\n  $$\n\nafter")).toEqual(['paragraph "before"', 'math "  a_1 \\\\\\\\\\n  b_1"', 'paragraph "after"']);
       });
     });
   });

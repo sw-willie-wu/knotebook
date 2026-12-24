@@ -62,6 +62,20 @@ describe("restoreFenceBlocks", () => {
     const out = restoreFenceBlocks([fence("math", tex, "m1")]);
     expect(out[0]).toEqual({ id: "m1", type: "math", props: { tex } });
   });
+  it("a math fence of one line loses the spaces and tabs before its formula, at the top level and under a list item; more lines and a diagram keep theirs", () => {
+    const out = restoreFenceBlocks([
+      fence("math", "  x_1", "m1"),
+      { id: "li", type: "bulletListItem", content: [], children: [fence("math", "\tx_2", "m2")] },
+      fence("math", "  a\n  b", "m3"),
+      fence("mermaid", "  graph TD", "g1"),
+    ]);
+    expect(out).toEqual([
+      { id: "m1", type: "math", props: { tex: "x_1" } },
+      { id: "li", type: "bulletListItem", content: [], children: [{ id: "m2", type: "math", props: { tex: "x_2" } }] },
+      { id: "m3", type: "math", props: { tex: "  a\n  b" } },
+      { id: "g1", type: "mermaid", props: { code: "  graph TD" } },
+    ]);
+  });
   it("a non-string id is not carried onto a math block", () => {
     expect(restoreFenceBlocks([fence("math", "x", 7)])[0]).toEqual({ type: "math", props: { tex: "x" } });
   });
