@@ -180,6 +180,34 @@ export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
     .limit(opts.limit + 1);
 }
 
+function visibleNotesCte(db: DbOrTx, userId: string, tagIds: readonly string[] | undefined) {
+  const { owned, shared, grouped } = visibleNoteBranches(db, userId, {
+    extraWhere: notesHavingAllTagsSql(tagIds ?? []),
+  });
+  return db.$with("visible").as(unionAll(owned, shared, grouped));
+}
+
+type VisibleNotesCte = ReturnType<typeof visibleNotesCte>;
+
+/** `visible.groupId` is an aliased field and renders as a bare `"group_id"`, which next to `space_items` is ambiguous or binds to it. */
+const visibleGroupIdOf = (visible: VisibleNotesCte): SQL => sql`${visible}.${sql.identifier("group_id")}`;
+
+/** The distinct same-space files referenced by visible notes; text is tested over these so each file is read once per keyword. */
+function referencedFilesCte(db: DbOrTx, visible: VisibleNotesCte) {
+  return db.$with("ref_items").as(
+    db
+      .selectDistinct({ itemId: sql<string>`${spaceItems.id}`.as("item_id") })
+      .from(visible)
+      .innerJoin(noteReferences, eq(noteReferences.noteId, visible.id))
+      .innerJoin(spaceItems, eq(spaceItems.id, noteReferences.targetItemId))
+      .where(fileInNoteSpace(visibleGroupIdOf(visible), visible.ownerId)),
+  );
+}
+
+// Without trigrams no index helps, and offset 0 keeps PostgreSQL 17 from turning the EXISTS into one scan of every
+// file's text, referenced or not.
+const segmentFence = (t: string): SQL => (usesTrigramPath(t) ? sql`` : sql` offset 0`);
+
 /**
  * The one-keyword statement on a site with the extractor. Visibility runs once in `visible`, and `ref_text_hits` tests
  * each distinct same-space file referenced by a visible note once: a per-note EXISTS can't become a hashed SubPlan (the
@@ -189,28 +217,15 @@ export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
  */
 function buildConfiguredNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
   const q = opts.query;
-  const { owned, shared, grouped } = visibleNoteBranches(db, opts.userId, {
-    extraWhere: notesHavingAllTagsSql(opts.tagIds ?? []),
-  });
-  const visible = db.$with("visible").as(unionAll(owned, shared, grouped));
-  const visibleGroupId = sql`${visible}.${sql.identifier("group_id")}`;
-  const refItems = db.$with("ref_items").as(
-    db
-      .selectDistinct({ itemId: sql<string>`${spaceItems.id}`.as("item_id") })
-      .from(visible)
-      .innerJoin(noteReferences, eq(noteReferences.noteId, visible.id))
-      .innerJoin(spaceItems, eq(spaceItems.id, noteReferences.targetItemId))
-      .where(fileInNoteSpace(visibleGroupId, visible.ownerId)),
-  );
+  const visible = visibleNotesCte(db, opts.userId, opts.tagIds);
+  const visibleGroupId = visibleGroupIdOf(visible);
+  const refItems = referencedFilesCte(db, visible);
   const refItemId = sql`${refItems}.${sql.identifier("item_id")}`;
-  // Without trigrams no index helps, and offset 0 keeps PostgreSQL 17 from turning this EXISTS into one scan of every
-  // file's text, referenced or not.
-  const segmentFence = usesTrigramPath(q) ? sql`` : sql` offset 0`;
   const refTextHits = db.$with("ref_text_hits").as(
     db
       .select({ itemId: sql<string>`${refItemId}`.as("item_id") })
       .from(refItems)
-      .where(sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and ${bodyMatchesTerm(q, sql`s."text"`)}${segmentFence})`),
+      .where(sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and ${bodyMatchesTerm(q, sql`s."text"`)}${segmentFence(q)})`),
   );
   const titleHit = sql`position(lower(${q}) in lower(${visible.title})) > 0`;
   const sectionHit = sql`exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${visible.id} and ${bodyMatchesTerm(q, sql`${noteSearchSections.body}`)})`;
@@ -394,10 +409,7 @@ const countTrue = (conds: SQL[]): SQL => sql`(${sql.join(conds.map(c => sql`(cas
 export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQueryOpts) {
   const terms = opts.terms;
   if (terms.length < 2 || terms.length > SEARCH_TERMS_MAX) throw new Error("search: multi-term query needs 2 to SEARCH_TERMS_MAX terms");
-  const { owned, shared, grouped } = visibleNoteBranches(db, opts.userId, {
-    extraWhere: notesHavingAllTagsSql(opts.tagIds ?? []),
-  });
-  const visible = db.$with("visible").as(unionAll(owned, shared, grouped));
+  const visible = visibleNotesCte(db, opts.userId, opts.tagIds);
   const visibleSpace = referenceInNoteSpace(sql`${visible}.${sql.identifier("group_id")}`, visible.ownerId);
 
   const singleScanBodyHits = () => {
@@ -429,28 +441,49 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
   };
 
   const perKeywordBodyHits = () => {
-    const termHit = (t: string): SQL =>
+    const refItems = referencedFilesCte(db, visible);
+    const refItemId = sql`${refItems}.${sql.identifier("item_id")}`;
+    const itemCol = (i: number) => sql`"x".${sql.identifier(`bh${i}`)}`;
+    const perItem = sql`(select ${refItemId} as "item_id", ${sql.join(
+      terms.map((t, i) => sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and ${bodyMatchesTerm(t, sql`s."text"`)}${segmentFence(t)}) as ${sql.identifier(`bh${i}`)}`),
+      sql`, `,
+    )} from ${refItems} offset 0) as "x"`;
+    const itemSelection: Record<string, SQL.Aliased> = { itemId: sql<string>`"x"."item_id"`.as("item_id") };
+    for (let i = 0; i < terms.length; i += 1) itemSelection[`bh${i}`] = sql<boolean>`${itemCol(i)}`.as(`bh${i}`);
+    const refTextHits = db.$with("ref_text_hits").as(
+      db
+        .select(itemSelection)
+        .from(perItem)
+        .where(sql`(${sql.join(terms.map((_, i) => itemCol(i)), sql` or `)})`),
+    );
+    const visibleFileSpace = fileInNoteSpace(visibleGroupIdOf(visible), visible.ownerId);
+    // The space is checked again, as in the one-keyword statement: ref_text_hits may hold a file only through another note.
+    const termHit = (t: string, i: number): SQL =>
       sql`(exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${visible.id}${andNoteRowsOnly(opts.includeAttachments)} and ${bodyMatchesTerm(t, sql`${noteSearchSections.body}`)})
       or exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
-        where ${noteReferences.noteId} = ${visible.id} and ${visibleSpace} and ${bodyMatchesTerm(t, sql`${spaceItems.fileName}`)}))`;
+        where ${noteReferences.noteId} = ${visible.id} and ${visibleSpace} and ${bodyMatchesTerm(t, sql`${spaceItems.fileName}`)})
+      or exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
+        where ${noteReferences.noteId} = ${visible.id} and ${visibleFileSpace} and ${spaceItems.id} in (select ${sql.identifier("item_id")} from ${refTextHits} where ${refTextHits}.${sql.identifier(`bh${i}`)})))`;
     const termCol = (i: number) => sql`"terms".${sql.identifier(`bh${i}`)}`;
     // offset 0 keeps the subquery from being pulled up, which would evaluate every EXISTS a second time in the WHERE.
-    const perTerm = sql`(select ${visible.id} as note_id, ${sql.join(terms.map((t, i) => sql`${termHit(t)} as ${sql.identifier(`bh${i}`)}`), sql`, `)}
+    const perTerm = sql`(select ${visible.id} as note_id, ${sql.join(terms.map((t, i) => sql`${termHit(t, i)} as ${sql.identifier(`bh${i}`)}`), sql`, `)}
       from ${visible} offset 0) as "terms"`;
     const selection: Record<string, SQL.Aliased> = { noteId: sql<string>`"terms"."note_id"`.as("note_id") };
     for (let i = 0; i < terms.length; i += 1) selection[`bh${i}`] = sql<boolean>`${termCol(i)}`.as(`bh${i}`);
-    return db.$with("body_hits").as(
+    const bodyHits = db.$with("body_hits").as(
       db
         .select(selection)
         .from(perTerm)
         .where(sql`(${sql.join(terms.map((_, i) => termCol(i)), sql` or `)})`),
     );
+    return { refItems, refTextHits, bodyHits };
   };
 
   // With attachment rows a single scan evaluates lower(body) for every keyword on every visible row, so each
   // keyword gets an EXISTS that stops at a note's first hit; without them the single scan with its trigram prefilter
   // is cheaper, notably when a keyword is absent.
-  const bodyHitsCte = opts.includeAttachments === true ? perKeywordBodyHits() : singleScanBodyHits();
+  const perKeyword = opts.includeAttachments === true ? perKeywordBodyHits() : null;
+  const bodyHitsCte = perKeyword?.bodyHits ?? singleScanBodyHits();
 
   const titleHits = terms.map(t => sql`position(lower(${t}) in lower(${visible.title})) > 0`);
   const bodyHits = terms.map((_, i) => sql`coalesce("body_hits".${sql.identifier(`bh${i}`)}, false)`);
@@ -484,7 +517,7 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
   const updatedAtKey = sql<string>`to_char(${visible.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("updated_at_key");
 
   return db
-    .with(visible, bodyHitsCte)
+    .with(...(perKeyword === null ? [visible, bodyHitsCte] : [visible, perKeyword.refItems, perKeyword.refTextHits, bodyHitsCte]))
     .select({
       id: visible.id,
       title: visible.title,

@@ -5,7 +5,7 @@ import { seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } fro
 import { seedIndexedNote } from "./search-helpers.js";
 import { seedNoteTags } from "./bulk-transfer-helpers.js";
 import { noteReferences, noteShares, notes, spaceItems, tags } from "../src/db/schema.js";
-import { buildNoteSearchQuery, type SearchPageKey } from "../src/notes/search-sql.js";
+import { buildMultiTermNoteSearchQuery, buildNoteSearchQuery, type SearchPageKey } from "../src/notes/search-sql.js";
 import { searchNotesForUser } from "../src/notes/search-query.js";
 import type { Db } from "../src/db/index.js";
 import { explainJson, referenceItem, seedLibraryFileWithText, segmentRowsRead } from "./reference-text-helpers.js";
@@ -160,5 +160,84 @@ describe("referenced file text is read once per file", () => {
     await pool.query("analyze notes, note_references, space_items, space_item_segments, note_search_sections");
     const { sql, params } = buildNoteSearchQuery(db, { userId: u.id, query: "鯨豚", limit: 20, includeAttachments: true }).toSQL();
     expect(segmentRowsRead(await explainJson(pool, sql, params))).toBe(40);
+  });
+});
+
+describe("referenced file text, several keywords", () => {
+  it("all mode: one keyword in the body and one in a referenced file; any mode counts each keyword once", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "n", [{ id: "p", text: "alphaword here" }]);
+    await referenceItem(db, n.id, await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, text: "betaword 資料" }]));
+    expect(idsOf(await search(db, u.id, ["alphaword", "betaword"], true))).toEqual([n.id]);
+    expect(idsOf(await search(db, u.id, ["alphaword", "資料"], true))).toEqual([n.id]);
+    expect((await search(db, u.id, ["alphaword", "betaword"], false)).rows).toEqual([]);
+    const any = await search(db, u.id, ["betaword", "zzznothing"], true, { mode: "any" });
+    expect(any.rows.map(r => r.termHits)).toEqual([[true, false]]);
+  });
+
+  it("several keywords: a moved note does not match through a file a same-space note also references", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const [g1, g2] = [await seedGroup(db, "G1", [{ userId: u.id, role: "member" }]), await seedGroup(db, "G2", [{ userId: u.id, role: "member" }])];
+    const file = await seedLibraryFileWithText(db, { groupId: g1.id }, [{ number: 1, text: "sharedword 共用字" }]);
+    const stays = await seedIndexedNote(db, { groupId: g1.id }, "stays", [{ id: "p", text: "nothing" }]);
+    const moves = await seedIndexedNote(db, { groupId: g1.id }, "moves", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, stays.id, file);
+    await referenceItem(db, moves.id, file);
+    await db.update(notes).set({ groupId: g2.id }).where(eq(notes.id, moves.id));
+    for (const mode of ["all", "any"] as const) {
+      const r = await search(db, u.id, ["sharedword", "共用"], true, { mode });
+      expect(idsOf(r), mode).toEqual([stays.id]);
+      expect(r.rows[0]!.termHits, mode).toEqual([true, true]);
+    }
+  });
+
+  it("several keywords: a file of another space never matches, while a same-space note with the same text does", async () => {
+    const { db } = await freshDb();
+    const alice = await seedUser(db);
+    const g = await seedGroup(db, "G", [{ userId: alice.id, role: "member" }]);
+    const personal = await seedIndexedNote(db, { ownerId: alice.id }, "p", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, personal.id, await seedLibraryFileWithText(db, { groupId: g.id }, [{ number: 1, text: "foreignword 外文" }]));
+    const grouped = await seedIndexedNote(db, { groupId: g.id }, "g", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, grouped.id, await seedLibraryFileWithText(db, { ownerId: alice.id }, [{ number: 1, text: "foreignword 外文" }]));
+    const control = await seedIndexedNote(db, { groupId: g.id }, "c", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, control.id, await seedLibraryFileWithText(db, { groupId: g.id }, [{ number: 1, text: "foreignword 外文" }]));
+    for (const mode of ["all", "any"] as const) {
+      expect(idsOf(await search(db, alice.id, ["foreignword", "外文"], true, { mode })), mode).toEqual([control.id]);
+    }
+  });
+
+  it("several keywords: each keyword needs its own same-space file; another space's file referenced by the same note adds nothing", async () => {
+    const { db } = await freshDb();
+    const alice = await seedUser(db);
+    const g = await seedGroup(db, "G", [{ userId: alice.id, role: "member" }]);
+    const personalFile = await seedLibraryFileWithText(db, { ownerId: alice.id }, [{ number: 1, text: "外文" }]);
+    const holder = await seedIndexedNote(db, { ownerId: alice.id }, "h", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, holder.id, personalFile);
+    const mixed = await seedIndexedNote(db, { groupId: g.id }, "m", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, mixed.id, await seedLibraryFileWithText(db, { groupId: g.id }, [{ number: 1, text: "foreignword" }]));
+    await referenceItem(db, mixed.id, personalFile);
+    expect((await search(db, alice.id, ["foreignword", "外文"], true)).rows).toEqual([]);
+    const any = await search(db, alice.id, ["foreignword", "外文"], true, { mode: "any" });
+    expect(Object.fromEntries(any.rows.map(r => [r.id, r.termHits]))).toEqual({ [mixed.id]: [true, false], [holder.id]: [false, true] });
+  });
+});
+
+describe("referenced file text is read once per file, several keywords", () => {
+  it("several keywords: 30 visible notes referencing one 40-part file read 40 segment rows per keyword", async () => {
+    const { db, pool } = await freshDb();
+    const u = await seedUser(db);
+    const shared = await seedLibraryFileWithText(db, { ownerId: u.id }, Array.from({ length: 40 }, (_, i) => ({ number: i + 1, text: `part ${i} 內容 `.repeat(20) })));
+    await seedLibraryFileWithText(db, { ownerId: u.id }, Array.from({ length: 400 }, (_, i) => ({ number: i + 1, text: `other ${i} 內容 `.repeat(20) })));
+    // With only two item ids the planner estimates half the table per id and may seq scan it inside the subquery.
+    for (let k = 0; k < 199; k += 1) await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, text: `filler ${k}` }]);
+    for (let i = 0; i < 30; i += 1) {
+      const n = await seedIndexedNote(db, { ownerId: u.id }, `n${i}`, [{ id: "p", text: "nothing" }]);
+      await referenceItem(db, n.id, shared);
+    }
+    await pool.query("analyze notes, note_references, space_items, space_item_segments, note_search_sections");
+    const { sql, params } = buildMultiTermNoteSearchQuery(db, { userId: u.id, terms: ["鯨豚", "鯨魚"], mode: "any", limit: 20, includeAttachments: true }).toSQL();
+    expect(segmentRowsRead(await explainJson(pool, sql, params))).toBe(80);
   });
 });

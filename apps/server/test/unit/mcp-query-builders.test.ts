@@ -149,6 +149,21 @@ describe("#93 notes/search-sql", () => {
     expect(sql).toContain("offset 0");
     expect(buildFullTextQuery(db, { userId: USER, query: "qqq", limit: 20, includeAttachments: true }).toSQL().sql).not.toContain("offset 0");
   });
+  it("#712 configured several keywords: one ref_text_hits with a column per keyword; the not-configured statement has no segments", () => {
+    const on = buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["q", "r"], mode: "all", limit: 20, includeAttachments: true }).toSQL().sql;
+    expect(on).toContain(`"ref_text_hits" as (`);
+    expect(on.match(/from "space_item_segments"/g)).toHaveLength(2);
+    // Each file is tested once: the keyword columns are computed over the DISTINCT items, fenced so the WHERE can't repeat them.
+    expect(on).toContain(`"ref_items" as (select distinct "space_items"."id" as "item_id" from "visible"`);
+    expect(on).toContain(`from "ref_items" offset 0) as "x"`);
+    // The space rule without the file name: once in ref_items and again for each keyword at note level.
+    expect(on.split(`"space_items"."kind" = 'file' and (("visible"."group_id" is not null`).length - 1).toBe(3);
+    const off = buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["q", "r"], mode: "all", limit: 20 }).toSQL().sql;
+    expect(off).not.toContain("space_item_segments");
+    const mixed = buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["q", "qqq"], mode: "all", limit: 20, includeAttachments: true }).toSQL().sql;
+    const trigramOnly = buildMultiTermNoteSearchQuery(db, { userId: USER, terms: ["qqq", "rrr"], mode: "all", limit: 20, includeAttachments: true }).toSQL().sql;
+    expect(mixed.split("offset 0").length - trigramOnly.split("offset 0").length).toBe(1);
+  });
   it("#664 includeAttachments omitted and false are byte-identical, in all four builders", () => {
     const ids = [randomUUID()];
     const dialect = new PgDialect();
