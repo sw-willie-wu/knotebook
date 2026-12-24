@@ -3,7 +3,7 @@ import type { NoteSearchMatchDto, NoteSearchResultDto } from "../../packages/sha
 import { E2E_ORIGIN } from "../ports.js";
 import { ADMIN, createUserViaInvite, loginAs, randomEmail } from "./helpers.js";
 import { callTool, callToolOk, closeAgent, createAgent, errorText, type Agent } from "./markdown-helpers.js";
-import { pdfBytes } from "./upload-fixtures.js";
+import { pdfWithStubPages } from "./upload-fixtures.js";
 
 // #664. Attachment text reaches the search index only after extraction (debounced after the upload) and the background
 // attachment index sync (every 15 seconds), so the first hit is polled for, with room for slow CI machines.
@@ -47,11 +47,6 @@ async function replaceAllMarkdown(page: Page, noteId: string, markdown: string):
   expect(res.status(), `POST edits → ${res.status()} ${await res.text()}`).toBe(201);
 }
 
-/** The e2e extractor stub answers a PDF with the segments written on this line after its `%%EOF`, numbered in order. */
-function pdfWithPages(pages: ReadonlyArray<{ text: string; source: "text_layer" | "ocr" }>): Buffer {
-  return Buffer.concat([Buffer.from(pdfBytes()), Buffer.from(`KNOTEBOOK-E2E-SEGMENTS ${JSON.stringify(pages)}\n`, "utf8")]);
-}
-
 async function search(page: Page, q: string): Promise<NoteSearchResultDto> {
   const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}&match=body`);
   expect(res.status(), `GET /api/search → ${res.status()} ${await res.text()}`).toBe(200);
@@ -90,7 +85,7 @@ test("107-1 text extracted from an attached PDF is found by REST and MCP search,
         file: {
           name: "report.pdf",
           mimeType: "application/pdf",
-          buffer: pdfWithPages([
+          buffer: pdfWithStubPages([
             { text: `Board minutes mention ${layerWord} once.`, source: "text_layer" },
             { text: `A scanned page that names ${ocrWord}.`, source: "ocr" },
           ]),
@@ -170,7 +165,7 @@ test("107-1 text extracted from an attached PDF is found by REST and MCP search,
       expect(errorText(read)).not.toContain(ocrWord);
     });
 
-    await test.step("the sidebar lists the note as a title row that opens it", async () => {
+    await test.step("the sidebar lists the attachment match, which opens the note", async () => {
       await alice.goto("/");
       const sidebar = alice.getByRole("complementary");
       await sidebar.getByRole("textbox", { name: "Search notes" }).fill(ocrWord);
@@ -179,9 +174,12 @@ test("107-1 text extracted from an attached PDF is found by REST and MCP search,
       await expect(row).toHaveCount(1, { timeout: 15_000 });
       await expect(row.locator(`a[href="${path}"]`)).toBeVisible();
       await expect(results.locator('a[href*="#b-"]')).toHaveCount(0);
+      await expect(row.getByText("In attachment “report.pdf”, page 2", { exact: true })).toBeVisible();
+      await expect(row.getByText("Machine-recognised", { exact: true })).toBeVisible();
       await row.locator(`a[href="${path}"]`).click();
       await alice.waitForURL((u) => u.pathname === path, { timeout: 15_000 });
-      await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
+      // The click also opens the PDF viewer, which hides the app from role locators.
+      await expect(alice.locator("input[data-note-title-input]")).toHaveValue(note.title, { timeout: 15_000 });
     });
 
     await test.step("removing the file block from the note takes the attachment out of search", async () => {

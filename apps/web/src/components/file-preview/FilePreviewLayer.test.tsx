@@ -157,7 +157,7 @@ describe("which clicks open the preview", () => {
 describe("mount points", () => {
   // DiffEditor and the trash preview have behavioural tests (VersionPreview.test.tsx, TrashPreviewEditor.test.tsx); the note and public pages render too much to mount here.
   it.each([
-    ["src/components/NoteEditor.tsx", "<FilePreviewLayer container={columnEl} pendingFor={noteId} />"],
+    ["src/components/NoteEditor.tsx", "<FilePreviewLayer container={columnEl} pendingFor={synced ? noteId : undefined} />"],
     ["src/pages/PublicNotePage.tsx", "<FilePreviewLayer container={columnEl} />"],
     ["src/components/versions/VersionPreview.tsx", "<FilePreviewLayer container={box} />"],
     ["src/components/TrashPreviewEditor.tsx", "<FilePreviewLayer container={box} />"],

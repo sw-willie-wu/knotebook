@@ -1,10 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import type { NoteDto, UserDto } from "@knotebook/shared";
+import type { NoteDto, NoteSearchResultDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
+import { setPendingFileTarget } from "@/components/file-preview/pending-target";
+import { FilePreviewLayer } from "@/components/file-preview/FilePreviewLayer";
+import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import { ActiveNoteProvider } from "@/lib/active-note";
 import { PHONE_PAGE_SCROLL_ATTR } from "@/lib/page-scroll";
 import { useSidebarTabActions } from "@/lib/sidebar-tab";
@@ -53,7 +56,7 @@ const NOTE: NoteDto = {
   permissions: OWNER_PERMS,
 };
 
-function stubFetch(notes: NoteDto[]) {
+function stubFetch(notes: NoteDto[], search: NoteSearchResultDto = { hits: [], nextCursor: null }) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -65,9 +68,61 @@ function stubFetch(notes: NoteDto[]) {
       if (url === "/api/notes" && method === "GET") return Promise.resolve(fakeResponse(notes));
       if (url === "/api/trash") return Promise.resolve(fakeResponse(trashList([], { retentionDays: 7 })));
       if (url === "/api/favorites") return Promise.resolve(fakeResponse([]));
-      if (url.startsWith("/api/search?")) return Promise.resolve(fakeResponse({ hits: [], nextCursor: null }));
+      if (url.startsWith("/api/search?")) return Promise.resolve(fakeResponse(search));
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }),
+  );
+}
+
+const UPLOAD_ID = "99999999-9999-4999-8999-999999999999";
+const FILE_BLOCK_ID = "file-block";
+const ATTACHMENT_SEARCH: NoteSearchResultDto = {
+  hits: [
+    {
+      note: NOTE,
+      matchedOn: "body",
+      matches: [{ sectionId: "p2", heading: "", snippet: "the needle is on this page", attachment: { uploadId: UPLOAD_ID, name: "report.txt", kind: "page", number: 2 } }],
+    },
+  ],
+  nextCursor: null,
+};
+
+function NoteColumnWithFileBlock() {
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <div ref={setColumn}>
+        <div className="bn-block-outer" data-id={FILE_BLOCK_ID}>
+          <div className="bn-block">
+            <div className="bn-block-content" data-content-type="file">
+              <div className="bn-file-name">
+                <a href={`/api/uploads/${UPLOAD_ID}`}>report.txt</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <FilePreviewLayer container={column} pendingFor={NOTE.id} />
+    </>
+  );
+}
+
+/** Like `renderAt`, with the open note's block anchors above the shell, where the sidebar reads them (`AppShellLayout`). */
+function renderOpenNoteAt(path: string, anchors: BlockAnchorApi, children: ReactNode) {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ThemeProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <ActiveNoteProvider>
+            <BlockAnchorContext.Provider value={anchors}>
+              <Routes>
+                <Route path="*" element={<AppShell>{children}</AppShell>} />
+              </Routes>
+            </BlockAnchorContext.Provider>
+          </ActiveNoteProvider>
+        </MemoryRouter>
+      </ThemeProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -126,6 +181,7 @@ function useTier(tier: LayoutTier) {
     scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   });
   afterEach(() => {
+    setPendingFileTarget(null);
     localStorage.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -243,6 +299,39 @@ describe("AppShell - document scrolls on phone", () => {
     fireEvent.click(within(asideOf(container)).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(main).not.toHaveClass("max-sm:hidden"));
     expect(lastScrollY()).toBe(900);
+  });
+
+  it("an attachment match of the open note closes the search layer, and the file block is scrolled to after the note's position is restored", async () => {
+    stubFetch([NOTE], ATTACHMENT_SEARCH);
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
+    const anchors = { currentNoteId: NOTE.id, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
+    const { container } = renderOpenNoteAt(
+      "/n/tester/alpha-note",
+      anchors,
+      <>
+        <LocationProbe />
+        <NoteBrowseBar note={NOTE} />
+        <NoteColumnWithFileBlock />
+      </>,
+    );
+    const main = container.querySelector("main")!;
+    const blockScrolls = () => scrollIntoView.mock.contexts.flatMap((el, i) => ((el as Element).getAttribute("data-id") === FILE_BLOCK_ID ? [i] : []));
+    scrollPage(900);
+    fireEvent.click(within(screen.getByTestId("note-browse-bar")).getByRole("button", { name: "Search notes" }));
+    expect(main).toHaveClass("max-sm:hidden");
+    fireEvent.change(within(asideOf(container)).getByRole("textbox", { name: "Search notes" }), { target: { value: "needle" } });
+    const match = await within(asideOf(container)).findByTestId("body-match");
+    expect(match).toHaveAttribute("href", "/n/tester/alpha-note");
+    fireEvent.click(match);
+    await waitFor(() => expect(main).not.toHaveClass("max-sm:hidden"));
+    await waitFor(() => expect(blockScrolls()).toHaveLength(1));
+    const restore = scrollTo.mock.calls.findLastIndex((call) => call[0] === 0 && call[1] === 900);
+    expect(restore).not.toBe(-1);
+    expect(scrollTo.mock.invocationCallOrder[restore]).toBeLessThan(scrollIntoView.mock.invocationCallOrder[blockScrolls()[0]!]!);
+    expect(document.querySelector(`[data-anchor-flash="${FILE_BLOCK_ID}"]`)).not.toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("/n/tester/alpha-note");
+    expect(anchors.scrollToTop).not.toHaveBeenCalled();
+    expect(anchors.requestAnchor).not.toHaveBeenCalled();
   });
 
   it("opening the search layer on the list, then Cancel: returns to the list's original position", async () => {
