@@ -1,0 +1,22 @@
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"I need respond to","reasoning_content":"I need respond to"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" user request call","reasoning_content":" user request call"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" ping now","reasoning_content":" ping now"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" user","reasoning_content":" user"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":". I'll","reasoning_content":". I'll"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" call.","reasoning_content":" call."}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call00001","function":{"arguments":"{","name":"ping"},"type":"function","index":0},{"function":{"arguments":"}"},"type":"function","index":0}]}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{}}],"usage":{"completion_tokens":0,"prompt_tokens":0,"total_tokens":0,"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

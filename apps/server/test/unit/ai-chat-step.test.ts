@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamLineTooLongError, UpstreamResponseTooLargeError, type ChatStepOpts } from "../../src/ai/upstream.js";
-import { c, startFakeUpstream, writeFixture, writeSse } from "./chat-upstream-fake.js";
+import { CLOSING_MESSAGE } from "../../src/ai/chat/strings.js";
+import { c, recordedStrings, startFakeUpstream, writeFixture, writeRecorded, writeSse } from "./chat-upstream-fake.js";
 
 const opts = (baseUrl: string, over: Partial<ChatStepOpts> = {}): ChatStepOpts => ({
   baseUrl,
@@ -204,5 +205,135 @@ describe("streamChatStep errors", () => {
     await streamChatStep(opts(up.baseUrl, { apiKey: "sk-test" }));
     expect(up.headers[0]!.authorization).toBeUndefined();
     expect(up.headers[1]!.authorization).toBe("Bearer sk-test");
+  });
+});
+
+async function recorded(label: string, n = 1) {
+  const up = await startFakeUpstream((_b, res) => writeRecorded(res, label, n));
+  let activity = 0;
+  const texts: string[] = [];
+  const out = await streamChatStep(opts(up.baseUrl, { onActivity: () => activity++, onText: t => texts.push(t) }));
+  return { out, activity, texts };
+}
+
+const recordedContent = (label: string, n = 1) =>
+  readFileSync(new URL(`./__fixtures__/chat-recorded/${label}.${String(n).padStart(2, "0")}.sse`, import.meta.url), "utf8")
+    .split("\n")
+    .filter(l => l.startsWith("data: {"))
+    .map(l => (JSON.parse(l.slice(6)) as { choices?: Array<{ delta?: { content?: unknown } }> }).choices?.[0]?.delta?.content)
+    .filter((s): s is string => typeof s === "string")
+    .join("");
+
+describe("recorded responses (models A and B, one server)", () => {
+  it.each(["a-check", "b-check"])("%s: reasoning arrives in both fields with the same text; read once, echoed as reasoning_content, never sent as text", async label => {
+    const { out, texts } = await recorded(label);
+    const lines = readFileSync(new URL(`./__fixtures__/chat-recorded/${label}.01.sse`, import.meta.url), "utf8").split("\n").filter(l => l.startsWith("data: {"));
+    const once = lines.map(l => (JSON.parse(l.slice(6)) as { choices?: Array<{ delta?: { reasoning_content?: unknown } }> }).choices?.[0]?.delta?.reasoning_content).filter((s): s is string => typeof s === "string").join("");
+    expect(out.reasoning).toEqual({ field: "reasoning_content", text: once });
+    expect(texts).toEqual([]);
+    expect(out.calls.map(x => x.name)).toEqual(["ping"]);
+  });
+
+  it("model B's 9-character call id is kept as sent", async () => {
+    expect((await recorded("b-check")).out.calls[0]!.id).toHaveLength(9);
+  });
+
+  it("model B: one chunk carrying two argument fragments for the same index joins them in order", async () => {
+    const { out } = await recorded("b-c1-none-02");
+    expect(out.calls).toHaveLength(1);
+    expect(() => JSON.parse(out.calls[0]!.argsText)).not.toThrow();
+  });
+
+  it.each([["a-cap12-b5-10", 1], ["a-resend", 3]] as const)("%s #%i: a tools-allowed step with no text and no call (model A)", async (label, n) => {
+    const { out } = await recorded(label, n);
+    expect(out).toMatchObject({ finishReason: "stop", calls: [] });
+    expect(out.text.trim()).toBe("");
+  });
+
+  it("model A: one call reads five sections of one note through section_ids", async () => {
+    const { out } = await recorded("a-m-b5-02");
+    expect(out.calls.map(x => x.name)).toEqual(["read_note_section"]);
+    expect(JSON.parse(out.calls[0]!.argsText).section_ids).toHaveLength(5);
+  });
+
+  it("model B: five parallel calls, each with several section_ids", async () => {
+    const { out } = await recorded("b-m-b5-02");
+    expect(out.calls).toHaveLength(5);
+    for (const call of out.calls) expect(JSON.parse(call.argsText).section_ids.length).toBeGreaterThan(1);
+  });
+
+  it("model B: eight parallel calls in one response, with distinct ids and 5, 6, 4, 3, 5, 2, 2, 2 section_ids", async () => {
+    const { out } = await recorded("b-budget-exhausted", 2);
+    expect(out.calls).toHaveLength(8);
+    expect(new Set(out.calls.map(x => x.id)).size).toBe(8);
+    expect(out.calls.map(x => JSON.parse(x.argsText).section_ids.length)).toEqual([5, 6, 4, 3, 5, 2, 2, 2]);
+  });
+
+  it("model B: text and then five calls in one response; both come through", async () => {
+    const { out, texts } = await recorded("b-reads-used", 1);
+    expect(out.text).toBe(recordedContent("b-reads-used"));
+    expect(texts.join("")).toBe(out.text);
+    expect(out.calls.map(x => x.name)).toEqual(Array(5).fill("read_note_outline"));
+  });
+
+  it("length with no call on a tools-allowed step: text kept (model A), or no text at all (model B)", async () => {
+    const a = (await recorded("a-b5-24")).out;
+    expect(a).toMatchObject({ finishReason: "length", calls: [] });
+    expect(a.text).toBe(recordedContent("a-b5-24"));
+    expect((await recorded("b-cap8-zh5-03")).out).toMatchObject({ finishReason: "length", calls: [], text: "" });
+  });
+
+  it("model B: length cuts the 12th of 12 parallel calls; the first 11 parse", async () => {
+    const { out } = await recorded("b-cap8-b8-02");
+    expect(out.finishReason).toBe("length");
+    expect(out.calls).toHaveLength(12);
+    const parses = out.calls.map(x => { try { JSON.parse(x.argsText); return true; } catch { return false; } });
+    expect(parses).toEqual([...Array(11).fill(true), false]);
+  });
+
+  it("model B's closing step cut by length keeps the text written so far", async () => {
+    const { out } = await recorded("b-closing-length");
+    expect(out).toMatchObject({ finishReason: "length", calls: [] });
+    expect(out.text).toBe(recordedContent("b-closing-length"));
+  });
+
+  it("model B's closing step that stops with only reasoning, no finish_reason and no [DONE], returns with no text", async () => {
+    const { out } = await recorded("b-closing-unfinished");
+    expect(out).toMatchObject({ finishReason: null, calls: [], text: "" });
+    expect(out.reasoning).not.toBeNull();
+  });
+
+  it("tool names with a stray channel marker or suffix come through unchanged (model A)", async () => {
+    expect((await recorded("a-c1-none-07")).out.calls[0]!.name).toBe("list_notes<|channel|>commentary");
+    expect((await recorded("a-cap16-b8-05")).out.calls[0]!.name).toBe("read_note_section.json");
+  });
+
+  it.each(["a-cap8-b8-01", "a-cap16-b5-01"])("%s: an argument the schema doesn't have arrives as sent", async label => {
+    const call = (await recorded(label)).out.calls.find(x => x.name === "read_note_outline")!;
+    expect(JSON.parse(call.argsText)).toHaveProperty("limit");
+  });
+
+  it("a tool call on a step sent without tools still comes back as a call (model A)", async () => {
+    const up = await startFakeUpstream((_b, res) => writeRecorded(res, "a-d-08", 1));
+    const out = await streamChatStep(opts(up.baseUrl, { body: buildChatRequestBody({ model: "m", messages: [{ role: "user", content: "q" }] }) }));
+    expect(out.calls.map(x => x.name)).toEqual(["read_note_section"]);
+  });
+
+  it("a 400 before streaming on context overflow is UpstreamError(400) (model A)", async () => {
+    await expect(recorded("a-ctx350")).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("onActivity fires once per data line, usage chunks and [DONE] included", async () => {
+    const lines = readFileSync(new URL("./__fixtures__/chat-recorded/a-check.01.sse", import.meta.url), "utf8").split("\n").filter(l => l.startsWith("data:")).length;
+    expect((await recorded("a-check")).activity).toBe(lines);
+  });
+
+  it("the capability check's closing request carried the server's closing message", () => {
+    expect(recordedStrings().check.closing).toBe(CLOSING_MESSAGE);
+  });
+
+  it("the recorded fixtures stay within 290,000 bytes", () => {
+    const dir = new URL("./__fixtures__/chat-recorded/", import.meta.url);
+    expect(readdirSync(dir).reduce((n, f) => n + statSync(new URL(f, dir)).size, 0)).toBeLessThanOrEqual(290_000);
   });
 });

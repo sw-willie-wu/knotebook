@@ -1,0 +1,20 @@
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"I need now","reasoning_content":"I need now"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" respond","reasoning_content":" respond"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" based","reasoning_content":" based"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":" Pebble Point](/"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":"notes/"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":"644"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{}}],"usage":{"completion_tokens":0,"prompt_tokens":0,"total_tokens":0,"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

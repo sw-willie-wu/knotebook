@@ -3,9 +3,19 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { runChatLoop, type ChatLoopInput, type ChatLoopLimits, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
-import { CLOSING_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
+import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
-import { c, callReply, emptyReply, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
+import { c, callReply, emptyReply, recordedStrings, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
+
+describe("model-facing strings are the recorded ones, verbatim", () => {
+  const rec = recordedStrings();
+  it("closing message and the three refusals", () => {
+    expect(CLOSING_MESSAGE).toBe(rec.closing);
+    expect(refusalContent("unknown_tool", unknownToolMessage("list_notes<|channel|>commentary"))).toBe(rec.toolResults.unknown_tool);
+    expect(refusalContent("invalid_arguments", INVALID_JSON_MESSAGE)).toBe(rec.toolResults.invalid_arguments_json);
+    expect(refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE)).toBe(rec.toolResults.budget_exhausted);
+  });
+});
 
 const LIMITS: ChatLoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 10_000, responseBytes: 4_194_304 };
 const NAMES = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references"];
