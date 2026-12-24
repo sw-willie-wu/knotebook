@@ -12,6 +12,7 @@ import { FEATURE_TOPICS } from "./features";
 import { RELEASE_HIGHLIGHTS } from "./release-highlights";
 import { ShortcutsContent } from "./ShortcutsLazy";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { personalAiActionsKey } from "@/api/personalAiActions";
 
 /**
  * Content of the help dialog: the left card lists the "Feature tour" and "What's new" pages and the shortcut categories, the right card shows only the selected page;
@@ -181,6 +182,20 @@ describe("site capabilities: categories", () => {
     await waitFor(() => expect(navNames()).toEqual(NO_AI_EN));
     await new Promise((resolve) => setTimeout(resolve, 20)); // wait for the query to finish its error path; still the same
     expect(navNames()).toEqual(NO_AI_EN);
+  });
+
+  it("saved action names never appear in the shortcuts guide, which does not request them", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(personalAiActionsKey("alice"), [{ id: "00000000-0000-4000-8000-000000000001", name: "Weekly report", instruction: "rewrite as a weekly report" }]);
+    stubActions([INSTRUCT, QUICK]);
+    renderContent({ client });
+    await waitFor(() => expect(navNames()).toContain("AI"));
+    openCategory("AI");
+    expect(heading()).toBe("AI");
+    expect(document.body.textContent).not.toContain("Weekly report");
+    expect(document.body.textContent).not.toContain("rewrite as a weekly report");
+    const requested = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+    expect(requested.some((url) => url.includes("personal-actions"))).toBe(false);
   });
 
   it("the selected category is AI and site capabilities then disappear: falls back to the first page rather than blank", async () => {
