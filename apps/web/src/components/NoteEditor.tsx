@@ -59,6 +59,7 @@ import { usePageUndoShortcut } from "@/collab/page-undo";
 import type { TagEntryOptions } from "@/components/tags/tag-entry";
 import { PHONE_SLASH_MENU_FLOATING_OPTIONS, buildSlashMenuItems, withoutSlashBadges } from "@/components/slash-menu";
 import { LinkDialog } from "@/components/LinkDialog";
+import { FrameRunContext } from "@/components/frame/context";
 import { linkAtSelection } from "@/components/editor/link-at-selection";
 import { toast } from "@/components/ui/toast";
 import { cardSurface } from "@/components/ui/card";
@@ -775,6 +776,8 @@ export function NoteEditor({
               <MediaZoomProvider>
                 {/* The drag handle menu's knowledge item exists only for someone who can edit. */}
                 <KnowledgeControllerContext.Provider value={editable ? knowledge : null}>
+                {/* Around the live editor only: the preview slot (version preview) and the panels keep the default, which never runs. */}
+                <FrameRunContext.Provider value="member">
                 <NoteEditorView
                   editor={editor}
                   editable={editable}
@@ -789,6 +792,7 @@ export function NoteEditor({
                   <SelectionAiController />
                   {!editable && <ViewerCommentToolbar />}
                 </NoteEditorView>
+                </FrameRunContext.Provider>
                 </KnowledgeControllerContext.Provider>
                 <HeadingAnchorButtons container={columnEl} />
                 <KnowledgeLayerLazy container={columnEl} entries={knowledgeEntries} editable={editable} noteId={noteId} controller={knowledge} editor={editor} />
