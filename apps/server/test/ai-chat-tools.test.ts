@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -9,7 +10,7 @@ import { CHAT_TOOL_NAMES, sectionsResult, type ChatToolLimits } from "../src/ai/
 import { noopCollabHooks } from "../src/collab/hooks.js";
 import { publicUrlIssuer } from "../src/config.js";
 import type { Db } from "../src/db/index.js";
-import { groupMembers, noteReferences, notes, noteShares } from "../src/db/schema.js";
+import { aiConversationReferences, aiConversations, groupMembers, noteReferences, notes, noteShares, spaceItems } from "../src/db/schema.js";
 import type { Limiters } from "../src/http/limiters.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { truncateText } from "../src/mcp/limits.js";
@@ -25,10 +26,11 @@ import { NoteWriteService } from "../src/notes/editing/write-service.js";
 import type { McpRouteDeps } from "../src/routes/mcp.js";
 import { seedUpload } from "./copy-helpers.js";
 import { getContent, seedTokenForUser } from "./editing-helpers.js";
-import { PDF, seedExtraction } from "./extraction-helpers.js";
+import { PDF, insertLibraryFile, seedExtraction, seedItemExtraction } from "./extraction-helpers.js";
 import { seedGroup, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 import { buildCollabTestApp, freshLimiters, testConfig, testEditingRuntime } from "./helpers.js";
 import { startFakeExtractor } from "./helpers/fake-extractor.js";
+import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
 import { seedIndexedNote } from "./search-helpers.js";
 import type { Blk } from "./search-doc.js";
 import { recordedStrings } from "./unit/chat-upstream-fake.js";
@@ -77,15 +79,16 @@ async function scene(opts: { contentReadLimit?: number; extractor?: boolean } = 
     storageLockTimeoutMs: 5_000,
     versions: ctx.collab.versions,
   };
-  const as = (u: SeededUser) => {
+  const owner = await seedUser(ctx.db);
+  const asker = await seedUser(ctx.db);
+  const [blank] = await ctx.db.insert(aiConversations).values({ userId: asker.id }).returning({ id: aiConversations.id });
+  const as = (u: SeededUser, conversationId = blank!.id) => {
     const mcp = buildMcpToolCtx(ctx.app, deps, publicUrlIssuer(config.publicUrl), { log: ctx.app.log, userId: u.id, userHandle: u.handle, tokenId: null, authKind: "session", tokenScope: null });
-    const exec = createChatToolExecutor({ ctx: mcp, limits: LIMITS, hasExtractor: opts.extractor === true });
+    const exec = createChatToolExecutor({ ctx: mcp, limits: LIMITS, hasExtractor: opts.extractor === true, conversationId });
     const run = (name: string, args: unknown, signal: AbortSignal = new AbortController().signal) => exec.run(name, args, BUDGET, signal);
     return { mcp, exec, run };
   };
   const readsBy = (userId: string) => consume.mock.calls.filter(c => c[0] === userId).length;
-  const owner = await seedUser(ctx.db);
-  const asker = await seedUser(ctx.db);
   return { ctx, as, readsBy, owner, asker };
 }
 
@@ -234,6 +237,186 @@ describe("results match the MCP tools, less the fields the chat drops", () => {
   });
 });
 
+describe("library files", () => {
+  const THROUGH_NOTE_NOT_FOUND = "No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be one you can read through this note.";
+  const CONVERSATION_NOT_FOUND = "No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be in this conversation's references.";
+  const ONE_FILE = "Give either `upload_id` or `space_item_id`, not both.";
+  const UPLOAD_NEEDS_NOTE = "`upload_id` needs `note_id`: the id of the note the file is attached to.";
+  const PENDING = "The text of this file has not been extracted yet.";
+
+  /** alice is a member of G; her note N in G references F (G's library, two pages); P is a file of alice's personal library. */
+  async function libraryScene(opts: { contentReadLimit?: number } = {}) {
+    const s = await scene({ extractor: true, ...opts });
+    const alice = s.asker, bob = s.owner;
+    const g = await seedGroup(s.ctx.db, "G", [{ userId: alice.id, role: "member" }]);
+    const n = await seedIndexedNote(s.ctx.db, { groupId: g.id }, "Field notes", FOUR_SECTIONS);
+    const f = await seedLibraryFileWithText(s.ctx.db, { groupId: g.id }, [{ number: 1, text: "first page" }, { number: 2, text: "second page" }], { fileName: "survey.pdf" });
+    await referenceItem(s.ctx.db, n.id, f);
+    const p = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "personal page" }], { fileName: "mine.pdf" });
+    // Written directly: these rows stand for references however they were added, including ones the adding route would refuse.
+    const conversation = async (itemIds: string[] = []) => {
+      const [c] = await s.ctx.db.insert(aiConversations).values({ userId: alice.id }).returning({ id: aiConversations.id });
+      if (itemIds.length > 0) await s.ctx.db.insert(aiConversationReferences).values(itemIds.map(targetItemId => ({ conversationId: c!.id, targetItemId })));
+      return c!.id;
+    };
+    return { ...s, alice, bob, g, n, f, p, conversation };
+  }
+  const notFoundInConversation = { kind: "refused", content: refusalContent("not_found", CONVERSATION_NOT_FOUND), display: failed("not_found") };
+
+  it("through a note that references it: the MCP result, a reference_file step row with the note, and the note as the source", async () => {
+    const s = await libraryScene();
+    const { run, mcp } = s.as(s.alice);
+    const out = ok(await run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f }));
+    const sent = JSON.parse(out.content) as Record<string, unknown>;
+    expect(sent).toEqual(structured(await readNoteAttachment({ note_id: s.n.id, space_item_id: s.f }, mcp)));
+    expect(sent).toEqual({
+      attachment: { spaceItemId: s.f, name: "survey.pdf", mimeType: PDF, status: "done", parts: 2 },
+      part: { id: "p1", kind: "page", number: 1, format: "text", source: "text_layer", text: "first page" },
+      truncated: false,
+      nextOffset: null,
+      nextSectionId: "p2",
+    });
+    expect(out.display).toEqual({ kind: "reference_file", noteId: s.n.id, title: "Field notes", fileName: "survey.pdf", readable: true });
+    expect(out.sourceNoteId).toBe(s.n.id);
+    expect(body(await run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f, section_id: "p2" }))).toMatchObject({ part: { id: "p2", text: "second page" }, nextSectionId: null });
+  });
+
+  it("through a note that doesn't reference it: not_found with the MCP sentence, no file name", async () => {
+    const s = await libraryScene();
+    const { run } = s.as(s.alice);
+    const other = await seedIndexedNote(s.ctx.db, { groupId: s.g.id }, "Other", FOUR_SECTIONS);
+    const out = await run("read_note_attachment", { note_id: other.id, space_item_id: s.f });
+    expect(out).toEqual({ kind: "refused", content: refusalContent("not_found", THROUGH_NOTE_NOT_FOUND), display: failed("not_found") });
+    expect(JSON.stringify(out)).not.toContain("survey");
+  });
+
+  it("from this conversation's references, with only space_item_id: read, a step row with no note, and no source", async () => {
+    const s = await libraryScene();
+    const c = await s.conversation([s.p, s.f]);
+    const { run } = s.as(s.alice, c);
+    const out = ok(await run("read_note_attachment", { space_item_id: s.p }));
+    expect(JSON.parse(out.content)).toEqual({
+      attachment: { spaceItemId: s.p, name: "mine.pdf", mimeType: PDF, status: "done", parts: 1 },
+      part: { id: "p1", kind: "page", number: 1, format: "text", source: "text_layer", text: "personal page" },
+      truncated: false,
+      nextOffset: null,
+      nextSectionId: null,
+    });
+    expect(out.display).toEqual({ kind: "reference_file", noteId: null, title: null, fileName: "mine.pdf", readable: true });
+    expect("sourceNoteId" in out).toBe(false);
+    expect(s.readsBy(s.alice.id)).toBe(1);
+    expect(body(await run("read_note_attachment", { space_item_id: s.p.toUpperCase() })).attachment).toMatchObject({ spaceItemId: s.p });
+    // A group library the asker is a member of passes the membership check too.
+    expect(body(await run("read_note_attachment", { space_item_id: s.f, section_id: "p2" })).part).toMatchObject({ text: "second page" });
+  });
+
+  it("a file in another of the asker's conversations is not_found through this one, with no read charged, and read through that one", async () => {
+    const s = await libraryScene();
+    const c = await s.conversation();
+    const d = await s.conversation([s.p]);
+    expect(await s.as(s.alice, c).run("read_note_attachment", { space_item_id: s.p })).toEqual(notFoundInConversation);
+    expect(s.readsBy(s.alice.id)).toBe(0);
+    expect(body(await s.as(s.alice, d).run("read_note_attachment", { space_item_id: s.p })).part).toMatchObject({ text: "personal page" });
+  });
+
+  it("a file of the asker's own library outside the conversation's references, a guessed id, and a file in another of the asker's conversations: the same not_found, no read charged", async () => {
+    const s = await libraryScene();
+    const c = await s.conversation();
+    await s.conversation([s.f]);
+    const outs = [
+      await s.as(s.alice, c).run("read_note_attachment", { space_item_id: s.p }),
+      await s.as(s.alice, c).run("read_note_attachment", { space_item_id: randomUUID() }),
+      await s.as(s.alice, c).run("read_note_attachment", { space_item_id: s.f }),
+    ];
+    for (const out of outs) expect(out).toEqual(notFoundInConversation);
+    expect(s.readsBy(s.alice.id)).toBe(0);
+  });
+
+  it("a reference row to someone else's personal file is not_found by the membership check, extracted or not, saying nothing about it", async () => {
+    const s = await libraryScene();
+    const theirs = await seedLibraryFileWithText(s.ctx.db, { ownerId: s.bob.id }, [{ number: 1, text: "their page" }], { fileName: "theirs.pdf" });
+    const theirsLater = await insertLibraryFile(s.ctx.db, { ownerId: s.bob.id }, { fileName: "theirs-later.pdf" });
+    const c = await s.conversation([theirs, theirsLater]);
+    const { run } = s.as(s.alice, c);
+    for (const id of [theirs, theirsLater]) {
+      const out = await run("read_note_attachment", { space_item_id: id });
+      expect(out, id).toEqual(notFoundInConversation);
+      expect(JSON.stringify(out)).not.toMatch(/theirs|their page/);
+    }
+  });
+
+  it("a group file in the conversation's references is not_found once the asker leaves the group, and so is a file deleted from the library", async () => {
+    const s = await libraryScene();
+    const c = await s.conversation([s.f, s.p]);
+    const { run } = s.as(s.alice, c);
+    ok(await run("read_note_attachment", { space_item_id: s.f }));
+    await s.ctx.db.delete(groupMembers).where(and(eq(groupMembers.groupId, s.g.id), eq(groupMembers.userId, s.alice.id)));
+    const out = await run("read_note_attachment", { space_item_id: s.f });
+    expect(out).toEqual(notFoundInConversation);
+    expect(JSON.stringify(out)).not.toContain("survey");
+    await s.ctx.db.delete(spaceItems).where(eq(spaceItems.id, s.p));
+    expect(await run("read_note_attachment", { space_item_id: s.p })).toEqual(notFoundInConversation);
+  });
+
+  it("a link's id is not_found; a file not extracted yet is not_extracted with a reference_file row that can't be read", async () => {
+    const s = await libraryScene();
+    const [link] = await s.ctx.db.insert(spaceItems).values({ ownerId: s.alice.id, kind: "link", url: "https://example.com/a", title: "a" }).returning({ id: spaceItems.id });
+    const later = await insertLibraryFile(s.ctx.db, { ownerId: s.alice.id }, { fileName: "later.pdf" });
+    await seedItemExtraction(s.ctx.db, later, { status: "pending" });
+    const unnamed = await insertLibraryFile(s.ctx.db, { ownerId: s.alice.id }, { fileName: null });
+    const c = await s.conversation([link!.id, later, unnamed]);
+    const { run } = s.as(s.alice, c);
+    expect(await run("read_note_attachment", { space_item_id: link!.id })).toEqual(notFoundInConversation);
+    const pending = (fileName: string, noteId: string | null, title: string | null) => ({
+      kind: "refused",
+      content: refusalContent("not_extracted", PENDING),
+      display: { kind: "reference_file", noteId, title, fileName, readable: false, reason: "pending" },
+    });
+    expect(await run("read_note_attachment", { space_item_id: later })).toEqual(pending("later.pdf", null, null));
+    expect(await run("read_note_attachment", { space_item_id: unnamed })).toEqual(pending(`${unnamed}.pdf`, null, null));
+
+    const groupLater = await insertLibraryFile(s.ctx.db, { groupId: s.g.id }, { fileName: "group-later.pdf" });
+    await referenceItem(s.ctx.db, s.n.id, groupLater);
+    expect(await run("read_note_attachment", { note_id: s.n.id, space_item_id: groupLater })).toEqual(pending("group-later.pdf", s.n.id, "Field notes"));
+  });
+
+  it("both ids, neither, and upload_id without note_id are invalid_arguments with fixed sentences, nothing read", async () => {
+    const s = await libraryScene();
+    const c = await s.conversation([s.p]);
+    const { run } = s.as(s.alice, c);
+    const upload = await seedUpload(s.ctx.db, s.ctx.uploadsDir, s.n.id, s.alice.id, Buffer.from("%PDF-1.4\n"), { mime: PDF, fileName: "attached.pdf" });
+    await seedExtraction(s.ctx.db, upload, { status: "done", segments: [{ number: 1, source: "text_layer", text: "attached" }] });
+    const refusedWith = (message: string) => ({ kind: "refused", content: refusalContent("invalid_arguments", message), display: failed("invalid_arguments") });
+    for (const args of [{ note_id: s.n.id, upload_id: upload, space_item_id: s.f }, { upload_id: upload, space_item_id: s.p }, { note_id: s.n.id }, {}]) {
+      expect(await run("read_note_attachment", args), JSON.stringify(args)).toEqual(refusedWith(ONE_FILE));
+    }
+    expect(await run("read_note_attachment", { upload_id: upload })).toEqual(refusedWith(UPLOAD_NEEDS_NOTE));
+    expect(s.readsBy(s.alice.id)).toBe(0);
+    expect(body(await run("read_note_attachment", { note_id: s.n.id, upload_id: upload })).part).toMatchObject({ text: "attached" });
+  });
+
+  it("a file of the conversation's references draws on the read limiter: one read, then too_many_requests", async () => {
+    const s = await libraryScene({ contentReadLimit: 1 });
+    const c = await s.conversation([s.p]);
+    const { run } = s.as(s.alice, c);
+    ok(await run("read_note_attachment", { space_item_id: s.p }));
+    expect(await run("read_note_attachment", { space_item_id: s.p })).toEqual({
+      kind: "refused",
+      content: refusalContent("too_many_requests", "Too many note reads right now. Wait a moment before reading more."),
+      display: failed("too_many_requests"),
+    });
+  });
+
+  it("a page longer than what is left of the question's reading budget is budget_exhausted, either way", async () => {
+    const s = await libraryScene();
+    const c = await s.conversation([s.p]);
+    const { exec } = s.as(s.alice, c);
+    const short = { chars: 50, calls: 24 };
+    expect(await exec.run("read_note_attachment", { space_item_id: s.p }, short, new AbortController().signal)).toEqual({ kind: "budget_exhausted" });
+    expect(await exec.run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f }, short, new AbortController().signal)).toEqual({ kind: "budget_exhausted" });
+  });
+});
+
 describe("arguments the schema doesn't take", () => {
   it("without `limit`, search_notes and list_notes return at most the chat's limits", async () => {
     const s = await scene();
@@ -367,7 +550,7 @@ describe("a tool that throws", () => {
       },
     });
     const warn = vi.fn();
-    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false });
+    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false, conversationId: randomUUID() });
     const out = await exec.run("read_note_section", { note_id: n.id, section_ids: SECTION_IDS }, BUDGET, new AbortController().signal);
     expect(out).toEqual({ kind: "refused", content: refusalContent("internal", INTERNAL_MESSAGE), display: failed("internal"), calls: 3 });
     expect(s.readsBy(s.asker.id)).toBe(3);
