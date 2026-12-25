@@ -1,0 +1,6 @@
+// Reach this module only through `lazy(() => import(...))`: a static import pulls the chat chunk and its string pack into the
+// caller's bundle. scripts/check-bundle-size.mjs guards it.
+import "@/i18n/chat-strings";
+
+export { ChatPage } from "./ChatPage";
+export { ChatTabPanel } from "./ChatTabPanel";

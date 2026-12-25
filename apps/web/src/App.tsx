@@ -29,6 +29,7 @@ import HomePage from "./pages/HomePage";
 import { AppShellLayout } from "./components/AppShellLayout";
 import { NOTE_ROUTE_PATTERNS, TRASH_PREVIEW_ROUTE } from "./lib/phone-list";
 import { KNOWLEDGE_INDEX_ROUTE_PATTERNS } from "./lib/knowledge-index-path";
+import { CHAT_ROUTE } from "./lib/chat-path";
 import { SettingsModal } from "./settings/SettingsModal";
 import { GroupModal, GroupSubpathRedirect, LegacyGroupRedirect } from "./components/groups/GroupModal";
 import { AdminModal } from "./components/admin/AdminModal";
@@ -37,6 +38,7 @@ import { AdminModal } from "./components/admin/AdminModal";
 const NotePage = lazy(() => import("./pages/NotePage"));
 const TrashPreviewPage = lazy(() => import("./pages/TrashPreviewPage"));
 const KnowledgeIndexPage = lazy(() => import("./pages/KnowledgeIndexPage"));
+const ChatPage = lazy(() => import("./components/chat/ChatLazy").then(m => ({ default: m.ChatPage })));
 
 // Rarely used pages are lazy (#201). LoginPage and HomePage stay in the entry bundle (first screens), and so do
 // the modal shells (SettingsModal/GroupModal/AdminModal): the modal frame must appear at once, only content waits.
@@ -126,6 +128,18 @@ function KnowledgeIndexRoute() {
       <Suspense fallback={<LazyRouteLoading />}>
         <KnowledgeIndexPage />
         <ChunkLoadBeacon chunk="knowledge-index" />
+      </Suspense>
+    </LazyRouteErrorBoundary>
+  );
+}
+
+function ChatRoute() {
+  const { id } = useParams();
+  return (
+    <LazyRouteErrorBoundary key="chat" resetKey={id} chunk="chat">
+      <Suspense fallback={<LazyRouteLoading />}>
+        <ChatPage />
+        <ChunkLoadBeacon chunk="chat" />
       </Suspense>
     </LazyRouteErrorBoundary>
   );
@@ -293,6 +307,7 @@ export function AppRoutes() {
               {KNOWLEDGE_INDEX_ROUTE_PATTERNS.map((path) => (
                 <Route key={path} path={path} element={<KnowledgeIndexRoute />} />
               ))}
+              <Route path={CHAT_ROUTE} element={<ChatRoute />} />
               <Route path="/*" element={<HomePage />} />
             </Route>
           </Route>

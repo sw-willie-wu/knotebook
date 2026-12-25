@@ -31,7 +31,7 @@ import { openSettings } from "@/lib/open-settings";
 import { SIDEBAR_SELECT_BUTTON } from "@/lib/sidebar-selection";
 import { useSession } from "@/auth/useSession";
 import { useChatStatus } from "@/api/ai-chat-status";
-import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { ChatHolderContext, createChatHolder, useChatHolder } from "@/lib/chat-holder";
 import { SidebarQueryContext, useSidebarQuery } from "@/lib/sidebar-query";
 import { DEFAULT_SIDEBAR_TAB, SidebarTabProvider, useSidebarTabActions, useSidebarTabState, type SidebarTabActions } from "@/lib/sidebar-tab";
 import { registerShellControls } from "@/lib/tour-bridge";
@@ -63,6 +63,7 @@ import { PaneResizeHandle } from "@/components/PaneResizeHandle";
 import { TOUR_TARGET_ATTR, tourTarget } from "@/lib/tour-targets";
 
 const TrashPanel = lazy(() => import("@/components/sidebar/TrashLazy").then((m) => ({ default: m.TrashPanel })));
+const ChatTabPanel = lazy(() => import("@/components/chat/ChatLazy").then((m) => ({ default: m.ChatTabPanel })));
 
 function TabPanelFallback({ labelKey }: { labelKey: "sidebar.trash" | "sidebar.chat" }) {
   const { t } = useTranslation();
@@ -155,6 +156,7 @@ function SidebarContent({
   const idBase = useId();
   const { tab, tabs, selection } = useSidebarTabState();
   const { updateSelection } = useSidebarTabActions();
+  const chatStatus = useChatStatus(useChatHolder().userId);
   // Whitespace-only counts as searching (deliberate).
   const { tagTokens, setTagTokens } = useSidebarQuery();
   const searching = query.length > 0 || tagTokens.length > 0;
@@ -284,7 +286,13 @@ function SidebarContent({
             className="flex min-h-0 flex-1 flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {tab === "chat" ? (
-              <ChatTabFallback />
+              chatStatus.data?.enabled === true ? (
+                <SidebarLazyBoundary chunk="chat" fallback={<ChatTabFallback />} errorClassName="p-3">
+                  <ChatTabPanel status={chatStatus.data} />
+                </SidebarLazyBoundary>
+              ) : (
+                <ChatTabFallback />
+              )
             ) : tab === "trash" ? (
               <SidebarLazyBoundary chunk="trash" fallback={<TrashPanelFallback />} errorClassName="p-3">
                 <TrashPanel />
