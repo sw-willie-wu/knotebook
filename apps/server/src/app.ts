@@ -68,6 +68,7 @@ import { oidcPendingRoutes } from "./routes/oidc-pending.js";
 import { oidcLinkRoutes } from "./routes/oidc-link.js";
 import { mcpRoutes, type McpRouteDeps } from "./routes/mcp.js";
 import { aiChatRoutes } from "./routes/ai-chat.js";
+import { createRunningChatQuestions, withChatStop } from "./ai/chat/running.js";
 import type { McpTestHooks } from "./mcp/hooks.js";
 import { apiTokensRoutes } from "./routes/api-tokens.js";
 import { drainWithCap } from "./http/drain.js";
@@ -591,7 +592,8 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // preHandlers, so auth and handlers see lowercase ids.
   app.addHook("preValidation", lowercaseUuidParams);
 
-  const collabHooks: CollabHooks = deps.notifications === undefined ? deps.collabHooks : withNotificationReverify(deps.collabHooks, deps.notifications);
+  const runningChat = createRunningChatQuestions(app.log);
+  const collabHooks: CollabHooks = withChatStop(deps.notifications === undefined ? deps.collabHooks : withNotificationReverify(deps.collabHooks, deps.notifications), runningChat);
   // Fastify's close does not end upgraded sockets, but the HTTP server's close waits for them, so they have to be closed first.
   if (deps.notifications !== undefined) {
     const hub = deps.notifications;
@@ -834,6 +836,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       mcp: mcpDeps,
       publicOrigin: publicUrlIssuer(deps.config.publicUrl),
       limiters: { aiChat: limiters.aiChat, edit: limiters.edit },
+      running: runningChat,
       keepAliveMs: options.chatKeepAliveMs,
       chatExecutorTestHook: deps.chatExecutorTestHook,
       chatKeepAliveTestHook: deps.chatKeepAliveTestHook,

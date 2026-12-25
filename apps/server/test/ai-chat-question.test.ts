@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { asc, count, eq } from "drizzle-orm";
-import type { ChatConversationDto, ChatEndEvent, NoteReferenceDto } from "@knotebook/shared";
+import { SESSION_COOKIE, type ChatConversationDto, type ChatEndEvent, type NoteReferenceDto } from "@knotebook/shared";
 import { QUESTION_LINE, REFERENCES_INTRO } from "../src/ai/chat/context.js";
 import { CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
 import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
 import { encryptApiKey } from "../src/ai/crypto.js";
+import { signSession } from "../src/auth/session.js";
+import { insertSession } from "../src/auth/sessions.js";
 import { createAiRuntime } from "../src/ai/runtime.js";
-import { aiConversationReferences, aiConversations, aiMessages, aiModels, aiProviders, noteReferences, notes, siteSettings, spaceItems } from "../src/db/schema.js";
+import { aiConversationReferences, aiConversations, aiMessages, aiModels, aiProviders, noteReferences, notes, siteSettings, spaceItems, users } from "../src/db/schema.js";
 import type { Limiters } from "../src/http/limiters.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { SiteLimits } from "../src/site-limits/store.js";
@@ -16,7 +18,7 @@ import { chatApp } from "./ai-chat-helpers.js";
 import { getContent, seedTokenForUser } from "./editing-helpers.js";
 import { insertLibraryFile, PDF } from "./extraction-helpers.js";
 import { cookieOf, seedNote, seedUser, type SeededUser } from "./group-helpers.js";
-import { buildCollabTestApp, buildTestApp } from "./helpers.js";
+import { buildCollabTestApp, buildTestApp, TEST_SESSION_TTL, testConfig } from "./helpers.js";
 import { callTool } from "./mcp-folder-helpers.js";
 import { seedLibraryFileWithText } from "./reference-text-helpers.js";
 import { seedIndexedNote } from "./search-helpers.js";
@@ -476,6 +478,92 @@ describe("a closed connection", () => {
     expect(s.requests()).toHaveLength(1);
     expect(hookCalls).toBe(0);
     await s.expectKeepAliveCleared(mark);
+  });
+});
+
+describe("a revoked account or session", () => {
+  /** A session row of its own, so signing it out leaves the person's other sessions alone. */
+  const newSession = async (s: Awaited<ReturnType<typeof scene>>, userId: string) => {
+    const [row] = await s.ctx.db.select({ tv: users.tokenVersion }).from(users).where(eq(users.id, userId));
+    const sid = await insertSession(s.ctx.db, userId, TEST_SESSION_TTL);
+    return { [SESSION_COOKIE]: await signSession(testConfig.appSecret, { userId, tv: row!.tv, sid }, TEST_SESSION_TTL) };
+  };
+  const askWith = async (s: Awaited<ReturnType<typeof scene>>, cookies: Record<string, string>, conversationId: string, question: string) => {
+    const res = await s.ctx.app.inject({ method: "POST", url: "/api/ai/chat/questions", cookies, payload: { conversation_id: conversationId, question } });
+    return { res, events: res.statusCode === 200 ? parseSse(res.body) : [] };
+  };
+
+  it("disabling the account during a read stops the question as Stop does, and frees the person's slot", async () => {
+    let entered = false;
+    let release!: () => void;
+    const gate = new Promise<void>(r => (release = r));
+    let hookCalls = 0;
+    const s = await scene({
+      executorHook: async () => {
+        hookCalls += 1;
+        entered = true;
+        await gate;
+      },
+    });
+    const n = await seedIndexedNote(s.ctx.db, { ownerId: s.asker.id }, "Read me", BLOCKS);
+    s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("read_note_outline", { note_id: n.id }) : textReply("never")));
+    const conv = await s.conversation();
+    const mark = s.kaMark();
+    const pending = s.ask(conv, "read it");
+    await until("the tool to start", () => entered);
+    const readsBefore = s.readsFor(s.asker.id);
+    const disabled = await s.ctx.app.inject({ method: "POST", url: `/api/admin/users/${s.asker.id}/disable`, cookies: await cookieOf(s.admin.id) });
+    expect(disabled.statusCode).toBe(204);
+    release();
+    const { events } = await pending;
+    const { answer, end } = await s.saved(conv, events);
+    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+    expect(answer).toMatchObject({ text: "", status: "stopped", code: "aborted" });
+    expect(s.requests()).toHaveLength(1);
+    expect(hookCalls).toBe(1);
+    expect(s.readsFor(s.asker.id)).toBe(readsBefore);
+    await s.expectKeepAliveCleared(mark);
+
+    expect((await s.ctx.app.inject({ method: "POST", url: `/api/admin/users/${s.asker.id}/enable`, cookies: await cookieOf(s.admin.id) })).statusCode).toBe(204);
+    s.setModel((_b, res) => writeSse(res, textReply("fine")));
+    const again = await askWith(s, await newSession(s, s.asker.id), conv, "back again");
+    expect(again.res.statusCode).toBe(200);
+    expect(again.events.at(-1)!.data).toMatchObject({ status: "complete" });
+  });
+
+  it("signing out the session that asked stops it and keeps the streamed text; signing out another session doesn't", async () => {
+    const s = await scene();
+    let held: http.ServerResponse | undefined;
+    s.setModel((b, res) => {
+      if (lastUser(b).includes("hang")) {
+        writeSse(res, [c({ content: "partial " })], { done: false, keepOpen: true });
+        held = res;
+      } else writeSse(res, textReply("fine"));
+    });
+    const asking = await newSession(s, s.asker.id);
+    const conv = await s.conversation();
+    const mark = s.kaMark();
+    let settled = false;
+    const pending = askWith(s, asking, conv, "hang on").finally(() => (settled = true));
+    await until("the question upstream", () => held !== undefined);
+
+    const otherDevice = await s.ctx.app.inject({ method: "POST", url: "/api/auth/logout", cookies: await cookieOf(s.asker.id) });
+    expect(otherDevice.statusCode).toBe(204);
+    await sleep(300);
+    expect(settled).toBe(false);
+    expect(held!.writableEnded).toBe(false);
+
+    expect((await s.ctx.app.inject({ method: "POST", url: "/api/auth/logout", cookies: asking })).statusCode).toBe(204);
+    const { events } = await pending;
+    const { answer, end } = await s.saved(conv, events);
+    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+    expect(answer).toMatchObject({ text: "partial ", status: "stopped", code: "aborted" });
+    expect(s.requests()).toHaveLength(1);
+    await s.expectKeepAliveCleared(mark);
+
+    const again = await askWith(s, await newSession(s, s.asker.id), conv, "after signing out");
+    expect(again.res.statusCode).toBe(200);
+    expect(again.events.at(-1)!.data).toMatchObject({ status: "complete" });
   });
 });
 
