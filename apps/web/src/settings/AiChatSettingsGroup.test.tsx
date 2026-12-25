@@ -78,7 +78,7 @@ describe("AiChatSettingsGroup", () => {
     setup({ settings: { enabled: false, retentionDays: null } });
     expect(await (await area()).findByText(enManagement.settings.ai.chat.dataFlow)).toBeInTheDocument();
     expect(enManagement.settings.ai.chat.dataFlow).toContain("library files");
-    expect(zhManagement.settings.ai.chat.dataFlow).toContain("檔案庫檔案");
+    expect(zhManagement.settings.ai.chat.dataFlow).toContain("空間資料庫檔案");
     await i18n.changeLanguage("zh-TW");
     expect(await screen.findByText(zhManagement.settings.ai.chat.dataFlow)).toBeInTheDocument();
   });
