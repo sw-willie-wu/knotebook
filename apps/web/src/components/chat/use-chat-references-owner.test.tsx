@@ -6,11 +6,15 @@ import { SEARCH_LIMIT_MAX, type NoteReferenceDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
+import { ApiFail } from "@/api/client";
 import type { ReferencesOwner } from "@/components/references/owner";
 import { ReferencesContent } from "@/components/references/ReferencesContent";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import { NOOP_REFERENCES, ReferencesProvider } from "@/lib/references-context";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
+
+const uploadLibraryFile = vi.hoisted(() => vi.fn());
+vi.mock("@/api/space-items", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/api/space-items")>()), uploadLibraryFile }));
 
 const USER = "u1";
 const CID = "c1";
@@ -20,9 +24,22 @@ const alphaRef: NoteReferenceDto = { id: "r-alpha", kind: "note", accessible: tr
 const hit = (id: string, title: string, slug: string) => ({ note: { id, title, slug, ownerHandle: "alice", groupId: null }, matchedOn: "title", matches: [] });
 
 type FetchCall = { url: string; method: string; body: unknown };
+type Answer = { status: number; body: unknown };
+
+const LINKS_URL = "/api/spaces/me/items/links";
+const fileItem = { id: "item-file", kind: "file" as const, fileName: "plan.pdf", mime: "application/pdf", size: 10, createdAt: "2026-01-01T00:00:00Z", createdByHandle: "alice", canDelete: true };
+const linkItem = { id: "item-link", kind: "link" as const, url: "https://example.com/", title: "Example", createdAt: "2026-01-01T00:00:00Z", createdByHandle: "alice", canDelete: true };
 
 let refs: NoteReferenceDto[];
 let calls: FetchCall[];
+let addSignals: (AbortSignal | null | undefined)[];
+let addAnswer: Answer | null;
+let linkAnswer: Answer;
+
+function itemRef(itemId: string): NoteReferenceDto {
+  if (itemId === fileItem.id) return { id: `r-${itemId}`, kind: "file", accessible: true, itemId, fileName: fileItem.fileName, mime: fileItem.mime, size: fileItem.size };
+  return { id: `r-${itemId}`, kind: "link", accessible: true, itemId, url: linkItem.url, title: linkItem.title };
+}
 
 const json = (body: unknown, status = 200) =>
   status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -37,10 +54,16 @@ function stubServer() {
       calls.push({ url, method, body });
       if (url === LIST_URL && method === "GET") return Promise.resolve(json({ references: refs }));
       if (url === LIST_URL && method === "POST") {
-        const { targets } = body as { targets: { noteId: string }[] };
-        refs = [...refs, ...targets.map((t): NoteReferenceDto => ({ id: `r-${t.noteId}`, kind: "note", accessible: true, noteId: t.noteId, title: "Beta", path: "/n/alice/beta" }))];
+        addSignals.push(init?.signal);
+        if (addAnswer !== null) return Promise.resolve(json(addAnswer.body, addAnswer.status));
+        const { targets } = body as { targets: ({ kind: "note"; noteId: string } | { kind: "item"; itemId: string })[] };
+        const added = targets.map((t): NoteReferenceDto =>
+          t.kind === "item" ? itemRef(t.itemId) : { id: `r-${t.noteId}`, kind: "note", accessible: true, noteId: t.noteId, title: "Beta", path: "/n/alice/beta" },
+        );
+        refs = [...refs, ...added.filter((a) => !refs.some((r) => r.id === a.id))];
         return Promise.resolve(json({ references: refs }));
       }
+      if (url === LINKS_URL && method === "POST") return Promise.resolve(json(linkAnswer.body, linkAnswer.status));
       if (url.startsWith(`${LIST_URL}/`) && method === "DELETE") {
         refs = refs.filter((r) => `${LIST_URL}/${r.id}` !== url);
         return Promise.resolve(json(null, 204));
@@ -85,6 +108,11 @@ async function openPicker() {
 beforeEach(async () => {
   refs = [alphaRef];
   calls = [];
+  addSignals = [];
+  addAnswer = null;
+  linkAnswer = { status: 201, body: { item: linkItem, created: true } };
+  uploadLibraryFile.mockReset();
+  uploadLibraryFile.mockResolvedValue({ item: fileItem });
   stubServer();
   await i18n.changeLanguage("en");
   await import("@/i18n/references-strings");
@@ -99,9 +127,18 @@ describe("useChatReferencesOwner", () => {
     expect(await screen.findByText("Alpha")).toBeInTheDocument();
     expect(calls).toContainEqual({ url: LIST_URL, method: "GET", body: undefined });
     expect(owner().list.data).toEqual({ references: [alphaRef], canEdit: true, isLibraryMember: true });
-    expect(owner().kinds).toEqual(["note"]);
-    expect(owner().space).toBeNull();
+    expect(owner().kinds).toEqual(["note", "file", "link"]);
+    expect(owner().space).toEqual({ kind: "user" });
     expect(owner().pendingFor).toBeNull();
+  });
+
+  it("files and links each carry a line saying where they are saved and what the AI provider receives", async () => {
+    const { owner } = renderOwner();
+    await screen.findByText("Alpha");
+    expect(owner().categoryNotes).toEqual({
+      file: "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.",
+      link: "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library.",
+    });
   });
 
   it("the note picker sends no search while its box is empty, then searches titles and bodies", async () => {
@@ -195,5 +232,150 @@ describe("useChatReferencesOwner", () => {
   it("a file address carries no note", () => {
     const { owner } = renderOwner();
     expect(owner().fileHref("item-1")).toBe("/api/space-items/item-1/file");
+  });
+});
+
+const postCalls = () => calls.filter((c) => c.url === LIST_URL && c.method === "POST");
+const pdf = () => new File(["%PDF"], "plan.pdf", { type: "application/pdf" });
+
+async function rejection(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => {
+      throw new Error("expected a rejection");
+    },
+    (err: unknown) => err,
+  );
+}
+
+describe("useChatReferencesOwner: uploading a file", () => {
+  it("saves the file in the personal library, then adds that item to the conversation and caches the returned list", async () => {
+    const { client, owner } = renderOwner();
+    await screen.findByText("Alpha");
+    const file = pdf();
+    const onProgress = vi.fn();
+    const ctl = new AbortController();
+    await act(() => owner().upload.send(file, onProgress, ctl.signal));
+    expect(uploadLibraryFile).toHaveBeenCalledTimes(1);
+    expect(uploadLibraryFile).toHaveBeenCalledWith({ kind: "user" }, file, onProgress, ctl.signal);
+    expect(postCalls()).toEqual([expect.objectContaining({ body: { targets: [{ kind: "item", itemId: fileItem.id }] } })]);
+    expect(client.getQueryData(chatKeys.references(USER, CID))).toEqual([alphaRef, itemRef(fileItem.id)]);
+  });
+
+  it("after an upload the conversation's list and every library list are refetched", async () => {
+    const { client, owner } = renderOwner();
+    await screen.findByText("Alpha");
+    const libraryKey = ["space-items", "me", "file", "", null, "created"];
+    client.setQueryData(libraryKey, { pages: [], pageParams: [] });
+    act(() => owner().upload.onUploaded());
+    expect(client.getQueryState(libraryKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(chatKeys.references(USER, CID))?.isInvalidated).toBe(true);
+  });
+
+  it.each([
+    [409, "chat_reference_limit"],
+    [500, "internal"],
+  ])("a %i when adding to the conversation is told as saved but not added, keeping the status", async (status, code) => {
+    addAnswer = { status, body: { error: { code, message: "refused" } } };
+    const { owner } = renderOwner();
+    await screen.findByText("Alpha");
+    const err = await rejection(owner().upload.send(pdf(), () => {}, new AbortController().signal));
+    expect(err).toBeInstanceOf(ApiFail);
+    expect(err).toMatchObject({ status, code: "chat_reference_not_added" });
+    expect(uploadLibraryFile).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["file_too_large", 413],
+    ["storage_quota_exceeded", 413],
+  ])("a refused upload (%s) is passed on as it came and nothing is added to the conversation", async (code, status) => {
+    const refused = new ApiFail(status, code, "refused");
+    uploadLibraryFile.mockRejectedValue(refused);
+    const { owner } = renderOwner();
+    await screen.findByText("Alpha");
+    expect(await rejection(owner().upload.send(pdf(), () => {}, new AbortController().signal))).toBe(refused);
+    expect(postCalls()).toHaveLength(0);
+  });
+
+  it("cancelling once the file is saved still adds it to the conversation, with a request the cancel can't stop", async () => {
+    let finish!: (value: { item: typeof fileItem }) => void;
+    uploadLibraryFile.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { owner } = renderOwner();
+    await screen.findByText("Alpha");
+    const ctl = new AbortController();
+    const sent = owner().upload.send(pdf(), () => {}, ctl.signal);
+    ctl.abort();
+    finish({ item: fileItem });
+    await act(() => sent);
+    expect(postCalls()).toHaveLength(1);
+    expect(addSignals).toHaveLength(1);
+    expect(addSignals[0]).not.toBe(ctl.signal);
+  });
+});
+
+describe("useChatReferencesOwner: adding a link", () => {
+  function renderLink() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const latest: { link: ReturnType<ReferencesOwner["useAddLink"]> | null } = { link: null };
+    function Harness() {
+      latest.link = useChatReferencesOwner(CID).useAddLink();
+      return null;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <ChatHolderContext.Provider value={createChatHolder(USER)}>
+          <Harness />
+        </ChatHolderContext.Provider>
+      </QueryClientProvider>,
+    );
+    const add = (body: { url: string; title: string | null }) =>
+      act(
+        () =>
+          new Promise<unknown>((resolve) => {
+            latest.link!.mutate(body, { onSuccess: (result) => resolve({ ok: result }), onError: (err) => resolve({ err }) });
+          }),
+      );
+    return { client, add };
+  }
+
+  it("saves the link in the personal library, then adds that item to the conversation", async () => {
+    const { client, add } = renderLink();
+    const outcome = await add({ url: "https://example.com/", title: "Example" });
+    const writes = calls.filter((c) => c.method === "POST");
+    expect(writes.map((c) => c.url)).toEqual([LINKS_URL, LIST_URL]);
+    expect(writes[0]!.body).toEqual({ url: "https://example.com/", title: "Example" });
+    expect(writes[1]!.body).toEqual({ targets: [{ kind: "item", itemId: linkItem.id }] });
+    expect(outcome).toEqual({ ok: { reference: itemRef(linkItem.id), created: true, alreadyReferenced: false } });
+    expect(client.getQueryData(chatKeys.references(USER, CID))).toEqual([alphaRef, itemRef(linkItem.id)]);
+  });
+
+  it("an address the library already has reports created as false, and one already in the conversation is not called already referenced", async () => {
+    refs = [alphaRef, itemRef(linkItem.id)];
+    linkAnswer = { status: 200, body: { item: linkItem, created: false } };
+    const { add } = renderLink();
+    expect(await add({ url: "https://example.com/", title: null })).toEqual({ ok: { reference: itemRef(linkItem.id), created: false, alreadyReferenced: false } });
+  });
+
+  it("a refusal when adding to the conversation is told as saved but not added", async () => {
+    addAnswer = { status: 429, body: { error: { code: "rate_limited", message: "slow down" } } };
+    const { add } = renderLink();
+    const outcome = (await add({ url: "https://example.com/", title: null })) as { err: unknown };
+    expect(outcome.err).toBeInstanceOf(ApiFail);
+    expect(outcome.err).toMatchObject({ status: 429, code: "chat_reference_not_added" });
+  });
+
+  it("a refused address is passed on as it came and nothing is added to the conversation", async () => {
+    linkAnswer = { status: 400, body: { error: { code: "invalid_url", message: "bad" } } };
+    const { add } = renderLink();
+    const outcome = (await add({ url: "https://example.com/", title: null })) as { err: unknown };
+    expect(outcome.err).toMatchObject({ status: 400, code: "invalid_url" });
+    expect(postCalls()).toHaveLength(0);
+  });
+
+  it("after a new link every library list is refetched", async () => {
+    const { client, add } = renderLink();
+    const libraryKey = ["space-items", "me", "link", "", null, "created"];
+    client.setQueryData(libraryKey, { pages: [], pageParams: [] });
+    await add({ url: "https://example.com/", title: null });
+    expect(client.getQueryState(libraryKey)?.isInvalidated).toBe(true);
   });
 });

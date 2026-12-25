@@ -665,6 +665,7 @@
     "conversation_full": "This conversation is already long. Start a new one.",
     "conversation_limit": "You've reached the conversation limit. Delete an old conversation first.",
     "chat_reference_limit": "This conversation's references are full. Remove one before adding another.",
+    "chat_reference_not_added": "Saved in your personal space's library, but not added to this conversation. Use “Pick from the space library” to add it.",
     "limit_relation": "The idle limit for a step can't be longer than the time per question.",
     "fallback": "An unexpected error occurred."
   }

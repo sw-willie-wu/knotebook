@@ -39,6 +39,12 @@ const UNREADABLE_KEYS: Record<"pending" | "unsupported" | "failed", string> = {
   failed: "chat.step.attachmentUnreadable.failed",
 };
 
+const FILE_UNREADABLE_KEYS: Record<"pending" | "unsupported" | "failed", string> = {
+  pending: "chat.step.fileUnreadable.pending",
+  unsupported: "chat.step.fileUnreadable.unsupported",
+  failed: "chat.step.fileUnreadable.failed",
+};
+
 interface ReferenceCounts {
   notes: number;
   files: number;
@@ -86,6 +92,14 @@ export function stepSentence(display: ChatToolDisplay, t: TFunction): ReactNode 
       if (display.readable) return withValues(t("chat.step.attachment", { title: slot(0), fileName: slot(1) }), [noteTitle(display.title, t), display.fileName]);
       const key = has(UNREADABLE_KEYS, display.reason) ? UNREADABLE_KEYS[display.reason] : UNREADABLE_KEYS.failed;
       return withValues(t(key, { fileName: slot(0) }), [display.fileName]);
+    }
+    case "reference_file": {
+      if (!display.readable) {
+        const key = has(FILE_UNREADABLE_KEYS, display.reason) ? FILE_UNREADABLE_KEYS[display.reason] : FILE_UNREADABLE_KEYS.failed;
+        return withValues(t(key, { fileName: slot(0) }), [display.fileName]);
+      }
+      if (display.noteId === null) return withValues(t("chat.step.conversationFile", { fileName: slot(0) }), [display.fileName]);
+      return withValues(t("chat.step.referenceFile", { title: slot(0), fileName: slot(1) }), [noteTitle(display.title ?? "", t), display.fileName]);
     }
     case "failed":
       return has(FAILED_KEYS, display.reason) ? t(FAILED_KEYS[display.reason]) : null;

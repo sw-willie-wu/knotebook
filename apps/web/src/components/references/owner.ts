@@ -39,4 +39,6 @@ export interface ReferencesOwner {
   pendingFor: string | null;
   /** Replaces the shared picker label for an owner whose note search is not limited to one space. */
   pickNotesLabel?: string;
+  /** A fixed line under a category's header while it is expanded; the note owner gives none. */
+  categoryNotes?: Partial<Record<ReferenceKind, string>>;
 }

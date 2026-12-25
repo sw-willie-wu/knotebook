@@ -34,7 +34,7 @@ export function ReferenceCategory({
   children,
 }: {
   kind: ReferenceKind;
-  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel">;
+  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel" | "categoryNotes" | "noteLinkState">;
   rows: NoteReferenceDto[];
   canEdit: boolean;
   isLibraryMember: boolean;
@@ -55,6 +55,7 @@ export function ReferenceCategory({
     </button>
   );
   const icon = "h-4 w-4";
+  const note = owner.categoryNotes?.[kind];
 
   return (
     <section
@@ -88,6 +89,7 @@ export function ReferenceCategory({
       </div>
       {!collapsed && (
         <>
+          {note && <p className="py-1 pl-[34px] pr-2 text-[11px] leading-snug text-muted-foreground">{note}</p>}
           {children}
           {rows.length === 0 ? (
             canEdit && <p className="py-1.5 pl-[34px] pr-2 text-[13px] text-muted-foreground">{t("references.emptyCategory")}</p>

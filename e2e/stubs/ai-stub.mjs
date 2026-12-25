@@ -13,6 +13,8 @@
 // last user message, the answer cites what that result returned. The tool definitions themselves are never inspected beyond
 // their names. `/notools` answers 400 to any request that offers tools, like a model server without tool calling, and
 // otherwise acts like `/fast`.
+// On `/chat`, `E2E-FILE` (used by 115-ai-chat-references-files) calls read_note_attachment on the first file of the
+// references listed before the question, then answers with the first 60 characters of the text read, or the error code.
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -115,6 +117,17 @@ async function chatStep(res, body) {
   const noteId = /"noteId":"([0-9a-f-]{36})"/.exec(question)?.[1];
   if (question.includes("E2E-REFS") && noteId) {
     return result ? answer(outlineAnswer(result.content, noteId)) : streamToolCall(res, "read_note_outline", { note_id: noteId });
+  }
+  if (question.includes("E2E-FILE")) {
+    if (result) {
+      const read = parseJson(result.content);
+      if (typeof read?.code === "string") return answer(`File not read: ${read.code}`);
+      return answer(`File text: ${Array.from(read?.part?.text ?? "").slice(0, 60).join("")}`);
+    }
+    // The reference list is one JSON array on its own line of the question.
+    const listed = question.split("\n").map(parseJson).find(Array.isArray) ?? [];
+    const file = listed.find(r => r?.kind === "file" && typeof r.itemId === "string");
+    return file ? streamToolCall(res, "read_note_attachment", { space_item_id: file.itemId }) : answer("No file in the references.");
   }
   if (question.includes("E2E-SLOW")) return streamCompletions(res, { content: SLOW_CONTENT, chunkCount: 20, intervalMs: 300 });
   return streamCompletions(res, { content: FINAL_CONTENT, chunkCount: 8, intervalMs: 0 });

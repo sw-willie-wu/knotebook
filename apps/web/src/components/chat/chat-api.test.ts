@@ -455,10 +455,28 @@ describe("streamChatQuestion: the stream", () => {
       { kind: "references", noteId: NOTE, title: "T", notes: 1, files: 1, links: 1, inaccessible: 0, more: true },
       { kind: "attachment", noteId: NOTE, title: "T", fileName: "a.pdf", readable: true },
       { kind: "attachment", noteId: NOTE, title: "T", fileName: "a.pdf", readable: false, reason: "pending" },
+      { kind: "reference_file", noteId: NOTE, title: "T", fileName: "a.pdf", readable: true },
+      { kind: "reference_file", noteId: null, title: null, fileName: "a.pdf", readable: true },
+      { kind: "reference_file", noteId: NOTE, title: "", fileName: "a.pdf", readable: false, reason: "pending" },
+      { kind: "reference_file", noteId: null, title: null, fileName: "a.pdf", readable: false, reason: "unsupported" },
+      { kind: "reference_file", noteId: null, title: null, fileName: "a.pdf", readable: false, reason: "failed" },
       { kind: "failed", reason: "section_not_found" },
     ];
     const { events } = await streamAll(displays.map((display, i) => sse("tool", { step: i, display })));
     expect(events.map((e) => (e.type === "tool" ? e.data.display : null))).toEqual(displays);
+  });
+
+  it("a reference_file event with a mixed or malformed shape is dropped and the stream goes on", async () => {
+    const good = { kind: "reference_file", noteId: null, title: null, fileName: "a.pdf", readable: true };
+    const bad = [
+      { ...good, noteId: null, title: "x" },
+      { ...good, noteId: NOTE, title: null },
+      { ...good, fileName: 5 },
+      { ...good, readable: "yes" },
+      { ...good, readable: false, reason: "other" },
+    ];
+    const { events } = await streamAll([...bad.map((display) => sse("tool", { step: 1, display })), sse("tool", { step: 2, display: good })]);
+    expect(events).toEqual([{ type: "tool", data: { step: 2, display: good } }]);
   });
 
   it("end: code is absent, not null, when the server leaves it out; kept when given; messageId may be null", async () => {

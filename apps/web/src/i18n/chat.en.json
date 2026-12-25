@@ -10,7 +10,7 @@
     },
     "delete": {
       "title": "Delete this conversation?",
-      "body": "Its questions and answers are deleted; the notes in its references aren't touched.",
+      "body": "Its questions and answers are deleted; the notes, files and links in its references aren't touched.",
       "confirm": "Delete"
     },
     "page": {
@@ -27,7 +27,9 @@
     },
     "references": {
       "subtitle": "Chat looks at this list at the start of each question. Removing an item only takes it off this conversation.",
-      "pickNotes": "Pick from notes you can read"
+      "pickNotes": "Pick from notes you can read",
+      "filesNote": "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.",
+      "linksNote": "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library."
     },
     "input": {
       "placeholder": "Ask a question…",
@@ -51,8 +53,8 @@
       "part": {
         "notes_one": "{{count}} note",
         "notes_other": "{{count}} notes",
-        "files_one": "{{count}} file, whose content chat can't read",
-        "files_other": "{{count}} files, whose content chat can't read",
+        "files_one": "{{count}} file",
+        "files_other": "{{count}} files",
         "links_one": "{{count}} link, address and title only",
         "links_other": "{{count}} links, address and title only",
         "inaccessible_one": "{{count}} item you can't access",
@@ -69,13 +71,20 @@
       "sections_one": "Read {{count}} section of ‹{{title}}›",
       "sections_other": "Read {{count}} sections of ‹{{title}}›",
       "attachment": "Read the attachment “{{fileName}}” in ‹{{title}}›",
+      "referenceFile": "Read the file “{{fileName}}” referenced by ‹{{title}}›",
+      "conversationFile": "Read the file “{{fileName}}” in this conversation's references",
       "attachmentUnreadable": {
         "pending": "The text of the attachment “{{fileName}}” can't be read yet (not extracted)",
         "unsupported": "The text of the attachment “{{fileName}}” can't be read (file type not supported)",
         "failed": "The text of the attachment “{{fileName}}” can't be read (extraction failed)"
       },
+      "fileUnreadable": {
+        "pending": "The text of the file “{{fileName}}” can't be read yet (not extracted)",
+        "unsupported": "The text of the file “{{fileName}}” can't be read (file type not supported)",
+        "failed": "The text of the file “{{fileName}}” can't be read (extraction failed)"
+      },
       "failed": {
-        "not_found": "A note that doesn't exist or that you can't read",
+        "not_found": "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from",
         "section_not_found": "The section it asked for doesn't exist.",
         "too_many_requests": "Too many reads in a short time",
         "budget_exhausted": "This question's reading allowance is used up",

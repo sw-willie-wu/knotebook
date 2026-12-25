@@ -665,6 +665,7 @@
     "conversation_full": "這條對話已經很長了，請開一條新對話。",
     "conversation_limit": "對話已達上限，請先刪除舊的對話。",
     "chat_reference_limit": "這條對話的參考資料已達上限，先移除再加。",
+    "chat_reference_not_added": "已存進你個人的空間資料庫，但沒有加進這條對話；可以用「從空間資料庫選取」把它加進來。",
     "limit_relation": "每步閒置時限不能比每題總時間長。",
     "fallback": "發生未預期的錯誤。"
   }
