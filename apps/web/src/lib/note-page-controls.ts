@@ -1,6 +1,8 @@
 import { createContext, useContext, type RefObject } from "react";
-import { UUID_RE } from "@knotebook/shared";
 import type { CollabState } from "@/collab/connection";
+
+// Not shared's UUID_RE: it sits in the module that imports yjs, and this file is in the entry bundle.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Deleting from the sidebar ⋮ must share NotePage's `leavingRef` / collab state (see the NoteMenu.tsx header). */
 export interface NotePageControls {

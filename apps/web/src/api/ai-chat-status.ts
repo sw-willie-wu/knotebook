@@ -31,12 +31,17 @@ export function fetchChatStatus(signal?: AbortSignal): Promise<ChatStatusDto> {
 }
 
 /** `userId` comes from the chat holder, not `useSession()`: the holder changes in the same render as the user. */
-export function useChatStatus(userId: string | null): UseQueryResult<ChatStatusDto, ApiFail> {
+export function useChatStatus(
+  userId: string | null,
+  options?: { refetchOnMount?: false; retryOnMount?: false },
+): UseQueryResult<ChatStatusDto, ApiFail> {
   const retry = useChatQueryRetry();
   return useQuery<ChatStatusDto, ApiFail>({
     queryKey: chatKeys.status(userId ?? ""),
     queryFn: ({ signal }) => fetchChatStatus(signal),
     enabled: userId !== null,
     retry,
+    ...(options?.refetchOnMount === false ? { refetchOnMount: false } : {}),
+    ...(options?.retryOnMount === false ? { retryOnMount: false } : {}),
   });
 }
