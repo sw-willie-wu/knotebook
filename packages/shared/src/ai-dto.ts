@@ -80,6 +80,7 @@ export type ChatToolDisplay =
   | { kind: "sections"; noteId: string; title: string; count: number }
   | { kind: "references"; noteId: string; title: string; notes: number; files: number; links: number; inaccessible: number; more: boolean }
   | { kind: "attachment"; noteId: string; title: string; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
+  | { kind: "reference_file"; noteId: string | null; title: string | null; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
   | { kind: "failed"; reason: ChatFailedReason };
 
 export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", end: "end" } as const;

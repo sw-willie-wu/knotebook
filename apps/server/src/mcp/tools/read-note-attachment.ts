@@ -1,7 +1,7 @@
 /** "No such file", "not a type the site reads", "can't read it through this note" and "formats not known yet" share one sentence, so existence and file type aren't leaked; `not_extracted` is reachable only after the permission checks. */
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { SECTION_ID_RE, partId, readSpaceItemPart, readUploadPart } from "../../extraction/read-text.js";
+import { SECTION_ID_RE, partId, readSpaceItemPart, readUploadPart, type ReadPartResult } from "../../extraction/read-text.js";
 import { NOTE_ID } from "../../notes/schemas.js";
 import { MCP_SECTION_CHARS, MCP_TEXT_MAX, truncateCodeUnits, truncateText } from "../limits.js";
 import { authorizeNoteRead } from "../note-read.js";
@@ -68,7 +68,7 @@ export const readNoteAttachmentOutput = {
 
 const FILE_NOT_FOUND_MESSAGE =
   "No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be one you can read through this note.";
-const ONE_FILE_MESSAGE = "Give either `upload_id` or `space_item_id`, not both.";
+export const ONE_FILE_MESSAGE = "Give either `upload_id` or `space_item_id`, not both.";
 const PART_NOT_FOUND_MESSAGE = "This file has no part with that id. Omit `section_id` to start at the first part, then follow `nextSectionId`.";
 const NO_PARTS_MESSAGE = "This file has no extracted parts.";
 const GENERIC_REASON = "The extractor could not read this file.";
@@ -82,8 +82,6 @@ const REASONS: Record<string, string> = {
   timeout: "The time limit ran out before any content was extracted.",
   worker_killed: "The extractor's worker was stopped by its memory or time limit.",
 };
-
-const notFound = () => toolError("not_found", FILE_NOT_FOUND_MESSAGE);
 
 function notExtracted(status: "pending" | "failed" | "unsupported", errorCode: string | null): CallToolResult {
   if (status === "pending") return toolError("not_extracted", "The text of this file has not been extracted yet.", { status });
@@ -114,19 +112,22 @@ export async function readNoteAttachment(args: ReadNoteAttachmentArgs, ctx: McpT
   const r = args.upload_id !== undefined
     ? await readUploadPart(ctx.db, { userId: ctx.userId, noteId, uploadId: args.upload_id }, opts, formats)
     : await readSpaceItemPart(ctx.db, { userId: ctx.userId, itemId: args.space_item_id!, via: { noteId } }, opts, formats);
+  return attachmentReadResult(r, { idKey: args.upload_id !== undefined ? "uploadId" : "spaceItemId", offset: args.offset ?? 0 });
+}
 
-  if (r.kind === "not_found") return notFound();
+export function attachmentReadResult(r: ReadPartResult, o: { idKey: "uploadId" | "spaceItemId"; offset: number; notFoundMessage?: string }): CallToolResult {
+  if (r.kind === "not_found") return toolError("not_found", o.notFoundMessage ?? FILE_NOT_FOUND_MESSAGE);
   if (r.kind === "not_extracted") return notExtracted(r.status, r.errorCode);
   if (r.kind === "section_not_found") return toolError("section_not_found", r.requested ? PART_NOT_FOUND_MESSAGE : NO_PARTS_MESSAGE);
 
   const { file, part } = r;
-  const offset = args.offset ?? 0;
+  const offset = o.offset;
   // `truncateCodeUnits` never splits a surrogate pair, so `nextOffset` is `offset + length actually returned`, not `+ MCP_SECTION_CHARS`.
   const page = truncateCodeUnits(part.text.slice(offset), MCP_SECTION_CHARS);
   const label = truncateText(part.label, MCP_TEXT_MAX).text;
   return toolResult({
     attachment: {
-      ...(args.upload_id !== undefined ? { uploadId: file.id } : { spaceItemId: file.id }),
+      [o.idKey]: file.id,
       name: truncateText(file.name, MCP_TEXT_MAX).text,
       mimeType: file.mime,
       status: r.status,
