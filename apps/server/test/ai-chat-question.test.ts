@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { asc, count, eq } from "drizzle-orm";
 import type { ChatConversationDto, ChatEndEvent, NoteReferenceDto } from "@knotebook/shared";
 import { QUESTION_LINE, REFERENCES_INTRO } from "../src/ai/chat/context.js";
-import { CLOSING_MESSAGE, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
+import { CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
 import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
 import { encryptApiKey } from "../src/ai/crypto.js";
 import { createAiRuntime } from "../src/ai/runtime.js";
@@ -12,10 +12,13 @@ import { aiConversationReferences, aiConversations, aiMessages, aiModels, aiProv
 import type { Limiters } from "../src/http/limiters.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { SiteLimits } from "../src/site-limits/store.js";
+import { chatApp } from "./ai-chat-helpers.js";
 import { getContent, seedTokenForUser } from "./editing-helpers.js";
-import { cookieOf, seedUser, type SeededUser } from "./group-helpers.js";
+import { insertLibraryFile, PDF } from "./extraction-helpers.js";
+import { cookieOf, seedNote, seedUser, type SeededUser } from "./group-helpers.js";
 import { buildCollabTestApp, buildTestApp } from "./helpers.js";
 import { callTool } from "./mcp-folder-helpers.js";
+import { seedLibraryFileWithText } from "./reference-text-helpers.js";
 import { seedIndexedNote } from "./search-helpers.js";
 import type { Blk } from "./search-doc.js";
 import { c, callReply, emptyReply, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./unit/chat-upstream-fake.js";
@@ -609,6 +612,64 @@ describe("step 0: the conversation's references", () => {
     const second = s.requests()[1]!;
     expect(second.messages.slice(0, -1).map(m => String(m.content)).some(t => t.includes(REFERENCES_INTRO))).toBe(false);
     expect(second.messages.slice(1, 3)).toEqual([{ role: "user", content: "first question" }, { role: "assistant", content: "answer one" }]);
+  });
+});
+
+describe("files and links in the conversation's references", () => {
+  type Chat = Awaited<ReturnType<typeof chatApp>>;
+  const addItems = async (s: Chat, u: SeededUser, conv: string, targets: unknown[]) => {
+    const res = await s.call(u, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { references: NoteReferenceDto[] }).references;
+  };
+
+  it("step 0 lists the note, the file and the link for the model and counts each kind", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const mine = await seedNote(s.ctx.db, { ownerId: alice.id }, { title: "Mine" });
+    const file = await insertLibraryFile(s.ctx.db, { ownerId: alice.id }, { fileName: "report.pdf" });
+    const [link] = await s.ctx.db.insert(spaceItems).values({ ownerId: alice.id, kind: "link", url: "https://example.com/page", title: "Example page" }).returning({ id: spaceItems.id });
+    const conv = await s.create(alice);
+    const refs = await addItems(s, alice, conv, [{ kind: "item", itemId: link!.id }, { kind: "item", itemId: file }, { kind: "note", noteId: mine.id }]);
+    const from = s.up.requests.length;
+    const { events } = await s.ask(alice, conv, "what is here?");
+    expect(events[1]).toEqual({ event: "tool", data: { step: 0, display: { kind: "conversation_references", notes: 1, files: 1, links: 1, inaccessible: 0, more: false } } });
+    const user = lastUser(s.up.requests[from]!).split("\n");
+    expect(user[0]).toBe(REFERENCES_INTRO);
+    expect(JSON.parse(user[1]!)).toEqual([
+      { referenceId: refs[0]!.id, kind: "note", accessible: true, noteId: mine.id, title: "Mine" },
+      { referenceId: refs[1]!.id, kind: "file", accessible: true, itemId: file, fileName: "report.pdf", mime: PDF, size: 1234 },
+      { referenceId: refs[2]!.id, kind: "link", accessible: true, itemId: link!.id, url: "https://example.com/page", title: "Example page" },
+    ]);
+  });
+
+  it("a question reads a file of the conversation's references with only space_item_id; the answer lists no source", async () => {
+    const s = await chatApp({ extractor: true });
+    const alice = await seedUser(s.ctx.db);
+    const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "personal page" }], { fileName: "mine.pdf" });
+    const conv = await s.create(alice);
+    await addItems(s, alice, conv, [{ kind: "item", itemId: file }]);
+    s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("read_note_attachment", { space_item_id: file }) : textReply("read it")));
+    const from = s.up.requests.length;
+    const { events } = await s.ask(alice, conv, "what does my file say?");
+    expect(events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect(events.find(e => e.event === "tool" && e.data.step === 1)!.data.display).toEqual({ kind: "reference_file", noteId: null, title: null, fileName: "mine.pdf", readable: true });
+    const [content] = toolMessages(s.up.requests[from + 1]!);
+    expect(JSON.parse(content!)).toMatchObject({ attachment: { spaceItemId: file, name: "mine.pdf" }, part: { text: "personal page" } });
+    const answer = ((await s.call(alice, "GET", `/api/ai/chat/conversations/${conv}`)).json() as ChatConversationDto).messages.at(-1)!;
+    expect(answer).toMatchObject({ role: "assistant", text: "read it", sources: [], unavailableSources: 0 });
+  });
+
+  it("a file in another of the asker's conversations is not_found from this one", async () => {
+    const s = await chatApp({ extractor: true });
+    const alice = await seedUser(s.ctx.db);
+    const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "personal page" }], { fileName: "mine.pdf" });
+    const conv = await s.create(alice);
+    await addItems(s, alice, await s.create(alice), [{ kind: "item", itemId: file }]);
+    s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("read_note_attachment", { space_item_id: file }) : textReply("can't read it")));
+    const from = s.up.requests.length;
+    expect((await s.ask(alice, conv, "what does my file say?")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect(toolMessages(s.up.requests[from + 1]!)).toEqual([refusalContent("not_found", CONVERSATION_FILE_NOT_FOUND_MESSAGE)]);
   });
 });
 

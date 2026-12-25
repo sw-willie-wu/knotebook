@@ -1,10 +1,13 @@
 import type http from "node:http";
+import { onTestFinished } from "vitest";
 import { eq } from "drizzle-orm";
 import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
+import type { AppConfig } from "../src/config.js";
 import { aiConversations, aiModels, aiProviders, siteSettings } from "../src/db/schema.js";
 import type { Limiters } from "../src/http/limiters.js";
 import { cookieOf, seedUser, type SeededUser } from "./group-helpers.js";
-import { buildCollabTestApp } from "./helpers.js";
+import { buildCollabTestApp, testConfig } from "./helpers.js";
+import { startFakeExtractor } from "./helpers/fake-extractor.js";
 import { c, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./unit/chat-upstream-fake.js";
 
 export type ChatEvent = { event: string; data: Record<string, unknown> };
@@ -19,11 +22,21 @@ export function parseChatSse(body: string): ChatEvent[] {
 }
 
 /** A collab app with chat turned on, a checked model on a fake upstream, and an admin to change site limits. */
-export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTimeoutMs?: number } = {}) {
+export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTimeoutMs?: number; extractor?: boolean } = {}) {
+  let config: AppConfig | undefined;
+  if (o.extractor) {
+    const fake = await startFakeExtractor();
+    onTestFinished(async () => {
+      await fake.close();
+    });
+    config = { ...testConfig, extractor: { url: fake.url, secret: fake.secret } };
+  }
   const ctx = await buildCollabTestApp({
     ...(o.limiters ? { limiters: o.limiters } : {}),
     ...(o.storageLockTimeoutMs !== undefined ? { storageLockTimeoutMs: o.storageLockTimeoutMs } : {}),
+    ...(config ? { config } : {}),
   });
+  if (o.extractor) await ctx.app.extraction.health()!.checkNow();
   let model: ChatModel = (_b, res) => writeSse(res, textReply("ok"));
   let base = 0;
   const up = await startFakeUpstream((b, res, n) => model(b, res, n - base));

@@ -2,7 +2,7 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import type { ChatEndCode, ChatMessageStatus } from "@knotebook/shared";
 import type { Tx } from "../../../db/tx.js";
-import { aiConversationReferences, aiConversations, aiMessages } from "../../../db/schema.js";
+import { aiConversationReferences, aiConversations, aiMessages, spaceItems } from "../../../db/schema.js";
 import { accessQuery, noteAccessFromRow } from "../../../notes/service.js";
 
 // Callers hold the asker's one question at a time, so no other write takes the same seq; the unique index is the last guard.
@@ -46,27 +46,37 @@ export async function lockAiConversationsInTx(tx: Tx, userId: string, lockTimeou
   await tx.execute(sql`set local lock_timeout to default`);
 }
 
-export type CreateAiConversationResult = { kind: "ok"; id: string } | { kind: "limit" };
+export type CreateAiConversationResult = { kind: "ok"; id: string } | { kind: "limit" } | { kind: "note_not_found" };
 
-/** Counted under the per-user lock, so two creates at once can't both pass the limit. A lowered limit only blocks new conversations. */
-export async function createAiConversationInTx(tx: Tx, c: { userId: string; limit: number; lockTimeoutMs: number }): Promise<CreateAiConversationResult> {
+/**
+ * Counted under the per-user lock, so two creates at once can't both pass the limit. A lowered limit only blocks new conversations.
+ * `noteId` is a lowercased UUID or null; a note the asker can't read now fails exactly like a missing one, before the limit is looked at.
+ */
+export async function createAiConversationInTx(
+  tx: Tx,
+  c: { userId: string; limit: number; lockTimeoutMs: number; noteId: string | null },
+): Promise<CreateAiConversationResult> {
   await lockAiConversationsInTx(tx, c.userId, c.lockTimeoutMs);
+  if (c.noteId !== null && noteAccessFromRow((await accessQuery(tx, c.userId, c.noteId))[0], c.userId).role === "none") return { kind: "note_not_found" };
   const [row] = await tx.select({ n: count() }).from(aiConversations).where(eq(aiConversations.userId, c.userId));
   if (row!.n >= c.limit) return { kind: "limit" };
   const [created] = await tx.insert(aiConversations).values({ userId: c.userId }).returning({ id: aiConversations.id });
+  // A new conversation has no references and the reference limit is at least 10, so there is nothing to count here.
+  if (c.noteId !== null) await tx.insert(aiConversationReferences).values({ conversationId: created!.id, targetNoteId: c.noteId });
   return { kind: "ok", id: created!.id };
 }
 
-export type AddConversationNoteReferencesResult = { kind: "ok" } | { kind: "conversation_not_found" } | { kind: "note_not_found" } | { kind: "limit" };
+export type AddConversationReferencesResult = { kind: "ok" } | { kind: "conversation_not_found" } | { kind: "note_not_found" } | { kind: "item_not_found" } | { kind: "limit" };
 
 /**
- * `noteIds` are lowercased UUIDs without repeats. The conversation row is locked first, so two adds at once count each other's rows.
- * A note the asker can't read now fails exactly like a missing one. Adding references doesn't touch `updated_at`: the list is ordered by the last message.
+ * `noteIds` and `itemIds` are lowercased UUIDs without repeats, not both empty. The conversation row is locked first, so two adds at once count each other's rows.
+ * A note the asker can't read now fails exactly like a missing one; an item that isn't in the asker's personal library (a group library's, someone else's) fails exactly like a missing one.
+ * Adding references doesn't touch `updated_at`: the list is ordered by the last message.
  */
-export async function addConversationNoteReferencesInTx(
+export async function addConversationReferencesInTx(
   tx: Tx,
-  r: { userId: string; conversationId: string; noteIds: readonly string[]; limit: number },
-): Promise<AddConversationNoteReferencesResult> {
+  r: { userId: string; conversationId: string; noteIds: readonly string[]; itemIds: readonly string[]; limit: number },
+): Promise<AddConversationReferencesResult> {
   const [conversation] = await tx
     .select({ id: aiConversations.id })
     .from(aiConversations)
@@ -76,16 +86,27 @@ export async function addConversationNoteReferencesInTx(
   for (const noteId of r.noteIds) {
     if (noteAccessFromRow((await accessQuery(tx, r.userId, noteId))[0], r.userId).role === "none") return { kind: "note_not_found" };
   }
+  if (r.itemIds.length > 0) {
+    // Key share: an item deleted after this check waits for this transaction, and its cascade then removes the new row.
+    const owned = await tx
+      .select({ id: spaceItems.id })
+      .from(spaceItems)
+      .where(and(inArray(spaceItems.id, [...r.itemIds]), eq(spaceItems.ownerId, r.userId)))
+      .for("key share");
+    if (owned.length !== r.itemIds.length) return { kind: "item_not_found" };
+  }
   const [stored] = await tx.select({ n: count() }).from(aiConversationReferences).where(eq(aiConversationReferences.conversationId, r.conversationId));
-  const present = await tx
-    .select({ noteId: aiConversationReferences.targetNoteId })
-    .from(aiConversationReferences)
-    .where(and(eq(aiConversationReferences.conversationId, r.conversationId), inArray(aiConversationReferences.targetNoteId, [...r.noteIds])));
-  const added = r.noteIds.length - present.length;
+  const inConversation = eq(aiConversationReferences.conversationId, r.conversationId);
+  const presentNotes = r.noteIds.length === 0 ? [] : await tx.select({ id: aiConversationReferences.id }).from(aiConversationReferences).where(and(inConversation, inArray(aiConversationReferences.targetNoteId, [...r.noteIds])));
+  const presentItems = r.itemIds.length === 0 ? [] : await tx.select({ id: aiConversationReferences.id }).from(aiConversationReferences).where(and(inConversation, inArray(aiConversationReferences.targetItemId, [...r.itemIds])));
+  const added = r.noteIds.length - presentNotes.length + r.itemIds.length - presentItems.length;
   if (stored!.n + added > r.limit) return { kind: "limit" };
   await tx
     .insert(aiConversationReferences)
-    .values(r.noteIds.map(noteId => ({ conversationId: r.conversationId, targetNoteId: noteId })))
+    .values([
+      ...r.noteIds.map(noteId => ({ conversationId: r.conversationId, targetNoteId: noteId })),
+      ...r.itemIds.map(itemId => ({ conversationId: r.conversationId, targetItemId: itemId })),
+    ])
     .onConflictDoNothing();
   return { kind: "ok" };
 }
