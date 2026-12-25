@@ -710,6 +710,74 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
     expect(JSON.stringify({ ...result, upstreamFailure: { ...f, error: undefined } })).not.toContain("NOTE-TEXT-ECHO");
   });
 
+  describe("an error object inside a 200 stream", () => {
+    const ERR = { error: { message: "rate limited", type: "rate_limit_error", code: "429" } };
+    const run = async (events: unknown[]) => {
+      const up = await startFakeUpstream((_b, res) => writeSse(res, events, { done: false }));
+      const sent: unknown[] = [];
+      const input = base(up.baseUrl, { emit: e => sent.push(e) });
+      const result = await runChatLoop(input);
+      return { result, up, sent, exec: input.executor as MockExecutor };
+    };
+    const expectUpstreamError = ({ result, up }: Awaited<ReturnType<typeof run>>) => {
+      expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "", steps: 1 });
+      expect(result.upstreamFailure).toMatchObject({ status: 200, bodyLength: JSON.stringify(ERR).length });
+      expect(result.upstreamFailure!.requestChars).toBe(up.raw[0]!.length);
+      expect(result.upstreamFailure!.error).toBeInstanceOf(UpstreamError);
+      expect(up.requests).toHaveLength(1);
+      expect(JSON.stringify({ ...result, upstreamFailure: { ...result.upstreamFailure, error: undefined } })).not.toContain("rate limited");
+    };
+
+    it("as the first line → upstream_error with an empty answer, no re-send and no event", async () => {
+      const r = await run([ERR]);
+      expectUpstreamError(r);
+      expect(r.sent).toEqual([]);
+    });
+
+    it("after some text → the same; the streamed delta is the only event and the stored answer is empty", async () => {
+      const r = await run([c({ content: "partial" }), ERR]);
+      expectUpstreamError(r);
+      expect(r.sent).toEqual([{ type: "delta", step: 1, text: "partial" }]);
+      expect(JSON.stringify(r.sent)).not.toContain("rate limited");
+    });
+
+    it("after a whole tool call with no finish reason → the same; the call is not run and no tool event is sent", async () => {
+      const r = await run([c({ tool_calls: [{ index: 0, id: "t1", type: "function", function: { name: "list_notes", arguments: "{}" } }] }), ERR]);
+      expectUpstreamError(r);
+      expect(r.exec.run).not.toHaveBeenCalled();
+      expect(r.sent.filter(e => (e as { type: string }).type === "tool")).toEqual([]);
+    });
+
+    it("a long error line counts in bodyLength after the cut, as an HTTP error body does", async () => {
+      const { result } = await run([{ error: { message: "x".repeat(3_000) } }]);
+      expect(result.upstreamFailure).toMatchObject({ status: 200, bodyLength: 2_048 + "...(truncated)".length });
+    });
+
+    it("an error object in a chunk that also has a choice with finish reason \"error\" (a documented gateway behaviour) → the same upstream_error; that finish reason is not used", async () => {
+      const doc = { id: "chunk-1", object: "chat.completion.chunk", created: 1, model: "m", error: { code: 429, message: "Rate limit exceeded" }, choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }] };
+      const up = await startFakeUpstream((_b, res) => writeSse(res, [c({ content: "partial" }), doc]));
+      const sent: unknown[] = [];
+      const result = await runChatLoop(base(up.baseUrl, { emit: e => sent.push(e) }));
+      expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
+      expect(result.upstreamFailure).toMatchObject({ status: 200, bodyLength: JSON.stringify(doc).length });
+      expect(up.requests).toHaveLength(1);
+      expect(sent).toEqual([{ type: "delta", step: 1, text: "partial" }]);
+      expect(JSON.stringify({ ...result, upstreamFailure: { ...result.upstreamFailure, error: undefined } })).not.toContain("Rate limit exceeded");
+    });
+
+    it("a line whose error is null and that has no choices is skipped", async () => {
+      const up = await startFakeUpstream((_b, res) => writeSse(res, [{ error: null }, c({ content: "ok" }, "stop")]));
+      expect(await runChatLoop(base(up.baseUrl))).toMatchObject({ status: "complete", answer: "ok" });
+    });
+
+    it("a chunk with choices and an error key set to null is a normal chunk", async () => {
+      const up = await startFakeUpstream((_b, res) => writeSse(res, [{ choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }], error: null }]));
+      const result = await runChatLoop(base(up.baseUrl));
+      expect(result).toMatchObject({ status: "complete", answer: "ok" });
+      expect(result.upstreamFailure).toBeUndefined();
+    });
+  });
+
   it("a refused connection → upstream_error with no status and no body length", async () => {
     const closed = await new Promise<string>(resolve => {
       const s = createServer();

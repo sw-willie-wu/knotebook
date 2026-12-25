@@ -1,0 +1,4 @@
+data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}],"error":null}
+
+data: [DONE]
+

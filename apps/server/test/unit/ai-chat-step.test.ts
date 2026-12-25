@@ -224,6 +224,82 @@ const recordedContent = (label: string, n = 1) =>
     .filter((s): s is string => typeof s === "string")
     .join("");
 
+const ERR = '{"error":{"message":"rate limited","type":"rate_limit_error","code":"429"}}';
+
+describe("an error object inside a 200 stream", () => {
+  async function failing(file: string) {
+    const up = await startFakeUpstream((_b, res) => writeFixture(res, file));
+    const texts: string[] = [];
+    let toolCallSignals = 0;
+    const err = await streamChatStep(opts(up.baseUrl, { onText: t => texts.push(t), onToolCall: () => toolCallSignals++ })).then(() => null, (e: unknown) => e);
+    return { err, texts, toolCallSignals };
+  }
+
+  it("as the first line → UpstreamError, status 200, the line's JSON as the body; nothing was streamed", async () => {
+    const { err, texts, toolCallSignals } = await failing("error-first.sse");
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).toMatchObject({ status: 200, upstreamBody: ERR });
+    expect([texts, toolCallSignals]).toEqual([[], 0]);
+  });
+
+  it("a 3,000-character error line is carried cut to 2,048 characters plus the marker, like an HTTP error body", async () => {
+    const line = JSON.stringify({ error: { message: "x".repeat(3_000) } });
+    const up = await startFakeUpstream((_b, res) => { res.writeHead(200, { "content-type": "text/event-stream" }); res.end(`data: ${line}\n\n`); });
+    const err = await streamChatStep(opts(up.baseUrl)).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect((err as UpstreamError).upstreamBody).toBe(line.slice(0, 2_048) + "...(truncated)");
+    expect((err as UpstreamError).upstreamBody).not.toContain(line.slice(2_048));
+  });
+
+  it("after some text → the same error; the text had been streamed", async () => {
+    const { err, texts } = await failing("error-after-text.sse");
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).toMatchObject({ status: 200, upstreamBody: ERR });
+    expect(texts).toEqual(["partial"]);
+  });
+
+  it("after a tool call → the same error; the call had been signalled once", async () => {
+    const { err, toolCallSignals } = await failing("error-after-call.sse");
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).toMatchObject({ status: 200, upstreamBody: ERR });
+    expect(toolCallSignals).toBe(1);
+  });
+
+  it("a chunk with choices and an error set to null is a normal chunk", async () => {
+    const { out } = await step("choices-with-null-error.sse");
+    expect(out).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null });
+  });
+
+  it("a line whose error is null and that has no choices is skipped like any chunk without a choice", async () => {
+    const up = await startFakeUpstream((_b, res) => writeSse(res, [{ error: null }, c({ content: "ok" }, "stop")]));
+    expect(await streamChatStep(opts(up.baseUrl))).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null });
+  });
+
+  it("an error object next to empty choices is an error", async () => {
+    const line = { choices: [], error: { message: "rate limited" } };
+    const up = await startFakeUpstream((_b, res) => writeSse(res, [line]));
+    await expect(streamChatStep(opts(up.baseUrl))).rejects.toMatchObject({ name: "UpstreamError", status: 200, upstreamBody: JSON.stringify(line) });
+  });
+
+  it.each([["a string", "boom"], ["false", false], ["an empty string", ""]])("an error that is %s is still an error, since only null is ordinary", async (_what, error) => {
+    const line = { error };
+    const up = await startFakeUpstream((_b, res) => writeSse(res, [line]));
+    await expect(streamChatStep(opts(up.baseUrl))).rejects.toMatchObject({ name: "UpstreamError", status: 200, upstreamBody: JSON.stringify(line) });
+  });
+
+  it("an error object in a chunk that also has a choice with finish reason \"error\" (a documented gateway behaviour) is an error; that finish reason is never returned", async () => {
+    const { err, texts } = await failing("error-in-chunk.sse");
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).toMatchObject({ status: 200, upstreamBody: '{"id":"chunk-1","object":"chat.completion.chunk","created":1,"model":"m","error":{"code":429,"message":"Rate limit exceeded"},"choices":[{"index":0,"delta":{"content":""},"finish_reason":"error"}]}' });
+    expect(texts).toEqual(["partial"]);
+  });
+
+  it("JSON that isn't an object is still skipped", async () => {
+    const up = await startFakeUpstream((_b, res) => writeSse(res, [5, "x", null, c({ content: "ok" }, "stop")]));
+    expect(await streamChatStep(opts(up.baseUrl))).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null });
+  });
+});
+
 describe("recorded responses (models A and B, one server)", () => {
   it.each(["a-check", "b-check"])("%s: reasoning arrives in both fields with the same text; read once, echoed as reasoning_content, never sent as text", async label => {
     const { out, texts } = await recorded(label);

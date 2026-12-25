@@ -45,7 +45,7 @@ export async function runToolCheck(o: { baseUrl: string; apiKey?: string; model:
       }
       throw new ToolCheckFailed(err instanceof UpstreamError ? err.status : undefined, err instanceof UpstreamError ? err.upstreamBody : undefined, err);
     }
-    // A 200 with no chat-completion chunk at all (an error object, a web page) is a failed request, not a model ignoring tools, so it keeps the earlier result.
+    // A 200 with no chat-completion chunk at all (a web page, an empty stream) is a failed request, not a model ignoring tools, so it keeps the earlier result.
     if (r.text === "" && r.calls.length === 0 && r.reasoning === null && r.finishReason === null) throw new ToolCheckFailed(200, undefined, undefined);
     return r;
   };

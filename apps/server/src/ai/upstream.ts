@@ -230,6 +230,7 @@ export interface ChatStepOpts {
 
 interface OpenAiChatChunk {
   choices?: Array<{ finish_reason?: unknown; delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; tool_calls?: unknown } }>;
+  error?: unknown;
 }
 interface RawToolCallDelta {
   index?: unknown;
@@ -276,6 +277,8 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
       } catch {
         continue;
       }
+      // Gateways can report a failure inside a 200 stream, some alongside a choices entry whose finish reason is "error".
+      if (chunk !== null && typeof chunk === "object" && chunk.error != null) throw new UpstreamError(res.status, truncateBody(payload));
       const choice = chunk?.choices?.[0];
       if (!choice) continue;
       if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;

@@ -76,16 +76,24 @@ describe("runToolCheck", () => {
   });
 
   it.each([
-    ["an error object", (res: http.ServerResponse) => writeSse(res, [{ error: { message: "boom" } }])],
-    ["a web page", (res: http.ServerResponse) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<html></html>"); }],
-  ])("a 200 with %s and no chat chunk on request 1 is an error, not a result", async (_what, write) => {
+    ["an error object", (res: http.ServerResponse) => writeSse(res, [{ error: { message: "boom" } }]), JSON.stringify({ error: { message: "boom" } })],
+    ["a web page", (res: http.ServerResponse) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<html></html>"); }, undefined],
+  ])("a 200 with %s and no chat chunk on request 1 is an error, not a result", async (_what, write, upstreamBody) => {
     const up = await startFakeUpstream((_b, res) => write(res));
-    await expect(check(up.baseUrl)).rejects.toMatchObject({ name: "ToolCheckFailed", status: 200 });
+    await expect(check(up.baseUrl)).rejects.toMatchObject({ name: "ToolCheckFailed", status: 200, upstreamBody });
+    expect(up.requests).toHaveLength(1);
   });
 
   it("a 200 with an error object on request 2 is an error, not a result", async () => {
     const up = await startFakeUpstream((_b, res, n) => writeSse(res, n === 1 ? callReply("ping", {}) : [{ error: { message: "boom" } }]));
     await expect(check(up.baseUrl)).rejects.toMatchObject({ name: "ToolCheckFailed", status: 200 });
+  });
+
+  it("an error object in a chunk that also has a choice with finish reason \"error\" on request 1 is a failure, not a result", async () => {
+    const doc = { id: "chunk-1", object: "chat.completion.chunk", created: 1, model: "m", error: { code: 429, message: "Rate limit exceeded" }, choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }] };
+    const up = await startFakeUpstream((_b, res) => writeSse(res, [doc]));
+    await expect(check(up.baseUrl)).rejects.toMatchObject({ name: "ToolCheckFailed", status: 200, upstreamBody: JSON.stringify(doc) });
+    expect(up.requests).toHaveLength(1);
   });
 
   it("a server that can't be reached is an error with no status", async () => {
