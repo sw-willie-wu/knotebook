@@ -66,7 +66,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("grouped by category into four groups (sign-in and attachment extraction items live elsewhere), the recent changes last", async () => {
+  it("grouped by category into seven groups (sign-in and attachment extraction items live elsewhere), the recent changes last", async () => {
     setup({ data: dto() });
     await loaded();
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -74,6 +74,9 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "Parse workers",
       "Rate limits",
       "Bulk transfer",
+      "AI chat: model calls",
+      "AI chat: reading notes",
+      "AI chat: storage",
       "Recent changes",
     ]);
     expect(screen.queryByText("Web sign-in lasts")).not.toBeInTheDocument();
@@ -87,7 +90,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "parseTimeoutMs",
       "parseQueueWaitMs",
     ]);
-    expect(block("Rate limits").getAllByRole("group")).toHaveLength(9);
+    expect(block("Rate limits").getAllByRole("group")).toHaveLength(10);
     expect(block("Bulk transfer").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
       "exportConcurrency",
       "exportMaxNotes",
@@ -96,6 +99,87 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "exportQueueWaitMs",
       "exportIdleMs",
     ]);
+    expect(block("AI chat: model calls").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
+      "aiChatMaxSteps",
+      "aiChatTimeoutMs",
+      "aiChatIdleMs",
+      "aiChatQuestionChars",
+      "aiChatStepTextChars",
+      "aiChatResponseBytes",
+      "aiChatHistoryChars",
+    ]);
+    expect(block("AI chat: reading notes").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
+      "aiChatMaxToolCalls",
+      "aiChatToolResultChars",
+      "aiChatListChars",
+      "aiChatReferencesListChars",
+      "aiChatSearchLimit",
+      "aiChatListNotesLimit",
+    ]);
+    expect(block("AI chat: storage").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
+      "aiChatConversationsPerUser",
+      "aiChatMessagesPerConversation",
+      "aiChatReferencesPerConversation",
+    ]);
+  });
+
+  it("AI chat rows: each count has its own unit, times are in seconds, the response size is in MiB, and the chat rate row shows its 10-minute window", async () => {
+    setup({ data: dto() });
+    await loaded();
+    expect(row("Steps per question").getByText("steps")).toBeInTheDocument();
+    expect(field("Time per question")).toHaveValue("240");
+    expect(row("Time per question").getByText("seconds")).toBeInTheDocument();
+    expect(field("Idle limit per step")).toHaveValue("60");
+    expect(row("Idle limit per step").getByText("seconds")).toBeInTheDocument();
+    expect(field("Response size per step")).toHaveValue("16");
+    expect(row("Response size per step").getByText("MiB")).toBeInTheDocument();
+    expect(row("Response size per step").getByText("Default 16 MiB · Range 4–64 MiB")).toBeInTheDocument();
+    expect(row("AI chat").getByText("Default 120 steps · Range 32–600 steps · per 10 minutes")).toBeInTheDocument();
+    for (const [label, unit] of [
+      ["Question length", "chars"],
+      ["Text per step", "chars"],
+      ["History sent with a question", "chars"],
+      ["Reads per question", "reads"],
+      ["Characters read per question", "chars"],
+      ["Characters per list", "chars"],
+      ["Characters of the reference list", "chars"],
+      ["Notes per search", "notes"],
+      ["Notes per list", "notes"],
+      ["Conversations per person", "conversations"],
+      ["Messages per conversation", "messages"],
+      ["References per conversation", "items"],
+    ] as const) {
+      expect(row(label).getByText(unit), label).toBeInTheDocument();
+    }
+  });
+
+  it("Chinese: the AI chat unit words", async () => {
+    await i18n.changeLanguage("zh-TW");
+    setup({ data: dto() });
+    await screen.findByLabelText("筆記大小上限", { selector: "input" });
+    const zhRow = (name: string) => within(screen.getByRole("group", { name }));
+    expect(zhRow("每題步數").getByText("預設 16 步 · 範圍 2–32 步")).toBeInTheDocument();
+    expect(zhRow("AI 對話").getByText("預設 120 步 · 範圍 32–600 步 · 每 10 分鐘")).toBeInTheDocument();
+    expect(zhRow("每題讀取次數").getByText("預設 24 次 · 範圍 2–120 次")).toBeInTheDocument();
+    expect(zhRow("題目長度").getByText("預設 4000 字 · 範圍 1000–8000 字")).toBeInTheDocument();
+    expect(zhRow("每次搜尋的篇數").getByText("預設 10 篇 · 範圍 1–50 篇")).toBeInTheDocument();
+    expect(zhRow("每人對話數").getByText("預設 200 條 · 範圍 10–500 條")).toBeInTheDocument();
+    expect(zhRow("每條對話的訊息數").getByText("預設 200 則 · 範圍 20–200 則")).toBeInTheDocument();
+    expect(zhRow("每條對話的參考資料").getByText("預設 200 項 · 範圍 10–200 項")).toBeInTheDocument();
+  });
+
+  it("server returns 409 limit_relation -> the sentence shows at the top of the AI chat model calls group", async () => {
+    setup({
+      data: dto(),
+      patch: () => res(409, { error: { code: "limit_relation", message: "relation" } }),
+    });
+    await loaded();
+    fireEvent.change(field("Idle limit per step"), { target: { value: "300" } });
+    fireEvent.click(block("AI chat: model calls").getByRole("button", { name: "Save" }));
+    const alert = await block("AI chat: model calls").findByRole("alert");
+    expect(alert).toHaveTextContent("The idle limit for a step can't be longer than the time per question.");
+    expect(alert).not.toHaveTextContent("relation");
+    expect(block("Rate limits").queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("every row shows its default and range; rate-limit rows add the window (per minute / per 10 minutes / per hour)", async () => {

@@ -1,0 +1,91 @@
+// Runs under READ COMMITTED: the statement after a lock takes a fresh snapshot, so it sees rows the previous holder committed.
+import { and, count, eq, inArray, sql } from "drizzle-orm";
+import type { ChatEndCode, ChatMessageStatus } from "@knotebook/shared";
+import type { Tx } from "../../../db/tx.js";
+import { aiConversationReferences, aiConversations, aiMessages } from "../../../db/schema.js";
+import { accessQuery, noteAccessFromRow } from "../../../notes/service.js";
+
+// Callers hold the asker's one question at a time, so no other write takes the same seq; the unique index is the last guard.
+const nextSeq = (conversationId: string) =>
+  sql<number>`(select coalesce(max(${aiMessages.seq}), 0) + 1 from ${aiMessages} where ${aiMessages.conversationId} = ${conversationId})`;
+
+/** `text` is already trimmed and within the question limit; `title` is used only when the conversation has none yet. */
+export async function insertUserMessageInTx(tx: Tx, m: { conversationId: string; text: string; title: string }): Promise<string> {
+  const [row] = await tx
+    .insert(aiMessages)
+    .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "user", text: m.text, status: "complete" })
+    .returning({ id: aiMessages.id });
+  // updated_at is what retention goes by, so a conversation being answered is never purged.
+  await tx
+    .update(aiConversations)
+    .set({ title: sql`coalesce(${aiConversations.title}, ${m.title})`, updatedAt: sql`now()` })
+    .where(eq(aiConversations.id, m.conversationId));
+  return row!.id;
+}
+
+/** A conversation deleted meanwhile fails the foreign key; callers report it as save_failed. */
+export async function insertAssistantMessageInTx(
+  tx: Tx,
+  m: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[] },
+): Promise<string> {
+  const [row] = await tx
+    .insert(aiMessages)
+    .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "assistant", text: m.text, status: m.status, code: m.code, sourceNoteIds: [...m.sourceNoteIds] })
+    .returning({ id: aiMessages.id });
+  await tx.update(aiConversations).set({ updatedAt: sql`now()` }).where(eq(aiConversations.id, m.conversationId));
+  return row!.id;
+}
+
+/** A lock timeout throws 55P03; callers map it to 409 server_busy. */
+export async function lockAiConversationsInTx(tx: Tx, userId: string, lockTimeoutMs: number): Promise<void> {
+  if (!Number.isInteger(lockTimeoutMs) || lockTimeoutMs <= 0) {
+    throw new Error(`lockAiConversationsInTx: lockTimeoutMs must be a positive integer (got ${lockTimeoutMs})`);
+  }
+  await tx.execute(sql`select set_config('lock_timeout', ${`${lockTimeoutMs}ms`}::text, true)`);
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai-conversations:' || ${userId}::text, 0))`);
+  await tx.execute(sql`set local lock_timeout to default`);
+}
+
+export type CreateAiConversationResult = { kind: "ok"; id: string } | { kind: "limit" };
+
+/** Counted under the per-user lock, so two creates at once can't both pass the limit. A lowered limit only blocks new conversations. */
+export async function createAiConversationInTx(tx: Tx, c: { userId: string; limit: number; lockTimeoutMs: number }): Promise<CreateAiConversationResult> {
+  await lockAiConversationsInTx(tx, c.userId, c.lockTimeoutMs);
+  const [row] = await tx.select({ n: count() }).from(aiConversations).where(eq(aiConversations.userId, c.userId));
+  if (row!.n >= c.limit) return { kind: "limit" };
+  const [created] = await tx.insert(aiConversations).values({ userId: c.userId }).returning({ id: aiConversations.id });
+  return { kind: "ok", id: created!.id };
+}
+
+export type AddConversationNoteReferencesResult = { kind: "ok" } | { kind: "conversation_not_found" } | { kind: "note_not_found" } | { kind: "limit" };
+
+/**
+ * `noteIds` are lowercased UUIDs without repeats. The conversation row is locked first, so two adds at once count each other's rows.
+ * A note the asker can't read now fails exactly like a missing one. Adding references doesn't touch `updated_at`: the list is ordered by the last message.
+ */
+export async function addConversationNoteReferencesInTx(
+  tx: Tx,
+  r: { userId: string; conversationId: string; noteIds: readonly string[]; limit: number },
+): Promise<AddConversationNoteReferencesResult> {
+  const [conversation] = await tx
+    .select({ id: aiConversations.id })
+    .from(aiConversations)
+    .where(and(eq(aiConversations.id, r.conversationId), eq(aiConversations.userId, r.userId)))
+    .for("update");
+  if (conversation === undefined) return { kind: "conversation_not_found" };
+  for (const noteId of r.noteIds) {
+    if (noteAccessFromRow((await accessQuery(tx, r.userId, noteId))[0], r.userId).role === "none") return { kind: "note_not_found" };
+  }
+  const [stored] = await tx.select({ n: count() }).from(aiConversationReferences).where(eq(aiConversationReferences.conversationId, r.conversationId));
+  const present = await tx
+    .select({ noteId: aiConversationReferences.targetNoteId })
+    .from(aiConversationReferences)
+    .where(and(eq(aiConversationReferences.conversationId, r.conversationId), inArray(aiConversationReferences.targetNoteId, [...r.noteIds])));
+  const added = r.noteIds.length - present.length;
+  if (stored!.n + added > r.limit) return { kind: "limit" };
+  await tx
+    .insert(aiConversationReferences)
+    .values(r.noteIds.map(noteId => ({ conversationId: r.conversationId, targetNoteId: noteId })))
+    .onConflictDoNothing();
+  return { kind: "ok" };
+}

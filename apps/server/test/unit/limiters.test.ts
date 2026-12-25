@@ -1,4 +1,4 @@
-/** #397: `http/limiters.ts`: merging limiters, and the 9 tunable limiters read `siteLimits`. */
+/** #397: `http/limiters.ts`: merging limiters, and the 10 tunable limiters read `siteLimits`. */
 import { describe, expect, it } from "vitest";
 import { SITE_LIMIT_KEYS, type SiteLimitKey } from "@knotebook/shared";
 import { FixedWindowLimiter } from "../../src/http/rate-limit.js";
@@ -7,7 +7,7 @@ import { SiteLimits } from "../../src/site-limits/store.js";
 import { testConfig } from "../helpers.js";
 
 const EXPECTED_KEYS = [
-  "ai", "authorize", "avatarRefresh", "bearerMiss", "collabToken", "comment", "commentRead", "contentRead", "dcr", "edit", "favorite", "folder", "oidcCallback", "oidcLogin",
+  "ai", "aiChat", "authorize", "avatarRefresh", "bearerMiss", "collabToken", "comment", "commentRead", "contentRead", "dcr", "edit", "favorite", "folder", "oidcCallback", "oidcLogin",
   "oneTimeLinkAttempt", "oneTimeLinkMiss", "patCreate", "personalAiAction", "publicLink", "publicMiss", "publicNote", "publicUpload", "publicWidth",
   "register", "search", "slugPatch", "tag", "tokenEndpoint", "tokenRead", "tokenRename", "tokenWrite", "transferExport", "transferWrite",
   "upload", "userSuggest",
@@ -35,8 +35,8 @@ describe("mergeLimiters", () => {
     const b = base();
     expect(mergeLimiters(b)).toBe(b);
   });
-  it("all 35 keys are present", () => {
-    expect(EXPECTED_KEYS).toHaveLength(35);
+  it("all 36 keys are present", () => {
+    expect(EXPECTED_KEYS).toHaveLength(36);
     expect(Object.keys(mergeLimiters(base(), {})).sort()).toEqual(EXPECTED_KEYS);
     expect(Object.keys(mergeLimiters(base(), { edit: undefined })).sort()).toEqual(EXPECTED_KEYS);
   });
@@ -49,11 +49,11 @@ describe("tunable limiters", () => {
     expect(adj.upload.currentLimit()).toBe(120);
     expect(adj.tokenRead.currentLimit()).toBe(300);
   });
-  it("all 9 keys match the rate* entries of the registry", () => {
-    expect(ADJUSTABLE_LIMITER_KEYS).toHaveLength(9);
+  it("all 10 keys match the rate* entries of the registry", () => {
+    expect(ADJUSTABLE_LIMITER_KEYS).toHaveLength(10);
     const adj = buildAdjustableLimiters(SiteLimits.defaults({ machine: testConfig.machine }));
     const rateKeys = SITE_LIMIT_KEYS.filter(k => k.startsWith("rate"));
-    expect(rateKeys).toHaveLength(9);
+    expect(rateKeys).toHaveLength(10);
     expect(Object.keys(adj).sort()).toEqual([...ADJUSTABLE_LIMITER_KEYS].sort());
   });
   it("the mapping from limiter name to registry key is pinned one by one (stub siteLimits returns a different value for each key)", () => {
@@ -61,7 +61,7 @@ describe("tunable limiters", () => {
     const adj = buildAdjustableLimiters(stub);
     const expected: Record<keyof typeof adj, SiteLimitKey> = {
       tokenRead: "rateTokenRead", tokenWrite: "rateTokenWrite", contentRead: "rateContentRead", edit: "rateEdit", search: "rateSearch",
-      upload: "rateUpload", ai: "rateAi", transferExport: "rateTransferExport", transferWrite: "rateTransferWrite",
+      upload: "rateUpload", ai: "rateAi", transferExport: "rateTransferExport", transferWrite: "rateTransferWrite", aiChat: "rateAiChat",
     };
     for (const name of ADJUSTABLE_LIMITER_KEYS) {
       expect(adj[name].currentLimit(), name).toBe(SITE_LIMIT_KEYS.indexOf(expected[name]) + 1000);

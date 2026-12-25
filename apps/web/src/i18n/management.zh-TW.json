@@ -249,7 +249,10 @@
         "rateLimits": "速率限制",
         "bulkTransfer": "批次讀寫",
         "attachmentExtraction": "附件內文抽取",
-        "signIn": "登入期限與 token"
+        "signIn": "登入期限與 token",
+        "aiChatModel": "AI 對話：模型呼叫",
+        "aiChatReading": "AI 對話：讀取筆記",
+        "aiChatStorage": "AI 對話：保存"
       },
       "items": {
         "uploadMaxBytes": {
@@ -316,6 +319,10 @@
           "label": "批次寫回次數",
           "description": "每人批次寫回的次數上限。"
         },
+        "rateAiChat": {
+          "label": "AI 對話",
+          "description": "每個人能用的模型步數。調高讓一個人連續問更多題，費用與負載落在站台設定的模型服務；讀取仍受讀取與搜尋上限約束。調低時較快要等，進行中的一題用完時會停下、沒有回答。"
+        },
         "exportConcurrency": {
           "label": "同時打包數",
           "description": "同時打包的批次下載數。其他下載在伺服器排隊等候。建議不要超過 CPU 核心數。"
@@ -342,7 +349,7 @@
         },
         "extractFileMaxBytes": {
           "label": "抽取的檔案大小上限",
-          "description": "超過這個大小的附件不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
+          "description": "超過這個大小的檔案不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
         },
         "extractMaxPages": {
           "label": "每份檔案的頁數上限",
@@ -363,6 +370,70 @@
         "apiTokensPerUser": {
           "label": "每人有效 API token 上限",
           "description": "每人最多可持有幾個有效的 API token。調低不會撤銷既有 token。"
+        },
+        "aiChatMaxSteps": {
+          "label": "每題步數",
+          "description": "模型每題最多來回幾次；一步只讀一項的模型，這決定一題能讀幾篇（一步讀很多項的模型先擋到的是每題讀取次數與時間）。每多一步較慢，每一步都把這一題到目前為止的輸入整份再送一次，模型服務處理的 token 總量跟著增加，輸入也多約 300 token（16 步約多 5,000、32 步約多 10,000），讀取的總量仍受「每題讀取的字元」限制。"
+        },
+        "aiChatTimeoutMs": {
+          "label": "每題總時間",
+          "description": "一題最長跑多久。時間到時，正在寫回答就留下已寫的部分；還在讀取就沒有回答。調長時一題佔著連線與這個人唯一的一題更久；調短時讀得多的題目會沒有回答。"
+        },
+        "aiChatIdleMs": {
+          "label": "每步閒置時限",
+          "description": "模型多久沒送任何東西就停止這一題。調長讓啟動慢或先想很久的模型撐過去，但卡住的連線要等更久才結束；調短時，輸入很大的一步可能在模型送出第一個字前就被停掉（模型要先讀完整個輸入）；不能比每題總時間長。"
+        },
+        "aiChatQuestionChars": {
+          "label": "題目長度",
+          "description": "一題最多幾個字元。調高可以把較長的文字貼進題目，但每題送給模型的量變大，追問時也佔掉較多歷史的額度。"
+        },
+        "aiChatStepTextChars": {
+          "label": "每步文字上限",
+          "description": "模型每一步最多寫幾個字元，超過就停，調低會截斷長的草稿。寫出的字也要放進模型的上下文：40,000 字元的中文約 35,000 token、英文約 12,000，上下文剩下的不夠時模型服務可能先截斷回答。"
+        },
+        "aiChatResponseBytes": {
+          "label": "每步回應的大小",
+          "description": "模型服務每一步最多送來多少資料（含思考內容與格式，不只看得到的文字）。調高讓想得很久或寫長草稿的模型寫完；中文每個字約佔 120 位元組，16 MiB 約可寫完 40,000 字的中文草稿。調高時，進行中的一題在伺服器上佔較多記憶體，回送給模型的思考內容也較長、較快用滿上下文；調低時長的回答會在中途停止。"
+        },
+        "aiChatHistoryChars": {
+          "label": "追問時送回的歷史",
+          "description": "追問時把這條對話裡多少字元的先前問答送給模型，調高較記得前文。模型的上下文要放得下：12,000 字元的中文約 10,500 token、英文約 3,600，200,000 字元時中文約 175,000、英文約 60,000。"
+        },
+        "aiChatMaxToolCalls": {
+          "label": "每題讀取次數",
+          "description": "一題最多讀幾次：呼叫一次讀取工具算一次，一次讀多段時每段算一次。預設 24 時，5 篇以上的摘要常在這裡先停下、說明哪些段沒讀；調高讀得較多，但一題較久。每次都算進這個人的讀取與搜尋額度（讀取預設每分鐘 120），用完時這一題後面的讀取會失敗、他在網頁上的讀取也會被擋，直到這一分鐘結束。"
+        },
+        "aiChatToolResultChars": {
+          "label": "每題讀取的字元",
+          "description": "一題送給模型的讀取結果總字元，含對話參考資料清單；調高能讀更多篇，但較慢。模型的上下文要放得下：預設 40,000 字元的中文筆記約 35,000 token、英文約 12,000，200,000 字元時中文約 175,000、英文約 60,000。"
+        },
+        "aiChatListChars": {
+          "label": "每次清單的字元",
+          "description": "搜尋、列筆記、大綱、參考資料清單與一次讀多段，每次最多送幾個字元，其餘告訴模型怎麼接著讀。調高一次列得較多，但較快用完「每題讀取的字元」，超過「每題讀取的字元」的部分沒有作用。"
+        },
+        "aiChatReferencesListChars": {
+          "label": "對話參考資料清單的字元",
+          "description": "每題開頭給模型的參考資料清單最多幾個字元（預設約 47 篇筆記）。調高能列更多篇，但開始讀之前就先佔掉「每題讀取的字元」，超過「每題讀取的字元」減 8,000 的部分沒有作用；調低時列得較少，會告訴模型沒列的項數。"
+        },
+        "aiChatSearchLimit": {
+          "label": "每次搜尋的篇數",
+          "description": "模型一次搜尋最多拿幾篇。調高時放不下的會被截掉，每次搜尋也用掉較多「每題讀取的字元」；調低時命中較少，搜尋又不能接著拿下一批，要找的筆記可能不在結果裡。"
+        },
+        "aiChatListNotesLimit": {
+          "label": "每次列筆記的篇數",
+          "description": "模型列筆記一次最多拿幾篇；最多 5 篇，因為截掉的清單接不下去。調低時要列較多次。"
+        },
+        "aiChatConversationsPerUser": {
+          "label": "每人對話數",
+          "description": "每個人最多保存幾條對話，滿了要先刪舊的。調高時側欄清單較長、載入較慢。調低不會刪掉對話；已超過的人要先刪到低於上限，才能再建立對話。"
+        },
+        "aiChatMessagesPerConversation": {
+          "label": "每條對話的訊息數",
+          "description": "一條對話最多幾則訊息，題目與回答各算一則；滿了要開新對話。最多 200 則，因為一條對話一次全部載入。調低時要更早開新對話，新對話不帶先前的內容；調低不會刪掉訊息，但已達到或超過的對話不能再提問。"
+        },
+        "aiChatReferencesPerConversation": {
+          "label": "每條對話的參考資料",
+          "description": "一條對話最多加幾項參考資料。最多 200 項，和筆記的參考資料相同，因為清單一次全部載入。調低不會移除已加的參考資料；已達到或超過的對話要先移除幾項才能再加。"
         }
       },
       "units": {
@@ -387,7 +458,17 @@
         "pages_one": "頁",
         "pages_other": "頁",
         "characters_one": "字",
-        "characters_other": "字"
+        "characters_other": "字",
+        "steps_one": "步",
+        "steps_other": "步",
+        "reads_one": "次",
+        "reads_other": "次",
+        "conversations_one": "條",
+        "conversations_other": "條",
+        "messages_one": "則",
+        "messages_other": "則",
+        "items_one": "項",
+        "items_other": "項"
       },
       "defaultAndRange": "預設 {{default}} · 範圍 {{min}}–{{max}}",
       "defaultAndRangeWindow": "預設 {{default}} · 範圍 {{min}}–{{max}} · 每 {{window}}",
@@ -479,7 +560,7 @@
           "standard": "標準版映像",
           "ocr": "OCR 版映像"
         },
-        "notConfigured": "要抽取附件內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
+        "notConfigured": "要抽取附件與空間資料庫檔案的內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
         "docsLink": "設定說明",
         "progress": {
           "title": "抽取進度",
@@ -487,7 +568,8 @@
           "done": "已抽取：{{number}} 份",
           "partial": "部分抽取：{{number}} 份",
           "failed": "失敗：{{number}} 份",
-          "unsupported": "不支援的格式：{{number}} 份"
+          "unsupported": "不支援的格式：{{number}} 份",
+          "scope": "包含筆記附件與空間資料庫裡的檔案。"
         },
         "ocr": {
           "title": "辨識掃描頁（OCR）",
@@ -671,7 +753,7 @@
         "copy": "複製",
         "copied": "已複製。",
         "copyFailed": "無法自動複製——請手動選取。",
-        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、read_note_attachment（筆記附件抽取出來的文字，站台開了附件內文抽取時）、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且你能開啟的空間資料庫檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
+        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、read_note_attachment（筆記附件或筆記參考的空間資料庫檔案抽取出來的文字，站台開了附件內文抽取時）、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且你能開啟的空間資料庫檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
       },
       "tokens": {
         "name": "名稱",

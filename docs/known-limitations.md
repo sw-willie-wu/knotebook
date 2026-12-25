@@ -2,7 +2,7 @@
 
 This is the complete reference: every known rough edge and deliberate trade-off, down to small details of layout, timing and individual endpoints, on one page per topic. If you are deciding whether to deploy Knotebook or trust it with your notes, read [Limitations worth knowing](./limitations.md) first; it collects the ones that matter for that and links to the pages here.
 
-Per-person rate figures in these pages for API and MCP reads and writes, note content reads and writes, searches, uploads and copies, AI actions, bulk downloads and bulk write-backs are the defaults; a site admin can lower each of them in Site admin → Site limits (see [Site limits](./self-hosting.md#site-limits)). The other rate limits are fixed.
+Per-person rate figures in these pages for API and MCP reads and writes, note content reads and writes, searches, uploads and copies, AI actions, bulk downloads and bulk write-backs are the defaults; a site admin can lower each of them in Site admin → Site limits (see [Site limits](./self-hosting.md#site-limits)). The AI chat rate limit is a default too, and can also be raised there. The other rate limits are fixed.
 
 Each section below names one page and lists the bold headings of its entries; follow a heading to the page that holds the entry.
 
@@ -401,15 +401,16 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 - [The result count may not be announced by a screen reader when you type the first character of a search.](./known-limitations/search.md)
 - [Body-text search can lag the editors by a few seconds.](./known-limitations/search.md)
-- [Text in images, media captions and file names, the contents of library files, and link addresses aren't searched.](./known-limitations/search.md)
+- [Text in images, media captions and file names, the contents of library files a note doesn't reference or references from another space, and link addresses aren't searched.](./known-limitations/search.md)
 - [Only about the first million characters and the first 2000 sections of a note are searchable.](./known-limitations/search.md)
 - [Attachments are searched only on a site with attachment text extraction, and only files the note shows as a block.](./known-limitations/search.md)
 - [New and re-read attachments take a while to become searchable.](./known-limitations/search.md)
-- [Only the names of referenced library files are searched, and only in the note's own space.](./known-limitations/search.md)
+- [Referenced library files are searched only in the note's own space, and their text only on a site with attachment text extraction.](./known-limitations/search.md)
 - [Only the first 10,000 parts, or about four million characters, of a note's attachment text are searchable.](./known-limitations/search.md)
-- [A note's attachment and reference matches share its three match slots.](./known-limitations/search.md)
+- [A note's attachment, referenced-file text and referenced file-name matches share its three match slots.](./known-limitations/search.md)
 - [Text recognised by OCR can contain mistakes.](./known-limitations/search.md)
-- [Clicking an attachment match opens a PDF at its page only on a computer, and only as far as the browser's PDF viewer follows the page number.](./known-limitations/search.md)
+- [Clicking a match in an attachment or a referenced file's text opens a PDF at its page only on a computer, and only as far as the browser's PDF viewer follows the page number.](./known-limitations/search.md)
+- [Clicking a match in a referenced PDF whose name in References doesn't end in `.pdf` only scrolls to its row.](./known-limitations/search.md)
 - [The first start after an upgrade to attachment search rebuilds the whole search index in the background.](./known-limitations/search.md)
 - [The sidebar searches body text only from the second character, 20 notes at a time.](./known-limitations/search.md)
 - [Clicking a body-text match jumps to the first block in its section that contains the search text (with several keywords, any of them); if none is found it stops at the section heading, also scrolled to the middle (or, for a match before the first heading, at the top of the note), and a reload jumps there again.](./known-limitations/search.md)
@@ -417,6 +418,8 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [How far search ignores case depends on the database's locale.](./known-limitations/search.md)
 - [Searches with a keyword that has no three letters or digits in a row read through all the body text the searcher can see.](./known-limitations/search.md)
 - [A rare or absent keyword with fewer than three letters or digits in a row, such as a two-character Chinese word, can make a search slow on a site with attachment text extraction.](./known-limitations/search.md)
+- [A search is slower when the notes on a page of results reference long library files.](./known-limitations/search.md)
+- [With several keywords, a keyword found in many parts of the library files the searcher's notes reference costs time in proportion to those parts.](./known-limitations/search.md)
 - [Keywords are split only at spaces and quotes, and ranking doesn't count how often they occur.](./known-limitations/search.md)
 - [A link to a note with no text of its own is searchable under the text it was made with, not under the note's current title.](./known-limitations/search.md)
 - [Sections with a duplicated or malformed block id aren't searchable, and neither is any body text of a note with a top-level block whose id isn't a non-empty string.](./known-limitations/search.md)
@@ -535,7 +538,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 [Attachment text extraction](./known-limitations/attachment-text-extraction.md): the optional extractor, what it reads, when it reads a file again, and how it is isolated.
 
 - [Search and `read_note_attachment` use the extracted text only while `EXTRACTOR_URL` is set.](./known-limitations/attachment-text-extraction.md)
-- [Only attachments in notes are extracted.](./known-limitations/attachment-text-extraction.md)
+- [Attachments of notes in the trash aren't extracted.](./known-limitations/attachment-text-extraction.md)
 - [Only some file types are read.](./known-limitations/attachment-text-extraction.md)
 - [Text files are read only when they are UTF-8.](./known-limitations/attachment-text-extraction.md)
 - [A scanned page with a little text in its text layer isn't recognised.](./known-limitations/attachment-text-extraction.md)
@@ -551,12 +554,12 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A Word file with a very large table can fail.](./known-limitations/attachment-text-extraction.md)
 - [A PDF whose text layer alone fills the text limit isn't recognised with OCR.](./known-limitations/attachment-text-extraction.md)
 - [Files that can no longer be read stay in the "Recognise scanned pages again" count](./known-limitations/attachment-text-extraction.md)
-- [Each extraction round reads every attachment's row.](./known-limitations/attachment-text-extraction.md)
+- [Each extraction round reads the row of every attachment and library file.](./known-limitations/attachment-text-extraction.md)
 - [The "Recognise scanned pages again" count is slow on a large site.](./known-limitations/attachment-text-extraction.md)
 - [Pressing Recognise scanned pages again right after lowering the time limit can miss a file that was being extracted.](./known-limitations/attachment-text-extraction.md)
 - [After a switch to an extractor that reads fewer types, files of the dropped types can stay in Not yet extracted.](./known-limitations/attachment-text-extraction.md)
 - [When the server stops in the middle of a file, that file waits for the time limit plus a minute.](./known-limitations/attachment-text-extraction.md)
-- [An attachment cut short on disk while it is extracted waits for the time limit.](./known-limitations/attachment-text-extraction.md)
+- [A file cut short on disk while it is extracted waits for the time limit.](./known-limitations/attachment-text-extraction.md)
 - [The extractor's health check stays healthy when its worker processes can't start.](./known-limitations/attachment-text-extraction.md)
 - [The internal network doesn't separate the extractor from `app` or the Docker host.](./known-limitations/attachment-text-extraction.md)
 - [Connections to the extractor aren't capped.](./known-limitations/attachment-text-extraction.md)
@@ -659,7 +662,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 ## AI actions in the editor
 
-[AI actions in the editor](./known-limitations/ai.md): AI providers and their keys, the built-in and custom AI actions, the AI box, and the chat capability check.
+[AI actions in the editor](./known-limitations/ai.md): AI providers and their keys, the built-in and custom AI actions, the AI box, the chat capability check, and AI chat.
 
 - [An administrator can still obtain AI provider API keys, just not silently.](./known-limitations/ai.md)
 - [An error response from the AI provider is written to the server log, and a gateway that echoes credentials in it puts them there.](./known-limitations/ai.md)
@@ -689,6 +692,30 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A model that sometimes glues a marker onto a tool's name can fail one chat capability check and pass the next.](./known-limitations/ai.md)
 - [A "not supported" or "couldn't tell" that comes from the model's own answer leaves nothing in the server log.](./known-limitations/ai.md)
 - [Behind a reverse proxy with a 60-second read timeout, a chat capability check that runs to its limit shows an error even though its result may still be stored.](./known-limitations/ai.md)
+- [AI chat conversations are deleted after the retention period, counted from their last message.](./known-limitations/ai.md)
+- [One AI chat question per person at a time, and the AI chat rate limit, are kept in the server process.](./known-limitations/ai.md)
+- [Stopping an AI chat question doesn't interrupt a read that is already running.](./known-limitations/ai.md)
+- [Turning AI chat off doesn't stop a question that is already being answered.](./known-limitations/ai.md)
+- [An AI chat conversation can end up two messages over Messages per conversation.](./known-limitations/ai.md)
+- [AI chat reads count against the person's own read and search limits.](./known-limitations/ai.md)
+- [There is no site-wide cap on AI chat use.](./known-limitations/ai.md)
+- [A change to an AI chat limit applies from the next question.](./known-limitations/ai.md)
+- [The sources of an AI chat answer are checked again whenever the conversation is read, but the answer's text isn't.](./known-limitations/ai.md)
+- [References added to an AI chat conversation in one request are listed in id order, not in the order they were given.](./known-limitations/ai.md)
+- [A long AI chat conversation sends only its newer messages to the model.](./known-limitations/ai.md)
+- [AI chat can't read the contents of library files or links in references.](./known-limitations/ai.md)
+- [On a site with attachment text extraction, AI chat search shows matches in the text of library files, which chat can't read further.](./known-limitations/ai.md)
+- [One AI chat question can read only so much.](./known-limitations/ai.md)
+- [When an AI chat question reaches its steps per question, the model is asked to answer from what it read, and it doesn't always do so.](./known-limitations/ai.md)
+- [Setting History sent with a question larger than the model's context makes every question in a long conversation fail.](./known-limitations/ai.md)
+- [A search whose hits are full of control characters can end an AI chat question's reading.](./known-limitations/ai.md)
+- [When an AI chat conversation has many references, a question lists only the first ones for the model.](./known-limitations/ai.md)
+- [When a question's reading limit stops partway through a long section, the answer can still state values from the part that was not read, guessed from the part that was, such as the last departure in a timetable.](./known-limitations/ai.md)
+- [When the model stops reading and answers before reaching a limit, the answer does not always say which sections it skipped.](./known-limitations/ai.md)
+- [The model's list of what it did not read can name sections that do not exist; the capability check in Site admin does not look for this.](./known-limitations/ai.md)
+- [Answers can get details slightly wrong, such as the end of a range of numbers; check them against the cited section.](./known-limitations/ai.md)
+- [Models that reason at length can take two to three and a half minutes to summarize five or more notes, and a longer summary can reach Time per question (240 seconds by default, in Site admin → Site limits) before an answer is written; raising that limit lets it finish.](./known-limitations/ai.md)
+- [When Conversations per person is lowered below how many conversations someone has, their list shows only the newest.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

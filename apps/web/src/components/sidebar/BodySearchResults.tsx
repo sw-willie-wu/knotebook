@@ -3,7 +3,7 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useLocation, useNavigate } from "react-router";
-import { canonicalNotePath, TOP_SECTION_ID, type NoteDto, type NoteSearchAttachmentDto, type NoteSearchMatchDto } from "@knotebook/shared";
+import { canonicalNotePath, TOP_SECTION_ID, type NoteDto, type NoteSearchAttachmentDto, type NoteSearchMatchDto, type NoteSearchReferenceDto } from "@knotebook/shared";
 import { spaceTagsKey } from "@/api/tag-keys";
 import { useBodySearch, type BodySearchState } from "@/api/search";
 import { setPendingFileTarget } from "@/components/file-preview/pending-target";
@@ -144,7 +144,7 @@ export function BodySearchView({
     setActiveNoteId(note.id);
     closeDrawer();
     clearSearchMark();
-    setPendingFileTarget({ noteId: note.id, uploadId: attachment.uploadId, kind: attachment.kind, number: attachment.number });
+    setPendingFileTarget({ noteId: note.id, file: { upload: attachment.uploadId }, kind: attachment.kind, number: attachment.number });
     if (isOpenNote(note.id, anchors.currentNoteId)) replaceWithoutFind();
     else activate({ href, targetNoteId: note.id, anchorBlockId: "", broken: false });
   };
@@ -155,6 +155,21 @@ export function BodySearchView({
     closeDrawer();
     clearSearchMark();
     setPendingFileTarget(null);
+    if (controls !== null && isOpenNote(note.id, controls.noteId)) {
+      controls.openReferences();
+      replaceWithoutFind();
+    } else {
+      void navigate(canonicalNotePath(note), { state: { openReferences: true } satisfies OpenReferencesState });
+    }
+  };
+  const onReferenceTextClick = (note: NoteDto, ref: ReferenceTextDto) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainLeftClick(event)) return;
+    event.preventDefault();
+    setActiveNoteId(note.id);
+    closeDrawer();
+    clearSearchMark();
+    // Set before opening: a panel takes a waiting target as soon as it mounts.
+    setPendingFileTarget({ noteId: note.id, file: { item: ref.itemId }, kind: ref.kind, number: ref.number });
     if (controls !== null && isOpenNote(note.id, controls.noteId)) {
       controls.openReferences();
       replaceWithoutFind();
@@ -198,6 +213,7 @@ export function BodySearchView({
                 onMatchClick={onMatchClick}
                 onAttachmentClick={onAttachmentClick}
                 onReferenceClick={onReferenceClick}
+                onReferenceTextClick={onReferenceTextClick}
               />
             );
           })}
@@ -254,6 +270,7 @@ function MatchItem({
   onMatchClick,
   onAttachmentClick,
   onReferenceClick,
+  onReferenceTextClick,
 }: {
   note: NoteDto;
   match: NoteSearchMatchDto;
@@ -265,12 +282,21 @@ function MatchItem({
   onMatchClick: (note: NoteDto, match: NoteSearchMatchDto, href: string) => (event: MouseEvent<HTMLAnchorElement>) => void;
   onAttachmentClick: (note: NoteDto, attachment: NoteSearchAttachmentDto, href: string) => (event: MouseEvent<HTMLAnchorElement>) => void;
   onReferenceClick: (note: NoteDto) => (event: MouseEvent<HTMLAnchorElement>) => void;
+  onReferenceTextClick: (note: NoteDto, ref: ReferenceTextDto) => (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const { t } = useTranslation();
   const path = canonicalNotePath(note);
   const { attachment, reference } = match;
   const href = attachment !== undefined || reference !== undefined || match.sectionId === TOP_SECTION_ID ? path : `${path}#b-${match.sectionId}`;
-  const onClick = attachment !== undefined ? onAttachmentClick(note, attachment, href) : reference !== undefined ? onReferenceClick(note) : onMatchClick(note, match, href);
+  const textRef = isReferenceText(reference) ? reference : undefined;
+  const onClick =
+    attachment !== undefined
+      ? onAttachmentClick(note, attachment, href)
+      : textRef !== undefined
+        ? onReferenceTextClick(note, textRef)
+        : reference !== undefined
+          ? onReferenceClick(note)
+          : onMatchClick(note, match, href);
   return (
     <li data-node-kind="note" data-node-id={note.id} data-testid="search-hit">
       <a
@@ -299,16 +325,30 @@ function MatchItem({
             )}
           </div>
         )}
-        {reference !== undefined && (
+        {textRef !== undefined && (
+          <div className={cn("mt-0.5", searchMetaLineClass(active))}>
+            <span data-match-origin="">{referenceTextOrigin(t, textRef)}</span>
+            {textRef.machineRecognized === true && (
+              <>
+                {" · "}
+                <span data-machine-recognized="">{t("searchResults.machineRecognized")}</span>
+              </>
+            )}
+          </div>
+        )}
+        {reference !== undefined && textRef === undefined && (
           <div className={cn("mt-0.5", searchMetaLineClass(active))}>
             <span data-match-origin="">{highlightTitle(t("searchResults.reference", { name: reference.name }), lowerTerms)}</span>
           </div>
         )}
-        {reference === undefined && <div className="mt-0.5 line-clamp-2 text-[12px] break-words">{highlightTitle(displaySnippet(match.snippet, lowerTerms), lowerTerms)}</div>}
+        {(reference === undefined || textRef !== undefined) && <div className="mt-0.5 line-clamp-2 text-[12px] break-words">{highlightTitle(displaySnippet(match.snippet, lowerTerms), lowerTerms)}</div>}
       </a>
     </li>
   );
 }
+
+type ReferenceTextDto = NoteSearchReferenceDto & Required<Pick<NoteSearchReferenceDto, "kind" | "number">>;
+const isReferenceText = (r: NoteSearchReferenceDto | undefined): r is ReferenceTextDto => r !== undefined && r.kind !== undefined && r.number !== undefined;
 
 function attachmentOrigin(t: TFunction, attachment: NoteSearchAttachmentDto): string {
   const { name, number, label } = attachment;
@@ -321,5 +361,19 @@ function attachmentOrigin(t: TFunction, attachment: NoteSearchAttachmentDto): st
       return label === undefined ? t("searchResults.attachmentSheetNumber", { name, number }) : t("searchResults.attachmentSheet", { name, label });
     case "section":
       return t("searchResults.attachmentSection", { name, number });
+  }
+}
+
+function referenceTextOrigin(t: TFunction, ref: ReferenceTextDto): string {
+  const { name, number, label } = ref;
+  switch (ref.kind) {
+    case "page":
+      return t("searchResults.referenceTextPage", { name, number });
+    case "slide":
+      return t("searchResults.referenceTextSlide", { name, number });
+    case "sheet":
+      return label === undefined ? t("searchResults.referenceTextSheetNumber", { name, number }) : t("searchResults.referenceTextSheet", { name, label });
+    case "section":
+      return t("searchResults.referenceTextSection", { name, number });
   }
 }

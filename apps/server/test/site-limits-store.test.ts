@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { SiteLimitKey } from "@knotebook/shared";
 import { siteLimitChanges, siteLimits, users } from "../src/db/schema.js";
 import type { Db } from "../src/db/index.js";
-import { LimitLockedError, LimitRangeError, LimitStepError } from "../src/site-limits/errors.js";
+import { LimitLockedError, LimitRangeError, LimitRelationError, LimitStepError } from "../src/site-limits/errors.js";
 import { SiteLimits } from "../src/site-limits/store.js";
 import type { LimitEnv } from "../src/site-limits/types.js";
 import { freshDb, testConfig } from "./helpers.js";
@@ -108,6 +108,72 @@ describe("SiteLimits.update validation", () => {
     expect((e as LimitRangeError).key).toBe("rateSearch");
     expect(await countRows(db)).toEqual({ limits: 0, changes: 0 });
     expect(s.get("rateEdit")).toBe(30);
+  });
+});
+
+describe("idle vs total", () => {
+  const storedRows = async (db: Db) => new Map((await db.select().from(siteLimits)).map(r => [r.key, r.value]));
+
+  it("saving only an idle limit above the default total is rejected; snapshot and DB unchanged", async () => {
+    const { db, admin, s } = await setup();
+    const e = await caught(s.update(admin.id, { aiChatIdleMs: 300_000 }));
+    expect(e).toBeInstanceOf(LimitRelationError);
+    expect((e as Error).message).toBe("The idle limit for a step can't be longer than the time per question.");
+    expect(s.get("aiChatIdleMs")).toBe(60_000);
+    expect(s.get("aiChatTimeoutMs")).toBe(240_000);
+    expect(await countRows(db)).toEqual({ limits: 0, changes: 0 });
+  });
+
+  it("raising both in one save passes", async () => {
+    const { db, admin, s } = await setup();
+    await s.update(admin.id, { aiChatIdleMs: 300_000, aiChatTimeoutMs: 300_000 });
+    expect(s.get("aiChatIdleMs")).toBe(300_000);
+    expect(s.get("aiChatTimeoutMs")).toBe(300_000);
+    expect(await storedRows(db)).toEqual(new Map([["aiChatIdleMs", 300_000], ["aiChatTimeoutMs", 300_000]]));
+  });
+
+  it("restoring the total to its default while the stored idle is longer is rejected", async () => {
+    const { db, admin, s } = await setup();
+    await s.update(admin.id, { aiChatIdleMs: 300_000, aiChatTimeoutMs: 300_000 });
+    const before = await countRows(db);
+    expect(await caught(s.update(admin.id, { aiChatTimeoutMs: null }))).toBeInstanceOf(LimitRelationError);
+    expect(s.get("aiChatTimeoutMs")).toBe(300_000);
+    expect(await storedRows(db)).toEqual(new Map([["aiChatIdleMs", 300_000], ["aiChatTimeoutMs", 300_000]]));
+    expect(await countRows(db)).toEqual(before);
+  });
+
+  it("an already-inconsistent stored pair doesn't block saving other keys", async () => {
+    const { db } = await freshDb();
+    const admin = await insertAdmin(db);
+    await db.insert(siteLimits).values([
+      { key: "aiChatIdleMs", value: 300_000 },
+      { key: "aiChatTimeoutMs", value: 30_000 },
+    ]);
+    const { log } = makeLog();
+    const s = await SiteLimits.load(db, { limitEnv: {}, machine: testConfig.machine, log });
+    expect(s.get("aiChatIdleMs")).toBe(300_000);
+    expect(s.get("aiChatTimeoutMs")).toBe(30_000);
+    await s.update(admin.id, { rateEdit: 10 });
+    expect(s.get("rateEdit")).toBe(10);
+    expect((await storedRows(db)).get("rateEdit")).toBe(10);
+  });
+
+  it("two saves started together are checked in order, so the second can't pass against the rows before the first", async () => {
+    const { db, admin, s } = await setup();
+    const [first, second] = await Promise.allSettled([
+      s.update(admin.id, { aiChatIdleMs: 300_000, aiChatTimeoutMs: 300_000 }),
+      s.update(admin.id, { aiChatTimeoutMs: 240_000 }),
+    ]);
+    expect(first.status).toBe("fulfilled");
+    expect(second.status === "rejected" && second.reason).toBeInstanceOf(LimitRelationError);
+    expect(s.get("aiChatTimeoutMs")).toBe(300_000);
+    expect(await storedRows(db)).toEqual(new Map([["aiChatIdleMs", 300_000], ["aiChatTimeoutMs", 300_000]]));
+  });
+
+  it("a saved chat limit takes effect without a restart", async () => {
+    const { admin, s } = await setup();
+    await s.update(admin.id, { aiChatMaxSteps: 3 });
+    expect(s.get("aiChatMaxSteps")).toBe(3);
   });
 });
 

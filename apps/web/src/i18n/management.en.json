@@ -249,7 +249,10 @@
         "rateLimits": "Rate limits",
         "bulkTransfer": "Bulk transfer",
         "attachmentExtraction": "Attachment text extraction",
-        "signIn": "Session and tokens"
+        "signIn": "Session and tokens",
+        "aiChatModel": "AI chat: model calls",
+        "aiChatReading": "AI chat: reading notes",
+        "aiChatStorage": "AI chat: storage"
       },
       "items": {
         "uploadMaxBytes": {
@@ -316,6 +319,10 @@
           "label": "Bulk write-backs",
           "description": "Bulk write-back requests allowed per person."
         },
+        "rateAiChat": {
+          "label": "AI chat",
+          "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer."
+        },
         "exportConcurrency": {
           "label": "Simultaneous packings",
           "description": "How many bulk downloads are packed at the same time. Other downloads wait their turn on the server. Keep it at or below the number of CPU cores."
@@ -342,7 +349,7 @@
         },
         "extractFileMaxBytes": {
           "label": "Largest file to extract",
-          "description": "Attachments larger than this are not extracted. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
+          "description": "Files larger than this are not extracted. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
         },
         "extractMaxPages": {
           "label": "Most pages per file",
@@ -363,6 +370,70 @@
         "apiTokensPerUser": {
           "label": "Active API tokens per person",
           "description": "Most active API tokens one person can hold. Lowering it does not revoke existing tokens."
+        },
+        "aiChatMaxSteps": {
+          "label": "Steps per question",
+          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 10,000 at 32). The total read stays within the characters read per question."
+        },
+        "aiChatTimeoutMs": {
+          "label": "Time per question",
+          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer holds the connection and the person's one question for longer; shorter leaves questions that read a lot without an answer."
+        },
+        "aiChatIdleMs": {
+          "label": "Idle limit per step",
+          "description": "How long the model may send nothing before the question stops. Longer lets models that start slowly, or think for a long time without sending anything, get through, but a stuck connection takes longer to end; shorter can stop a step with a large input before the model sends anything, because the model reads the whole input first; it can't be longer than the time per question."
+        },
+        "aiChatQuestionChars": {
+          "label": "Question length",
+          "description": "The most characters in one question. Longer lets people paste more text into a question, but more is sent to the model and less earlier conversation fits."
+        },
+        "aiChatStepTextChars": {
+          "label": "Text per step",
+          "description": "The most characters the model writes in one step; past this the question stops, so lower cuts long drafts short. What it writes must also fit in the model's context: 40,000 characters are about 35,000 tokens in Chinese and 12,000 in English, and when less context is left the model service may cut the answer first."
+        },
+        "aiChatResponseBytes": {
+          "label": "Response size per step",
+          "description": "The most data the model service can send in one step, including reasoning and formatting, not only the visible text. More lets models that reason at length or write long drafts finish; Chinese takes about 120 bytes per character, so 16 MiB fits a 40,000-character Chinese draft. More means a running question holds more memory on the server, and the reasoning sent back to the model is longer and fills its context sooner; less stops long answers partway."
+        },
+        "aiChatHistoryChars": {
+          "label": "History sent with a question",
+          "description": "How many characters of earlier questions and answers in the conversation go with each new question; more keeps more context. The model's context must hold them: 12,000 characters are about 10,500 tokens in Chinese and 3,600 in English, and 200,000 are about 175,000 and 60,000."
+        },
+        "aiChatMaxToolCalls": {
+          "label": "Reads per question",
+          "description": "The most reads in one question: each read-tool call counts once, and a call that reads several sections counts once per section. At the default 24, a summary of five or more notes often stops here first and says which sections it did not read; more reads more but takes longer. Each read counts against the person's read and search limits (reads: 120 a minute by default); when one runs out, the question's further reads fail and the person's own page reads are blocked until that minute ends."
+        },
+        "aiChatToolResultChars": {
+          "label": "Characters read per question",
+          "description": "Total characters of read results sent to the model in one question, including the conversation's reference list; more reads more notes but is slower. The model's context must hold them: the default 40,000 characters are about 35,000 tokens for Chinese notes and 12,000 for English, and 200,000 are about 175,000 and 60,000."
+        },
+        "aiChatListChars": {
+          "label": "Characters per list",
+          "description": "The most characters of one search, note list, outline, reference list or multi-section read; the model is told how to read the rest. More lists more at once but uses up the characters read per question faster, and any amount above the characters read per question has no effect."
+        },
+        "aiChatReferencesListChars": {
+          "label": "Characters of the reference list",
+          "description": "The most characters of the reference list the model gets at the start of each question (about 47 notes by default). More lists more but takes more of the characters read per question before any reading starts, and any amount above the characters read per question minus 8,000 has no effect; less lists fewer, and the model is told how many were left out."
+        },
+        "aiChatSearchLimit": {
+          "label": "Notes per search",
+          "description": "The most notes one search returns to the model. More can be cut to fit, and each search uses more of the characters read per question; fewer can leave out the note a question needs, because a search has no next page."
+        },
+        "aiChatListNotesLimit": {
+          "label": "Notes per list",
+          "description": "The most notes one note list returns; at most 5, because a cut list can't be continued. Lower needs more calls."
+        },
+        "aiChatConversationsPerUser": {
+          "label": "Conversations per person",
+          "description": "The most conversations one person can keep; when full, they delete old ones first. More makes the sidebar list longer and slower to load. Lowering it deletes no conversations; someone already over it can't create another until they are back under it."
+        },
+        "aiChatMessagesPerConversation": {
+          "label": "Messages per conversation",
+          "description": "The most messages in one conversation, with each question and each answer counted as one; when full, people start a new one. At most 200, because a conversation loads all at once. Lower makes people start new conversations sooner, and a new conversation doesn't carry what came before; lowering it deletes no messages, but a conversation already at or over it takes no more questions."
+        },
+        "aiChatReferencesPerConversation": {
+          "label": "References per conversation",
+          "description": "The most references one conversation can have. At most 200, as for a note, because the list loads all at once. Lowering it removes no references; a conversation already at or over it can't add more until some are removed."
         }
       },
       "units": {
@@ -387,7 +458,17 @@
         "pages_one": "page",
         "pages_other": "pages",
         "characters_one": "char",
-        "characters_other": "chars"
+        "characters_other": "chars",
+        "steps_one": "step",
+        "steps_other": "steps",
+        "reads_one": "read",
+        "reads_other": "reads",
+        "conversations_one": "conversation",
+        "conversations_other": "conversations",
+        "messages_one": "message",
+        "messages_other": "messages",
+        "items_one": "item",
+        "items_other": "items"
       },
       "defaultAndRange": "Default {{default}} · Range {{min}}–{{max}}",
       "defaultAndRangeWindow": "Default {{default}} · Range {{min}}–{{max}} · per {{window}}",
@@ -479,7 +560,7 @@
           "standard": "Standard image",
           "ocr": "OCR image"
         },
-        "notConfigured": "To extract text from attachments, run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET.",
+        "notConfigured": "To extract text from attachments and library files, run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET.",
         "docsLink": "Setup guide",
         "progress": {
           "title": "Extraction progress",
@@ -487,7 +568,8 @@
           "done": "Extracted: {{number}}",
           "partial": "Partly extracted: {{number}}",
           "failed": "Failed: {{number}}",
-          "unsupported": "Unsupported format: {{number}}"
+          "unsupported": "Unsupported format: {{number}}",
+          "scope": "Counts note attachments and files in space libraries."
         },
         "ocr": {
           "title": "Recognise scanned pages (OCR)",
@@ -671,7 +753,7 @@
         "copy": "Copy",
         "copied": "Copied.",
         "copyFailed": "Couldn't copy automatically — select it by hand.",
-        "scopes": "Read: list_notes, search_notes, read_note_outline, read_note_section, read_note_image, read_note_attachment (the text extracted from a file attached to a note, when the site has attachment text extraction turned on), list_trash, list_folders, read_comments, list_notifications, list_note_references (a note's references), list_space_items (the files or links in the library of a note's space, for library members), create_transfer_token (download, or space_file_download for a file the note references and you can open) and open_notes_as_files (downloading one or many notes as files). Edit adds edit_note, create_note, copy_note (into your own notes), create_folder, rename_folder, move_folder, move_note_to_folder, post_comment, add_note_reference, add_link_reference, remove_note_reference (adding and removing a note's references) and create_transfer_token uploads (upload, or space_file_upload into the library of a note's space), and lets the files from open_notes_as_files be sent back. Move to groups is needed for move_note_to_group and copying into a group (moving into a group can't be undone, so it is a separate permission). Move to trash is needed for delete_note and restore_note, which move notes to the trash and back, and for delete_folder, which can move the notes in a folder to the trash; no tool here deletes a note permanently, but a note left in the trash can still be deleted permanently later, by the site's trash setting or by someone in the web app."
+        "scopes": "Read: list_notes, search_notes, read_note_outline, read_note_section, read_note_image, read_note_attachment (the text extracted from a file attached to a note or from a library file it references, when the site has attachment text extraction turned on), list_trash, list_folders, read_comments, list_notifications, list_note_references (a note's references), list_space_items (the files or links in the library of a note's space, for library members), create_transfer_token (download, or space_file_download for a file the note references and you can open) and open_notes_as_files (downloading one or many notes as files). Edit adds edit_note, create_note, copy_note (into your own notes), create_folder, rename_folder, move_folder, move_note_to_folder, post_comment, add_note_reference, add_link_reference, remove_note_reference (adding and removing a note's references) and create_transfer_token uploads (upload, or space_file_upload into the library of a note's space), and lets the files from open_notes_as_files be sent back. Move to groups is needed for move_note_to_group and copying into a group (moving into a group can't be undone, so it is a separate permission). Move to trash is needed for delete_note and restore_note, which move notes to the trash and back, and for delete_folder, which can move the notes in a folder to the trash; no tool here deletes a note permanently, but a note left in the trash can still be deleted permanently later, by the site's trash setting or by someone in the web app."
       },
       "tokens": {
         "name": "Name",

@@ -22,6 +22,14 @@ export class LimitRangeError extends Error {
   }
 }
 
+/** → 409 limit_relation */
+export class LimitRelationError extends Error {
+  constructor() {
+    super("The idle limit for a step can't be longer than the time per question.");
+    this.name = "LimitRelationError";
+  }
+}
+
 /** → 400 invalid_body (step is in API units) */
 export class LimitStepError extends Error {
   readonly step: number;

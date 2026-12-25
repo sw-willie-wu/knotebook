@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MAX_UPLOAD_BYTES } from "./index.js";
+import { LINK_URL_MAX } from "./references.js";
 import { SITE_LIMIT_KEYS, SITE_LIMITS, siteLimitDef, siteLimitStep, type SiteLimitDef } from "./site-limits.js";
 
 describe("site limits registry", () => {
-  it("28 entries, in the same order as SITE_LIMIT_KEYS", () => {
+  it("45 entries, in the same order as SITE_LIMIT_KEYS", () => {
     expect(SITE_LIMIT_KEYS).toEqual(Object.keys(SITE_LIMITS));
-    expect(SITE_LIMIT_KEYS).toHaveLength(28);
+    expect(SITE_LIMIT_KEYS).toHaveLength(45);
   });
 
   it("every default is within range and aligned to the step", () => {
@@ -74,6 +75,7 @@ describe("site limits registry", () => {
     rateAi: { type: "int", unit: "count", default: 30, min: 3, max: 30, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
     rateTransferExport: { type: "int", unit: "count", default: 10, min: 1, max: 10, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
     rateTransferWrite: { type: "int", unit: "count", default: 30, min: 3, max: 30, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    rateAiChat: { type: "int", unit: "count", default: 120, min: 32, max: 600, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
     exportConcurrency: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportMaxNotes: { type: "int", unit: "count", default: 3_000, min: 100, max: 3_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportPerUser: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
@@ -86,8 +88,42 @@ describe("site limits registry", () => {
     extractTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 10_000, max: 3_600_000, category: "attachmentExtraction", input: { unit: "seconds", step: 1 } },
     sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 2_592_000, category: "signIn", input: { unit: "hours", step: 1 } },
     apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 20, category: "signIn", input: { unit: "count", step: 1 } },
+    aiChatMaxSteps: { type: "int", unit: "count", default: 16, min: 2, max: 32, category: "aiChatModel", input: { unit: "count", step: 1 } },
+    aiChatTimeoutMs: { type: "int", unit: "ms", default: 240_000, min: 30_000, max: 600_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
+    aiChatIdleMs: { type: "int", unit: "ms", default: 60_000, min: 30_000, max: 300_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
+    aiChatQuestionChars: { type: "int", unit: "count", default: 4_000, min: 1_000, max: 8_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
+    aiChatStepTextChars: { type: "int", unit: "count", default: 40_000, min: 4_000, max: 40_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
+    aiChatResponseBytes: { type: "int", unit: "bytes", default: 16_777_216, min: 4_194_304, max: 67_108_864, category: "aiChatModel", input: { unit: "mib", step: 1 } },
+    aiChatHistoryChars: { type: "int", unit: "count", default: 12_000, min: 8_000, max: 200_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
+    aiChatMaxToolCalls: { type: "int", unit: "count", default: 24, min: 2, max: 120, category: "aiChatReading", input: { unit: "count", step: 1 } },
+    aiChatToolResultChars: { type: "int", unit: "count", default: 40_000, min: 16_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
+    aiChatListChars: { type: "int", unit: "count", default: 8_000, min: 8_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
+    aiChatReferencesListChars: { type: "int", unit: "count", default: 8_000, min: 4_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
+    aiChatSearchLimit: { type: "int", unit: "count", default: 10, min: 1, max: 50, category: "aiChatReading", input: { unit: "count", step: 1 } },
+    aiChatListNotesLimit: { type: "int", unit: "count", default: 5, min: 1, max: 5, category: "aiChatReading", input: { unit: "count", step: 1 } },
+    aiChatConversationsPerUser: { type: "int", unit: "count", default: 200, min: 10, max: 500, category: "aiChatStorage", input: { unit: "count", step: 1 } },
+    aiChatMessagesPerConversation: { type: "int", unit: "count", default: 200, min: 20, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },
+    aiChatReferencesPerConversation: { type: "int", unit: "count", default: 200, min: 10, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },
     };
     expect(SITE_LIMITS).toEqual(expected);
+  });
+
+  it("the chat time limits can be set so idle ≤ total at every default and at the range ends", () => {
+    for (const end of ["default", "min", "max"] as const) expect(SITE_LIMITS.aiChatIdleMs[end], end).toBeLessThanOrEqual(SITE_LIMITS.aiChatTimeoutMs[end]);
+  });
+
+  it("the history floor is the question cap, so the latest question is always sent in full", () => {
+    expect(SITE_LIMITS.aiChatHistoryChars.min).toBe(SITE_LIMITS.aiChatQuestionChars.max);
+  });
+
+  it("rateAiChat's minimum is the step cap's maximum, so one question can always finish", () => {
+    expect(SITE_LIMITS.rateAiChat.min).toBe(SITE_LIMITS.aiChatMaxSteps.max);
+  });
+
+  it("the reference list's floor fits one longest link, the list floor fits five worst-case notes", () => {
+    expect(SITE_LIMITS.aiChatReferencesListChars.min).toBeGreaterThan(LINK_URL_MAX);
+    expect(SITE_LIMITS.aiChatListChars.min).toBe(8_000);
+    expect(SITE_LIMITS.aiChatListNotesLimit.max).toBe(5);
   });
 
   it("siteLimitStep throws for a unit pairing not in the allow table", () => {

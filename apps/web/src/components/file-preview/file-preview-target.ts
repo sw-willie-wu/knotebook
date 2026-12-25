@@ -47,6 +47,17 @@ export function isUploadLinkFor(href: string, uploadId: string, base: string = w
   return url.origin === new URL(base).origin && url.pathname.toLowerCase() === `/api/uploads/${uploadId}`.toLowerCase();
 }
 
+export function isSpaceItemLinkFor(href: string, itemId: string, base: string = window.location.href): boolean {
+  if (href === "") return false;
+  let url: URL;
+  try {
+    url = new URL(href, base);
+  } catch {
+    return false;
+  }
+  return url.origin === new URL(base).origin && url.pathname.toLowerCase() === `/api/space-items/${itemId}/file`.toLowerCase();
+}
+
 export function withPdfPage(url: string, page: number): string {
   const hash = url.indexOf("#");
   return `${hash === -1 ? url : url.slice(0, hash)}#page=${page}`;

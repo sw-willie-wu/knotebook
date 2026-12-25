@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import type { NoteDto, NoteSearchHitDto, NoteSearchResultDto } from "@knotebook/shared";
+import { uploadServedName, type NoteDto, type NoteSearchHitDto, type NoteSearchResultDto } from "@knotebook/shared";
 import { buildTestApp, freshLimiters, testConfig } from "./helpers.js";
 import type { Db } from "../src/db/index.js";
 import { attachmentExtractions, attachmentSegments, noteReferences, noteSearchSections, spaceItems, uploads } from "../src/db/schema.js";
@@ -14,6 +14,7 @@ import { seedIndexedNote } from "./search-helpers.js";
 import { seedFolder } from "./folder-helpers.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { Blk } from "./search-doc.js";
+import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
 
 type Auth = { cookies: Record<string, string> } | { headers: Record<string, string> };
 const asUser = async (userId: string): Promise<Auth> => ({ cookies: await cookieOf(userId) });
@@ -438,6 +439,45 @@ describe("attachment and reference matches (#664)", () => {
       expect(m.snippet).toContain("Refword");
       expect(m).not.toHaveProperty("attachment");
     }
+  });
+
+  it("#712 a match in a referenced file's text carries the part and the served name; a nameless file gets one too", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("nothing here"));
+    const a = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 2, text: "scanned kestrelword", source: "ocr" }], { fileName: "minutes.pdf" });
+    const b = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, text: "typed kestrelword" }], { fileName: null });
+    await referenceItem(db, n.id, a);
+    await referenceItem(db, n.id, b);
+    const r = await ok(app, auth, "?q=kestrelword&match=body");
+    expect(idsOf(r)).toEqual([n.id]);
+    expect(r.hits[0]!.matchedOn).toBe("body");
+    const want = [
+      { itemId: a, match: { sectionId: "p2", heading: "", snippet: expect.stringContaining("kestrelword"), reference: { itemId: a, name: "minutes.pdf", kind: "page", number: 2, machineRecognized: true } } },
+      { itemId: b, match: { sectionId: "p1", heading: "", snippet: expect.stringContaining("kestrelword"), reference: { itemId: b, name: uploadServedName(null, "application/pdf", b), kind: "page", number: 1 } } },
+    ].sort((x, y) => (x.itemId < y.itemId ? -1 : 1));
+    expect(r.hits[0]!.matches).toEqual(want.map(w => w.match));
+
+    const plain = await buildTestApp();
+    const pu = await seedUser(plain.db);
+    const pn = await seedIndexedNote(plain.db, { ownerId: pu.id }, "plain", body("nothing here"));
+    await referenceItem(plain.db, pn.id, await seedLibraryFileWithText(plain.db, { ownerId: pu.id }, [{ number: 1, text: "typed kestrelword" }]));
+    expect((await ok(plain.app, await asUser(pu.id), "?q=kestrelword&match=body")).hits).toEqual([]);
+  });
+
+  it("#712 a note section and a referenced file part with the same section id stay two matches, only the file's carries reference", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p1", type: "heading", text: "Intro" }, { id: "x", text: "collideword in the note" }]);
+    const item = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, label: "Chapter 1", text: "collideword in the file" }], { fileName: "c.pdf" });
+    await referenceItem(db, n.id, item);
+    const r = await ok(app, auth, "?q=collideword");
+    expect(r.hits[0]!.matches).toEqual([
+      { sectionId: "p1", heading: "Intro", snippet: expect.stringContaining("in the note") },
+      { sectionId: "p1", heading: "Chapter 1", snippet: expect.stringContaining("in the file"), reference: { itemId: item, name: "c.pdf", kind: "page", number: 1, label: "Chapter 1" } },
+    ]);
   });
 
   it("attachment label is cut at 200 code units", async () => {

@@ -407,7 +407,7 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
   register(
     "list_note_references",
     {
-      description: listNoteReferencesDescription(ctx.authKind === "token", canRead),
+      description: listNoteReferencesDescription(ctx.authKind === "token", canRead, ctx.attachmentText !== null),
       inputSchema: z.object(listNoteReferencesInput).strict(),
       outputSchema: listNoteReferencesOutput,
     },

@@ -81,3 +81,16 @@ export type ChatToolDisplay =
   | { kind: "references"; noteId: string; title: string; notes: number; files: number; links: number; inaccessible: number; more: boolean }
   | { kind: "attachment"; noteId: string; title: string; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
   | { kind: "failed"; reason: ChatFailedReason };
+
+export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", end: "end" } as const;
+export interface ChatConversationEvent { id: string; title: string | null; userMessageId: string }
+export interface ChatDeltaEvent { step: number; text: string }
+export interface ChatToolEvent { step: number; display: ChatToolDisplay }
+/** `messageId` is null only with `save_failed`, when no answer was stored. */
+export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode }
+export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number }
+export interface ChatConversationSummaryDto { id: string; title: string | null; updatedAt: string }
+/** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number }
+export interface ChatConversationDto { id: string; title: string | null; messages: ChatMessageDto[] }
+export interface AiChatSettingsDto { enabled: boolean; retentionDays: number | null }

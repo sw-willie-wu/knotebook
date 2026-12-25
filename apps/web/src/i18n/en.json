@@ -658,6 +658,12 @@
     "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",
     "ocr_unavailable": "Scanned pages can't be recognised: OCR is turned off, or the extractor image has no OCR.",
     "not_extracted": "No extracted text is available for this file.",
+    "ai_chat_unavailable": "Chat isn't available on this site right now. Contact the site admin.",
+    "chat_busy": "You still have a question being answered. Wait for it to finish, or stop it first.",
+    "conversation_full": "This conversation is already long. Start a new one.",
+    "conversation_limit": "You've reached the conversation limit. Delete an old conversation first.",
+    "chat_reference_limit": "This conversation's references are full. Remove one before adding another.",
+    "limit_relation": "The idle limit for a step can't be longer than the time per question.",
     "fallback": "An unexpected error occurred."
   }
 }

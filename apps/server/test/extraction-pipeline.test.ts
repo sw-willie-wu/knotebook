@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync, readlinkSync, realpathSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import type { PoolClient } from "pg";
 import { describe, expect, it, vi } from "vitest";
@@ -5,8 +6,9 @@ import { createExtractorClient, type ExtractorClient } from "../src/extraction/c
 import type { ExtractorHealth } from "../src/extraction/contract.js";
 import { uploadFilePath } from "../src/uploads/service.js";
 import {
-  extractionRow, extractionScene, FakeTimers, insertUpload, pdfOfSize, PDF, segmentsOf, successBody, seg,
+  extractionRow, extractionScene, FakeTimers, insertLibraryFile, insertUpload, itemExtractionRow, itemSegmentsOf, pdfOfSize, PDF, segmentsOf, successBody, seg,
 } from "./extraction-helpers.js";
+import { seedGroup } from "./group-helpers.js";
 import { buildTestApp, freshDb, testConfig } from "./helpers.js";
 import { loadExample, startFakeExtractor } from "./helpers/fake-extractor.js";
 
@@ -509,5 +511,205 @@ describe("extraction pipeline", () => {
     expect(perFile.find(l => l.uploadId === done)).toMatchObject({ outcome: "replaced" });
     const all = lines.join("\n");
     for (const secretish of ["board-minutes", s.fake.secret, "Quarterly report", "季度報告"]) expect(all).not.toContain(secretish);
+  });
+});
+
+const doneSegments = () => (loadExample("extract.done") as { segments: unknown[] }).segments.length;
+
+type Scene = Awaited<ReturnType<typeof extractionScene>>;
+
+async function expectKickedRound(s: Scene, itemId: string) {
+  expect(s.timers.pendingDelays()).toEqual([2_000]);
+  s.timers.advance(2_000);
+  await s.service.idle();
+  expect(s.extractRequests()).toHaveLength(1);
+  expect(await itemExtractionRow(s.pool, itemId)).toMatchObject({ status: "done", attempts: 0, claimed_at: null, error_code: null });
+  expect(await itemSegmentsOf(s.pool, itemId)).toHaveLength(doneSegments());
+}
+
+describe("extraction pipeline: library files", () => {
+  it("a file added from the references panel is extracted in the round its upload kicks", async () => {
+    const s = await extractionScene();
+    await s.service.health()!.checkNow();
+    s.fake.setDefault({ json: { status: 200, body: loadExample("extract.done") } });
+    await expectKickedRound(s, await s.uploadReference(pdfOfSize(3_001)));
+  });
+
+  it("a file uploaded on the library page is extracted in the round its upload kicks", async () => {
+    const s = await extractionScene();
+    await s.service.health()!.checkNow();
+    s.fake.setDefault({ json: { status: 200, body: loadExample("extract.done") } });
+    await expectKickedRound(s, await s.uploadToLibrary(pdfOfSize(3_002)));
+  });
+
+  it("a file sent with a space_file_upload token is extracted in the round its upload kicks", async () => {
+    const s = await extractionScene();
+    await s.service.health()!.checkNow();
+    s.fake.setDefault({ json: { status: 200, body: loadExample("extract.done") } });
+    await expectKickedRound(s, await s.uploadWithTransferToken(pdfOfSize(3_003)));
+  });
+
+  it("a group library upload is extracted too", async () => {
+    const s = await extractionScene();
+    const g = await seedGroup(s.db, `g-${randomUUID().slice(0, 8)}`, [{ userId: s.alice.id, role: "admin" }]);
+    await s.service.health()!.checkNow();
+    s.fake.setDefault({ json: { status: 200, body: loadExample("extract.done") } });
+    const id = await s.uploadToLibrary(pdfOfSize(3_004), { groupId: g.id });
+    expect((await s.pool.query(`select group_id from space_items where id = $1`, [id])).rows[0].group_id).toBe(g.id);
+    await expectKickedRound(s, id);
+  });
+
+  it("partial", async () => {
+    const s = await extractionScene({ health: ocrHealth() });
+    const id = await s.uploadToLibrary(pdfOfSize(3_005));
+    await s.service.health()!.checkNow();
+    s.fake.enqueue({ json: { status: 200, body: loadExample("extract.partial") } });
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
+    const partial = loadExample("extract.partial") as { page_count: number; pages_without_text: number[]; truncated: { reason: string }; segments: unknown[] };
+    expect(await itemExtractionRow(s.pool, id)).toMatchObject({
+      status: "partial", flavor: "ocr", page_count: partial.page_count, pages_without_text: partial.pages_without_text.length, truncated_reason: partial.truncated.reason,
+    });
+    expect(await itemSegmentsOf(s.pool, id)).toHaveLength(partial.segments.length);
+  });
+
+  it("the request carries only the stored type and the size, never the file name", async () => {
+    const s = await extractionScene();
+    const bytes = pdfOfSize(3_006);
+    await s.uploadToLibrary(bytes, { filename: "board-minutes-alice.pdf" });
+    await s.service.health()!.checkNow();
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
+    const [req] = s.extractRequests();
+    expect(req!.headers["x-knotebook-mime"]).toBe(PDF);
+    expect(req!.headers["content-length"]).toBe(String(bytes.length));
+    expect(req!.bodyBytes).toBe(bytes.length);
+    expect(JSON.stringify(req!.headers)).not.toContain("board-minutes");
+    expect(JSON.stringify([...req!.query])).not.toContain("board-minutes");
+  });
+
+  it("bumping the extractor version re-extracts a library file", async () => {
+    const s = await extractionScene();
+    const id = await s.uploadToLibrary(pdfOfSize(3_007));
+    await s.service.health()!.checkNow();
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
+    expect(await itemExtractionRow(s.pool, id)).toMatchObject({ status: "done", extractor_version: 1 });
+    expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
+
+    s.fake.health.tool.extractor_version = 2;
+    await s.service.health()!.checkNow();
+    s.fake.enqueue({ json: { status: 200, body: successBody([seg(1, "text_layer")], { extractorVersion: 2 }) } });
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
+    expect(await itemExtractionRow(s.pool, id)).toMatchObject({ status: "done", extractor_version: 2, error_code: null, attempts: 0 });
+    expect(await itemSegmentsOf(s.pool, id)).toHaveLength(1);
+    expect(s.extractRequests()).toHaveLength(2);
+  });
+
+  it("a library file that drops the connection three times becomes failed / sidecar_error", async () => {
+    const s = await extractionScene();
+    const id = await s.uploadToLibrary(pdfOfSize(3_008));
+    await s.service.health()!.checkNow();
+    s.fake.enqueue({ destroyAfterBody: true }, { destroyAfterBody: true }, { destroyAfterBody: true });
+    for (const attempts of [1, 2]) {
+      expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "unreachable" });
+      expect(await itemExtractionRow(s.pool, id)).toMatchObject({ status: "pending", attempts, claimed_at: null });
+      expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "not_ready" });
+      await s.service.health()!.checkNow();
+    }
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "unreachable" });
+    expect(await itemExtractionRow(s.pool, id)).toMatchObject({ status: "failed", error_code: "sidecar_error", extractor_version: 1, attempts: 0, claimed_at: null });
+    await s.service.health()!.checkNow();
+    expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
+    expect(s.extractRequests()).toHaveLength(3);
+  });
+
+  it("a library file whose bytes are gone settles as failed / file_missing without a request", async () => {
+    const s = await extractionScene();
+    s.fake.health.tool.extractor_version = 5;
+    await s.service.health()!.checkNow();
+    const id = await insertLibraryFile(s.db, { ownerId: s.alice.id });
+
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
+    expect(s.extractRequests()).toHaveLength(0);
+    expect(await itemExtractionRow(s.pool, id)).toMatchObject({ status: "failed", error_code: "file_missing", extractor_version: 5, attempts: 0, claimed_at: null });
+    expect(await itemSegmentsOf(s.pool, id)).toEqual([]);
+    expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
+  });
+
+  it("a library file over the size limit settles as failed / too_large without a request", async () => {
+    const s = await extractionScene();
+    s.fake.health.tool.extractor_version = 4;
+    await s.service.health()!.checkNow();
+    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 1_048_576 });
+    const big = await s.uploadToLibrary(pdfOfSize(1_048_577));
+    const fits = await s.uploadToLibrary(pdfOfSize(1_048_576));
+    s.fake.setDefault({ json: { status: 200, body: successBody([seg(1, "text_layer")], { extractorVersion: 4 }) } });
+
+    expect(await s.service.runRound()).toEqual({ processed: 2, endedBy: "empty" });
+    expect(s.extractRequests().map(r => r.headers["content-length"])).toEqual(["1048576"]);
+    expect(await itemExtractionRow(s.pool, big)).toMatchObject({ status: "failed", error_code: "too_large", extractor_version: 4, flavor: "standard", tool_release: "0.22.0", attempts: 0 });
+    expect(await itemExtractionRow(s.pool, fits)).toMatchObject({ status: "done", extractor_version: 4 });
+  });
+
+  it("a library file deleted while the sidecar reads it: item_gone is logged and the round goes on", async () => {
+    const lines: string[] = [];
+    const s = await extractionScene({ logger: { level: "info", stream: { write: (line: string) => { lines.push(line); } } } });
+    const attachment = await s.upload(pdfOfSize(3_101));
+    const item = await s.uploadToLibrary(pdfOfSize(3_102));
+    await s.service.health()!.checkNow();
+    s.fake.enqueue({ json: { status: 200, body: loadExample("extract.done"), delayMs: 300 } });
+    s.fake.setDefault({ json: { status: 200, body: loadExample("extract.done") } });
+
+    const round = s.service.runRound();
+    await vi.waitFor(() => expect(s.extractRequests()).toHaveLength(1));
+    expect(s.extractRequests()[0]!.headers["content-length"]).toBe("3102");
+    expect((await itemExtractionRow(s.pool, item))!.claimed_at).not.toBeNull();
+    await s.pool.query(`delete from space_items where id = $1`, [item]);
+
+    expect(await round).toEqual({ processed: 2, endedBy: "empty" });
+    expect(s.extractRequests()).toHaveLength(2);
+    expect(await extractionRow(s.pool, attachment)).toMatchObject({ status: "done" });
+    expect(await itemExtractionRow(s.pool, item)).toBeUndefined();
+    expect(await itemSegmentsOf(s.pool, item)).toEqual([]);
+    const parsed = lines.map(l => JSON.parse(l) as { level: number; itemId?: string; outcome?: string });
+    expect(parsed.filter(l => l.itemId === item)).toEqual([expect.objectContaining({ itemId: item, outcome: "item_gone" })]);
+    expect(parsed.filter(l => l.level >= 50)).toEqual([]);
+  });
+
+  it("logs carry the item id, outcome, duration and error code, never the file name or content", async () => {
+    const lines: string[] = [];
+    const s = await extractionScene({ logger: { level: "info", stream: { write: (line: string) => { lines.push(line); } } } });
+    const done = await s.uploadToLibrary(pdfOfSize(3_201), { filename: "board-minutes-alice.pdf" });
+    const failed = await s.uploadReference(pdfOfSize(3_202), { filename: "board-minutes-bob.pdf" });
+    await s.service.health()!.checkNow();
+    s.fake.enqueue({ json: { status: 422, body: loadExample("error.422") } }, { json: { status: 200, body: loadExample("extract.done") } });
+    await s.service.runRound();
+
+    const perFile = lines.map(l => JSON.parse(l) as Record<string, unknown>).filter(l => l.itemId !== undefined || l.uploadId !== undefined);
+    expect(perFile).toHaveLength(2);
+    for (const l of perFile) {
+      const { level: _l, time: _t, pid: _p, hostname: _h, msg: _m, ...fields } = l;
+      expect(Object.keys(fields).sort()).toEqual(expect.arrayContaining(["itemId", "ms", "outcome"]));
+      expect(Object.keys(fields).every(k => ["itemId", "outcome", "ms", "errorCode"].includes(k))).toBe(true);
+    }
+    expect(perFile.find(l => l.itemId === failed)).toMatchObject({ outcome: "failed", errorCode: "unreadable" });
+    expect(perFile.find(l => l.itemId === done)).toMatchObject({ outcome: "replaced" });
+    const all = lines.join("\n");
+    for (const secretish of ["board-minutes", s.fake.secret, "Quarterly report", "季度報告"]) expect(all).not.toContain(secretish);
+  });
+
+  it("not configured: library uploads call no sidecar, start no timer and create no row", async () => {
+    const s = await extractionScene({ configured: false });
+    await s.uploadReference(pdfOfSize(3_301));
+    await s.uploadToLibrary(pdfOfSize(3_302));
+    await s.uploadWithTransferToken(pdfOfSize(3_303));
+    expect((await s.pool.query(`select count(*)::int as n from space_items where kind = 'file'`)).rows[0].n).toBe(3);
+    s.service.start();
+    expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "not_ready" });
+    await s.service.idle();
+    await s.service.stop();
+    expect(s.fake.requests).toHaveLength(0);
+    expect(s.timers.calls).toEqual([]);
+    for (const table of ["space_item_extractions", "space_item_segments"]) {
+      expect((await s.pool.query(`select count(*)::int as n from ${table}`)).rows[0].n).toBe(0);
+    }
   });
 });

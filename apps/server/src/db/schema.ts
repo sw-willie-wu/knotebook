@@ -255,6 +255,9 @@ export const siteSettings = pgTable(
     notificationRetentionDays: integer("notification_retention_days").default(30),
     // `model` is reserved for a later engine; the admin API refuses it.
     attachmentOcrMode: text("attachment_ocr_mode").notNull().default("sidecar"),
+    aiChatEnabled: boolean("ai_chat_enabled").notNull().default(false),
+    // NULL = keep conversations forever.
+    aiChatRetentionDays: integer("ai_chat_retention_days").default(90),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   t => [
@@ -268,6 +271,7 @@ export const siteSettings = pgTable(
       "site_settings_notification_retention_chk",
       sql`${t.notificationRetentionDays} is null or (${t.notificationRetentionDays} >= 1 and ${t.notificationRetentionDays} <= 3650)`,
     ),
+    check("site_settings_ai_chat_retention_chk", sql`${t.aiChatRetentionDays} is null or ${t.aiChatRetentionDays} between 1 and 3650`),
     check("site_settings_version_auto_wait_chk", sql`1 <= ${t.versionAutoWaitMinutes} and ${t.versionAutoWaitMinutes} <= 60`),
     check(
       "site_settings_version_days_chk",
@@ -774,60 +778,78 @@ export const uploads = pgTable("uploads", {
 
 export type ExtractionRowStatus = "pending" | "done" | "partial" | "failed" | "unsupported";
 
+// Shared with the space_item_* tables; extraction-schema.test.ts checks that the two pairs stay identical.
+const extractionStateColumns = () => ({
+  status: text().$type<ExtractionRowStatus>().notNull(),
+  // The sidecar's extractor_version this row was last settled against; a different sidecar version makes the row a candidate again.
+  extractorVersion: smallint("extractor_version"),
+  toolRelease: text("tool_release"),
+  flavor: text(),
+  errorCode: text("error_code"),
+  // UTF-16 code units, summed over the segments.
+  chars: integer().notNull().default(0),
+  pageCount: integer("page_count"),
+  pagesWithoutText: integer("pages_without_text").notNull().default(0),
+  truncatedReason: text("truncated_reason"),
+  attempts: smallint().notNull().default(0),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }),
+  reextractRequestedAt: timestamp("reextract_requested_at", { withTimezone: true }),
+  extractedAt: timestamp("extracted_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+const extractionStateChecks = (
+  table: string,
+  t: { status: AnyPgColumn; extractorVersion: AnyPgColumn; flavor: AnyPgColumn; truncatedReason: AnyPgColumn },
+) => [
+  check(`${table}_status_chk`, sql`${t.status} in ('pending', 'done', 'partial', 'failed', 'unsupported')`),
+  check(`${table}_version_chk`, sql`${t.status} = 'pending' or ${t.extractorVersion} is not null`),
+  check(`${table}_flavor_chk`, sql`${t.flavor} is null or ${t.flavor} in ('standard', 'ocr')`),
+  check(
+    `${table}_truncated_reason_chk`,
+    sql`${t.truncatedReason} is null or ${t.truncatedReason} in ('max_pages', 'max_chars', 'max_segments', 'time')`,
+  ),
+];
+
+const segmentColumns = () => ({
+  ord: integer().notNull(),
+  kind: text().notNull(),
+  number: integer().notNull(),
+  label: text().notNull().default(""),
+  format: text().notNull(),
+  source: text().notNull(),
+  text: text().notNull(),
+});
+
+const segmentChecks = (table: string, t: { kind: AnyPgColumn; number: AnyPgColumn; format: AnyPgColumn; source: AnyPgColumn }) => [
+  check(`${table}_kind_chk`, sql`${t.kind} in ('page', 'slide', 'sheet', 'section')`),
+  check(`${table}_number_chk`, sql`${t.number} >= 1`),
+  check(`${table}_format_chk`, sql`${t.format} in ('text', 'markdown')`),
+  check(`${table}_source_chk`, sql`${t.source} in ('text_layer', 'ocr', 'vlm', 'none')`),
+];
+
 // #664. Also the extraction work queue: there is no separate queue table.
 export const attachmentExtractions = pgTable(
   "attachment_extractions",
   {
     uploadId: uuid("upload_id").primaryKey().references(() => uploads.id, { onDelete: "cascade" }),
-    status: text().$type<ExtractionRowStatus>().notNull(),
-    // The sidecar's extractor_version this row was last settled against; a different sidecar version makes the row a candidate again.
-    extractorVersion: smallint("extractor_version"),
-    toolRelease: text("tool_release"),
-    flavor: text(),
-    errorCode: text("error_code"),
-    // UTF-16 code units, summed over the segments.
-    chars: integer().notNull().default(0),
-    pageCount: integer("page_count"),
-    pagesWithoutText: integer("pages_without_text").notNull().default(0),
-    truncatedReason: text("truncated_reason"),
-    attempts: smallint().notNull().default(0),
-    claimedAt: timestamp("claimed_at", { withTimezone: true }),
-    reextractRequestedAt: timestamp("reextract_requested_at", { withTimezone: true }),
-    extractedAt: timestamp("extracted_at", { withTimezone: true }),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    ...extractionStateColumns(),
   },
-  t => [
-    check("attachment_extractions_status_chk", sql`${t.status} in ('pending', 'done', 'partial', 'failed', 'unsupported')`),
-    check("attachment_extractions_version_chk", sql`${t.status} = 'pending' or ${t.extractorVersion} is not null`),
-    check("attachment_extractions_flavor_chk", sql`${t.flavor} is null or ${t.flavor} in ('standard', 'ocr')`),
-    check(
-      "attachment_extractions_truncated_reason_chk",
-      sql`${t.truncatedReason} is null or ${t.truncatedReason} in ('max_pages', 'max_chars', 'max_segments', 'time')`,
-    ),
-  ],
+  t => extractionStateChecks("attachment_extractions", t),
 );
 
 export const attachmentSegments = pgTable(
   "attachment_segments",
   {
     uploadId: uuid("upload_id").notNull(),
-    ord: integer().notNull(),
-    kind: text().notNull(),
-    number: integer().notNull(),
-    label: text().notNull().default(""),
-    format: text().notNull(),
-    source: text().notNull(),
-    text: text().notNull(),
+    ...segmentColumns(),
   },
   t => [
     primaryKey({ columns: [t.uploadId, t.ord] }),
     unique("attachment_segments_kind_number_uq").on(t.uploadId, t.kind, t.number),
     // Named explicitly: the generated name would pass Postgres's 63-byte identifier limit.
     foreignKey({ name: "attachment_segments_upload_fk", columns: [t.uploadId], foreignColumns: [attachmentExtractions.uploadId] }).onDelete("cascade"),
-    check("attachment_segments_kind_chk", sql`${t.kind} in ('page', 'slide', 'sheet', 'section')`),
-    check("attachment_segments_number_chk", sql`${t.number} >= 1`),
-    check("attachment_segments_format_chk", sql`${t.format} in ('text', 'markdown')`),
-    check("attachment_segments_source_chk", sql`${t.source} in ('text_layer', 'ocr', 'vlm', 'none')`),
+    ...segmentChecks("attachment_segments", t),
   ],
 );
 
@@ -859,6 +881,26 @@ export const spaceItems = pgTable("space_items", {
   index("space_items_group_idx").on(t.groupId, t.createdAt).where(sql`${t.groupId} is not null`),
 ]);
 
+// #712: one row per file, not per note: a note reaches this text through note_references.
+export const spaceItemExtractions = pgTable(
+  "space_item_extractions",
+  { itemId: uuid("item_id").primaryKey().references(() => spaceItems.id, { onDelete: "cascade" }), ...extractionStateColumns() },
+  t => extractionStateChecks("space_item_extractions", t),
+);
+
+export const spaceItemSegments = pgTable(
+  "space_item_segments",
+  { itemId: uuid("item_id").notNull(), ...segmentColumns() },
+  t => [
+    primaryKey({ columns: [t.itemId, t.ord] }),
+    unique("space_item_segments_kind_number_uq").on(t.itemId, t.kind, t.number),
+    foreignKey({ name: "space_item_segments_item_fk", columns: [t.itemId], foreignColumns: [spaceItemExtractions.itemId] }).onDelete("cascade"),
+    ...segmentChecks("space_item_segments", t),
+    // Same expression as nss_body_trgm_idx, so the trigram decision in notes/search-sql.ts holds for both.
+    index("space_item_segments_text_trgm_idx").using("gin", sql`lower(${t.text}) gin_trgm_ops`),
+  ],
+);
+
 export const noteReferences = pgTable("note_references", {
   id: uuid().primaryKey().defaultRandom(),
   noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
@@ -875,6 +917,52 @@ export const noteReferences = pgTable("note_references", {
   index("note_references_note_idx").on(t.noteId),
   index("note_references_target_note_idx").on(t.targetNoteId),
   index("note_references_target_item_idx").on(t.targetItemId),
+]);
+
+export const aiConversations = pgTable("ai_conversations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index("ai_conversations_user_updated_idx").on(t.userId, t.updatedAt.desc()),
+  index("ai_conversations_updated_idx").on(t.updatedAt),
+  check("ai_conversations_title_chk", sql`${t.title} is null or char_length(${t.title}) between 1 and 200`),
+]);
+
+export const aiMessages = pgTable("ai_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  conversationId: uuid("conversation_id").notNull().references(() => aiConversations.id, { onDelete: "cascade" }),
+  seq: integer("seq").notNull(),
+  role: text("role").notNull(),
+  text: text("text").notNull(),
+  status: text("status").notNull(),
+  code: text("code"),
+  sourceNoteIds: uuid("source_note_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("ai_messages_conversation_seq_idx").on(t.conversationId, t.seq),
+  check("ai_messages_role_chk", sql`${t.role} in ('user','assistant')`),
+  check("ai_messages_text_chk", sql`(${t.role} = 'user' and char_length(${t.text}) between 1 and 8000) or (${t.role} = 'assistant' and char_length(${t.text}) <= 40000)`),
+  check("ai_messages_status_chk", sql`${t.status} in ('complete','stopped','error')`),
+  check("ai_messages_sources_chk", sql`cardinality(${t.sourceNoteIds}) <= 120`),
+]);
+
+export const aiConversationReferences = pgTable("ai_conversation_references", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  conversationId: uuid("conversation_id").notNull().references(() => aiConversations.id, { onDelete: "cascade" }),
+  targetNoteId: uuid("target_note_id").references(() => notes.id, { onDelete: "cascade" }),
+  targetItemId: uuid("target_item_id").references(() => spaceItems.id, { onDelete: "cascade" }),
+  addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("ai_conversation_references_target_chk", sql`num_nonnulls(${t.targetNoteId}, ${t.targetItemId}) = 1`),
+  uniqueIndex("ai_conversation_references_note_uq").on(t.conversationId, t.targetNoteId).where(sql`${t.targetNoteId} is not null`),
+  uniqueIndex("ai_conversation_references_item_uq").on(t.conversationId, t.targetItemId).where(sql`${t.targetItemId} is not null`),
+  // The two (conversation_id, …) unique indexes above are partial, so they can't serve a lookup by conversation_id alone (list, count, the FK cascade).
+  index("ai_conversation_references_conversation_idx").on(t.conversationId),
+  index("ai_conversation_references_target_note_idx").on(t.targetNoteId),
+  index("ai_conversation_references_target_item_idx").on(t.targetItemId),
 ]);
 
 export const noteReferenceEvents = pgTable("note_reference_events", {

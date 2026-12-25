@@ -66,7 +66,8 @@ import { publicRoutes, redactPublicTokens } from "./routes/public.js";
 import { oidcRoutes } from "./routes/oidc.js";
 import { oidcPendingRoutes } from "./routes/oidc-pending.js";
 import { oidcLinkRoutes } from "./routes/oidc-link.js";
-import { mcpRoutes } from "./routes/mcp.js";
+import { mcpRoutes, type McpRouteDeps } from "./routes/mcp.js";
+import { aiChatRoutes } from "./routes/ai-chat.js";
 import type { McpTestHooks } from "./mcp/hooks.js";
 import { apiTokensRoutes } from "./routes/api-tokens.js";
 import { drainWithCap } from "./http/drain.js";
@@ -93,6 +94,7 @@ import { NoteWriteService } from "./notes/editing/write-service.js";
 import type { ShownLinkTexts } from "./notes/editing/shown-link-texts.js";
 import { createLinkConversion, errorSummary, NOOP_LINK_CONVERSION, type LinkConversion } from "./notes/link-conversion.js";
 import { NOTIFICATION_PURGE_FIRST_DELAY_MS, NOTIFICATION_PURGE_INTERVAL_MS, createNotificationPurger } from "./notifications/retention.js";
+import { AI_CHAT_PURGE_FIRST_DELAY_MS, AI_CHAT_PURGE_INTERVAL_MS, createAiChatPurger } from "./ai/chat/retention.js";
 import { ORPHAN_SWEEP_FIRST_DELAY_MS, ORPHAN_SWEEP_INTERVAL_MS, createOrphanSweeper } from "./uploads/orphan-sweep.js";
 import { TRASH_PURGE_FIRST_DELAY_MS, TRASH_PURGE_INTERVAL_MS, createTrashPurger } from "./trash/purge.js";
 import type { NoteCreateHooks } from "./notes/create.js";
@@ -173,6 +175,10 @@ export interface AppDeps {
   presenceOptions?: PresenceOptions;
   linkSyncTestHooks?: WriteNoteLinksHooks;
   slugUpdateTestHook?: (candidate: string) => void | Promise<void>;
+  /** Test-only: runs before each chat tool call, outside the executor's own catch. */
+  chatExecutorTestHook?: (name: string) => void | Promise<void>;
+  /** Test-only. */
+  chatKeepAliveTestHook?: (e: "write" | "stop") => void;
   slugPatchTestHook?: SlugPatchTestHook;
   noteCreateHooks?: NoteCreateHooks;
   groupTestHook?: GroupTestHook;
@@ -201,6 +207,9 @@ export interface AppDeps {
   extractionKickDebounceMs?: number;
   notificationPurgeFirstDelayMs?: number;
   notificationPurgeIntervalMs?: number;
+  startAiChatPurge?: boolean;
+  aiChatPurgeFirstDelayMs?: number;
+  aiChatPurgeIntervalMs?: number;
   /** Delay before re-verifying the older session's collab connections after the same account signs in again. */
   reloginReverifyDelayMs?: number;
   versionAutoScanIntervalMs?: number;
@@ -219,6 +228,8 @@ export interface BuildAppOptions {
   webDist?: string;
   /** Milliseconds; test-only, because fake timers with real SSE I/O are unreliable in CI. */
   aiIdleTimeoutMs?: number;
+  /** Milliseconds; test-only, for the same reason. */
+  chatKeepAliveMs?: number;
 }
 
 const CHANGE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -510,6 +521,22 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     });
   }
 
+  if (deps.startAiChatPurge) {
+    const purger = createAiChatPurger({ db: deps.db, log: app.log });
+    const run = (): void => {
+      void purger.runOnce().catch(err => app.log.warn({ err: errorSummary(err) }, "AI chat cleanup background job failed"));
+    };
+    const first = setTimeout(run, deps.aiChatPurgeFirstDelayMs ?? AI_CHAT_PURGE_FIRST_DELAY_MS);
+    first.unref();
+    const every = setInterval(run, deps.aiChatPurgeIntervalMs ?? AI_CHAT_PURGE_INTERVAL_MS);
+    every.unref();
+    app.addHook("onClose", async () => {
+      clearTimeout(first);
+      clearInterval(every);
+      await Promise.race([purger.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
   if (deps.startOrphanSweep) {
     const sweeper = createOrphanSweeper({ db: deps.db, log: app.log, uploadsDir: deps.uploadsDir });
     const run = (): void => {
@@ -758,6 +785,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       // Same bearerMiss instance as the other transfer routes, so misses count against one budget.
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss },
       groupTestHook: deps.groupTestHook,
+      extraction,
     })
   );
   void app.register(
@@ -770,30 +798,45 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       // bearerMiss and tokenRead are the same instances the uploads routes use, so one user has one budget.
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
       groupTestHook: deps.groupTestHook,
+      extraction,
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));
+  // One object for MCP and chat, so both read through the same limiter instances, write service and presence.
+  const mcpDeps: McpRouteDeps = {
+    db: deps.db,
+    config: deps.config,
+    collab: deps.collab,
+    notifications: deps.notifications,
+    editing,
+    // Only MCP's own limiters; upload, folder and comment are the same instances as the REST routes'.
+    limiters: { contentRead: limiters.contentRead, edit: limiters.edit, tokenWrite: limiters.tokenWrite, search: limiters.search, upload: limiters.upload, folder: limiters.folder, comment: limiters.comment },
+    presence,
+    writes,
+    testHooks: deps.mcpTestHooks,
+    groupTestHook: deps.groupTestHook,
+    collabHooks,
+    uploadsDir: deps.uploadsDir,
+    storageLockTimeoutMs,
+    versions,
+    slugUpdateTestHook: deps.slugUpdateTestHook,
+    noteCreateHooks: deps.noteCreateHooks,
+    searchIndexHooks: deps.searchIndexHooks,
+    knowledgeIndexHooks: deps.knowledgeIndexHooks,
+  };
+  void app.register(mcpRoutes(mcpDeps));
   void app.register(
-    mcpRoutes({
+    aiChatRoutes({
       db: deps.db,
       config: deps.config,
-      collab: deps.collab,
-      notifications: deps.notifications,
-      editing,
-      // Only MCP's own limiters; upload, folder and comment are the same instances as the REST routes'.
-      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, tokenWrite: limiters.tokenWrite, search: limiters.search, upload: limiters.upload, folder: limiters.folder, comment: limiters.comment },
-      presence,
-      writes,
-      testHooks: deps.mcpTestHooks,
-      groupTestHook: deps.groupTestHook,
-      collabHooks,
-      uploadsDir: deps.uploadsDir,
-      storageLockTimeoutMs,
-      versions,
-      slugUpdateTestHook: deps.slugUpdateTestHook,
-      noteCreateHooks: deps.noteCreateHooks,
-      searchIndexHooks: deps.searchIndexHooks,
-      knowledgeIndexHooks: deps.knowledgeIndexHooks,
+      runtime: deps.ai,
+      siteLimits: deps.siteLimits,
+      mcp: mcpDeps,
+      publicOrigin: publicUrlIssuer(deps.config.publicUrl),
+      limiters: { aiChat: limiters.aiChat, edit: limiters.edit },
+      keepAliveMs: options.chatKeepAliveMs,
+      chatExecutorTestHook: deps.chatExecutorTestHook,
+      chatKeepAliveTestHook: deps.chatKeepAliveTestHook,
     })
   );
 

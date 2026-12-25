@@ -6,6 +6,11 @@
     "attachmentSheetNumber": "In attachment “{{name}}”, sheet {{number}}",
     "attachmentSection": "In attachment “{{name}}”, section {{number}}",
     "machineRecognized": "Machine-recognised",
-    "reference": "Referenced file “{{name}}”"
+    "reference": "Referenced file “{{name}}”",
+    "referenceTextPage": "In referenced file “{{name}}”, page {{number}}",
+    "referenceTextSlide": "In referenced file “{{name}}”, slide {{number}}",
+    "referenceTextSheet": "In referenced file “{{name}}”, sheet “{{label}}”",
+    "referenceTextSheetNumber": "In referenced file “{{name}}”, sheet {{number}}",
+    "referenceTextSection": "In referenced file “{{name}}”, section {{number}}"
   }
 }

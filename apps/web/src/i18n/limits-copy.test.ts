@@ -74,6 +74,11 @@ describe("main file", () => {
     expect(get(JSON.parse(enRaw), "errors.limit_locked_by_env")).toBe("This setting is set in the server's .env file. Change it there and restart the server.");
     expect(get(JSON.parse(zhTWRaw), "errors.limit_locked_by_env")).toBe("這一項由伺服器的 .env 設定，請改 .env 並重啟伺服器。");
   });
+
+  it("errors.limit_relation verbatim", () => {
+    expect(get(JSON.parse(enRaw), "errors.limit_relation")).toBe("The idle limit for a step can't be longer than the time per question.");
+    expect(get(JSON.parse(zhTWRaw), "errors.limit_relation")).toBe("每步閒置時限不能比每題總時間長。");
+  });
 });
 
 const LABELS: Record<string, [string, string]> = {
@@ -105,6 +110,23 @@ const LABELS: Record<string, [string, string]> = {
   extractTimeoutMs: ["Extraction time limit", "抽取時間上限"],
   sessionTtlSeconds: ["Web sign-in lasts", "網頁登入有效期"],
   apiTokensPerUser: ["Active API tokens per person", "每人有效 API token 上限"],
+  rateAiChat: ["AI chat", "AI 對話"],
+  aiChatMaxSteps: ["Steps per question", "每題步數"],
+  aiChatTimeoutMs: ["Time per question", "每題總時間"],
+  aiChatIdleMs: ["Idle limit per step", "每步閒置時限"],
+  aiChatQuestionChars: ["Question length", "題目長度"],
+  aiChatStepTextChars: ["Text per step", "每步文字上限"],
+  aiChatResponseBytes: ["Response size per step", "每步回應的大小"],
+  aiChatHistoryChars: ["History sent with a question", "追問時送回的歷史"],
+  aiChatMaxToolCalls: ["Reads per question", "每題讀取次數"],
+  aiChatToolResultChars: ["Characters read per question", "每題讀取的字元"],
+  aiChatListChars: ["Characters per list", "每次清單的字元"],
+  aiChatReferencesListChars: ["Characters of the reference list", "對話參考資料清單的字元"],
+  aiChatSearchLimit: ["Notes per search", "每次搜尋的篇數"],
+  aiChatListNotesLimit: ["Notes per list", "每次列筆記的篇數"],
+  aiChatConversationsPerUser: ["Conversations per person", "每人對話數"],
+  aiChatMessagesPerConversation: ["Messages per conversation", "每條對話的訊息數"],
+  aiChatReferencesPerConversation: ["References per conversation", "每條對話的參考資料"],
 };
 
 const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
@@ -136,6 +158,23 @@ const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
   extractTimeoutMs: ["works on one file", "最久花多少時間"],
   sessionTtlSeconds: ["sign-in", "網頁登入"],
   apiTokensPerUser: ["revoke", "撤銷"],
+  rateAiChat: ["Model steps", "模型步數"],
+  aiChatMaxSteps: ["back and forth", "來回"],
+  aiChatTimeoutMs: ["longest one question can run", "最長跑多久"],
+  aiChatIdleMs: ["send nothing", "沒送任何東西"],
+  aiChatQuestionChars: ["paste", "貼進題目"],
+  aiChatStepTextChars: ["cuts long drafts short", "截斷長的草稿"],
+  aiChatResponseBytes: ["bytes per character", "位元組"],
+  aiChatHistoryChars: ["earlier questions", "先前問答"],
+  aiChatMaxToolCalls: ["counts once per section", "每段算一次"],
+  aiChatToolResultChars: ["Total characters", "讀取結果總字元"],
+  aiChatListChars: ["multi-section read", "每次最多送幾個字元"],
+  aiChatReferencesListChars: ["at the start of each question", "每題開頭"],
+  aiChatSearchLimit: ["one search returns", "一次搜尋"],
+  aiChatListNotesLimit: ["cut list", "接不下去"],
+  aiChatConversationsPerUser: ["sidebar list", "側欄清單"],
+  aiChatMessagesPerConversation: ["start a new one", "開新對話"],
+  aiChatReferencesPerConversation: ["as for a note", "和筆記的參考資料相同"],
 };
 
 describe("names and descriptions pinned per entry", () => {
