@@ -112,6 +112,8 @@ const PANEL3_GETS: Record<string, unknown> = {
   "/api/admin/ai/models": { models: [{ id: "m1", providerId: "p1", modelId: "claude", displayName: "Claude Sonnet", purpose: "chat", isDefault: true, enabled: true, createdAt: T }] },
   "/api/admin/ai/actions": { actions: [{ id: "a1", name: "Custom action", systemPrompt: "x", userTemplate: "{{text}}", modelId: null, applyMode: "preview", sortOrder: 1, enabled: true, builtin: false, kind: "quick" }] },
   "/api/admin/limits": SITE_LIMITS_FIXTURE,
+  "/api/admin/ai/chat/settings": { enabled: true, retentionDays: 90 },
+  "/api/ai/chat/status": { enabled: true, available: true, questionMaxChars: 4000 },
   "/api/ai/actions": { actions: [{ id: "i1", name: "Instruct", applyMode: "preview", kind: "instruct" }] },
   "/api/ai/personal-actions": {
     actions: [

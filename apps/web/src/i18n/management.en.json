@@ -1012,7 +1012,16 @@
       "moveDown": "Move down {{name}}",
       "deleteActionTitle": "Delete this action?",
       "deleteActionDescription": "This will remove \"{{name}}\".",
-      "actionEmpty": "No actions yet."
+      "actionEmpty": "No actions yet.",
+      "chat": {
+        "title": "AI chat",
+        "enabled": "Turn on AI chat",
+        "dataFlow": "When chat is on, the AI provider receives the questions people ask, their earlier questions and answers in the same conversation, and the text that chat reads to answer: parts of any note the person asking can read — including notes others shared with them and group notes — search excerpts, the titles, file names and link addresses in the conversation's references, and the extracted text of attachments and library files.",
+        "retention": "Keep conversations for (days)",
+        "retentionHelp": "Counted from the last message. Conversations older than this are deleted at the hourly check (up to 20,000 each time) and can't be recovered: lowering it deletes the ones that are now older at the next check; raising it keeps conversations longer from then on but doesn't bring back ones already deleted.",
+        "forever": "Keep forever",
+        "save": "Save"
+      }
     },
     "aiActions": {
       "title": "My AI actions",
