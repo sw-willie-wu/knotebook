@@ -90,6 +90,30 @@ export interface RecordedStrings {
 }
 export const recordedStrings = (): RecordedStrings => JSON.parse(readFileSync(path.join(RECORDED_DIR, "model-strings.json"), "utf8")) as RecordedStrings;
 
+// An independent reading of a recorded response, so expected requests in tests don't come from the code under test.
+export type Recorded = { text: string; reasoning: { field: "reasoning_content" | "reasoning"; text: string } | null; calls: Array<{ id: string; name: string; argsText: string }> };
+export function recorded(label: string, n: number): Recorded {
+  const lines = readFileSync(path.join(RECORDED_DIR, `${label}.${String(n).padStart(2, "0")}.sse`), "utf8").split("\n").filter(l => l.startsWith("data: {"));
+  let text = "";
+  let rc = "";
+  let r = "";
+  const calls: Recorded["calls"] = [];
+  for (const l of lines) {
+    const d = (JSON.parse(l.slice(6)) as { choices?: Array<{ delta?: Record<string, unknown> }> }).choices?.[0]?.delta ?? {};
+    if (typeof d.content === "string") text += d.content;
+    if (typeof d.reasoning_content === "string") rc += d.reasoning_content;
+    if (typeof d.reasoning === "string") r += d.reasoning;
+    for (const tc of (d.tool_calls ?? []) as Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>) {
+      if (typeof tc.index !== "number") throw new Error(`${label} #${n}: a tool call piece without index`);
+      const c = (calls[tc.index] ??= { id: "", name: "", argsText: "" });
+      c.id += tc.id ?? "";
+      c.name += tc.function?.name ?? "";
+      c.argsText += tc.function?.arguments ?? "";
+    }
+  }
+  return { text, reasoning: rc ? { field: "reasoning_content", text: rc } : r ? { field: "reasoning", text: r } : null, calls };
+}
+
 /** One SSE event per write; `gapMs` spaces the events out for the idle and time-limit cases; `keepOpen` leaves the response open after the last event. */
 export function writeRecorded(res: http.ServerResponse, label: string, n: number, opts: { gapMs?: number; keepOpen?: boolean } = {}): void {
   const rec = recordedMeta(label).responses[n - 1];

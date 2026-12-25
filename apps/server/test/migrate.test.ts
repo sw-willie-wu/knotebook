@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { agentNotificationReads, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { agentNotificationReads, aiModels, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0064_snapshot.json";
+const SNAPSHOT_FILE = "meta/0065_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -5274,5 +5274,33 @@ describe("0064_frame-scripts", () => {
       await expect(pool.query(`update site_settings set frame_scripts = $1`, [bad])).rejects.toMatchObject({ code: "23514", constraint: "site_settings_frame_scripts_chk" });
     }
     await expect(pool.query(`update site_settings set frame_scripts = null`)).rejects.toMatchObject({ code: "23502" });
+  });
+});
+
+describe("ai-model-tool-check migration", () => {
+  const TAG = journalEntries().find(e => e.tag.endsWith("_ai-model-tool-check"))!.tag;
+
+  it("existing models keep their rows and get null check columns", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(TAG) - 1);
+    const { rows: [p] } = await pool.query(`insert into ai_providers (name, type, base_url) values ('p', 'openai_compatible', 'http://127.0.0.1:1/v1') returning id`);
+    await pool.query(`insert into ai_models (provider_id, model_id, display_name) values ($1, 'm', 'M')`, [p.id]);
+    await runMigrations(db);
+    expect((await pool.query(`select model_id, tool_check, tool_check_at, tool_check_fingerprint from ai_models`)).rows).toEqual([{ model_id: "m", tool_check: null, tool_check_at: null, tool_check_fingerprint: null }]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the CHECK; other values are refused", async () => {
+    const { pool } = await freshDb();
+    const snapCheck = snapshotLatest.tables["public.ai_models"]!.checkConstraints!["ai_models_tool_check_chk"];
+    expect(snapCheck?.value).toBe(`"ai_models"."tool_check" is null or "ai_models"."tool_check" in ('supported','unsupported','inconclusive')`);
+    const decl = getTableConfig(aiModels).checks.find(c => c.name === "ai_models_tool_check_chk");
+    expect(pgDialect.sqlToQuery(decl!.value).sql).toBe(snapCheck!.value);
+    const { rows: [p] } = await pool.query(`insert into ai_providers (name, type, base_url) values ('p', 'openai_compatible', 'http://127.0.0.1:1/v1') returning id`);
+    for (const v of ["supported", "unsupported", "inconclusive", null]) {
+      await pool.query(`insert into ai_models (provider_id, model_id, display_name, tool_check) values ($1, $2, 'M', $3)`, [p.id, `m-${String(v)}`, v]);
+    }
+    for (const bad of ["yes", "", "Supported"]) {
+      await expect(pool.query(`insert into ai_models (provider_id, model_id, display_name, tool_check) values ($1, $2, 'M', $3)`, [p.id, `bad-${bad}`, bad])).rejects.toMatchObject({ code: "23514", constraint: "ai_models_tool_check_chk" });
+    }
   });
 });

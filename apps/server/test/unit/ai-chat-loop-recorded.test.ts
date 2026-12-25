@@ -3,7 +3,7 @@ import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { runChatLoop, type ChatLoopEvent, type ChatLoopLimits, type ChatToolBudget, type ChatToolExecutor } from "../../src/ai/chat/loop.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
-import { callReply, recordedStrings, startFakeUpstream, startReplay, textReply, writeRecorded, writeSse, type FakeHandler, type FakeUpstream } from "./chat-upstream-fake.js";
+import { callReply, recorded, recordedStrings, startFakeUpstream, startReplay, textReply, writeRecorded, writeSse, type FakeHandler, type FakeUpstream } from "./chat-upstream-fake.js";
 
 const SIX = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"];
 const OK = '{"ok":true}';
@@ -43,29 +43,6 @@ async function loop(up: FakeUpstream, limits: Partial<ChatLoopLimits> = {}) {
 const mixed = (steps: Record<number, [string, number]>, rest: FakeHandler = answerAfter, opts: { gapMs?: number } = {}) =>
   startFakeUpstream((b, res: http.ServerResponse, n) => (steps[n] ? writeRecorded(res, steps[n]![0], steps[n]![1], opts) : rest(b, res, n)));
 
-// An independent reading of a recorded response, so the expected requests don't come from the code under test.
-type Recorded = { text: string; reasoning: { field: "reasoning_content" | "reasoning"; text: string } | null; calls: Array<{ id: string; name: string; argsText: string }> };
-function recorded(label: string, n: number): Recorded {
-  const lines = readFileSync(new URL(`./__fixtures__/chat-recorded/${label}.${String(n).padStart(2, "0")}.sse`, import.meta.url), "utf8").split("\n").filter(l => l.startsWith("data: {"));
-  let text = "";
-  let rc = "";
-  let r = "";
-  const calls: Recorded["calls"] = [];
-  for (const l of lines) {
-    const d = (JSON.parse(l.slice(6)) as { choices?: Array<{ delta?: Record<string, unknown> }> }).choices?.[0]?.delta ?? {};
-    if (typeof d.content === "string") text += d.content;
-    if (typeof d.reasoning_content === "string") rc += d.reasoning_content;
-    if (typeof d.reasoning === "string") r += d.reasoning;
-    for (const tc of (d.tool_calls ?? []) as Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>) {
-      if (typeof tc.index !== "number") throw new Error(`${label} #${n}: a tool call piece without index`);
-      const c = (calls[tc.index] ??= { id: "", name: "", argsText: "" });
-      c.id += tc.id ?? "";
-      c.name += tc.function?.name ?? "";
-      c.argsText += tc.function?.arguments ?? "";
-    }
-  }
-  return { text, reasoning: rc ? { field: "reasoning_content", text: rc } : r ? { field: "reasoning", text: r } : null, calls };
-}
 const argsOf = (label: string, n: number, upTo?: number) => recorded(label, n).calls.slice(0, upTo).map(c => [c.name, JSON.parse(c.argsText) as unknown]);
 
 const START = [{ role: "system", content: "sys" }, { role: "user", content: "q" }];

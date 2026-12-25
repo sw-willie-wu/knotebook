@@ -30,6 +30,8 @@ export interface AdminAiProviderDto {
   createdAt: string;
 }
 
+export type ToolCheckResult = "supported" | "unsupported" | "inconclusive";
+
 export interface AdminAiModelDto {
   id: string;
   providerId: string;
@@ -39,6 +41,7 @@ export interface AdminAiModelDto {
   isDefault: boolean;
   enabled: boolean;
   createdAt: string;
+  toolCheck: { result: ToolCheckResult; checkedAt: string; stale: boolean } | null;
 }
 
 export interface AdminAiActionDto {
