@@ -1114,7 +1114,7 @@ describe("AI settings: checking a model's chat support", () => {
 
   const CHECKED_AT = "2026-12-20T08:30:00.000Z";
   const LATER = "2026-12-21T09:45:00.000Z";
-  const MODEL_B2: AdminAiModelDto = { ...MODEL_B1, id: "77777777-7777-7777-7777-777777777777", modelId: "qwen", displayName: "Qwen" };
+  const MODEL_B2: AdminAiModelDto = { ...MODEL_B1, id: "77777777-7777-7777-7777-777777777777", modelId: "model-b2", displayName: "Model B2" };
   const CHECK_URL = (model: AdminAiModelDto) => `/api/admin/ai/models/${model.id}/tool-check`;
   const RETRY_HINT = "Check again. If the model service refused the request, the server log has its reply.";
 

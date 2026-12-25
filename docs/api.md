@@ -306,7 +306,7 @@ Wherever a request names a folder, whether you can see it (`404 folder_not_found
 | `stopped` | `idle_timeout` | The model sent nothing for the idle limit per step. |
 | `stopped` | `answer_limit` | A step's text went past the text per step; the text up to the limit is kept. |
 | `stopped` | `upstream_length` | The model service ended the answer at its own length limit, or a step that was writing an answer, and calling no tool, grew past the response size per step. |
-| `stopped` | `aborted` | The client closed the connection. |
+| `stopped` | `aborted` | The client closed the connection, or the asker was signed out of the session that asked (also when they signed in again to the same account in that browser, about ten seconds later), their password was set, changed or reset, or their account was disabled. In those cases the stream still receives this `end` before it closes. |
 | `error` | `upstream_error` | The model service answered with an error, reported one in its stream or couldn't be reached, or a step's response grew past the response size per step before it wrote any answer text or after it started calling a tool. |
 | `error` | `empty_answer` | The model wrote no answer. An empty step is first sent again once, when at least two more steps and one more read are left. |
 | `error` | `provider_unavailable` | The model service answered 401 or 403 and the provider has no stored key. |

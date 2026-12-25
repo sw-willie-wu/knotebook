@@ -27,7 +27,7 @@ export function ChatNoteSheet({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const status = useChatStatus(useChatHolder().userId);
+  const status = useChatStatus(useChatHolder().userId, { refetchOnMount: false, retryOnMount: false });
   const [returnFocus] = useState(() => {
     const active = document.activeElement;
     return active instanceof HTMLElement && active !== document.body ? active : null;

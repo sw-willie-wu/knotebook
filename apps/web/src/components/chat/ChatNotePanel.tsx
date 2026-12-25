@@ -97,7 +97,7 @@ export function ChatNotePanel({
   const holder = useChatHolder();
   const userId = holder.userId ?? "";
   const store = getChatStore(holder, useQueryClient());
-  const status = useChatStatus(holder.userId);
+  const status = useChatStatus(holder.userId, { refetchOnMount: false, retryOnMount: false });
   const ready = status.data !== undefined && status.data.reason !== "reading_unavailable";
   const content = useConversationQuery(userId, conversationId ?? "", { enabled: ready && conversationId !== null });
   // A reread that answers 404 keeps the old data next to the error, so the data can't be what decides.

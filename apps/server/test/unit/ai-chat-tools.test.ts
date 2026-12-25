@@ -41,6 +41,8 @@ describe("CHAT_TOOLS allow-list", () => {
 // Changed after the recording, so compared with these copies; every other model-facing string must still match the recording.
 const RECORDED_CANT_READ = "Say what you can't read: the content of library files and links in references can't be read. If you can't find something or can't read it, say so; do not guess.";
 const CANT_READ = "Say what you can't read: the content of links in references can't be read, and a file can be read only once the site has extracted its text. If you can't find something or can't read it, say so; do not guess.";
+const RECORDED_LANGUAGE = "Answer in the user's language.";
+const LANGUAGE = "Answer in the same language and script as the user's question unless they ask for another (a Traditional Chinese question gets a Traditional Chinese answer, not Simplified).";
 const UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 const LIST_NOTE_REFERENCES = {
   name: "list_note_references",
@@ -78,8 +80,10 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
 
   it("system prompt with an extractor = the recorded one, with the new can't-read line", () => {
     expect(rec.system.split("\n").filter(line => line === RECORDED_CANT_READ)).toHaveLength(1);
-    expect(buildChatStrings({ hasExtractor: true }).system).toBe(rec.system.replace(RECORDED_CANT_READ, CANT_READ));
+    expect(rec.system.split("\n").filter(line => line === RECORDED_LANGUAGE)).toHaveLength(1);
+    expect(buildChatStrings({ hasExtractor: true }).system).toBe(rec.system.replace(RECORDED_CANT_READ, CANT_READ).replace(RECORDED_LANGUAGE, LANGUAGE));
     expect(buildChatStrings({ hasExtractor: true }).system.split("\n")).toContain(CANT_READ);
+    expect(buildChatStrings({ hasExtractor: true }).system.split("\n")).toContain(LANGUAGE);
     expect(SOURCES).toBe("Sources: cite as [<section heading>](/notes/<note id>#b-<sectionId>), for example [Spring harvest](/notes/5b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c90#b-41fafadb6d); for the `_top` section write /notes/<note id>. Do not output images; external addresses are shown as plain text.");
     expect(rec.system.split("\n")).toContain(READING);
     const href = /for example \[[^\]]*\]\((\/notes\/[^)]+)\)/.exec(SOURCES)![1]!;

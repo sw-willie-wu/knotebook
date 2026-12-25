@@ -186,6 +186,20 @@ describe("ChatNoteSheet", () => {
     expect(await within(sheet).findByRole("button", { name: /First/ })).toBeInTheDocument();
   });
 
+  it("opening the sheet again sends no second status request", async () => {
+    stubFetch();
+    const sheet = renderSheet();
+    await within(sheet).findByRole("button", { name: /First/ });
+    const statusCalls = () => calls.filter((c) => c.url === STATUS).length;
+    expect(statusCalls()).toBe(1);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.queryByTestId("chat-sheet")).toBeNull());
+    fireEvent.click(screen.getByText("menu-item"));
+    await within(screen.getByTestId("chat-sheet")).findByRole("button", { name: /First/ });
+    await act(async () => {});
+    expect(statusCalls()).toBe(1);
+  });
+
   it("Back closes the sheet and focus returns to the ⋮ button", async () => {
     stubFetch();
     const onClose = vi.fn();

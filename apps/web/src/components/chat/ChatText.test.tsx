@@ -13,7 +13,7 @@ function Where() {
   return <output data-testid="where">{loc.pathname + loc.hash}</output>;
 }
 
-function show(text: string, onNavigate?: (href: string) => void) {
+function show(text: string, onNavigate?: (href: string) => void, noteTitles?: ReadonlyMap<string, string>) {
   return render(
     <MemoryRouter initialEntries={["/chat/c1"]}>
       <Routes>
@@ -22,7 +22,7 @@ function show(text: string, onNavigate?: (href: string) => void) {
           element={
             <>
               <div data-testid="box">
-                <ChatText text={text} siteOrigin={ORIGIN} onNavigate={onNavigate} />
+                <ChatText text={text} siteOrigin={ORIGIN} onNavigate={onNavigate} noteTitles={noteTitles} />
               </div>
               <Where />
             </>
@@ -105,6 +105,75 @@ describe("ChatText", () => {
     fireEvent.click(screen.getByRole("link", { name: "Plan" }));
     expect(onNavigate).toHaveBeenCalledWith(`/notes/${L}`);
     expect(screen.getByTestId("where")).toHaveTextContent("/chat/c1");
+  });
+
+  it("a path shown as a link shows its note's title when there is one, with the same href", () => {
+    const path = `/notes/${L}#b-cc77`;
+    show(`Tuesdays【Deliveries】(${path}) and Fridays【${path}】, see /notes/${L.toUpperCase()}#b-cc77`, undefined, new Map([[L, "Orchard agreement"]]));
+    const box = screen.getByTestId("box");
+    expect(box.textContent).toBe("Tuesdays【Deliveries】(Orchard agreement) and Fridays【Orchard agreement】, see Orchard agreement");
+    const anchors = screen.getAllByRole("link", { name: "Orchard agreement" });
+    expect(anchors).toHaveLength(3);
+    for (const a of anchors) expect(a).toHaveAttribute("href", `/notes/${L}#b-cc77`);
+  });
+
+  it("a path whose note has no title given still shows the path", () => {
+    const other = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    show(`See 【/notes/${other}#b-k1】`, undefined, new Map([[L, "Orchard agreement"]]));
+    expect(screen.getByRole("link", { name: `/notes/${other}#b-k1` })).toHaveAttribute("href", `/notes/${other}#b-k1`);
+  });
+
+  it("a Markdown link keeps the model's label even when its note has a title", () => {
+    show(`See [Deliveries](/notes/${L}#b-cc77)`, undefined, new Map([[L, "Orchard agreement"]]));
+    expect(screen.getByRole("link", { name: "Deliveries" })).toHaveAttribute("href", `/notes/${L}#b-cc77`);
+    expect(screen.queryByText("Orchard agreement")).not.toBeInTheDocument();
+  });
+
+  it("a title changes only the text shown, not the href or where a click goes", () => {
+    const onNavigate = vi.fn();
+    const text = `See /notes/${L}#b-k1`;
+    const { rerender } = show(text, onNavigate);
+    const before = screen.getByTestId("box").querySelector("a")!.getAttribute("href");
+    const titled = (title: string) => (
+      <MemoryRouter initialEntries={["/chat/c1"]}>
+        <div data-testid="box">
+          <ChatText text={text} siteOrigin={ORIGIN} onNavigate={onNavigate} noteTitles={new Map([[L, title]])} />
+        </div>
+      </MemoryRouter>
+    );
+    rerender(titled("/notes/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"));
+    const a = screen.getByTestId("box").querySelector("a")!;
+    expect(a.getAttribute("href")).toBe(before);
+    expect(before).toBe(`/notes/${L}#b-k1`);
+    fireEvent.click(a);
+    expect(onNavigate).toHaveBeenCalledWith(`/notes/${L}#b-k1`);
+    rerender(titled("Renamed"));
+    expect(screen.getByRole("link", { name: "Renamed" })).toHaveAttribute("href", `/notes/${L}#b-k1`);
+  });
+
+  it.each([
+    ["HTML", '<img src="https://evil.example/t.png" onerror="alert(1)"><a href="https://evil.example/">x</a>'],
+    ["5,000 characters", "T".repeat(5000)],
+    ["bidi controls", "\u202Eevil\u2066"],
+    ["line breaks", "first line\nsecond line\r\nthird"],
+    ["a site path", `/notes/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee`],
+  ])("a title with %s is shown as text in the link, isolated, and nothing else is made of it", (_name, title) => {
+    show(`Before /notes/${L} after`, undefined, new Map([[L, title]]));
+    const box = screen.getByTestId("box");
+    const anchors = [...box.querySelectorAll("a")];
+    expect(anchors).toHaveLength(1);
+    expect(anchors[0]!.getAttribute("href")).toBe(`/notes/${L}`);
+    const bdi = anchors[0]!.firstElementChild!;
+    expect(bdi.tagName).toBe("BDI");
+    expect(bdi.childNodes).toHaveLength(1);
+    expect(bdi.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(bdi.textContent).toBe(title);
+    expect(bdi).toHaveClass("whitespace-normal");
+    expect(anchors[0]!.nextSibling?.textContent).toBe(" after");
+    expect(box.querySelectorAll(RESOURCE_ELEMENTS)).toHaveLength(0);
+    expect(box.querySelectorAll("[style]")).toHaveLength(0);
+    expect(box.textContent).toBe(`Before ${title} after`);
+    for (const attr of Array.from(anchors[0]!.attributes)) expect(attr.value).not.toContain(title);
   });
 
   it("with onNavigate, a modified click is left to the browser", () => {

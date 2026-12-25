@@ -156,7 +156,8 @@ function SidebarContent({
   const idBase = useId();
   const { tab, tabs, selection } = useSidebarTabState();
   const { updateSelection } = useSidebarTabActions();
-  const chatStatus = useChatStatus(useChatHolder().userId);
+  // The drawer mounts this each time it opens; the shell's own reader keeps the status current.
+  const chatStatus = useChatStatus(useChatHolder().userId, { refetchOnMount: false, retryOnMount: false });
   // Whitespace-only counts as searching (deliberate).
   const { tagTokens, setTagTokens } = useSidebarQuery();
   const searching = query.length > 0 || tagTokens.length > 0;

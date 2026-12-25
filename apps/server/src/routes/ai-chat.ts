@@ -26,6 +26,7 @@ import { createChatToolExecutor } from "../ai/chat/executor.js";
 import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
 import { chatQuestionLimits } from "../ai/chat/limits.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
+import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { buildChatStrings } from "../ai/chat/strings.js";
 import { buildChatTools } from "../ai/chat/tools.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
@@ -54,6 +55,8 @@ export interface AiChatRouteDeps {
   mcp: McpRouteDeps;
   publicOrigin: string;
   limiters: { aiChat: FixedWindowLimiter; edit: FixedWindowLimiter };
+  /** Where a revoked account or session stops its running question. */
+  running: RunningChatQuestions;
   /** Milliseconds; test-only. */
   keepAliveMs?: number;
   /** Test-only: runs before each tool call, outside the executor's own catch, so a throw ends the question as `internal`. */
@@ -195,6 +198,9 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
 
       if (answering.has(userId)) return sendError(reply, 409, "chat_busy", "Another of your questions is still being answered. Wait for it to finish.");
       answering.set(userId, conversationId);
+      const clientGone = new AbortController();
+      // Taken with the slot, so a revocation while the question is stored stops it before its first step.
+      const unregisterRunning = deps.running.add(userId, request.sessionId!, () => clientGone.abort());
       try {
         if (!deps.limiters.aiChat.consume(userId)) {
           return sendError(reply, 429, "too_many_requests", TOO_MANY_REQUESTS_MESSAGE);
@@ -246,7 +252,6 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         const send = (event: string, data: unknown): void => {
           if (write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)) keepAlive.sent();
         };
-        const clientGone = new AbortController();
         // The response's 'close', not the request's: see routes/ai.ts.
         const onClose = (): void => {
           stopKeepAlive();
@@ -361,6 +366,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           if (!raw.writableEnded) raw.end();
         }
       } finally {
+        unregisterRunning();
         answering.delete(userId);
       }
     });

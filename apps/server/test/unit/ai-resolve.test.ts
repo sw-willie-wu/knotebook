@@ -112,10 +112,10 @@ describe("resolveActionModel (in-memory decision)", () => {
 });
 
 // sha256 of JSON ["openai_compatible","<base URL>","<model id>","none"], computed outside the code under test.
-const FP_API_GPT_TEST = "e0a23fa948955f3febea4fceef292135c84e97219ab53c7aa3f1309891a4097a";
-const FP_OTHER_GPT_TEST = "53aba83550b5bebefb4b35139dec99ed0eefeb6d96524cce76ac725e7e8ca133";
+const FP_MATCHING = "e0a23fa948955f3febea4fceef292135c84e97219ab53c7aa3f1309891a4097a";
+const FP_OTHER_BASE_URL = "53aba83550b5bebefb4b35139dec99ed0eefeb6d96524cce76ac725e7e8ca133";
 const checkedModel = (overrides: Partial<AiModelRow> = {}) =>
-  model({ toolCheck: "supported", toolCheckAt: new Date("2026-02-01T00:00:00Z"), toolCheckFingerprint: FP_API_GPT_TEST, ...overrides });
+  model({ toolCheck: "supported", toolCheckAt: new Date("2026-02-01T00:00:00Z"), toolCheckFingerprint: FP_MATCHING, ...overrides });
 
 describe("resolveChatModel", () => {
   it("a checked OpenAI-compatible model with a matching fingerprint is chosen, with its own provider", () => {
@@ -141,8 +141,8 @@ describe("resolveChatModel", () => {
     ["never checked", { toolCheck: null, toolCheckAt: null, toolCheckFingerprint: null }],
     ["unsupported", { toolCheck: "unsupported" }],
     ["inconclusive", { toolCheck: "inconclusive" }],
-    ["checked against another base URL", { toolCheckFingerprint: FP_OTHER_GPT_TEST }],
-    ["checked under another model id", { modelId: "gpt-other" }],
+    ["checked against another base URL", { toolCheckFingerprint: FP_OTHER_BASE_URL }],
+    ["checked under another model id", { modelId: "other-model" }],
   ] as const)("an OpenAI-compatible model that is %s -> not_checked", (_what, over) => {
     expect(resolveChatModel(snapshot([checkedModel(over)], [provider()]))).toEqual({ ok: false, reason: "not_checked" });
   });

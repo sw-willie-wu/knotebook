@@ -112,6 +112,11 @@ function segmentWithSource(text: string, siteOrigin: string): SourcedSegment[] {
   return out;
 }
 
+/** For an `href` from `segmentChatText`, which is always rebuilt from a lower-case id. */
+export function linkNoteId(href: string): string {
+  return href.slice(NOTES_PREFIX.length, NOTES_PREFIX.length + UUID_LENGTH);
+}
+
 /** Only `/notes/<uuid>` and `/notes/<uuid>#b-<id>` become links; everything else, images and HTML included, stays text. */
 export function segmentChatText(text: string, siteOrigin: string): ChatTextSegment[] {
   return segmentWithSource(text, siteOrigin).map((s) => s.segment);
