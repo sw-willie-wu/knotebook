@@ -20,7 +20,7 @@ describe("#664 attachment search follows the extractor setting", () => {
       const n = (code(p).match(/\bconfig\.extractor\b/g) ?? []).length;
       if (n > 0) counts[path.relative(SRC, p).replace(/\\/g, "/")] = n;
     }
-    expect(counts).toEqual({ "app.ts": 2, "index.ts": 1, "routes/mcp.ts": 1 });
+    expect(counts).toEqual({ "app.ts": 2, "index.ts": 1, "mcp/session-ctx.ts": 1 });
   });
 
   it("the description says attachments are not searched exactly when the extractor is not configured", () => {
