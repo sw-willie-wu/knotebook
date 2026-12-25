@@ -182,6 +182,16 @@ The optional extractor (`apps/extractor`, [Attachment text extraction](docs/self
 - server side, `apps/server/src/extraction/`: `config.ts` reads `EXTRACTOR_URL`/`EXTRACTOR_SECRET`; `client.ts` and `contract.ts` speak and check the HTTP interface ([Writing your own extractor](docs/extractor-interface.md)); `health.ts` keeps the connection state; `sweep.ts` runs the rounds, one file at a time, after an upload and every 30 seconds; `candidates.ts` and `tx/claim.ts` pick and claim the next file; `process-one.ts` sends it and classifies the answer; `tx/write-result.ts` stores it in `attachment_extractions` and `attachment_segments`. `routes/admin-extraction.ts` serves the Plugins page (`apps/web/src/settings/SettingsPluginsSection.tsx`);
 - extractor side, `apps/extractor/src/knotebook_extractor/`: `server.py` is the HTTP server (authentication, one request at a time); `worker.py` runs each file in a fresh child process under an address-space limit, with one started ahead of time; `pdf.py`, `office.py`, `xlsx.py` and `text.py` read the formats, `ocr.py` wraps RapidOCR, and `ooxml_guard.py` checks Office files before a library opens them.
 
+## AI providers
+
+`apps/server/src/ai/` holds the provider code behind the in-app AI actions (`routes/ai.ts`) and the AI settings (`routes/admin-ai.ts`):
+
+- `crypto.ts` encrypts provider keys. `resolve.ts` picks the model for an action and, in `resolveChatModel`, the model a chat would use: an enabled OpenAI-compatible model on an enabled provider whose chat capability check is supported and current.
+- `upstream.ts` talks to the providers. An OpenAI-compatible stream is read through `readBoundedSseLines`, which caps the length of one line and the size of the whole response. Error bodies are read through `readErrorBody`, which stops a little past what the log keeps. `streamChatStep` sends one step of a tool-calling chat and collects its text, reasoning and tool calls.
+- `chat/loop.ts` runs a chat question as a loop of `streamChatStep` calls, with the tools supplied by its caller; no route uses it yet. `chat/strings.ts` holds the strings the model reads. `chat/tool-check.ts` runs the capability check for `POST /api/admin/ai/models/:id/tool-check`, and computes the fingerprint that tells whether a stored result is still current.
+
+The chat unit tests replay responses through a fake upstream server (`apps/server/test/unit/chat-upstream-fake.ts`). `apps/server/test/unit/__fixtures__/chat-recorded/` holds responses recorded from two models, described in its `README.md`; `__fixtures__/chat-sse/` holds hand-written ones.
+
 ## The web app (`apps/web`)
 
 - **Entry and routing.** `apps/web/src/main.tsx` mounts `App` (`apps/web/src/App.tsx`), which uses React Router. The main tree renders pages from `apps/web/src/pages/` (sign-in, registration, the home page, `NotePage`, `PublicNotePage` for `/p/...`, OAuth `AuthorizePage`). A second tree renders Settings, group and Site admin panels as modals over the current page; the long comment above `AppRoutes` explains the two trees. Heavy pages, including the editor, are loaded lazily, and CI checks the size of the entry bundle (`scripts/check-bundle-size.mjs`).
