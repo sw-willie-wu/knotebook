@@ -5,7 +5,21 @@ import type { ChatStatusDto } from "@knotebook/shared";
 import { Button } from "@/components/ui/button";
 import { isTouch } from "@/lib/layout-tiers";
 import type { ChatSendError } from "./store";
+import { useChatHolder } from "@/lib/chat-holder";
+import { useConversationQuery } from "./chat-api";
+import { singleLineTitle } from "./relative-title";
+import { cleanStepValue } from "./step-text";
 import { useChatStore } from "./use-chat-store";
+import { sentenceWithValue } from "./value-sentence";
+
+// Same cut as the server's conversation title: never half of a surrogate pair.
+const BUSY_NAME_MAX = 200;
+
+function cutName(s: string): string {
+  if (s.length <= BUSY_NAME_MAX) return s;
+  const code = s.charCodeAt(BUSY_NAME_MAX - 1);
+  return s.slice(0, code >= 0xd800 && code <= 0xdbff ? BUSY_NAME_MAX - 1 : BUSY_NAME_MAX);
+}
 
 const REASON_KEYS: Record<NonNullable<ChatStatusDto["reason"]>, string> = {
   no_model: "chat.reason.no_model",
@@ -59,6 +73,10 @@ export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) 
   // running one, so it is offered only where that question is.
   const mine = running !== null && running.conversationId === conversationId;
   const wasMine = useRef(mine);
+  const userId = useChatHolder().userId ?? "";
+  // Cache only: the name must not cost a request while the input is already disabled.
+  const runningTitle = useConversationQuery(userId, running?.conversationId ?? "", { enabled: false }).data?.title ?? null;
+  const busyName = cutName(singleLineTitle(runningTitle, "") || singleLineTitle(running?.question ?? null, ""));
 
   useEffect(() => {
     // Disabling the focused input leaves the focus on a disabled element (blurred to the page a frame later in Chromium),
@@ -120,7 +138,7 @@ export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) 
         )}
         {elsewhere && (
           <p id={busyId} className="mr-auto text-xs text-muted-foreground">
-            {t("errors.chat_busy")}
+            {cleanStepValue(busyName).trim() === "" ? t("errors.chat_busy") : sentenceWithValue(t, "chat.input.busyIn", "title", busyName)}
           </p>
         )}
         {mine && running?.phase === "sending" && <span className="text-xs text-muted-foreground">{t("chat.input.sending")}</span>}
