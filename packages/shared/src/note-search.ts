@@ -66,10 +66,15 @@ export interface NoteSearchAttachmentDto {
   machineRecognized?: true;
 }
 
-/** A match in the file name of a library file the note references; its `sectionId` is `_refs`. */
+/** A library file the note references: a file-name match (`sectionId` `_refs`), or, with `kind`, a match in its text. */
 export interface NoteSearchReferenceDto {
   itemId: string;
   name: string;
+  /** Present only for a match in the file's text; then `sectionId` is the part id. */
+  kind?: "page" | "slide" | "sheet" | "section";
+  number?: number;
+  label?: string;
+  machineRecognized?: true;
 }
 
 /** `sectionId` becomes the `#b-<sectionId>` anchor (except `_top`), unless `attachment` or `reference` is set. */

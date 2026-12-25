@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { buildCollabTestApp, buildTestApp, testConfig } from "./helpers.js";
 import type { Db } from "../src/db/index.js";
 import { attachmentExtractions, attachmentSegments, noteReferences, noteSearchSections, spaceItems, uploads } from "../src/db/schema.js";
@@ -9,11 +12,12 @@ import { seedContent, seedTokenForUser } from "./editing-helpers.js";
 import { seedNote, seedUser } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
 import { seedIndexedNote, waitIndexed } from "./search-helpers.js";
+import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
 
 const PASSWORD = "correct-horse-battery";
 const configured = { ...testConfig, extractor: { url: new URL("http://127.0.0.1:9"), secret: "s".repeat(40) } };
 type Attachment = { uploadId: string; name: string; kind: string; number: number; label?: string; machineRecognized?: true };
-type Match = { sectionId: string; heading: string; headingTruncated?: true; snippet: string; attachment?: Attachment; reference?: { itemId: string; name: string } };
+type Match = { sectionId: string; heading: string; headingTruncated?: true; snippet: string; attachment?: Attachment; reference?: { itemId: string; name: string; kind?: string; number?: number; label?: string; machineRecognized?: true } };
 type Hit = { id: string; matchedOn: string; matches: Match[] } & Record<string, unknown>;
 
 async function call(app: FastifyInstance, token: string, name: string, args: unknown) {
@@ -36,6 +40,24 @@ interface ListedTool {
   outputSchema: { properties: { notes: { items: HitSchema }; matchesTruncated: Described } };
 }
 
+/** The SDK's own client over `app.inject`: its `callTool` checks `structuredContent` against the output schema it listed. */
+async function sdkClient(app: FastifyInstance, token: string): Promise<Client> {
+  const viaInject: FetchLike = async (url, init) => {
+    const res = await app.inject({
+      method: (init?.method ?? "GET") as "GET" | "POST" | "DELETE",
+      url: new URL(url).pathname,
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+      ...(typeof init?.body === "string" ? { payload: init.body } : {}),
+    });
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : String(v));
+    return new Response(res.body === "" ? null : res.body, { status: res.statusCode, headers });
+  };
+  const client = new Client({ name: "sdk-client-test", version: "0.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), { fetch: viaInject, requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+  return client;
+}
+
 async function toolsList(app: FastifyInstance, token: string) {
   const res = await mcpPost(app, rpc("tools/list"), { token });
   expect(res.statusCode).toBe(200);
@@ -46,7 +68,9 @@ const HEAD =
   "Find notes among the ones you can see by text in their title or body. Matching is case-insensitive and literal. Separate keywords with spaces (there is no word segmentation, so CJK keywords need spaces too) and put a phrase in double quotes; up to 8 keywords. By default a note must contain every keyword, each in its title or body; set `keywords` to `any` to match any of them. Notes whose title matches come first — exact titles, then titles that start with your text, then the rest — then notes that match only in the body; with several keywords, notes containing more of them come first. ";
 const SCOPE_UNCONFIGURED = "Also matches the names of library files the note references in its own space; such a match counts as a body match. Attachments are not searched. ";
 const SCOPE_CONFIGURED =
-  "Also searches the text extracted from the note's attachments and the names of library files it references in its own space; such a match counts as a body match. Read an attachment match with read_note_attachment. ";
+  "Also searches the text extracted from the note's attachments, and the extracted text and names of the library files it references in its own space; such a match counts as a body match. Read a match in an attachment's or a referenced file's text with read_note_attachment. ";
+const REFERENCE_CONFIGURED =
+  "The referenced library file. With `kind`, the match is in that part of the file's text: pass `itemId` to read_note_attachment as `space_item_id`. Without `kind`, only its name matched (`_refs`). Tell files apart by `itemId`: `name` can differ.";
 const VARIANTS = [
   {
     name: "with collab, not configured",
@@ -63,10 +87,10 @@ const VARIANTS = [
     build: () => buildCollabTestApp({ config: configured }),
     description:
       HEAD + SCOPE_CONFIGURED +
-      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then attachments, then referenced file names, each with an excerpt near the first hit; pass a note section's `sectionId` to read_note_section. `matches` can be empty for a body match; read the note's outline then. Saved changes are usually searchable within seconds (an attachment's text once extracted), but right after an upgrade older notes may match by title only for a while.",
-    sectionId: "For a note section, pass this to read_note_section; with `attachment`, pass it to read_note_attachment as `section_id`. `_refs`: a referenced library file's name matched; list_note_references lists them.",
-    heading: "The section's heading or attachment part's label, cut at 200 characters as written in JSON. Empty for `_top`, `_refs` and an unlabelled attachment part.",
-    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name or an attachment's text counts as the body).",
+      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then attachments, then referenced files' text, then referenced file names, each with an excerpt near the first hit; pass a note section's `sectionId` to read_note_section. `matches` can be empty for a body match; read the note's outline then. Saved changes are usually searchable within seconds (a file's text once extracted), but right after an upgrade older notes may match by title only for a while.",
+    sectionId: "For a note section, pass this to read_note_section; with `attachment`, or `reference` that has `kind`, pass it to read_note_attachment as `section_id`. `_refs`: a referenced library file's name matched; list_note_references lists them.",
+    heading: "The section's heading or a file part's label, cut at 200 characters as written in JSON. Empty for `_top`, `_refs` and an unlabelled part.",
+    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name or text, or an attachment's text, counts as the body).",
   },
   {
     name: "without collab, not configured",
@@ -83,10 +107,10 @@ const VARIANTS = [
     build: () => buildTestApp({ config: configured }),
     description:
       HEAD + SCOPE_CONFIGURED +
-      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then attachments, then referenced file names, each with an excerpt near the first hit; `matches` can be empty for a body match.",
-    sectionId: "For a note section, the section's id; with `attachment`, pass it to read_note_attachment as `section_id`. `_refs`: a referenced library file's name matched; list_note_references lists them.",
-    heading: "The section's heading or attachment part's label, cut at 200 characters as written in JSON. Empty for `_top`, `_refs` and an unlabelled attachment part.",
-    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name or an attachment's text counts as the body).",
+      "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, then attachments, then referenced files' text, then referenced file names, each with an excerpt near the first hit; `matches` can be empty for a body match.",
+    sectionId: "For a note section, the section's id; with `attachment`, or `reference` that has `kind`, pass it to read_note_attachment as `section_id`. `_refs`: a referenced library file's name matched; list_note_references lists them.",
+    heading: "The section's heading or a file part's label, cut at 200 characters as written in JSON. Empty for `_top`, `_refs` and an unlabelled part.",
+    matchedOn: "Whether your text was found in the title, the body, or both (a referenced file name or text, or an attachment's text, counts as the body).",
   },
 ] as const;
 
@@ -117,8 +141,15 @@ describe("four description variants", () => {
       expect(match.headingTruncated.description).toBe("Present only when `heading` was cut.");
       expect(match.snippet.description).toBe("An excerpt near the first hit, cut at 160 characters as written in JSON.");
       expect(match.matchedTerms.description).toBe("Only with several keywords: the ones this match contains.");
-      expect(match.reference.description).toBe("For `_refs`: the referenced library file.");
-      expect(Object.keys(match.reference.properties!)).toEqual(["itemId", "name"]);
+      if (isConfigured) {
+        expect(match.reference.description).toBe(REFERENCE_CONFIGURED);
+        expect(Object.keys(match.reference.properties!)).toEqual(["itemId", "name", "kind", "number", "label", "machineRecognized"]);
+        expect(match.reference.properties!.machineRecognized!.description).toBe("Recognised by OCR; may contain errors.");
+      } else {
+        expect(match.reference.description).toBe("For `_refs`: the referenced library file.");
+        expect(Object.keys(match.reference.properties!)).toEqual(["itemId", "name"]);
+        expect(schemaText).not.toContain("space_item_id");
+      }
       expect(item.matchedOn.description).toBe(v.matchedOn);
       expect(item.matches.description).toBe("Up to 3 places that contain your text, in the order the tool description gives. Empty when `matchedOn` is `title`, and can be empty for a body match.");
       expect(item.matchedTerms.description).toBe("Only with several keywords: the ones this note contains, in its title or body.");
@@ -343,6 +374,71 @@ describe("attachment and reference matches (#664)", () => {
       await expectDeclared(app, token, hit.matches);
       const refs = (await call(app, token, "list_note_references", { note_id: n.id })).references as Array<{ itemId?: string }>;
       expect(refs.map(r => r.itemId)).toContain(item);
+    }
+  });
+
+  it("#712 configured: a referenced file part with the same section id as a note section is a separate match that carries the file, its part and label", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p1", type: "heading", text: "Intro" }, { id: "x", text: "collideword in the note" }]);
+    const item = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, label: "Chapter 1", text: "collideword in the file", source: "ocr" }], { fileName: "c.pdf" });
+    const nameless = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ kind: "sheet", number: 3, text: "collideword in a sheet" }], { fileName: null });
+    await referenceItem(db, n.id, item);
+    await referenceItem(db, n.id, nameless);
+    const hit = hitsOf(await call(app, token, "search_notes", { query: "collideword" })).find(h => h.id === n.id)!;
+    expect(hit.matches[0]).toEqual({ sectionId: "p1", heading: "Intro", snippet: expect.stringContaining("in the note") });
+    expect(hit.matches.slice(1).sort((x, y) => (x.reference!.itemId < y.reference!.itemId ? -1 : 1))).toEqual(
+      [
+        { sectionId: "p1", heading: "Chapter 1", snippet: expect.stringContaining("in the file"), reference: { itemId: item, name: "c.pdf", kind: "page", number: 1, label: "Chapter 1", machineRecognized: true } },
+        { sectionId: "sh3", heading: "", snippet: expect.stringContaining("in a sheet"), reference: { itemId: nameless, name: `${nameless}.pdf`, kind: "sheet", number: 3 } },
+      ].sort((x, y) => (x.reference.itemId < y.reference.itemId ? -1 : 1)),
+    );
+    await expectDeclared(app, token, hit.matches);
+  });
+
+  it("#712 configured: a referenced file part's name and label are cut at 200 characters as written in JSON", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p", text: "nothing here" }]);
+    await referenceItem(db, n.id, await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, label: '"'.repeat(300), text: "longrefword" }], { fileName: `${'"'.repeat(196)}.pdf` }));
+    const m = hitsOf(await call(app, token, "search_notes", { query: "longrefword" })).find(h => h.id === n.id)!.matches[0]!;
+    expect(m.heading).toBe('"'.repeat(100));
+    expect(m.headingTruncated).toBe(true);
+    expect(m.reference!.label).toBe('"'.repeat(100));
+    expect(JSON.stringify(m.reference!.name).length - 2).toBeLessThanOrEqual(200);
+    expect(m.reference!.name.startsWith('"'.repeat(90))).toBe(true);
+  });
+
+  it("#712 configured: the SDK's own client accepts a search_notes reply with a referenced file's text match", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const { token } = await seedTokenForUser(db, u.id, "notes:read");
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p", text: "nothing here" }]);
+    const item = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 2, label: "Scan", text: "sdkclientword on a page", source: "ocr" }], { fileName: "s.pdf" });
+    await referenceItem(db, n.id, item);
+    const client = await sdkClient(app, token);
+    try {
+      await client.listTools();
+      const r = await client.callTool({ name: "search_notes", arguments: { query: "sdkclientword" } });
+      expect(r.isError).toBeUndefined();
+      const hit = (r.structuredContent as { notes: Hit[] }).notes.find(h => h.id === n.id)!;
+      expect(hit.matchedOn).toBe("body");
+      expect(hit.matches[0]!.reference).toEqual({ itemId: item, name: "s.pdf", kind: "page", number: 2, label: "Scan", machineRecognized: true });
+      const read = await client.callTool({ name: "read_note_attachment", arguments: { note_id: n.id, space_item_id: hit.matches[0]!.reference!.itemId, section_id: hit.matches[0]!.sectionId } });
+      expect((read.structuredContent as { part: { text: string } }).part.text).toBe("sdkclientword on a page");
+
+      const named = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, text: "opening text" }, { number: 2, text: "later text" }], { fileName: "sdknameword.pdf" });
+      await referenceItem(db, n.id, named);
+      const byName = await client.callTool({ name: "search_notes", arguments: { query: "sdknameword" } });
+      const nameMatch = (byName.structuredContent as { notes: Hit[] }).notes.find(h => h.id === n.id)!.matches[0]!;
+      expect(nameMatch).toMatchObject({ sectionId: "_refs", reference: { itemId: named, name: "sdknameword.pdf" } });
+      expect("kind" in nameMatch.reference!).toBe(false);
+      const first = await client.callTool({ name: "read_note_attachment", arguments: { note_id: n.id, space_item_id: nameMatch.reference!.itemId } });
+      expect(first.structuredContent).toMatchObject({ attachment: { spaceItemId: named, name: "sdknameword.pdf" }, part: { id: "p1", text: "opening text" }, nextSectionId: "p2" });
+    } finally {
+      await client.close();
     }
   });
 
