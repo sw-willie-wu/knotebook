@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { and, asc, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
@@ -17,7 +17,7 @@ import {
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/index.js";
 import { aiConversationReferences, aiConversations, aiMessages, notes, siteSettings } from "../db/schema.js";
-import { isLockTimeout } from "../db/pg-errors.js";
+import { foreignKeyViolationConstraint, isLockTimeout } from "../db/pg-errors.js";
 import { AiKeyDecryptError, decryptApiKey } from "../ai/crypto.js";
 import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
 import type { AiRuntime } from "../ai/runtime.js";
@@ -39,7 +39,7 @@ import { buildMcpToolCtx } from "../mcp/session-ctx.js";
 import { referenceForModel } from "../mcp/tools/list-note-references.js";
 import { visibleNoteTargets } from "../notes/editing/candidates.js";
 import { visibleNoteBranches } from "../notes/list-query.js";
-import { UUID_RE } from "../notes/service.js";
+import { accessQuery, noteAccessFromRow, UUID_RE } from "../notes/service.js";
 import { REFERENCE_NOT_FOUND_MESSAGE, REFERENCE_NOTE_NOT_FOUND_MESSAGE } from "../references/messages.js";
 import { hasUnstorableChar } from "../oauth/storable.js";
 import type { SiteLimits } from "../site-limits/store.js";
@@ -72,8 +72,11 @@ const SERVER_BUSY_MESSAGE = "The server is busy. Try again in a moment.";
 const CONVERSATION_LIMIT_MESSAGE = "You have the maximum number of conversations. Delete one before starting another.";
 const REFERENCE_LIMIT_MESSAGE = "This conversation has the maximum number of references. Remove one before adding more.";
 const BUSY_MESSAGE = "This conversation is still being answered. Wait for it to finish.";
+// Name from the migration that creates the table; a user row deleted mid-request fails another key and stays a 500.
+const CONVERSATION_REFERENCE_NOTE_FK = "ai_conversation_references_target_note_id_notes_id_fk";
 
-const createBody = z.object({}).strict();
+const listQuery = z.object({ note: z.string().optional() }).strict();
+const createBody = z.object({ note_id: z.string().uuid().optional() }).strict();
 const referencesBody = z
   .object({
     targets: z
@@ -350,11 +353,28 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
     /** Lowercased, or null for anything that isn't a UUID: those answer 404 like a missing id. */
     const idParam = (raw: string): string | null => (UUID_RE.test(raw) ? raw.toLowerCase() : null);
 
-    app.get("/api/ai/chat/conversations", { preHandler: app.authenticate }, async request => {
+    app.get("/api/ai/chat/conversations", { preHandler: app.authenticate }, async (request, reply) => {
+      const query = listQuery.safeParse(request.query ?? {});
+      if (!query.success) return sendError(reply, 400, "invalid_body", "Invalid query parameters.");
+      const userId = request.user!.id;
+      let noteId: string | null = null;
+      if (query.data.note !== undefined) {
+        noteId = idParam(query.data.note);
+        if (noteId === null || noteAccessFromRow((await accessQuery(deps.db, userId, noteId))[0], userId).role === "none") {
+          return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+        }
+      }
+      const referencesNote = (id: string) =>
+        exists(
+          deps.db
+            .select({ one: sql`1` })
+            .from(aiConversationReferences)
+            .where(and(eq(aiConversationReferences.conversationId, aiConversations.id), eq(aiConversationReferences.targetNoteId, id))),
+        );
       const rows = await deps.db
         .select({ id: aiConversations.id, title: aiConversations.title, updatedAt: aiConversations.updatedAt })
         .from(aiConversations)
-        .where(eq(aiConversations.userId, request.user!.id))
+        .where(noteId === null ? eq(aiConversations.userId, userId) : and(eq(aiConversations.userId, userId), referencesNote(noteId)))
         // Same expression as ai_conversations_user_updated_idx, so the list reads the index in order.
         .orderBy(sql`${aiConversations.updatedAt} desc nulls last`, asc(aiConversations.id))
         .limit(deps.siteLimits.get("aiChatConversationsPerUser"));
@@ -370,13 +390,17 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
       const limit = deps.siteLimits.get("aiChatConversationsPerUser");
       const lockTimeoutMs = deps.mcp.storageLockTimeoutMs;
+      const noteId = parsed.data.note_id?.toLowerCase() ?? null;
       let out;
       try {
-        out = await deps.db.transaction(tx => createAiConversationInTx(tx, { userId, limit, lockTimeoutMs }));
+        out = await deps.db.transaction(tx => createAiConversationInTx(tx, { userId, limit, lockTimeoutMs, noteId }));
       } catch (err) {
         if (isLockTimeout(err)) return sendError(reply, 409, "server_busy", SERVER_BUSY_MESSAGE);
+        // The note was deleted for good after the readable check; the conversation is rolled back with the reference.
+        if (noteId !== null && foreignKeyViolationConstraint(err) === CONVERSATION_REFERENCE_NOTE_FK) return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
         throw err;
       }
+      if (out.kind === "note_not_found") return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
       if (out.kind === "limit") return sendError(reply, 409, "conversation_limit", CONVERSATION_LIMIT_MESSAGE);
       return reply.code(201).send({ id: out.id });
     });

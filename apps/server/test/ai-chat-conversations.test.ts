@@ -132,7 +132,7 @@ describe("creating and listing", () => {
     const full = await s.call(alice, "POST", "/api/ai/chat/conversations", {});
     expect(full.statusCode).toBe(409);
     expect(full.json().error.code).toBe("conversation_limit");
-    expect((await s.call(alice, "POST", "/api/ai/chat/conversations", { note_id: ids[0] })).statusCode).toBe(400);
+    expect((await s.call(alice, "POST", "/api/ai/chat/conversations", { x: 1 })).statusCode).toBe(400);
   });
 
   it("fifteen creates at once give exactly the limit", async () => {

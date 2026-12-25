@@ -46,14 +46,23 @@ export async function lockAiConversationsInTx(tx: Tx, userId: string, lockTimeou
   await tx.execute(sql`set local lock_timeout to default`);
 }
 
-export type CreateAiConversationResult = { kind: "ok"; id: string } | { kind: "limit" };
+export type CreateAiConversationResult = { kind: "ok"; id: string } | { kind: "limit" } | { kind: "note_not_found" };
 
-/** Counted under the per-user lock, so two creates at once can't both pass the limit. A lowered limit only blocks new conversations. */
-export async function createAiConversationInTx(tx: Tx, c: { userId: string; limit: number; lockTimeoutMs: number }): Promise<CreateAiConversationResult> {
+/**
+ * Counted under the per-user lock, so two creates at once can't both pass the limit. A lowered limit only blocks new conversations.
+ * `noteId` is a lowercased UUID or null; a note the asker can't read now fails exactly like a missing one, before the limit is looked at.
+ */
+export async function createAiConversationInTx(
+  tx: Tx,
+  c: { userId: string; limit: number; lockTimeoutMs: number; noteId: string | null },
+): Promise<CreateAiConversationResult> {
   await lockAiConversationsInTx(tx, c.userId, c.lockTimeoutMs);
+  if (c.noteId !== null && noteAccessFromRow((await accessQuery(tx, c.userId, c.noteId))[0], c.userId).role === "none") return { kind: "note_not_found" };
   const [row] = await tx.select({ n: count() }).from(aiConversations).where(eq(aiConversations.userId, c.userId));
   if (row!.n >= c.limit) return { kind: "limit" };
   const [created] = await tx.insert(aiConversations).values({ userId: c.userId }).returning({ id: aiConversations.id });
+  // A new conversation has no references and the reference limit is at least 10, so there is nothing to count here.
+  if (c.noteId !== null) await tx.insert(aiConversationReferences).values({ conversationId: created!.id, targetNoteId: c.noteId });
   return { kind: "ok", id: created!.id };
 }
 
