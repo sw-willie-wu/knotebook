@@ -94,6 +94,7 @@ import { NoteWriteService } from "./notes/editing/write-service.js";
 import type { ShownLinkTexts } from "./notes/editing/shown-link-texts.js";
 import { createLinkConversion, errorSummary, NOOP_LINK_CONVERSION, type LinkConversion } from "./notes/link-conversion.js";
 import { NOTIFICATION_PURGE_FIRST_DELAY_MS, NOTIFICATION_PURGE_INTERVAL_MS, createNotificationPurger } from "./notifications/retention.js";
+import { AI_CHAT_PURGE_FIRST_DELAY_MS, AI_CHAT_PURGE_INTERVAL_MS, createAiChatPurger } from "./ai/chat/retention.js";
 import { ORPHAN_SWEEP_FIRST_DELAY_MS, ORPHAN_SWEEP_INTERVAL_MS, createOrphanSweeper } from "./uploads/orphan-sweep.js";
 import { TRASH_PURGE_FIRST_DELAY_MS, TRASH_PURGE_INTERVAL_MS, createTrashPurger } from "./trash/purge.js";
 import type { NoteCreateHooks } from "./notes/create.js";
@@ -206,6 +207,9 @@ export interface AppDeps {
   extractionKickDebounceMs?: number;
   notificationPurgeFirstDelayMs?: number;
   notificationPurgeIntervalMs?: number;
+  startAiChatPurge?: boolean;
+  aiChatPurgeFirstDelayMs?: number;
+  aiChatPurgeIntervalMs?: number;
   /** Delay before re-verifying the older session's collab connections after the same account signs in again. */
   reloginReverifyDelayMs?: number;
   versionAutoScanIntervalMs?: number;
@@ -509,6 +513,22 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     const first = setTimeout(run, deps.notificationPurgeFirstDelayMs ?? NOTIFICATION_PURGE_FIRST_DELAY_MS);
     first.unref();
     const every = setInterval(run, deps.notificationPurgeIntervalMs ?? NOTIFICATION_PURGE_INTERVAL_MS);
+    every.unref();
+    app.addHook("onClose", async () => {
+      clearTimeout(first);
+      clearInterval(every);
+      await Promise.race([purger.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
+  if (deps.startAiChatPurge) {
+    const purger = createAiChatPurger({ db: deps.db, log: app.log });
+    const run = (): void => {
+      void purger.runOnce().catch(err => app.log.warn({ err: errorSummary(err) }, "AI chat cleanup background job failed"));
+    };
+    const first = setTimeout(run, deps.aiChatPurgeFirstDelayMs ?? AI_CHAT_PURGE_FIRST_DELAY_MS);
+    first.unref();
+    const every = setInterval(run, deps.aiChatPurgeIntervalMs ?? AI_CHAT_PURGE_INTERVAL_MS);
     every.unref();
     app.addHook("onClose", async () => {
       clearTimeout(first);

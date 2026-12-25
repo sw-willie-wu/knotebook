@@ -235,7 +235,7 @@ describe("transaction structure guard (#175)", () => {
       { f: "routes/admin-extraction.ts", all: 1, inTx: 1 }, // recognise scanned pages again (queueRerecognizeInTx)
       { f: "notes/attachment-index.ts", all: 1, inTx: 1 }, // attachment index sync of one note (syncNoteAttachmentIndexInTx)
       { f: "routes/personal-ai-actions.ts", all: 2, inTx: 2 }, // saved AI actions: create (createPersonalAiActionInTx), reorder (reorderPersonalAiActionsInTx)
-      { f: "routes/ai-chat.ts", all: 2, inTx: 2 }, // chat: user message (insertUserMessageInTx), assistant message (insertAssistantMessageInTx)
+      { f: "routes/ai-chat.ts", all: 4, inTx: 4 }, // chat: user message (insertUserMessageInTx), assistant message (insertAssistantMessageInTx), create conversation (createAiConversationInTx), add references (addConversationNoteReferencesInTx)
     ]);
   });
 
@@ -268,7 +268,7 @@ describe("transaction structure guard (#175)", () => {
       "notes/editing/apply.ts": 1,
       "notes/editing/revert.ts": 1,
       "notes/tx/write-slug.ts": 1, // savepoint inside writeSlugInTx (nested tx.transaction)
-      "routes/admin-ai.ts": 2,
+      "routes/admin-ai.ts": 3, // model create, model patch, chat settings (updateAiChatSettingsInTx)
       "routes/admin-users.ts": 2, // demote (demoteSiteAdminInTx) + disable (disableUserInTx)
       "routes/auth.ts": 2, // profile transaction for changing the handle + change password (changePasswordInTx: the tv bump and the session-row swap share one transaction)
       "routes/oauth.ts": 1,

@@ -10,12 +10,13 @@ import {
   type AdminAiActionDto,
   type AdminAiModelDto,
   type AdminAiProviderDto,
+  type AiChatSettingsDto,
   type ToolCheckResult,
 } from "@knotebook/shared";
 import { sendError } from "../http/errors.js";
 import type { Db } from "../db/index.js";
 import type { AppConfig } from "../config.js";
-import { aiActions, aiModels, aiProviders } from "../db/schema.js";
+import { aiActions, aiModels, aiProviders, siteSettings } from "../db/schema.js";
 import { AiKeyDecryptError, decryptApiKey, encryptApiKey, type EncryptedApiKey } from "../ai/crypto.js";
 import type { AiProviderRow, AiRuntime } from "../ai/runtime.js";
 import { runToolCheck, ToolCheckFailed, toolCheckFingerprint, toolCheckState } from "../ai/chat/tool-check.js";
@@ -25,6 +26,9 @@ import { UUID_RE } from "../notes/service.js";
 import { safeTarget } from "../lib/safe-target.js";
 import { redactDbError } from "../lib/redact-db-error.js";
 import { fetchErrorSummary, urlHasCredentials } from "../lib/fetch-error-summary.js";
+import { sendInvalidBody } from "../auth/admin-provider-input.js";
+import { NOTIFICATION_RETENTION_RANGE_MESSAGE, SITE_SETTINGS_MISSING_MESSAGE, updateAiChatSettingsInTx } from "../auth/tx/admin-site-settings.js";
+import { TxAbort } from "../http/tx-abort.js";
 
 export interface AdminAiRouteDeps {
   db: Db;
@@ -34,6 +38,20 @@ export interface AdminAiRouteDeps {
 
 
 const providerTypeEnum = z.enum(["openai_compatible", "anthropic"]);
+
+// The same range and message as notification retention.
+const chatSettingsPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    retentionDays: z
+      .number()
+      .int()
+      .refine(n => n >= 1 && n <= 3650, NOTIFICATION_RETENTION_RANGE_MESSAGE)
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .refine(b => b.enabled !== undefined || b.retentionDays !== undefined, "Give at least one setting to change.");
 
 // No credentials in the base URL (user:pass@host, and also user@host): Node fetch rejects them anyway and baseUrl is plaintext (DB, GET, logs); use the
 // API key field. Checked via URL username/password, not string matching.
@@ -594,6 +612,36 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       const [deleted] = await deps.db.delete(aiActions).where(eq(aiActions.id, id)).returning({ id: aiActions.id });
       if (!deleted) return sendError(reply, 404, "not_found", "No AI action with that id.");
       return reply.code(204).send();
+    });
+
+    app.get("/api/admin/ai/chat/settings", { preHandler: app.requireAdmin }, async (request, reply) => {
+      const [row] = await deps.db
+        .select({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays })
+        .from(siteSettings)
+        .where(eq(siteSettings.singleton, true))
+        .limit(1);
+      if (!row) {
+        request.log.error({ table: "site_settings" }, SITE_SETTINGS_MISSING_MESSAGE);
+        return sendError(reply, 500, "internal", "Internal server error.");
+      }
+      return reply.send(row satisfies AiChatSettingsDto);
+    });
+
+    app.patch("/api/admin/ai/chat/settings", { preHandler: app.requireAdmin }, async (request, reply) => {
+      const parsed = chatSettingsPatchSchema.safeParse(request.body);
+      if (!parsed.success) return sendInvalidBody(reply, parsed.error);
+      const input = parsed.data;
+      let result: AiChatSettingsDto;
+      try {
+        result = await deps.db.transaction(tx => updateAiChatSettingsInTx(tx, input));
+      } catch (err) {
+        if (err instanceof TxAbort) {
+          if (err.status === 500) request.log.error({ table: "site_settings" }, err.message);
+          return sendError(reply, err.status, err.errCode, err.message);
+        }
+        throw err;
+      }
+      return reply.send(result);
     });
   };
 }

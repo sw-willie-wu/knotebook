@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { asc, count, eq } from "drizzle-orm";
-import type { ChatEndEvent } from "@knotebook/shared";
+import type { ChatConversationDto, ChatEndEvent, NoteReferenceDto } from "@knotebook/shared";
 import { QUESTION_LINE, REFERENCES_INTRO } from "../src/ai/chat/context.js";
 import { CLOSING_MESSAGE, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
 import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
@@ -287,6 +287,15 @@ describe("a question", () => {
     const [row] = await s.ctx.db.select({ title: aiConversations.title, updatedAt: aiConversations.updatedAt }).from(aiConversations).where(eq(aiConversations.id, conv));
     expect(row!.title).toBe("What is in my notes?");
     expect(row!.updatedAt.getTime()).toBeGreaterThan(Date.parse("2020-01-01T00:00:00Z"));
+    const read = (await s.ctx.app.inject({ method: "GET", url: `/api/ai/chat/conversations/${conv}`, cookies: await cookieOf(s.asker.id) })).json() as ChatConversationDto;
+    expect(read).toEqual({
+      id: conv,
+      title: "What is in my notes?",
+      messages: [
+        { id: user.id, role: "user", text: "What is in my notes?", status: "complete", createdAt: user.createdAt.toISOString(), sources: [], unavailableSources: 0 },
+        { id: answer.id, role: "assistant", text: "<img src=x onerror=1> **b** z", status: "complete", createdAt: answer.createdAt.toISOString(), sources: [], unavailableSources: 0 },
+      ],
+    });
     await s.expectKeepAliveCleared(mark);
   });
 
@@ -586,6 +595,13 @@ describe("step 0: the conversation's references", () => {
     expect(listed).toEqual([{ referenceId: refRows[0]!.id, kind: "note", accessible: true, noteId: readable.id, title: `Readable-${tag}` }]);
     expect(lines.slice(2)).toEqual(["2 more references you can't access right now.", QUESTION_LINE, "first question"]);
     for (const secret of [`Private-${tag}`, `Trashed-${tag}`, hidden.id, trashed.id, refRows[1]!.id, refRows[2]!.id]) expect(JSON.stringify(first)).not.toContain(secret);
+    const shown = (await s.ctx.app.inject({ method: "GET", url: `/api/ai/chat/conversations/${conv}/references`, cookies: await cookieOf(s.asker.id) })).json() as { references: NoteReferenceDto[] };
+    // Inserted in one statement, so they share added_at and order by id: compare by id.
+    const byId = new Map(shown.references.map(r => [r.id, r]));
+    expect([...byId.keys()].sort()).toEqual(refRows.map(r => r.id).sort());
+    expect(byId.get(refRows[0]!.id)).toMatchObject({ kind: "note", accessible: true, noteId: readable.id, title: `Readable-${tag}` });
+    expect(byId.get(refRows[1]!.id)).toEqual({ id: refRows[1]!.id, kind: "note", accessible: false });
+    expect(byId.get(refRows[2]!.id)).toEqual({ id: refRows[2]!.id, kind: "note", accessible: false });
 
     await s.ask(conv, "second question");
     const [titled] = await s.ctx.db.select({ title: aiConversations.title }).from(aiConversations).where(eq(aiConversations.id, conv));

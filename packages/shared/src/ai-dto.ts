@@ -89,3 +89,8 @@ export interface ChatToolEvent { step: number; display: ChatToolDisplay }
 /** `messageId` is null only with `save_failed`, when no answer was stored. */
 export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode }
 export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number }
+export interface ChatConversationSummaryDto { id: string; title: string | null; updatedAt: string }
+/** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number }
+export interface ChatConversationDto { id: string; title: string | null; messages: ChatMessageDto[] }
+export interface AiChatSettingsDto { enabled: boolean; retentionDays: number | null }
