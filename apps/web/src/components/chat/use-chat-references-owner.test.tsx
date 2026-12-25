@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { SEARCH_LIMIT_MAX, type NoteReferenceDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
@@ -377,5 +377,42 @@ describe("useChatReferencesOwner: adding a link", () => {
     client.setQueryData(libraryKey, { pages: [], pageParams: [] });
     await add({ url: "https://example.com/", title: null });
     expect(client.getQueryState(libraryKey)?.isInvalidated).toBe(true);
+  });
+});
+
+describe("useChatReferencesOwner: rows rendered by the shared category", () => {
+  it("a note row opens its note with the conversation as navigation state; file and link rows are plain addresses", async () => {
+    refs = [alphaRef, itemRef(fileItem.id), itemRef(linkItem.id)];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const seen: { state: unknown; path: string } = { state: undefined, path: "" };
+    function Probe() {
+      const location = useLocation();
+      seen.state = location.state;
+      seen.path = location.pathname;
+      return null;
+    }
+    function Harness() {
+      return <ReferencesContent owner={useChatReferencesOwner(CID)} />;
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/chat/${CID}`]}>
+          <ChatHolderContext.Provider value={createChatHolder(USER)}>
+            <ReferencesProvider value={panelContext}>
+              <Harness />
+              <Probe />
+            </ReferencesProvider>
+          </ChatHolderContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const fileRow = (await screen.findByText(fileItem.fileName)).closest("li")!;
+    const linkRow = (await screen.findByText(linkItem.title)).closest("li")!;
+    for (const a of within(fileRow).getAllByRole("link")) expect(a.getAttribute("href")).toBe("/api/space-items/item-file/file");
+    for (const a of within(linkRow).getAllByRole("link")) expect(a.getAttribute("href")).toBe(linkItem.url);
+    const noteRow = (await screen.findByText("Alpha")).closest("li")!;
+    fireEvent.click(within(noteRow).getByRole("link", { name: i18n.t("references.open") }));
+    await waitFor(() => expect(seen.path).toBe("/n/alice/alpha"));
+    expect(seen.state).toEqual({ openChat: CID });
   });
 });
