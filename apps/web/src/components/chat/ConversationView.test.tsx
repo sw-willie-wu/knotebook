@@ -1,20 +1,25 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatStatusDto, ChatToolDisplay } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
+import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import "@/i18n/chat-strings";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import type { ChatStreamEvent, fetchConversation, streamChatQuestion } from "./chat-api";
 import { ConversationView } from "./ConversationView";
 import { createChatStore } from "./store";
+import { stubLayoutTier } from "@/test/layout-tier";
 
 const USER = "alice";
 const CID = "11111111-1111-4111-8111-111111111111";
 const UMID = "33333333-3333-4333-8333-333333333333";
 const AMID = "44444444-4444-4444-8444-444444444444";
 const NOTE = "55555555-5555-4555-8555-555555555555";
+const OTHER = "66666666-6666-4666-8666-666666666666";
+const NOTE_PATH = "/n/alice/plan";
+const HERE = "abcdef01-2345-4789-8abc-def012345678";
 const SEARCH: ChatToolDisplay = { kind: "search", query: "plan", count: 2 };
 const SEARCH_ROW = "Searched “plan” — 2 notes";
 const LIST: ChatToolDisplay = { kind: "conversation_references", notes: 2, files: 0, links: 0, inaccessible: 0, more: false };
@@ -66,12 +71,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(o: { status?: Partial<ChatStatusDto>; placement?: "page" | "panel" } = {}) {
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{JSON.stringify({ path: loc.pathname, hash: loc.hash, state: loc.state as unknown })}</output>;
+}
+
+const where = () => JSON.parse(screen.getByTestId("where").textContent!) as { path: string; hash: string; state: unknown };
+
+interface SetupOptions {
+  status?: Partial<ChatStatusDto>;
+  placement?: "page" | "panel";
+  autoFocus?: boolean;
+  anchors?: BlockAnchorApi;
+  path?: string;
+  beforeMount?: (store: ReturnType<typeof createChatStore>) => void;
+}
+
+function setup(o: SetupOptions = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const calls: StreamCall[] = [];
+  const signals: AbortSignal[] = [];
   const stream = vi.fn(
     (s: StreamOptions) =>
       new Promise<"ended" | "closed">((resolve, reject) => {
+        signals.push(s.signal);
         s.signal.addEventListener("abort", () => reject(s.signal.reason));
         calls.push({ question: s.question, emit: (event) => s.onEvent(event), finish: (result = "ended") => resolve(result) });
       }),
@@ -81,14 +104,17 @@ function setup(o: { status?: Partial<ChatStatusDto>; placement?: "page" | "panel
   const holder = createChatHolder(USER);
   holder.store = store;
   holder.abortRunning = () => store.abortRunning();
+  o.beforeMount?.(store);
   const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, ...o.status };
+  const conversationView = <ConversationView conversationId={CID} placement={o.placement ?? "page"} status={status} autoFocus={o.autoFocus} />;
   const view = render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[o.path ?? `/chat/${CID}`]}>
       <QueryClientProvider client={queryClient}>
         <ChatHolderContext.Provider value={holder}>
-          <ConversationView conversationId={CID} placement={o.placement ?? "page"} status={status} />
+          {o.anchors === undefined ? conversationView : <BlockAnchorContext.Provider value={o.anchors}>{conversationView}</BlockAnchorContext.Provider>}
         </ChatHolderContext.Provider>
       </QueryClientProvider>
+      <Where />
     </MemoryRouter>,
   );
   const call = (i = 0) => calls[i]!;
@@ -102,7 +128,7 @@ function setup(o: { status?: Partial<ChatStatusDto>; placement?: "page" | "panel
       await queryClient.invalidateQueries({ queryKey: chatKeys.conversation(USER, CID) });
     });
   };
-  return { ...view, store, stream, calls, call, emit, fetchOne, queryClient, rereadContent };
+  return { ...view, store, stream, calls, signals, call, emit, fetchOne, queryClient, rereadContent };
 }
 
 const box = () => screen.getByRole("textbox", { name: "Ask a question…" });
@@ -240,6 +266,22 @@ describe("ConversationView: focus", () => {
   it("in the panel the focus is left alone", () => {
     setup({ placement: "panel" });
     expect(box()).not.toHaveFocus();
+  });
+
+  it("in the panel with autoFocus the input has the focus once mounted", () => {
+    setup({ placement: "panel", autoFocus: true });
+    expect(box()).toHaveFocus();
+  });
+
+  it("in the panel with autoFocus while another conversation is answering the focus goes to the message list", () => {
+    setup({ placement: "panel", autoFocus: true, beforeMount: (store) => store.ask("77777777-7777-4777-8777-777777777777", "Elsewhere") });
+    expect(box()).toBeDisabled();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
+  });
+
+  it("in the panel with autoFocus and no input the focus goes to the message list", () => {
+    setup({ placement: "panel", autoFocus: true, status: { available: false, reason: "not_checked" } });
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
 
   it("on the page without an input the focus goes to the message list", () => {
@@ -380,5 +422,153 @@ describe("ConversationView: scrolling", () => {
     height = 1800;
     await v.emit(delta(1, " and two"));
     expect(top).toBe(100);
+  });
+});
+
+describe("ConversationView: the text inset", () => {
+  const inputFrame = () => box().closest(".border-t")!;
+
+  it("is 16 px on the page", () => {
+    setup();
+    expect(screen.getByRole("region", { name: "Chat" })).toHaveClass("px-4");
+    expect(inputFrame()).toHaveClass("px-4");
+    expect(screen.getByRole("region", { name: "Chat" })).not.toHaveClass("px-3");
+  });
+
+  it("is 12 px in the panel, matching the panel headers", () => {
+    setup({ placement: "panel" });
+    for (const el of [screen.getByRole("region", { name: "Chat" }), inputFrame()]) {
+      expect(el).toHaveClass("px-3");
+      expect(el).not.toHaveClass("px-4");
+    }
+  });
+});
+
+describe("ConversationView: the panel opens at the latest message", () => {
+  it("scrolls the list to the bottom once the content is there", async () => {
+    server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "The answer.")]);
+    let release!: () => void;
+    hold = new Promise((resolve) => (release = resolve));
+    setup({ placement: "panel" });
+    const list = screen.getByRole("region", { name: "Chat" });
+    let top = 0;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => 900 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 300 });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (n: number) => { top = n; } });
+    await act(async () => release());
+    expect(await screen.findByText("The answer.")).toBeInTheDocument();
+    expect(top).toBe(900);
+  });
+});
+
+describe("ConversationView: links in an answer", () => {
+  const answerWith = (text: string, sources: ChatMessageDto["sources"] = []) => {
+    server = conversation([message(UMID, "user", "Where is it?"), { ...message(AMID, "assistant", text), sources }]);
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("on a desktop a link in the text takes the conversation along to the note's panel", async () => {
+    answerWith(`See [Plan](/notes/${OTHER}#b-k1).`);
+    setup();
+    fireEvent.click(await screen.findByRole("link", { name: "Plan" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: { openChat: CID } });
+  });
+
+  it("on a desktop a note in Read for this answer takes the conversation along too", async () => {
+    answerWith("Done.", [{ noteId: OTHER, title: "Roadmap" }]);
+    setup({ placement: "panel" });
+    fireEvent.click(await screen.findByRole("link", { name: "Roadmap" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "", state: { openChat: CID } });
+  });
+
+  it("the answer still streaming takes the conversation along as well", async () => {
+    const v = setup();
+    await ask("Where is it?");
+    await v.emit(conversationEvent(), delta(1, `It is in [Plan](/notes/${OTHER}).`));
+    fireEvent.click(screen.getByRole("link", { name: "Plan" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "", state: { openChat: CID } });
+  });
+
+  it("a Ctrl+click or a middle click is left to the browser", async () => {
+    answerWith(`See [Plan](/notes/${OTHER}).`, [{ noteId: OTHER, title: "Roadmap" }]);
+    setup();
+    for (const name of ["Plan", "Roadmap"]) {
+      fireEvent.click(await screen.findByRole("link", { name }), { ctrlKey: true });
+      fireEvent.click(screen.getByRole("link", { name }), { button: 1 });
+    }
+    expect(where()).toEqual({ path: `/chat/${CID}`, hash: "", state: null });
+  });
+
+  it("on a phone both kinds only open the note", async () => {
+    stubLayoutTier("phone");
+    answerWith(`See [Plan](/notes/${OTHER}#b-k1).`, [{ noteId: NOTE, title: "Roadmap" }]);
+    setup();
+    fireEvent.click(await screen.findByRole("link", { name: "Plan" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: null });
+    fireEvent.click(screen.getByRole("link", { name: "Roadmap" }));
+    expect(where()).toEqual({ path: `/notes/${NOTE}`, hash: "", state: null });
+  });
+
+  describe("beside the note being viewed", () => {
+    const anchors = () => ({ currentNoteId: HERE.toUpperCase(), requestAnchor: vi.fn(), scrollToTop: vi.fn() });
+
+    it("a link to that note scrolls within the page instead of navigating", async () => {
+      const a = anchors();
+      answerWith(`See [Here](/notes/${HERE}#b-k1) and [There](/notes/${OTHER}#b-k1).`);
+      setup({ placement: "panel", anchors: a, path: NOTE_PATH });
+      fireEvent.click(await screen.findByRole("link", { name: "Here" }));
+      expect(a.requestAnchor).toHaveBeenCalledWith("k1");
+      expect(where()).toEqual({ path: NOTE_PATH, hash: "#b-k1", state: null });
+      fireEvent.click(screen.getByRole("link", { name: "There" }));
+      expect(a.requestAnchor).toHaveBeenCalledTimes(1);
+      expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: { openChat: CID } });
+    });
+
+    it("a link to that note without a block goes to its top", async () => {
+      const a = anchors();
+      answerWith(`See [Here](/notes/${HERE}).`);
+      setup({ placement: "panel", anchors: a, path: NOTE_PATH });
+      fireEvent.click(await screen.findByRole("link", { name: "Here" }));
+      expect(a.scrollToTop).toHaveBeenCalledTimes(1);
+      expect(where()).toEqual({ path: NOTE_PATH, hash: "", state: null });
+    });
+
+    it("a Ctrl+click or a middle click on that note in Read for this answer is left to the browser", async () => {
+      const a = anchors();
+      answerWith("Done.", [{ noteId: HERE, title: "This one" }]);
+      setup({ placement: "panel", anchors: a, path: NOTE_PATH });
+      fireEvent.click(await screen.findByRole("link", { name: "This one" }), { ctrlKey: true });
+      fireEvent.click(screen.getByRole("link", { name: "This one" }), { button: 1 });
+      expect(a.scrollToTop).not.toHaveBeenCalled();
+      expect(where()).toEqual({ path: NOTE_PATH, hash: "", state: null });
+    });
+
+    it("that note in Read for this answer goes to its top; another note navigates with the conversation", async () => {
+      const a = anchors();
+      answerWith("Done.", [
+        { noteId: HERE, title: "This one" },
+        { noteId: OTHER, title: "Roadmap" },
+      ]);
+      setup({ placement: "panel", anchors: a, path: NOTE_PATH });
+      fireEvent.click(await screen.findByRole("link", { name: "This one" }));
+      expect(a.scrollToTop).toHaveBeenCalledTimes(1);
+      expect(where()).toEqual({ path: NOTE_PATH, hash: "", state: null });
+      fireEvent.click(screen.getByRole("link", { name: "Roadmap" }));
+      expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "", state: { openChat: CID } });
+    });
+  });
+});
+
+describe("ConversationView: unmounting during an answer", () => {
+  it("aborts nothing", async () => {
+    const v = setup({ placement: "panel" });
+    await ask("What changed?");
+    await v.emit(conversationEvent(), delta(1, "Part"));
+    v.unmount();
+    expect(v.signals).toHaveLength(1);
+    expect(v.signals[0]!.aborted).toBe(false);
   });
 });

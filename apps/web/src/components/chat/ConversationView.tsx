@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
 import { Button } from "@/components/ui/button";
 import { useChatHolder } from "@/lib/chat-holder";
+import { useIsPhone } from "@/lib/layout-tiers";
+import type { OpenChatState } from "@/lib/note-page-controls";
 import { useConversationQuery } from "./chat-api";
 import { ChatInput } from "./ChatInput";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
@@ -46,7 +48,17 @@ export function conversationItems(messages: readonly ChatMessageDto[], runs: rea
   return items;
 }
 
-const RunItem = memo(function RunItem({ run, question, stored }: { run: ChatRun; question: string; stored: ChatMessageDto | null }) {
+const RunItem = memo(function RunItem({
+  run,
+  question,
+  stored,
+  linkState,
+}: {
+  run: ChatRun;
+  question: string;
+  stored: ChatMessageDto | null;
+  linkState: OpenChatState | undefined;
+}) {
   const answer = answerStep(run.steps);
   // A stored empty answer replaces the streamed one, so text streamed in that last step is grey, as after a reload.
   const greySteps = answer !== null && stored?.text !== "" ? run.steps.filter((s) => s !== answer) : run.steps;
@@ -62,6 +74,7 @@ const RunItem = memo(function RunItem({ run, question, stored }: { run: ChatRun;
         sources={stored?.sources ?? []}
         unavailableSources={stored?.unavailableSources ?? 0}
         streaming={stored === null && run.phase !== "done"}
+        linkState={linkState}
       />
     </li>
   );
@@ -75,10 +88,12 @@ interface ConversationViewProps {
   conversationId: string;
   placement: "page" | "panel";
   status: ChatStatusDto;
+  /** Defaults to on for the page and off for the panel. */
+  autoFocus?: boolean;
 }
 
 /** The caller owns a 404 for the conversation (it forgets it and shows its own page); here a 404 is only a line. */
-export function ConversationView({ conversationId, placement, status }: ConversationViewProps) {
+export function ConversationView({ conversationId, placement, status, autoFocus }: ConversationViewProps) {
   const { t } = useTranslation();
   const { store, snapshot } = useChatStore();
   const userId = useChatHolder().userId ?? "";
@@ -88,13 +103,17 @@ export function ConversationView({ conversationId, placement, status }: Conversa
   const runs = snapshot.runs[conversationId] ?? NO_RUNS;
   const messages = content.data?.messages ?? NO_MESSAGES;
   const items = useMemo(() => conversationItems(messages, runs), [messages, runs]);
+  const phone = useIsPhone();
+  // On a phone a note has no chat panel, so a link only opens the note.
+  const linkState = useMemo<OpenChatState | undefined>(() => (phone ? undefined : { openChat: conversationId }), [phone, conversationId]);
+  const inset = placement === "panel" ? "px-3" : "px-4";
 
   useEffect(() => {
-    if (placement !== "page") return;
+    if (!(autoFocus ?? placement === "page")) return;
     const input = inputRef.current;
     if (input !== null && !input.disabled) input.focus();
     else listRef.current?.focus();
-  }, [placement, conversationId]);
+  }, [autoFocus, placement, conversationId]);
 
   const followRef = useRef(true);
   const countRef = useRef(0);
@@ -125,7 +144,7 @@ export function ConversationView({ conversationId, placement, status }: Conversa
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div ref={listRef} tabIndex={-1} role="region" aria-label={t("sidebar.chat")} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 outline-none">
+      <div ref={listRef} tabIndex={-1} role="region" aria-label={t("sidebar.chat")} onScroll={onScroll} className={`min-h-0 flex-1 overflow-y-auto ${inset} py-4 outline-none`}>
         {content.isPending && items.length === 0 && <p className="text-sm text-muted-foreground">{t("app.loading")}</p>}
         {content.isError && content.data === undefined && (
           <div className="space-y-2 text-sm">
@@ -155,7 +174,7 @@ export function ConversationView({ conversationId, placement, status }: Conversa
           <ol className="space-y-6">
             {items.map((item) =>
               item.kind === "run" ? (
-                <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} />
+                <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} />
               ) : item.message.role === "user" ? (
                 <li key={item.message.id}>
                   <ChatQuestion text={item.message.text} />
@@ -169,6 +188,7 @@ export function ConversationView({ conversationId, placement, status }: Conversa
                     sources={item.message.sources}
                     unavailableSources={item.message.unavailableSources}
                     streaming={false}
+                    linkState={linkState}
                   />
                 </li>
               ),
@@ -176,7 +196,7 @@ export function ConversationView({ conversationId, placement, status }: Conversa
           </ol>
         )}
       </div>
-      <div className="shrink-0 border-t border-border px-4 py-3">
+      <div className={`shrink-0 border-t border-border ${inset} py-3`}>
         <ChatInput conversationId={conversationId} status={status} inputRef={inputRef} />
       </div>
     </div>
