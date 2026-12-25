@@ -1,6 +1,6 @@
 {
-  "id": "f56aae92-e63b-462e-ab7e-3d57536d8ec0",
-  "prevId": "559aed9b-5799-4775-8fa3-6befd14da2cd",
+  "id": "559aed9b-5799-4775-8fa3-6befd14da2cd",
+  "prevId": "2dee0f36-6cc6-481d-b9c0-7d65de9a5de3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -143,411 +143,6 @@
         "ai_actions_apply_mode_chk": {
           "name": "ai_actions_apply_mode_chk",
           "value": "\"ai_actions\".\"apply_mode\" in ('direct','preview')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ai_conversation_references": {
-      "name": "ai_conversation_references",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_note_id": {
-          "name": "target_note_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "target_item_id": {
-          "name": "target_item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "added_at": {
-          "name": "added_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ai_conversation_references_note_uq": {
-          "name": "ai_conversation_references_note_uq",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target_note_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ai_conversation_references\".\"target_note_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ai_conversation_references_item_uq": {
-          "name": "ai_conversation_references_item_uq",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"ai_conversation_references\".\"target_item_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ai_conversation_references_conversation_idx": {
-          "name": "ai_conversation_references_conversation_idx",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ai_conversation_references_target_note_idx": {
-          "name": "ai_conversation_references_target_note_idx",
-          "columns": [
-            {
-              "expression": "target_note_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ai_conversation_references_target_item_idx": {
-          "name": "ai_conversation_references_target_item_idx",
-          "columns": [
-            {
-              "expression": "target_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "ai_conversation_references_conversation_id_ai_conversations_id_fk": {
-          "name": "ai_conversation_references_conversation_id_ai_conversations_id_fk",
-          "tableFrom": "ai_conversation_references",
-          "tableTo": "ai_conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "ai_conversation_references_target_note_id_notes_id_fk": {
-          "name": "ai_conversation_references_target_note_id_notes_id_fk",
-          "tableFrom": "ai_conversation_references",
-          "tableTo": "notes",
-          "columnsFrom": [
-            "target_note_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "ai_conversation_references_target_item_id_space_items_id_fk": {
-          "name": "ai_conversation_references_target_item_id_space_items_id_fk",
-          "tableFrom": "ai_conversation_references",
-          "tableTo": "space_items",
-          "columnsFrom": [
-            "target_item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "ai_conversation_references_target_chk": {
-          "name": "ai_conversation_references_target_chk",
-          "value": "num_nonnulls(\"ai_conversation_references\".\"target_note_id\", \"ai_conversation_references\".\"target_item_id\") = 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ai_conversations": {
-      "name": "ai_conversations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ai_conversations_user_updated_idx": {
-          "name": "ai_conversations_user_updated_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "updated_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "ai_conversations_updated_idx": {
-          "name": "ai_conversations_updated_idx",
-          "columns": [
-            {
-              "expression": "updated_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "ai_conversations_user_id_users_id_fk": {
-          "name": "ai_conversations_user_id_users_id_fk",
-          "tableFrom": "ai_conversations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "ai_conversations_title_chk": {
-          "name": "ai_conversations_title_chk",
-          "value": "\"ai_conversations\".\"title\" is null or char_length(\"ai_conversations\".\"title\") between 1 and 200"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.ai_messages": {
-      "name": "ai_messages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_note_ids": {
-          "name": "source_note_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ai_messages_conversation_seq_idx": {
-          "name": "ai_messages_conversation_seq_idx",
-          "columns": [
-            {
-              "expression": "conversation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "ai_messages_conversation_id_ai_conversations_id_fk": {
-          "name": "ai_messages_conversation_id_ai_conversations_id_fk",
-          "tableFrom": "ai_messages",
-          "tableTo": "ai_conversations",
-          "columnsFrom": [
-            "conversation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "ai_messages_role_chk": {
-          "name": "ai_messages_role_chk",
-          "value": "\"ai_messages\".\"role\" in ('user','assistant')"
-        },
-        "ai_messages_text_chk": {
-          "name": "ai_messages_text_chk",
-          "value": "(\"ai_messages\".\"role\" = 'user' and char_length(\"ai_messages\".\"text\") between 1 and 8000) or (\"ai_messages\".\"role\" = 'assistant' and char_length(\"ai_messages\".\"text\") <= 40000)"
-        },
-        "ai_messages_status_chk": {
-          "name": "ai_messages_status_chk",
-          "value": "\"ai_messages\".\"status\" in ('complete','stopped','error')"
-        },
-        "ai_messages_sources_chk": {
-          "name": "ai_messages_sources_chk",
-          "value": "cardinality(\"ai_messages\".\"source_note_ids\") <= 120"
         }
       },
       "isRLSEnabled": false
@@ -6817,20 +6412,6 @@
           "notNull": true,
           "default": "'sidecar'"
         },
-        "ai_chat_enabled": {
-          "name": "ai_chat_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "ai_chat_retention_days": {
-          "name": "ai_chat_retention_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "default": 90
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -6888,10 +6469,6 @@
           "name": "site_settings_notification_retention_chk",
           "value": "\"site_settings\".\"notification_retention_days\" is null or (\"site_settings\".\"notification_retention_days\" >= 1 and \"site_settings\".\"notification_retention_days\" <= 3650)"
         },
-        "site_settings_ai_chat_retention_chk": {
-          "name": "site_settings_ai_chat_retention_chk",
-          "value": "\"site_settings\".\"ai_chat_retention_days\" is null or \"site_settings\".\"ai_chat_retention_days\" between 1 and 3650"
-        },
         "site_settings_version_auto_wait_chk": {
           "name": "site_settings_version_auto_wait_chk",
           "value": "1 <= \"site_settings\".\"version_auto_wait_minutes\" and \"site_settings\".\"version_auto_wait_minutes\" <= 60"
@@ -6903,6 +6480,271 @@
         "site_settings_frame_scripts_chk": {
           "name": "site_settings_frame_scripts_chk",
           "value": "\"site_settings\".\"frame_scripts\" in ('off', 'members', 'everyone')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.space_item_extractions": {
+      "name": "space_item_extractions",
+      "schema": "",
+      "columns": {
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extractor_version": {
+          "name": "extractor_version",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tool_release": {
+          "name": "tool_release",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flavor": {
+          "name": "flavor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chars": {
+          "name": "chars",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "page_count": {
+          "name": "page_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pages_without_text": {
+          "name": "pages_without_text",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "truncated_reason": {
+          "name": "truncated_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reextract_requested_at": {
+          "name": "reextract_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extracted_at": {
+          "name": "extracted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "space_item_extractions_item_id_space_items_id_fk": {
+          "name": "space_item_extractions_item_id_space_items_id_fk",
+          "tableFrom": "space_item_extractions",
+          "tableTo": "space_items",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "space_item_extractions_status_chk": {
+          "name": "space_item_extractions_status_chk",
+          "value": "\"space_item_extractions\".\"status\" in ('pending', 'done', 'partial', 'failed', 'unsupported')"
+        },
+        "space_item_extractions_version_chk": {
+          "name": "space_item_extractions_version_chk",
+          "value": "\"space_item_extractions\".\"status\" = 'pending' or \"space_item_extractions\".\"extractor_version\" is not null"
+        },
+        "space_item_extractions_flavor_chk": {
+          "name": "space_item_extractions_flavor_chk",
+          "value": "\"space_item_extractions\".\"flavor\" is null or \"space_item_extractions\".\"flavor\" in ('standard', 'ocr')"
+        },
+        "space_item_extractions_truncated_reason_chk": {
+          "name": "space_item_extractions_truncated_reason_chk",
+          "value": "\"space_item_extractions\".\"truncated_reason\" is null or \"space_item_extractions\".\"truncated_reason\" in ('max_pages', 'max_chars', 'max_segments', 'time')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.space_item_segments": {
+      "name": "space_item_segments",
+      "schema": "",
+      "columns": {
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ord": {
+          "name": "ord",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "format": {
+          "name": "format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "space_item_segments_text_trgm_idx": {
+          "name": "space_item_segments_text_trgm_idx",
+          "columns": [
+            {
+              "expression": "lower(\"text\") gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "space_item_segments_item_fk": {
+          "name": "space_item_segments_item_fk",
+          "tableFrom": "space_item_segments",
+          "tableTo": "space_item_extractions",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "item_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "space_item_segments_item_id_ord_pk": {
+          "name": "space_item_segments_item_id_ord_pk",
+          "columns": [
+            "item_id",
+            "ord"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "space_item_segments_kind_number_uq": {
+          "name": "space_item_segments_kind_number_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "item_id",
+            "kind",
+            "number"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "space_item_segments_kind_chk": {
+          "name": "space_item_segments_kind_chk",
+          "value": "\"space_item_segments\".\"kind\" in ('page', 'slide', 'sheet', 'section')"
+        },
+        "space_item_segments_number_chk": {
+          "name": "space_item_segments_number_chk",
+          "value": "\"space_item_segments\".\"number\" >= 1"
+        },
+        "space_item_segments_format_chk": {
+          "name": "space_item_segments_format_chk",
+          "value": "\"space_item_segments\".\"format\" in ('text', 'markdown')"
+        },
+        "space_item_segments_source_chk": {
+          "name": "space_item_segments_source_chk",
+          "value": "\"space_item_segments\".\"source\" in ('text_layer', 'ocr', 'vlm', 'none')"
         }
       },
       "isRLSEnabled": false

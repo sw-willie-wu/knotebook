@@ -8,6 +8,7 @@ import { readNoteOutlineInput } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSectionInput } from "../../mcp/tools/read-note-section.js";
 import { listNoteReferencesInput } from "../../mcp/tools/list-note-references.js";
 import { readNoteAttachmentInput } from "../../mcp/tools/read-note-attachment.js";
+import { UPLOAD_ID } from "../../mcp/tools/read-note-image.js";
 import { noNul } from "../../notes/schemas.js";
 import { SEARCH_MATCHES_PER_NOTE } from "../../notes/search-sql.js";
 import type { ChatToolDef } from "../upstream.js";
@@ -53,7 +54,8 @@ export function chatToolSchemas(l: ChatToolLimits) {
     }),
     read_note_attachment: z.object({
       note_id: readNoteAttachmentInput.note_id.describe(NOTE_ID),
-      upload_id: readNoteAttachmentInput.upload_id.describe("The file's upload id; `/api/uploads/<id>` is accepted too."),
+      // Required here: the MCP field is optional because MCP also takes `space_item_id`, which the chat tool does not offer.
+      upload_id: UPLOAD_ID.describe("The file's upload id; `/api/uploads/<id>` is accepted too."),
       section_id: readNoteAttachmentInput.section_id.describe("The part's id, such as `p1`. Omit it to start at the first part."),
       offset: readNoteAttachmentInput.offset.describe("Where to resume in the part, in characters. Use `nextOffset` from the previous call."),
     }),

@@ -349,7 +349,7 @@
         },
         "extractFileMaxBytes": {
           "label": "抽取的檔案大小上限",
-          "description": "超過這個大小的附件不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
+          "description": "超過這個大小的檔案不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
         },
         "extractMaxPages": {
           "label": "每份檔案的頁數上限",
@@ -560,7 +560,7 @@
           "standard": "標準版映像",
           "ocr": "OCR 版映像"
         },
-        "notConfigured": "要抽取附件內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
+        "notConfigured": "要抽取附件與空間資料庫檔案的內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
         "docsLink": "設定說明",
         "progress": {
           "title": "抽取進度",
@@ -568,7 +568,8 @@
           "done": "已抽取：{{number}} 份",
           "partial": "部分抽取：{{number}} 份",
           "failed": "失敗：{{number}} 份",
-          "unsupported": "不支援的格式：{{number}} 份"
+          "unsupported": "不支援的格式：{{number}} 份",
+          "scope": "包含筆記附件與空間資料庫裡的檔案。"
         },
         "ocr": {
           "title": "辨識掃描頁（OCR）",
@@ -752,7 +753,7 @@
         "copy": "複製",
         "copied": "已複製。",
         "copyFailed": "無法自動複製——請手動選取。",
-        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、read_note_attachment（筆記附件抽取出來的文字，站台開了附件內文抽取時）、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且你能開啟的空間資料庫檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
+        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、read_note_attachment（筆記附件或筆記參考的空間資料庫檔案抽取出來的文字，站台開了附件內文抽取時）、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且你能開啟的空間資料庫檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
       },
       "tokens": {
         "name": "名稱",

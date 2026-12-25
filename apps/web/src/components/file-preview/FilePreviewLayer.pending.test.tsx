@@ -4,9 +4,10 @@ import { StrictMode, type ReactNode } from "react";
 import i18n from "@/i18n";
 import { PhoneBrowseContext, type PhoneBrowseState } from "@/lib/phone-list";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { ANCHOR_FLASH_MS } from "@/hooks/useBlockAnchor";
 import { loadFilePreview } from "./file-preview-chunk";
 import { FilePreviewLayer } from "./FilePreviewLayer";
-import { setPendingFileTarget, takePendingFileTarget, type PendingFileTarget } from "./pending-target";
+import { hasPendingFileTarget, PENDING_TARGET_MAX_AGE_MS, setPendingFileTarget, takePendingFileTarget, type PendingFileTarget } from "./pending-target";
 
 /** A file block as the editor renders it: the outer block, its row, and the name link `upload-block-status.ts` adds. */
 function fileBlock(id: string, name: string, href: string): HTMLDivElement {
@@ -49,10 +50,21 @@ function editorRoot(...blocks: HTMLElement[]): HTMLDivElement {
 }
 
 function target(over: Partial<PendingFileTarget> = {}): PendingFileTarget {
-  return { noteId: "n1", uploadId: "u1", kind: "page", number: 3, ...over };
+  return { noteId: "n1", file: { upload: "u1" }, kind: "page", number: 3, ...over };
 }
 
 const flash = (id: string) => document.querySelector(`[data-anchor-flash="${id}"]`);
+
+function referenceRow(itemId: string, name: string, noteId = "n1"): HTMLLIElement {
+  const li = document.createElement("li");
+  li.dataset.testRow = itemId;
+  const a = document.createElement("a");
+  a.href = `/api/space-items/${itemId}/file?note=${noteId}`;
+  a.setAttribute("data-file-preview", "");
+  a.setAttribute("data-file-preview-name", name);
+  li.append(a);
+  return li;
+}
 
 async function settle(): Promise<void> {
   await act(async () => {});
@@ -69,7 +81,7 @@ beforeEach(async () => {
   await loadFilePreview();
   scrolled = [];
   Element.prototype.scrollIntoView = function (this: Element) {
-    scrolled.push(this.getAttribute("data-id") ?? "");
+    scrolled.push(this.getAttribute("data-id") ?? this.getAttribute("data-test-row") ?? "");
   };
   observers = [];
   vi.stubGlobal(
@@ -105,7 +117,7 @@ describe("a waiting attachment target", () => {
     render(<FilePreviewLayer container={container} pendingFor="n1" />);
     const dialog = await screen.findByRole("dialog", { name: "spec.pdf" });
     expect(dialog.querySelector("iframe")!.getAttribute("src")).toMatch(/#page=3$/);
-    expect(takePendingFileTarget("n1")).toBeNull();
+    expect(takePendingFileTarget("n1", "upload")).toBeNull();
   });
 
   it("the block is scrolled to and flashed", async () => {
@@ -190,7 +202,7 @@ describe("a waiting attachment target", () => {
 
   it("upload ids match case-insensitively", async () => {
     const container = editorRoot(fileBlock("b1", "spec.pdf", "/api/uploads/ABC-1"));
-    setPendingFileTarget(target({ uploadId: "abc-1" }));
+    setPendingFileTarget(target({ file: { upload: "abc-1" } }));
     render(<FilePreviewLayer container={container} pendingFor="n1" />);
     expect(scrolled).toEqual(["b1"]);
     await screen.findByRole("dialog", { name: "spec.pdf" });
@@ -203,7 +215,7 @@ describe("a waiting attachment target", () => {
     await settle();
     expect(scrolled).toEqual([]);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(takePendingFileTarget("n2")).toMatchObject({ uploadId: "u1" });
+    expect(takePendingFileTarget("n2", "upload")).toMatchObject({ file: { upload: "u1" } });
   });
 
   it("a target older than the max age is dropped", async () => {
@@ -227,7 +239,7 @@ describe("a waiting attachment target", () => {
     await settle();
     expect(scrolled).toEqual([]);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(takePendingFileTarget("n1")).toMatchObject({ number: 4 });
+    expect(takePendingFileTarget("n1", "upload")).toMatchObject({ number: 4 });
   });
 
   it("phone: a target set while the search layer is open is taken only after it closes", async () => {
@@ -244,7 +256,7 @@ describe("a waiting attachment target", () => {
     rerender(wrap(false, <FilePreviewLayer container={container} pendingFor="n1" />));
     expect(scrolled).toEqual(["b1"]);
     expect(flash("b1")).not.toBeNull();
-    expect(takePendingFileTarget("n1")).toBeNull();
+    expect(takePendingFileTarget("n1", "upload")).toBeNull();
   });
 
   it("a target set while the note is open is taken at once", () => {
@@ -253,7 +265,7 @@ describe("a waiting attachment target", () => {
     setPendingFileTarget(target({ kind: "section", number: 1 }));
     expect(scrolled).toEqual(["b1"]);
     expect(flash("b1")).not.toBeNull();
-    expect(takePendingFileTarget("n1")).toBeNull();
+    expect(takePendingFileTarget("n1", "upload")).toBeNull();
   });
 
   it("any notification cancels the running job, a null one included", async () => {
@@ -311,7 +323,7 @@ describe("a waiting attachment target", () => {
     expect(scrolled).toEqual(["b1"]);
 
     scrolled = [];
-    setPendingFileTarget(target({ kind: "section", uploadId: "u2" }));
+    setPendingFileTarget(target({ kind: "section", file: { upload: "u2" } }));
     await act(async () => {
       vi.advanceTimersByTime(3_000);
     });
@@ -349,7 +361,7 @@ describe("a waiting attachment target", () => {
     const { rerender } = render(layer(true, container));
     act(() => setPendingFileTarget(target({ kind: "section" })));
     rerender(layer(false, container));
-    expect(takePendingFileTarget("n1")).toBeNull();
+    expect(takePendingFileTarget("n1", "upload")).toBeNull();
     rerender(layer(true, container));
     rerender(layer(false, container));
     container.append(fileBlock("b1", "notes.txt", "/api/uploads/u1"));
@@ -377,5 +389,172 @@ describe("a waiting attachment target", () => {
     expect(scrolled).toEqual([]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(observers.every((o) => o.disconnected)).toBe(true);
+  });
+});
+
+describe("which layer takes a target", () => {
+  it("the editor layer leaves a library file target for the references layer", async () => {
+    const container = editorRoot(fileBlock("b1", "spec.pdf", "/api/uploads/u1"));
+    setPendingFileTarget(target({ file: { item: "i1" } }));
+    render(<FilePreviewLayer container={container} pendingFor="n1" />);
+    await settle();
+    expect(scrolled).toEqual([]);
+    expect(takePendingFileTarget("n1", "item")).toMatchObject({ file: { item: "i1" } });
+  });
+
+  it("a references layer leaves an attachment target for the editor layer", async () => {
+    const container = editorRoot(fileBlock("b1", "spec.pdf", "/api/uploads/u1"));
+    setPendingFileTarget(target());
+    render(<FilePreviewLayer container={container} pendingFor="n1" pendingWhich="item" />);
+    await settle();
+    expect(scrolled).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(takePendingFileTarget("n1", "upload")).toMatchObject({ file: { upload: "u1" } });
+  });
+
+  it("onPendingTake runs only when this layer takes a target", async () => {
+    const container = editorRoot();
+    const taken = vi.fn();
+    setPendingFileTarget(target());
+    render(<FilePreviewLayer container={container} pendingFor="n1" pendingWhich="item" onPendingTake={taken} />);
+    await settle();
+    expect(taken).not.toHaveBeenCalled();
+    act(() => setPendingFileTarget(target({ file: { item: "i1" } })));
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it("onPendingTake runs once for a target taken when the layer mounts", async () => {
+    const taken = vi.fn();
+    setPendingFileTarget(target({ file: { item: "i1" } }));
+    render(<FilePreviewLayer container={editorRoot()} pendingFor="n1" pendingWhich="item" onPendingTake={taken} />);
+    await settle();
+    expect(taken).toHaveBeenCalledTimes(1);
+    expect(takePendingFileTarget("n1", "item")).toBeNull();
+  });
+
+  it("a new onPendingTake function neither takes again nor cancels the running scroll, and the next target calls it", async () => {
+    const container = editorRoot(fileBlock("b1", "notes.txt", "/api/uploads/u1"));
+    const first = vi.fn();
+    const second = vi.fn();
+    setPendingFileTarget(target({ kind: "section" }));
+    const { rerender } = render(<FilePreviewLayer container={container} pendingFor="n1" onPendingTake={first} />);
+    expect(scrolled).toEqual(["b1"]);
+    expect(flash("b1")).not.toBeNull();
+    rerender(<FilePreviewLayer container={container} pendingFor="n1" onPendingTake={second} />);
+    await settle();
+    expect(scrolled).toEqual(["b1"]);
+    expect(flash("b1")).not.toBeNull();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    act(() => setPendingFileTarget(target({ kind: "section", number: 2 })));
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it("hasPendingFileTarget sees a fresh target of that note and kind only, and takes nothing", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setPendingFileTarget(target({ file: { item: "i1" } }));
+    expect(hasPendingFileTarget("N1", "item")).toBe(true);
+    expect(hasPendingFileTarget("n1", "upload")).toBe(false);
+    expect(hasPendingFileTarget("n2", "item")).toBe(false);
+    expect(takePendingFileTarget("n1", "item")).toMatchObject({ file: { item: "i1" } });
+    setPendingFileTarget(target({ file: { item: "i1" } }));
+    vi.advanceTimersByTime(PENDING_TARGET_MAX_AGE_MS + 1);
+    expect(hasPendingFileTarget("n1", "item")).toBe(false);
+  });
+
+  it("a library file target cancels the editor layer's wait for an attachment", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const container = editorRoot();
+    setPendingFileTarget(target({ kind: "section" }));
+    render(<FilePreviewLayer container={container} pendingFor="n1" />);
+    act(() => setPendingFileTarget(target({ file: { item: "i1" } })));
+    container.append(fileBlock("b1", "notes.txt", "/api/uploads/u1"));
+    await settle();
+    expect(scrolled).toEqual([]);
+    expect(takePendingFileTarget("n1", "item")).toMatchObject({ file: { item: "i1" } });
+  });
+});
+
+describe("a waiting library file target in the references panel", () => {
+  const item = (over: Partial<PendingFileTarget> = {}) => target({ file: { item: "i1" }, ...over });
+
+  it("a PDF page target scrolls to the row, flashes it and opens the viewer at that page with the note query kept", async () => {
+    const container = editorRoot(referenceRow("i0", "other.pdf"), referenceRow("i1", "spec.pdf"));
+    setPendingFileTarget(item());
+    render(<FilePreviewLayer container={container} pendingFor="n1" pendingWhich="item" />);
+    const dialog = await screen.findByRole("dialog", { name: "spec.pdf" });
+    expect(scrolled).toEqual(["i1"]);
+    expect(flash("i1")).not.toBeNull();
+    expect(dialog.querySelector("iframe")!.getAttribute("src")).toMatch(/\/api\/space-items\/i1\/file\?note=n1#page=3$/);
+  });
+
+  it("a slide, a text file and a nameless file only scroll and flash", async () => {
+    for (const [over, name] of [[{ kind: "slide" as const }, "deck.pdf"], [{}, "notes.txt"], [{}, "Unnamed file"]] as const) {
+      const container = editorRoot(referenceRow("i1", name));
+      setPendingFileTarget(item(over));
+      const r = render(<FilePreviewLayer container={container} pendingFor="n1" pendingWhich="item" />);
+      await settle();
+      expect(scrolled.at(-1)).toBe("i1");
+      expect(flash("i1")).not.toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      r.unmount();
+      container.remove();
+    }
+  });
+
+  it("phone: a PDF page target only scrolls and flashes", async () => {
+    stubLayoutTier("phone");
+    const container = editorRoot(referenceRow("i1", "spec.pdf"));
+    setPendingFileTarget(item());
+    render(<FilePreviewLayer container={container} pendingFor="n1" pendingWhich="item" />);
+    await settle();
+    expect(scrolled).toEqual(["i1"]);
+    expect(flash("i1")).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a row that appears within the wait is found; after five seconds nothing happens", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const late = editorRoot();
+    setPendingFileTarget(item());
+    const r = render(<FilePreviewLayer container={late} pendingFor="n1" pendingWhich="item" />);
+    await act(async () => { vi.advanceTimersByTime(2_000); });
+    late.append(referenceRow("i1", "spec.pdf"));
+    await settle();
+    expect(scrolled).toEqual(["i1"]);
+    r.unmount();
+    scrolled = [];
+    const never = editorRoot();
+    setPendingFileTarget(item());
+    render(<FilePreviewLayer container={never} pendingFor="n1" pendingWhich="item" />);
+    await act(async () => { vi.advanceTimersByTime(6_000); });
+    never.append(referenceRow("i1", "spec.pdf"));
+    await settle();
+    expect(scrolled).toEqual([]);
+    expect(observers.every((o) => o.disconnected)).toBe(true);
+  });
+
+  it("a row for another item whose id ends the same is not taken", async () => {
+    const container = editorRoot(referenceRow("xi1", "spec.pdf"));
+    setPendingFileTarget(item());
+    render(<FilePreviewLayer container={container} pendingFor="n1" pendingWhich="item" />);
+    await settle();
+    expect(scrolled).toEqual([]);
+  });
+
+  it("the row's flash goes after the flash time, and at once when the next result is clicked", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const container = editorRoot(referenceRow("i1", "notes.txt"), referenceRow("i2", "other.txt"));
+    setPendingFileTarget(item());
+    render(<FilePreviewLayer container={container} pendingFor="n1" pendingWhich="item" />);
+    await settle();
+    expect(flash("i1")).not.toBeNull();
+    act(() => setPendingFileTarget(item({ file: { item: "i2" } })));
+    expect(flash("i1")).toBeNull();
+    expect(flash("i2")).not.toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(ANCHOR_FLASH_MS);
+    });
+    expect(flash("i2")).toBeNull();
   });
 });

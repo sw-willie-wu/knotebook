@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import type { NoteReferenceDto } from "@knotebook/shared";
 import i18n from "@/i18n";
+import { setPendingFileTarget, takePendingFileTarget } from "@/components/file-preview/pending-target";
 import { NOOP_REFERENCES, ReferencesProvider } from "@/lib/references-context";
-import { __resetCollapseStateForTests } from "./collapse-state";
+import { __resetCollapseStateForTests, isCategoryCollapsed, setCategoryCollapsed } from "./collapse-state";
 import type { ReferencesOwner } from "./owner";
 import { ReferencesContent } from "./ReferencesContent";
 
@@ -24,6 +25,7 @@ function fakeOwner(over: Partial<ReferencesOwner> = {}): ReferencesOwner {
     upload: { send: vi.fn(() => Promise.resolve()), onUploaded: vi.fn(), precheckCtx: () => Promise.resolve({ roomBytes: null }) },
     noteCandidates: { queryKey: (q) => ["fake-candidates", "c1", q], fetch: vi.fn(() => Promise.resolve([])), limit: 50, needsQuery: true },
     fileHref: (itemId) => `/fake-files/${itemId}`,
+    pendingFor: null,
     ...over,
   };
 }
@@ -31,12 +33,12 @@ function fakeOwner(over: Partial<ReferencesOwner> = {}): ReferencesOwner {
 // A provider with no note, open as a panel: the content must not need one.
 const panelContext = { ...NOOP_REFERENCES, enabled: true, mode: "panel" as const, panelOpen: true };
 
-function renderContent(owner: ReferencesOwner) {
+function renderContent(owner: ReferencesOwner, context: Partial<typeof panelContext> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = (o: ReferencesOwner) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ReferencesProvider value={panelContext}>
+        <ReferencesProvider value={{ ...panelContext, ...context }}>
           <ReferencesContent owner={o} />
         </ReferencesProvider>
       </MemoryRouter>
@@ -55,12 +57,50 @@ beforeEach(async () => {
   await import("@/i18n/references-strings");
 });
 afterEach(() => {
+  setPendingFileTarget(null);
   expect(fetchSpy).not.toHaveBeenCalled();
   fetchSpy.mockClear();
   vi.unstubAllGlobals();
 });
 
 describe("ReferencesContent with a non-note owner", () => {
+  it("an owner with no pending target id inside a note's provider leaves that note's library file target alone", async () => {
+    setCategoryCollapsed("file", true);
+    const waiting = { noteId: "n-host", file: { item: "item-1" }, kind: "page" as const, number: 2 };
+    setPendingFileTarget(waiting);
+    renderContent(
+      fakeOwner({
+        kinds: ["note", "file", "link"],
+        pendingFor: null,
+        list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false },
+        fileHref: (itemId) => `/api/space-items/${itemId}/file?note=n-host`,
+      }),
+      { noteId: "n-host" },
+    );
+    await act(async () => {});
+    expect(isCategoryCollapsed("file")).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(takePendingFileTarget("n-host", "item")).toEqual(waiting);
+  });
+
+  it("an owner with no pending target id does not leave the change log for that note's library file target", () => {
+    const showList = vi.fn();
+    const waiting = { noteId: "n-host", file: { item: "item-1" }, kind: "page" as const, number: 2 };
+    setPendingFileTarget(waiting);
+    renderContent(
+      fakeOwner({
+        kinds: ["note", "file", "link"],
+        pendingFor: null,
+        list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false },
+        fileHref: (itemId) => `/api/space-items/${itemId}/file?note=n-host`,
+      }),
+      { noteId: "n-host", view: "log", showList },
+    );
+    act(() => setPendingFileTarget({ ...waiting, number: 3 }));
+    expect(showList).not.toHaveBeenCalled();
+    expect(takePendingFileTarget("n-host", "item")).toMatchObject({ number: 3 });
+  });
+
   it("draws only the kinds the owner lists", () => {
     renderContent(fakeOwner());
     expect(screen.getAllByTestId(/^references-category-/).map((s) => s.getAttribute("data-testid"))).toEqual(["references-category-note"]);

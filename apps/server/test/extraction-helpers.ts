@@ -3,13 +3,15 @@ import { onTestFinished } from "vitest";
 import type { BuildAppOptions } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import type { Db } from "../src/db/index.js";
-import { attachmentExtractions, attachmentSegments, uploads } from "../src/db/schema.js";
+import { attachmentExtractions, attachmentSegments, spaceItemExtractions, spaceItemSegments, spaceItems, uploads } from "../src/db/schema.js";
 import type { ExtractorClient } from "../src/extraction/client.js";
 import type { ExtractorHealth, ExtractSegment, ExtractSuccess, Flavor } from "../src/extraction/contract.js";
 import type { CandidateParams } from "../src/extraction/candidates.js";
+import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedNote, seedUser } from "./group-helpers.js";
 import { buildTestApp, freshDb, testConfig } from "./helpers.js";
 import { startFakeExtractor } from "./helpers/fake-extractor.js";
+import { issueDirect } from "./transfer-helpers.js";
 import { claimNextInTx, type Claim } from "../src/extraction/tx/claim.js";
 import { writeExtractionResultInTx, type ExtractionTxHooks, type ResultInput, type WriteOutcome } from "../src/extraction/tx/write-result.js";
 
@@ -36,31 +38,42 @@ export async function insertUpload(
   return u!.id;
 }
 
+export async function insertLibraryFile(
+  db: Db,
+  space: { ownerId: string } | { groupId: string },
+  opts: { mime?: string; size?: number; ageSeconds?: number; fileName?: string | null } = {},
+): Promise<string> {
+  const [i] = await db
+    .insert(spaceItems)
+    .values({
+      ...space, kind: "file", mime: opts.mime ?? PDF, size: opts.size ?? 1234, fileName: opts.fileName === undefined ? "report.pdf" : opts.fileName,
+      ...(opts.ageSeconds !== undefined ? { createdAt: new Date(Date.now() - opts.ageSeconds * 1000) } : {}),
+    })
+    .returning({ id: spaceItems.id });
+  return i!.id;
+}
+
 export interface SeedSegment { kind?: ExtractSegment["kind"]; number: number; source: ExtractSegment["source"]; text?: string; label?: string }
 
 const seedText = (s: SeedSegment) => s.text ?? (s.source === "none" ? "" : `page ${s.number}`);
 
-/** A settled row as an earlier extraction would have left it. */
-export async function seedExtraction(
-  db: Db,
-  uploadId: string,
-  row: {
-    status: "done" | "partial" | "failed" | "unsupported" | "pending";
-    extractorVersion?: number | null;
-    flavor?: Flavor | null;
-    toolRelease?: string | null;
-    errorCode?: string | null;
-    pageCount?: number | null;
-    pagesWithoutText?: number;
-    truncatedReason?: "max_pages" | "max_chars" | "max_segments" | "time" | null;
-    attempts?: number;
-    reextract?: boolean;
-    segments?: readonly SeedSegment[];
-  },
-): Promise<void> {
+export interface SeedRow {
+  status: "done" | "partial" | "failed" | "unsupported" | "pending";
+  extractorVersion?: number | null;
+  flavor?: Flavor | null;
+  toolRelease?: string | null;
+  errorCode?: string | null;
+  pageCount?: number | null;
+  pagesWithoutText?: number;
+  truncatedReason?: "max_pages" | "max_chars" | "max_segments" | "time" | null;
+  attempts?: number;
+  reextract?: boolean;
+  segments?: readonly SeedSegment[];
+}
+
+function seededState(row: SeedRow) {
   const segs = row.segments ?? [];
-  await db.insert(attachmentExtractions).values({
-    uploadId,
+  return {
     status: row.status,
     extractorVersion: row.extractorVersion === undefined ? (row.status === "pending" ? null : 1) : row.extractorVersion,
     flavor: row.flavor === undefined ? (row.status === "pending" ? null : "standard") : row.flavor,
@@ -74,12 +87,24 @@ export async function seedExtraction(
     reextractRequestedAt: row.reextract ? new Date(Date.now() - 60_000) : null,
     extractedAt: row.status === "done" || row.status === "partial" ? new Date(Date.now() - 3_600_000) : null,
     updatedAt: new Date(Date.now() - 3_600_000),
-  });
-  for (let i = 0; i < segs.length; i += 500) {
-    await db.insert(attachmentSegments).values(segs.slice(i, i + 500).map((s, j) => ({
-      uploadId, ord: i + j, kind: s.kind ?? "page", number: s.number, label: s.label ?? "", format: "text", source: s.source, text: seedText(s),
-    })));
-  }
+  } as const;
+}
+
+function seededSegments(row: SeedRow) {
+  return (row.segments ?? []).map((s, ord) => ({ ord, kind: s.kind ?? "page", number: s.number, label: s.label ?? "", format: "text" as const, source: s.source, text: seedText(s) }));
+}
+
+/** A settled row as an earlier extraction would have left it. */
+export async function seedExtraction(db: Db, uploadId: string, row: SeedRow): Promise<void> {
+  await db.insert(attachmentExtractions).values({ uploadId, ...seededState(row) });
+  const segs = seededSegments(row);
+  for (let i = 0; i < segs.length; i += 500) await db.insert(attachmentSegments).values(segs.slice(i, i + 500).map(s => ({ uploadId, ...s })));
+}
+
+export async function seedItemExtraction(db: Db, itemId: string, row: SeedRow): Promise<void> {
+  await db.insert(spaceItemExtractions).values({ itemId, ...seededState(row) });
+  const segs = seededSegments(row);
+  for (let i = 0; i < segs.length; i += 500) await db.insert(spaceItemSegments).values(segs.slice(i, i + 500).map(s => ({ itemId, ...s })));
 }
 
 export function seg(number: number, source: ExtractSegment["source"], text = source === "none" ? "" : `page ${number}`, kind: ExtractSegment["kind"] = "page"): ExtractSegment {
@@ -112,24 +137,47 @@ export function writeResult(db: Db, input: ResultInput, hooks?: ExtractionTxHook
   return db.transaction(tx => writeExtractionResultInTx(tx, input, hooks));
 }
 
+const UPLOAD_TABLES = { rows: "attachment_extractions", segments: "attachment_segments", key: "upload_id" } as const;
+const ITEM_TABLES = { rows: "space_item_extractions", segments: "space_item_segments", key: "item_id" } as const;
+type Tables = typeof UPLOAD_TABLES | typeof ITEM_TABLES;
+type StoredSegment = { ord: number; kind: string; number: number; label: string; format: string; source: string; text: string };
+
 /** Timestamps as ISO text so microseconds survive and comparisons don't depend on the JS clock. */
-export async function extractionRow(pool: Pool, uploadId: string): Promise<Record<string, unknown> | undefined> {
+async function rowIn(pool: Pool, t: Tables, id: string): Promise<Record<string, unknown> | undefined> {
   const { rows } = await pool.query(
     `select status, extractor_version, tool_release, flavor, error_code, chars, page_count, pages_without_text, truncated_reason, attempts,
             to_json(claimed_at)#>>'{}' as claimed_at, to_json(reextract_requested_at)#>>'{}' as reextract_requested_at,
             to_json(extracted_at)#>>'{}' as extracted_at, to_json(updated_at)#>>'{}' as updated_at
-       from attachment_extractions where upload_id = $1`,
-    [uploadId],
+       from ${t.rows} where ${t.key} = $1`,
+    [id],
   );
   return rows[0];
 }
 
-export async function segmentsOf(pool: Pool, uploadId: string): Promise<Array<{ ord: number; kind: string; number: number; label: string; format: string; source: string; text: string }>> {
-  const { rows } = await pool.query(
-    `select ord, kind, number, label, format, source, text from attachment_segments where upload_id = $1 order by ord`,
-    [uploadId],
-  );
+async function segmentsIn(pool: Pool, t: Tables, id: string): Promise<StoredSegment[]> {
+  const { rows } = await pool.query(`select ord, kind, number, label, format, source, text from ${t.segments} where ${t.key} = $1 order by ord`, [id]);
   return rows;
+}
+
+async function snapshotIn(pool: Pool, t: Tables, ids: readonly string[]): Promise<string> {
+  const rows = await Promise.all(ids.map(async id => ({ id, row: await rowIn(pool, t, id), segments: await segmentsIn(pool, t, id) })));
+  return JSON.stringify(rows);
+}
+
+export function extractionRow(pool: Pool, uploadId: string): Promise<Record<string, unknown> | undefined> {
+  return rowIn(pool, UPLOAD_TABLES, uploadId);
+}
+
+export function itemExtractionRow(pool: Pool, itemId: string): Promise<Record<string, unknown> | undefined> {
+  return rowIn(pool, ITEM_TABLES, itemId);
+}
+
+export function segmentsOf(pool: Pool, uploadId: string): Promise<StoredSegment[]> {
+  return segmentsIn(pool, UPLOAD_TABLES, uploadId);
+}
+
+export function itemSegmentsOf(pool: Pool, itemId: string): Promise<StoredSegment[]> {
+  return segmentsIn(pool, ITEM_TABLES, itemId);
 }
 
 export async function dbNow(pool: Pool): Promise<string> {
@@ -142,9 +190,12 @@ export async function isLater(pool: Pool, a: unknown, b: unknown): Promise<boole
 }
 
 /** Rows and segments of uploads a write must not touch. */
-export async function snapshot(pool: Pool, uploadIds: readonly string[]): Promise<string> {
-  const rows = await Promise.all(uploadIds.map(async id => ({ id, row: await extractionRow(pool, id), segments: await segmentsOf(pool, id) })));
-  return JSON.stringify(rows);
+export function snapshot(pool: Pool, uploadIds: readonly string[]): Promise<string> {
+  return snapshotIn(pool, UPLOAD_TABLES, uploadIds);
+}
+
+export function itemSnapshot(pool: Pool, itemIds: readonly string[]): Promise<string> {
+  return snapshotIn(pool, ITEM_TABLES, itemIds);
 }
 
 /** Timers that only fire when a test advances them; also what the health monitor and the extraction service get. */
@@ -251,8 +302,40 @@ export async function extractionScene(opts: ExtractionSceneOptions = {}) {
     return (res.json() as { id: string }).id;
   }
 
+  async function postFile(
+    url: string, data: Uint8Array, o: { filename?: string; contentType?: string }, auth: { cookies: Record<string, string> } | { bearer: string },
+  ): Promise<string> {
+    const res = await built.app.inject({
+      method: "POST",
+      url,
+      payload: multipartFile(data, o.filename ?? "report.pdf", o.contentType ?? PDF),
+      headers: {
+        "content-type": `multipart/form-data; boundary=${MULTIPART_BOUNDARY}`,
+        ...("bearer" in auth ? { authorization: `Bearer ${auth.bearer}` } : {}),
+      },
+      ...("cookies" in auth ? { cookies: auth.cookies } : {}),
+    });
+    if (res.statusCode !== 201) throw new Error(`file upload failed: ${res.statusCode} ${res.body}`);
+    return (res.json() as { item: { id: string } }).item.id;
+  }
+
+  function uploadReference(data: Uint8Array, o: { filename?: string; contentType?: string; noteId?: string } = {}): Promise<string> {
+    return postFile(`/api/notes/${o.noteId ?? note.id}/references/files`, data, o, { cookies });
+  }
+
+  function uploadToLibrary(data: Uint8Array, o: { filename?: string; contentType?: string; groupId?: string } = {}): Promise<string> {
+    const base = o.groupId === undefined ? "/api/spaces/me/items" : `/api/spaces/groups/${o.groupId}/items`;
+    return postFile(`${base}/files`, data, o, { cookies });
+  }
+
+  async function uploadWithTransferToken(data: Uint8Array, o: { filename?: string; contentType?: string } = {}): Promise<string> {
+    const { tokenId } = await seedTokenForUser(fresh.db, alice.id);
+    const t = await issueDirect(fresh.db, tokenId, note.id, "space_file_upload");
+    return postFile(`/api/notes/${note.id}/references/files`, data, o, { bearer: t.token });
+  }
+
   /** Extract requests only; health checks don't take part in the queue. */
   const extractRequests = () => fake.requests.filter(r => r.path === "/v1/extract");
 
-  return { ...fresh, ...built, fake, timers, alice, note, cookies, service, upload, extractRequests };
+  return { ...fresh, ...built, fake, timers, alice, note, cookies, service, upload, uploadReference, uploadToLibrary, uploadWithTransferToken, extractRequests };
 }

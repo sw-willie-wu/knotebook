@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NoteReferenceDto, ReferenceKind } from "@knotebook/shared";
 import { FilePreviewLayer } from "@/components/file-preview/FilePreviewLayer";
+import { hasPendingFileTarget, onPendingFileTarget } from "@/components/file-preview/pending-target";
 import { toast } from "@/components/ui/toast";
 import { useReferences } from "@/lib/references-context";
 import { setCategoryCollapsed } from "./collapse-state";
@@ -12,6 +13,9 @@ import { ReferenceCategory } from "./ReferenceCategory";
 import { UploadRows } from "./UploadRows";
 import { useSpaceFileUploads } from "./use-space-file-uploads";
 
+// Here and not in the file-preview layer: file-preview does not depend on the references module.
+const revealFiles = () => setCategoryCollapsed("file", false);
+
 export interface ReferencesContentProps {
   onPickNotes?: () => void;
   onPickFromLibrary?: (kind: "file" | "link") => void;
@@ -20,7 +24,8 @@ export interface ReferencesContentProps {
 
 export function ReferencesContent({ owner, onPickNotes, onPickFromLibrary, onUpload }: { owner: ReferencesOwner } & ReferencesContentProps) {
   const { t } = useTranslation();
-  const { mode } = useReferences();
+  // The waiting target is read only through `owner.pendingFor`: another owner's content can sit inside a note's provider and must not take that note's target.
+  const { mode, view, showList } = useReferences();
   // Held here, above the categories that collapse or unmount, so folding "Files" does not abort a running upload.
   const uploads = useSpaceFileUploads(owner.upload.send, { onUploaded: owner.upload.onUploaded, precheckCtx: owner.upload.precheckCtx });
   const fileInput = useRef<HTMLInputElement>(null);
@@ -30,6 +35,18 @@ export function ReferencesContent({ owner, onPickNotes, onPickFromLibrary, onUpl
   const addingHere = adding !== null && adding === owner.key;
   const [picker, setPicker] = useState<{ key: string; kind: "note" | "file" | "link" } | null>(null);
   const pickerHere = picker !== null && picker.key === owner.key ? picker.kind : null;
+  // While parked the layer takes nothing: taken behind the log, the row would be found at once inside the hidden wrapper.
+  const parked = view === "log" && owner.pendingFor !== null;
+
+  useEffect(() => {
+    if (!parked || owner.pendingFor === null) return;
+    const forNote = owner.pendingFor;
+    const leaveLog = () => {
+      if (hasPendingFileTarget(forNote, "item")) showList();
+    };
+    leaveLog();
+    return onPendingFileTarget(leaveLog);
+  }, [parked, owner.pendingFor, showList]);
 
   const data = owner.list.data;
   if (data === undefined) {
@@ -43,9 +60,10 @@ export function ReferencesContent({ owner, onPickNotes, onPickFromLibrary, onUpl
     owner.remove.mutate(refId, { onError: () => toast({ title: t("references.removeFailed"), variant: "destructive" }) });
   };
 
+  // relative: the row flash is placed in here, so it scrolls with the list and is clipped by it.
   return (
-    <div ref={setContainer} className="min-h-0 flex-1 overflow-y-auto pb-3">
-      <FilePreviewLayer container={container} />
+    <div ref={setContainer} className="relative min-h-0 flex-1 overflow-y-auto pb-3">
+      <FilePreviewLayer container={container} pendingFor={parked || owner.pendingFor === null ? undefined : owner.pendingFor} pendingWhich="item" onPendingTake={revealFiles} />
       {visible.length === 0 && <p className="px-3 py-4 text-sm text-muted-foreground">{t("references.noReferences")}</p>}
       {visible.map((kind) => (
         <ReferenceCategory

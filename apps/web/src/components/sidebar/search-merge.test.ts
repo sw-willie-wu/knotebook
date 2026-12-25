@@ -50,4 +50,18 @@ describe("matchKey", () => {
     expect(matchKey(section("p1"))).toBe("s:p1");
     expect(matchKey(section("p1"))).not.toBe(matchKey(attachmentMatch("p1")));
   });
+
+  it("two parts of the same referenced file get different keys", () => {
+    const base = { heading: "", snippet: "x" };
+    const a = matchKey({ ...base, sectionId: "p1", reference: { itemId: "i1", name: "f.pdf", kind: "page", number: 1 } });
+    const b = matchKey({ ...base, sectionId: "p2", reference: { itemId: "i1", name: "f.pdf", kind: "page", number: 2 } });
+    const name = matchKey({ ...base, sectionId: "_refs", reference: { itemId: "i1", name: "f.pdf" } });
+    expect(new Set([a, b, name]).size).toBe(3);
+  });
+
+  it("a note section and a referenced file part with the same section id get different keys", () => {
+    const part: NoteSearchMatchDto = { sectionId: "p1", heading: "", snippet: "x", reference: { itemId: "i1", name: "f.pdf", kind: "page", number: 1 } };
+    expect(matchKey(section("p1"))).not.toBe(matchKey(part));
+    expect(matchKey(attachmentMatch("p1"))).not.toBe(matchKey(part));
+  });
 });

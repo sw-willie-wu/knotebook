@@ -5,8 +5,8 @@ import * as schema from "../src/db/schema.js";
 import type { ExtractorHealth } from "../src/extraction/contract.js";
 import { queueRerecognizeInTx } from "../src/extraction/tx/rerecognize.js";
 import {
-  DOCX, extractionRow, extractionScene, insertUpload, pdfOfSize, PDF, seedExtraction, seg, segmentsOf, snapshot, successBody,
-  type ExtractionSceneOptions, type SeedSegment,
+  DOCX, extractionRow, extractionScene, insertLibraryFile, insertUpload, itemExtractionRow, itemSnapshot, pdfOfSize, PDF, seedExtraction, seedItemExtraction, seg,
+  segmentsOf, snapshot, successBody, type ExtractionSceneOptions, type SeedSegment,
 } from "./extraction-helpers.js";
 import { captureLogs, expectAdminOnly } from "./helpers/admin-auth.js";
 import { loadExample } from "./helpers/fake-extractor.js";
@@ -448,5 +448,97 @@ describe("admin extraction API: queued rows through the pipeline", () => {
     expect(await segmentsOf(s.pool, id)).toEqual(segmentsBefore);
     expect(await extractionRow(s.pool, id)).toMatchObject({ status: "done", page_count: 100, pages_without_text: 50, reextract_requested_at: null });
     expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
+  });
+});
+
+describe("admin extraction API: library files", () => {
+  it("counts add library files, in-scope files without a row included; links and unsupported types are left out", async () => {
+    const s = await scene({ health: ocrHealth() });
+    await s.service.health()!.checkNow();
+    await s.settled(s.note.id, SCANNED);
+    const done = await insertLibraryFile(s.db, { ownerId: s.alice.id });
+    await seedItemExtraction(s.db, done, { status: "done", segments: SCANNED });
+    const failed = await insertLibraryFile(s.db, { ownerId: s.alice.id });
+    await seedItemExtraction(s.db, failed, { status: "failed", errorCode: "unreadable" });
+    await insertLibraryFile(s.db, { ownerId: s.alice.id });
+    await insertLibraryFile(s.db, { ownerId: s.alice.id }, { mime: "image/png" });
+    await s.db.insert(schema.spaceItems).values({ ownerId: s.alice.id, kind: "link", url: "https://example.com/report" });
+    expect((await s.get()).counts).toEqual({ pending: 1, done: 2, partial: 0, failed: 1, unsupported: 0 });
+  });
+
+  it("before any health check, pending counts only existing library rows", async () => {
+    const s = await scene({ health: ocrHealth() });
+    await seedItemExtraction(s.db, await insertLibraryFile(s.db, { ownerId: s.alice.id }), { status: "pending" });
+    await insertLibraryFile(s.db, { ownerId: s.alice.id });
+    const body = await s.get();
+    expect(body).toMatchObject({ status: "unreachable", checkedAt: null, sidecar: null });
+    expect(body.counts).toEqual({ pending: 1, done: 0, partial: 0, failed: 0, unsupported: 0 });
+  });
+
+  it("rerecognize queues library rows with unrecognised pages too, and queued adds both", async () => {
+    const s = await scene({ health: ocrHealth() });
+    await s.service.health()!.checkNow();
+    const upload = await s.settled(s.note.id, SCANNED);
+    const lib = async (row: Parameters<typeof seedItemExtraction>[2]) => {
+      const id = await insertLibraryFile(s.db, { ownerId: s.alice.id });
+      await seedItemExtraction(s.db, id, row);
+      return id;
+    };
+    const scanned = await lib({ status: "done", segments: SCANNED });
+    const bystanders = [
+      await lib({ status: "done", segments: [{ number: 1, source: "text_layer" }] }),
+      await lib({ status: "pending", segments: SCANNED }),
+      await lib({ status: "done", segments: SCANNED }),
+    ];
+    const alreadyQueued = await lib({ status: "done", segments: SCANNED, reextract: true });
+    await s.pool.query(`update space_item_extractions set claimed_at = now() - interval '10 seconds' where item_id = $1`, [bystanders[2]]);
+    const before = await itemSnapshot(s.pool, bystanders);
+    expect((await s.get()).rerecognize).toEqual({ eligible: 2, queued: 1 });
+
+    expect((await s.rerecognize()).json()).toEqual({ queued: 2 });
+    expect(await s.flagged(upload)).toBe(true);
+    expect((await itemExtractionRow(s.pool, scanned))!.reextract_requested_at).not.toBeNull();
+    expect((await itemExtractionRow(s.pool, alreadyQueued))!.reextract_requested_at).not.toBeNull();
+    expect(await itemSnapshot(s.pool, bystanders)).toBe(before);
+    expect((await s.get()).rerecognize).toEqual({ eligible: 0, queued: 3 });
+    expect((await s.rerecognize()).json()).toEqual({ queued: 0 });
+  });
+
+  it("library rows another transaction holds are skipped instead of waited for", async () => {
+    const s = await scene({ health: ocrHealth() });
+    await s.service.health()!.checkNow();
+    const lib = async () => {
+      const id = await insertLibraryFile(s.db, { ownerId: s.alice.id });
+      await seedItemExtraction(s.db, id, { status: "done", segments: SCANNED });
+      return id;
+    };
+    const [shared, updating, free] = [await lib(), await lib(), await lib()];
+    const flagged = async (id: string) => (await itemExtractionRow(s.pool, id))!.reextract_requested_at !== null;
+    const holder = await s.pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(`select 1 from space_item_extractions where item_id = $1 for share`, [shared]);
+      await holder.query(`select 1 from space_item_extractions where item_id = $1 for update`, [updating]);
+      const res = await Promise.race([
+        s.rerecognize(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("rerecognize waited on a locked row")), 5_000)),
+      ]);
+      expect(res.json()).toEqual({ queued: 1 });
+      expect(await flagged(free)).toBe(true);
+    } finally {
+      await holder.query("rollback").catch(() => {});
+      holder.release();
+    }
+    expect(await flagged(shared)).toBe(false);
+    expect((await s.rerecognize()).json()).toEqual({ queued: 2 });
+  });
+
+  it("library rows are locked in item_id order", async () => {
+    const s = await scene();
+    const queries: string[] = [];
+    const logged = drizzle(s.pool, { schema, logger: { logQuery: q => { queries.push(q); } } });
+    await logged.transaction(tx => queueRerecognizeInTx(tx, 660_000));
+    const update = queries.find(q => /^\s*update\s+"space_item_extractions"/i.test(q));
+    expect(update).toMatch(/order by "space_item_extractions"\."item_id"\s+for update of "space_item_extractions" skip locked/i);
   });
 });

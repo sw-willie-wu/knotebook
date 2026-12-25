@@ -33,4 +33,6 @@ export interface ReferencesOwner {
   /** `needsQuery`: nothing is fetched while the search box is empty. */
   noteCandidates: { queryKey: (q: string) => QueryKey; fetch: (q: string, signal: AbortSignal) => Promise<NoteCandidate[]>; limit: number; needsQuery: boolean };
   fileHref: (itemId: string) => string;
+  /** The note whose waiting search target this owner's file rows take; `null` takes none. */
+  pendingFor: string | null;
 }

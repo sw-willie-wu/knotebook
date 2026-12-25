@@ -41,18 +41,18 @@ const DESC_HEAD =
 const SCOPE_UNCONFIGURED =
   "Also matches the names of library files the note references in its own space; such a match counts as a body match. Attachments are not searched. ";
 const SCOPE_CONFIGURED =
-  "Also searches the text extracted from the note's attachments and the names of library files it references in its own space; " +
-  "such a match counts as a body match. Read an attachment match with read_note_attachment. ";
+  "Also searches the text extracted from the note's attachments, and the extracted text and names of the library files it references in its own space; " +
+  "such a match counts as a body match. Read a match in an attachment's or a referenced file's text with read_note_attachment. ";
 
 export const SEARCH_TERMS_INVALID_MESSAGE = `Give 1 to ${SEARCH_TERMS_MAX} keywords: separate them with spaces, or put a phrase in double quotes.`;
 
 export function searchNotesDescription(canRead: boolean, hasExtractor: boolean): string {
   const list =
     "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, " +
-    `${hasExtractor ? "then attachments, " : ""}then referenced file names, each with an excerpt near the first hit; `;
+    `${hasExtractor ? "then attachments, then referenced files' text, " : ""}then referenced file names, each with an excerpt near the first hit; `;
   const tail = canRead
     ? "pass a note section's `sectionId` to read_note_section. `matches` can be empty for a body match; read the note's outline then. " +
-      `Saved changes are usually searchable within seconds${hasExtractor ? " (an attachment's text once extracted)" : ""}, ` +
+      `Saved changes are usually searchable within seconds${hasExtractor ? " (a file's text once extracted)" : ""}, ` +
       "but right after an upgrade older notes may match by title only for a while."
     : "`matches` can be empty for a body match.";
   return DESC_HEAD + (hasExtractor ? SCOPE_CONFIGURED : SCOPE_UNCONFIGURED) + list + tail;
@@ -62,7 +62,7 @@ const REFS_SECTION_ID = "`_refs`: a referenced library file's name matched; list
 
 function sectionIdDescription(canRead: boolean, hasExtractor: boolean): string {
   const noteSection = canRead ? "For a note section, pass this to read_note_section" : "For a note section, the section's id";
-  return `${noteSection}${hasExtractor ? "; with `attachment`, pass it to read_note_attachment as `section_id`" : ""}. ${REFS_SECTION_ID}`;
+  return `${noteSection}${hasExtractor ? "; with `attachment`, or `reference` that has `kind`, pass it to read_note_attachment as `section_id`" : ""}. ${REFS_SECTION_ID}`;
 }
 
 export const SEARCH_RATE_LIMITED_MESSAGE = "Too many searches right now. Wait a moment before searching again.";
@@ -93,6 +93,21 @@ const referenceOutput = z
   .optional()
   .describe("For `_refs`: the referenced library file.");
 
+const referenceOutputConfigured = z
+  .object({
+    itemId: z.string(),
+    name: z.string(),
+    kind: z.enum(["page", "slide", "sheet", "section"]).optional(),
+    number: z.number().int().optional(),
+    label: z.string().optional(),
+    machineRecognized: z.literal(true).optional().describe("Recognised by OCR; may contain errors."),
+  })
+  .optional()
+  .describe(
+    "The referenced library file. With `kind`, the match is in that part of the file's text: pass `itemId` to read_note_attachment as `space_item_id`. " +
+      "Without `kind`, only its name matched (`_refs`). Tell files apart by `itemId`: `name` can differ."
+  );
+
 const attachmentOutput = z
   .object({
     uploadId: z.string(),
@@ -111,17 +126,17 @@ export function searchNotesOutputFor(canRead: boolean, hasExtractor: boolean) {
     heading: z
       .string()
       .max(MCP_TEXT_MAX)
-      .describe(`The section's heading${hasExtractor ? " or attachment part's label" : ""}, cut at 200 characters as written in JSON. Empty for \`_top\`${hasExtractor ? ", \`_refs\` and an unlabelled attachment part" : " and \`_refs\`"}.`),
+      .describe(`The section's heading${hasExtractor ? " or a file part's label" : ""}, cut at 200 characters as written in JSON. Empty for \`_top\`${hasExtractor ? ", \`_refs\` and an unlabelled part" : " and \`_refs\`"}.`),
     headingTruncated: z.literal(true).optional().describe("Present only when `heading` was cut."),
     snippet: z.string().max(MCP_SNIPPET_MAX).describe("An excerpt near the first hit, cut at 160 characters as written in JSON."),
     matchedTerms: z.array(z.string()).optional().describe("Only with several keywords: the ones this match contains."),
     ...(hasExtractor ? { attachment: attachmentOutput } : {}),
-    reference: referenceOutput,
+    reference: hasExtractor ? referenceOutputConfigured : referenceOutput,
   });
   const hit = noteSummarySchema.extend({
     matchedOn: z
       .enum(["title", "body", "both"])
-      .describe(`Whether your text was found in the title, the body, or both (a referenced file name${hasExtractor ? " or an attachment's text" : ""} counts as the body).`),
+      .describe(`Whether your text was found in the title, the body, or both (a referenced file name${hasExtractor ? " or text, or an attachment's text," : ""} counts as the body).`),
     matches: z
       .array(match)
       .max(SEARCH_MATCHES_PER_NOTE)

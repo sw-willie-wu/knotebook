@@ -15,6 +15,7 @@ import type { UserGate } from "../auth/session.js";
 import { createTransferAuth } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
 import { isRetryableTxError } from "../db/pg-errors.js";
+import type { ExtractionService } from "../extraction/sweep.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError } from "../http/errors.js";
@@ -57,6 +58,7 @@ export interface SpaceItemsRouteDeps {
   storageLockTimeoutMs: number;
   limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
+  extraction?: Pick<ExtractionService, "kick">;
 }
 
 const PAGE_SIZE_DEFAULT = 50;
@@ -209,6 +211,7 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
           if (sent !== null) return sent;
           throw err;
         }
+        deps.extraction?.kick();
         const item = await readSpaceItem(deps.db, userId, id);
         if (item === null || item.kind !== "file") return sendError(reply, 404, "not_found", SPACE_ITEM_NOT_FOUND_MESSAGE);
         const result: SpaceLibraryFileUploadResultDto = { item };

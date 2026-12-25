@@ -165,10 +165,12 @@ describe("mount points", () => {
     expect(readFileSync(join(process.cwd(), path), "utf8")).toContain(tag);
   });
 
-  it("only the note editor's layer takes a waiting search target", () => {
+  it("only the note editor's layer and the references content take a waiting search target, and only the references content takes library files", () => {
     const users = ["src/components/NoteEditor.tsx", "src/pages/PublicNotePage.tsx", "src/components/versions/VersionPreview.tsx", "src/components/TrashPreviewEditor.tsx", "src/components/references/ReferencesContent.tsx"];
-    const taking = users.filter((path) => /<FilePreviewLayer[^>]*\bpendingFor=/.test(readFileSync(join(process.cwd(), path), "utf8")));
-    expect(taking).toEqual(["src/components/NoteEditor.tsx"]);
+    const source = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
+    const taking = users.filter((path) => /<FilePreviewLayer[^>]*\bpendingFor=/.test(source(path)));
+    expect(taking).toEqual(["src/components/NoteEditor.tsx", "src/components/references/ReferencesContent.tsx"]);
+    expect(users.filter((path) => /<FilePreviewLayer[^>]*\bpendingWhich="item"/.test(source(path)))).toEqual(["src/components/references/ReferencesContent.tsx"]);
   });
 });
 

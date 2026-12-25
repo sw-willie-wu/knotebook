@@ -15,6 +15,7 @@ import { buildTestApp } from "./helpers.js";
 import { seedFolder, setNoteFolder } from "./folder-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedShare, seedUser, spyCollabHooks, waitForBlockedOrSettled, waitForLockWaiters } from "./group-helpers.js";
 import { giveUserQuota, seedAttachment, seedSpaceItem } from "./storage-helpers.js";
+import { insertLibraryFile, itemExtractionRow, itemSegmentsOf, seedItemExtraction } from "./extraction-helpers.js";
 
 type Handler = (p: GroupRacePoint, ctx: GroupHookCtx) => Promise<void>;
 
@@ -187,6 +188,43 @@ describe("group deletion x library items", () => {
     expect(res.json().error.code).toBe("server_busy");
     expect((await refsOf(db, bobNote.id)).map(r => r.targetItemId)).toEqual(expect.arrayContaining([theirs!.id, mine!.id]));
     expect(await db.select({ id: spaceItems.id }).from(spaceItems).where(eq(spaceItems.groupId, g.id))).toHaveLength(1);
+  });
+
+  it("transfer keeps a library file's extracted text under the same id", async () => {
+    const { app, db, pool } = await build();
+    const [alice, bob] = await Promise.all([seedUser(db), seedUser(db)]);
+    const g = await seedGroup(db, "G", [{ userId: alice.id, role: "admin" }, { userId: bob.id, role: "admin" }]);
+    const file = await insertLibraryFile(db, { groupId: g.id });
+    await seedItemExtraction(db, file, { status: "done", pageCount: 2, segments: [{ number: 1, source: "text_layer", text: "ledger" }, { number: 2, source: "ocr", text: "minutes" }] });
+    const row = await itemExtractionRow(pool, file);
+    const segments = await itemSegmentsOf(pool, file);
+
+    const res = await transfer(app, g.id, alice.id, bob.id);
+
+    expect(res.statusCode).toBe(204);
+    expect(await db.select({ id: spaceItems.id, ownerId: spaceItems.ownerId, groupId: spaceItems.groupId }).from(spaceItems)).toEqual([{ id: file, ownerId: bob.id, groupId: null }]);
+    expect(await itemExtractionRow(pool, file)).toEqual(row);
+    expect(await itemSegmentsOf(pool, file)).toEqual(segments);
+  });
+
+  it("delete-all and deleting a library file take the file's extracted text with them", async () => {
+    const { app, db, pool } = await build();
+    const alice = await seedUser(db);
+    const g = await seedGroup(db, "G", [{ userId: alice.id, role: "admin" }]);
+    const inGroup = await insertLibraryFile(db, { groupId: g.id });
+    const personal = await insertLibraryFile(db, { ownerId: alice.id });
+    const kept = await insertLibraryFile(db, { ownerId: alice.id });
+    for (const id of [inGroup, personal, kept]) await seedItemExtraction(db, id, { status: "done", segments: [{ number: 1, source: "text_layer" }, { number: 2, source: "none" }] });
+    const keptBefore = { row: await itemExtractionRow(pool, kept), segments: await itemSegmentsOf(pool, kept) };
+
+    expect((await deleteAll(app, g.id, alice.id)).statusCode).toBe(204);
+    expect((await app.inject({ method: "DELETE", url: `/api/space-items/${personal}`, cookies: await cookieOf(alice.id) })).statusCode).toBe(204);
+
+    for (const id of [inGroup, personal]) {
+      expect(await itemExtractionRow(pool, id)).toBeUndefined();
+      expect(await itemSegmentsOf(pool, id)).toEqual([]);
+    }
+    expect({ row: await itemExtractionRow(pool, kept), segments: await itemSegmentsOf(pool, kept) }).toEqual(keptBefore);
   });
 });
 

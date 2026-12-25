@@ -22,11 +22,14 @@
  * server built itself) and passes them with `inArray`. **Do not** write `` sql`= ANY(${ids})` ``: drizzle expands a JS
  * array in an sql template into `($1, $2, …)`, and `ANY(($1,$2))` is an error.
  * Up to `SEARCH_MATCHES_PER_NOTE` matches per note: the note's own sections in `ord` order, then attachment rows by
- * (`source_id`, `ord`), then referenced file names; the window is 40 code points before the hit, the hit and 160 after
- * (a PG character is a code point); the snippet is picked in JS (`notes/search-snippet.ts`).
+ * (`source_id`, `ord`), then referenced file text by (item, `ord`), then referenced file names; the window is 40 code
+ * points before the hit, the hit and 160 after (a PG character is a code point); the snippet is picked in JS
+ * (`notes/search-snippet.ts`).
  *
  * #664: attachment rows are read only with `includeAttachments` and, like note rows, carry no permissions of their own.
  * Referenced library file names of the note's own space are matched on every site, at query time (they have no index rows).
+ * #712: with `includeAttachments` the extracted text of those files (`space_item_segments`) matches too, also at query
+ * time, so a removed reference, deleted file or moved note stops matching at once.
  */
 import { SEARCH_TERMS_MAX, type SearchTermsMode } from "@knotebook/shared";
 import { and, asc, desc, eq, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
@@ -34,7 +37,7 @@ import { unionAll } from "drizzle-orm/pg-core";
 import type { DbOrTx } from "../db/tx.js";
 import { escapeLike } from "../db/like.js";
 import { pgErrorSummary } from "../db/pg-errors.js";
-import { attachmentSegments, noteReferences, noteSearchSections, notes, spaceItems, uploads } from "../db/schema.js";
+import { attachmentSegments, noteReferences, noteSearchSections, notes, spaceItemSegments, spaceItems, uploads } from "../db/schema.js";
 import { notesHavingAllTagsSql } from "../tags/queries.js";
 import { visibleNoteBranches } from "./list-query.js";
 import { ATTACHMENT_SOURCE } from "./search-source.js";
@@ -118,7 +121,16 @@ export interface NoteSearchQueryOpts {
  * the reader may not be a member of.
  */
 function referenceInNoteSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper): SQL {
-  return sql`${spaceItems.kind} = 'file' and ${spaceItems.fileName} is not null and ((${noteGroupId} is not null and ${spaceItems.groupId} = ${noteGroupId}) or (${noteGroupId} is null and ${spaceItems.groupId} is null and ${spaceItems.ownerId} = ${noteOwnerId}))`;
+  return sql`${spaceItems.kind} = 'file' and ${spaceItems.fileName} is not null and ${sameSpace(noteGroupId, noteOwnerId)}`;
+}
+
+/** The same space rule for a match on a referenced file's text, which needs no file name. */
+function fileInNoteSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper): SQL {
+  return sql`${spaceItems.kind} = 'file' and ${sameSpace(noteGroupId, noteOwnerId)}`;
+}
+
+function sameSpace(noteGroupId: SQLWrapper, noteOwnerId: SQLWrapper): SQL {
+  return sql`((${noteGroupId} is not null and ${spaceItems.groupId} = ${noteGroupId}) or (${noteGroupId} is null and ${spaceItems.groupId} is null and ${spaceItems.ownerId} = ${noteOwnerId}))`;
 }
 
 const andNoteRowsOnly = (includeAttachments: boolean | undefined): SQL =>
@@ -127,6 +139,7 @@ const andNoteRowsOnly = (includeAttachments: boolean | undefined): SQL =>
 const fileNameMatches = (q: string): SQL => sql`position(lower(${q}) in lower(${spaceItems.fileName})) > 0`;
 
 export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
+  if (opts.includeAttachments === true) return buildConfiguredNoteSearchQuery(db, opts);
   const q = opts.query;
   const titleHit = sql`position(lower(${q}) in lower(${notes.title})) > 0`;
   // The pattern is escaped in JS and lower()ed in PG. lower() never creates or changes `\`, `%` or `_`, so this equals
@@ -168,6 +181,116 @@ export function buildNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
     .limit(opts.limit + 1);
 }
 
+function visibleNotesCte(db: DbOrTx, userId: string, tagIds: readonly string[] | undefined) {
+  const { owned, shared, grouped } = visibleNoteBranches(db, userId, {
+    extraWhere: notesHavingAllTagsSql(tagIds ?? []),
+  });
+  return db.$with("visible").as(unionAll(owned, shared, grouped));
+}
+
+type VisibleNotesCte = ReturnType<typeof visibleNotesCte>;
+
+/** `visible.groupId` is an aliased field and renders as a bare `"group_id"`, which next to `space_items` is ambiguous or binds to it. */
+const visibleGroupIdOf = (visible: VisibleNotesCte): SQL => sql`${visible}.${sql.identifier("group_id")}`;
+
+/** The distinct same-space files referenced by visible notes; text is tested over these so each file is read once per keyword. */
+function referencedFilesCte(db: DbOrTx, visible: VisibleNotesCte) {
+  return db.$with("ref_items").as(
+    db
+      .selectDistinct({ itemId: sql<string>`${spaceItems.id}`.as("item_id") })
+      .from(visible)
+      .innerJoin(noteReferences, eq(noteReferences.noteId, visible.id))
+      .innerJoin(spaceItems, eq(spaceItems.id, noteReferences.targetItemId))
+      .where(fileInNoteSpace(visibleGroupIdOf(visible), visible.ownerId)),
+  );
+}
+
+// Without trigrams no index helps, and offset 0 keeps PostgreSQL 17 from turning the EXISTS into one scan of every
+// file's text, referenced or not.
+const segmentFence = (t: string): SQL => (usesTrigramPath(t) ? sql`` : sql` offset 0`);
+
+// Uncorrelated and limited to the reader's files so that the cost follows what the reader can see: a correlated EXISTS
+// is hashed into a recheck of every matching part on the site.
+const fileTextInAny = (t: string, refItems: ReturnType<typeof referencedFilesCte>, refItemId: SQL): SQL =>
+  sql`${refItemId} in (select s."item_id" from ${spaceItemSegments} s where s."item_id" = any(array(select "item_id" from ${refItems})) and s."source" <> 'none' and ${bodyMatchesTerm(t, sql`s."text"`)})`;
+
+/**
+ * The one-keyword statement on a site with the extractor. Visibility runs once in `visible`, and `ref_text_hits` tests
+ * each distinct same-space file referenced by a visible note once: a per-note EXISTS can't become a hashed SubPlan (the
+ * space rule is an OR on the note's columns), so a file referenced by N notes would be read N times.
+ * PostgreSQL materializes `visible` and `ref_text_hits` because each is referenced more than once (`body_hit` repeats
+ * the WHERE's EXISTS).
+ */
+function buildConfiguredNoteSearchQuery(db: DbOrTx, opts: NoteSearchQueryOpts) {
+  const q = opts.query;
+  const visible = visibleNotesCte(db, opts.userId, opts.tagIds);
+  const visibleGroupId = visibleGroupIdOf(visible);
+  const refItems = referencedFilesCte(db, visible);
+  const refItemId = sql`${refItems}.${sql.identifier("item_id")}`;
+  const refTextHits = db.$with("ref_text_hits").as(
+    db
+      .select({ itemId: sql<string>`${refItemId}`.as("item_id") })
+      .from(refItems)
+      .where(sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and s."source" <> 'none' and ${bodyMatchesTerm(q, sql`s."text"`)}${segmentFence(q)})`),
+  );
+  const titleHit = sql`position(lower(${q}) in lower(${visible.title})) > 0`;
+  const sectionHit = sql`exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${visible.id} and ${bodyMatchesTerm(q, sql`${noteSearchSections.body}`)})`;
+  const refNameHit = sql`exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId} where ${noteReferences.noteId} = ${visible.id} and ${referenceInNoteSpace(visibleGroupId, visible.ownerId)} and ${fileNameMatches(q)})`;
+  // The space is checked again here: a file can be in ref_text_hits through a same-space note and also be referenced by
+  // a note that has since moved to another space.
+  const refTextHit = sql`exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId} where ${noteReferences.noteId} = ${visible.id} and ${fileInNoteSpace(visibleGroupId, visible.ownerId)} and ${spaceItems.id} in (select ${sql.identifier("item_id")} from ${refTextHits}))`;
+  const bodyHit = sql`(${sectionHit} or ${refNameHit} or ${refTextHit})`;
+  const rankExpr = sql<number>`case
+    when lower(${visible.title}) = lower(${q}) then 0
+    when position(lower(${q}) in lower(${visible.title})) = 1 then 1
+    when ${titleHit} then 2
+    else 3 end`;
+  const rank = sql<number>`${rankExpr}`.as("rank");
+  const titleHitCol = sql<boolean>`${titleHit}`.as("title_hit");
+  const bodyHitCol = sql<boolean>`${bodyHit}`.as("body_hit");
+  const page = opts.page;
+  const after = page?.after ?? null;
+  const keysetCond =
+    after === null
+      ? undefined
+      : or(
+          sql`${rankExpr} > ${after.rank}`,
+          and(sql`${rankExpr} = ${after.rank}`, sql`(${visible.updatedAt}, ${visible.id}) < (${after.updatedAtKey}::timestamptz, ${after.id}::uuid)`),
+        );
+  const updatedAtKey = sql<string>`to_char(${visible.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("updated_at_key");
+
+  return db
+    .with(visible, refItems, refTextHits)
+    .select({
+      id: visible.id,
+      title: visible.title,
+      ownerId: visible.ownerId,
+      slug: visible.slug,
+      slugIsCustom: visible.slugIsCustom,
+      prevSlug: visible.prevSlug,
+      ownerHandle: visible.ownerHandle,
+      createdAt: visible.createdAt,
+      updatedAt: visible.updatedAt,
+      lastEditedAt: visible.lastEditedAt,
+      lastEditedAgentLabel: visible.lastEditedAgentLabel,
+      editorHandle: visible.editorHandle,
+      groupId: visible.groupId,
+      groupName: visible.groupName,
+      groupCanDelete: visible.groupCanDelete,
+      groupCanManagePublicLink: visible.groupCanManagePublicLink,
+      viewerFolderId: visible.viewerFolderId,
+      rank,
+      titleHit: titleHitCol,
+      bodyHit: bodyHitCol,
+      ...(page !== undefined ? { updatedAtKey } : {}),
+      role: visible.role,
+    })
+    .from(visible)
+    .where(and(opts.bodyOnly === true ? bodyHit : or(titleHit, bodyHit), keysetCond))
+    .orderBy(asc(sql.raw('"rank"')), desc(visible.updatedAt), desc(visible.id))
+    .limit(opts.limit + 1);
+}
+
 /** `termHits` is set only by the multi-keyword query: per keyword, in query order, whether the note contains it. */
 export type NoteSearchRow = Awaited<ReturnType<typeof buildNoteSearchQuery>>[number] & { termHits?: boolean[] };
 
@@ -182,7 +305,7 @@ export type SearchMatchRow = {
   body_len: number;
   /** Multi-keyword query only: each keyword's 1-based position in the body (0 = absent), in query order. */
   ps?: number[];
-  /** `note`, the attachment source, or `reference` for a referenced file name. */
+  /** `note`, the attachment source, `reference` for a referenced file name, or `reference_text` for a part of its text. */
   source_kind: string;
   source_id: string | null;
   att_name: string | null;
@@ -196,36 +319,38 @@ export type SearchMatchRow = {
 
 export const REFERENCE_MATCH_SOURCE = "reference";
 export const REFERENCE_SECTION_ID = "_refs";
+export const REFERENCE_TEXT_MATCH_SOURCE = "reference_text";
 
 const MATCH_COLUMNS = sql.raw(
   "note_id, section_id, ord, heading, p, source_kind, source_id, att_name, att_mime, att_kind, att_number, att_source, ref_item_id, ref_name",
 );
 
 /**
- * Every candidate of the matches statements with its source rank (note 0, attachment 1, reference 2). Attachment rows
- * use inner joins and require the upload to belong to the row's note, so a row that doesn't line up gives no match
- * rather than another note's file name.
+ * The candidates of the matches statements with their source rank: note 0, attachment 1, file name 2, or 3 when the
+ * referenced file text (rank 2, from `refTextHitRows`) is in the statement too. Attachment rows use inner joins and
+ * require the upload to belong to the row's note, so a row that doesn't line up gives no match rather than another
+ * note's file name.
  */
 function matchSources(ids: string[], includeAttachments: boolean | undefined): SQL {
   const nss = noteSearchSections;
   const noteRows = sql`select ${nss.noteId} as note_id, ${nss.sectionId} as section_id, ${nss.ord} as ord, ${nss.heading} as heading, ${nss.body} as body,
            0 as src_rank, ${nss.sourceKind} as source_kind, ${nss.sourceId} as source_id,
            null::text as att_name, null::text as att_mime, null::text as att_kind, null::integer as att_number, null::text as att_source,
-           null::uuid as ref_item_id, null::text as ref_name
+           null::uuid as ref_item_id, null::text as ref_name${includeAttachments === true ? sql`, ${nss.id} as row_id` : sql``}
     from ${nss}
     where ${inArray(nss.noteId, ids)} and ${nss.sourceKind} = 'note'`;
   const attachmentRows = sql`select ${nss.noteId}, ${nss.sectionId}, ${nss.ord}, ${nss.heading}, ${nss.body},
            1, ${nss.sourceKind}, ${nss.sourceId},
            ${uploads.fileName}, ${uploads.mime}, ${attachmentSegments.kind}, ${attachmentSegments.number}, ${attachmentSegments.source},
-           null::uuid, null::text
+           null::uuid, null::text, ${nss.id}
     from ${nss}
     inner join ${uploads} on ${uploads.id} = ${nss.sourceId} and ${uploads.noteId} = ${nss.noteId}
     inner join ${attachmentSegments} on ${attachmentSegments.uploadId} = ${nss.sourceId} and ${attachmentSegments.ord} = ${nss.ord}
     where ${inArray(nss.noteId, ids)} and ${nss.sourceKind} = ${ATTACHMENT_SOURCE}`;
   const referenceRows = sql`select ${noteReferences.noteId}, ${REFERENCE_SECTION_ID}::text, 0, ''::text, ${spaceItems.fileName},
-           2, ${REFERENCE_MATCH_SOURCE}::text, null::uuid,
+           ${sql.raw(includeAttachments === true ? "3" : "2")}, ${REFERENCE_MATCH_SOURCE}::text, null::uuid,
            null::text, null::text, null::text, null::integer, null::text,
-           ${spaceItems.id}, ${spaceItems.fileName}
+           ${spaceItems.id}, ${spaceItems.fileName}${includeAttachments === true ? sql`, null::bigint` : sql``}
     from ${noteReferences}
     inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
     inner join ${notes} on ${notes.id} = ${noteReferences.noteId}
@@ -241,21 +366,84 @@ function matchSources(ids: string[], includeAttachments: boolean | undefined): S
     ${referenceRows}`;
 }
 
+/**
+ * `ref_items` and `ref_seg_hits` for the matches statements on a site with the extractor: the distinct same-space files
+ * referenced by the page's notes, and each one's parts with every keyword's position, so a file referenced by many
+ * notes on the page is read once. `positions` names the position columns (`p`, or `p0`…`pN`).
+ */
+function refTextCtes(ids: string[], terms: readonly string[], positions: readonly SQL[]): SQL {
+  const prefilter = terms.every(usesTrigramPath) ? sql` and (${sql.join(terms.map(t => bodyMatchesTerm(t, sql`s."text"`)), sql` or `)})` : sql``;
+  // A lateral subquery fenced with offset 0 is read through an item_id index once per item; as an IN over ref_items
+  // the planner may pick a seq scan and hash semi join that also reads files nobody referenced.
+  // A note shows at most SEARCH_MATCHES_PER_NOTE parts and orders one file's parts by keyword count, then ord, so cutting
+  // each file to its first SEARCH_MATCHES_PER_NOTE parts before the join cannot change the result; this order must stay ranked's.
+  return sql`"ref_items" as materialized (select distinct ${spaceItems.id} as item_id from ${noteReferences}
+      inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
+      inner join ${notes} on ${notes.id} = ${noteReferences.noteId}
+      where ${inArray(noteReferences.noteId, ids)} and ${fileInNoteSpace(notes.groupId, notes.ownerId)}
+  ), "ref_seg_hits" as materialized (
+    select * from (select d."item_id", x."ord", x."kind", x."number", x."label", x."source", ${sql.join(positions.map(c => sql`x.${c}`), sql`, `)},
+           row_number() over (partition by d."item_id" order by ${positions.length > 1 ? sql`${sql.join(positions.map(c => sql`(case when x.${c} > 0 then 1 else 0 end)`), sql` + `)} desc, ` : sql``}x."ord") as frn
+    from "ref_items" d cross join lateral (select s."ord", s."kind", s."number", s."label", s."source", ${sql.join(
+      terms.map((t, i) => sql`position(lower(${t}) in lower(s."text")) as ${positions[i]!}`),
+      sql`, `,
+    )}
+      from ${spaceItemSegments} s where s."item_id" = d."item_id" and s."source" <> 'none'${prefilter} offset 0) x
+    where (${sql.join(positions.map(c => sql`x.${c} > 0`), sql` or `)})) y
+    where y.frn <= ${SEARCH_MATCHES_PER_NOTE}
+  ), `;
+}
+
+/**
+ * The referenced file text rows of `hits`, joined back to every note on the page that references the file. They bring
+ * the positions computed once per file in `ref_seg_hits`, so they join `hits` beside `src` rather than going through
+ * its position(). The space is checked again on each reference: `ref_items` may hold a file only through another note
+ * on the page.
+ */
+function refTextHitRows(ids: string[], positions: readonly SQL[]): SQL {
+  // Must match PREFIX_BY_KIND in extraction/read-text.ts.
+  const sectionId = sql`(case h."kind" when 'page' then 'p' when 'slide' then 's' when 'sheet' then 'sh' else 'sec' end) || h."number"`;
+  return sql`select ${noteReferences.noteId}, ${sectionId}, h."ord", h."label", null::text,
+           2, ${REFERENCE_TEXT_MATCH_SOURCE}::text, null::uuid,
+           null::text, ${spaceItems.mime}, h."kind", h."number", h."source",
+           ${spaceItems.id}, ${spaceItems.fileName}, null::bigint, ${sql.join(positions.map(c => sql`h.${c}`), sql`, `)}
+    from "ref_seg_hits" h
+    inner join ${noteReferences} on ${noteReferences.targetItemId} = h."item_id"
+    inner join ${spaceItems} on ${spaceItems.id} = h."item_id"
+    inner join ${notes} on ${notes.id} = ${noteReferences.noteId}
+    where ${inArray(noteReferences.noteId, ids)} and ${fileInNoteSpace(notes.groupId, notes.ownerId)}`;
+}
+
+// Ranking carries positions and ids only and reads the text back for the kept rows, because a sort that carries the
+// text spills the text of every matching part to disk.
+const RANKED_COLUMNS = sql.raw("note_id, section_id, ord, heading, src_rank, source_kind, source_id, att_name, att_mime, att_kind, att_number, att_source, ref_item_id, ref_name, row_id");
+const keptText = sql`case r.source_kind when 'reference_text' then (select s."text" from ${spaceItemSegments} s where s."item_id" = r.ref_item_id and s."ord" = r.ord)
+      when 'reference' then r.ref_name else (select n."body" from ${noteSearchSections} n where n."id" = r.row_id) end`;
+
 export function buildSearchMatchesQuery(opts: { query: string; ids: string[]; includeAttachments?: boolean }): SQL {
   const q = opts.query;
-  return sql`with src as (
+  const configured = opts.includeAttachments === true;
+  const positions = [sql.raw("p")];
+  return sql`with ${configured ? refTextCtes(opts.ids, [q], positions) : sql``}src as (
     ${matchSources(opts.ids, opts.includeAttachments)}
   ), hits as (
-    select *, position(lower(${q}) in lower(body)) as p from src
+    select *, position(lower(${q}) in lower(body)) as p from src${configured ? sql`
+    union all
+    ${refTextHitRows(opts.ids, positions)}` : sql``}
   ), ranked as (
-    select *, row_number() over (partition by note_id order by src_rank, source_id, ref_item_id, ord) as rn from hits where p > 0
+    select ${configured ? sql`${RANKED_COLUMNS}, p` : sql`*`}, row_number() over (partition by note_id order by src_rank, source_id, ref_item_id, ord) as rn from hits where p > 0
   )
-  select ${MATCH_COLUMNS},
+  ${configured ? sql`select ${MATCH_COLUMNS},
+         greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
+         substr(b.fb, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP} + char_length(${q}) + ${SNIPPET_TAIL_CP}) as win,
+         char_length(b.fb) as body_len
+  from (select * from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}) r cross join lateral (select ${keptText} as fb) b
+  order by note_id, rn` : sql`select ${MATCH_COLUMNS},
          greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
          substr(body, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP} + char_length(${q}) + ${SNIPPET_TAIL_CP}) as win,
          char_length(body) as body_len
   from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}
-  order by note_id, rn`;
+  order by note_id, rn`}`;
 }
 
 /**
@@ -292,10 +480,7 @@ const countTrue = (conds: SQL[]): SQL => sql`(${sql.join(conds.map(c => sql`(cas
 export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQueryOpts) {
   const terms = opts.terms;
   if (terms.length < 2 || terms.length > SEARCH_TERMS_MAX) throw new Error("search: multi-term query needs 2 to SEARCH_TERMS_MAX terms");
-  const { owned, shared, grouped } = visibleNoteBranches(db, opts.userId, {
-    extraWhere: notesHavingAllTagsSql(opts.tagIds ?? []),
-  });
-  const visible = db.$with("visible").as(unionAll(owned, shared, grouped));
+  const visible = visibleNotesCte(db, opts.userId, opts.tagIds);
   const visibleSpace = referenceInNoteSpace(sql`${visible}.${sql.identifier("group_id")}`, visible.ownerId);
 
   const singleScanBodyHits = () => {
@@ -327,28 +512,49 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
   };
 
   const perKeywordBodyHits = () => {
-    const termHit = (t: string): SQL =>
+    const refItems = referencedFilesCte(db, visible);
+    const refItemId = sql`${refItems}.${sql.identifier("item_id")}`;
+    const itemCol = (i: number) => sql`"x".${sql.identifier(`bh${i}`)}`;
+    const perItem = sql`(select ${refItemId} as "item_id", ${sql.join(
+      terms.map((t, i) => sql`${usesTrigramPath(t) ? fileTextInAny(t, refItems, refItemId) : sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and s."source" <> 'none' and ${bodyMatchesTerm(t, sql`s."text"`)}${segmentFence(t)})`} as ${sql.identifier(`bh${i}`)}`),
+      sql`, `,
+    )} from ${refItems} offset 0) as "x"`;
+    const itemSelection: Record<string, SQL.Aliased> = { itemId: sql<string>`"x"."item_id"`.as("item_id") };
+    for (let i = 0; i < terms.length; i += 1) itemSelection[`bh${i}`] = sql<boolean>`${itemCol(i)}`.as(`bh${i}`);
+    const refTextHits = db.$with("ref_text_hits").as(
+      db
+        .select(itemSelection)
+        .from(perItem)
+        .where(sql`(${sql.join(terms.map((_, i) => itemCol(i)), sql` or `)})`),
+    );
+    const visibleFileSpace = fileInNoteSpace(visibleGroupIdOf(visible), visible.ownerId);
+    // The space is checked again, as in the one-keyword statement: ref_text_hits may hold a file only through another note.
+    const termHit = (t: string, i: number): SQL =>
       sql`(exists (select 1 from ${noteSearchSections} where ${noteSearchSections.noteId} = ${visible.id}${andNoteRowsOnly(opts.includeAttachments)} and ${bodyMatchesTerm(t, sql`${noteSearchSections.body}`)})
       or exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
-        where ${noteReferences.noteId} = ${visible.id} and ${visibleSpace} and ${bodyMatchesTerm(t, sql`${spaceItems.fileName}`)}))`;
+        where ${noteReferences.noteId} = ${visible.id} and ${visibleSpace} and ${bodyMatchesTerm(t, sql`${spaceItems.fileName}`)})
+      or exists (select 1 from ${noteReferences} inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
+        where ${noteReferences.noteId} = ${visible.id} and ${visibleFileSpace} and ${spaceItems.id} in (select ${sql.identifier("item_id")} from ${refTextHits} where ${refTextHits}.${sql.identifier(`bh${i}`)})))`;
     const termCol = (i: number) => sql`"terms".${sql.identifier(`bh${i}`)}`;
     // offset 0 keeps the subquery from being pulled up, which would evaluate every EXISTS a second time in the WHERE.
-    const perTerm = sql`(select ${visible.id} as note_id, ${sql.join(terms.map((t, i) => sql`${termHit(t)} as ${sql.identifier(`bh${i}`)}`), sql`, `)}
+    const perTerm = sql`(select ${visible.id} as note_id, ${sql.join(terms.map((t, i) => sql`${termHit(t, i)} as ${sql.identifier(`bh${i}`)}`), sql`, `)}
       from ${visible} offset 0) as "terms"`;
     const selection: Record<string, SQL.Aliased> = { noteId: sql<string>`"terms"."note_id"`.as("note_id") };
     for (let i = 0; i < terms.length; i += 1) selection[`bh${i}`] = sql<boolean>`${termCol(i)}`.as(`bh${i}`);
-    return db.$with("body_hits").as(
+    const bodyHits = db.$with("body_hits").as(
       db
         .select(selection)
         .from(perTerm)
         .where(sql`(${sql.join(terms.map((_, i) => termCol(i)), sql` or `)})`),
     );
+    return { refItems, refTextHits, bodyHits };
   };
 
   // With attachment rows a single scan evaluates lower(body) for every keyword on every visible row, so each
   // keyword gets an EXISTS that stops at a note's first hit; without them the single scan with its trigram prefilter
   // is cheaper, notably when a keyword is absent.
-  const bodyHitsCte = opts.includeAttachments === true ? perKeywordBodyHits() : singleScanBodyHits();
+  const perKeyword = opts.includeAttachments === true ? perKeywordBodyHits() : null;
+  const bodyHitsCte = perKeyword?.bodyHits ?? singleScanBodyHits();
 
   const titleHits = terms.map(t => sql`position(lower(${t}) in lower(${visible.title})) > 0`);
   const bodyHits = terms.map((_, i) => sql`coalesce("body_hits".${sql.identifier(`bh${i}`)}, false)`);
@@ -382,7 +588,7 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
   const updatedAtKey = sql<string>`to_char(${visible.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("updated_at_key");
 
   return db
-    .with(visible, bodyHitsCte)
+    .with(...(perKeyword === null ? [visible, bodyHitsCte] : [visible, perKeyword.refItems, perKeyword.refTextHits, bodyHitsCte]))
     .select({
       id: visible.id,
       title: visible.title,
@@ -424,22 +630,30 @@ export function buildMultiTermSearchMatchesQuery(opts: { terms: readonly string[
   const positions = opts.terms.map(t => sql`position(lower(${t}) in lower(body))`);
   const cols = opts.terms.map((_, i) => sql.raw(`p${i}`));
   const maxLen = Math.max(...opts.terms.map(t => Array.from(t).length));
-  return sql`with src as (
+  const configured = opts.includeAttachments === true;
+  return sql`with ${configured ? refTextCtes(opts.ids, opts.terms, cols) : sql``}src as (
     ${matchSources(opts.ids, opts.includeAttachments)}
   ), hits as (
     select *, ${sql.join(positions.map((p, i) => sql`${p} as ${cols[i]!}`), sql`, `)}
-    from src
+    from src${configured ? sql`
+    union all
+    ${refTextHitRows(opts.ids, cols)}` : sql``}
   ), scored as (
     select *, ${sql.join(cols.map(c => sql`(case when ${c} > 0 then 1 else 0 end)`), sql` + `)} as k,
            least(${sql.join(cols.map(c => sql`nullif(${c}, 0)`), sql`, `)}) as p
     from hits
   ), ranked as (
-    select *, row_number() over (partition by note_id order by k desc, src_rank, source_id, ref_item_id, ord) as rn from scored where k > 0
+    select ${configured ? sql`${RANKED_COLUMNS}, p, k, ${sql.join(cols, sql`, `)}` : sql`*`}, row_number() over (partition by note_id order by k desc, src_rank, source_id, ref_item_id, ord) as rn from scored where k > 0
   )
-  select ${MATCH_COLUMNS}, array[${sql.join(cols, sql`, `)}] as ps,
+  ${configured ? sql`select ${MATCH_COLUMNS}, array[${sql.join(cols, sql`, `)}] as ps,
+         greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
+         substr(b.fb, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP + maxLen + SNIPPET_TAIL_CP}) as win,
+         char_length(b.fb) as body_len
+  from (select * from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}) r cross join lateral (select ${keptText} as fb) b
+  order by note_id, rn` : sql`select ${MATCH_COLUMNS}, array[${sql.join(cols, sql`, `)}] as ps,
          greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
          substr(body, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP + maxLen + SNIPPET_TAIL_CP}) as win,
          char_length(body) as body_len
   from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}
-  order by note_id, rn`;
+  order by note_id, rn`}`;
 }

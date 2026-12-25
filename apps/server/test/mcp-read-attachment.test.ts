@@ -3,23 +3,27 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { noteShares, notes, uploads } from "../src/db/schema.js";
+import { SESSION_COOKIE } from "@knotebook/shared";
+import { noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
 import type { Db } from "../src/db/index.js";
 import { inScopeSql } from "../src/extraction/candidates.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { buildCollabTestApp, buildTestApp, freshLimiters, testConfig } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
-import { seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
+import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
 import { PNG, seedUpload } from "./copy-helpers.js";
-import { DOCX, PDF, seedExtraction, type SeedSegment } from "./extraction-helpers.js";
+import { DOCX, PDF, insertLibraryFile, seedExtraction, seedItemExtraction, type SeedSegment } from "./extraction-helpers.js";
+import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
 import { startFakeExtractor } from "./helpers/fake-extractor.js";
 
 const UPLOAD_NOT_FOUND =
-  "No attachment text with that id. The file may not exist, may not be of a type the site reads text from, or may belong to a note you can't read.";
+  "No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be one you can read through this note.";
+const NOTE_NOT_FOUND = "No note with that id. It may not exist, it may not be shared with you, or it may belong to a group you aren't in.";
+const ONE_FILE = "Give either `upload_id` or `space_item_id`, not both.";
 const DESCRIPTION =
-  "Read the text the site extracted from a file attached to a note, one part (page, slide, sheet or section) at a time. " +
-  "Take `upload_id` from `attachment.uploadId` of a search_notes match, and `section_id` from that match's `sectionId`; omit `section_id` to start at the first part. " +
+  "Read the text the site extracted from a file attached to a note, or from a library file the note references, one part (page, slide, sheet or section) at a time. " +
+  "Take `upload_id` from `attachment.uploadId`, or `space_item_id` from `reference.itemId`, of a search_notes match, and `section_id` from that match's `sectionId` unless it is `_refs`; omit `section_id` to start at the first part. " +
   "At most 4000 characters per call: while `truncated` is true, call again with `offset` set to `nextOffset`; then continue with `nextSectionId`.";
 const GENERIC_REASON = "The extractor could not read this file.";
 const REASONS: Array<[string, string]> = [
@@ -48,7 +52,7 @@ interface Tool {
   name: string;
   description: string;
   inputSchema: { properties: Record<string, Described>; required: string[] };
-  outputSchema: { properties: { part: { properties: Record<string, Described> }; nextSectionId: Described } };
+  outputSchema: { properties: { attachment: { properties: Record<string, Described>; required: string[] }; part: { properties: Record<string, Described> }; nextSectionId: Described } };
 }
 type Auth = { token?: string; cookie?: string };
 
@@ -437,6 +441,169 @@ describe("read_note_attachment authorization", () => {
   });
 });
 
+describe("read_note_attachment with space_item_id", () => {
+  /**
+   * alice is an admin of G, which holds F (two pages). N1 in G references F, N2 in G does not, T in G references F and is in the
+   * trash. alice's personal note P references F, from another space. bob is in G with a role that only reads notes, so he is not a
+   * library member; carol has a viewer share of P and is not in G. `foreign` is a file of another group H.
+   */
+  async function scene(opts: { contentRead?: FixedWindowLimiter } = {}) {
+    const ctx = await configured({ collab: false, ...opts });
+    const [alice, bob, carol, other] = await Promise.all([seedUser(ctx.db), seedUser(ctx.db), seedUser(ctx.db), seedUser(ctx.db)]);
+    const g = await seedGroup(ctx.db, "G", [{ userId: alice.id, role: "admin" }, { userId: bob.id, role: "member" }]);
+    await setMemberRole(ctx.db, g.id, bob.id, await seedRole(ctx.db, g.id, "Reader", { canRead: true }));
+    const h = await seedGroup(ctx.db, "H", [{ userId: other.id, role: "member" }]);
+    const f = await seedLibraryFileWithText(ctx.db, { groupId: g.id }, [{ number: 1, text: "first page" }, { number: 2, text: "second page" }]);
+    const foreign = await seedLibraryFileWithText(ctx.db, { groupId: h.id }, [{ number: 1, text: "foreign page" }]);
+    const n1 = await seedNote(ctx.db, { groupId: g.id });
+    const n2 = await seedNote(ctx.db, { groupId: g.id });
+    const t = await seedNote(ctx.db, { groupId: g.id });
+    const p = await seedNote(ctx.db, { ownerId: alice.id });
+    for (const n of [n1, t, p]) await referenceItem(ctx.db, n.id, f);
+    await seedShare(ctx.db, p.id, carol.id, "viewer");
+    await ctx.db.update(notes).set({ deletedAt: new Date() }).where(eq(notes.id, t.id));
+    const token = async (userId: string) => (await seedTokenForUser(ctx.db, userId, "notes:read")).token;
+    return { ctx, g, f, foreign, n1, n2, t, p, alice, bob, carol, tokens: { alice: await token(alice.id), bob: await token(bob.id), carol: await token(carol.id) } };
+  }
+
+  it("reads a referenced file's first part, pages through it and moves on with nextSectionId", async () => {
+    const s = await scene();
+    const long = "x".repeat(4000) + "y".repeat(500);
+    const id = await seedLibraryFileWithText(s.ctx.db, { groupId: s.g.id }, [
+      { number: 1, text: long, label: "Cover" },
+      { number: 2, text: "scanned words", source: "ocr" },
+      { number: 3, text: "", source: "none" },
+    ], { fileName: "manual.pdf" });
+    await referenceItem(s.ctx.db, s.n1.id, id);
+    const read = (args: Record<string, unknown>) => readAttachment(s.ctx.app, s.tokens.bob, { note_id: s.n1.id, space_item_id: id, ...args });
+
+    const first = await read({});
+    expect(first.isError).toBeUndefined();
+    expect(first.content[0]!.text).toBe(JSON.stringify(first.structuredContent));
+    expect(first.structuredContent).toEqual({
+      attachment: { spaceItemId: id, name: "manual.pdf", mimeType: PDF, status: "done", parts: 3 },
+      part: { id: "p1", kind: "page", number: 1, label: "Cover", format: "text", source: "text_layer", text: "x".repeat(4000) },
+      truncated: true,
+      nextOffset: 4000,
+      nextSectionId: "p2",
+    });
+    const rest = await read({ section_id: "p1", offset: 4000 });
+    expect(rest.structuredContent).toMatchObject({ part: { text: "y".repeat(500) }, truncated: false, nextOffset: null, nextSectionId: "p2" });
+    expect((await read({ section_id: "p2" })).structuredContent!.part).toEqual({
+      id: "p2", kind: "page", number: 2, format: "text", source: "ocr", machineRecognized: true, text: "scanned words",
+    });
+    const last = await read({ section_id: "p3" });
+    expect(last.structuredContent!.part).toEqual({ id: "p3", kind: "page", number: 3, format: "text", source: "none", notRecognized: true, text: "" });
+    expect(last.structuredContent!.nextSectionId).toBeNull();
+    expect((await read({ section_id: "p9" })).structuredContent!.code).toBe("section_not_found");
+    expect("uploadId" in first.structuredContent!.attachment).toBe(false);
+
+    const session = await call(s.ctx.app, { cookie: (await cookieOf(s.alice.id))[SESSION_COOKIE]! }, "read_note_attachment", { note_id: s.n1.id, space_item_id: id.toUpperCase() });
+    expect(session.structuredContent!.attachment).toMatchObject({ spaceItemId: id });
+  });
+
+  it("both ids or neither answer invalid_body", async () => {
+    const s = await scene();
+    const upload = await pdfUpload(s.ctx, s.n1.id, s.alice.id, [{ number: 1, source: "text_layer", text: "attached" }]);
+    const both = await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, upload_id: upload, space_item_id: s.f });
+    expect(both.isError).toBe(true);
+    expect(both.structuredContent).toEqual({ code: "invalid_body", message: ONE_FILE });
+    const neither = await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id });
+    expect(bytes(neither)).toBe(bytes(both));
+    const unreadable = await readAttachment(s.ctx.app, s.tokens.carol, { note_id: s.n1.id, upload_id: upload, space_item_id: s.f });
+    expect(bytes(unreadable)).toBe(bytes(both));
+    expect((await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, upload_id: upload })).structuredContent!.part.text).toBe("attached");
+    expect((await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, space_item_id: s.f })).structuredContent!.part.text).toBe("first page");
+    const malformed = await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, space_item_id: "not-a-uuid" });
+    expect(malformed.content[0]!.text).toContain("Input validation error");
+  });
+
+  it("a note that doesn't reference the file, and another space's file for a non-member, answer not_found; a member reads it through the note", async () => {
+    const s = await scene();
+    const [link] = await s.ctx.db.insert(spaceItems).values({ groupId: s.g.id, kind: "link", url: "https://example.com/a", title: "a" }).returning({ id: spaceItems.id });
+    const word = await insertLibraryFile(s.ctx.db, { groupId: s.g.id }, { mime: "application/msword" });
+    const deleted = await seedLibraryFileWithText(s.ctx.db, { groupId: s.g.id }, [{ number: 1, text: "gone" }]);
+    for (const id of [link!.id, word, deleted]) await referenceItem(s.ctx.db, s.n1.id, id);
+    const asAlice = (noteId: string, itemId: string) => readAttachment(s.ctx.app, s.tokens.alice, { note_id: noteId, space_item_id: itemId });
+    expect((await asAlice(s.n1.id, deleted)).structuredContent!.part.text).toBe("gone");
+    await s.ctx.db.delete(spaceItems).where(eq(spaceItems.id, deleted));
+
+    const ok = [
+      await asAlice(s.n1.id, s.f),
+      await asAlice(s.p.id, s.f),
+      await readAttachment(s.ctx.app, s.tokens.bob, { note_id: s.n1.id, space_item_id: s.f }),
+    ];
+    for (const r of ok) expect(r.structuredContent!.part.text).toBe("first page");
+
+    const refusals: Array<[string, Result]> = [
+      ["no such item", await asAlice(s.n1.id, randomUUID())],
+      ["member, note doesn't reference it", await asAlice(s.n2.id, s.f)],
+      ["non-member, note doesn't reference it", await readAttachment(s.ctx.app, s.tokens.bob, { note_id: s.n2.id, space_item_id: s.f })],
+      ["non-member, other space", await readAttachment(s.ctx.app, s.tokens.carol, { note_id: s.p.id, space_item_id: s.f })],
+      ["another group's file", await asAlice(s.n1.id, s.foreign)],
+      ["a link", await asAlice(s.n1.id, link!.id)],
+      ["a type the extractor doesn't read", await asAlice(s.n1.id, word)],
+      ["deleted from the library", await asAlice(s.n1.id, deleted)],
+    ];
+    expect(refusals[0]![1].structuredContent).toEqual({ code: "not_found", message: UPLOAD_NOT_FOUND });
+    for (const [what, r] of refusals) expect(bytes(r), what).toBe(bytes(refusals[0]![1]));
+  });
+
+  it("a note the caller can't read answers the note not_found, whatever the item", async () => {
+    const s = await scene();
+    const randomNote = await readAttachment(s.ctx.app, s.tokens.carol, { note_id: randomUUID(), space_item_id: randomUUID() });
+    expect(randomNote.structuredContent).toEqual({ code: "not_found", message: NOTE_NOT_FOUND });
+    const cases: Array<[string, Result]> = [
+      ["unreadable note, referenced item", await readAttachment(s.ctx.app, s.tokens.carol, { note_id: s.n1.id, space_item_id: s.f })],
+      ["unreadable note, unreferenced item", await readAttachment(s.ctx.app, s.tokens.carol, { note_id: s.n2.id, space_item_id: s.f })],
+      ["unreadable note, no such item", await readAttachment(s.ctx.app, s.tokens.carol, { note_id: s.n1.id, space_item_id: randomUUID() })],
+      ["note in the trash, referenced item", await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.t.id, space_item_id: s.f })],
+    ];
+    for (const [what, r] of cases) expect(bytes(r), what).toBe(bytes(randomNote));
+    expect((await readAttachment(s.ctx.app, s.tokens.carol, { note_id: s.p.id, upload_id: randomUUID() })).structuredContent!.code).toBe("not_found");
+    expect((await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, space_item_id: s.f })).isError).toBeUndefined();
+  });
+
+  it("a person a personal note is shared with, outside every library, reads a file of the owner's library through it", async () => {
+    const s = await scene();
+    const own = await seedLibraryFileWithText(s.ctx.db, { ownerId: s.alice.id }, [{ number: 1, text: "own page" }]);
+    await referenceItem(s.ctx.db, s.p.id, own);
+    const asCarol = (itemId: string) => readAttachment(s.ctx.app, s.tokens.carol, { note_id: s.p.id, space_item_id: itemId });
+    expect((await asCarol(own)).structuredContent!.part.text).toBe("own page");
+    expect((await asCarol(s.f)).structuredContent).toEqual({ code: "not_found", message: UPLOAD_NOT_FOUND });
+  });
+
+  it("pending, failed and unsupported answer not_extracted; a file being extracted again still reads its stored text", async () => {
+    const s = await scene();
+    const withRow = async (row: Parameters<typeof seedItemExtraction>[2] | null) => {
+      const id = await insertLibraryFile(s.ctx.db, { groupId: s.g.id });
+      if (row !== null) await seedItemExtraction(s.ctx.db, id, row);
+      await referenceItem(s.ctx.db, s.n1.id, id);
+      return id;
+    };
+    const read = async (itemId: string) => (await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, space_item_id: itemId })).structuredContent;
+    const pending = { code: "not_extracted", message: "The text of this file has not been extracted yet.", status: "pending" };
+    expect(await read(await withRow(null))).toEqual(pending);
+    expect(await read(await withRow({ status: "pending" }))).toEqual(pending);
+    expect(await read(await withRow({ status: "failed", errorCode: "encrypted" }))).toEqual({
+      code: "not_extracted", message: "The text of this file could not be extracted.", status: "failed", reason: "The file is password protected.",
+    });
+    expect(await read(await withRow({ status: "unsupported", errorCode: "unsupported_type" }))).toEqual({
+      code: "not_extracted", message: "The extractor does not support this type of file.", status: "unsupported",
+    });
+    const redone = await read(await withRow({ status: "partial", truncatedReason: "max_pages", reextract: true, segments: [{ number: 1, source: "text_layer", text: "stored" }] }));
+    expect(redone).toMatchObject({ attachment: { status: "partial", truncated: "max_pages" }, part: { text: "stored" } });
+  });
+
+  it("draws on the content-read budget; a call with both ids or neither doesn't", async () => {
+    const s = await scene({ contentRead: new FixedWindowLimiter({ limit: 1, windowMs: 60_000 }) });
+    expect((await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, upload_id: randomUUID(), space_item_id: s.f })).structuredContent!.code).toBe("invalid_body");
+    expect((await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id })).structuredContent!.code).toBe("invalid_body");
+    expect((await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, space_item_id: s.f })).isError).toBeUndefined();
+    expect((await readAttachment(s.ctx.app, s.tokens.alice, { note_id: s.n1.id, space_item_id: s.f })).structuredContent!.code).toBe("too_many_requests");
+  });
+});
+
 describe("read_note_attachment registration", () => {
   it("registered only when configured", async () => {
     for (const collab of [true, false]) {
@@ -468,7 +635,21 @@ describe("read_note_attachment registration", () => {
         "The next part's id. While `truncated` is true, read the rest of this part with `nextOffset` first."
       );
       expect(tool.inputSchema.properties.upload_id.description).toContain("/api/uploads/<id>");
-      expect(tool.inputSchema.required).toEqual(["note_id", "upload_id"]);
+      expect(tool.inputSchema.properties.space_item_id.description).toBe(
+        "A referenced library file's id: `reference.itemId` of a search_notes match, or `itemId` from list_note_references. Give this or `upload_id`, not both."
+      );
+      expect(tool.inputSchema.required).toEqual(["note_id"]);
+      expect(Object.keys(tool.outputSchema.properties.attachment.properties)).toEqual(["uploadId", "spaceItemId", "name", "mimeType", "status", "parts", "truncated"]);
+      expect(tool.outputSchema.properties.attachment.required).toEqual(["name", "mimeType", "status", "parts"]);
+      const sessionLnr = (await toolsOf(ctx.app, { cookie: (await cookieOf(me.id))[SESSION_COOKIE]! })).find(t => t.name === "list_note_references")!;
+      expect(sessionLnr.description).toContain(
+        "No tool on this connection downloads a referenced file; read_note_attachment reads the text the site extracted from one, with its `itemId` as `space_item_id`."
+      );
+      const plain = collab ? await buildCollabTestApp() : await buildTestApp();
+      const plainUser = await seedUser(plain.db);
+      const lnrOf = async (app: FastifyInstance, auth: Auth) => (await toolsOf(app, auth)).find(t => t.name === "list_note_references")!.description;
+      expect(await lnrOf(ctx.app, { token })).toBe(await lnrOf(plain.app, { token: (await seedTokenForUser(plain.db, plainUser.id, "notes:read")).token }));
+      expect(await lnrOf(plain.app, { cookie: (await cookieOf(plainUser.id))[SESSION_COOKIE]! })).toContain("No tool on this connection returns the contents of a referenced file.");
     }
   });
 });

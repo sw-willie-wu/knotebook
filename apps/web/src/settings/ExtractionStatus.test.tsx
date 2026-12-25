@@ -139,12 +139,22 @@ describe("attachment text extraction entry (plugins page)", () => {
     it("not set up: the status, the explanation and the setup guide, and no rows at all", async () => {
       setup({ data: EXTRACTION_NOT_CONFIGURED });
       expect(await entry().findByText("Not set up")).toBeInTheDocument();
-      expect(entry().getByText(/run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET/)).toBeInTheDocument();
+      expect(
+        entry().getByText(/^To extract text from attachments and library files, run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET\./),
+      ).toBeInTheDocument();
       expect(entry().getByRole("link", { name: "Setup guide" })).toHaveAttribute("href", docsPageUrl("self-hosting.md#attachment-text-extraction-optional"));
       await tick();
       expect(screen.queryByRole("group")).not.toBeInTheDocument();
       expect(screen.queryByRole("switch")).not.toBeInTheDocument();
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("not set up in Traditional Chinese: the explanation names attachments and library files", async () => {
+      await i18n.changeLanguage("zh-TW");
+      setup({ data: EXTRACTION_NOT_CONFIGURED });
+      expect(
+        await screen.findByText("要抽取附件與空間資料庫檔案的內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。"),
+      ).toBeInTheDocument();
     });
   });
 
@@ -157,6 +167,18 @@ describe("attachment text extraction entry (plugins page)", () => {
     }
     expect(progress.queryByRole("button")).not.toBeInTheDocument();
     expect(progress.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("progress: the line under the counts says library files are counted too", async () => {
+    setup({ data: extractionStatusDto() });
+    await loaded();
+    expect(row("Extraction progress").getByText("Counts note attachments and files in space libraries.")).toBeInTheDocument();
+  });
+
+  it("progress in Traditional Chinese: the line reads 包含筆記附件與空間資料庫裡的檔案。", async () => {
+    await i18n.changeLanguage("zh-TW");
+    setup({ data: extractionStatusDto() });
+    expect(within(await screen.findByRole("group", { name: "抽取進度" })).getByText("包含筆記附件與空間資料庫裡的檔案。")).toBeInTheDocument();
   });
 
   describe("OCR switch", () => {

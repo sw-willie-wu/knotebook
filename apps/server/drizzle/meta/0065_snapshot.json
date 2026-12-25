@@ -1,5 +1,5 @@
 {
-  "id": "559aed9b-5799-4775-8fa3-6befd14da2cd",
+  "id": "2dee0f36-6cc6-481d-b9c0-7d65de9a5de3",
   "prevId": "0a7bbfbe-624e-498b-b5da-4b2867c461d7",
   "version": "7",
   "dialect": "postgresql",
@@ -203,24 +203,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "tool_check": {
-          "name": "tool_check",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tool_check_at": {
-          "name": "tool_check_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tool_check_fingerprint": {
-          "name": "tool_check_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -268,10 +250,6 @@
         "ai_models_purpose_chk": {
           "name": "ai_models_purpose_chk",
           "value": "\"ai_models\".\"purpose\" in ('chat','embedding')"
-        },
-        "ai_models_tool_check_chk": {
-          "name": "ai_models_tool_check_chk",
-          "value": "\"ai_models\".\"tool_check\" is null or \"ai_models\".\"tool_check\" in ('supported','unsupported','inconclusive')"
         }
       },
       "isRLSEnabled": false
@@ -6480,6 +6458,271 @@
         "site_settings_frame_scripts_chk": {
           "name": "site_settings_frame_scripts_chk",
           "value": "\"site_settings\".\"frame_scripts\" in ('off', 'members', 'everyone')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.space_item_extractions": {
+      "name": "space_item_extractions",
+      "schema": "",
+      "columns": {
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extractor_version": {
+          "name": "extractor_version",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tool_release": {
+          "name": "tool_release",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flavor": {
+          "name": "flavor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chars": {
+          "name": "chars",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "page_count": {
+          "name": "page_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pages_without_text": {
+          "name": "pages_without_text",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "truncated_reason": {
+          "name": "truncated_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reextract_requested_at": {
+          "name": "reextract_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extracted_at": {
+          "name": "extracted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "space_item_extractions_item_id_space_items_id_fk": {
+          "name": "space_item_extractions_item_id_space_items_id_fk",
+          "tableFrom": "space_item_extractions",
+          "tableTo": "space_items",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "space_item_extractions_status_chk": {
+          "name": "space_item_extractions_status_chk",
+          "value": "\"space_item_extractions\".\"status\" in ('pending', 'done', 'partial', 'failed', 'unsupported')"
+        },
+        "space_item_extractions_version_chk": {
+          "name": "space_item_extractions_version_chk",
+          "value": "\"space_item_extractions\".\"status\" = 'pending' or \"space_item_extractions\".\"extractor_version\" is not null"
+        },
+        "space_item_extractions_flavor_chk": {
+          "name": "space_item_extractions_flavor_chk",
+          "value": "\"space_item_extractions\".\"flavor\" is null or \"space_item_extractions\".\"flavor\" in ('standard', 'ocr')"
+        },
+        "space_item_extractions_truncated_reason_chk": {
+          "name": "space_item_extractions_truncated_reason_chk",
+          "value": "\"space_item_extractions\".\"truncated_reason\" is null or \"space_item_extractions\".\"truncated_reason\" in ('max_pages', 'max_chars', 'max_segments', 'time')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.space_item_segments": {
+      "name": "space_item_segments",
+      "schema": "",
+      "columns": {
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ord": {
+          "name": "ord",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "format": {
+          "name": "format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "space_item_segments_text_trgm_idx": {
+          "name": "space_item_segments_text_trgm_idx",
+          "columns": [
+            {
+              "expression": "lower(\"text\") gin_trgm_ops",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "space_item_segments_item_fk": {
+          "name": "space_item_segments_item_fk",
+          "tableFrom": "space_item_segments",
+          "tableTo": "space_item_extractions",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "item_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "space_item_segments_item_id_ord_pk": {
+          "name": "space_item_segments_item_id_ord_pk",
+          "columns": [
+            "item_id",
+            "ord"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "space_item_segments_kind_number_uq": {
+          "name": "space_item_segments_kind_number_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "item_id",
+            "kind",
+            "number"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "space_item_segments_kind_chk": {
+          "name": "space_item_segments_kind_chk",
+          "value": "\"space_item_segments\".\"kind\" in ('page', 'slide', 'sheet', 'section')"
+        },
+        "space_item_segments_number_chk": {
+          "name": "space_item_segments_number_chk",
+          "value": "\"space_item_segments\".\"number\" >= 1"
+        },
+        "space_item_segments_format_chk": {
+          "name": "space_item_segments_format_chk",
+          "value": "\"space_item_segments\".\"format\" in ('text', 'markdown')"
+        },
+        "space_item_segments_source_chk": {
+          "name": "space_item_segments_source_chk",
+          "value": "\"space_item_segments\".\"source\" in ('text_layer', 'ocr', 'vlm', 'none')"
         }
       },
       "isRLSEnabled": false
