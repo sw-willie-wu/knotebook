@@ -6,10 +6,20 @@ import { ChunkLoadBeacon, LazyRouteErrorBoundary } from "@/components/ErrorBound
  * up NotePage's reload allowance. Its own allowance alias `references`. The crash text comes from the main pack (`errors.fallback`): the lazy
  * string pack may be the thing that failed to load.
  */
-export function ReferencesLazyBoundary({ noteId, errorClassName, children }: { noteId: string | null; errorClassName?: string; children: ReactNode }) {
+export function ReferencesLazyBoundary({
+  noteId,
+  resetKey,
+  errorClassName,
+  children,
+}: {
+  noteId: string | null;
+  resetKey?: string;
+  errorClassName?: string;
+  children: ReactNode;
+}) {
   return (
     <LazyRouteErrorBoundary
-      resetKey={noteId ?? undefined}
+      resetKey={resetKey ?? noteId ?? undefined}
       chunk="references"
       frame="inline"
       crashMessageKey="errors.fallback"

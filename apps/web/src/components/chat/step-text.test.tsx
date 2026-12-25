@@ -1,0 +1,136 @@
+import { render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { ChatFailedReason, ChatToolDisplay } from "@knotebook/shared";
+import i18n from "@/i18n";
+import "@/i18n/chat-strings";
+import { cleanStepValue, stepSentence } from "./step-text";
+
+const en = i18n.getFixedT("en");
+const zh = i18n.getFixedT("zh-TW");
+const NOTE = "22222222-2222-4222-8222-222222222222";
+
+function shown(display: ChatToolDisplay, t = en): HTMLElement {
+  const { container } = render(<p>{stepSentence(display, t)}</p>);
+  return container.firstElementChild as HTMLElement;
+}
+const text = (display: ChatToolDisplay, t = en) => shown(display, t).textContent;
+const refs = { notes: 0, files: 0, links: 0, inaccessible: 0, more: false };
+
+describe("stepSentence", () => {
+  it("conversation references: every part, joined, with the more sentence", () => {
+    const d: ChatToolDisplay = { kind: "conversation_references", notes: 3, files: 1, links: 2, inaccessible: 4, more: true };
+    expect(text(d)).toBe(
+      "Read this conversation's references: 3 notes; 1 file, whose content chat can't read; 2 links, address and title only; 4 items you can't access. More follow.",
+    );
+    expect(text(d, zh)).toBe("讀取這條對話的參考資料：筆記 3 篇；檔案 1 個，對話讀不到檔案內容；連結 2 個，只有網址與標題；4 項你無法存取。後面還有。");
+  });
+
+  it("parts that are 0 are left out, and there is no more sentence without more", () => {
+    expect(text({ kind: "conversation_references", ...refs, notes: 1, inaccessible: 2 })).toBe(
+      "Read this conversation's references: 1 note; 2 items you can't access.",
+    );
+    expect(text({ kind: "conversation_references", ...refs, links: 1 }, zh)).toBe("讀取這條對話的參考資料：連結 1 個，只有網址與標題。");
+  });
+
+  it("an empty conversation list gives no sentence", () => {
+    expect(stepSentence({ kind: "conversation_references", ...refs }, en)).toBeNull();
+  });
+
+  it("a note's references name the note in its own bdi", () => {
+    const p = shown({ kind: "references", noteId: NOTE, title: "Plan", ...refs, files: 2, more: true });
+    expect(p.textContent).toBe("Read the references of ‹Plan›: 2 files, whose content chat can't read. More follow.");
+    expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["Plan"]);
+    expect(text({ kind: "references", noteId: NOTE, title: "計畫", ...refs, notes: 5 }, zh)).toBe("讀取〈計畫〉的參考資料：筆記 5 篇。");
+  });
+
+  it("a note with no references says so", () => {
+    expect(text({ kind: "references", noteId: NOTE, title: "Plan", ...refs })).toBe("Read the references of ‹Plan›: none.");
+    expect(text({ kind: "references", noteId: NOTE, title: "計畫", ...refs }, zh)).toBe("讀取〈計畫〉的參考資料：沒有任何項目。");
+  });
+
+  it("an untitled note is named with the title placeholder", () => {
+    expect(text({ kind: "outline", noteId: NOTE, title: "" })).toBe("Read the outline of ‹Untitled›");
+    expect(text({ kind: "sections", noteId: NOTE, title: " \n", count: 2 })).toBe("Read 2 sections of ‹Untitled›");
+    expect(text({ kind: "attachment", noteId: NOTE, title: "", fileName: "a.pdf", readable: true }, zh)).toBe("讀取〈無標題〉的附件「a.pdf」");
+  });
+
+  it("search and list", () => {
+    expect(text({ kind: "search", query: "budget", count: 1 })).toBe("Searched “budget” — 1 note");
+    expect(text({ kind: "search", query: "budget", count: 7 })).toBe("Searched “budget” — 7 notes");
+    expect(text({ kind: "search", query: "預算", count: 7 }, zh)).toBe("搜尋「預算」— 7 篇");
+    expect(text({ kind: "list", count: 12 })).toBe("Listed notes — 12");
+    expect(text({ kind: "list", count: 12 }, zh)).toBe("列出筆記 — 12 篇");
+  });
+
+  it("outline, section and sections", () => {
+    expect(text({ kind: "outline", noteId: NOTE, title: "Plan" })).toBe("Read the outline of ‹Plan›");
+    expect(text({ kind: "section", noteId: NOTE, title: "Plan" })).toBe("Read a section of ‹Plan›");
+    expect(text({ kind: "sections", noteId: NOTE, title: "Plan", count: 1 })).toBe("Read 1 section of ‹Plan›");
+    expect(text({ kind: "sections", noteId: NOTE, title: "Plan", count: 3 })).toBe("Read 3 sections of ‹Plan›");
+    expect(text({ kind: "outline", noteId: NOTE, title: "計畫" }, zh)).toBe("讀取〈計畫〉的大綱");
+    expect(text({ kind: "sections", noteId: NOTE, title: "計畫", count: 3 }, zh)).toBe("讀取〈計畫〉的 3 段");
+  });
+
+  it("attachments, readable or not, by reason", () => {
+    const base = { kind: "attachment" as const, noteId: NOTE, title: "Plan", fileName: "a.pdf" };
+    const p = shown({ ...base, readable: true });
+    expect(p.textContent).toBe("Read the attachment “a.pdf” in ‹Plan›");
+    expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["a.pdf", "Plan"]);
+    expect(text({ ...base, readable: false, reason: "pending" })).toBe("The text of the attachment “a.pdf” can't be read yet (not extracted)");
+    expect(text({ ...base, readable: false, reason: "unsupported" })).toBe("The text of the attachment “a.pdf” can't be read (file type not supported)");
+    expect(text({ ...base, readable: false, reason: "failed" })).toBe("The text of the attachment “a.pdf” can't be read (extraction failed)");
+    expect(text({ ...base, readable: false })).toBe("The text of the attachment “a.pdf” can't be read (extraction failed)");
+    expect(text({ ...base, title: "計畫", readable: true }, zh)).toBe("讀取〈計畫〉的附件「a.pdf」");
+    expect(text({ ...base, readable: false, reason: "pending" }, zh)).toBe("附件「a.pdf」的內文無法讀取（尚未抽取）");
+  });
+
+  const FAILED: Array<[ChatFailedReason, string, string]> = [
+    ["not_found", "A note that doesn't exist or that you can't read", "找不到或無權讀取的筆記"],
+    ["section_not_found", "The section it asked for doesn't exist.", "要讀的那一段不存在。"],
+    ["too_many_requests", "Too many reads in a short time", "讀取太頻繁"],
+    ["budget_exhausted", "This question's reading allowance is used up", "本題的讀取額度已用完"],
+    [
+      "internal",
+      "Something went wrong on the site while reading. Nothing was read in this step; the assistant will carry on answering.",
+      "讀取時站台出了問題，這一步沒有讀到內容；助理會繼續回答。",
+    ],
+    ["invalid_arguments", "The assistant's request in this step couldn't be carried out.", "助理這一步的讀取要求無法執行。"],
+    ["unknown_tool", "The assistant's request in this step couldn't be carried out.", "助理這一步的讀取要求無法執行。"],
+  ];
+  it.each(FAILED)("failed %s has its sentence and no code or tool name", (reason, enText, zhText) => {
+    const shownEn = text({ kind: "failed", reason });
+    expect(shownEn).toBe(enText);
+    expect(text({ kind: "failed", reason }, zh)).toBe(zhText);
+    expect(shownEn).not.toMatch(/[a-z]+_[a-z]+/);
+  });
+
+  it("a kind or failure reason this client doesn't know gives no sentence and doesn't throw", () => {
+    expect(stepSentence({ kind: "read_file", fileId: "x" } as unknown as ChatToolDisplay, en)).toBeNull();
+    expect(stepSentence({ kind: "failed", reason: "new_reason" } as unknown as ChatToolDisplay, en)).toBeNull();
+    expect(stepSentence({ kind: "failed", reason: "toString" } as unknown as ChatToolDisplay, en)).toBeNull();
+  });
+
+  it("values lose control and bidi characters and each sits on one line in its own bdi", () => {
+    const dirty = "Pl\nan\r\t\u0007\u0085\u202Ax\u202Ey\u2066z\u2069";
+    const p = shown({ kind: "attachment", noteId: NOTE, title: dirty, fileName: `a\n\u202E.pdf`, readable: true });
+    expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["a.pdf", "Planxyz"]);
+    expect(p.textContent).not.toMatch(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u);
+    const q = shown({ kind: "search", query: "a\nRead the outline\u202E", count: 1 });
+    expect(q.querySelector("bdi")?.textContent).toBe("aRead the outline");
+    const r = shown({ kind: "references", noteId: NOTE, title: "x\u2067y", ...refs, notes: 1 });
+    expect(r.querySelector("bdi")?.textContent).toBe("xy");
+  });
+
+  it("a value that looks like the internal placeholder is shown as written", () => {
+    const odd = `${String.fromCharCode(0xe000)}0${String.fromCharCode(0xe001)}`;
+    const p = shown({ kind: "outline", noteId: NOTE, title: odd });
+    expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual([odd]);
+  });
+});
+
+describe("cleanStepValue", () => {
+  it("removes C0 and C1 controls, embeddings, overrides and isolates, and keeps the rest", () => {
+    expect(cleanStepValue("a\u0000b\u001Fc\u007Fd\u009Fe\u202Af\u202Bg\u202Ch\u202Di\u202Ej\u2066k\u2067l\u2068m\u2069n")).toBe("abcdefghijklmn");
+    expect(cleanStepValue("計畫 \u200F ok")).toBe("計畫 \u200F ok");
+  });
+});

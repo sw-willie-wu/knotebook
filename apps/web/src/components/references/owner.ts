@@ -35,4 +35,6 @@ export interface ReferencesOwner {
   fileHref: (itemId: string) => string;
   /** The note whose waiting search target this owner's file rows take; `null` takes none. */
   pendingFor: string | null;
+  /** Replaces the shared picker label for an owner whose note search is not limited to one space. */
+  pickNotesLabel?: string;
 }

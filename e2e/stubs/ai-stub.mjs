@@ -6,12 +6,22 @@
 // `/fast` and `/slow` ignore the request and return FINAL_CONTENT; `/echo` returns the last user message with the first
 // `Original` replaced by `Rewritten` (used by 37-columns-rw); `/flatten` does the same and also drops every column `<div>`
 // line and `</div>` line, like a model that leaves the row markup out (used by 86-editor-enter-autolink-ai-box).
+// `/chat` is a model with tool calling (used by 113-ai-chat). It calls `ping` whenever `ping` is offered (the admin's chat
+// check), and otherwise acts on a keyword in the last user message: `E2E-SEARCH <word>` calls search_notes, `E2E-REFS` calls
+// read_note_outline on the first note of the references listed before the question, `E2E-SLOW` streams SLOW_CONTENT in 20
+// parts 300 ms apart; anything else, the check's second request included, gets FINAL_CONTENT. Once a tool result follows the
+// last user message, the answer cites what that result returned. The tool definitions themselves are never inspected beyond
+// their names. `/notools` answers 400 to any request that offers tools, like a model server without tool calling, and
+// otherwise acts like `/fast`.
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 
 const PORT = 9500;
 const FINAL_CONTENT = "E2E rewritten text";
+// One four-character word per part, so a stopped answer always ends on a whole word.
+const SLOW_CONTENT = Array.from({ length: 20 }, (_, i) => `s${String(i + 1).padStart(2, "0")} `).join("");
+const SSE_HEADERS = { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" };
 
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -50,6 +60,64 @@ async function streamCompletions(res, { content, chunkCount, intervalMs }) {
 
   res.write("data: [DONE]\n\n");
   res.end();
+}
+
+// Streamed the way OpenAI-compatible servers stream a call: id and name first, the arguments split across deltas.
+function streamToolCall(res, name, args) {
+  res.writeHead(200, SSE_HEADERS);
+  const id = randomUUID();
+  const argsText = JSON.stringify(args);
+  const half = Math.ceil(argsText.length / 2);
+  const deltas = [
+    { role: "assistant", content: null, reasoning_content: "(internal reasoning before the call)" },
+    { tool_calls: [{ index: 0, id: `call_${randomUUID()}`, type: "function", function: { name, arguments: argsText.slice(0, half) } }] },
+    { tool_calls: [{ index: 0, function: { arguments: argsText.slice(half) } }] },
+  ];
+  for (const delta of deltas) res.write(`data: ${JSON.stringify({ id, choices: [{ delta, index: 0 }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ id, choices: [{ delta: {}, index: 0, finish_reason: "tool_calls" }] })}\n\n`);
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
+function parseJson(raw) {
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function searchAnswer(result) {
+  const first = parseJson(result)?.notes?.[0];
+  if (!first) return "No note matched.";
+  const match = first.matches?.find(m => m.sectionId !== "_top");
+  const cite = match ? `[${match.heading}](/notes/${first.id}#b-${match.sectionId})` : `[${first.title}](/notes/${first.id})`;
+  return `Found in ${cite}. The whole note: /notes/${first.id}\n![x](https://images.invalid/x.png)\nMore at [the guide](https://example.invalid/guide).`;
+}
+
+function outlineAnswer(result, noteId) {
+  const target = (parseJson(result)?.sections ?? []).filter(s => s.sectionId !== "_top").at(-1);
+  return target ? `From the references: [${target.heading}](/notes/${noteId}#b-${target.sectionId}).` : "The note has no sections.";
+}
+
+async function chatStep(res, body) {
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const offered = Array.isArray(body?.tools) ? body.tools.map(t => t?.function?.name) : [];
+  if (offered.includes("ping")) return streamToolCall(res, "ping", {});
+  const at = messages.findLastIndex(m => m?.role === "user");
+  const question = typeof messages[at]?.content === "string" ? messages[at].content : "";
+  const result = messages.slice(at + 1).findLast(m => m?.role === "tool");
+  const answer = content => streamCompletions(res, { content, chunkCount: 4, intervalMs: 0 });
+
+  const search = /E2E-SEARCH\s+(\S+)/.exec(question);
+  if (search) return result ? answer(searchAnswer(result.content)) : streamToolCall(res, "search_notes", { query: search[1] });
+  const noteId = /"noteId":"([0-9a-f-]{36})"/.exec(question)?.[1];
+  if (question.includes("E2E-REFS") && noteId) {
+    return result ? answer(outlineAnswer(result.content, noteId)) : streamToolCall(res, "read_note_outline", { note_id: noteId });
+  }
+  if (question.includes("E2E-SLOW")) return streamCompletions(res, { content: SLOW_CONTENT, chunkCount: 20, intervalMs: 300 });
+  return streamCompletions(res, { content: FINAL_CONTENT, chunkCount: 8, intervalMs: 0 });
 }
 
 async function readBody(req) {
@@ -96,6 +164,18 @@ const server = createServer(async (req, res) => {
         return;
       }
       return await streamCompletions(res, { content, chunkCount: 4, intervalMs: 0 });
+    }
+    if (req.method === "POST" && req.url === "/chat/chat/completions") {
+      return await chatStep(res, parseJson(await readBody(req)));
+    }
+    if (req.method === "POST" && req.url === "/notools/chat/completions") {
+      const body = parseJson(await readBody(req));
+      if (Array.isArray(body?.tools) && body.tools.length > 0) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "tools are not supported by this model" } }));
+        return;
+      }
+      return await streamCompletions(res, { content: FINAL_CONTENT, chunkCount: 8, intervalMs: 0 });
     }
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not_found" }));

@@ -1,0 +1,421 @@
+import { createElement, type ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ChatConversationDto, NoteReferenceDto } from "@knotebook/shared";
+import { chatKeys } from "@/api/ai-chat-status";
+import { ApiFail } from "@/api/client";
+import {
+  addConversationReferences,
+  ChatSendFail,
+  createConversation,
+  deleteConversation,
+  fetchConversation,
+  fetchConversationReferences,
+  fetchConversations,
+  removeConversationReference,
+  streamChatQuestion,
+  useAddConversationReferencesMutation,
+  useConversationQuery,
+  useConversationReferencesQuery,
+  useConversationsQuery,
+  useCreateConversationMutation,
+  useDeleteConversationMutation,
+  useRemoveConversationReferenceMutation,
+  type ChatStreamEvent,
+} from "./chat-api";
+
+const CID = "11111111-1111-4111-8111-111111111111";
+const NOTE = "22222222-2222-4222-8222-222222222222";
+const REF: NoteReferenceDto = { id: "33333333-3333-4333-8333-333333333333", kind: "note", accessible: true, noteId: NOTE, title: "Plan", path: `/notes/${NOTE}` };
+
+type FetchMock = ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>>;
+
+function jsonResponse(status: number, body?: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => (body === undefined ? Promise.reject(new Error("no body")) : Promise.resolve(body)),
+    body: null,
+  } as unknown as Response;
+}
+
+function sseResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  return { ok: true, status: 200, json: () => Promise.reject(new Error("stream")), body } as unknown as Response;
+}
+
+function stubFetch(respond: (url: string, init: RequestInit | undefined) => Response): FetchMock {
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => Promise.resolve(respond(String(input), init)));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function call(fetchMock: FetchMock, i = 0) {
+  const [input, init] = fetchMock.mock.calls[i]!;
+  return {
+    url: String(input),
+    method: (init?.method ?? "GET").toUpperCase(),
+    body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+    headers: new Headers(init?.headers),
+    init,
+  };
+}
+
+const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+
+async function streamAll(chunks: string[]) {
+  const fetchMock = stubFetch(() => sseResponse(chunks));
+  const events: ChatStreamEvent[] = [];
+  const result = await streamChatQuestion({ conversationId: CID, question: "Q?", signal: new AbortController().signal, onEvent: (e) => events.push(e) });
+  return { events, result, fetchMock };
+}
+
+function client() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+}
+
+function wrapperFor(queryClient: QueryClient) {
+  return ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("chat REST functions", () => {
+  it("fetchConversations: GET the list and return its items", async () => {
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
+    await expect(fetchConversations()).resolves.toEqual(list);
+    expect(call(fetchMock)).toMatchObject({ url: "/api/ai/chat/conversations", method: "GET", body: undefined });
+  });
+
+  it("createConversation: POST an empty JSON object", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(201, { id: CID }));
+    await expect(createConversation()).resolves.toEqual({ id: CID });
+    const c = call(fetchMock);
+    expect(c).toMatchObject({ url: "/api/ai/chat/conversations", method: "POST", body: {} });
+    expect(c.headers.get("Content-Type")).toBe("application/json");
+  });
+
+  it("fetchConversation: GET one conversation, id encoded", async () => {
+    const dto: ChatConversationDto = { id: CID, title: null, messages: [] };
+    const fetchMock = stubFetch(() => jsonResponse(200, dto));
+    await expect(fetchConversation(CID)).resolves.toEqual(dto);
+    expect(call(fetchMock).url).toBe(`/api/ai/chat/conversations/${CID}`);
+    await fetchConversation("a/b").catch(() => undefined);
+    expect(call(fetchMock, 1).url).toBe("/api/ai/chat/conversations/a%2Fb");
+  });
+
+  it("deleteConversation: DELETE with no body", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(204));
+    await expect(deleteConversation(CID)).resolves.toBeUndefined();
+    expect(call(fetchMock)).toMatchObject({ url: `/api/ai/chat/conversations/${CID}`, method: "DELETE", body: undefined });
+  });
+
+  it("fetchConversationReferences: GET the conversation's references and return the list", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(200, { references: [REF] }));
+    await expect(fetchConversationReferences(CID)).resolves.toEqual([REF]);
+    expect(call(fetchMock)).toMatchObject({ url: `/api/ai/chat/conversations/${CID}/references`, method: "GET" });
+  });
+
+  it("addConversationReferences: POST the targets as given and return the new list", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(200, { references: [REF] }));
+    await expect(addConversationReferences(CID, [{ kind: "note", noteId: NOTE }])).resolves.toEqual([REF]);
+    expect(call(fetchMock)).toMatchObject({
+      url: `/api/ai/chat/conversations/${CID}/references`,
+      method: "POST",
+      body: { targets: [{ kind: "note", noteId: NOTE }] },
+    });
+  });
+
+  it("removeConversationReference: DELETE one reference", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(204));
+    await removeConversationReference(CID, REF.id);
+    expect(call(fetchMock)).toMatchObject({ url: `/api/ai/chat/conversations/${CID}/references/${REF.id}`, method: "DELETE" });
+  });
+
+  it("an error body becomes ApiFail with its code", async () => {
+    stubFetch(() => jsonResponse(409, { error: { code: "conversation_limit", message: "full" } }));
+    await expect(createConversation()).rejects.toMatchObject({ status: 409, code: "conversation_limit" });
+  });
+});
+
+describe("chat query and mutation hooks", () => {
+  it("queries are stored under keys that carry the user id", async () => {
+    const dto: ChatConversationDto = { id: CID, title: null, messages: [] };
+    stubFetch((url) => (url.endsWith("/conversations") ? jsonResponse(200, { conversations: [] }) : jsonResponse(200, dto)));
+    const queryClient = client();
+    const list = renderHook(() => useConversationsQuery("u1"), { wrapper: wrapperFor(queryClient) });
+    const one = renderHook(() => useConversationQuery("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(list.result.current.isSuccess && one.result.current.isSuccess).toBe(true));
+    expect(queryClient.getQueryData(chatKeys.conversations("u1"))).toEqual([]);
+    expect(queryClient.getQueryData(chatKeys.conversation("u1", CID))).toEqual(dto);
+    expect(queryClient.getQueryData(chatKeys.conversations("u2"))).toBeUndefined();
+  });
+
+  it("a 404 is not retried even when the client retries", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(404, { error: { code: "not_found", message: "No conversation with that id." } }));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0 } } });
+    const { result } = renderHook(() => useConversationQuery("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toBeInstanceOf(ApiFail);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("the references query is stored under the conversation's references key", async () => {
+    stubFetch(() => jsonResponse(200, { references: [REF] }));
+    const queryClient = client();
+    const { result } = renderHook(() => useConversationReferencesQuery("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(queryClient.getQueryData(chatKeys.references("u1", CID))).toEqual([REF]);
+  });
+
+  it("enabled: false sends nothing", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(200, { conversations: [] }));
+    renderHook(() => useConversationsQuery("u1", { enabled: false }), { wrapper: wrapperFor(client()) });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("creating a conversation refetches the user's list", async () => {
+    stubFetch(() => jsonResponse(201, { id: CID }));
+    const queryClient = client();
+    queryClient.setQueryData(chatKeys.conversations("u1"), []);
+    const { result } = renderHook(() => useCreateConversationMutation("u1"), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync());
+    expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(true);
+  });
+
+  it("deleting a conversation drops its content and references from the cache and refetches the list", async () => {
+    stubFetch(() => jsonResponse(204));
+    const queryClient = client();
+    queryClient.setQueryData(chatKeys.conversations("u1"), []);
+    queryClient.setQueryData(chatKeys.conversation("u1", CID), { id: CID, title: null, messages: [] });
+    queryClient.setQueryData(chatKeys.references("u1", CID), [REF]);
+    queryClient.setQueryData(chatKeys.noteSearch("u1", CID, "p"), []);
+    const { result } = renderHook(() => useDeleteConversationMutation("u1"), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync(CID));
+    expect(queryClient.getQueryData(chatKeys.conversation("u1", CID))).toBeUndefined();
+    expect(queryClient.getQueryData(chatKeys.references("u1", CID))).toBeUndefined();
+    expect(queryClient.getQueryData(chatKeys.noteSearch("u1", CID, "p"))).toBeUndefined();
+    expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(true);
+  });
+
+  it("adding references stores the returned list and refetches the note search under it", async () => {
+    stubFetch(() => jsonResponse(200, { references: [REF] }));
+    const queryClient = client();
+    queryClient.setQueryData(chatKeys.references("u1", CID), []);
+    queryClient.setQueryData(chatKeys.noteSearch("u1", CID, "p"), []);
+    const { result } = renderHook(() => useAddConversationReferencesMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync([{ kind: "note", noteId: NOTE }]));
+    expect(queryClient.getQueryData(chatKeys.references("u1", CID))).toEqual([REF]);
+    expect(queryClient.getQueryState(chatKeys.noteSearch("u1", CID, "p"))?.isInvalidated).toBe(true);
+  });
+
+  it("removing a reference refetches the references", async () => {
+    stubFetch(() => jsonResponse(204));
+    const queryClient = client();
+    queryClient.setQueryData(chatKeys.references("u1", CID), [REF]);
+    const { result } = renderHook(() => useRemoveConversationReferenceMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync(REF.id));
+    expect(queryClient.getQueryState(chatKeys.references("u1", CID))?.isInvalidated).toBe(true);
+  });
+});
+
+describe("streamChatQuestion: before the stream", () => {
+  it("sends the question as JSON with credentials, snake_case body and the given signal", async () => {
+    const controller = new AbortController();
+    const fetchMock = stubFetch(() => sseResponse([sse("end", { messageId: "m", status: "complete" })]));
+    await streamChatQuestion({ conversationId: CID, question: "Q?", signal: controller.signal, onEvent: () => undefined });
+    const c = call(fetchMock);
+    expect(c).toMatchObject({ url: "/api/ai/chat/questions", method: "POST", body: { conversation_id: CID, question: "Q?" } });
+    expect(c.headers.get("Content-Type")).toBe("application/json");
+    expect(c.init?.credentials).toBe("include");
+    expect(c.init?.signal).toBe(controller.signal);
+  });
+
+  it("503 ai_chat_unavailable: the reason is read from inside the error object", async () => {
+    stubFetch(() => jsonResponse(503, { error: { code: "ai_chat_unavailable", message: "x", reason: "not_checked" } }));
+    const err = await streamChatQuestion({ conversationId: CID, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChatSendFail);
+    expect(err).toBeInstanceOf(ApiFail);
+    expect(err).toMatchObject({ status: 503, code: "ai_chat_unavailable", reason: "not_checked" });
+  });
+
+  it("a reason outside the error object, or an unknown one, is not taken", async () => {
+    for (const body of [
+      { error: { code: "ai_chat_unavailable", message: "x" }, reason: "no_model" },
+      { error: { code: "ai_chat_unavailable", message: "x", reason: "something_else" } },
+    ]) {
+      stubFetch(() => jsonResponse(503, body));
+      const err = await streamChatQuestion({ conversationId: CID, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: "ai_chat_unavailable" });
+      expect((err as ChatSendFail).reason).toBeUndefined();
+    }
+  });
+
+  it("409 chat_busy keeps its code and status", async () => {
+    stubFetch(() => jsonResponse(409, { error: { code: "chat_busy", message: "x" } }));
+    await expect(
+      streamChatQuestion({ conversationId: CID, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }),
+    ).rejects.toMatchObject({ status: 409, code: "chat_busy" });
+  });
+
+  it("an error body that isn't JSON becomes internal", async () => {
+    stubFetch(() => jsonResponse(502));
+    await expect(
+      streamChatQuestion({ conversationId: CID, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }),
+    ).rejects.toMatchObject({ status: 502, code: "internal" });
+  });
+
+  it("an abort rejects with the abort error", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))),
+    );
+    const pending = streamChatQuestion({ conversationId: CID, question: "Q?", signal: controller.signal, onEvent: () => undefined });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("streamChatQuestion: the stream", () => {
+  const conversation = { id: CID, title: "Q?", userMessageId: "u-msg" };
+  const delta = { step: 1, text: "Hello" };
+  const tool = { step: 1, display: { kind: "search", query: "plan", count: 2 } };
+  const end = { messageId: "a-msg", status: "complete" };
+
+  it("hands over the four events in order and resolves ended", async () => {
+    const { events, result } = await streamAll([sse("conversation", conversation), sse("tool", tool), sse("delta", delta), sse("end", end)]);
+    expect(events).toEqual([
+      { type: "conversation", data: conversation },
+      { type: "tool", data: tool },
+      { type: "delta", data: delta },
+      { type: "end", data: end },
+    ]);
+    expect(result).toBe("ended");
+  });
+
+  it("a keep-alive comment line produces no event", async () => {
+    const { events } = await streamAll([sse("conversation", conversation), ": keep-alive\n\n", sse("delta", delta), ": keep-alive\n\n", sse("end", end)]);
+    expect(events.map((e) => e.type)).toEqual(["conversation", "delta", "end"]);
+  });
+
+  it("closing without an end resolves closed", async () => {
+    const { events, result } = await streamAll([sse("conversation", conversation), sse("delta", delta)]);
+    expect(events.map((e) => e.type)).toEqual(["conversation", "delta"]);
+    expect(result).toBe("closed");
+  });
+
+  it("nothing after end is handed over", async () => {
+    const { events } = await streamAll([sse("end", end) + sse("delta", delta)]);
+    expect(events.map((e) => e.type)).toEqual(["end"]);
+  });
+
+  it("an unknown event name is skipped", async () => {
+    const { events } = await streamAll([sse("progress", { step: 1 }), sse("delta", delta), sse("end", end)]);
+    expect(events.map((e) => e.type)).toEqual(["delta", "end"]);
+  });
+
+  it("an event whose data isn't the expected shape is skipped", async () => {
+    const { events, result } = await streamAll([
+      sse("conversation", { id: CID, title: 5, userMessageId: "u" }),
+      sse("delta", { step: 1, text: 7 }),
+      sse("delta", { step: -1, text: "x" }),
+      sse("tool", { step: 1, display: { kind: "write_note" } }),
+      sse("tool", { step: 1, display: { kind: "search", query: "q" } }),
+      sse("tool", { step: 1, display: { kind: "failed", reason: "boom" } }),
+      sse("end", { messageId: "a", status: "done" }),
+      sse("end", { messageId: "a", status: "stopped", code: null }),
+      sse("end", { messageId: "a", status: "stopped", code: "weird" }),
+      sse("delta", delta),
+    ]);
+    expect(events).toEqual([{ type: "delta", data: delta }]);
+    expect(result).toBe("closed");
+  });
+
+  it("every display kind of a well-formed tool event is handed over", async () => {
+    const displays = [
+      { kind: "conversation_references", notes: 2, files: 0, links: 0, inaccessible: 1, more: false },
+      { kind: "search", query: "q", count: 0 },
+      { kind: "list", count: 5 },
+      { kind: "outline", noteId: NOTE, title: "T" },
+      { kind: "section", noteId: NOTE, title: "T" },
+      { kind: "sections", noteId: NOTE, title: "T", count: 3 },
+      { kind: "references", noteId: NOTE, title: "T", notes: 1, files: 1, links: 1, inaccessible: 0, more: true },
+      { kind: "attachment", noteId: NOTE, title: "T", fileName: "a.pdf", readable: true },
+      { kind: "attachment", noteId: NOTE, title: "T", fileName: "a.pdf", readable: false, reason: "pending" },
+      { kind: "failed", reason: "section_not_found" },
+    ];
+    const { events } = await streamAll(displays.map((display, i) => sse("tool", { step: i, display })));
+    expect(events.map((e) => (e.type === "tool" ? e.data.display : null))).toEqual(displays);
+  });
+
+  it("end: code is absent, not null, when the server leaves it out; kept when given; messageId may be null", async () => {
+    const a = await streamAll([sse("end", { messageId: "a", status: "complete" })]);
+    const ended = a.events[0]!;
+    expect(ended.type === "end" && "code" in ended.data).toBe(false);
+    const b = await streamAll([sse("end", { messageId: null, status: "error", code: "save_failed" })]);
+    expect(b.events).toEqual([{ type: "end", data: { messageId: null, status: "error", code: "save_failed" } }]);
+  });
+
+  it("an abort while the stream is being read rejects with the abort error and hands over nothing more", async () => {
+    const controller = new AbortController();
+    const encoder = new TextEncoder();
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        body = c;
+        c.enqueue(encoder.encode(sse("conversation", conversation)));
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+        // What a browser does: aborting the request errors the body that is being read.
+        init?.signal?.addEventListener("abort", () => body.error(init.signal!.reason));
+        return Promise.resolve({ ok: true, status: 200, body: stream } as unknown as Response);
+      }),
+    );
+    const events: ChatStreamEvent[] = [];
+    const pending = streamChatQuestion({ conversationId: CID, question: "Q?", signal: controller.signal, onEvent: (e) => events.push(e) });
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(() => body.enqueue(encoder.encode(sse("delta", delta)))).toThrow();
+    expect(events.map((e) => e.type)).toEqual(["conversation"]);
+  });
+
+  it("an error thrown by onEvent cancels the response", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(sse("delta", delta)));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    stubFetch(() => ({ ok: true, status: 200, body }) as unknown as Response);
+    await expect(
+      streamChatQuestion({
+        conversationId: CID,
+        question: "Q?",
+        signal: new AbortController().signal,
+        onEvent: () => {
+          throw new Error("boom");
+        },
+      }),
+    ).rejects.toThrow("boom");
+    expect(cancelled).toBe(true);
+  });
+});

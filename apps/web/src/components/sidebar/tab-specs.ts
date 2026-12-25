@@ -1,12 +1,12 @@
 import type { ReactElement, SVGProps } from "react";
-import { Clock, Share, Star, Trash, User, Users } from "@/components/ui/icons";
-import { SIDEBAR_TABS, type SidebarTab } from "@/lib/sidebar-tab";
+import { Clock, MessagesSquare, Share, Star, Trash, User, Users } from "@/components/ui/icons";
+import type { SidebarTab } from "@/lib/sidebar-tab";
 
-export type HeaderActionId = "openIndex" | "tagFilter" | "newPersonalNote" | "newGroup" | "newFolder" | "selectMode" | "emptyTrash";
+export type HeaderActionId = "openIndex" | "tagFilter" | "newPersonalNote" | "newGroup" | "newFolder" | "selectMode" | "emptyTrash" | "newChat";
 
 export interface SidebarTabSpec {
   id: SidebarTab;
-  labelKey: "sidebar.recent" | "sidebar.favorites" | "sidebar.myNotes" | "sidebar.workspace" | "sidebar.shared" | "sidebar.trash";
+  labelKey: "sidebar.recent" | "sidebar.favorites" | "sidebar.myNotes" | "sidebar.workspace" | "sidebar.shared" | "sidebar.chat" | "sidebar.trash";
   Icon: (props: SVGProps<SVGSVGElement>) => ReactElement;
   actions: readonly HeaderActionId[];
 }
@@ -18,10 +18,13 @@ const SPEC_BY_ID: Record<SidebarTab, SidebarTabSpec> = {
   myNotes: { id: "myNotes", labelKey: "sidebar.myNotes", Icon: User, actions: ["openIndex", "tagFilter", "selectMode", "newFolder", "newPersonalNote"] },
   workspace: { id: "workspace", labelKey: "sidebar.workspace", Icon: Users, actions: ["tagFilter", "selectMode", "newGroup"] },
   shared: { id: "shared", labelKey: "sidebar.shared", Icon: Share, actions: ["selectMode", "newFolder"] },
+  chat: { id: "chat", labelKey: "sidebar.chat", Icon: MessagesSquare, actions: ["newChat"] },
   trash: { id: "trash", labelKey: "sidebar.trash", Icon: Trash, actions: ["selectMode", "emptyTrash"] },
 };
 
-export const SIDEBAR_TAB_SPECS: readonly SidebarTabSpec[] = SIDEBAR_TABS.map((id) => SPEC_BY_ID[id]);
+export function visibleTabSpecs(tabs: readonly SidebarTab[]): SidebarTabSpec[] {
+  return tabs.map((id) => SPEC_BY_ID[id]);
+}
 
 export function tabSpec(tab: SidebarTab): SidebarTabSpec {
   return SPEC_BY_ID[tab];

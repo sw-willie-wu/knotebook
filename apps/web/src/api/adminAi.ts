@@ -5,13 +5,15 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto, ToolCheckResult } from "@knotebook/shared";
+import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto, AiChatSettingsDto, ToolCheckResult } from "@knotebook/shared";
+import { CHAT_QUERY_ROOT } from "./ai-chat-status";
 import { api } from "./client";
 
-/** All three keys share the `["admin-ai"]` prefix that `invalidateAdminAi` relies on. */
+/** All the keys share the `["admin-ai"]` prefix that `invalidateAdminAi` relies on. */
 export const ADMIN_AI_PROVIDERS_QUERY_KEY = ["admin-ai", "providers"] as const;
 export const ADMIN_AI_MODELS_QUERY_KEY = ["admin-ai", "models"] as const;
 export const ADMIN_AI_ACTIONS_QUERY_KEY = ["admin-ai", "actions"] as const;
+export const ADMIN_AI_CHAT_SETTINGS_QUERY_KEY = ["admin-ai", "chat-settings"] as const;
 
 export function useAdminAiProviders(): UseQueryResult<AdminAiProviderDto[]> {
   return useQuery({
@@ -31,6 +33,26 @@ export function useAdminAiActions(): UseQueryResult<AdminAiActionDto[]> {
   return useQuery({
     queryKey: ADMIN_AI_ACTIONS_QUERY_KEY,
     queryFn: () => api<{ actions: AdminAiActionDto[] }>("/api/admin/ai/actions").then((body) => body.actions),
+  });
+}
+
+export function useAdminAiChatSettings(): UseQueryResult<AiChatSettingsDto> {
+  return useQuery({
+    queryKey: ADMIN_AI_CHAT_SETTINGS_QUERY_KEY,
+    queryFn: () => api<AiChatSettingsDto>("/api/admin/ai/chat/settings"),
+  });
+}
+
+/** The chat status and conversation queries are keyed per user under one root; they follow the switch without a reload. */
+export function usePatchAiChatSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<AiChatSettingsDto>) =>
+      api<AiChatSettingsDto>("/api/admin/ai/chat/settings", { method: "PATCH", body: JSON.stringify(body) }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(ADMIN_AI_CHAT_SETTINGS_QUERY_KEY, updated);
+      void queryClient.invalidateQueries({ queryKey: [CHAT_QUERY_ROOT] });
+    },
   });
 }
 

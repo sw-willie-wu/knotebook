@@ -1,0 +1,283 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AI_CHAT_SSE_EVENTS,
+  type ChatConversationDto,
+  type ChatConversationEvent,
+  type ChatConversationSummaryDto,
+  type ChatDeltaEvent,
+  type ChatEndCode,
+  type ChatEndEvent,
+  type ChatMessageStatus,
+  type ChatStatusDto,
+  type ChatToolDisplay,
+  type ChatToolEvent,
+  type NoteReferenceDto,
+} from "@knotebook/shared";
+import { chatKeys, useChatQueryRetry } from "@/api/ai-chat-status";
+import { api, ApiFail } from "@/api/client";
+import type { ReferenceTargetBody } from "@/api/references";
+import { readSseFrames } from "@/api/sse-frame";
+
+const BASE = "/api/ai/chat";
+const conversationPath = (id: string) => `${BASE}/conversations/${encodeURIComponent(id)}`;
+const referencesPath = (id: string) => `${conversationPath(id)}/references`;
+
+export function fetchConversations(signal?: AbortSignal): Promise<ChatConversationSummaryDto[]> {
+  return api<{ conversations: ChatConversationSummaryDto[] }>(`${BASE}/conversations`, { signal }).then((body) => body.conversations);
+}
+
+export function createConversation(): Promise<{ id: string }> {
+  return api<{ id: string }>(`${BASE}/conversations`, { method: "POST", body: JSON.stringify({}) });
+}
+
+export function fetchConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
+  return api<ChatConversationDto>(conversationPath(id), { signal });
+}
+
+export function deleteConversation(id: string): Promise<void> {
+  return api<void>(conversationPath(id), { method: "DELETE" });
+}
+
+export function fetchConversationReferences(id: string, signal?: AbortSignal): Promise<NoteReferenceDto[]> {
+  return api<{ references: NoteReferenceDto[] }>(referencesPath(id), { signal }).then((body) => body.references);
+}
+
+/** The server takes only notes; anything else is answered 400. */
+export function addConversationReferences(id: string, targets: ReferenceTargetBody[]): Promise<NoteReferenceDto[]> {
+  return api<{ references: NoteReferenceDto[] }>(referencesPath(id), { method: "POST", body: JSON.stringify({ targets }) }).then(
+    (body) => body.references,
+  );
+}
+
+export function removeConversationReference(id: string, referenceId: string): Promise<void> {
+  return api<void>(`${referencesPath(id)}/${encodeURIComponent(referenceId)}`, { method: "DELETE" });
+}
+
+export function useConversationsQuery(userId: string, options: { enabled?: boolean } = {}) {
+  const retry = useChatQueryRetry();
+  return useQuery<ChatConversationSummaryDto[], ApiFail>({
+    queryKey: chatKeys.conversations(userId),
+    queryFn: ({ signal }) => fetchConversations(signal),
+    enabled: options.enabled ?? true,
+    retry,
+  });
+}
+
+export function useConversationQuery(userId: string, id: string, options: { enabled?: boolean } = {}) {
+  const retry = useChatQueryRetry();
+  return useQuery<ChatConversationDto, ApiFail>({
+    queryKey: chatKeys.conversation(userId, id),
+    queryFn: ({ signal }) => fetchConversation(id, signal),
+    enabled: options.enabled ?? true,
+    retry,
+  });
+}
+
+export function useConversationReferencesQuery(userId: string, id: string, options: { enabled?: boolean } = {}) {
+  const retry = useChatQueryRetry();
+  return useQuery<NoteReferenceDto[], ApiFail>({
+    queryKey: chatKeys.references(userId, id),
+    queryFn: ({ signal }) => fetchConversationReferences(id, signal),
+    enabled: options.enabled ?? true,
+    retry,
+  });
+}
+
+export function useCreateConversationMutation(userId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<{ id: string }, ApiFail, void>({
+    mutationFn: () => createConversation(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) }),
+  });
+}
+
+export function useDeleteConversationMutation(userId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<void, ApiFail, string>({
+    mutationFn: (id) => deleteConversation(id),
+    onSuccess: async (_data, id) => {
+      queryClient.removeQueries({ queryKey: chatKeys.conversation(userId, id) });
+      queryClient.removeQueries({ queryKey: chatKeys.references(userId, id) });
+      await queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) });
+    },
+  });
+}
+
+export function useAddConversationReferencesMutation(userId: string, id: string) {
+  const queryClient = useQueryClient();
+  return useMutation<NoteReferenceDto[], ApiFail, ReferenceTargetBody[]>({
+    mutationFn: (targets) => addConversationReferences(id, targets),
+    onSuccess: async (references) => {
+      queryClient.setQueryData(chatKeys.references(userId, id), references);
+      // The note-search keys sit under this one, so their `referenced` marks are refetched too.
+      await queryClient.invalidateQueries({ queryKey: chatKeys.references(userId, id) });
+    },
+  });
+}
+
+export function useRemoveConversationReferenceMutation(userId: string, id: string) {
+  const queryClient = useQueryClient();
+  return useMutation<void, ApiFail, string>({
+    mutationFn: (referenceId) => removeConversationReference(id, referenceId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.references(userId, id) }),
+  });
+}
+
+export type ChatStreamEvent =
+  | { type: "conversation"; data: ChatConversationEvent }
+  | { type: "delta"; data: ChatDeltaEvent }
+  | { type: "tool"; data: ChatToolEvent }
+  | { type: "end"; data: ChatEndEvent };
+
+/** A refusal before the stream started; `reason` is set only with `ai_chat_unavailable`. */
+export class ChatSendFail extends ApiFail {
+  reason?: ChatStatusDto["reason"];
+}
+
+const STATUS_REASONS: ReadonlySet<string> = new Set<NonNullable<ChatStatusDto["reason"]>>(["no_model", "anthropic_only", "not_checked", "reading_unavailable"]);
+const MESSAGE_STATUSES: ReadonlySet<string> = new Set<ChatMessageStatus>(["complete", "stopped", "error"]);
+const END_CODES: ReadonlySet<string> = new Set<ChatEndCode>([
+  "step_limit",
+  "time_limit",
+  "idle_timeout",
+  "answer_limit",
+  "upstream_length",
+  "aborted",
+  "upstream_error",
+  "empty_answer",
+  "provider_unavailable",
+  "too_many_requests",
+  "save_failed",
+  "internal",
+]);
+const FAILED_REASONS: ReadonlySet<string> = new Set<string>([
+  "not_found",
+  "too_many_requests",
+  "invalid_arguments",
+  "budget_exhausted",
+  "unknown_tool",
+  "internal",
+  "section_not_found",
+]);
+const ATTACHMENT_REASONS: ReadonlySet<string> = new Set<string>(["pending", "unsupported", "failed"]);
+
+type Fields = Record<string, unknown>;
+const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
+
+function sendFail(status: number, body: unknown): ChatSendFail {
+  const error = isObject(body) ? body.error : undefined;
+  if (!isObject(error) || !isStr(error.code) || !isStr(error.message)) {
+    return new ChatSendFail(status, "internal", "Unexpected error response from server");
+  }
+  const fail = new ChatSendFail(status, error.code, error.message);
+  if (isStr(error.reason) && STATUS_REASONS.has(error.reason)) fail.reason = error.reason as ChatStatusDto["reason"];
+  return fail;
+}
+
+function isReferenceCounts(d: Fields): boolean {
+  return isCount(d.notes) && isCount(d.files) && isCount(d.links) && isCount(d.inaccessible) && isBool(d.more);
+}
+
+/** The step list renders these fields as they are, so a display of an unknown kind or shape is dropped rather than shown half-filled. */
+function isToolDisplay(d: unknown): d is ChatToolDisplay {
+  if (!isObject(d)) return false;
+  switch (d.kind) {
+    case "conversation_references":
+      return isReferenceCounts(d);
+    case "search":
+      return isStr(d.query) && isCount(d.count);
+    case "list":
+      return isCount(d.count);
+    case "outline":
+    case "section":
+      return isStr(d.noteId) && isStr(d.title);
+    case "sections":
+      return isStr(d.noteId) && isStr(d.title) && isCount(d.count);
+    case "references":
+      return isStr(d.noteId) && isStr(d.title) && isReferenceCounts(d);
+    case "attachment":
+      return (
+        isStr(d.noteId) &&
+        isStr(d.title) &&
+        isStr(d.fileName) &&
+        isBool(d.readable) &&
+        (d.reason === undefined || (isStr(d.reason) && ATTACHMENT_REASONS.has(d.reason)))
+      );
+    case "failed":
+      return isStr(d.reason) && FAILED_REASONS.has(d.reason);
+    default:
+      return false;
+  }
+}
+
+function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
+  if (!isObject(d)) return null;
+  switch (event) {
+    case AI_CHAT_SSE_EVENTS.conversation:
+      return isStr(d.id) && (d.title === null || isStr(d.title)) && isStr(d.userMessageId)
+        ? { type: "conversation", data: { id: d.id, title: d.title, userMessageId: d.userMessageId } }
+        : null;
+    case AI_CHAT_SSE_EVENTS.delta:
+      return isCount(d.step) && isStr(d.text) ? { type: "delta", data: { step: d.step, text: d.text } } : null;
+    case AI_CHAT_SSE_EVENTS.tool:
+      return isCount(d.step) && isToolDisplay(d.display) ? { type: "tool", data: { step: d.step, display: d.display } } : null;
+    case AI_CHAT_SSE_EVENTS.end: {
+      // `code` is left out, never null, when the answer is complete.
+      if (!(d.messageId === null || isStr(d.messageId)) || !isStr(d.status) || !MESSAGE_STATUSES.has(d.status)) return null;
+      if (d.code !== undefined && !(isStr(d.code) && END_CODES.has(d.code))) return null;
+      const data: ChatEndEvent = { messageId: d.messageId, status: d.status as ChatMessageStatus };
+      if (d.code !== undefined) data.code = d.code as ChatEndCode;
+      return { type: "end", data };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Resolves "ended" after an `end` event, "closed" when the stream closes without one. Throws ChatSendFail before the stream starts;
+ * an abort rejects with the signal's error.
+ * Not `api()`: a 2xx response is an event stream. Sets what `api()` would: `Content-Type: application/json` (else the server's
+ * CSRF hook answers 415) and `credentials: "include"`.
+ */
+export async function streamChatQuestion(o: {
+  conversationId: string;
+  question: string;
+  signal: AbortSignal;
+  onEvent: (e: ChatStreamEvent) => void;
+}): Promise<"ended" | "closed"> {
+  const response = await fetch(`${BASE}/questions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    signal: o.signal,
+    body: JSON.stringify({ conversation_id: o.conversationId, question: o.question }),
+  });
+  if (!response.ok) {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      body = undefined;
+    }
+    throw sendFail(response.status, body);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "closed";
+  try {
+    const result = await readSseFrames(reader, (frame) => {
+      const event = toStreamEvent(frame.event, frame.data);
+      if (event === null) return false;
+      o.onEvent(event);
+      return event.type === "end";
+    });
+    return result === "stopped" ? "ended" : "closed";
+  } catch (err) {
+    // Left open, the response keeps the server answering a question nobody reads, and the next question gets chat_busy.
+    void reader.cancel().catch(() => undefined);
+    throw err;
+  }
+}

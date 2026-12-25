@@ -34,7 +34,7 @@ export function ReferenceCategory({
   children,
 }: {
   kind: ReferenceKind;
-  owner: Pick<ReferencesOwner, "fileHref">;
+  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel">;
   rows: NoteReferenceDto[];
   canEdit: boolean;
   isLibraryMember: boolean;
@@ -81,7 +81,7 @@ export function ReferenceCategory({
           {name}{" "}
           <span className="rounded-full bg-card px-[7px] text-[11px] font-semibold leading-[18px] tracking-normal text-brand-on-soft">{rows.length}</span>
         </button>
-        {canEdit && kind === "note" && button(t("references.pickNotes"), <PickList className={icon} />, actions.onPickNotes)}
+        {canEdit && kind === "note" && button(owner.pickNotesLabel ?? t("references.pickNotes"), <PickList className={icon} />, actions.onPickNotes)}
         {canEdit && kind === "file" && button(t("references.upload"), <UploadTray className={icon} />, actions.onUpload)}
         {canEdit && kind === "link" && button(t("references.addLink"), <Plus aria-hidden="true" className={icon} />, actions.onAddLink)}
         {canEdit && isLibraryMember && kind !== "note" && button(t("references.pickFromLibrary"), <PickList className={icon} />, actions.onPickFromLibrary && (() => actions.onPickFromLibrary!(kind)))}

@@ -716,6 +716,14 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Answers can get details slightly wrong, such as the end of a range of numbers; check them against the cited section.](./known-limitations/ai.md)
 - [Models that reason at length can take two to three and a half minutes to summarize five or more notes, and a longer summary can reach Time per question (240 seconds by default, in Site admin → Site limits) before an answer is written; raising that limit lets it finish.](./known-limitations/ai.md)
 - [When Conversations per person is lowered below how many conversations someone has, their list shows only the newest.](./known-limitations/ai.md)
+- [Copying an AI chat answer and pasting it into a note turns its images and links into real ones.](./known-limitations/ai.md)
+- [Only a Markdown link or a path standing on its own makes a link to a note in an AI chat answer.](./known-limitations/ai.md)
+- [A link in an AI chat answer can point to any note you can read, and its text can say something else.](./known-limitations/ai.md)
+- [Copying an AI chat answer can break a link written in a less common Markdown form.](./known-limitations/ai.md)
+- [The lines that say what chat read while it worked aren't stored.](./known-limitations/ai.md)
+- [After another tab signs in as someone else, this tab's chat data can be filed under the previous account.](./known-limitations/ai.md)
+- [With the sidebar at its narrowest, the seven tab buttons are each about 26 px wide.](./known-limitations/ai.md)
+- [If the References panel on the chat page fails, the page can reload, and an answer still being written stops.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

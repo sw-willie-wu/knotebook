@@ -126,6 +126,9 @@ function defaultGetHandlers(
     if (url === "/api/admin/ai/actions" && method === "GET") {
       return fakeResponse({ ok: true, status: 200, json: () => Promise.resolve({ actions }) });
     }
+    if (url === "/api/admin/ai/chat/settings" && method === "GET") {
+      return fakeResponse({ ok: true, status: 200, json: () => Promise.resolve({ enabled: false, retentionDays: null }) });
+    }
     return null;
   };
 }
@@ -178,6 +181,21 @@ describe("SettingsAiSection (provider / model / action three-layer CRUD)", () =>
     await clickOutside();
     expect(screen.getByRole("dialog", { name: dialog })).toBeInTheDocument();
     expect(within(dlg).getAllByRole("textbox")[0]).toHaveValue("KEEP-ME");
+  });
+
+  it("shows the AI chat group after the actions table", async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      const res = defaultGetHandlers()(url, method);
+      if (res) return Promise.resolve(res);
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    });
+    renderSection(fetchMock);
+    const chat = await screen.findByRole("region", { name: "AI chat" });
+    const actions = screen.getByRole("heading", { name: "Actions" });
+    expect(await within(chat).findByRole("switch", { name: "Turn on AI chat" })).toBeInTheDocument();
+    expect(actions.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("three-layer list renders: providers / embedded models / actions", async () => {
