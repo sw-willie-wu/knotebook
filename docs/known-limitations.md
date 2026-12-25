@@ -659,7 +659,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 ## AI actions in the editor
 
-[AI actions in the editor](./known-limitations/ai.md): AI providers and their keys, the built-in and custom AI actions, and the AI box.
+[AI actions in the editor](./known-limitations/ai.md): AI providers and their keys, the built-in and custom AI actions, the AI box, and the chat capability check.
 
 - [An administrator can still obtain AI provider API keys, just not silently.](./known-limitations/ai.md)
 - [An error response from the AI provider is written to the server log, and a gateway that echoes credentials in it puts them there.](./known-limitations/ai.md)
@@ -684,6 +684,11 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [The AI box offers to save a typed instruction only while its result is shown.](./known-limitations/ai.md)
 - [The dialog that edits a saved AI action closes, and what you typed is lost, if your saved actions can't be loaded again while it is open.](./known-limitations/ai.md)
 - [If the code for the save dialog fails to download, a result you haven't applied yet is lost.](./known-limitations/ai.md)
+- [The chat capability check isn't re-run on its own.](./known-limitations/ai.md)
+- [The chat capability check doesn't test the model's context size.](./known-limitations/ai.md)
+- [A model that sometimes glues a marker onto a tool's name can fail one chat capability check and pass the next.](./known-limitations/ai.md)
+- [A "not supported" or "couldn't tell" that comes from the model's own answer leaves nothing in the server log.](./known-limitations/ai.md)
+- [Behind a reverse proxy with a 60-second read timeout, a chat capability check that runs to its limit shows an error even though its result may still be stored.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

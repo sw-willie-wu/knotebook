@@ -53,6 +53,7 @@ const MODEL_A1: AdminAiModelDto = {
   isDefault: true,
   enabled: true,
   createdAt: "2026-01-01T00:00:00.000Z",
+  toolCheck: null,
 };
 
 const MODEL_B1: AdminAiModelDto = {
@@ -64,6 +65,7 @@ const MODEL_B1: AdminAiModelDto = {
   isDefault: false,
   enabled: true,
   createdAt: "2026-01-01T00:00:00.000Z",
+  toolCheck: null,
 };
 
 const ACTION_BUILTIN: AdminAiActionDto = {
@@ -942,6 +944,14 @@ describe("AI settings tables (#3)", () => {
     expect(table.style.getPropertyValue("--kb-table-cols")).toBe("minmax(14ch,1fr) max-content minmax(14ch,1.5fr) minmax(14ch,1fr) 6.5rem 3.5rem");
   });
 
+  it("the models action track fits the row's buttons: three for an OpenAI-compatible provider, two for an Anthropic one", async () => {
+    renderSection(stubDefault());
+    const openAi = await screen.findByRole("table", { name: `Models – ${PROVIDER_B.name}` });
+    const anthropic = screen.getByRole("table", { name: `Models – ${PROVIDER_A.name}` });
+    expect(openAi.style.getPropertyValue("--kb-table-cols")).toMatch(/ 6\.5rem 3\.5rem$/);
+    expect(anthropic.style.getPropertyValue("--kb-table-cols")).toMatch(/ 4\.25rem 3\.5rem$/);
+  });
+
   it("provider detail row: right after the data row, named \"<name> details\", containing the key note and the model sub-table \"Models - <name>\" (nested: no scroll box of its own; title Models + Add model; sub-table row name = model name, subtitle modelId, Edit / Delete, switch \"Enabled <model name>\")", async () => {
     renderSection(stubDefault());
     const dataRow = await screen.findByRole("row", { name: PROVIDER_B.name });
@@ -954,8 +964,14 @@ describe("AI settings tables (#3)", () => {
     expect(within(details).getByRole("button", { name: "Add model" })).toBeInTheDocument();
     const modelRow = within(models).getByRole("row", { name: MODEL_B1.displayName });
     expect(within(modelRow).getByText(MODEL_B1.modelId)).toBeInTheDocument();
-    expect(buttonNames(modelRow)).toEqual(["Edit", "Delete"]);
+    expect(buttonNames(modelRow)).toEqual([`Check chat support: ${MODEL_B1.displayName}`, "Edit", "Delete"]);
     expect(within(modelRow).getByRole("switch", { name: `Enabled ${MODEL_B1.displayName}` })).toBeInTheDocument();
+
+    const anthropicModels = screen.getByRole("table", { name: `Models – ${PROVIDER_A.name}` });
+    const anthropicRow = within(anthropicModels).getByRole("row", { name: MODEL_A1.displayName });
+    expect(buttonNames(anthropicRow)).toEqual(["Edit", "Delete"]);
+    expect(within(anthropicRow).getByText("Chat works only with OpenAI-compatible providers")).toBeInTheDocument();
+    expect(within(anthropicRow).queryByText("Chat: not checked")).toBeNull();
   });
 
   it("the in-page \"Add provider\", \"Add model\", \"Add action\" buttons are not solid buttons", async () => {
@@ -1064,5 +1080,247 @@ describe("AI settings tables (#3)", () => {
     expect(await within(details(PROVIDER_A)).findByText("Connection succeeded.")).toHaveAttribute("role", "status");
     expect(within(details(PROVIDER_B)).queryByText("Connection succeeded.")).toBeNull();
     expect(within(details(PROVIDER_B)).getByRole("alert")).toHaveTextContent(FAIL);
+  });
+});
+
+describe("AI settings: checking a model's chat support", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    dismissAllToasts();
+  });
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    await i18n.changeLanguage("en");
+  });
+
+  const CHECKED_AT = "2026-12-20T08:30:00.000Z";
+  const LATER = "2026-12-21T09:45:00.000Z";
+  const MODEL_B2: AdminAiModelDto = { ...MODEL_B1, id: "77777777-7777-7777-7777-777777777777", modelId: "qwen", displayName: "Qwen" };
+  const CHECK_URL = (model: AdminAiModelDto) => `/api/admin/ai/models/${model.id}/tool-check`;
+  const RETRY_HINT = "Check again. If the model service refused the request, the server log has its reply.";
+
+  /** `models` is what each models GET answers, in order; past the end the GET never resolves, so a row only changes from the POST response. */
+  function stubCheck(models: AdminAiModelDto[][], onPost: (url: string) => Promise<Response>) {
+    let modelGets = 0;
+    const posts: string[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === "/api/admin/ai/models" && method === "GET") {
+        const answer = models[modelGets++];
+        if (answer === undefined) return new Promise<Response>(() => {});
+        return Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve({ models: answer }) }));
+      }
+      const res = defaultGetHandlers({ actions: [] })(url, method);
+      if (res) return Promise.resolve(res);
+      if (method === "POST" && url.endsWith("/tool-check")) {
+        posts.push(url);
+        return onPost(url);
+      }
+      throw new Error(`unexpected fetch: ${method} ${url}`);
+    });
+    return { fetchMock, posts, modelGets: () => modelGets };
+  }
+
+  const modelRow = async (model: AdminAiModelDto) => {
+    const table = await screen.findByRole("table", { name: `Models – ${PROVIDER_B.name}` });
+    return within(table).getByRole("row", { name: model.displayName });
+  };
+  const checkButton = (row: HTMLElement, model: AdminAiModelDto) =>
+    within(row).getByRole("button", { name: `Check chat support: ${model.displayName}` });
+  const resultLine = (row: HTMLElement) => within(row).getAllByRole("status")[0];
+  /** `toHaveTextContent` collapses the element's whitespace, and some locales put a narrow no-break space before AM/PM. */
+  const shownTime = (iso: string, language = "en") =>
+    new Date(iso).toLocaleString(language, { dateStyle: "short", timeStyle: "short" }).replace(/\s+/g, " ");
+  const ok = (body: unknown) => Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve(body) }));
+  const fail = (status: number, code: string, message: string) =>
+    Promise.resolve(fakeResponse({ ok: false, status, json: () => Promise.resolve({ error: { code, message } }) }));
+
+  it("never checked: the row says so and offers the check; nothing is sent until the button is pressed", async () => {
+    const { fetchMock, posts } = stubCheck([[MODEL_A1, MODEL_B1]], () => ok({}));
+    renderSection(fetchMock);
+    const row = await modelRow(MODEL_B1);
+    expect(resultLine(row)).toHaveTextContent(/^Chat: not checked$/);
+    expect(checkButton(row, MODEL_B1)).toBeEnabled();
+    expect(within(row).queryByText(RETRY_HINT)).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it.each([
+    { result: "supported" as const, text: "Chat: supported", hint: false },
+    { result: "unsupported" as const, text: "Chat: not supported", hint: true },
+    { result: "inconclusive" as const, text: "Chat: couldn't tell", hint: true },
+  ])("result $result: the sentence and when it was checked; the retry hint only when it isn't supported", async ({ result, text, hint }) => {
+    const model = { ...MODEL_B1, toolCheck: { result, checkedAt: CHECKED_AT, stale: false } };
+    const { fetchMock } = stubCheck([[MODEL_A1, model]], () => ok({}));
+    renderSection(fetchMock);
+    const row = await modelRow(model);
+    expect(resultLine(row)).toHaveTextContent(`${text} · ${shownTime(CHECKED_AT)}`);
+    expect(within(resultLine(row)).getByText(shownTime(CHECKED_AT)).tagName).toBe("TIME");
+    expect(within(resultLine(row)).getByText(shownTime(CHECKED_AT))).toHaveAttribute("datetime", CHECKED_AT);
+    if (hint) expect(within(row).getByText(RETRY_HINT)).toBeInTheDocument();
+    else expect(within(row).queryByText(RETRY_HINT)).toBeNull();
+  });
+
+  it("a stale result says the settings changed, and still shows the last result and its time on a line of its own", async () => {
+    const model = { ...MODEL_B1, toolCheck: { result: "unsupported" as const, checkedAt: CHECKED_AT, stale: true } };
+    const { fetchMock } = stubCheck([[MODEL_A1, model]], () => ok({}));
+    renderSection(fetchMock);
+    const row = await modelRow(model);
+    expect(resultLine(row)).toHaveTextContent(/^Chat: settings changed, check again$/);
+    const last = within(row).getByText((_, element) => element?.tagName === "P" && element.textContent === `Chat: not supported · ${shownTime(CHECKED_AT)}`);
+    expect(resultLine(row).contains(last)).toBe(false);
+    expect(within(row).queryByText(RETRY_HINT)).toBeNull();
+  });
+
+  it("checking: the button is disabled for the whole request and a second click sends nothing; the row's other controls and other rows stay usable; the result then shows in place before the list comes back", async () => {
+    let answer: (res: Response) => void = () => {};
+    const { fetchMock, posts, modelGets } = stubCheck([[MODEL_A1, MODEL_B1, { ...MODEL_B2, providerId: PROVIDER_B.id }]], () => new Promise((resolve) => (answer = resolve)));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    renderSection(fetchMock, queryClient);
+    const row = await modelRow(MODEL_B1);
+
+    fireEvent.click(checkButton(row, MODEL_B1));
+    fireEvent.click(checkButton(row, MODEL_B1));
+    const checking = await within(row).findByText("Checking chat support…");
+    expect(checking).toHaveAttribute("role", "status");
+    expect(checkButton(row, MODEL_B1)).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "Edit" })).toBeEnabled();
+    expect(within(row).getByRole("button", { name: "Delete" })).toBeEnabled();
+    expect(within(row).getByRole("switch", { name: `Enabled ${MODEL_B1.displayName}` })).toBeEnabled();
+    expect(checkButton(await modelRow(MODEL_B2), MODEL_B2)).toBeEnabled();
+    expect(within(await modelRow(MODEL_B2)).queryByText("Checking chat support…")).toBeNull();
+    expect(resultLine(row)).toHaveTextContent(/^Chat: not checked$/);
+    expect(posts).toEqual([CHECK_URL(MODEL_B1)]);
+    expect(invalidateSpy).not.toHaveBeenCalled();
+
+    answer(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve({ result: "supported", checkedAt: LATER }) }));
+    await waitFor(() => expect(resultLine(row)).toHaveTextContent(`Chat: supported · ${shownTime(LATER)}`));
+    expect(within(row).queryByText("Checking chat support…")).toBeNull();
+    expect(within(row).queryByRole("alert")).toBeNull();
+    expect(checkButton(row, MODEL_B1)).toBeEnabled();
+    expect(resultLine(await modelRow(MODEL_B2))).toHaveTextContent(/^Chat: not checked$/);
+    await waitFor(() => expect(modelGets()).toBe(2));
+    const keys = invalidateSpy.mock.calls.map(([arg]) => (arg as { queryKey: unknown[] }).queryKey);
+    expect(keys).toContainEqual(["admin-ai"]);
+    expect(posts).toEqual([CHECK_URL(MODEL_B1)]);
+  });
+
+  it("the refetched list replaces the shown result: a check whose model was edited meanwhile shows as stale", async () => {
+    const stale = { ...MODEL_B1, toolCheck: { result: "supported" as const, checkedAt: LATER, stale: true } };
+    const { fetchMock } = stubCheck([[MODEL_A1, MODEL_B1], [MODEL_A1, stale]], () => ok({ result: "supported", checkedAt: LATER }));
+    renderSection(fetchMock);
+    const row = await modelRow(MODEL_B1);
+    fireEvent.click(checkButton(row, MODEL_B1));
+    await waitFor(() => expect(resultLine(row)).toHaveTextContent(/^Chat: settings changed, check again$/));
+  });
+
+  it.each([
+    { name: "the key is rejected", status: 502, code: "upstream_error", message: "The AI provider rejected the API key.", shown: "The check failed: the model service returned an error or couldn't be reached. If it answered 401 or 403, check the API key." },
+    { name: "an upstream error, no answer or a timeout", status: 502, code: "upstream_error", message: "The AI provider returned an error, or couldn't be reached.", shown: "The check failed: the model service returned an error or couldn't be reached. If it answered 401 or 403, check the API key." },
+    { name: "the key can't be read", status: 503, code: "provider_unavailable", message: "This provider's API key can't be read. Enter the API key again in the admin settings.", shown: "AI provider is unavailable — ask an admin to re-enter the API key" },
+    { name: "the provider isn't OpenAI-compatible any more", status: 400, code: "invalid_body", message: "Chat works only with OpenAI-compatible providers.", shown: "Chat works only with OpenAI-compatible providers" },
+    { name: "the model is gone", status: 404, code: "not_found", message: "No AI model with that id.", shown: "We couldn't find what you were looking for." },
+  ])("failure when $name: an alert in the row, the stored result stays, the list is refetched, and the next check clears the alert", async ({ status, code, message, shown }) => {
+    const model = { ...MODEL_B1, toolCheck: { result: "supported" as const, checkedAt: CHECKED_AT, stale: false } };
+    let calls = 0;
+    const { fetchMock, modelGets } = stubCheck([[MODEL_A1, model], [MODEL_A1, model]], () => (calls++ === 0 ? fail(status, code, message) : new Promise(() => {})));
+    renderSection(fetchMock);
+    const row = await modelRow(model);
+    fireEvent.click(checkButton(row, model));
+    await waitFor(() => expect(within(row).getByRole("alert")).toHaveTextContent(new RegExp(`^${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)));
+    expect(within(row).queryByText("Checking chat support…")).toBeNull();
+    expect(resultLine(row)).toHaveTextContent(`Chat: supported · ${shownTime(CHECKED_AT)}`);
+    expect(checkButton(row, model)).toBeEnabled();
+    await waitFor(() => expect(modelGets()).toBe(2));
+
+    fireEvent.click(checkButton(row, model));
+    expect(await within(row).findByText("Checking chat support…")).toBeInTheDocument();
+    expect(within(row).queryByRole("alert")).toBeNull();
+  });
+
+  it("a check that fails without reaching the server shows the general error", async () => {
+    const { fetchMock } = stubCheck([[MODEL_A1, MODEL_B1]], () => Promise.reject(new TypeError("Failed to fetch")));
+    renderSection(fetchMock);
+    const row = await modelRow(MODEL_B1);
+    fireEvent.click(checkButton(row, MODEL_B1));
+    await waitFor(() => expect(within(row).getByRole("alert")).toHaveTextContent(/^An unexpected error occurred\.$/));
+  });
+
+  it("a failure mounts a new alert rather than turning the checking line into one", async () => {
+    let answer: (res: Response) => void = () => {};
+    const { fetchMock } = stubCheck([[MODEL_A1, MODEL_B1]], () => new Promise((resolve) => (answer = resolve)));
+    renderSection(fetchMock);
+    const row = await modelRow(MODEL_B1);
+    fireEvent.click(checkButton(row, MODEL_B1));
+    const checking = await within(row).findByText("Checking chat support…");
+    answer(fakeResponse({ ok: false, status: 502, json: () => Promise.resolve({ error: { code: "upstream_error", message: "x" } }) }));
+    const alert = await within(row).findByRole("alert");
+    expect(alert).not.toBe(checking);
+    expect(checking.isConnected).toBe(false);
+  });
+
+  it("checks on two rows at once keep their own state", async () => {
+    const answers: ((res: Response) => void)[] = [];
+    const b2 = { ...MODEL_B2, providerId: PROVIDER_B.id };
+    const { fetchMock } = stubCheck([[MODEL_A1, MODEL_B1, b2]], () => new Promise((resolve) => answers.push(resolve)));
+    renderSection(fetchMock);
+    const row1 = await modelRow(MODEL_B1);
+    const row2 = await modelRow(b2);
+    fireEvent.click(checkButton(row1, MODEL_B1));
+    fireEvent.click(checkButton(row2, b2));
+    await within(row2).findByText("Checking chat support…");
+    expect(within(row1).getByText("Checking chat support…")).toBeInTheDocument();
+
+    answers[1](fakeResponse({ ok: false, status: 502, json: () => Promise.resolve({ error: { code: "upstream_error", message: "x" } }) }));
+    await within(row2).findByRole("alert");
+    expect(within(row1).getByText("Checking chat support…")).toBeInTheDocument();
+
+    answers[0](fakeResponse({ ok: false, status: 503, json: () => Promise.resolve({ error: { code: "provider_unavailable", message: "x" } }) }));
+    await within(row1).findByRole("alert");
+    expect(within(row2).getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("leaving the page during a check: a late result still lands in the cached list, and nothing is refetched or logged", async () => {
+    let answer: (res: Response) => void = () => {};
+    const { fetchMock, modelGets } = stubCheck([[MODEL_A1, MODEL_B1], [MODEL_A1, MODEL_B1]], () => new Promise((resolve) => (answer = resolve)));
+    const consoleError = vi.spyOn(console, "error");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <SettingsAiSection />
+      </QueryClientProvider>,
+    );
+    const row = await modelRow(MODEL_B1);
+    fireEvent.click(checkButton(row, MODEL_B1));
+    await within(row).findByText("Checking chat support…");
+    view.unmount();
+
+    answer(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve({ result: "supported", checkedAt: LATER }) }));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(queryClient.getQueryData<AdminAiModelDto[]>(["admin-ai", "models"])?.find((m) => m.id === MODEL_B1.id)?.toolCheck).toEqual({
+      result: "supported",
+      checkedAt: LATER,
+      stale: false,
+    });
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(modelGets()).toBe(1);
+  });
+
+  it("Traditional Chinese: the button name, the states and the hint", async () => {
+    await i18n.changeLanguage("zh-TW");
+    const model = { ...MODEL_B1, toolCheck: { result: "inconclusive" as const, checkedAt: CHECKED_AT, stale: false } };
+    const { fetchMock } = stubCheck([[MODEL_A1, model]], () => ok({}));
+    renderSection(fetchMock);
+    const table = await screen.findByRole("table", { name: `模型 – ${PROVIDER_B.name}` });
+    const row = within(table).getByRole("row", { name: model.displayName });
+    expect(within(row).getByRole("button", { name: `檢查對話能力：${model.displayName}` })).toBeInTheDocument();
+    expect(resultLine(row)).toHaveTextContent(`對話：無法確定 · ${shownTime(CHECKED_AT, "zh-TW")}`);
+    expect(within(row).getByText("請再檢查一次。若是模型服務拒絕了請求，伺服器的 log 會記下它的回應。")).toBeInTheDocument();
+    const anthropic = screen.getByRole("table", { name: `模型 – ${PROVIDER_A.name}` });
+    expect(within(anthropic).getByText("對話只支援 OpenAI 相容類型")).toBeInTheDocument();
   });
 });

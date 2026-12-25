@@ -1,0 +1,10 @@
+: keepalive
+
+data: {"choices":[{"index":0,"delta":{"content":"a"},"finish_reason":null}]}
+
+: keepalive
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+

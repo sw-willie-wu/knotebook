@@ -13,7 +13,19 @@ vi.mock("@anthropic-ai/sdk", () => {
   return { default: ctorMock, __streamMock: streamMock, __ctorMock: ctorMock };
 });
 
-import { renderUserTemplate, streamAnthropic, streamOpenAiCompatible, UpstreamError } from "../../src/ai/upstream.js";
+import {
+  QUICK_AI_RESPONSE_MAX_BYTES,
+  readBoundedSseLines,
+  readErrorBody,
+  renderUserTemplate,
+  SSE_LINE_MAX_CHARS,
+  streamAnthropic,
+  streamOpenAiCompatible,
+  UPSTREAM_RESPONSE_MAX_BYTES,
+  UpstreamError,
+  UpstreamLineTooLongError,
+  UpstreamResponseTooLargeError,
+} from "../../src/ai/upstream.js";
 
 /** Splits text at a byte offset into two chunks, to simulate one SSE event line broken across a chunk boundary. */
 function chunkedTextStream(text: string, splitAt: number): ReadableStream<Uint8Array> {
@@ -163,6 +175,79 @@ describe("streamOpenAiCompatible", () => {
     });
 
     await expect(collect(handle.stream)).rejects.toBeTruthy();
+  });
+});
+
+function streamOf(parts: Uint8Array[], onPull?: () => void): ReadableStream<Uint8Array> {
+  let i = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      onPull?.();
+      if (i < parts.length) controller.enqueue(parts[i++]!);
+      else controller.close();
+    },
+  });
+}
+const enc = (s: string) => new TextEncoder().encode(s);
+
+describe("readBoundedSseLines", () => {
+  it("a line longer than the cap with no newline yet throws UpstreamLineTooLongError without reading further", async () => {
+    let pulls = 0;
+    const lines = readBoundedSseLines(streamOf([enc(`data: ${"x".repeat(SSE_LINE_MAX_CHARS)}`), enc("x"), enc("\n")], () => pulls++));
+    await expect(lines.next()).rejects.toBeInstanceOf(UpstreamLineTooLongError);
+    expect(pulls).toBeLessThanOrEqual(2);
+  });
+
+  it("a complete line longer than the cap throws too, even when its newline arrived in the same read", async () => {
+    await expect(readBoundedSseLines(streamOf([enc(`data: ${"x".repeat(SSE_LINE_MAX_CHARS)}\n\n`)])).next()).rejects.toBeInstanceOf(UpstreamLineTooLongError);
+  });
+
+  it("more than the per-response byte cap across many short lines throws UpstreamResponseTooLargeError as soon as the cap is passed", async () => {
+    const line = enc(`data: ${"y".repeat(1000)}\n\n`);
+    const needed = Math.ceil((UPSTREAM_RESPONSE_MAX_BYTES + 1) / line.byteLength);
+    let pulls = 0;
+    const parts = Array.from({ length: needed * 2 }, () => line);
+    const run = async () => {
+      const g = readBoundedSseLines(streamOf(parts, () => pulls++));
+      while (!(await g.next()).done) {
+        // drain
+      }
+    };
+    await expect(run()).rejects.toBeInstanceOf(UpstreamResponseTooLargeError);
+    expect(pulls).toBeLessThanOrEqual(needed + 2);
+  });
+
+  it("a UTF-8 character split across reads is decoded whole, and onRead fires once per read, not once per line", async () => {
+    const bytes = enc("data: 春雨\n\n");
+    let reads = 0;
+    const lines: string[] = [];
+    for await (const l of readBoundedSseLines(streamOf([bytes.slice(0, 7), bytes.slice(7, 8), bytes.slice(8)]), () => reads++)) lines.push(l);
+    expect(lines).toEqual(["data: 春雨", ""]);
+    expect(reads).toBe(3);
+  });
+
+  it("a caller-given byte cap replaces the default one", async () => {
+    const line = enc(`data: ${"y".repeat(1000)}\n\n`);
+    const parts = Array.from({ length: Math.ceil(UPSTREAM_RESPONSE_MAX_BYTES / line.byteLength) + 1 }, () => line);
+    const g = readBoundedSseLines(streamOf(parts), undefined, QUICK_AI_RESPONSE_MAX_BYTES);
+    let count = 0;
+    while (!(await g.next()).done) count += 1;
+    expect(count).toBe(parts.length * 2);
+  });
+});
+
+describe("readErrorBody", () => {
+  it("stops reading shortly after the log cap instead of reading an 8 MiB body", async () => {
+    let pulls = 0;
+    const chunk = enc("e".repeat(1024));
+    const parts = Array.from({ length: 8 * 1024 }, () => chunk);
+    const text = await readErrorBody(new Response(streamOf(parts, () => pulls++), { status: 500 }));
+    expect(text.endsWith("...(truncated)")).toBe(true);
+    expect(pulls).toBeLessThan(10);
+  });
+
+  it("a short body comes back unchanged", async () => {
+    expect(await readErrorBody(new Response("nope", { status: 400 }))).toBe("nope");
   });
 });
 

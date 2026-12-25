@@ -925,8 +925,12 @@ export const aiModels = pgTable("ai_models", {
   isDefault: boolean("is_default").notNull().default(false),
   enabled: boolean().notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  toolCheck: text("tool_check"),
+  toolCheckAt: timestamp("tool_check_at", { withTimezone: true }),
+  toolCheckFingerprint: text("tool_check_fingerprint"),
 }, t => [uniqueIndex("ai_models_provider_model_idx").on(t.providerId, t.modelId),
-        check("ai_models_purpose_chk", sql`${t.purpose} in ('chat','embedding')`)]);
+        check("ai_models_purpose_chk", sql`${t.purpose} in ('chat','embedding')`),
+        check("ai_models_tool_check_chk", sql`${t.toolCheck} is null or ${t.toolCheck} in ('supported','unsupported','inconclusive')`)]);
 
 export const aiActions = pgTable("ai_actions", {
   id: uuid().primaryKey().defaultRandom(),

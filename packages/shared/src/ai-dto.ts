@@ -30,6 +30,8 @@ export interface AdminAiProviderDto {
   createdAt: string;
 }
 
+export type ToolCheckResult = "supported" | "unsupported" | "inconclusive";
+
 export interface AdminAiModelDto {
   id: string;
   providerId: string;
@@ -39,6 +41,7 @@ export interface AdminAiModelDto {
   isDefault: boolean;
   enabled: boolean;
   createdAt: string;
+  toolCheck: { result: ToolCheckResult; checkedAt: string; stale: boolean } | null;
 }
 
 export interface AdminAiActionDto {
@@ -53,3 +56,28 @@ export interface AdminAiActionDto {
   builtin: boolean;
   kind: AiActionKind;
 }
+
+export type ChatMessageStatus = "complete" | "stopped" | "error";
+export type ChatEndCode =
+  | "step_limit"
+  | "time_limit"
+  | "idle_timeout"
+  | "answer_limit"
+  | "upstream_length"
+  | "aborted"
+  | "upstream_error"
+  | "empty_answer"
+  | "provider_unavailable"
+  | "too_many_requests"
+  | "save_failed"
+  | "internal";
+export type ChatFailedReason = "not_found" | "too_many_requests" | "invalid_arguments" | "budget_exhausted" | "unknown_tool" | "internal" | "section_not_found";
+export type ChatToolDisplay =
+  | { kind: "conversation_references"; notes: number; files: number; links: number; inaccessible: number; more: boolean }
+  | { kind: "search"; query: string; count: number }
+  | { kind: "list"; count: number }
+  | { kind: "outline" | "section"; noteId: string; title: string }
+  | { kind: "sections"; noteId: string; title: string; count: number }
+  | { kind: "references"; noteId: string; title: string; notes: number; files: number; links: number; inaccessible: number; more: boolean }
+  | { kind: "attachment"; noteId: string; title: string; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
+  | { kind: "failed"; reason: ChatFailedReason };
