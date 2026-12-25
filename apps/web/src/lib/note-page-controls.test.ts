@@ -17,6 +17,9 @@ describe("readOpenChat", () => {
     ["null", null],
     ["undefined", undefined],
     ["a string", ID],
+    ["an array", [ID]],
+    ["upper-case, not a UUID", { openChat: "NOT-A-UUID" }],
+    ["a UUID with a trailing newline", { openChat: `${ID}\n` }],
   ])("%s reads as absent", (_name, state) => {
     expect(readOpenChat(state)).toBeNull();
   });

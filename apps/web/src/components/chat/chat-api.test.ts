@@ -267,6 +267,16 @@ describe("chat query and mutation hooks", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("a note's list answered 404 is not retried even when the client retries", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(404, { error: { code: "not_found", message: "No note with that id." } }));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0 } } });
+    const { result } = renderHook(() => useNoteConversationsQuery("u1", NOTE), { wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error).toBeInstanceOf(ApiFail);
+    expect(result.current.error).toMatchObject({ status: 404, code: "not_found" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("creating a conversation from a note sends the note and refetches the sidebar's list and the note lists", async () => {
     const fetchMock = stubFetch(() => jsonResponse(201, { id: CID }));
     const queryClient = client();

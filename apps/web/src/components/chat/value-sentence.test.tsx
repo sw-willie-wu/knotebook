@@ -43,6 +43,12 @@ describe("plainSentenceWithValue", () => {
   it("wraps the cleaned value in first strong isolate and pop directional isolate", () => {
     expect(plainSentenceWithValue(en, "chat.panel.added", "title", RAW)).toBe(`Added ‹\u2068${CLEAN}\u2069› to this conversation's references.`);
   });
+
+  it("a value carrying its own isolates or line breaks can't end the isolate early", () => {
+    expect(plainSentenceWithValue(en, "chat.panel.added", "title", "a\u2069b\u2068c\u2066d\r\ne")).toBe(
+      `Added ‹\u2068abcde\u2069› to this conversation's references.`,
+    );
+  });
 });
 
 describe("sentenceNoteTitle", () => {
