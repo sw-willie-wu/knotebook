@@ -8,6 +8,7 @@ import { fetchNoteSearch } from "@/api/search";
 import { spaceItemFileUrl } from "@/api/space-items";
 import type { NoteCandidate, ReferencesOwner } from "@/components/references/owner";
 import { useChatHolder } from "@/lib/chat-holder";
+import type { OpenChatState } from "@/lib/note-page-controls";
 import { createPrecheckCtxProvider } from "@/uploads/precheck";
 import { useAddConversationReferencesMutation, useConversationReferencesQuery, useRemoveConversationReferenceMutation } from "./chat-api";
 
@@ -63,5 +64,6 @@ export function useChatReferencesOwner(conversationId: string): ReferencesOwner 
     fileHref: (itemId) => spaceItemFileUrl(itemId, null),
     pendingFor: null,
     pickNotesLabel: t("chat.references.pickNotes"),
+    noteLinkState: { openChat: conversationId } satisfies OpenChatState,
   };
 }

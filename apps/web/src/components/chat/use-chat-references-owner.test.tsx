@@ -186,6 +186,12 @@ describe("useChatReferencesOwner", () => {
     expect(within(dialog).getByText(i18n.t("references.picker.searchHint"))).toHaveTextContent(String(shown));
   });
 
+  it("a note row's link carries the conversation to the note", async () => {
+    const { owner } = renderOwner();
+    await screen.findByText("Alpha");
+    expect(owner().noteLinkState).toEqual({ openChat: CID });
+  });
+
   it("a file address carries no note", () => {
     const { owner } = renderOwner();
     expect(owner().fileHref("item-1")).toBe("/api/space-items/item-1/file");

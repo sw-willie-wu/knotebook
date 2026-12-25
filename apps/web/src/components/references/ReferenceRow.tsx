@@ -19,7 +19,7 @@ export function ReferenceRow({
   removeDisabled,
 }: {
   reference: NoteReferenceDto;
-  owner: Pick<ReferencesOwner, "fileHref">;
+  owner: Pick<ReferencesOwner, "fileHref" | "noteLinkState">;
   canEdit: boolean;
   onRemove: (refId: string) => void;
   removeDisabled: boolean;
@@ -42,7 +42,7 @@ export function ReferenceRow({
   } else if (reference.kind === "note") {
     main = reference.title;
     open = (
-      <Link to={reference.path} aria-label={t("references.open")} title={t("references.open")} className={OPEN_BUTTON}>
+      <Link to={reference.path} state={owner.noteLinkState} aria-label={t("references.open")} title={t("references.open")} className={OPEN_BUTTON}>
         <ExternalLink aria-hidden="true" className="h-[15px] w-[15px]" />
       </Link>
     );
