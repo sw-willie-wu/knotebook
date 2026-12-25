@@ -13,6 +13,7 @@ import { groupMatchesByNote, searchNotesForUser } from "../src/notes/search-quer
 import { ATTACHMENT_SOURCE } from "../src/notes/search-source.js";
 import type { Db } from "../src/db/index.js";
 import { explainJson, referenceItem, seedAttachmentWithText, seedLibraryFileWithText, segmentRowsRead } from "./reference-text-helpers.js";
+import { insertLibraryFile, seedItemExtraction } from "./extraction-helpers.js";
 
 type SearchExtra = { mode?: "all" | "any"; bodyOnly?: boolean; tagIds?: string[]; limit?: number; page?: { after: SearchPageKey | null } };
 const search = (db: Db, userId: string, terms: string[], includeAttachments: boolean, extra: SearchExtra = {}) =>
@@ -238,6 +239,36 @@ describe("referenced file text, several keywords", () => {
     const any = await search(db, alice.id, ["foreignword", "外文"], true, { mode: "any" });
     expect(Object.fromEntries(any.rows.map(r => [r.id, r.termHits]))).toEqual({ [mixed.id]: [true, false], [holder.id]: [false, true] });
   });
+
+  it("several keywords, one with trigrams and one without: only same-space files count, in all and any mode, with and without bodyOnly", async () => {
+    const { db } = await freshDb();
+    const alice = await seedUser(db);
+    const g = await seedGroup(db, "G", [{ userId: alice.id, role: "member" }]);
+    const groupFile = await seedLibraryFileWithText(db, { groupId: g.id }, [{ number: 1, text: "trigramword 二字" }], { fileName: "g.pdf" });
+    const personalFile = await seedLibraryFileWithText(db, { ownerId: alice.id }, [{ number: 1, text: "trigramword 二字" }], { fileName: "p.pdf" });
+    // Alice can read the group's library, yet her personal note gets nothing from the group's file, nor the group note from hers.
+    const crossPersonal = await seedIndexedNote(db, { ownerId: alice.id }, "cp", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, crossPersonal.id, groupFile);
+    const crossGroup = await seedIndexedNote(db, { groupId: g.id }, "cg", [{ id: "p", text: "nothing" }]);
+    await referenceItem(db, crossGroup.id, personalFile);
+    // A same-space file for one keyword, the note's own section for the other.
+    const split = await seedIndexedNote(db, { groupId: g.id }, "s", [{ id: "p", text: "二字 in the note" }]);
+    const splitFile = await seedLibraryFileWithText(db, { groupId: g.id }, [{ number: 1, text: "trigramword only" }], { fileName: "s.pdf" });
+    await referenceItem(db, split.id, splitFile);
+    // Both keywords in another space's file, one of them in a same-space file.
+    const partial = await seedIndexedNote(db, { ownerId: alice.id }, "pa", [{ id: "p", text: "nothing" }]);
+    const partialFile = await seedLibraryFileWithText(db, { ownerId: alice.id }, [{ number: 1, text: "only 二字" }], { fileName: "pa.pdf" });
+    await referenceItem(db, partial.id, partialFile);
+    await referenceItem(db, partial.id, groupFile);
+    for (const bodyOnly of [false, true]) {
+      const all = await search(db, alice.id, ["trigramword", "二字"], true, { bodyOnly });
+      expect(idsOf(all), `all ${bodyOnly}`).toEqual([split.id]);
+      expect(matchesOf(all, split.id), `all ${bodyOnly}`).toEqual(["note:0", `rt:${splitFile}:p1`]);
+      const any = await search(db, alice.id, ["trigramword", "二字"], true, { mode: "any", bodyOnly });
+      expect(Object.fromEntries(any.rows.map(r => [r.id, r.termHits])), `any ${bodyOnly}`).toEqual({ [split.id]: [true, true], [partial.id]: [false, true] });
+      expect(matchesOf(any, partial.id), `any ${bodyOnly}`).toEqual([`rt:${partialFile}:p1`]);
+    }
+  });
 });
 
 describe("referenced file text is read once per file, several keywords", () => {
@@ -400,6 +431,42 @@ describe("referenced file text matches", () => {
       expect(idsOf(r)).toEqual([...ids].sort());
       expect(r.matches).toHaveLength(60);
       for (const id of ids) expect(matchesOf(r, id), terms.join(" ")).toEqual([`rt:${file}:p1`, `rt:${file}:p2`, `rt:${file}:p3`]);
+    }
+  });
+
+  it("a note with its own section, an attachment and two files, one with five matching parts, shows the three the ordering rule picks, with their own text", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    // first sorts before second by item id, which orders the file-text rows of one note after keyword count and source.
+    const [first, second] = [
+      await insertLibraryFile(db, { ownerId: u.id }, { fileName: "x.pdf" }),
+      await insertLibraryFile(db, { ownerId: u.id }, { fileName: "y.pdf" }),
+    ].sort();
+    const firstText = (n: number) => (n >= 2 ? `cutword ${n} pairword first` : `cutword ${n} first`);
+    await seedItemExtraction(db, first!, { status: "done", segments: [1, 2, 3, 4, 5].map(n => ({ kind: "page" as const, number: n, text: firstText(n), label: "", source: "text_layer" as const })) });
+    await seedItemExtraction(db, second!, {
+      status: "done",
+      segments: [{ kind: "page", number: 1, text: "cutword pairword second", label: "", source: "text_layer" }, { kind: "page", number: 2, text: "cutword second", label: "", source: "text_layer" }],
+    });
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "n", [{ id: "a", text: "cutword in the note" }]);
+    const up = await seedAttachmentWithText(db, n.id, u.id, "cutword in the attachment");
+    await referenceItem(db, n.id, first!);
+    await referenceItem(db, n.id, second!);
+    const withText = (r: { matches: SearchMatchRow[] }) =>
+      r.matches.filter(m => m.note_id === n.id).map(m => `${shape(m)}|${m.win}|${m.body_len}`);
+    // One keyword: note sections, then attachments, then file text by item id and part; file names never get a turn.
+    for (const bodyOnly of [false, true]) {
+      expect(withText(await search(db, u.id, ["cutword"], true, { bodyOnly })), `one ${bodyOnly}`).toEqual([
+        "note:0|cutword in the note|19", `att:${up}:0|cutword in the attachment|25`, `rt:${first}:p1|cutword 1 first|15`,
+      ]);
+    }
+    // Two keywords: rows with both come first, then by part, so the first file's parts 2 to 4 beat its part 5, its part 1 and every row with one keyword.
+    for (const mode of ["all", "any"] as const) for (const bodyOnly of [false, true]) {
+      const r = await search(db, u.id, ["cutword", "pairword"], true, { mode, bodyOnly });
+      expect(idsOf(r), `${mode} ${bodyOnly}`).toEqual([n.id]);
+      expect(withText(r), `${mode} ${bodyOnly}`).toEqual([
+        `rt:${first}:p2|cutword 2 pairword first|24`, `rt:${first}:p3|cutword 3 pairword first|24`, `rt:${first}:p4|cutword 4 pairword first|24`,
+      ]);
     }
   });
 });

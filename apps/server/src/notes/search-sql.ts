@@ -209,6 +209,11 @@ function referencedFilesCte(db: DbOrTx, visible: VisibleNotesCte) {
 // file's text, referenced or not.
 const segmentFence = (t: string): SQL => (usesTrigramPath(t) ? sql`` : sql` offset 0`);
 
+// Uncorrelated and limited to the reader's files so that the cost follows what the reader can see: a correlated EXISTS
+// is hashed into a recheck of every matching part on the site.
+const fileTextInAny = (t: string, refItems: ReturnType<typeof referencedFilesCte>, refItemId: SQL): SQL =>
+  sql`${refItemId} in (select s."item_id" from ${spaceItemSegments} s where s."item_id" = any(array(select "item_id" from ${refItems})) and s."source" <> 'none' and ${bodyMatchesTerm(t, sql`s."text"`)})`;
+
 /**
  * The one-keyword statement on a site with the extractor. Visibility runs once in `visible`, and `ref_text_hits` tests
  * each distinct same-space file referenced by a visible note once: a per-note EXISTS can't become a hashed SubPlan (the
@@ -331,13 +336,13 @@ function matchSources(ids: string[], includeAttachments: boolean | undefined): S
   const noteRows = sql`select ${nss.noteId} as note_id, ${nss.sectionId} as section_id, ${nss.ord} as ord, ${nss.heading} as heading, ${nss.body} as body,
            0 as src_rank, ${nss.sourceKind} as source_kind, ${nss.sourceId} as source_id,
            null::text as att_name, null::text as att_mime, null::text as att_kind, null::integer as att_number, null::text as att_source,
-           null::uuid as ref_item_id, null::text as ref_name
+           null::uuid as ref_item_id, null::text as ref_name${includeAttachments === true ? sql`, ${nss.id} as row_id` : sql``}
     from ${nss}
     where ${inArray(nss.noteId, ids)} and ${nss.sourceKind} = 'note'`;
   const attachmentRows = sql`select ${nss.noteId}, ${nss.sectionId}, ${nss.ord}, ${nss.heading}, ${nss.body},
            1, ${nss.sourceKind}, ${nss.sourceId},
            ${uploads.fileName}, ${uploads.mime}, ${attachmentSegments.kind}, ${attachmentSegments.number}, ${attachmentSegments.source},
-           null::uuid, null::text
+           null::uuid, null::text, ${nss.id}
     from ${nss}
     inner join ${uploads} on ${uploads.id} = ${nss.sourceId} and ${uploads.noteId} = ${nss.noteId}
     inner join ${attachmentSegments} on ${attachmentSegments.uploadId} = ${nss.sourceId} and ${attachmentSegments.ord} = ${nss.ord}
@@ -345,7 +350,7 @@ function matchSources(ids: string[], includeAttachments: boolean | undefined): S
   const referenceRows = sql`select ${noteReferences.noteId}, ${REFERENCE_SECTION_ID}::text, 0, ''::text, ${spaceItems.fileName},
            ${sql.raw(includeAttachments === true ? "3" : "2")}, ${REFERENCE_MATCH_SOURCE}::text, null::uuid,
            null::text, null::text, null::text, null::integer, null::text,
-           ${spaceItems.id}, ${spaceItems.fileName}
+           ${spaceItems.id}, ${spaceItems.fileName}${includeAttachments === true ? sql`, null::bigint` : sql``}
     from ${noteReferences}
     inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
     inner join ${notes} on ${notes.id} = ${noteReferences.noteId}
@@ -370,18 +375,22 @@ function refTextCtes(ids: string[], terms: readonly string[], positions: readonl
   const prefilter = terms.every(usesTrigramPath) ? sql` and (${sql.join(terms.map(t => bodyMatchesTerm(t, sql`s."text"`)), sql` or `)})` : sql``;
   // A lateral subquery fenced with offset 0 is read through an item_id index once per item; as an IN over ref_items
   // the planner may pick a seq scan and hash semi join that also reads files nobody referenced.
+  // A note shows at most SEARCH_MATCHES_PER_NOTE parts and orders one file's parts by keyword count, then ord, so cutting
+  // each file to its first SEARCH_MATCHES_PER_NOTE parts before the join cannot change the result; this order must stay ranked's.
   return sql`"ref_items" as materialized (select distinct ${spaceItems.id} as item_id from ${noteReferences}
       inner join ${spaceItems} on ${spaceItems.id} = ${noteReferences.targetItemId}
       inner join ${notes} on ${notes.id} = ${noteReferences.noteId}
       where ${inArray(noteReferences.noteId, ids)} and ${fileInNoteSpace(notes.groupId, notes.ownerId)}
   ), "ref_seg_hits" as materialized (
-    select d."item_id", x."ord", x."kind", x."number", x."label", x."source", x."text", ${sql.join(positions.map(c => sql`x.${c}`), sql`, `)}
-    from "ref_items" d cross join lateral (select s."ord", s."kind", s."number", s."label", s."source", s."text", ${sql.join(
+    select * from (select d."item_id", x."ord", x."kind", x."number", x."label", x."source", ${sql.join(positions.map(c => sql`x.${c}`), sql`, `)},
+           row_number() over (partition by d."item_id" order by ${positions.length > 1 ? sql`${sql.join(positions.map(c => sql`(case when x.${c} > 0 then 1 else 0 end)`), sql` + `)} desc, ` : sql``}x."ord") as frn
+    from "ref_items" d cross join lateral (select s."ord", s."kind", s."number", s."label", s."source", ${sql.join(
       terms.map((t, i) => sql`position(lower(${t}) in lower(s."text")) as ${positions[i]!}`),
       sql`, `,
     )}
       from ${spaceItemSegments} s where s."item_id" = d."item_id" and s."source" <> 'none'${prefilter} offset 0) x
-    where (${sql.join(positions.map(c => sql`x.${c} > 0`), sql` or `)})
+    where (${sql.join(positions.map(c => sql`x.${c} > 0`), sql` or `)})) y
+    where y.frn <= ${SEARCH_MATCHES_PER_NOTE}
   ), `;
 }
 
@@ -394,16 +403,22 @@ function refTextCtes(ids: string[], terms: readonly string[], positions: readonl
 function refTextHitRows(ids: string[], positions: readonly SQL[]): SQL {
   // Must match PREFIX_BY_KIND in extraction/read-text.ts.
   const sectionId = sql`(case h."kind" when 'page' then 'p' when 'slide' then 's' when 'sheet' then 'sh' else 'sec' end) || h."number"`;
-  return sql`select ${noteReferences.noteId}, ${sectionId}, h."ord", h."label", h."text",
+  return sql`select ${noteReferences.noteId}, ${sectionId}, h."ord", h."label", null::text,
            2, ${REFERENCE_TEXT_MATCH_SOURCE}::text, null::uuid,
            null::text, ${spaceItems.mime}, h."kind", h."number", h."source",
-           ${spaceItems.id}, ${spaceItems.fileName}, ${sql.join(positions.map(c => sql`h.${c}`), sql`, `)}
+           ${spaceItems.id}, ${spaceItems.fileName}, null::bigint, ${sql.join(positions.map(c => sql`h.${c}`), sql`, `)}
     from "ref_seg_hits" h
     inner join ${noteReferences} on ${noteReferences.targetItemId} = h."item_id"
     inner join ${spaceItems} on ${spaceItems.id} = h."item_id"
     inner join ${notes} on ${notes.id} = ${noteReferences.noteId}
     where ${inArray(noteReferences.noteId, ids)} and ${fileInNoteSpace(notes.groupId, notes.ownerId)}`;
 }
+
+// Ranking carries positions and ids only and reads the text back for the kept rows, because a sort that carries the
+// text spills the text of every matching part to disk.
+const RANKED_COLUMNS = sql.raw("note_id, section_id, ord, heading, src_rank, source_kind, source_id, att_name, att_mime, att_kind, att_number, att_source, ref_item_id, ref_name, row_id");
+const keptText = sql`case r.source_kind when 'reference_text' then (select s."text" from ${spaceItemSegments} s where s."item_id" = r.ref_item_id and s."ord" = r.ord)
+      when 'reference' then r.ref_name else (select n."body" from ${noteSearchSections} n where n."id" = r.row_id) end`;
 
 export function buildSearchMatchesQuery(opts: { query: string; ids: string[]; includeAttachments?: boolean }): SQL {
   const q = opts.query;
@@ -416,14 +431,19 @@ export function buildSearchMatchesQuery(opts: { query: string; ids: string[]; in
     union all
     ${refTextHitRows(opts.ids, positions)}` : sql``}
   ), ranked as (
-    select *, row_number() over (partition by note_id order by src_rank, source_id, ref_item_id, ord) as rn from hits where p > 0
+    select ${configured ? sql`${RANKED_COLUMNS}, p` : sql`*`}, row_number() over (partition by note_id order by src_rank, source_id, ref_item_id, ord) as rn from hits where p > 0
   )
-  select ${MATCH_COLUMNS},
+  ${configured ? sql`select ${MATCH_COLUMNS},
+         greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
+         substr(b.fb, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP} + char_length(${q}) + ${SNIPPET_TAIL_CP}) as win,
+         char_length(b.fb) as body_len
+  from (select * from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}) r cross join lateral (select ${keptText} as fb) b
+  order by note_id, rn` : sql`select ${MATCH_COLUMNS},
          greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
          substr(body, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP} + char_length(${q}) + ${SNIPPET_TAIL_CP}) as win,
          char_length(body) as body_len
   from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}
-  order by note_id, rn`;
+  order by note_id, rn`}`;
 }
 
 /**
@@ -496,7 +516,7 @@ export function buildMultiTermNoteSearchQuery(db: DbOrTx, opts: MultiTermSearchQ
     const refItemId = sql`${refItems}.${sql.identifier("item_id")}`;
     const itemCol = (i: number) => sql`"x".${sql.identifier(`bh${i}`)}`;
     const perItem = sql`(select ${refItemId} as "item_id", ${sql.join(
-      terms.map((t, i) => sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and s."source" <> 'none' and ${bodyMatchesTerm(t, sql`s."text"`)}${segmentFence(t)}) as ${sql.identifier(`bh${i}`)}`),
+      terms.map((t, i) => sql`${usesTrigramPath(t) ? fileTextInAny(t, refItems, refItemId) : sql`exists (select 1 from ${spaceItemSegments} s where s."item_id" = ${refItemId} and s."source" <> 'none' and ${bodyMatchesTerm(t, sql`s."text"`)}${segmentFence(t)})`} as ${sql.identifier(`bh${i}`)}`),
       sql`, `,
     )} from ${refItems} offset 0) as "x"`;
     const itemSelection: Record<string, SQL.Aliased> = { itemId: sql<string>`"x"."item_id"`.as("item_id") };
@@ -623,12 +643,17 @@ export function buildMultiTermSearchMatchesQuery(opts: { terms: readonly string[
            least(${sql.join(cols.map(c => sql`nullif(${c}, 0)`), sql`, `)}) as p
     from hits
   ), ranked as (
-    select *, row_number() over (partition by note_id order by k desc, src_rank, source_id, ref_item_id, ord) as rn from scored where k > 0
+    select ${configured ? sql`${RANKED_COLUMNS}, p, k, ${sql.join(cols, sql`, `)}` : sql`*`}, row_number() over (partition by note_id order by k desc, src_rank, source_id, ref_item_id, ord) as rn from scored where k > 0
   )
-  select ${MATCH_COLUMNS}, array[${sql.join(cols, sql`, `)}] as ps,
+  ${configured ? sql`select ${MATCH_COLUMNS}, array[${sql.join(cols, sql`, `)}] as ps,
+         greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
+         substr(b.fb, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP + maxLen + SNIPPET_TAIL_CP}) as win,
+         char_length(b.fb) as body_len
+  from (select * from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}) r cross join lateral (select ${keptText} as fb) b
+  order by note_id, rn` : sql`select ${MATCH_COLUMNS}, array[${sql.join(cols, sql`, `)}] as ps,
          greatest(p - ${SNIPPET_LEAD_CP}, 1) as win_start,
          substr(body, greatest(p - ${SNIPPET_LEAD_CP}, 1), ${SNIPPET_LEAD_CP + maxLen + SNIPPET_TAIL_CP}) as win,
          char_length(body) as body_len
   from ranked where rn <= ${SEARCH_MATCHES_PER_NOTE}
-  order by note_id, rn`;
+  order by note_id, rn`}`;
 }
