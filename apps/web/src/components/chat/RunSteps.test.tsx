@@ -30,7 +30,7 @@ describe("RunSteps", () => {
     expect(within(log).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Searched “plan” — 2 notes",
       "Read the outline of ‹Roadmap›",
-      "A note that doesn't exist or that you can't read",
+      "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from",
     ]);
   });
 

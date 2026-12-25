@@ -108,7 +108,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.step.conversationReferences": "讀取這條對話的參考資料：{{parts}}。",
     "chat.step.references": "讀取〈{{title}}〉的參考資料：{{parts}}。",
     "chat.step.part.notes_other": "筆記 {{count}} 篇",
-    "chat.step.part.files_other": "檔案 {{count}} 個，對話讀不到檔案內容",
+    "chat.step.part.files_other": "檔案 {{count}} 個",
     "chat.step.part.links_other": "連結 {{count}} 個，只有網址與標題",
     "chat.step.part.inaccessible_other": "{{count}} 項你無法存取",
     "chat.step.partSeparator": "；",
@@ -122,7 +122,12 @@ describe("chat copy written in the design, word for word", () => {
     "chat.step.attachmentUnreadable.pending": "附件「{{fileName}}」的內文無法讀取（尚未抽取）",
     "chat.step.attachmentUnreadable.unsupported": "附件「{{fileName}}」的內文無法讀取（不支援）",
     "chat.step.attachmentUnreadable.failed": "附件「{{fileName}}」的內文無法讀取（抽取失敗）",
-    "chat.step.failed.not_found": "找不到或無權讀取的筆記",
+    "chat.step.referenceFile": "讀取〈{{title}}〉參考的檔案「{{fileName}}」",
+    "chat.step.conversationFile": "讀取這條對話參考資料裡的檔案「{{fileName}}」",
+    "chat.step.fileUnreadable.pending": "檔案「{{fileName}}」的內文無法讀取（尚未抽取）",
+    "chat.step.fileUnreadable.unsupported": "檔案「{{fileName}}」的內文無法讀取（不支援）",
+    "chat.step.fileUnreadable.failed": "檔案「{{fileName}}」的內文無法讀取（抽取失敗）",
+    "chat.step.failed.not_found": "找不到或無權讀取的筆記或檔案，或站台不讀取內文的檔案類型",
     "chat.step.failed.too_many_requests": "讀取太頻繁",
     "chat.step.failed.budget_exhausted": "本題的讀取額度已用完",
     "chat.step.failed.internal": "讀取時站台出了問題，這一步沒有讀到內容；助理會繼續回答。",
@@ -145,6 +150,8 @@ describe("chat copy written in the design, word for word", () => {
     "chat.end.upstream_error": "呼叫模型服務失敗。",
     "chat.end.save_failed": "回答沒能儲存，重新整理後不會出現。",
     "chat.errors.providerUnavailable": "AI 服務目前無法使用，請洽站台管理員。",
+    "chat.references.filesNote": "在這裡上傳的檔案會存進你個人的空間資料庫。每次提問時，模型供應商會收到每個檔案的名稱、類型與大小，以及對話讀取的檔案抽出的文字。",
+    "chat.references.linksNote": "對話不會打開連結，只知道網址與標題。每次提問時，模型供應商會收到這些網址與標題。在這裡新增的連結會存進你個人的空間資料庫。",
     "chat.errors.rateLimited": "對話用量暫時到上限，請稍後再問。",
   };
   const EN: Record<string, string> = {
@@ -156,13 +163,17 @@ describe("chat copy written in the design, word for word", () => {
     "chat.reason.reading_unavailable": "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin.",
     "chat.step.references": "Read the references of ‹{{title}}›: {{parts}}.",
     "chat.step.part.notes_other": "{{count}} notes",
-    "chat.step.part.files_other": "{{count}} files, whose content chat can't read",
+    "chat.step.part.files_other": "{{count}} files",
     "chat.step.part.links_other": "{{count}} links, address and title only",
     "chat.step.part.inaccessible_other": "{{count}} items you can't access",
     "chat.step.partSeparator": "; ",
     "chat.step.more": " More follow.",
     "chat.step.failed.internal": "Something went wrong on the site while reading. Nothing was read in this step; the assistant will carry on answering.",
     "chat.step.failed.request": "The assistant's request in this step couldn't be carried out.",
+    "chat.references.linksNote":
+      "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library.",
+    "chat.references.filesNote":
+      "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.",
     "chat.end.empty_answer": "The model didn't give an answer. Try asking again.",
   };
   for (const [key, text] of Object.entries(ZH)) it(`zh ${key}`, () => expect(get(chatZhTW, key)).toBe(text));
@@ -174,6 +185,8 @@ describe("available after registration", () => {
     expect(i18n.t("chat.step.part.notes", { count: 1, lng: "en" })).toBe("1 note");
     expect(i18n.t("chat.step.part.notes", { count: 3, lng: "en" })).toBe("3 notes");
     expect(i18n.t("chat.step.part.notes", { count: 1, lng: "zh-TW" })).toBe("筆記 1 篇");
+    expect(i18n.t("chat.step.part.files", { count: 1, lng: "en" })).toBe("1 file");
+    expect(i18n.t("chat.step.part.files", { count: 1, lng: "zh-TW" })).toBe("檔案 1 個");
     expect(i18n.t("chat.answer.unavailableSources", { count: 2, lng: "zh-TW" })).toBe("另有 2 篇目前無法存取的筆記");
   });
 

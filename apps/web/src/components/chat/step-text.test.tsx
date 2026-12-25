@@ -20,9 +20,9 @@ describe("stepSentence", () => {
   it("conversation references: every part, joined, with the more sentence", () => {
     const d: ChatToolDisplay = { kind: "conversation_references", notes: 3, files: 1, links: 2, inaccessible: 4, more: true };
     expect(text(d)).toBe(
-      "Read this conversation's references: 3 notes; 1 file, whose content chat can't read; 2 links, address and title only; 4 items you can't access. More follow.",
+      "Read this conversation's references: 3 notes; 1 file; 2 links, address and title only; 4 items you can't access. More follow.",
     );
-    expect(text(d, zh)).toBe("讀取這條對話的參考資料：筆記 3 篇；檔案 1 個，對話讀不到檔案內容；連結 2 個，只有網址與標題；4 項你無法存取。後面還有。");
+    expect(text(d, zh)).toBe("讀取這條對話的參考資料：筆記 3 篇；檔案 1 個；連結 2 個，只有網址與標題；4 項你無法存取。後面還有。");
   });
 
   it("parts that are 0 are left out, and there is no more sentence without more", () => {
@@ -38,7 +38,7 @@ describe("stepSentence", () => {
 
   it("a note's references name the note in its own bdi", () => {
     const p = shown({ kind: "references", noteId: NOTE, title: "Plan", ...refs, files: 2, more: true });
-    expect(p.textContent).toBe("Read the references of ‹Plan›: 2 files, whose content chat can't read. More follow.");
+    expect(p.textContent).toBe("Read the references of ‹Plan›: 2 files. More follow.");
     expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["Plan"]);
     expect(text({ kind: "references", noteId: NOTE, title: "計畫", ...refs, notes: 5 }, zh)).toBe("讀取〈計畫〉的參考資料：筆記 5 篇。");
   });
@@ -85,7 +85,7 @@ describe("stepSentence", () => {
   });
 
   const FAILED: Array<[ChatFailedReason, string, string]> = [
-    ["not_found", "A note that doesn't exist or that you can't read", "找不到或無權讀取的筆記"],
+    ["not_found", "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from", "找不到或無權讀取的筆記或檔案，或站台不讀取內文的檔案類型"],
     ["section_not_found", "The section it asked for doesn't exist.", "要讀的那一段不存在。"],
     ["too_many_requests", "Too many reads in a short time", "讀取太頻繁"],
     ["budget_exhausted", "This question's reading allowance is used up", "本題的讀取額度已用完"],

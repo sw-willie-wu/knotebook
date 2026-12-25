@@ -27,7 +27,9 @@
     },
     "references": {
       "subtitle": "每題開始時，對話會先看這份清單。移除只是從這條對話拿掉。",
-      "pickNotes": "從你讀得到的筆記選取"
+      "pickNotes": "從你讀得到的筆記選取",
+      "filesNote": "在這裡上傳的檔案會存進你個人的空間資料庫。每次提問時，模型供應商會收到每個檔案的名稱、類型與大小，以及對話讀取的檔案抽出的文字。",
+      "linksNote": "對話不會打開連結，只知道網址與標題。每次提問時，模型供應商會收到這些網址與標題。在這裡新增的連結會存進你個人的空間資料庫。"
     },
     "input": {
       "placeholder": "問一個問題…",
@@ -48,7 +50,7 @@
       "referencesNone": "讀取〈{{title}}〉的參考資料：沒有任何項目。",
       "part": {
         "notes_other": "筆記 {{count}} 篇",
-        "files_other": "檔案 {{count}} 個，對話讀不到檔案內容",
+        "files_other": "檔案 {{count}} 個",
         "links_other": "連結 {{count}} 個，只有網址與標題",
         "inaccessible_other": "{{count}} 項你無法存取"
       },
@@ -60,13 +62,20 @@
       "section": "讀取〈{{title}}〉的一段",
       "sections_other": "讀取〈{{title}}〉的 {{count}} 段",
       "attachment": "讀取〈{{title}}〉的附件「{{fileName}}」",
+      "referenceFile": "讀取〈{{title}}〉參考的檔案「{{fileName}}」",
+      "conversationFile": "讀取這條對話參考資料裡的檔案「{{fileName}}」",
       "attachmentUnreadable": {
         "pending": "附件「{{fileName}}」的內文無法讀取（尚未抽取）",
         "unsupported": "附件「{{fileName}}」的內文無法讀取（不支援）",
         "failed": "附件「{{fileName}}」的內文無法讀取（抽取失敗）"
       },
+      "fileUnreadable": {
+        "pending": "檔案「{{fileName}}」的內文無法讀取（尚未抽取）",
+        "unsupported": "檔案「{{fileName}}」的內文無法讀取（不支援）",
+        "failed": "檔案「{{fileName}}」的內文無法讀取（抽取失敗）"
+      },
       "failed": {
-        "not_found": "找不到或無權讀取的筆記",
+        "not_found": "找不到或無權讀取的筆記或檔案，或站台不讀取內文的檔案類型",
         "section_not_found": "要讀的那一段不存在。",
         "too_many_requests": "讀取太頻繁",
         "budget_exhausted": "本題的讀取額度已用完",
