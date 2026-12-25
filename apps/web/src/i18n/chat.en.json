@@ -10,7 +10,7 @@
     },
     "delete": {
       "title": "Delete this conversation?",
-      "body": "Its questions and answers are deleted; the notes in its references aren't touched.",
+      "body": "Its questions and answers are deleted; the notes, files and links in its references aren't touched.",
       "confirm": "Delete"
     },
     "page": {
