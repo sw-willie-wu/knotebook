@@ -184,11 +184,14 @@ The optional extractor (`apps/extractor`, [Attachment text extraction](docs/self
 
 ## AI providers
 
-`apps/server/src/ai/` holds the provider code behind the in-app AI actions (`routes/ai.ts`) and the AI settings (`routes/admin-ai.ts`):
+`apps/server/src/ai/` holds the provider code behind the in-app AI actions (`routes/ai.ts`), AI chat (`routes/ai-chat.ts`) and the AI settings (`routes/admin-ai.ts`, which also holds the chat switch and retention):
 
-- `crypto.ts` encrypts provider keys. `resolve.ts` picks the model for an action and, in `resolveChatModel`, the model a chat would use: an enabled OpenAI-compatible model on an enabled provider whose chat capability check is supported and current.
+- `crypto.ts` encrypts provider keys. `resolve.ts` picks the model for an action and, in `resolveChatModel`, the model chat uses: an enabled OpenAI-compatible model on an enabled provider whose chat capability check is supported and current.
 - `upstream.ts` talks to the providers. An OpenAI-compatible stream is read through `readBoundedSseLines`, which caps the length of one line and the size of the whole response. Error bodies are read through `readErrorBody`, which stops a little past what the log keeps. `streamChatStep` sends one step of a tool-calling chat and collects its text, reasoning and tool calls.
-- `chat/loop.ts` runs a chat question as a loop of `streamChatStep` calls, with the tools supplied by its caller; no route uses it yet. `chat/strings.ts` holds the strings the model reads. `chat/tool-check.ts` runs the capability check for `POST /api/admin/ai/models/:id/tool-check`, and computes the fingerprint that tells whether a stored result is still current.
+- `chat/loop.ts` runs a chat question as a loop of `streamChatStep` calls, with the tools supplied by its caller (`routes/ai-chat.ts`). `chat/strings.ts` holds the strings the model reads. `chat/tool-check.ts` runs the capability check for `POST /api/admin/ai/models/:id/tool-check`, and computes the fingerprint that tells whether a stored result is still current.
+- `chat/tools.ts` defines the fixed list of read tools chat offers, with their schemas and descriptions, and cuts each result to what the question's budget still allows. `chat/read-sections.ts` reads several sections of one note in one call. `chat/executor.ts` runs those tools by calling the MCP tool functions directly, as the person asking, so every call does its own access check and draws on the same rate limits as MCP. `mcp/session-ctx.ts` builds the context those functions take, for MCP and chat alike.
+- `chat/context.ts` builds what a question sends besides the tools: the conversation's references at its start and the earlier questions and answers. `chat/limits.ts` reads the chat site limits once per question, and `chat/keep-alive.ts` writes the stream's keep-alive comment line.
+- `chat/tx/conversations.ts` writes conversations, their messages and references. `chat/retention.ts` deletes conversations past the retention period in an hourly background job.
 
 The chat unit tests replay responses through a fake upstream server (`apps/server/test/unit/chat-upstream-fake.ts`). `apps/server/test/unit/__fixtures__/chat-recorded/` holds responses recorded from two models, described in its `README.md`; `__fixtures__/chat-sse/` holds hand-written ones.
 
