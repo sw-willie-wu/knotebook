@@ -1,20 +1,21 @@
 import { and, eq, isNull } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { uploadServedName, type ChatFailedReason, type ChatToolDisplay } from "@knotebook/shared";
-import { notes, uploads } from "../../db/schema.js";
+import { notes, spaceItems, uploads } from "../../db/schema.js";
 import { errorSummaryFields } from "../../lib/redact-db-error.js";
 import type { McpToolCtx } from "../../mcp/context.js";
 import { truncateText } from "../../mcp/limits.js";
 import { INTERNAL_MESSAGE } from "../../mcp/tool-result.js";
 import { listNoteReferencesTool } from "../../mcp/tools/list-note-references.js";
 import { listNotes } from "../../mcp/tools/list-notes.js";
-import { readNoteAttachment } from "../../mcp/tools/read-note-attachment.js";
+import { ONE_FILE_MESSAGE, readNoteAttachment } from "../../mcp/tools/read-note-attachment.js";
 import { readNoteOutline } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSection } from "../../mcp/tools/read-note-section.js";
 import { searchNotes } from "../../mcp/tools/search-notes.js";
 import type { ChatToolBudget, ChatToolExecutor, ChatToolOutcome } from "./loop.js";
+import { readConversationFile } from "./read-conversation-file.js";
 import { failedReasonFor, normalizeSectionArgs, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
-import { refusalContent, unknownToolMessage } from "./strings.js";
+import { refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
 import {
   argumentsErrorMessage,
   CHAT_TOOL_NAMES,
@@ -42,7 +43,7 @@ const CALL = {
 } satisfies Record<OnePageTool, (args: never, ctx: McpToolCtx) => Promise<CallToolResult>>;
 const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, read_note_outline: projectOutline, list_note_references: projectReferences, read_note_attachment: projectAttachment } satisfies Record<OnePageTool, (s: never, args: never, max: number, ignored: readonly string[]) => ProjectedResult>;
 
-export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean }
+export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId?: string }
 
 const failed = (reason: ChatFailedReason): ChatToolDisplay => ({ kind: "failed", reason });
 const refused = (code: ChatFailedReason, message: string): ChatToolOutcome => ({ kind: "refused", content: refusalContent(code, message), display: failed(code) });
@@ -60,6 +61,11 @@ export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
       if ("message" in normalized) return refused("invalid_arguments", normalized.message);
       const parsed = schema.safeParse(normalized.args);
       if (!parsed.success) return refused("invalid_arguments", argumentsErrorMessage(parsed.error));
+      if (tool === "read_note_attachment") {
+        const a = parsed.data as Args;
+        if ((a.upload_id === undefined) === (a.space_item_id === undefined)) return refused("invalid_arguments", ONE_FILE_MESSAGE);
+        if (a.upload_id !== undefined && a.note_id === undefined) return refused("invalid_arguments", UPLOAD_NEEDS_NOTE_MESSAGE);
+      }
       const ignored = ignoredArguments(schema, normalized.args);
       let sectionReads = 0;
       try {
@@ -86,14 +92,17 @@ const listMax = (tool: OnePageTool, chars: number, listChars: number) => (tool =
 
 async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal): Promise<ChatToolOutcome> {
   throwIfStopped(signal);
-  // Each call goes through the MCP tool function, which authorizes as ctx.userId itself; nothing is cached between calls.
-  const result = await CALL[tool](filled as never, o.ctx);
+  // Each call goes through the MCP tool function, or readConversationFile for a file of the conversation's references; both authorize as ctx.userId themselves, and nothing is cached between calls.
+  const result = tool === "read_note_attachment" && filled.note_id === undefined
+    ? await readConversationFile(o.ctx, o.conversationId, filled as { space_item_id: string })
+    : await CALL[tool](filled as never, o.ctx);
   if (result.isError) return refusedFromToolError(o.ctx, filled, result, signal);
   const structured = result.structuredContent as Args;
   const projected = PROJECT[tool](structured as never, filled as never, listMax(tool, budget.chars, o.limits.listChars), ignored);
   if (projected === "budget_exhausted") return { kind: "budget_exhausted" };
   const display = await displayFor(o.ctx, tool, filled, structured, projected.content, signal);
-  return { kind: "ok", content: projected.content, display, ...(tool === "search_notes" || tool === "list_notes" ? {} : { sourceNoteId: filled.note_id as string }) };
+  // Sources are notes only, and a file read from the conversation's references came through none.
+  return { kind: "ok", content: projected.content, display, ...(tool === "search_notes" || tool === "list_notes" || filled.note_id === undefined ? {} : { sourceNoteId: filled.note_id as string }) };
 }
 
 async function readSectionsCall(ctx: McpToolCtx, args: ReadSectionsArgs, budget: ChatToolBudget, listChars: number, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
@@ -113,23 +122,30 @@ async function refusedFromToolError(ctx: McpToolCtx, filled: Args, result: CallT
   const e = result.structuredContent as unknown as ToolErrorFields & { status?: "pending" | "unsupported" | "failed" };
   const content = toolErrorContent(e);
   if (e.code !== "not_extracted") return { kind: "refused", content, display: failed(failedReasonFor(e.code)) };
-  const noteId = filled.note_id as string;
+  const noteId = filled.note_id as string | undefined;
+  const reason = e.status ? { reason: e.status } : {};
   throwIfStopped(signal);
-  const title = await titleOf(ctx, noteId);
+  const title = noteId === undefined ? null : await titleOf(ctx, noteId);
   throwIfStopped(signal);
-  const fileName = await fileNameOf(ctx, filled.upload_id as string);
-  return { kind: "refused", content, display: { kind: "attachment", noteId, title, fileName, readable: false, ...(e.status ? { reason: e.status } : {}) } };
+  if (filled.upload_id !== undefined) {
+    const fileName = await fileNameOf(ctx, filled.upload_id as string);
+    return { kind: "refused", content, display: { kind: "attachment", noteId: noteId!, title: title!, fileName, readable: false, ...reason } };
+  }
+  const fileName = await itemFileNameOf(ctx, filled.space_item_id as string);
+  return { kind: "refused", content, display: { kind: "reference_file", noteId: noteId ?? null, title, fileName, readable: false, ...reason } };
 }
 
 async function displayFor(ctx: McpToolCtx, tool: OnePageTool, filled: Args, structured: Args, content: string, signal: AbortSignal): Promise<ChatToolDisplay> {
   const sent = JSON.parse(content) as Args;
   if (tool === "search_notes") return { kind: "search", query: truncateText(filled.query as string).text, count: (sent.notes as unknown[]).length };
   if (tool === "list_notes") return { kind: "list", count: (sent.notes as unknown[]).length };
+  const fileName = () => (structured.attachment as { name: string }).name;
+  if (tool === "read_note_attachment" && filled.note_id === undefined) return { kind: "reference_file", noteId: null, title: null, fileName: fileName(), readable: true };
   const noteId = filled.note_id as string;
   throwIfStopped(signal);
   const title = await titleOf(ctx, noteId);
   if (tool === "read_note_outline") return { kind: "outline", noteId, title };
-  if (tool === "read_note_attachment") return { kind: "attachment", noteId, title, fileName: (structured.attachment as { name: string }).name, readable: true };
+  if (tool === "read_note_attachment") return filled.upload_id !== undefined ? { kind: "attachment", noteId, title, fileName: fileName(), readable: true } : { kind: "reference_file", noteId, title, fileName: fileName(), readable: true };
   const refs = sent.references as Array<{ kind: string; accessible: boolean }>;
   const accessible = (kind: string) => refs.filter(r => r.accessible && r.kind === kind).length;
   return { kind: "references", noteId, title, notes: accessible("note"), files: accessible("file"), links: accessible("link"), inaccessible: refs.filter(r => !r.accessible).length, more: sent.nextOffset !== null };
@@ -145,4 +161,10 @@ async function titleOf(ctx: McpToolCtx, noteId: string): Promise<string> {
 async function fileNameOf(ctx: McpToolCtx, uploadId: string): Promise<string> {
   const [row] = await ctx.db.select({ fileName: uploads.fileName, mime: uploads.mime }).from(uploads).where(eq(uploads.id, uploadId));
   return row ? truncateText(uploadServedName(row.fileName, row.mime, uploadId)).text : "";
+}
+
+// Reached only on `not_extracted`, after the tool's checks have passed.
+async function itemFileNameOf(ctx: McpToolCtx, itemId: string): Promise<string> {
+  const [row] = await ctx.db.select({ fileName: spaceItems.fileName, mime: spaceItems.mime }).from(spaceItems).where(eq(spaceItems.id, itemId));
+  return row ? truncateText(uploadServedName(row.fileName, row.mime ?? "", itemId)).text : "";
 }

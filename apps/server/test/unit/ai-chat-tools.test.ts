@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SITE_LIMITS, parseSiteNoteHref } from "@knotebook/shared";
 import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
-import { buildChatStrings, CLOSING_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES } from "../../src/ai/chat/strings.js";
+import { buildChatStrings, CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
 import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
 import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, LIST_NOTES_CUT, NOT_SENT_BUDGET, NOT_SENT_SPLIT, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
+import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
 import { recordedStrings, startReplay, writeRecorded, startFakeUpstream, type RecordedToolResult } from "./chat-upstream-fake.js";
 import type { SectionEntry } from "../../src/ai/chat/tools.js";
 
@@ -28,6 +29,7 @@ describe("CHAT_TOOLS allow-list", () => {
       buildChatStrings({ hasExtractor }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor })),
       sectionNote("n"), NOT_SENT_SPLIT, NOT_SENT_BUDGET, TRUNCATED_BUDGET, SEARCH_MORE(1), LIST_NOTES_CUT,
       SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
+      ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
     ].join("\n");
     for (const name of OTHER_MCP_TOOLS) expect(all, name).not.toContain(name);
     const mentioned = all.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
@@ -36,11 +38,48 @@ describe("CHAT_TOOLS allow-list", () => {
   });
 });
 
+// Changed after the recording, so compared with these copies; every other model-facing string must still match the recording.
+const RECORDED_CANT_READ = "Say what you can't read: the content of library files and links in references can't be read. If you can't find something or can't read it, say so; do not guess.";
+const CANT_READ = "Say what you can't read: the content of links in references can't be read, and a file can be read only once the site has extracted its text. If you can't find something or can't read it, say so; do not guess.";
+const UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+const LIST_NOTE_REFERENCES = {
+  name: "list_note_references",
+  description: "List the references a note cites: other notes (read them with read_note_outline), library files (read their extracted text with read_note_attachment, passing this note's id as `note_id` and the file's `itemId` as `space_item_id`) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.",
+  parameters: {
+    type: "object",
+    properties: {
+      note_id: { type: "string", pattern: UUID_PATTERN, description: "The note's id, as returned by search_notes, list_notes or the reference list." },
+      offset: { type: "integer", minimum: 0, description: "Where to resume, counted in references. Use `nextOffset` from the previous call." },
+    },
+    required: ["note_id"],
+    additionalProperties: false,
+  },
+};
+const RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION = "List the references a note cites: other notes (read them with read_note_outline), library files (only the name is known; their content can't be read here) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.";
+// All three ids are optional, so the converter writes no `required` list at all.
+const READ_NOTE_ATTACHMENT = {
+  name: "read_note_attachment",
+  description: "Read the text the site extracted from a file, one part (page, slide, sheet or section) at a time, up to 4000 characters per call. For a file attached in a note's body (the /api/uploads/<id> in a file block, or `attachment.uploadId` of a search_notes match), pass `note_id` and `upload_id`. For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`. For a library file in the reference list before the question, pass only `space_item_id`. Omit section_id to start at the first part, then follow `nextSectionId`; while `truncated` is true, pass `nextOffset` as `offset`.",
+  parameters: {
+    type: "object",
+    properties: {
+      note_id: { type: "string", pattern: UUID_PATTERN, description: "The id of the note the file is attached to or referenced from. Leave it out for a file in the reference list before the question." },
+      upload_id: { type: "string", pattern: "^(?:\\/api\\/uploads\\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", description: "The file's upload id; `/api/uploads/<id>` is accepted too." },
+      space_item_id: { type: "string", pattern: UUID_PATTERN, description: "A library file's `itemId`. Give this or `upload_id`, not both." },
+      section_id: { type: "string", pattern: "^(p|s|sh|sec)([1-9][0-9]{0,5})$", description: "The part's id, such as `p1`; for a search_notes match in a file, its `sectionId` unless it is `_refs`. Omit it to start at the first part." },
+      offset: { type: "integer", minimum: 0, description: "Where to resume in the part, in characters. Use `nextOffset` from the previous call." },
+    },
+    additionalProperties: false,
+  },
+};
+
 describe("model-facing strings are the recorded ones, verbatim", () => {
   const rec = recordedStrings();
 
-  it("system prompt with an extractor = the recorded one", () => {
-    expect(buildChatStrings({ hasExtractor: true }).system).toBe(rec.system);
+  it("system prompt with an extractor = the recorded one, with the new can't-read line", () => {
+    expect(rec.system.split("\n").filter(line => line === RECORDED_CANT_READ)).toHaveLength(1);
+    expect(buildChatStrings({ hasExtractor: true }).system).toBe(rec.system.replace(RECORDED_CANT_READ, CANT_READ));
+    expect(buildChatStrings({ hasExtractor: true }).system.split("\n")).toContain(CANT_READ);
     expect(SOURCES).toBe("Sources: cite as [<section heading>](/notes/<note id>#b-<sectionId>), for example [Spring harvest](/notes/5b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c90#b-41fafadb6d); for the `_top` section write /notes/<note id>. Do not output images; external addresses are shown as plain text.");
     expect(rec.system.split("\n")).toContain(READING);
     const href = /for example \[[^\]]*\]\((\/notes\/[^)]+)\)/.exec(SOURCES)![1]!;
@@ -53,7 +92,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(b.filter((line, i) => line !== a[i])).toHaveLength(1);
   });
 
-  it("the six tool definitions at the default settings = the recorded ones", () => {
+  it("the six tool definitions at the default settings: four = the recorded ones, the two changed since = their copies here", () => {
     type Def = { name: string; description: string; parameters: Record<string, unknown> };
     // Constraint keywords come from the MCP field schemas the chat validates with; the recording's tools were written by hand.
     const CONSTRAINTS = ["pattern", "minLength", "maxLength"];
@@ -64,10 +103,27 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
       parameters: { ...t.parameters, properties: Object.fromEntries(Object.entries(t.parameters.properties as Record<string, Record<string, unknown>>).map(([k, p]) => [k, bare(p)])) },
     });
     const built = buildChatTools(DEFAULTS, { hasExtractor: true });
-    expect(built.map(strip)).toEqual(rec.tools.map(strip));
-    expect((built.find(t => t.name === "read_note_attachment")!.parameters as { properties: { section_id: { pattern: string } } }).properties.section_id.pattern).toBe("^(p|s|sh|sec)([1-9][0-9]{0,5})$");
+    const CHANGED = ["read_note_attachment", "list_note_references"];
+    expect(built.map(t => t.name)).toEqual(rec.tools.map(t => t.name));
+    expect(built.filter(t => !CHANGED.includes(t.name)).map(strip)).toEqual(rec.tools.filter(t => !CHANGED.includes(t.name)).map(strip));
+    expect(built.filter(t => !CHANGED.includes(t.name))).toHaveLength(4);
+    expect(built.find(t => t.name === "list_note_references")).toStrictEqual(LIST_NOTE_REFERENCES);
+    expect(built.find(t => t.name === "read_note_attachment")).toStrictEqual(READ_NOTE_ATTACHMENT);
     expect(JSON.stringify(built)).not.toContain("$schema");
     expect(JSON.stringify(built.find(t => t.name === "read_note_section")!.parameters)).not.toContain('"section_id"');
+  });
+
+  it("without an extractor list_note_references keeps the recorded description and read_note_attachment isn't offered", () => {
+    const built = buildChatTools(DEFAULTS, { hasExtractor: false });
+    expect(rec.tools.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
+    expect(built.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
+    expect(built.map(t => t.name)).not.toContain("read_note_attachment");
+  });
+
+  it("the file refusals", () => {
+    expect(ONE_FILE_MESSAGE).toBe("Give either `upload_id` or `space_item_id`, not both.");
+    expect(UPLOAD_NEEDS_NOTE_MESSAGE).toBe("`upload_id` needs `note_id`: the id of the note the file is attached to.");
+    expect(CONVERSATION_FILE_NOT_FOUND_MESSAGE).toBe("No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be in this conversation's references.");
   });
 
   const NOTE_ID_IN = (note: string) => /\(\/notes\/([0-9a-f-]{36})#/.exec(note)![1]!;
@@ -97,7 +153,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
   });
 
   it.each([["defaults", DEFAULTS], ["range maxima", MAXES]] as const)("numbers in descriptions and schemas follow the settings (%s)", (_n, l) => {
-    const d = chatToolDescriptions(l);
+    const d = chatToolDescriptions(l, { hasExtractor: true });
     expect(d.search_notes).toContain(`up to ${l.searchLimit} notes`);
     expect(d.list_notes).toContain(`up to ${l.listNotesLimit} per call`);
     const s = chatToolSchemas(l);
