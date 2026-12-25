@@ -2,11 +2,23 @@ import { useContext, useEffect, useRef, useState, type JSX } from "react";
 import { BLOCK_ANCHOR_RE } from "@knotebook/shared";
 import { SidebarLazyBoundary } from "@/components/sidebar/SidebarLazyBoundary";
 import { collapsedAncestors } from "@/hooks/block-find";
-import { scrollToBlock } from "@/hooks/useBlockAnchor";
+import { flashElement, scrollToBlock } from "@/hooks/useBlockAnchor";
 import { isPhone } from "@/lib/layout-tiers";
 import { PhoneBrowseContext } from "@/lib/phone-list";
 import { loadedFilePreview, loadFilePreview, prefetchFilePreview } from "./file-preview-chunk";
-import { FILE_NAME_LINK, FILE_PREVIEW_LINK, filePreviewKind, isPlainClick, isSiteUploadUrl, isUploadLinkFor, previewNameOf, withPdfPage, type FilePreviewRequest } from "./file-preview-target";
+import {
+  FILE_NAME_LINK,
+  FILE_PREVIEW_LINK,
+  filePreviewKind,
+  isPlainClick,
+  isSiteUploadUrl,
+  isSpaceItemLinkFor,
+  isUploadLinkFor,
+  PREVIEW_LINK_ATTR,
+  previewNameOf,
+  withPdfPage,
+  type FilePreviewRequest,
+} from "./file-preview-target";
 import { onPendingFileTarget, PENDING_TARGET_WAIT_MS, takePendingFileTarget, type PendingFileTarget, type PendingFileWhich } from "./pending-target";
 
 function requestFor(target: EventTarget | null): FilePreviewRequest | null {
@@ -18,11 +30,62 @@ function requestFor(target: EventTarget | null): FilePreviewRequest | null {
   return kind !== null && isSiteUploadUrl(url) ? { kind, url, name, origin: link } : null;
 }
 
-function openPendingTarget(container: HTMLElement, target: PendingFileTarget, waitMs: number, open: (request: FilePreviewRequest) => void, done: () => void): () => void {
-  if (!("upload" in target.file)) {
-    done();
-    return () => {};
+function openPendingItemTarget(container: HTMLElement, target: PendingFileTarget, itemId: string, waitMs: number, open: (request: FilePreviewRequest) => void, done: () => void): () => void {
+  let alive = true;
+  let observer: MutationObserver | null = null;
+  let waitTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancelFlash: (() => void) | null = null;
+  const stopWaiting = () => {
+    observer?.disconnect();
+    observer = null;
+    if (waitTimer !== undefined) clearTimeout(waitTimer);
+    waitTimer = undefined;
+  };
+  const findLink = () =>
+    Array.from(container.querySelectorAll<HTMLAnchorElement>(`a[href][${PREVIEW_LINK_ATTR}]`)).find((a) => isSpaceItemLinkFor(a.getAttribute("href") ?? "", itemId)) ?? null;
+  const reach = (link: HTMLAnchorElement) => {
+    stopWaiting();
+    const row = link.closest<HTMLElement>("li") ?? link;
+    row.scrollIntoView({ block: "nearest" });
+    cancelFlash = flashElement(container, row, itemId);
+    const found = requestFor(link);
+    if (target.kind !== "page" || found?.kind !== "pdf" || isPhone()) {
+      done();
+      return;
+    }
+    loadFilePreview().then(
+      () => {
+        if (!alive) return;
+        done();
+        open({ ...found, url: withPdfPage(found.url, target.number) });
+      },
+      () => {
+        if (alive) done();
+      },
+    );
+  };
+  const link = findLink();
+  if (link) reach(link);
+  else {
+    observer = new MutationObserver(() => {
+      const appeared = findLink();
+      if (appeared) reach(appeared);
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    waitTimer = setTimeout(() => {
+      stopWaiting();
+      done();
+    }, waitMs);
   }
+  return () => {
+    alive = false;
+    stopWaiting();
+    cancelFlash?.();
+  };
+}
+
+function openPendingTarget(container: HTMLElement, target: PendingFileTarget, waitMs: number, open: (request: FilePreviewRequest) => void, done: () => void): () => void {
+  if (!("upload" in target.file)) return openPendingItemTarget(container, target, target.file.item, waitMs, open, done);
   const uploadId = target.file.upload;
   let alive = true;
   let observer: MutationObserver | null = null;

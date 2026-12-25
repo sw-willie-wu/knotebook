@@ -27,6 +27,12 @@ export function takePendingFileTarget(noteId: string, which: PendingFileWhich): 
   return Date.now() - at > PENDING_TARGET_MAX_AGE_MS ? null : target;
 }
 
+export function hasPendingFileTarget(noteId: string, which: PendingFileWhich): boolean {
+  if (current === null || current.target.noteId.toLowerCase() !== noteId.toLowerCase()) return false;
+  if (("upload" in current.target.file ? "upload" : "item") !== which) return false;
+  return Date.now() - current.at <= PENDING_TARGET_MAX_AGE_MS;
+}
+
 export function onPendingFileTarget(fn: () => void): () => void {
   listeners.add(fn);
   return () => {
