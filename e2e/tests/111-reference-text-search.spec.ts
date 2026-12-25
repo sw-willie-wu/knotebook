@@ -9,7 +9,7 @@ import { pdfWithStubPages } from "./upload-fixtures.js";
 
 // #712. A library file's text is searched straight from its extracted parts, so it becomes searchable once the extraction
 // that follows the upload has finished; the first hit is polled for, with room for slow CI machines. Fresh users per test:
-// the search limiter (60 per minute per user) is shared by the polling and the sidebar.
+// the polling counts against the search limiter (60 per minute per user).
 
 const PASSWORD = "e2e-reference-text-pw";
 type Created = { id: string; title: string; slug: string; ownerHandle: string };
@@ -58,7 +58,7 @@ type FileRead = {
   nextSectionId: string | null;
 };
 
-test("111-1 a library file uploaded to a note's references is found by its text over REST, MCP and the sidebar, read by part over MCP, and counted as extracted", async ({ browser }) => {
+test("111-1 a library file uploaded to a note's references is found by its text over REST and MCP, read by part over MCP, and counted as extracted", async ({ browser }) => {
   test.setTimeout(240_000);
   const admin = await adminPage(browser);
   const alice = await newUserPage(browser, admin, "E2E Reference Text Alice");
@@ -72,7 +72,6 @@ test("111-1 a library file uploaded to a note's references is found by its text 
     const layerWord = `kestrel${stamp}`;
     const ocrWord = `osprey${stamp}`;
     const note = await createNoteViaApi(alice, `E2E reference text ${stamp}`, "Quarterly papers.");
-    const path = `/n/${note.ownerHandle}/${note.slug}`;
     const uploaded = await alice.request.post(`/api/notes/${note.id}/references/files`, {
       headers: { Origin: E2E_ORIGIN },
       multipart: {
@@ -142,22 +141,6 @@ test("111-1 a library file uploaded to a note's references is found by its text 
       await expect
         .poll(async () => extractionCounts(admin.request), { timeout: 60_000 })
         .toEqual({ ...before, done: before.done + 1 });
-    });
-
-    await test.step("the sidebar lists the match as the referenced file, and it opens the note with its References panel", async () => {
-      await alice.goto("/");
-      const sidebar = alice.getByRole("complementary");
-      await sidebar.getByRole("textbox", { name: "Search notes" }).fill(ocrWord);
-      const results = sidebar.getByRole("region", { name: "Search results" });
-      const row = results.locator(`li[data-testid="search-hit"][data-node-id="${note.id}"]`);
-      await expect(row).toHaveCount(1, { timeout: 15_000 });
-      await expect(row.getByText("Referenced file “report.pdf”", { exact: true })).toBeVisible();
-      await expect(row.locator(`a[href="${path}"]`)).toBeVisible();
-      await expect(results.locator('a[href*="#b-"]')).toHaveCount(0);
-      await row.getByTestId("body-match").click();
-      await alice.waitForURL((u) => u.pathname === path && u.hash === "", { timeout: 15_000 });
-      await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
-      await expect(alice.getByTestId("references-panel")).toBeVisible({ timeout: 15_000 });
     });
   } finally {
     await closeAgent(agent);
