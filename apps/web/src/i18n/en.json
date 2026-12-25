@@ -123,7 +123,8 @@
       "makeCopy": "Make a copy",
       "addFavorite": "Add to favorites",
       "removeFavorite": "Remove from favorites",
-      "delete": "Delete"
+      "delete": "Delete",
+      "chat": "Chat"
     },
     "favorite": {
       "label": "Favorite",

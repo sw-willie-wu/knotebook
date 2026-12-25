@@ -123,7 +123,8 @@
       "makeCopy": "建立副本",
       "addFavorite": "加入最愛",
       "removeFavorite": "移出最愛",
-      "delete": "刪除"
+      "delete": "刪除",
+      "chat": "對話"
     },
     "favorite": {
       "label": "最愛",

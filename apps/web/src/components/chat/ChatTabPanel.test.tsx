@@ -191,7 +191,7 @@ describe("ChatTabPanel list", () => {
   it("shows the empty sentence when there is no conversation", async () => {
     stubFetch(() => json({ conversations: [] }));
     renderPanel();
-    expect(await screen.findByText("No conversations yet. Use New chat above to start one.")).toBeInTheDocument();
+    expect(await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.")).toBeInTheDocument();
   });
 
   it("shows a failed list with a retry that reads it again", async () => {
@@ -274,7 +274,7 @@ describe("ChatTabPanel New chat", () => {
     const answer = deferred<Response>();
     stubFetch(({ method }) => (method === "POST" ? answer.promise : json({ conversations: [] })));
     renderPanel();
-    await screen.findByText("No conversations yet. Use New chat above to start one.");
+    await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
     const button = screen.getByRole("button", { name: "New chat" });
     fireEvent.click(button);
     fireEvent.click(button);
@@ -298,7 +298,7 @@ describe("ChatTabPanel New chat", () => {
     let answer: () => Response = () => fail(429, "too_many_requests");
     stubFetch(({ method }) => (method === "POST" ? answer() : json({ conversations: [] })));
     renderPanel();
-    await screen.findByText("No conversations yet. Use New chat above to start one.");
+    await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     expect(await screen.findByText("Too many requests. Please slow down.")).toBeInTheDocument();
     answer = () => {
@@ -316,7 +316,7 @@ describe("ChatTabPanel New chat", () => {
       return method === "POST" ? fail(404, "not_found") : json({ conversations: [] });
     });
     renderPanel({ extra: <StatusProbe /> });
-    await screen.findByText("No conversations yet. Use New chat above to start one.");
+    await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
     await waitFor(() => expect(screen.getByTestId("status-probe")).toHaveTextContent("ok"));
     expect(count("GET", "/api/ai/chat/status")).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));

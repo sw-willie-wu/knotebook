@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   AI_CHAT_SSE_EVENTS,
   type ChatConversationDto,
@@ -22,12 +22,14 @@ const BASE = "/api/ai/chat";
 const conversationPath = (id: string) => `${BASE}/conversations/${encodeURIComponent(id)}`;
 const referencesPath = (id: string) => `${conversationPath(id)}/references`;
 
-export function fetchConversations(signal?: AbortSignal): Promise<ChatConversationSummaryDto[]> {
-  return api<{ conversations: ChatConversationSummaryDto[] }>(`${BASE}/conversations`, { signal }).then((body) => body.conversations);
+export function fetchConversations(signal?: AbortSignal, noteId?: string): Promise<ChatConversationSummaryDto[]> {
+  const path = noteId === undefined ? `${BASE}/conversations` : `${BASE}/conversations?note=${encodeURIComponent(noteId)}`;
+  return api<{ conversations: ChatConversationSummaryDto[] }>(path, { signal }).then((body) => body.conversations);
 }
 
-export function createConversation(): Promise<{ id: string }> {
-  return api<{ id: string }>(`${BASE}/conversations`, { method: "POST", body: JSON.stringify({}) });
+/** With `noteId`, the new conversation starts with that note as its only reference. */
+export function createConversation(noteId?: string): Promise<{ id: string }> {
+  return api<{ id: string }>(`${BASE}/conversations`, { method: "POST", body: JSON.stringify(noteId === undefined ? {} : { note_id: noteId }) });
 }
 
 export function fetchConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
@@ -63,6 +65,16 @@ export function useConversationsQuery(userId: string, options: { enabled?: boole
   });
 }
 
+export function useNoteConversationsQuery(userId: string, noteId: string, options: { enabled?: boolean } = {}) {
+  const retry = useChatQueryRetry();
+  return useQuery<ChatConversationSummaryDto[], ApiFail>({
+    queryKey: chatKeys.noteConversations(userId, noteId),
+    queryFn: ({ signal }) => fetchConversations(signal, noteId),
+    enabled: options.enabled ?? true,
+    retry,
+  });
+}
+
 export function useConversationQuery(userId: string, id: string, options: { enabled?: boolean } = {}) {
   const retry = useChatQueryRetry();
   return useQuery<ChatConversationDto, ApiFail>({
@@ -91,6 +103,21 @@ export function useCreateConversationMutation(userId: string) {
   });
 }
 
+export function useCreateNoteConversationMutation(userId: string, noteId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<{ id: string }, ApiFail, void>({
+    mutationFn: () => createConversation(noteId),
+    // A prefix match: the sidebar's list and every note's list.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) }),
+  });
+}
+
+/** Only the per-note lists: which conversations a note is in changes with references, the sidebar's list doesn't. */
+function invalidateNoteConversationLists(queryClient: QueryClient, userId: string): Promise<void> {
+  const prefix = chatKeys.conversations(userId);
+  return queryClient.invalidateQueries({ queryKey: prefix, predicate: (q) => q.queryKey.length > prefix.length });
+}
+
 export function useDeleteConversationMutation(userId: string) {
   const queryClient = useQueryClient();
   return useMutation<void, ApiFail, string>({
@@ -109,8 +136,11 @@ export function useAddConversationReferencesMutation(userId: string, id: string)
     mutationFn: (targets) => addConversationReferences(id, targets),
     onSuccess: async (references) => {
       queryClient.setQueryData(chatKeys.references(userId, id), references);
-      // The note-search keys sit under this one, so their `referenced` marks are refetched too.
-      await queryClient.invalidateQueries({ queryKey: chatKeys.references(userId, id) });
+      await Promise.all([
+        // The note-search keys sit under this one, so their `referenced` marks are refetched too.
+        queryClient.invalidateQueries({ queryKey: chatKeys.references(userId, id) }),
+        invalidateNoteConversationLists(queryClient, userId),
+      ]);
     },
   });
 }
@@ -119,7 +149,9 @@ export function useRemoveConversationReferenceMutation(userId: string, id: strin
   const queryClient = useQueryClient();
   return useMutation<void, ApiFail, string>({
     mutationFn: (referenceId) => removeConversationReference(id, referenceId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.references(userId, id) }),
+    onSuccess: async () => {
+      await Promise.all([queryClient.invalidateQueries({ queryKey: chatKeys.references(userId, id) }), invalidateNoteConversationLists(queryClient, userId)]);
+    },
   });
 }
 

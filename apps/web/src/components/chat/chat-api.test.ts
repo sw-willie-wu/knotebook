@@ -20,13 +20,16 @@ import {
   useConversationReferencesQuery,
   useConversationsQuery,
   useCreateConversationMutation,
+  useCreateNoteConversationMutation,
   useDeleteConversationMutation,
+  useNoteConversationsQuery,
   useRemoveConversationReferenceMutation,
   type ChatStreamEvent,
 } from "./chat-api";
 
 const CID = "11111111-1111-4111-8111-111111111111";
 const NOTE = "22222222-2222-4222-8222-222222222222";
+const OTHER_NOTE = "44444444-4444-4444-8444-444444444444";
 const REF: NoteReferenceDto = { id: "33333333-3333-4333-8333-333333333333", kind: "note", accessible: true, noteId: NOTE, title: "Plan", path: `/notes/${NOTE}` };
 
 type FetchMock = ReturnType<typeof vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>>;
@@ -103,6 +106,21 @@ describe("chat REST functions", () => {
     const c = call(fetchMock);
     expect(c).toMatchObject({ url: "/api/ai/chat/conversations", method: "POST", body: {} });
     expect(c.headers.get("Content-Type")).toBe("application/json");
+  });
+
+  it("fetchConversations with a note: GET the list filtered by the note query parameter", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(200, { conversations: [] }));
+    await expect(fetchConversations(undefined, NOTE)).resolves.toEqual([]);
+    expect(call(fetchMock)).toMatchObject({ url: `/api/ai/chat/conversations?note=${NOTE}`, method: "GET" });
+    await fetchConversations(undefined, "a&b");
+    expect(call(fetchMock, 1).url).toBe("/api/ai/chat/conversations?note=a%26b");
+  });
+
+  it("createConversation with a note: POST it as note_id", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(201, { id: CID }));
+    await expect(createConversation(NOTE)).resolves.toEqual({ id: CID });
+    expect(call(fetchMock)).toMatchObject({ url: "/api/ai/chat/conversations", method: "POST" });
+    expect(call(fetchMock).init?.body).toBe(JSON.stringify({ note_id: NOTE }));
   });
 
   it("fetchConversation: GET one conversation, id encoded", async () => {
@@ -227,6 +245,79 @@ describe("chat query and mutation hooks", () => {
     const { result } = renderHook(() => useRemoveConversationReferenceMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
     await act(() => result.current.mutateAsync(REF.id));
     expect(queryClient.getQueryState(chatKeys.references("u1", CID))?.isInvalidated).toBe(true);
+  });
+
+  it("a note's list is stored under a key that carries the user id and the note id, and asks for that note", async () => {
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
+    const queryClient = client();
+    const { result } = renderHook(() => useNoteConversationsQuery("u1", NOTE), { wrapper: wrapperFor(queryClient) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(call(fetchMock).url).toBe(`/api/ai/chat/conversations?note=${NOTE}`);
+    expect(chatKeys.noteConversations("u1", NOTE)).toEqual(expect.arrayContaining(["u1", { note: NOTE }]));
+    expect(queryClient.getQueryData(chatKeys.noteConversations("u1", NOTE))).toEqual(list);
+    expect(queryClient.getQueryData(chatKeys.noteConversations("u2", NOTE))).toBeUndefined();
+    expect(queryClient.getQueryData(chatKeys.conversations("u1"))).toBeUndefined();
+  });
+
+  it("a note's list with enabled: false sends nothing", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(200, { conversations: [] }));
+    renderHook(() => useNoteConversationsQuery("u1", NOTE, { enabled: false }), { wrapper: wrapperFor(client()) });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("creating a conversation from a note sends the note and refetches the sidebar's list and the note lists", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(201, { id: CID }));
+    const queryClient = client();
+    queryClient.setQueryData(chatKeys.conversations("u1"), []);
+    queryClient.setQueryData(chatKeys.noteConversations("u1", NOTE), []);
+    queryClient.setQueryData(chatKeys.noteConversations("u1", OTHER_NOTE), []);
+    const { result } = renderHook(() => useCreateNoteConversationMutation("u1", NOTE), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync());
+    expect(call(fetchMock).init?.body).toBe(JSON.stringify({ note_id: NOTE }));
+    expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(chatKeys.noteConversations("u1", NOTE))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(chatKeys.noteConversations("u1", OTHER_NOTE))?.isInvalidated).toBe(true);
+  });
+
+  it("creating a conversation from the sidebar refetches the note lists too", async () => {
+    stubFetch(() => jsonResponse(201, { id: CID }));
+    const queryClient = client();
+    queryClient.setQueryData(chatKeys.noteConversations("u1", NOTE), []);
+    const { result } = renderHook(() => useCreateConversationMutation("u1"), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync());
+    expect(queryClient.getQueryState(chatKeys.noteConversations("u1", NOTE))?.isInvalidated).toBe(true);
+  });
+
+  function seedLists(queryClient: QueryClient) {
+    queryClient.setQueryData(chatKeys.conversations("u1"), []);
+    queryClient.setQueryData(chatKeys.noteConversations("u1", NOTE), []);
+    queryClient.setQueryData(chatKeys.noteConversations("u2", NOTE), []);
+  }
+
+  function expectOnlyNoteListsRefetched(queryClient: QueryClient) {
+    expect(queryClient.getQueryState(chatKeys.noteConversations("u1", NOTE))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(chatKeys.noteConversations("u2", NOTE))?.isInvalidated).toBe(false);
+  }
+
+  it("adding references refetches the note lists but not the sidebar's list", async () => {
+    stubFetch(() => jsonResponse(200, { references: [REF] }));
+    const queryClient = client();
+    seedLists(queryClient);
+    const { result } = renderHook(() => useAddConversationReferencesMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync([{ kind: "note", noteId: NOTE }]));
+    expectOnlyNoteListsRefetched(queryClient);
+  });
+
+  it("removing a reference refetches the note lists but not the sidebar's list", async () => {
+    stubFetch(() => jsonResponse(204));
+    const queryClient = client();
+    seedLists(queryClient);
+    const { result } = renderHook(() => useRemoveConversationReferenceMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync(REF.id));
+    expectOnlyNoteListsRefetched(queryClient);
   });
 });
 
