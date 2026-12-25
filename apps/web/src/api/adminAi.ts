@@ -5,7 +5,7 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto } from "@knotebook/shared";
+import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto, ToolCheckResult } from "@knotebook/shared";
 import { api } from "./client";
 
 /** All three keys share the `["admin-ai"]` prefix that `invalidateAdminAi` relies on. */
@@ -91,6 +91,20 @@ export function useTestAiProvider() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api<{ ok: true }>(`/api/admin/ai/providers/${encodeURIComponent(id)}/test`, { method: "POST" }),
+    onSettled: () => invalidateAdminAi(queryClient),
+  });
+}
+
+/** Writes the result into the model list at once, then refetches: an edit made while the check ran can already have made it stale. */
+export function useCheckAiModelTools() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<{ result: ToolCheckResult; checkedAt: string }>(`/api/admin/ai/models/${encodeURIComponent(id)}/tool-check`, { method: "POST" }),
+    onSuccess: ({ result, checkedAt }, id) =>
+      queryClient.setQueryData<AdminAiModelDto[]>(ADMIN_AI_MODELS_QUERY_KEY, (rows) =>
+        rows?.map((row) => (row.id === id ? { ...row, toolCheck: { result, checkedAt, stale: false } } : row)),
+      ),
     onSettled: () => invalidateAdminAi(queryClient),
   });
 }
