@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import type { NoteReferenceDto, NoteReferencesDto } from "@knotebook/shared";
 import i18n from "@/i18n";
+import { setPendingFileTarget } from "@/components/file-preview/pending-target";
 import { dismissAllToasts } from "@/components/ui/toast";
 import { ReferencesProvider, useReferencesController } from "@/lib/references-context";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { REF_NOTE, json } from "@/test/reference-fixtures";
-import { __resetCollapseStateForTests } from "./collapse-state";
+import { __resetCollapseStateForTests, isCategoryCollapsed, setCategoryCollapsed } from "./collapse-state";
 import { ReferencesPanel } from "./ReferencesPanel";
 
 const noteRef = (id: string, title: string): NoteReferenceDto => ({ id, kind: "note", accessible: true, noteId: `n-${id}`, title, path: `/@alice/${id}` });
@@ -63,12 +64,52 @@ beforeEach(async () => {
   await i18n.changeLanguage("zh-TW");
 });
 afterEach(() => {
+  setPendingFileTarget(null);
   dismissAllToasts();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe("ReferencesPanel content", () => {
+  it("a waiting library file target expands a folded Files category and opens the file at its page", async () => {
+    setCategoryCollapsed("file", true);
+    setPendingFileTarget({ noteId: REF_NOTE, file: { item: "item-f1" }, kind: "page", number: 2 });
+    await renderPanel(dto([fileRef("f1", "spec.pdf")]));
+    const dialog = await screen.findByRole("dialog", { name: "spec.pdf" });
+    expect(isCategoryCollapsed("file")).toBe(false);
+    expect(dialog.querySelector("iframe")!.getAttribute("src")).toMatch(new RegExp(`/api/space-items/item-f1/file\\?note=${REF_NOTE}#page=2$`));
+  });
+
+  it("a waiting library file target while the change log is shown goes back to the list, then scrolls to and flashes the file's row", async () => {
+    await renderPanel(dto([fileRef("f1", "notes.txt")]));
+    const row = (await screen.findByText("notes.txt")).closest("li")!;
+    const log = screen.getByRole("button", { name: "變更紀錄" });
+    fireEvent.click(log);
+    expect(log).toHaveAttribute("aria-pressed", "true");
+    const scrolled: Array<{ el: Element; hidden: boolean }> = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push({ el: this, hidden: this.closest("[hidden]") !== null });
+    });
+    act(() => setPendingFileTarget({ noteId: REF_NOTE, file: { item: "item-f1" }, kind: "page", number: 1 }));
+    await waitFor(() => expect(scrolled.map((s) => s.el)).toContain(row));
+    expect(log).toHaveAttribute("aria-pressed", "false");
+    expect(scrolled.some((s) => s.el === row && s.hidden)).toBe(false);
+    expect(document.querySelector('[data-anchor-flash="item-f1"]')).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("the change log stays for an attachment target, another note's library file target and a cleared target", async () => {
+    await renderPanel(dto([fileRef("f1", "notes.txt")]));
+    await screen.findByText("notes.txt");
+    const log = screen.getByRole("button", { name: "變更紀錄" });
+    fireEvent.click(log);
+    act(() => setPendingFileTarget({ noteId: REF_NOTE, file: { upload: "u1" }, kind: "page", number: 1 }));
+    act(() => setPendingFileTarget({ noteId: "n-other", file: { item: "item-f1" }, kind: "page", number: 1 }));
+    act(() => setPendingFileTarget(null));
+    await act(async () => {});
+    expect(log).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("categories in fixed order with counts; editor sees empty ones with 尚未參考", async () => {
     await renderPanel(dto([fileRef("f1", "a.docx"), noteRef("n1", "Alpha"), noteRef("n2", "Beta")]));
     await screen.findByText("Alpha");

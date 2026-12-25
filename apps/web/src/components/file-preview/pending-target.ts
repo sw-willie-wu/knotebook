@@ -1,6 +1,8 @@
+export type PendingFileWhich = "upload" | "item";
+
 export interface PendingFileTarget {
   noteId: string;
-  uploadId: string;
+  file: { upload: string } | { item: string };
   kind: "page" | "slide" | "sheet" | "section";
   number: number;
 }
@@ -17,11 +19,18 @@ export function setPendingFileTarget(target: PendingFileTarget | null): void {
   for (const fn of listeners) fn();
 }
 
-export function takePendingFileTarget(noteId: string): PendingFileTarget | null {
+export function takePendingFileTarget(noteId: string, which: PendingFileWhich): PendingFileTarget | null {
   if (current === null || current.target.noteId.toLowerCase() !== noteId.toLowerCase()) return null;
+  if (("upload" in current.target.file ? "upload" : "item") !== which) return null;
   const { target, at } = current;
   current = null;
   return Date.now() - at > PENDING_TARGET_MAX_AGE_MS ? null : target;
+}
+
+export function hasPendingFileTarget(noteId: string, which: PendingFileWhich): boolean {
+  if (current === null || current.target.noteId.toLowerCase() !== noteId.toLowerCase()) return false;
+  if (("upload" in current.target.file ? "upload" : "item") !== which) return false;
+  return Date.now() - current.at <= PENDING_TARGET_MAX_AGE_MS;
 }
 
 export function onPendingFileTarget(fn: () => void): () => void {
