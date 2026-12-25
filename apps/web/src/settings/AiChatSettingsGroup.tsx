@@ -42,6 +42,7 @@ function RetentionForm({ current }: { current: number | null }) {
       await patch.mutateAsync({ retentionDays: next });
       setForever(null);
       setDays(null);
+      toast({ title: t("settings.ai.chat.retentionSaved") });
     } catch (err) {
       // A 400 carries the server's own range message, so the page never states a limit the server doesn't.
       setError(err instanceof ApiFail && err.status === 400 ? err.message : errorMessage(t, err));
