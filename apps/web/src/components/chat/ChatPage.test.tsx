@@ -227,6 +227,13 @@ describe("ChatPage: when chat can't be used", () => {
     fireEvent.click(within(alert).getByRole("button", { name: i18n.t("app.retry") }));
     expect(await screen.findByRole("heading", { level: 1, name: "Weekly plan" })).toBeInTheDocument();
   });
+
+  it("opened with chat off, the sentence takes no focus", async () => {
+    status = OFF;
+    renderPage();
+    expect(await screen.findByText(i18n.t("chat.page.off"))).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
 });
 
 describe("ChatPage: not found", () => {
@@ -252,6 +259,64 @@ describe("ChatPage: not found", () => {
     expect(screen.queryByText("Old answer")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(forget).toHaveBeenCalledWith(CID);
+  });
+
+  it("opened as not found, the sentence takes the focus the conversation took while loading", async () => {
+    conversations.clear();
+    renderPage();
+    const sentence = await screen.findByText(i18n.t("chat.page.notFound"));
+    await waitFor(() => expect(sentence).toHaveFocus());
+  });
+
+  async function rereadGone(queryClient: QueryClient) {
+    conversations.clear();
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: chatKeys.conversation(USER, CID) });
+    });
+    return within(page()).findByText(i18n.t("chat.page.notFound"));
+  }
+
+  it("focus in the input when a reread answers 404 goes to the not-found sentence", async () => {
+    const { queryClient } = renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    act(() => box().focus());
+    expect(box()).toHaveFocus();
+    const sentence = await rereadGone(queryClient);
+    await waitFor(() => expect(sentence).toHaveFocus());
+  });
+
+  it("focus in the sidebar when a reread answers 404 stays there", async () => {
+    const { queryClient } = renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    act(() => box().focus());
+    const row = await within(sidebar()).findByRole("link", { name: /Weekly plan/ });
+    act(() => row.focus());
+    const sentence = await rereadGone(queryClient);
+    await act(async () => {});
+    expect(sentence).not.toHaveFocus();
+    expect(row).toHaveFocus();
+  });
+
+  it("focus left for the page body, then put on the sidebar: a reread that answers 404 leaves it on the sidebar", async () => {
+    const { queryClient } = renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    act(() => box().focus());
+    act(() => box().blur());
+    const row = await within(sidebar()).findByRole("link", { name: /Weekly plan/ });
+    act(() => row.focus());
+    const sentence = await rereadGone(queryClient);
+    await act(async () => {});
+    expect(sentence).not.toHaveFocus();
+    expect(row).toHaveFocus();
+  });
+
+  it("focus left the input for the page body: a reread that answers 404 still puts it on the not-found sentence", async () => {
+    const { queryClient } = renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    act(() => box().focus());
+    act(() => box().blur());
+    const sentence = await rereadGone(queryClient);
+    await waitFor(() => expect(sentence).toHaveFocus());
   });
 });
 

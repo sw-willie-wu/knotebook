@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,6 +30,45 @@ import { useChatReferencesDismiss } from "./use-chat-references-dismiss";
 import { useDeleteConversation } from "./use-delete-conversation";
 
 const CARD = cn(cardSurface, "min-w-0 flex-1 overflow-y-auto max-sm:rounded-none max-sm:border-0 max-sm:pb-[env(safe-area-inset-bottom)]");
+
+// True while focus is in the page, its dialogs included (React focus events follow the React tree through portals). A blur with no
+// relatedTarget (the focused element removed, a click on empty space, another window) leaves it set: focus went to no other element.
+const FocusInPage = createContext<RefObject<boolean> | null>(null);
+
+function MessageText({ children }: { children: ReactNode }) {
+  const focusInPage = useContext(FocusInPage);
+  const ref = useRef<HTMLParagraphElement>(null);
+  // Only when this replaces page content that held focus, which then fell to the body (the conversation takes focus as it opens,
+  // so a not-found one counts); otherwise focus stays where it is, as on the note page, the sidebar included.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (focusInPage?.current === true && (active === null || active === document.body)) ref.current?.focus();
+  }, [focusInPage]);
+  return (
+    <p ref={ref} tabIndex={-1} className="text-sm text-muted-foreground outline-none">
+      {children}
+    </p>
+  );
+}
+
+function FocusInPageTracker({ children }: { children: ReactNode }) {
+  const inPage = useRef(false);
+  return (
+    <FocusInPage.Provider value={inPage}>
+      <div
+        className="contents"
+        onFocus={() => {
+          inPage.current = true;
+        }}
+        onBlur={(event) => {
+          if (event.relatedTarget !== null) inPage.current = false;
+        }}
+      >
+        {children}
+      </div>
+    </FocusInPage.Provider>
+  );
+}
 
 function PageMessage({ children }: { children: ReactNode }) {
   return (
@@ -72,7 +111,7 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
   if (notFound) {
     return (
       <PageMessage>
-        <p className="text-sm text-muted-foreground">{t("chat.page.notFound")}</p>
+        <MessageText>{t("chat.page.notFound")}</MessageText>
       </PageMessage>
     );
   }
@@ -185,7 +224,7 @@ function ChatPageBody({ id }: { id: string }) {
   if (!data.enabled) {
     return (
       <PageMessage>
-        <p className="text-sm text-muted-foreground">{t("chat.page.off")}</p>
+        <MessageText key="off">{t("chat.page.off")}</MessageText>
       </PageMessage>
     );
   }
@@ -193,7 +232,7 @@ function ChatPageBody({ id }: { id: string }) {
   if (data.reason === "reading_unavailable") {
     return (
       <PageMessage>
-        <p className="text-sm text-muted-foreground">{t("chat.reason.reading_unavailable")}</p>
+        <MessageText key="reading_unavailable">{t("chat.reason.reading_unavailable")}</MessageText>
       </PageMessage>
     );
   }
@@ -205,5 +244,9 @@ export function ChatPage() {
   // Ids are lower case on the server and in the list; a hand-typed upper-case URL would match neither the sidebar row nor the caches.
   const id = raw.toLowerCase();
   if (id !== raw) return <Navigate to={chatPath(id)} replace />;
-  return <ChatPageBody id={id} />;
+  return (
+    <FocusInPageTracker>
+      <ChatPageBody id={id} />
+    </FocusInPageTracker>
+  );
 }
