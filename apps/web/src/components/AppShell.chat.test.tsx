@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import type { ChatStatusDto, UserDto } from "@knotebook/shared";
@@ -11,7 +11,7 @@ import { chatKeys, useChatStatus } from "@/api/ai-chat-status";
 import { useChatHolder, type ChatHolder } from "@/lib/chat-holder";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
-import { AppShell } from "./AppShell";
+import { AppShell, SidebarDrawerButton } from "./AppShell";
 
 const USER: UserDto = {
   id: "u1",
@@ -245,6 +245,39 @@ describe("AppShell - phone, on the chat tab", () => {
     const fabs = container.querySelector("[data-phone-list-fabs]") as HTMLElement;
     expect(within(fabs).getByRole("button", { name: "Search notes" })).toBeInTheDocument();
     expect(within(fabs).queryByRole("button", { name: "New note" })).toBeNull();
+  });
+});
+
+describe("AppShell - the drawer's sidebar", () => {
+  it("opening the drawer, the first time or again, sends no status request", async () => {
+    stubLayoutTier("overlay");
+    const fetchMock = stubFetch();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(SESSION_QUERY_KEY, me);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <ActiveNoteProvider>
+              <Routes>
+                <Route path="*" element={<AppShell><SidebarDrawerButton /></AppShell>} />
+              </Routes>
+            </ActiveNoteProvider>
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+    const statusCalls = () => fetchMock.mock.calls.filter(([url]) => String(url) === "/api/ai/chat/status").length;
+    await waitFor(() => expect(queryClient.getQueryData(chatKeys.status("u1"))).toEqual(ON));
+    expect(statusCalls()).toBe(1);
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
+      const drawer = await screen.findByRole("dialog", { name: "Navigation" });
+      await within(drawer).findByRole("tab", { name: "Chat" });
+      fireEvent.keyDown(drawer, { key: "Escape" });
+      await waitFor(() => expect(document.querySelector("[data-sidebar-drawer]")).toBeNull());
+    }
+    expect(statusCalls()).toBe(1);
   });
 });
 

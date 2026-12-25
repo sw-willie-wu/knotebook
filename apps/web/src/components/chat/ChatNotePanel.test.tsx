@@ -190,6 +190,18 @@ describe("ChatNotePanel: list and conversation", () => {
     expect(screen.queryByRole("textbox", { name: "Ask a question…" })).toBeNull();
   });
 
+  it("opening the panel again sends no second status request", async () => {
+    const v = setup();
+    await screen.findByRole("heading", { name: RELATED });
+    await waitFor(() => expect(count("GET", STATUS)).toBe(1));
+    v.rerenderNote(NOTE, false);
+    expect(screen.queryByTestId("chat-panel")).toBeNull();
+    v.rerenderNote(NOTE, true);
+    await screen.findByRole("heading", { name: RELATED });
+    await act(async () => {});
+    expect(count("GET", STATUS)).toBe(1);
+  });
+
   it("picking a row while another conversation is answering moves focus to the message list", async () => {
     const v = setup();
     act(() => v.store.ask(C2, "Still going"));
