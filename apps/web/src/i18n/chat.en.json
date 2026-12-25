@@ -25,7 +25,8 @@
       ]
     },
     "references": {
-      "subtitle": "Chat looks at this list at the start of each question. Removing an item only takes it off this conversation."
+      "subtitle": "Chat looks at this list at the start of each question. Removing an item only takes it off this conversation.",
+      "pickNotes": "Pick from notes you can read"
     },
     "input": {
       "placeholder": "Ask a question…",
