@@ -3,7 +3,7 @@ import type { Db } from "../db/index.js";
 import { siteLimits } from "../db/schema.js";
 import { updateSiteLimitsInTx, type UpdateSiteLimitsInput } from "../auth/tx/admin-site-limits.js";
 import type { ParseLimits } from "../notes/editing/parse-settings.js";
-import { LimitLockedError, LimitRangeError, LimitStepError } from "./errors.js";
+import { LimitLockedError, LimitRangeError, LimitRelationError, LimitStepError } from "./errors.js";
 import { checkStorable, resolveSnapshot, type Snapshot } from "./resolve.js";
 import type { LimitEnv, MachineInfo } from "./types.js";
 
@@ -98,7 +98,7 @@ export class SiteLimits {
     return { items, machine: { ...this.machine } };
   }
 
-    /** Validation runs once before the lock (env lock, range, step; first failure wins, nothing written). On a throw the snapshot is untouched; `finally` releases the lock so the next update isn't stuck. */
+  /** Env lock, range and step are checked before the lock, first failure wins; the idle/total relation is checked inside it because it needs the merged values. None of them writes anything; on a throw the snapshot is untouched and `finally` releases the lock so the next update isn't stuck. */
   async update(actorUserId: string, changes: Changes): Promise<SiteLimitsView> {
     if (this.db === null) throw new Error("SiteLimits.defaults() is read-only");
     const set = this.validate(changes);
@@ -113,6 +113,8 @@ export class SiteLimits {
       }
       const before = resolveSnapshot(this.rows, this.limitEnv, this.machine);
       const after = resolveSnapshot(next, this.limitEnv, this.machine);
+      // Checked on the merged values, so raising both in one save passes; only when this save touches either key, so an already-inconsistent pair doesn't block other saves.
+      if (("aiChatIdleMs" in set || "aiChatTimeoutMs" in set) && after.values.aiChatIdleMs > after.values.aiChatTimeoutMs) throw new LimitRelationError();
       const effective: UpdateSiteLimitsInput["effective"] = {};
       for (const key of Object.keys(set) as SiteLimitKey[]) effective[key] = { old: before.values[key], new: after.values[key] };
       const input: UpdateSiteLimitsInput = { actorUserId, set, effective };

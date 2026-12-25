@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { siteLimitDef, type SiteLimitKey } from "@knotebook/shared";
 import { LoginThrottle } from "../../src/auth/rate-limit.js";
 import {
+  AI_CHAT_LIMIT,
   AI_LIMIT,
   CONTENT_READ_LIMIT,
   EDIT_LIMIT,
@@ -18,7 +19,7 @@ import {
   retryAfterSeconds,
 } from "../../src/http/rate-limit.js";
 
-describe("#397: constants of the 9 tunable buckets match the registry", () => {
+describe("#397: constants of the 10 tunable buckets match the registry", () => {
   const pairs: Array<[SiteLimitKey, { readonly limit: number; readonly windowMs: number }]> = [
     ["rateTokenRead", TOKEN_READ_LIMIT],
     ["rateTokenWrite", TOKEN_WRITE_LIMIT],
@@ -29,6 +30,7 @@ describe("#397: constants of the 9 tunable buckets match the registry", () => {
     ["rateAi", AI_LIMIT],
     ["rateTransferExport", TRANSFER_EXPORT_LIMIT],
     ["rateTransferWrite", TRANSFER_WRITE_LIMIT],
+    ["rateAiChat", AI_CHAT_LIMIT],
   ];
   it.each(pairs)("%s: windowMs and limit equal the registry", (k, c) => {
     expect(c.windowMs).toBe(siteLimitDef(k).windowMs);
