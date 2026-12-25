@@ -4,6 +4,7 @@ import type { NoteReferenceDto, ReferenceKind } from "@knotebook/shared";
 import { ChevronDown, Plus } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import { useCategoryCollapsed } from "./collapse-state";
+import type { ReferencesOwner } from "./owner";
 import { PickList, UploadTray } from "./reference-icons";
 import { ReferenceRow } from "./ReferenceRow";
 
@@ -21,7 +22,7 @@ export const hasFiles = (e: { dataTransfer: DataTransfer | null }) => Array.from
 
 export function ReferenceCategory({
   kind,
-  noteId,
+  owner,
   rows,
   canEdit,
   isLibraryMember,
@@ -33,7 +34,7 @@ export function ReferenceCategory({
   children,
 }: {
   kind: ReferenceKind;
-  noteId: string;
+  owner: Pick<ReferencesOwner, "fileHref">;
   rows: NoteReferenceDto[];
   canEdit: boolean;
   isLibraryMember: boolean;
@@ -93,7 +94,7 @@ export function ReferenceCategory({
           ) : (
             <ul className="m-0 list-none py-0.5 pl-0">
               {rows.map((reference) => (
-                <ReferenceRow key={reference.id} reference={reference} noteId={noteId} canEdit={canEdit} onRemove={onRemove} removeDisabled={removeDisabled} />
+                <ReferenceRow key={reference.id} reference={reference} owner={owner} canEdit={canEdit} onRemove={onRemove} removeDisabled={removeDisabled} />
               ))}
             </ul>
           )}

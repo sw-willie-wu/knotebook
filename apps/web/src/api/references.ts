@@ -6,6 +6,7 @@ import type {
   ReferenceEventsPageDto,
   SpaceFileUploadResultDto,
 } from "@knotebook/shared";
+import type { NoteCandidate } from "@/components/references/owner";
 import { xhrUpload } from "@/uploads/xhr-upload";
 import { api, type ApiFail } from "./client";
 
@@ -16,7 +17,7 @@ export const referencesKey = (noteId: string) => ["references", noteId] as const
 export const referenceEventsKey = (noteId: string) => [...referencesKey(noteId), "events"] as const;
 /** The server's maximum page; the list has no paging. */
 export const CANDIDATE_LIMIT = 50;
-const candidatesKey = (noteId: string, q: string) => [...referencesKey(noteId), "candidates", q] as const;
+export const candidatesKey = (noteId: string, q: string) => [...referencesKey(noteId), "candidates", q] as const;
 
 const base = (noteId: string) => `/api/notes/${encodeURIComponent(noteId)}/references`;
 
@@ -73,21 +74,12 @@ export function uploadReferenceFile(
   return xhrUpload<SpaceFileUploadResultDto>(`${base(noteId)}/files`, form, { onProgress, signal });
 }
 
-export function useReferenceCandidates(noteId: string, q: string, enabled: boolean) {
-  return useQuery({
-    queryKey: candidatesKey(noteId, q),
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams();
-      if (q !== "") params.set("q", q);
-      params.set("limit", String(CANDIDATE_LIMIT));
-      const qs = params.toString();
-      return api<{ notes: Array<{ id: string; title: string; path: string; referenced: boolean }> }>(
-        `${base(noteId)}/candidates${qs === "" ? "" : `?${qs}`}`,
-        { signal },
-      );
-    },
-    enabled,
-  });
+export function fetchReferenceCandidates(noteId: string, q: string, signal: AbortSignal): Promise<NoteCandidate[]> {
+  const params = new URLSearchParams();
+  if (q !== "") params.set("q", q);
+  params.set("limit", String(CANDIDATE_LIMIT));
+  const qs = params.toString();
+  return api<{ notes: NoteCandidate[] }>(`${base(noteId)}/candidates${qs === "" ? "" : `?${qs}`}`, { signal }).then((body) => body.notes);
 }
 
 export function useReferenceEvents(noteId: string, enabled: boolean) {
