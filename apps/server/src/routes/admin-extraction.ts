@@ -73,7 +73,7 @@ export function adminExtractionRoutes(deps: { db: Db; siteLimits: SiteLimits; ex
       const abandonAfter = abandonAfterMs();
       const queued = await deps.db.transaction(tx => queueRerecognizeInTx(tx, abandonAfter));
       // No general admin action log exists; site_limit_changes is for site limits only.
-      request.log.info({ userId: request.user!.id, queued }, "extraction: queued attachments to recognise scanned pages again");
+      request.log.info({ userId: request.user!.id, queued }, "extraction: queued files to recognise scanned pages again");
       if (queued > 0) deps.extraction.kick();
       return reply.send({ queued } satisfies RerecognizeResponseDto);
     });

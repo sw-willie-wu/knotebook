@@ -1,7 +1,7 @@
 // The `.transaction(` callback must be exactly `runNoteSearchInTx(tx, input)` with no second argument (test/unit/tx-nested-pool-borrow-structure.test.ts); the isolation level is in the body's first statement.
 import { uploadServedName, type NoteSearchAttachmentDto, type NoteSearchReferenceDto } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
-import { REFERENCE_MATCH_SOURCE, type SearchMatchRow } from "./search-sql.js";
+import { REFERENCE_MATCH_SOURCE, REFERENCE_TEXT_MATCH_SOURCE, type SearchMatchRow } from "./search-sql.js";
 import { ATTACHMENT_SOURCE } from "./search-source.js";
 import type { SnippetWindow } from "./search-snippet.js";
 import { runNoteSearchInTx, type NoteSearchInput, type NoteSearchResult } from "./tx/search-query.js";
@@ -44,6 +44,18 @@ export function matchOrigin(
         uploadId: m.source_id!,
         name: cutName(uploadServedName(m.att_name, m.att_mime!, m.source_id!)),
         kind: m.att_kind as NoteSearchAttachmentDto["kind"],
+        number: m.att_number!,
+        ...(label !== "" ? { label } : {}),
+        ...(m.att_source === "ocr" ? { machineRecognized: true as const } : {}),
+      },
+    };
+  }
+  if (m.source_kind === REFERENCE_TEXT_MATCH_SOURCE) {
+    return {
+      reference: {
+        itemId: m.ref_item_id!,
+        name: cutName(uploadServedName(m.ref_name, m.att_mime!, m.ref_item_id!)),
+        kind: m.att_kind as NonNullable<NoteSearchReferenceDto["kind"]>,
         number: m.att_number!,
         ...(label !== "" ? { label } : {}),
         ...(m.att_source === "ocr" ? { machineRecognized: true as const } : {}),

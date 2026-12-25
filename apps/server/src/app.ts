@@ -758,6 +758,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       // Same bearerMiss instance as the other transfer routes, so misses count against one budget.
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss },
       groupTestHook: deps.groupTestHook,
+      extraction,
     })
   );
   void app.register(
@@ -770,6 +771,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       // bearerMiss and tokenRead are the same instances the uploads routes use, so one user has one budget.
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
       groupTestHook: deps.groupTestHook,
+      extraction,
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));

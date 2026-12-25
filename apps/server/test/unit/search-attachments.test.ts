@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { searchNotesDescription } from "../../src/mcp/tools/search-notes.js";
+import { searchNotesDescription, searchNotesOutputFor } from "../../src/mcp/tools/search-notes.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src");
 const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = path.join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith(".ts") ? [p] : []; });
@@ -29,6 +29,17 @@ describe("#664 attachment search follows the extractor setting", () => {
       expect(searchNotesDescription(canRead, true)).not.toContain("Attachments are not searched.");
       expect(searchNotesDescription(canRead, true)).toContain("read_note_attachment");
       expect(searchNotesDescription(canRead, false)).not.toContain("attachment`");
+    }
+  });
+
+  it("only the configured search_notes mentions space_item_id and referenced files' text", () => {
+    const reference = (hasExtractor: boolean, canRead: boolean) =>
+      searchNotesOutputFor(canRead, hasExtractor).notes.element.shape.matches.element.shape.reference;
+    for (const canRead of [true, false]) {
+      expect(searchNotesDescription(canRead, false)).not.toContain("referenced files' text");
+      expect(searchNotesDescription(canRead, true)).toContain("referenced files' text");
+      expect(reference(false, canRead).description).not.toContain("space_item_id");
+      expect(reference(true, canRead).description).toContain("space_item_id");
     }
   });
 });

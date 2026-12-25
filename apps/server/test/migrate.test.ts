@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { agentNotificationReads, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { agentNotificationReads, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, spaceItemExtractions, spaceItemSegments, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0064_snapshot.json";
+const SNAPSHOT_FILE = "meta/0065_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -32,7 +32,7 @@ describe("runMigrations", () => {
     await runMigrations(db); // freshDb already ran it once; this is the second run
     const r = await pool.query(`select table_name from information_schema.tables where table_schema='public'`);
     const tableNames = r.rows.map(x => x.table_name);
-    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "personal_ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events", "agent_notification_reads", "attachment_extractions", "attachment_segments"])
+    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "personal_ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events", "agent_notification_reads", "attachment_extractions", "attachment_segments", "space_item_extractions", "space_item_segments"])
       expect(tableNames).toContain(t);
   });
 
@@ -1397,7 +1397,7 @@ describe("0009_api-tokens", () => {
       expect(names, i).toContain(i);
   });
 
-  it("the thirty-seven schema.ts table declarations listed here haven't silently drifted: columns, index names, CHECK names and expressions (verbatim against the snapshot), notNull and FKs", async () => {
+  it("the thirty-nine schema.ts table declarations listed here haven't silently drifted: columns, index names, CHECK names and expressions (verbatim against the snapshot), notNull and FKs", async () => {
     // Same family of guards as 0008: match schema.ts's declarations against the migration-built DB. Without this case a declaration
     // could drift from the DB unnoticed until the next db:generate emits a DROP/ALTER.
     // Guarded (schema.ts <-> DB): column name sets, "declared index names exist in the DB", "declared CHECK names exist in the DB".
@@ -1494,6 +1494,11 @@ describe("0009_api-tokens", () => {
         "truncated_reason", "attempts", "claimed_at", "reextract_requested_at", "extracted_at", "updated_at",
       ],
       attachment_segments: ["upload_id", "ord", "kind", "number", "label", "format", "source", "text"],
+      space_item_extractions: [
+        "item_id", "status", "extractor_version", "tool_release", "flavor", "error_code", "chars", "page_count", "pages_without_text",
+        "truncated_reason", "attempts", "claimed_at", "reextract_requested_at", "extracted_at", "updated_at",
+      ],
+      space_item_segments: ["item_id", "ord", "kind", "number", "label", "format", "source", "text"],
     };
 
     for (const [table, decl] of [
@@ -1534,6 +1539,8 @@ describe("0009_api-tokens", () => {
       ["personal_ai_actions", personalAiActions],
       ["attachment_extractions", attachmentExtractions],
       ["attachment_segments", attachmentSegments],
+      ["space_item_extractions", spaceItemExtractions],
+      ["space_item_segments", spaceItemSegments],
     ] as const) {
       const cfg = getTableConfig(decl);
       // declared column names = DB column names = the hardcoded expectation here (three-way alignment, red if any side drifts)
@@ -5274,5 +5281,33 @@ describe("0064_frame-scripts", () => {
       await expect(pool.query(`update site_settings set frame_scripts = $1`, [bad])).rejects.toMatchObject({ code: "23514", constraint: "site_settings_frame_scripts_chk" });
     }
     await expect(pool.query(`update site_settings set frame_scripts = null`)).rejects.toMatchObject({ code: "23502" });
+  });
+});
+
+describe("0065_reference-extraction", () => {
+  const TAG = "0065_reference-extraction";
+  const PREV_TAG = "0064_frame-scripts";
+
+  it("applies on top of 0064 data without changing existing rows; the new table starts empty", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const user = (await pool.query(`insert into users (email, handle, display_name) values ('a@x.test', 'qa', 'A') returning id`)).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [user])).rows[0].id as string;
+    const upload = (await pool.query(`insert into uploads (note_id, uploader_id, mime, size) values ($1, $2, 'application/pdf', 10) returning id`, [note, user])).rows[0].id as string;
+    await pool.query(`insert into attachment_extractions (upload_id, status, extractor_version) values ($1, 'done', 1)`, [upload]);
+    await pool.query(`insert into space_items (owner_id, kind, mime, size) values ($1, 'file', 'application/pdf', 10)`, [user]);
+    const before = JSON.stringify((await pool.query(`select * from attachment_extractions`)).rows) + JSON.stringify((await pool.query(`select * from space_items`)).rows);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(JSON.stringify((await pool.query(`select * from attachment_extractions`)).rows) + JSON.stringify((await pool.query(`select * from space_items`)).rows)).toBe(before);
+    expect((await pool.query(`select count(*)::int as n from space_item_extractions`)).rows[0].n).toBe(0);
+  });
+
+  it("the migration file only creates the two tables, adds their foreign keys and creates the text index", () => {
+    const statements = readFileSync(path.join(drizzleDirForTest, `${TAG}.sql`), "utf8").split("--> statement-breakpoint").map(s => s.trim()).filter(s => s !== "");
+    for (const s of statements) {
+      expect(s).toMatch(/^(CREATE TABLE "space_item_(extractions|segments)" \(|ALTER TABLE "space_item_(extractions|segments)" ADD CONSTRAINT "[a-z_]+" FOREIGN KEY |CREATE INDEX "space_item_segments_text_trgm_idx" ON "space_item_segments" USING gin \(lower\("text"\) gin_trgm_ops\);?$)/);
+    }
+    expect(statements).toHaveLength(5);
   });
 });

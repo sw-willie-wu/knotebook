@@ -7,7 +7,7 @@ import { createExtractorClient, type ExtractorClient } from "./client.js";
 import { createHealthMonitor, type HealthMonitor, type HealthSnapshot, type RoundEnd, type Timers } from "./health.js";
 import { processClaim, versionOf, type ProcessOutcome } from "./process-one.js";
 import { readOcrMode } from "./settings.js";
-import { claimNextInTx, type Claim } from "./tx/claim.js";
+import { claimLogFields, claimNextInTx, type Claim } from "./tx/claim.js";
 import { writeExtractionResultInTx, type ExtractionTxHooks, type ResultInput } from "./tx/write-result.js";
 
 export interface RoundSummary { processed: number; endedBy: RoundEnd | "empty" | "not_ready" | "aborted" | "already_running" | "error" }
@@ -159,19 +159,19 @@ export function createExtractionService(deps: ExtractionServiceDeps): Extraction
         outcome = await processClaim({ client, siteLimits: deps.siteLimits, uploadsDir: deps.uploadsDir, health: snapshot, ocrMode, signal: abort.signal }, claim);
       } catch (err) {
         await writeQuietly({ kind: "release", claim });
-        log("error", { uploadId: claim.uploadId, err: errorSummary(err) }, "extraction: processing a file failed");
+        log("error", { ...claimLogFields(claim), err: errorSummary(err) }, "extraction: processing a file failed");
         return end("error");
       }
       const write = outcome.write;
       try {
         const written = await deps.db.transaction(tx => writeExtractionResultInTx(tx, write, deps.txHooks));
         processed++;
-        const fields = { uploadId: claim.uploadId, outcome: written, ms: Math.round(performance.now() - startedAt) };
+        const fields = { ...claimLogFields(claim), outcome: written, ms: Math.round(performance.now() - startedAt) };
         log("info", outcome.code === null ? fields : { ...fields, errorCode: outcome.code }, "extraction: file handled");
       } catch (err) {
         // Counted, so a result that can never be stored ends as failed instead of being extracted again every round ahead of older files.
         await writeQuietly({ kind: "attempt_failed", claim, version: versionOf(snapshot.tool) });
-        log("error", { uploadId: claim.uploadId, err: errorSummary(err) }, "extraction: storing the result failed");
+        log("error", { ...claimLogFields(claim), err: errorSummary(err) }, "extraction: storing the result failed");
         return end("error");
       }
       if (outcome.endRound === "error") return end("error");

@@ -13,8 +13,8 @@ import { lockNoteSearchStateInTx } from "../src/notes/tx/search-index.js";
 import { freshDb } from "./helpers.js";
 import { seedNote, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 import {
-  candidateParams, claimNext, dbNow, extractionRow, insertUpload, isLater, seedExtraction, seg, segmentsOf, snapshot,
-  successBody, writeResult, type SeedSegment,
+  candidateParams, claimNext, dbNow, extractionRow, insertLibraryFile, insertUpload, isLater, itemExtractionRow, itemSegmentsOf, itemSnapshot,
+  seedExtraction, seedItemExtraction, seg, segmentsOf, snapshot, successBody, writeResult, type SeedSegment,
 } from "./extraction-helpers.js";
 import { searchDoc, type Blk } from "./search-doc.js";
 import { captureLog, extractOf, makeGate, seedIndexedNote, seedNoteState, setNoteState, stateRow } from "./search-helpers.js";
@@ -43,7 +43,7 @@ async function scene(opts: { prior?: Seeded; extractorVersion?: number } = {}) {
   const p = candidateParams({ extractorVersion: version });
   const before = await dbNow(pool);
   const claim = await claimNext(db, p);
-  expect(claim?.uploadId).toBe(target);
+  expect(claim?.file).toMatchObject({ uploadId: target });
   const bystanders = [sameNote, otherNote];
   const untouched = await snapshot(pool, bystanders);
   const expectBystandersUntouched = async () => expect(await snapshot(pool, bystanders)).toBe(untouched);
@@ -197,7 +197,7 @@ describe("writeExtractionResultInTx: failures", () => {
       expect(await isLater(s.pool, row!.updated_at, before)).toBe(true);
       await s.expectBystandersUntouched();
       const next = await claimNext(s.db, s.p);
-      expect(next).toMatchObject({ uploadId: s.target, attempts: n });
+      expect(next).toMatchObject({ file: { uploadId: s.target }, attempts: n });
       claim = next!;
     }
     expect(await writeResult(s.db, { kind: "attempt_failed", claim, version: v(1, "ocr", "0.22.9") })).toBe("failed_kept");
@@ -365,7 +365,7 @@ async function indexedScene(opts: { linkTarget?: boolean; targetRows?: boolean; 
   await insertAttachmentIndexRows(db, note.id, other, [{ sectionId: "p1", ord: 0, body: "other file" }]);
   await setDirty(db, note.id, false);
   const claim = await claimNext(db);
-  expect(claim?.uploadId).toBe(target);
+  expect(claim?.file).toMatchObject({ uploadId: target });
   return { ...fresh, alice, note, target, other, blocks, claim: claim! };
 }
 
@@ -432,7 +432,7 @@ async function unindexedScene() {
   const note = await seedNote(fresh.db, { ownerId: alice.id });
   const target = await insertUpload(fresh.db, note.id, alice.id);
   const claim = await claimNext(fresh.db);
-  expect(claim?.uploadId).toBe(target);
+  expect(claim?.file).toMatchObject({ uploadId: target });
   expect(await stateRow(fresh.db, note.id)).toBeUndefined();
   return { ...fresh, alice, note, target, claim: claim! };
 }
@@ -493,7 +493,7 @@ describe("writeExtractionResultInTx: a note without a search state row", () => {
     expect(await stateRow(db, titled.id)).toBeUndefined();
 
     const claim = await claimNext(db);
-    expect(claim?.uploadId).toBe(target);
+    expect(claim?.file).toMatchObject({ uploadId: target });
     expect(await writeResult(db, { kind: "success", claim: claim!, body: successBody([seg(1, "text_layer", "kappa ledger body")]) })).toBe("replaced");
     expect(await stateRow(db, titled.id)).toMatchObject({ extractorVersion: 0, contentHash: "" });
     expect(await searchAll()).toEqual(before);
@@ -569,4 +569,135 @@ describe("every kind of result write takes the state row first", () => {
       });
     }
   }
+});
+
+/** The newest library file is the target; a done attachment and a done library file are bystanders that are never candidates. */
+async function itemScene(prior?: Parameters<typeof seedItemExtraction>[2]) {
+  const fresh = await freshDb();
+  const alice = await seedUser(fresh.db);
+  const note = await seedNote(fresh.db, { ownerId: alice.id });
+  const otherUpload = await insertUpload(fresh.db, note.id, alice.id, { ageSeconds: 60 });
+  await seedExtraction(fresh.db, otherUpload, { status: "done", segments: [{ number: 1, source: "text_layer" }] });
+  const otherItem = await insertLibraryFile(fresh.db, { ownerId: alice.id }, { ageSeconds: 60 });
+  await seedItemExtraction(fresh.db, otherItem, { status: "done", segments: [{ number: 1, source: "text_layer" }] });
+  const target = await insertLibraryFile(fresh.db, { ownerId: alice.id });
+  if (prior) await seedItemExtraction(fresh.db, target, { reextract: prior.status !== "pending", ...prior });
+  const claim = await claimNext(fresh.db);
+  expect(claim?.file).toEqual({ kind: "item", itemId: target });
+  const searchRows = async () => (await fresh.pool.query(`select (select count(*) from note_search_sections)::int as s, (select count(*) from note_search_state)::int as t`)).rows[0];
+  const before = { upload: await snapshot(fresh.pool, [otherUpload]), item: await itemSnapshot(fresh.pool, [otherItem]), search: await searchRows() };
+  const expectBystandersUntouched = async () => {
+    expect(await snapshot(fresh.pool, [otherUpload])).toBe(before.upload);
+    expect(await itemSnapshot(fresh.pool, [otherItem])).toBe(before.item);
+    expect(await searchRows()).toEqual(before.search);
+  };
+  const expectNotCandidate = async () => expect(await claimNext(fresh.db)).toBeNull();
+  return { ...fresh, alice, target, claim: claim!, expectBystandersUntouched, expectNotCandidate };
+}
+
+describe("writeExtractionResultInTx: library files", () => {
+  it("pending → done: segments in order, version, chars in UTF-16 code units, flags cleared; no search rows", async () => {
+    const s = await itemScene();
+    const body = successBody([seg(1, "text_layer", "Ledger 😀"), seg(2, "none"), seg(3, "ocr", "總帳")], { flavor: "ocr", release: "0.22.3" });
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body })).toBe("replaced");
+    expect(await itemExtractionRow(s.pool, s.target)).toMatchObject({
+      status: "done", extractor_version: 1, flavor: "ocr", tool_release: "0.22.3", error_code: null, chars: 11, page_count: 3,
+      pages_without_text: 2, attempts: 0, claimed_at: null, reextract_requested_at: null,
+    });
+    expect((await itemSegmentsOf(s.pool, s.target)).map(x => [x.ord, x.number, x.source, x.text])).toEqual([
+      [0, 1, "text_layer", "Ledger 😀"], [1, 2, "none", ""], [2, 3, "ocr", "總帳"],
+    ]);
+    await s.expectBystandersUntouched();
+    await s.expectNotCandidate();
+  });
+
+  it("the file deleted after the claim: every kind of result returns item_gone and writes nothing", async () => {
+    const inputs: Array<(c: Claim) => ResultInput> = [
+      c => ({ kind: "success", claim: c, body: successBody([seg(1, "text_layer")]) }),
+      c => ({ kind: "final_failure", claim: c, status: "failed", errorCode: "unreadable", version: v(1) }),
+      c => ({ kind: "attempt_failed", claim: c, version: v(1) }),
+      c => ({ kind: "release", claim: c }),
+    ];
+    for (const make of inputs) {
+      const s = await itemScene();
+      await s.pool.query(`delete from space_items where id = $1`, [s.target]);
+      expect(await writeResult(s.db, make(s.claim))).toBe("item_gone");
+      expect(await itemExtractionRow(s.pool, s.target)).toBeUndefined();
+      expect(await itemSegmentsOf(s.pool, s.target)).toEqual([]);
+      await s.expectBystandersUntouched();
+      await s.expectNotCandidate();
+    }
+  });
+
+  it("stale claim writes nothing", async () => {
+    const s = await itemScene({ status: "pending", attempts: 1 });
+    const stale: Claim = { ...s.claim, claimedAt: new Date(s.claim.claimedAt.getTime() - 1) };
+    const before = await itemSnapshot(s.pool, [s.target]);
+    const inputs = [
+      { kind: "success", claim: stale, body: successBody([seg(1, "text_layer")]) },
+      { kind: "final_failure", claim: stale, status: "failed", errorCode: "unreadable", version: v(1) },
+      { kind: "attempt_failed", claim: stale, version: v(1) },
+      { kind: "release", claim: stale },
+    ] as const;
+    for (const input of inputs) expect(await writeResult(s.db, input)).toBe("stale_claim");
+    expect(await itemSnapshot(s.pool, [s.target])).toBe(before);
+    await s.expectBystandersUntouched();
+    await s.expectNotCandidate();
+  });
+
+  it("a worse result keeps the stored segments", async () => {
+    const s = await itemScene({ status: "done", pageCount: 2, segments: [{ number: 1, source: "text_layer" }, { number: 2, source: "ocr", text: "recognised" }] });
+    const oldSegments = await itemSegmentsOf(s.pool, s.target);
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "text_layer"), seg(2, "none")]) })).toBe("kept");
+    expect(await itemSegmentsOf(s.pool, s.target)).toEqual(oldSegments);
+    expect(await itemExtractionRow(s.pool, s.target)).toMatchObject({ status: "done", attempts: 0, claimed_at: null, reextract_requested_at: null });
+    await s.expectBystandersUntouched();
+    await s.expectNotCandidate();
+  });
+
+  it("a better result replaces the stored segments", async () => {
+    const s = await itemScene({ status: "done", pageCount: 2, segments: [{ number: 1, source: "text_layer" }, { number: 2, source: "none" }] });
+    const body = successBody([seg(1, "text_layer"), seg(2, "ocr", "now recognised")], { flavor: "ocr" });
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body })).toBe("replaced");
+    expect((await itemSegmentsOf(s.pool, s.target)).map(x => [x.number, x.source, x.text])).toEqual([[1, "text_layer", "page 1"], [2, "ocr", "now recognised"]]);
+    expect(await itemExtractionRow(s.pool, s.target)).toMatchObject({
+      status: "done", flavor: "ocr", chars: "page 1".length + "now recognised".length, attempts: 0, claimed_at: null, reextract_requested_at: null,
+    });
+    await s.expectBystandersUntouched();
+    await s.expectNotCandidate();
+  });
+
+  it("failure on a done row keeps the old segments and status, records the version and error code", async () => {
+    const s = await itemScene({ status: "done", pageCount: 2, segments: [{ number: 1, source: "text_layer", text: "old text" }, { number: 2, source: "none" }] });
+    const oldRow = await itemExtractionRow(s.pool, s.target);
+    const oldSegments = await itemSegmentsOf(s.pool, s.target);
+    expect(await writeResult(s.db, { kind: "final_failure", claim: s.claim, status: "failed", errorCode: "worker_killed", version: v(1, "ocr", "0.23.0") })).toBe("failed_kept");
+    expect(await itemExtractionRow(s.pool, s.target)).toMatchObject({
+      status: "done", chars: "old text".length, page_count: 2, extracted_at: oldRow!.extracted_at,
+      extractor_version: 1, flavor: "ocr", tool_release: "0.23.0", error_code: "worker_killed", attempts: 0, claimed_at: null, reextract_requested_at: null,
+    });
+    expect(await itemSegmentsOf(s.pool, s.target)).toEqual(oldSegments);
+    await s.expectBystandersUntouched();
+    await s.expectNotCandidate();
+  });
+
+  it("attempt_failed counts up and the third becomes failed / sidecar_error", async () => {
+    const s = await itemScene();
+    let claim = s.claim;
+    for (const n of [1, 2]) {
+      expect(await writeResult(s.db, { kind: "attempt_failed", claim, version: v(1) })).toBe("attempt_counted");
+      expect(await itemExtractionRow(s.pool, s.target)).toMatchObject({ status: "pending", attempts: n, claimed_at: null, error_code: null });
+      await s.expectBystandersUntouched();
+      const next = await claimNext(s.db);
+      expect(next).toMatchObject({ file: { kind: "item", itemId: s.target }, attempts: n });
+      claim = next!;
+    }
+    expect(await writeResult(s.db, { kind: "attempt_failed", claim, version: v(1, "standard", "0.22.4") })).toBe("failed");
+    expect(await itemExtractionRow(s.pool, s.target)).toMatchObject({
+      status: "failed", error_code: "sidecar_error", extractor_version: 1, flavor: "standard", tool_release: "0.22.4", attempts: 0, claimed_at: null,
+    });
+    expect(await itemSegmentsOf(s.pool, s.target)).toEqual([]);
+    await s.expectBystandersUntouched();
+    await s.expectNotCandidate();
+  });
 });

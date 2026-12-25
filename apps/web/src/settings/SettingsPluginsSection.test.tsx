@@ -110,6 +110,19 @@ describe("SettingsPluginsSection (site admin plugins page)", () => {
     }
   });
 
+  it("the largest-file limit says it applies to files, not only attachments", async () => {
+    setup({ status: extractionStatusDto(), limits: siteLimitsDto() });
+    await limitsLoaded();
+    expect(row("Largest file to extract").getByText(/^Files larger than this are not extracted\./)).toBeInTheDocument();
+  });
+
+  it("zh-TW: the largest-file limit says 檔案, not only 附件", async () => {
+    await i18n.changeLanguage("zh-TW");
+    setup({ status: extractionStatusDto(), limits: siteLimitsDto() });
+    await screen.findByLabelText("每份檔案的頁數上限", { selector: "input" });
+    expect(row("抽取的檔案大小上限").getByText(/^超過這個大小的檔案不抽取內文。/)).toBeInTheDocument();
+  });
+
   it("zh-TW: pages and text length are in 頁 and 字", async () => {
     await i18n.changeLanguage("zh-TW");
     setup({ status: extractionStatusDto(), limits: siteLimitsDto() });

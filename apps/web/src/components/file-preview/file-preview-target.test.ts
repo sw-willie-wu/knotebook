@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filePreviewKind, isPlainClick, isSiteUploadUrl, isUploadLinkFor, previewNameOf, withPdfPage } from "./file-preview-target";
+import { filePreviewKind, isPlainClick, isSiteUploadUrl, isSpaceItemLinkFor, isUploadLinkFor, previewNameOf, withPdfPage } from "./file-preview-target";
 
 const BASE = "https://notes.example/notes/n1";
 
@@ -88,6 +88,19 @@ describe("previewNameOf", () => {
     const a = document.createElement("a");
     a.textContent = "plan.pdf";
     expect(previewNameOf(a)).toBe("plan.pdf");
+  });
+});
+
+describe("isSpaceItemLinkFor", () => {
+  const base = "https://kb.example/n/alice/x";
+  it("matches the file route of that item with or without the note query, in any case", () => {
+    expect(isSpaceItemLinkFor("/api/space-items/ABC/file?note=n1", "abc", base)).toBe(true);
+    expect(isSpaceItemLinkFor("/api/space-items/abc/file", "abc", base)).toBe(true);
+  });
+  it("rejects another item, another route and another origin", () => {
+    expect(isSpaceItemLinkFor("/api/space-items/abd/file", "abc", base)).toBe(false);
+    expect(isSpaceItemLinkFor("/api/uploads/abc", "abc", base)).toBe(false);
+    expect(isSpaceItemLinkFor("https://other.example/api/space-items/abc/file", "abc", base)).toBe(false);
   });
 });
 
