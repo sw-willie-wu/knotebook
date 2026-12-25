@@ -2,5 +2,7 @@
 // caller's bundle. scripts/check-bundle-size.mjs guards it.
 import "@/i18n/chat-strings";
 
+export { ChatNotePanel } from "./ChatNotePanel";
+export { ChatNoteSheet } from "./ChatNoteSheet";
 export { ChatPage } from "./ChatPage";
 export { ChatTabPanel } from "./ChatTabPanel";

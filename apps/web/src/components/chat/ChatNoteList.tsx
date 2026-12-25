@@ -13,8 +13,6 @@ import { singleLineTitle } from "./relative-title";
 import { chatErrorText } from "./use-delete-conversation";
 import { useRunningConversationId } from "./use-running-conversation";
 
-export type ChatNoteListNotice = "notFound";
-
 const MESSAGE_CLASS = "px-2 py-2 text-sm text-muted-foreground";
 
 function NoteConversationRow({
@@ -52,12 +50,10 @@ export function ChatNoteList({
   noteId,
   onPick,
   onCreated,
-  notice = null,
 }: {
   noteId: string;
   onPick: (id: string) => void;
   onCreated: (id: string) => void;
-  notice?: ChatNoteListNotice | null;
 }) {
   const { t } = useTranslation();
   const holder = useChatHolder();
@@ -121,11 +117,6 @@ export function ChatNoteList({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {notice === "notFound" && (
-        <p role="status" className="shrink-0 px-3 pt-2 text-sm text-muted-foreground">
-          {t("chat.page.notFound")}
-        </p>
-      )}
       <div className="shrink-0 px-3 pt-2 pb-1">
         <Button
           type="button"

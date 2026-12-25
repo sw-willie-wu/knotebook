@@ -8,7 +8,7 @@ import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder, type ChatHolder } from "@/lib/chat-holder";
 import { createChatStore } from "./store";
-import { ChatNoteList, type ChatNoteListNotice } from "./ChatNoteList";
+import { ChatNoteList } from "./ChatNoteList";
 
 const NOTE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const C1 = "11111111-1111-4111-8111-111111111111";
@@ -57,7 +57,6 @@ function LocationProbe() {
 interface Props {
   onPick?: (id: string) => void;
   onCreated?: (id: string) => void;
-  notice?: ChatNoteListNotice | null;
 }
 
 function tree(holder: ChatHolder, queryClient: QueryClient, props: Props = {}) {
@@ -70,7 +69,7 @@ function tree(holder: ChatHolder, queryClient: QueryClient, props: Props = {}) {
               path="*"
               element={
                 <>
-                  <ChatNoteList noteId={NOTE} onPick={props.onPick ?? (() => {})} onCreated={props.onCreated ?? (() => {})} notice={props.notice} />
+                  <ChatNoteList noteId={NOTE} onPick={props.onPick ?? (() => {})} onCreated={props.onCreated ?? (() => {})} />
                   <LocationProbe />
                 </>
               }
@@ -201,20 +200,6 @@ describe("ChatNoteList list", () => {
     await act(async () => bobList.resolve(json({ conversations: [summary(C2, "Bob's question")] })));
     expect(await screen.findByRole("button", { name: /Bob's question/ })).toBeInTheDocument();
     expect(screen.queryByText("Alice's question")).toBeNull();
-  });
-
-  it("with the not-found notice, says the conversation wasn't found above the list", async () => {
-    stubFetch(() => json({ conversations: [summary(C1, "First")] }));
-    renderList({ notice: "notFound" });
-    expect(screen.getByRole("status")).toHaveTextContent("Conversation not found.");
-    await screen.findByRole("button", { name: /First/ });
-  });
-
-  it("without a notice, says nothing about a missing conversation", async () => {
-    stubFetch(() => json({ conversations: [summary(C1, "First")] }));
-    renderList();
-    await screen.findByRole("button", { name: /First/ });
-    expect(screen.queryByText("Conversation not found.")).toBeNull();
   });
 });
 
