@@ -255,6 +255,9 @@ export const siteSettings = pgTable(
     notificationRetentionDays: integer("notification_retention_days").default(30),
     // `model` is reserved for a later engine; the admin API refuses it.
     attachmentOcrMode: text("attachment_ocr_mode").notNull().default("sidecar"),
+    aiChatEnabled: boolean("ai_chat_enabled").notNull().default(false),
+    // NULL = keep conversations forever.
+    aiChatRetentionDays: integer("ai_chat_retention_days").default(90),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   t => [
@@ -268,6 +271,7 @@ export const siteSettings = pgTable(
       "site_settings_notification_retention_chk",
       sql`${t.notificationRetentionDays} is null or (${t.notificationRetentionDays} >= 1 and ${t.notificationRetentionDays} <= 3650)`,
     ),
+    check("site_settings_ai_chat_retention_chk", sql`${t.aiChatRetentionDays} is null or ${t.aiChatRetentionDays} between 1 and 3650`),
     check("site_settings_version_auto_wait_chk", sql`1 <= ${t.versionAutoWaitMinutes} and ${t.versionAutoWaitMinutes} <= 60`),
     check(
       "site_settings_version_days_chk",
@@ -875,6 +879,52 @@ export const noteReferences = pgTable("note_references", {
   index("note_references_note_idx").on(t.noteId),
   index("note_references_target_note_idx").on(t.targetNoteId),
   index("note_references_target_item_idx").on(t.targetItemId),
+]);
+
+export const aiConversations = pgTable("ai_conversations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index("ai_conversations_user_updated_idx").on(t.userId, t.updatedAt.desc()),
+  index("ai_conversations_updated_idx").on(t.updatedAt),
+  check("ai_conversations_title_chk", sql`${t.title} is null or char_length(${t.title}) between 1 and 200`),
+]);
+
+export const aiMessages = pgTable("ai_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  conversationId: uuid("conversation_id").notNull().references(() => aiConversations.id, { onDelete: "cascade" }),
+  seq: integer("seq").notNull(),
+  role: text("role").notNull(),
+  text: text("text").notNull(),
+  status: text("status").notNull(),
+  code: text("code"),
+  sourceNoteIds: uuid("source_note_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("ai_messages_conversation_seq_idx").on(t.conversationId, t.seq),
+  check("ai_messages_role_chk", sql`${t.role} in ('user','assistant')`),
+  check("ai_messages_text_chk", sql`(${t.role} = 'user' and char_length(${t.text}) between 1 and 8000) or (${t.role} = 'assistant' and char_length(${t.text}) <= 40000)`),
+  check("ai_messages_status_chk", sql`${t.status} in ('complete','stopped','error')`),
+  check("ai_messages_sources_chk", sql`cardinality(${t.sourceNoteIds}) <= 120`),
+]);
+
+export const aiConversationReferences = pgTable("ai_conversation_references", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  conversationId: uuid("conversation_id").notNull().references(() => aiConversations.id, { onDelete: "cascade" }),
+  targetNoteId: uuid("target_note_id").references(() => notes.id, { onDelete: "cascade" }),
+  targetItemId: uuid("target_item_id").references(() => spaceItems.id, { onDelete: "cascade" }),
+  addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  check("ai_conversation_references_target_chk", sql`num_nonnulls(${t.targetNoteId}, ${t.targetItemId}) = 1`),
+  uniqueIndex("ai_conversation_references_note_uq").on(t.conversationId, t.targetNoteId).where(sql`${t.targetNoteId} is not null`),
+  uniqueIndex("ai_conversation_references_item_uq").on(t.conversationId, t.targetItemId).where(sql`${t.targetItemId} is not null`),
+  // The two (conversation_id, …) unique indexes above are partial, so they can't serve a lookup by conversation_id alone (list, count, the FK cascade).
+  index("ai_conversation_references_conversation_idx").on(t.conversationId),
+  index("ai_conversation_references_target_note_idx").on(t.targetNoteId),
+  index("ai_conversation_references_target_item_idx").on(t.targetItemId),
 ]);
 
 export const noteReferenceEvents = pgTable("note_reference_events", {
