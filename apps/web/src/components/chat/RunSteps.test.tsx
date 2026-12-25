@@ -34,6 +34,13 @@ describe("RunSteps", () => {
     ]);
   });
 
+  it("a file read from the conversation's references has its own row", () => {
+    show([{ step: 0, text: "", tools: [{ kind: "reference_file", noteId: null, title: null, fileName: "a.pdf", readable: true }] }]);
+    expect(within(screen.getByRole("log")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Read the file “a.pdf” in this conversation's references",
+    ]);
+  });
+
   it("a display with no sentence gives no row", () => {
     show([{ step: 0, text: "", tools: [EMPTY_LIST, SEARCH] }]);
     expect(within(screen.getByRole("log")).getAllByRole("listitem")).toHaveLength(1);

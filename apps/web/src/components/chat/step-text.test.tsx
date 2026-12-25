@@ -84,6 +84,42 @@ describe("stepSentence", () => {
     expect(text({ ...base, readable: false, reason: "pending" }, zh)).toBe("附件「a.pdf」的內文無法讀取（尚未抽取）");
   });
 
+  it("a file read from the conversation's references", () => {
+    const d = { kind: "reference_file" as const, noteId: null, title: null, fileName: "a.pdf", readable: true };
+    const p = shown(d);
+    expect(p.textContent).toBe("Read the file “a.pdf” in this conversation's references");
+    expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["a.pdf"]);
+    expect(text(d, zh)).toBe("讀取這條對話參考資料裡的檔案「a.pdf」");
+  });
+
+  it("a file read through a note's references names the note; an empty title shows the placeholder", () => {
+    const d = { kind: "reference_file" as const, noteId: NOTE, title: "Plan", fileName: "a.pdf", readable: true };
+    const p = shown(d);
+    expect(p.textContent).toBe("Read the file “a.pdf” referenced by ‹Plan›");
+    expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["a.pdf", "Plan"]);
+    expect(text({ ...d, title: "計畫" }, zh)).toBe("讀取〈計畫〉參考的檔案「a.pdf」");
+    expect(text({ ...d, title: "" }, zh)).toBe("讀取〈無標題〉參考的檔案「a.pdf」");
+    expect(text({ ...d, title: null })).toBe("Read the file “a.pdf” referenced by ‹Untitled›");
+  });
+
+  it("an unreadable file, by reason, without a title", () => {
+    const base = { kind: "reference_file" as const, noteId: NOTE, title: "Plan", fileName: "a.pdf", readable: false };
+    expect(text({ ...base, reason: "pending" })).toBe("The text of the file “a.pdf” can't be read yet (not extracted)");
+    expect(text({ ...base, reason: "unsupported" })).toBe("The text of the file “a.pdf” can't be read (file type not supported)");
+    expect(text({ ...base, noteId: null, title: null, reason: "failed" })).toBe("The text of the file “a.pdf” can't be read (extraction failed)");
+    expect(text({ ...base })).toBe("The text of the file “a.pdf” can't be read (extraction failed)");
+    expect(text({ ...base, reason: "toString" as "failed" })).toBe("The text of the file “a.pdf” can't be read (extraction failed)");
+    expect(text({ ...base, reason: "pending" }, zh)).toBe("檔案「a.pdf」的內文無法讀取（尚未抽取）");
+    expect(text({ ...base, reason: "unsupported" }, zh)).toBe("檔案「a.pdf」的內文無法讀取（不支援）");
+    expect(text({ ...base, reason: "failed" }, zh)).toBe("檔案「a.pdf」的內文無法讀取（抽取失敗）");
+  });
+
+  it("a conversation's file count is neutral about whether the content can be read", () => {
+    const d: ChatToolDisplay = { kind: "conversation_references", notes: 0, files: 2, links: 1, inaccessible: 0, more: false };
+    expect(text(d)).toBe("Read this conversation's references: 2 files; 1 link, address and title only.");
+    expect(text(d, zh)).toBe("讀取這條對話的參考資料：檔案 2 個；連結 1 個，只有網址與標題。");
+  });
+
   const FAILED: Array<[ChatFailedReason, string, string]> = [
     ["not_found", "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from", "找不到或無權讀取的筆記或檔案，或站台不讀取內文的檔案類型"],
     ["section_not_found", "The section it asked for doesn't exist.", "要讀的那一段不存在。"],
@@ -119,6 +155,18 @@ describe("stepSentence", () => {
     expect(q.querySelector("bdi")?.textContent).toBe("aRead the outline");
     const r = shown({ kind: "references", noteId: NOTE, title: "x\u2067y", ...refs, notes: 1 });
     expect(r.querySelector("bdi")?.textContent).toBe("xy");
+  });
+
+  it("file names and note titles of a read file lose control and bidi characters", () => {
+    const dirty = "Pl\nan\u202Ax\u2066y\u2069";
+    const named = shown({ kind: "reference_file", noteId: NOTE, title: dirty, fileName: "a\n\u202E.pdf\u0007", readable: true });
+    expect([...named.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["a.pdf", "Planxy"]);
+    expect(named.textContent).not.toMatch(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u);
+    const conv = shown({ kind: "reference_file", noteId: null, title: null, fileName: "b\r\n\u2067.txt", readable: true });
+    expect(conv.querySelector("bdi")?.textContent).toBe("b.txt");
+    const unread = shown({ kind: "reference_file", noteId: null, title: null, fileName: "c\n\u202E.pdf", readable: false, reason: "failed" });
+    expect(unread.querySelector("bdi")?.textContent).toBe("c.pdf");
+    expect(unread.textContent).not.toMatch(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u);
   });
 
   it("a value that looks like the internal placeholder is shown as written", () => {
