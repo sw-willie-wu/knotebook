@@ -902,7 +902,6 @@
       "deleteModelTitle": "Delete this model?",
       "deleteModelDescription": "This will remove \"{{name}}\".",
       "modelEmpty": "No models yet.",
-      "toolCheck": "Check chat support",
       "toolCheckLabel": "Check chat support: {{name}}",
       "toolChecking": "Checking chat support…",
       "toolCheckSupported": "Chat: supported",

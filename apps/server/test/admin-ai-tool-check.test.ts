@@ -158,7 +158,7 @@ describe("POST /api/admin/ai/models/:id/tool-check", () => {
     expect([res.statusCode, res.json()]).toEqual([502, { error: { code: "upstream_error", message: "The AI provider returned an error, or couldn't be reached." } }]);
     expect(res.body).not.toContain("QQQQ");
     const line = lines.find(l => l.msg === "AI chat capability check failed");
-    expect(line?.obj).toMatchObject({ providerId: pid, modelId: model.id, status: 500, target: up.baseUrl, urlHasCredentials: false, errName: "UpstreamError" });
+    expect(line?.obj).toMatchObject({ providerId: pid, aiModelId: model.id, status: 500, target: up.baseUrl, urlHasCredentials: false, errName: "UpstreamError" });
     expect(line?.level).toBe(40);
     expect(line?.obj.body).toBe("Q".repeat(2_048) + "...(truncated)");
     const all = JSON.stringify(lines.map(l => [l.msg, l.obj]));
@@ -223,7 +223,7 @@ describe("POST /api/admin/ai/models/:id/tool-check", () => {
     const refused = lines.filter(l => l.msg === "AI chat capability check: the provider refused the request");
     expect(refused).toHaveLength(1);
     expect(refused[0]!.level).toBe(40);
-    expect(refused[0]!.obj).toMatchObject({ providerId: pid, modelId: model.id, step, status: 400 });
+    expect(refused[0]!.obj).toMatchObject({ providerId: pid, aiModelId: model.id, step, status: 400 });
     expect(refused[0]!.obj.body).toBe("Q".repeat(2_048) + "...(truncated)");
     const all = JSON.stringify(lines.map(l => [l.msg, l.obj]));
     expect(all).not.toContain("T".repeat(4));

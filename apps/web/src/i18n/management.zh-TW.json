@@ -902,7 +902,6 @@
       "deleteModelTitle": "刪除此 model？",
       "deleteModelDescription": "這將移除「{{name}}」。",
       "modelEmpty": "尚無 model。",
-      "toolCheck": "檢查對話能力",
       "toolCheckLabel": "檢查對話能力：{{name}}",
       "toolChecking": "正在檢查對話能力…",
       "toolCheckSupported": "對話：支援",

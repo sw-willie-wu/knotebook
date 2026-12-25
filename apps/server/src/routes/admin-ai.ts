@@ -493,12 +493,12 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       try {
         result = await runToolCheck({
           baseUrl: row.provider.baseUrl, apiKey, model: row.model.modelId,
-          onRefused: (step, body) => request.log.warn({ providerId: row.provider.id, modelId: id, step, status: 400, body }, "AI chat capability check: the provider refused the request"),
+          onRefused: (step, body) => request.log.warn({ providerId: row.provider.id, aiModelId: id, step, status: 400, body }, "AI chat capability check: the provider refused the request"),
         });
       } catch (err) {
         if (!(err instanceof ToolCheckFailed)) throw err;
         request.log.warn(
-          { providerId: row.provider.id, modelId: id, status: err.status, body: err.upstreamBody, target: safeTarget(row.provider.baseUrl), urlHasCredentials: urlHasCredentials(row.provider.baseUrl), ...fetchErrorSummary(err.cause) },
+          { providerId: row.provider.id, aiModelId: id, status: err.status, body: err.upstreamBody, target: safeTarget(row.provider.baseUrl), urlHasCredentials: urlHasCredentials(row.provider.baseUrl), ...fetchErrorSummary(err.cause) },
           "AI chat capability check failed"
         );
         return sendError(reply, 502, "upstream_error", err.status === 401 || err.status === 403 ? "The AI provider rejected the API key." : "The AI provider returned an error, or couldn't be reached.");
