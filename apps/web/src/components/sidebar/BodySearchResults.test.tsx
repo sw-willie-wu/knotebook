@@ -515,7 +515,7 @@ describe("attachment and reference matches", () => {
     expect(lastLocation.hash).toBe("");
     expect(lastLocation.state).toBeNull();
     expect(activeId).toBe(N2.id);
-    expect(takePendingFileTarget(N2.id)).toEqual({ noteId: N2.id, uploadId: "up1", kind: "page", number: 2 });
+    expect(takePendingFileTarget(N2.id, "upload")).toEqual({ noteId: N2.id, file: { upload: "up1" }, kind: "page", number: 2 });
   });
 
   it("an attachment match of the open note replaces the entry without scrolling to the top", () => {
@@ -530,13 +530,13 @@ describe("attachment and reference matches", () => {
     expect(lastLocation.state).toEqual({ keep: 1 });
     expect(anchors.scrollToTop).not.toHaveBeenCalled();
     expect(anchors.requestAnchor).not.toHaveBeenCalled();
-    expect(takePendingFileTarget(N2.id)).toMatchObject({ uploadId: "up1", number: 2 });
+    expect(takePendingFileTarget(N2.id, "upload")).toMatchObject({ file: { upload: "up1" }, number: 2 });
   });
 
   it("a modified click on an attachment match sets no target and keeps the default", () => {
     renderView(readyState([hit(N2, [attachment()])]), { anchors: anchorsFor(null) });
     expect(fireEvent.click(within(screen.getByTestId("sidebar-search-results")).getByTestId("body-match"), { ctrlKey: true })).toBe(true);
-    expect(takePendingFileTarget(N2.id)).toBeNull();
+    expect(takePendingFileTarget(N2.id, "upload")).toBeNull();
     expect(lastLocation.pathname).toBe("/start");
   });
 
@@ -597,16 +597,16 @@ describe("attachment and reference matches", () => {
     for (const index of [1, 2]) {
       const r = renderView(readyState(rows), { anchors: anchorsFor(null) });
       clickLink(0);
-      expect(takePendingFileTarget(N2.id)).not.toBeNull();
-      setPendingFileTarget({ noteId: N2.id, uploadId: "up1", kind: "page", number: 2 });
+      expect(takePendingFileTarget(N2.id, "upload")).not.toBeNull();
+      setPendingFileTarget({ noteId: N2.id, file: { upload: "up1" }, kind: "page", number: 2 });
       clickLink(index);
-      expect(takePendingFileTarget(N2.id)).toBeNull();
+      expect(takePendingFileTarget(N2.id, "upload")).toBeNull();
       r.unmount();
     }
     const r = renderView(readyState([hit(N1, [m("h1", "Intro", "needle")])], {}), { titleNotes: [N2], anchors: anchorsFor(null) });
-    setPendingFileTarget({ noteId: N2.id, uploadId: "up1", kind: "page", number: 2 });
+    setPendingFileTarget({ noteId: N2.id, file: { upload: "up1" }, kind: "page", number: 2 });
     fireEvent.click(within(screen.getByTestId("sidebar-search-results")).getAllByRole("link")[0]!);
-    expect(takePendingFileTarget(N2.id)).toBeNull();
+    expect(takePendingFileTarget(N2.id, "upload")).toBeNull();
     r.unmount();
   });
 });

@@ -41,7 +41,7 @@ describe("the preview chunk fails to load", () => {
     container.innerHTML =
       '<div class="bn-block-outer" data-id="b1"><div class="bn-block"><div class="bn-block-content" data-content-type="file"><div class="bn-file-name"><a href="/api/uploads/u1" target="_blank" rel="noopener">spec.pdf</a></div></div></div></div>';
     document.body.append(container);
-    setPendingFileTarget({ noteId: "n1", uploadId: "u1", kind: "page", number: 2 });
+    setPendingFileTarget({ noteId: "n1", file: { upload: "u1" }, kind: "page", number: 2 });
     render(<FilePreviewLayer container={container} pendingFor="n1" />);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-anchor-flash="b1"]')).not.toBeNull();

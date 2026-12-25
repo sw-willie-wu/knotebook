@@ -144,7 +144,7 @@ export function BodySearchView({
     setActiveNoteId(note.id);
     closeDrawer();
     clearSearchMark();
-    setPendingFileTarget({ noteId: note.id, uploadId: attachment.uploadId, kind: attachment.kind, number: attachment.number });
+    setPendingFileTarget({ noteId: note.id, file: { upload: attachment.uploadId }, kind: attachment.kind, number: attachment.number });
     if (isOpenNote(note.id, anchors.currentNoteId)) replaceWithoutFind();
     else activate({ href, targetNoteId: note.id, anchorBlockId: "", broken: false });
   };
