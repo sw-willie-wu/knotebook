@@ -11,13 +11,12 @@ import { CONVERSATION_FILE_NOT_FOUND_MESSAGE } from "./strings.js";
 /** `space_item_id` already checked as a UUID by the chat schema. `conversationId` must be a conversation of `ctx.userId`, checked by the caller: its user_id isn't compared here. */
 export async function readConversationFile(
   ctx: McpToolCtx,
-  conversationId: string | undefined,
+  conversationId: string,
   args: { space_item_id: string; section_id?: string; offset?: number },
 ): Promise<CallToolResult> {
   const attachmentText = ctx.attachmentText;
   if (attachmentText === null) throw new Error("read_note_attachment: no extractor is configured, so the tool should not be offered");
   const itemId = args.space_item_id.toLowerCase();
-  if (conversationId === undefined) return toolError("not_found", CONVERSATION_FILE_NOT_FOUND_MESSAGE);
   const [ref] = await ctx.db
     .select({ id: aiConversationReferences.id })
     .from(aiConversationReferences)

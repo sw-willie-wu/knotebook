@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { and, asc, count, eq } from "drizzle-orm";
 import type { ChatConversationDto, NoteReferenceDto } from "@knotebook/shared";
-import { aiConversationReferences, aiConversations, aiMessages, noteShares, notes } from "../src/db/schema.js";
+import { aiConversationReferences, aiConversations, aiMessages, noteShares, notes, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { chatApp, until } from "./ai-chat-helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
+import { insertLibraryFile } from "./extraction-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
+import { multipartFile, pngOf, QUOTA_BOUNDARY } from "./storage-helpers.js";
 
 type Scene = Awaited<ReturnType<typeof chatApp>>;
 
@@ -426,6 +428,208 @@ describe("a conversation's references", () => {
     }
     expect((await pending!).statusCode).toBe(200);
     expect((await refsOf(s, alice, conv)).map(r => (r.accessible && r.kind === "note" ? r.noteId : null))).toEqual([note.id]);
+  });
+});
+
+describe("files and links", () => {
+  const NOTE_NOT_FOUND = { error: { code: "not_found", message: "No note with that id." } };
+  const ITEM_NOT_FOUND = { error: { code: "not_found", message: "No item with that id." } };
+  const item = (itemId: string) => ({ kind: "item", itemId });
+  const note = (noteId: string) => ({ kind: "note", noteId });
+  const addTargets = (s: Scene, u: SeededUser, conv: string, targets: unknown[]) => s.call(u, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets });
+  const uploadFile = async (s: Scene, u: SeededUser): Promise<string> => {
+    const res = await s.ctx.app.inject({
+      method: "POST",
+      url: "/api/spaces/me/items/files",
+      payload: multipartFile(pngOf(20)),
+      headers: { "content-type": `multipart/form-data; boundary=${QUOTA_BOUNDARY}` },
+      cookies: await cookieOf(u.id),
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return (res.json() as { item: { id: string } }).item.id;
+  };
+  const addLink = async (s: Scene, u: SeededUser, url: string, title: string): Promise<{ id: string; url: string }> => {
+    const res = await s.call(u, "POST", "/api/spaces/me/items/links", { url, title });
+    expect(res.statusCode, res.body).toBe(201);
+    return (res.json() as { item: { id: string; url: string } }).item;
+  };
+  const blockedBy = (s: Scene, pid: number, statement: string) => async () =>
+    (await s.ctx.db.$client.query("select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid)) and query ilike $2", [pid, `%${statement}%`])).rowCount! > 0;
+
+  it("lists notes, then files, then links, each in the order added, without repeats", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const mine = await seedNote(s.ctx.db, { ownerId: alice.id }, { title: "Mine" });
+    const p = await uploadFile(s, alice);
+    const l = await addLink(s, alice, "https://example.com/page", "Example page");
+    const conv = await s.create(alice);
+    // The file is added first and the note last, so the order below comes from the kinds, not from when they were added.
+    expect((await addTargets(s, alice, conv, [item(p)])).statusCode).toBe(200);
+    expect((await addTargets(s, alice, conv, [item(l.id)])).statusCode).toBe(200);
+    const res = await addTargets(s, alice, conv, [note(mine.id)]);
+    expect(res.statusCode).toBe(200);
+    const listed = (res.json() as { references: NoteReferenceDto[] }).references;
+    expect(listed).toEqual([
+      { id: expect.any(String), kind: "note", accessible: true, noteId: mine.id, title: "Mine", path: expect.any(String) },
+      { id: expect.any(String), kind: "file", accessible: true, itemId: p, fileName: "a.png", mime: "image/png", size: 20 },
+      { id: expect.any(String), kind: "link", accessible: true, itemId: l.id, url: l.url, title: "Example page" },
+    ]);
+    expect(await refsOf(s, alice, conv)).toEqual(listed);
+
+    const again = await addTargets(s, alice, conv, [item(l.id), item(p.toUpperCase()), note(mine.id)]);
+    expect(again.statusCode).toBe(200);
+    expect((again.json() as { references: NoteReferenceDto[] }).references).toEqual(listed);
+
+    const other = await s.create(alice);
+    expect((await addTargets(s, alice, other, [item(p), item(p.toUpperCase())])).statusCode).toBe(200);
+    expect((await refsOf(s, alice, other)).map(r => r.kind)).toEqual(["file"]);
+  });
+
+  it("an item outside the asker's personal library answers like a missing one, a note is checked first, and nothing of the request is added", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const bob = await seedUser(s.ctx.db);
+    const group = await seedGroup(s.ctx.db, `g-${randomUUID().slice(0, 8)}`, [{ userId: alice.id, role: "member" }]);
+    const mine = await seedNote(s.ctx.db, { ownerId: alice.id });
+    const bobsPrivate = await seedNote(s.ctx.db, { ownerId: bob.id });
+    const p = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const groupFile = await insertLibraryFile(s.ctx.db, { groupId: group.id }, { fileName: "group-plan.pdf" });
+    const bobsFile = await insertLibraryFile(s.ctx.db, { ownerId: bob.id }, { fileName: "bob-plan.pdf" });
+    const [bobsLink] = await s.ctx.db.insert(spaceItems).values({ ownerId: bob.id, kind: "link", url: "https://bob.example/", title: "Bob's link" }).returning({ id: spaceItems.id });
+    const removed = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    await s.ctx.db.delete(spaceItems).where(eq(spaceItems.id, removed));
+    const conv = await s.create(alice);
+
+    for (const id of [groupFile, bobsFile, bobsLink!.id, removed, randomUUID()]) {
+      const res = await addTargets(s, alice, conv, [note(mine.id), item(p), item(id)]);
+      expect(res.statusCode, id).toBe(404);
+      expect(res.json(), id).toEqual(ITEM_NOT_FOUND);
+    }
+    const both = await addTargets(s, alice, conv, [item(bobsFile), note(bobsPrivate.id)]);
+    expect(both.statusCode).toBe(404);
+    expect(both.json()).toEqual(NOTE_NOT_FOUND);
+    expect(await refsOf(s, alice, conv)).toEqual([]);
+    expect((await snapshot(s)).references).toBe(0);
+  });
+
+  it("stops at aiChatReferencesPerConversation counting notes and items together; items already listed don't count", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const noteIds: string[] = [];
+    for (let i = 0; i < 9; i += 1) noteIds.push((await seedNote(s.ctx.db, { ownerId: alice.id }, { title: `n${i}` })).id);
+    const a = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const b = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const c = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatReferencesPerConversation: 10 });
+    const conv = await s.create(alice);
+    const over = await addTargets(s, alice, conv, [...noteIds.map(note), item(a), item(b)]);
+    expect(over.statusCode).toBe(409);
+    expect(over.json().error.code).toBe("chat_reference_limit");
+    expect(await refsOf(s, alice, conv)).toEqual([]);
+    expect((await addTargets(s, alice, conv, [...noteIds.map(note), item(a)])).statusCode).toBe(200);
+    expect((await addTargets(s, alice, conv, [item(a), note(noteIds[0]!)])).statusCode).toBe(200);
+    expect(await refsOf(s, alice, conv)).toHaveLength(10);
+    expect((await addTargets(s, alice, conv, [item(c)])).statusCode).toBe(409);
+  });
+
+  it("an item target with no id, an extra key, an id that isn't a UUID, or an unknown kind is a 400 and adds nothing", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const p = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const conv = await s.create(alice);
+    for (const target of [{ kind: "item" }, { kind: "item", itemId: p, x: 1 }, { kind: "item", itemId: "not-a-uuid" }, { kind: "file", itemId: p }, { kind: "item", noteId: p }]) {
+      const res = await addTargets(s, alice, conv, [target]);
+      expect(res.statusCode, JSON.stringify(target)).toBe(400);
+      expect(res.json().error.code).toBe("invalid_body");
+    }
+    expect((await snapshot(s)).references).toBe(0);
+  });
+
+  it("an item deleted from the library leaves the conversation's list; removing a reference keeps the item", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const p = await uploadFile(s, alice);
+    const l = await addLink(s, alice, "https://example.com/kept", "Kept");
+    const conv = await s.create(alice);
+    expect((await addTargets(s, alice, conv, [item(p), item(l.id)])).statusCode).toBe(200);
+    expect((await s.call(alice, "DELETE", `/api/space-items/${p}`)).statusCode).toBe(204);
+    const left = await refsOf(s, alice, conv);
+    expect(left.map(r => (r.accessible && r.kind !== "note" ? r.itemId : null))).toEqual([l.id]);
+    expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${conv}/references/${left[0]!.id}`)).statusCode).toBe(204);
+    expect(await refsOf(s, alice, conv)).toEqual([]);
+    expect(await s.ctx.db.select({ id: spaceItems.id }).from(spaceItems).where(eq(spaceItems.id, l.id))).toHaveLength(1);
+  });
+
+  it("with chat off, adding an item answers like a missing route, and the list still shows files and links", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const p = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const [link] = await s.ctx.db.insert(spaceItems).values({ ownerId: alice.id, kind: "link", url: "https://example.com/", title: null }).returning({ id: spaceItems.id });
+    const later = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const conv = await s.create(alice);
+    expect((await addTargets(s, alice, conv, [item(p), item(link!.id)])).statusCode).toBe(200);
+    expect((await s.call(s.admin, "PATCH", "/api/admin/ai/chat/settings", { enabled: false })).statusCode).toBe(200);
+    const added = await addTargets(s, alice, conv, [item(later)]);
+    expect(added.statusCode).toBe(404);
+    expect(added.body).toBe((await s.call(alice, "POST", "/api/ai/chat/conversations", {})).body);
+    expect((await refsOf(s, alice, conv)).map(r => r.kind)).toEqual(["file", "link"]);
+  });
+
+  it("a note deleted for good between the readable check and the insert answers the same 404 and adds nothing", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const mine = await seedNote(s.ctx.db, { ownerId: alice.id });
+    const p = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const conv = await s.create(alice);
+    const holder = await s.ctx.db.$client.connect();
+    let pending: ReturnType<typeof addTargets> | undefined;
+    try {
+      await holder.query("begin");
+      const { rows } = await holder.query<{ pid: number }>("select pg_backend_pid() as pid");
+      // Uncommitted, so the readable check still sees the note; the insert's foreign-key check then waits on this row.
+      await holder.query("delete from notes where id = $1", [mine.id]);
+      pending = addTargets(s, alice, conv, [note(mine.id), item(p)]);
+      await until("the insert waiting on the deleted note", blockedBy(s, rows[0]!.pid, 'insert into "ai_conversation_references"'));
+      await holder.query("commit");
+    } finally {
+      try {
+        await holder.query("rollback");
+      } finally {
+        holder.release();
+      }
+    }
+    const res = await pending!;
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual(NOTE_NOT_FOUND);
+    expect((await snapshot(s)).references).toBe(0);
+  });
+
+  it("an item deleted while the add is checking it answers the same 404 and adds nothing", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const mine = await seedNote(s.ctx.db, { ownerId: alice.id });
+    const p = await insertLibraryFile(s.ctx.db, { ownerId: alice.id });
+    const conv = await s.create(alice);
+    const holder = await s.ctx.db.$client.connect();
+    let pending: ReturnType<typeof addTargets> | undefined;
+    try {
+      await holder.query("begin");
+      const { rows } = await holder.query<{ pid: number }>("select pg_backend_pid() as pid");
+      await holder.query("delete from space_items where id = $1", [p]);
+      pending = addTargets(s, alice, conv, [note(mine.id), item(p)]);
+      await until("the add waiting on the deleted item", blockedBy(s, rows[0]!.pid, "for key share"));
+      await holder.query("commit");
+    } finally {
+      try {
+        await holder.query("rollback");
+      } finally {
+        holder.release();
+      }
+    }
+    const res = await pending!;
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual(ITEM_NOT_FOUND);
+    expect((await snapshot(s)).references).toBe(0);
   });
 });
 

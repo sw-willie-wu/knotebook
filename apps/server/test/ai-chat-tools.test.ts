@@ -79,15 +79,16 @@ async function scene(opts: { contentReadLimit?: number; extractor?: boolean } = 
     storageLockTimeoutMs: 5_000,
     versions: ctx.collab.versions,
   };
-  const as = (u: SeededUser, conversationId?: string) => {
+  const owner = await seedUser(ctx.db);
+  const asker = await seedUser(ctx.db);
+  const [blank] = await ctx.db.insert(aiConversations).values({ userId: asker.id }).returning({ id: aiConversations.id });
+  const as = (u: SeededUser, conversationId = blank!.id) => {
     const mcp = buildMcpToolCtx(ctx.app, deps, publicUrlIssuer(config.publicUrl), { log: ctx.app.log, userId: u.id, userHandle: u.handle, tokenId: null, authKind: "session", tokenScope: null });
-    const exec = createChatToolExecutor({ ctx: mcp, limits: LIMITS, hasExtractor: opts.extractor === true, ...(conversationId === undefined ? {} : { conversationId }) });
+    const exec = createChatToolExecutor({ ctx: mcp, limits: LIMITS, hasExtractor: opts.extractor === true, conversationId });
     const run = (name: string, args: unknown, signal: AbortSignal = new AbortController().signal) => exec.run(name, args, BUDGET, signal);
     return { mcp, exec, run };
   };
   const readsBy = (userId: string) => consume.mock.calls.filter(c => c[0] === userId).length;
-  const owner = await seedUser(ctx.db);
-  const asker = await seedUser(ctx.db);
   return { ctx, as, readsBy, owner, asker };
 }
 
@@ -318,13 +319,14 @@ describe("library files", () => {
     expect(body(await s.as(s.alice, d).run("read_note_attachment", { space_item_id: s.p })).part).toMatchObject({ text: "personal page" });
   });
 
-  it("a file of the asker's own library outside the conversation's references, a guessed id, and no conversation: the same not_found, no read charged", async () => {
+  it("a file of the asker's own library outside the conversation's references, a guessed id, and a file in another of the asker's conversations: the same not_found, no read charged", async () => {
     const s = await libraryScene();
     const c = await s.conversation();
+    await s.conversation([s.f]);
     const outs = [
       await s.as(s.alice, c).run("read_note_attachment", { space_item_id: s.p }),
       await s.as(s.alice, c).run("read_note_attachment", { space_item_id: randomUUID() }),
-      await s.as(s.alice).run("read_note_attachment", { space_item_id: s.p }),
+      await s.as(s.alice, c).run("read_note_attachment", { space_item_id: s.f }),
     ];
     for (const out of outs) expect(out).toEqual(notFoundInConversation);
     expect(s.readsBy(s.alice.id)).toBe(0);
@@ -548,7 +550,7 @@ describe("a tool that throws", () => {
       },
     });
     const warn = vi.fn();
-    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false });
+    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false, conversationId: randomUUID() });
     const out = await exec.run("read_note_section", { note_id: n.id, section_ids: SECTION_IDS }, BUDGET, new AbortController().signal);
     expect(out).toEqual({ kind: "refused", content: refusalContent("internal", INTERNAL_MESSAGE), display: failed("internal"), calls: 3 });
     expect(s.readsBy(s.asker.id)).toBe(3);

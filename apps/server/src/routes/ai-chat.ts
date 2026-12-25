@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { and, asc, count, eq, exists, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, inArray, ne, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
@@ -16,7 +16,7 @@ import {
 } from "@knotebook/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/index.js";
-import { aiConversationReferences, aiConversations, aiMessages, notes, siteSettings } from "../db/schema.js";
+import { aiConversationReferences, aiConversations, aiMessages, notes, siteSettings, spaceItems } from "../db/schema.js";
 import { foreignKeyViolationConstraint, isLockTimeout } from "../db/pg-errors.js";
 import { AiKeyDecryptError, decryptApiKey } from "../ai/crypto.js";
 import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
@@ -28,7 +28,7 @@ import { chatQuestionLimits } from "../ai/chat/limits.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
 import { buildChatStrings } from "../ai/chat/strings.js";
 import { buildChatTools } from "../ai/chat/tools.js";
-import { addConversationNoteReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
+import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
 import { sendError } from "../http/errors.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { fetchErrorSummary, urlHasCredentials } from "../lib/fetch-error-summary.js";
@@ -40,7 +40,7 @@ import { referenceForModel } from "../mcp/tools/list-note-references.js";
 import { visibleNoteTargets } from "../notes/editing/candidates.js";
 import { visibleNoteBranches } from "../notes/list-query.js";
 import { accessQuery, noteAccessFromRow, UUID_RE } from "../notes/service.js";
-import { REFERENCE_NOT_FOUND_MESSAGE, REFERENCE_NOTE_NOT_FOUND_MESSAGE } from "../references/messages.js";
+import { REFERENCE_NOT_FOUND_MESSAGE, REFERENCE_NOTE_NOT_FOUND_MESSAGE, REFERENCE_TARGET_ITEM_NOT_FOUND_MESSAGE } from "../references/messages.js";
 import { hasUnstorableChar } from "../oauth/storable.js";
 import type { SiteLimits } from "../site-limits/store.js";
 import type { McpRouteDeps } from "./mcp.js";
@@ -80,7 +80,12 @@ const createBody = z.object({ note_id: z.string().uuid().optional() }).strict();
 const referencesBody = z
   .object({
     targets: z
-      .array(z.object({ kind: z.literal("note"), noteId: z.string().uuid() }).strict())
+      .array(
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("note"), noteId: z.string().uuid() }).strict(),
+          z.object({ kind: z.literal("item"), itemId: z.string().uuid() }).strict(),
+        ]),
+      )
       .min(1)
       .max(SITE_LIMITS.aiChatReferencesPerConversation.max),
   })
@@ -97,20 +102,30 @@ async function chatEnabled(db: Db): Promise<boolean> {
   return row?.enabled === true;
 }
 
-/** Callers have checked that the conversation is the asker's. Filtered by what the asker can read now: an unreadable note keeps only its reference id. */
-async function conversationNoteReferences(db: Db, userId: string, conversationId: string): Promise<NoteReferenceDto[]> {
+/** Callers have checked that the conversation is the asker's. Notes are filtered by what the asker can read now: an unreadable note keeps only its reference id. */
+async function conversationReferences(db: Db, userId: string, conversationId: string): Promise<NoteReferenceDto[]> {
   const rows = await db
-    .select({ id: aiConversationReferences.id, noteId: aiConversationReferences.targetNoteId })
+    .select({
+      id: aiConversationReferences.id, noteId: aiConversationReferences.targetNoteId,
+      itemId: spaceItems.id, itemKind: spaceItems.kind, fileName: spaceItems.fileName, mime: spaceItems.mime, size: spaceItems.size, url: spaceItems.url, title: spaceItems.title,
+    })
     .from(aiConversationReferences)
-    .where(and(eq(aiConversationReferences.conversationId, conversationId), isNotNull(aiConversationReferences.targetNoteId)))
+    .leftJoin(spaceItems, eq(spaceItems.id, aiConversationReferences.targetItemId))
+    .where(eq(aiConversationReferences.conversationId, conversationId))
     .orderBy(asc(aiConversationReferences.addedAt), asc(aiConversationReferences.id));
-  const visible = new Map((await visibleNoteTargets(db, userId, rows.map(r => r.noteId!))).map(t => [t.id, t]));
-  return rows.map((r): NoteReferenceDto => {
-    const t = visible.get(r.noteId!);
-    return t === undefined
-      ? { id: r.id, kind: "note", accessible: false }
-      : { id: r.id, kind: "note", accessible: true, noteId: t.id, title: t.title, path: canonicalNotePath(t) };
+  const visible = new Map((await visibleNoteTargets(db, userId, rows.flatMap(r => (r.noteId === null ? [] : [r.noteId])))).map(t => [t.id, t]));
+  const listed = rows.map((r): NoteReferenceDto => {
+    if (r.noteId !== null) {
+      const t = visible.get(r.noteId);
+      return t === undefined
+        ? { id: r.id, kind: "note", accessible: false }
+        : { id: r.id, kind: "note", accessible: true, noteId: t.id, title: t.title, path: canonicalNotePath(t) };
+    }
+    // Only items of the asker's personal library are accepted, and a personal item never moves to another space; a deleted item takes this row with it (FK cascade).
+    if (r.itemKind === "link") return { id: r.id, kind: "link", accessible: true, itemId: r.itemId!, url: r.url!, title: r.title };
+    return { id: r.id, kind: "file", accessible: true, itemId: r.itemId!, fileName: r.fileName, mime: r.mime!, size: r.size! };
   });
+  return (["note", "file", "link"] as const).flatMap(kind => listed.filter(r => r.kind === kind));
 }
 
 export function aiChatRoutes(deps: AiChatRouteDeps) {
@@ -266,15 +281,17 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           // From the context, not config, so the tools offered always match what the context can read.
           const hasExtractor = ctx.attachmentText !== null;
 
-          const refs = await conversationNoteReferences(deps.db, userId, conversationId);
+          const refs = await conversationReferences(deps.db, userId, conversationId);
           const readable = refs.filter(r => r.accessible).map(referenceForModel);
           const inaccessible = refs.length - readable.length;
           const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars });
           if (block !== null) {
-            send(AI_CHAT_SSE_EVENTS.tool, { step: 0, display: { kind: "conversation_references", notes: block.sent.length, files: 0, links: 0, inaccessible, more: block.more } });
+            const sentOf = (kind: NoteReferenceDto["kind"]) => block.sent.filter(r => r.kind === kind).length;
+            send(AI_CHAT_SSE_EVENTS.tool, { step: 0, display: { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more } });
           }
 
-          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor });
+          // conversationId was loaded above by id and asker; reading a file of its references relies on that and doesn't compare user_id.
+          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId });
           const hook = deps.chatExecutorTestHook;
           const executor: ChatToolExecutor =
             hook === undefined
@@ -457,7 +474,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const userId = request.user!.id;
       const [own] = await deps.db.select({ id: aiConversations.id }).from(aiConversations).where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id))).limit(1);
       if (own === undefined) return notFound(reply);
-      return { references: await conversationNoteReferences(deps.db, userId, id) };
+      return { references: await conversationReferences(deps.db, userId, id) };
     });
 
     app.post("/api/ai/chat/conversations/:id/references", { preHandler: app.authenticate }, async (request, reply) => {
@@ -468,14 +485,25 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
       const userId = request.user!.id;
       if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
-      const noteIds = [...new Set(parsed.data.targets.map(t => t.noteId.toLowerCase()))];
+      const targets = parsed.data.targets;
+      const noteIds = [...new Set(targets.flatMap(t => (t.kind === "note" ? [t.noteId.toLowerCase()] : [])))];
+      const itemIds = [...new Set(targets.flatMap(t => (t.kind === "item" ? [t.itemId.toLowerCase()] : [])))];
       const limit = deps.siteLimits.get("aiChatReferencesPerConversation");
-      const out = await deps.db.transaction(tx => addConversationNoteReferencesInTx(tx, { userId, conversationId, noteIds, limit }));
+      let out;
+      try {
+        out = await deps.db.transaction(tx => addConversationReferencesInTx(tx, { userId, conversationId, noteIds, itemIds, limit }));
+      } catch (err) {
+        // Deleted for good after the check; nothing of the request was added.
+        const fk = foreignKeyViolationConstraint(err);
+        if (fk === CONVERSATION_REFERENCE_NOTE_FK) return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+        throw err;
+      }
       if (out.kind === "conversation_not_found") return notFound(reply);
       if (out.kind === "note_not_found") return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+      if (out.kind === "item_not_found") return sendError(reply, 404, "not_found", REFERENCE_TARGET_ITEM_NOT_FOUND_MESSAGE);
       if (out.kind === "limit") return sendError(reply, 409, "chat_reference_limit", REFERENCE_LIMIT_MESSAGE);
       // Read after the commit: unreadable rows come back as accessible:false, like GET.
-      return { references: await conversationNoteReferences(deps.db, userId, conversationId) };
+      return { references: await conversationReferences(deps.db, userId, conversationId) };
     });
 
     app.delete("/api/ai/chat/conversations/:id/references/:referenceId", { preHandler: app.authenticate }, async (request, reply) => {
