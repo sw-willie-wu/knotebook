@@ -42,7 +42,7 @@ export function fetchConversationReferences(id: string, signal?: AbortSignal): P
   return api<{ references: NoteReferenceDto[] }>(referencesPath(id), { signal }).then((body) => body.references);
 }
 
-/** The server takes only notes; anything else is answered 400. */
+/** Notes the asker can read, and items of the asker's personal library; anything else is refused whole. */
 export function addConversationReferences(id: string, targets: ReferenceTargetBody[]): Promise<NoteReferenceDto[]> {
   return api<{ references: NoteReferenceDto[] }>(referencesPath(id), { method: "POST", body: JSON.stringify({ targets }) }).then(
     (body) => body.references,
@@ -202,6 +202,13 @@ function isToolDisplay(d: unknown): d is ChatToolDisplay {
       return (
         isStr(d.noteId) &&
         isStr(d.title) &&
+        isStr(d.fileName) &&
+        isBool(d.readable) &&
+        (d.reason === undefined || (isStr(d.reason) && ATTACHMENT_REASONS.has(d.reason)))
+      );
+    case "reference_file":
+      return (
+        ((d.noteId === null && d.title === null) || (isStr(d.noteId) && isStr(d.title))) &&
         isStr(d.fileName) &&
         isBool(d.readable) &&
         (d.reason === undefined || (isStr(d.reason) && ATTACHMENT_REASONS.has(d.reason)))

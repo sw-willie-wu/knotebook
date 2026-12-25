@@ -30,7 +30,14 @@ describe("RunSteps", () => {
     expect(within(log).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Searched “plan” — 2 notes",
       "Read the outline of ‹Roadmap›",
-      "A note that doesn't exist or that you can't read",
+      "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from",
+    ]);
+  });
+
+  it("a file read from the conversation's references has its own row", () => {
+    show([{ step: 0, text: "", tools: [{ kind: "reference_file", noteId: null, title: null, fileName: "a.pdf", readable: true }] }]);
+    expect(within(screen.getByRole("log")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Read the file “a.pdf” in this conversation's references",
     ]);
   });
 
