@@ -6,7 +6,7 @@ A reference only points at its target. Removing one takes it off that note and d
 
 ## The References panel
 
-**Opening it.** A note you can read has a **References** button in its lower-right corner, in the same stack as **Comments** and **Version history** (the arrow button below them hides or shows the stack). On a phone, choose **References** in the note's `⋮` menu. The panel opens in the same place as the other two and only one of them is open at a time; its width can be dragged like theirs. See [Comments](./comments.md#in-the-web-app) and [Version history](./versions.md).
+**Opening it.** A note you can read has a **References** button in its lower-right corner, in the same stack as **Comments** and **Version history**, and **Chat** while [AI chat](./ai.md) is on (the arrow button below them hides or shows the stack). On a phone, choose **References** in the note's `⋮` menu. The panel opens in the same place as the others and only one of them is open at a time; its width can be dragged like theirs. See [Comments](./comments.md#in-the-web-app) and [Version history](./versions.md).
 
 **What it lists.** Three groups, in this order: **Notes**, **Files** and **External links**, each in the order its references were added. A file you may not read shows as **Item you can't access**, a link as **Link you can't access** and a note as **Note you can't access**, without a name (see [After a note moves](#after-a-note-moves-or-is-copied)).
 

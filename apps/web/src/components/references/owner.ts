@@ -33,6 +33,8 @@ export interface ReferencesOwner {
   /** `needsQuery`: nothing is fetched while the search box is empty. */
   noteCandidates: { queryKey: (q: string) => QueryKey; fetch: (q: string, signal: AbortSignal) => Promise<NoteCandidate[]>; limit: number; needsQuery: boolean };
   fileHref: (itemId: string) => string;
+  /** Only the chat owner gives one, so a note's own references panel navigates exactly as before. */
+  noteLinkState?: unknown;
   /** The note whose waiting search target this owner's file rows take; `null` takes none. */
   pendingFor: string | null;
   /** Replaces the shared picker label for an owner whose note search is not limited to one space. */

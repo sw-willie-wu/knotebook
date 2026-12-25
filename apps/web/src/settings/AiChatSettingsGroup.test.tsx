@@ -161,6 +161,34 @@ describe("AiChatSettingsGroup", () => {
     expect(await (await area()).findByRole("alert")).toHaveTextContent(RANGE_MESSAGE);
   });
 
+  it("saving the retention shows the saved toast once", async () => {
+    const { patches } = setup({ settings: { enabled: true, retentionDays: 90 } });
+    await typeDays("30");
+    fireEvent.click(await saveButton());
+    await waitFor(() => expect(patches()).toEqual([{ retentionDays: 30 }]));
+    expect(await screen.findAllByText(enManagement.settings.ai.chat.retentionSaved)).toHaveLength(1);
+  });
+
+  it.each([400, 500])("a failed retention save (%i) shows no saved toast", async (status) => {
+    const { patches } = setup({
+      settings: { enabled: true, retentionDays: 90 },
+      patch: () => res(status, { error: { code: status === 400 ? "invalid_body" : "internal", message: RANGE_MESSAGE } }),
+    });
+    await typeDays("100");
+    fireEvent.click(await saveButton());
+    await waitFor(() => expect(patches()).toEqual([{ retentionDays: 100 }]));
+    expect(await (await area()).findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText(enManagement.settings.ai.chat.retentionSaved)).not.toBeInTheDocument();
+  });
+
+  it("turning the switch shows no saved toast", async () => {
+    const { patches } = setup({ settings: { enabled: false, retentionDays: 90 } });
+    fireEvent.click((await area()).getByRole("switch", { name: "Turn on AI chat" }));
+    await waitFor(() => expect(patches()).toEqual([{ enabled: true }]));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Turn on AI chat" })).toBeChecked());
+    expect(screen.queryByText(enManagement.settings.ai.chat.retentionSaved)).not.toBeInTheDocument();
+  });
+
   it("the Save button is not a solid button", async () => {
     setup({ settings: { enabled: true, retentionDays: 90 } });
     const classes = (await saveButton()).className.split(/\s+/);

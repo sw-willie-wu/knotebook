@@ -34,7 +34,7 @@ export function ReferenceCategory({
   children,
 }: {
   kind: ReferenceKind;
-  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel" | "categoryNotes">;
+  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel" | "categoryNotes" | "noteLinkState">;
   rows: NoteReferenceDto[];
   canEdit: boolean;
   isLibraryMember: boolean;

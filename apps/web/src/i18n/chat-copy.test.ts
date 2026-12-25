@@ -89,13 +89,32 @@ describe("main JSON carries only the sidebar tab label", () => {
     expect(raw).not.toContain("pasteRulesHint");
     expect(get(main, "sidebar.chat")).toBe(label);
   });
+
+  // The note page chunk and the entry may not carry a "chat.<group>.<key>" literal, so their label lives outside chat.
+  it.each([
+    ["en", enRaw, "Chat"],
+    ["zh-TW", zhTWRaw, "對話"],
+  ] as const)("%s has the note page's chat label under note.menu", (_name, raw, label) => {
+    expect(get(JSON.parse(raw), "note.menu.chat")).toBe(label);
+  });
+});
+
+describe("sentences that name a title", () => {
+  it.each([
+    ["en", chatEn],
+    ["zh-TW", chatZhTW],
+  ] as const)("%s: each has exactly one title slot", (_name, bundle) => {
+    for (const key of ["chat.panel.added", "chat.input.busyIn"]) {
+      expect([key, String(get(bundle, key)).match(/{{\w+}}/g)]).toEqual([key, ["{{title}}"]]);
+    }
+  });
 });
 
 describe("chat copy written in the design, word for word", () => {
   const ZH: Record<string, string> = {
     "chat.sidebar.newChat": "新對話",
     "chat.sidebar.untitled": "新對話",
-    "chat.sidebar.empty": "還沒有對話。按上方的新對話開一條。",
+    "chat.sidebar.empty": "還沒有對話。按上方的新對話，或在筆記旁的對話按鈕開一條。",
     "chat.page.notFound": "找不到這條對話",
     "chat.page.off": "這個站台沒有開啟 AI 對話",
     "chat.page.referencesToggle": "參考資料（{{count}}）",
@@ -153,6 +172,12 @@ describe("chat copy written in the design, word for word", () => {
     "chat.references.filesNote": "在這裡上傳的檔案會存進你個人的空間資料庫。每次提問時，模型供應商會收到每個檔案的名稱、類型與大小，以及對話讀取的檔案抽出的文字。",
     "chat.references.linksNote": "對話不會打開連結，只知道網址與標題。每次提問時，模型供應商會收到這些網址與標題。在這裡新增的連結會存進你個人的空間資料庫。",
     "chat.errors.rateLimited": "對話用量暫時到上限，請稍後再問。",
+    "chat.panel.empty": "這篇還沒有和你的對話關聯。開一條新對話，這篇會自動加進它的參考資料。",
+    "chat.panel.added": "已把〈{{title}}〉加進這條對話的參考資料。",
+    "chat.panel.notInReferences": "這篇不在這條對話的參考資料裡。",
+    "chat.panel.addToReferences": "加入參考資料",
+    "chat.panel.openAsPage": "以頁面開啟",
+    "chat.panel.backToList": "回到清單",
   };
   const EN: Record<string, string> = {
     "chat.page.empty":

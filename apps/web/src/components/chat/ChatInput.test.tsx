@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatStatusDto } from "@knotebook/shared";
 import "@/i18n/chat-strings";
+import { chatKeys } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import { ChatSendFail, type ChatStreamEvent, type fetchConversation, type streamChatQuestion } from "./chat-api";
 import { ChatInput } from "./ChatInput";
@@ -54,10 +55,11 @@ function setup(status: Partial<ChatStatusDto> = {}) {
     </QueryClientProvider>
   );
   const view = render(ui());
-  return { ...view, ui, store, calls: s.calls, stream: s.fn };
+  return { ...view, ui, store, queryClient, calls: s.calls, stream: s.fn, fetchOne };
 }
 
 const box = () => screen.getByRole("textbox", { name: "Ask a question…" });
+const sentence = (text: string) => screen.getByText((_, el) => el?.tagName === "P" && el.textContent === text);
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
 
 describe("ChatInput", () => {
@@ -169,10 +171,72 @@ describe("ChatInput", () => {
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
-  it("while another conversation's question runs the input says why it is off", () => {
-    const { store } = setup();
-    const why = "You still have a question being answered. Wait for it to finish, or stop it first.";
+  it("while another conversation's question runs the input names it by its cached title", () => {
+    const { store, queryClient, fetchOne } = setup();
+    queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Trip plan" });
     act(() => store.ask(OTHER, "elsewhere"));
+    const why = "\u2039Trip plan\u203A is still being answered. Wait for it to finish, or stop it there.";
+    expect(sentence(why)).toBeInTheDocument();
+    expect(box()).toHaveAccessibleDescription(why);
+    expect(fetchOne).not.toHaveBeenCalled();
+  });
+
+  it("without a cached title it names the running question and sends no request for it", async () => {
+    const httpFetch = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", httpFetch);
+    try {
+      const { store, fetchOne } = setup();
+      act(() => store.ask(OTHER, "what is in the budget"));
+      await act(async () => undefined);
+      expect(sentence("\u2039what is in the budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument();
+      expect(httpFetch).not.toHaveBeenCalled();
+      expect(fetchOne).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a cached title that is still null falls back to the question", () => {
+    const { store, queryClient } = setup();
+    queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: null });
+    act(() => store.ask(OTHER, "fallback question"));
+    expect(screen.getByText(/fallback question/)).toBeInTheDocument();
+  });
+
+  it("the name is one line, stripped of direction controls, inside a bdi, and cut at 200 characters", async () => {
+    const { store, queryClient } = setup();
+    queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Line one\nline\u202Etwo" });
+    act(() => store.ask(OTHER, "elsewhere"));
+    const bdi = screen.getByText("Line one linetwo");
+    expect(bdi.tagName).toBe("BDI");
+    expect(box()).toHaveAccessibleDescription("\u2039Line one linetwo\u203A is still being answered. Wait for it to finish, or stop it there.");
+    await act(async () => queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "x".repeat(250) }));
+    expect((await screen.findByText("x".repeat(200))).tagName).toBe("BDI");
+  });
+
+  it("the cut never leaves half of a character", () => {
+    const { store, queryClient } = setup();
+    queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: null });
+    act(() => store.ask(OTHER, "x".repeat(199) + "\u{1F600}tail"));
+    expect(screen.getByText("x".repeat(199)).tagName).toBe("BDI");
+  });
+
+  it("when the other conversation's question ends the sentence goes and the input is on again", async () => {
+    const { store, queryClient, calls } = setup();
+    queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Trip plan" });
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(box()).toBeDisabled();
+    await act(async () => calls[0]!.fail(new ChatSendFail(400, "invalid_body", "server text")));
+    expect(screen.queryByText("Trip plan")).not.toBeInTheDocument();
+    expect(box()).toBeEnabled();
+    expect(box()).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("a name with nothing left after cleaning falls back to the generic sentence", () => {
+    const { store, queryClient } = setup();
+    queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: null });
+    act(() => store.ask(OTHER, "\u202E\u202C"));
+    const why = "You still have a question being answered. Wait for it to finish, or stop it first.";
     expect(screen.getByText(why)).toBeInTheDocument();
     expect(box()).toHaveAccessibleDescription(why);
   });

@@ -729,6 +729,8 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [After another tab signs in as someone else, this tab's chat data can be filed under the previous account.](./known-limitations/ai.md)
 - [With the sidebar at its narrowest, the seven tab buttons are each about 26 px wide.](./known-limitations/ai.md)
 - [If the References panel on the chat page fails, the page can reload, and an answer still being written stops.](./known-limitations/ai.md)
+- [The chat panel beside a note doesn't show the conversation's references, and it shares its place with the other panels.](./known-limitations/ai.md)
+- [Reloading a note closes its chat panel, and a question being answered stops.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

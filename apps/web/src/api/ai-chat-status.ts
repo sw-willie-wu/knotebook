@@ -9,6 +9,8 @@ export const chatKeys = {
   root: (userId: string) => [CHAT_QUERY_ROOT, userId] as const,
   status: (userId: string) => [CHAT_QUERY_ROOT, userId, "status"] as const,
   conversations: (userId: string) => [CHAT_QUERY_ROOT, userId, "conversations"] as const,
+  // Under `conversations`, so whatever refetches the sidebar's list refetches every note's list too.
+  noteConversations: (userId: string, noteId: string) => [CHAT_QUERY_ROOT, userId, "conversations", { note: noteId }] as const,
   conversation: (userId: string, id: string) => [CHAT_QUERY_ROOT, userId, "conversation", id] as const,
   references: (userId: string, id: string) => [CHAT_QUERY_ROOT, userId, "conversation-references", id] as const,
   noteSearch: (userId: string, id: string, q: string) => [CHAT_QUERY_ROOT, userId, "conversation-references", id, "note-search", q] as const,
@@ -29,12 +31,17 @@ export function fetchChatStatus(signal?: AbortSignal): Promise<ChatStatusDto> {
 }
 
 /** `userId` comes from the chat holder, not `useSession()`: the holder changes in the same render as the user. */
-export function useChatStatus(userId: string | null): UseQueryResult<ChatStatusDto, ApiFail> {
+export function useChatStatus(
+  userId: string | null,
+  options?: { refetchOnMount?: false; retryOnMount?: false },
+): UseQueryResult<ChatStatusDto, ApiFail> {
   const retry = useChatQueryRetry();
   return useQuery<ChatStatusDto, ApiFail>({
     queryKey: chatKeys.status(userId ?? ""),
     queryFn: ({ signal }) => fetchChatStatus(signal),
     enabled: userId !== null,
     retry,
+    ...(options?.refetchOnMount === false ? { refetchOnMount: false } : {}),
+    ...(options?.retryOnMount === false ? { retryOnMount: false } : {}),
   });
 }

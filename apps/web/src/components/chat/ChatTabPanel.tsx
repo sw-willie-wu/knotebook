@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -21,17 +21,10 @@ import { usePhoneListScroll } from "@/components/sidebar/phone-list-scroll";
 import { useConversationsQuery, useCreateConversationMutation } from "./chat-api";
 import { DeleteConversationDialog } from "./DeleteConversationDialog";
 import { singleLineTitle } from "./relative-title";
-import { getChatStore } from "./store";
 import { chatErrorText, useDeleteConversation, useOpenConversationId } from "./use-delete-conversation";
+import { useRunningConversationId } from "./use-running-conversation";
 
 const MESSAGE_CLASS = "p-2 text-sm text-muted-foreground";
-
-/** Only the id, so the list doesn't re-render on every streamed piece of an answer. */
-function useRunningConversationId(): string | null {
-  const store = getChatStore(useChatHolder(), useQueryClient());
-  const read = () => store.getSnapshot().running?.conversationId ?? null;
-  return useSyncExternalStore(store.subscribe, read, read);
-}
 
 function ConversationRow({
   conversation,

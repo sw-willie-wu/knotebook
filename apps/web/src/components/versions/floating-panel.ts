@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { focusCornerBubble } from "@/components/corner-stack-state";
 import { useIsOverlay } from "@/lib/layout-tiers";
+import { useChatPanel } from "@/lib/chat-panel-context";
 import { useComments } from "@/lib/comments-context";
 import { useReferences } from "@/lib/references-context";
 import { isOverlayOpen, useVersions } from "@/lib/versions-context";
@@ -10,6 +11,7 @@ export const PANEL_SLOT = "[data-versions-panel-slot]";
 // The comments panel's slot in the same place. Pressing outside doesn't close it: selecting a passage in the note is part of writing a comment.
 export const COMMENTS_PANEL_SLOT = "[data-comments-panel-slot]";
 export const REFERENCES_PANEL_SLOT = "[data-references-panel-slot]";
+export const CHAT_PANEL_SLOT = "[data-chat-panel-slot]";
 // Panel (with its error frame), the menus and popper it opens (portalled outside the panel), the corner bubbles: pressing inside these doesn't count as "clicking the note area"
 // (a bubble switches or closes the panel itself, and the toggle never closes it).
 // Dialogs are covered by the "a dialog in document yields" check below.
@@ -64,6 +66,16 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
     focusCornerBubble("references-bubble");
   }, [referencesOpen]);
 
+  const chat = useChatPanel();
+  const chatOpen = chat.panelOpen;
+  const closeChat = chat.close;
+  const restoreChatFocusRef = useRef(false);
+  useEffect(() => {
+    if (chatOpen || !restoreChatFocusRef.current) return;
+    restoreChatFocusRef.current = false;
+    focusCornerBubble("chat-bubble");
+  }, [chatOpen]);
+
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       if (!overlay || event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return;
@@ -81,12 +93,20 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
         closeReferences();
         return;
       }
+      if (chatOpen && event.target.closest(CHAT_PANEL_SLOT) !== null && !isOverlayOpen()) {
+        // Esc that confirms an input-method composition must not close the panel under the composer.
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        restoreChatFocusRef.current = true;
+        closeChat();
+        return;
+      }
       if (!panelOpen || event.target.closest(PANEL_SLOT) === null || isOverlayOpen()) return;
       event.preventDefault(); // Only closes the panel: the page-level "Esc leaves preview" listener yields on defaultPrevented
       restoreFocusRef.current = true;
       close();
     },
-    [overlay, panelOpen, close, commentsOpen, closeComments, referencesOpen, closeReferences],
+    [overlay, panelOpen, close, commentsOpen, closeComments, referencesOpen, closeReferences, chatOpen, closeChat],
   );
 
   return { onKeyDown };

@@ -3,7 +3,7 @@
     "sidebar": {
       "newChat": "新對話",
       "untitled": "新對話",
-      "empty": "還沒有對話。按上方的新對話開一條。",
+      "empty": "還沒有對話。按上方的新對話，或在筆記旁的對話按鈕開一條。",
       "delete": "刪除對話",
       "deleteFor": "刪除〈{{title}}〉",
       "answering": "回答中…"
@@ -36,7 +36,8 @@
       "send": "送出",
       "stop": "停止",
       "over_other": "超過上限 {{count}} 字",
-      "sending": "送出中…"
+      "sending": "送出中…",
+      "busyIn": "〈{{title}}〉還在回答，請等它結束或到那條對話停止。"
     },
     "reason": {
       "no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",
@@ -110,6 +111,20 @@
     "errors": {
       "providerUnavailable": "AI 服務目前無法使用，請洽站台管理員。",
       "rateLimited": "對話用量暫時到上限，請稍後再問。"
+    },
+    "panel": {
+      "related": "與這篇有關聯的對話",
+      "empty": "這篇還沒有和你的對話關聯。開一條新對話，這篇會自動加進它的參考資料。",
+      "added": "已把〈{{title}}〉加進這條對話的參考資料。",
+      "notInReferences": "這篇不在這條對話的參考資料裡。",
+      "addToReferences": "加入參考資料",
+      "openAsPage": "以頁面開啟",
+      "backToList": "回到清單",
+      "close": "關閉對話面板",
+      "resize": "調整對話面板寬度"
+    },
+    "sheet": {
+      "back": "返回"
     }
   }
 }

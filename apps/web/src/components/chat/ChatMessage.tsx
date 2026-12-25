@@ -1,10 +1,14 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useCallback, useContext, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import { wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus } from "@knotebook/shared";
+import { Link, useNavigate } from "react-router";
+import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus } from "@knotebook/shared";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { isPlainLeftClick, useWikilinkActivate, type WikilinkClickTarget } from "@/components/wikilink/useWikilinkClick";
+import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { copyText } from "@/lib/clipboard";
+import { sameNoteId } from "@/lib/note-id";
+import type { OpenChatState } from "@/lib/note-page-controls";
 import { ChatText } from "./ChatText";
 import { copyChatText } from "./chat-text";
 import { endSentence } from "./end-text";
@@ -24,11 +28,52 @@ interface ChatAnswerProps {
   streaming: boolean;
   /** The step rows of a question asked in this tab; answers read from the server have none. */
   steps?: ReactNode;
+  /** Navigation state for the answer's links to other notes. */
+  linkState?: OpenChatState;
 }
 
-export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, streaming, steps }: ChatAnswerProps) {
+/**
+ * A link to the note being viewed goes through the wikilink same-note path: navigating to `/notes/<id>` would leave the
+ * note's canonical URL and remount the editor and the panel beside it.
+ */
+function useNoteLinks(linkState: OpenChatState | undefined) {
+  const navigate = useNavigate();
+  const activate = useWikilinkActivate();
+  const { currentNoteId } = useContext(BlockAnchorContext);
+  const currentNoteTarget = useCallback(
+    (href: string): WikilinkClickTarget | null => {
+      if (currentNoteId === null) return null;
+      const parsed = parseSiteNoteHref(href, window.location.origin);
+      if (parsed?.path.kind !== "ref" || !sameNoteId(parsed.path.ref, currentNoteId)) return null;
+      return { href, targetNoteId: parsed.path.ref, anchorBlockId: parsed.anchorBlockId, broken: false };
+    },
+    [currentNoteId],
+  );
+  const openLink = useCallback(
+    (href: string) => {
+      const target = currentNoteTarget(href);
+      if (target !== null) activate(target);
+      else void navigate(href, { state: linkState });
+    },
+    [activate, currentNoteTarget, linkState, navigate],
+  );
+  const onSourceClick = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+      if (!isPlainLeftClick(event)) return;
+      const target = currentNoteTarget(href);
+      if (target === null) return;
+      event.preventDefault();
+      activate(target);
+    },
+    [activate, currentNoteTarget],
+  );
+  return { onNavigate: linkState === undefined && currentNoteId === null ? undefined : openLink, onSourceClick };
+}
+
+export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, streaming, steps, linkState }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const { onNavigate, onSourceClick } = useNoteLinks(linkState);
   const shown = text !== "" || status !== null;
   const sentence = status !== null && status !== "complete" ? endSentence(code, text, t) : null;
   const statusWord = status === "stopped" ? t("chat.answer.stopped") : status === "error" && sentence === null ? t("chat.answer.error") : null;
@@ -46,7 +91,7 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
     <div className="space-y-2">
       {steps}
       {shown && <p className="text-xs text-muted-foreground">{t("chat.answer.label")}</p>}
-      {text !== "" && <ChatText text={text} className="text-sm leading-relaxed" />}
+      {text !== "" && <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} />}
       {(statusWord !== null || sentence !== null) && (
         <p className="text-sm text-muted-foreground">
           {statusWord !== null && <span className="font-medium">{statusWord}</span>}
@@ -67,13 +112,16 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
           <p>{t("chat.answer.read")}</p>
           {sources.length > 0 && (
             <ul className="mt-1 space-y-0.5">
-              {sources.map((source, i) => (
-                <li key={`${source.noteId}:${i}`}>
-                  <Link to={wikilinkHref(source.noteId, "")} className="underline underline-offset-2">
-                    <bdi>{source.title.trim() === "" ? t("note.titlePlaceholder") : source.title}</bdi>
-                  </Link>
-                </li>
-              ))}
+              {sources.map((source, i) => {
+                const href = wikilinkHref(source.noteId, "");
+                return (
+                  <li key={`${source.noteId}:${i}`}>
+                    <Link to={href} state={linkState} onClick={(e) => onSourceClick(e, href)} className="underline underline-offset-2">
+                      <bdi>{source.title.trim() === "" ? t("note.titlePlaceholder") : source.title}</bdi>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {unavailableSources > 0 && <p className="mt-1">{t("chat.answer.unavailableSources", { count: unavailableSources })}</p>}

@@ -3,7 +3,7 @@
     "sidebar": {
       "newChat": "New chat",
       "untitled": "New chat",
-      "empty": "No conversations yet. Use New chat above to start one.",
+      "empty": "No conversations yet. Use New chat above, or Chat beside a note, to start one.",
       "delete": "Delete conversation",
       "deleteFor": "Delete ‹{{title}}›",
       "answering": "Answering…"
@@ -37,7 +37,8 @@
       "stop": "Stop",
       "over_one": "{{count}} character over the limit",
       "over_other": "{{count}} characters over the limit",
-      "sending": "Sending…"
+      "sending": "Sending…",
+      "busyIn": "‹{{title}}› is still being answered. Wait for it to finish, or stop it there."
     },
     "reason": {
       "no_model": "AI isn't set up on this site. Ask the site admin.",
@@ -119,6 +120,20 @@
     "errors": {
       "providerUnavailable": "The AI service isn't available right now. Ask the site admin.",
       "rateLimited": "You've reached the chat usage limit for now. Ask again in a little while."
+    },
+    "panel": {
+      "related": "Conversations with this note",
+      "empty": "This note isn't in any of your conversations yet. Start one and this note is added to its references.",
+      "added": "Added ‹{{title}}› to this conversation's references.",
+      "notInReferences": "This note isn't in this conversation's references.",
+      "addToReferences": "Add to references",
+      "openAsPage": "Open as page",
+      "backToList": "Back to list",
+      "close": "Close the chat panel",
+      "resize": "Resize the chat panel"
+    },
+    "sheet": {
+      "back": "Back"
     }
   }
 }

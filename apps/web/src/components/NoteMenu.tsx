@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { BookMarked } from "@/components/ui/icon-book-marked";
 import { preloadPresentation } from "@/present/lazy";
-import { EllipsisVertical, History, Link as LinkIcon, ListTree, MessageCircle, MessageSquare, Presentation, Star, Tag, Trash } from "@/components/ui/icons";
+import { EllipsisVertical, History, Link as LinkIcon, ListTree, MessageCircle, MessageSquare, MessagesSquare, Presentation, Star, Tag, Trash } from "@/components/ui/icons";
 import { useOutlineMenu, type OutlineMenuValue } from "@/components/outline/outline-menu-context";
 import { FavoriteRemoveDialog } from "@/components/FavoriteRemoveDialog";
 import { ManualCopyField } from "@/components/ManualCopyField";
@@ -68,6 +68,8 @@ export interface NoteMenuProps {
   onOpenComments?: () => void;
   /** As `onOpenComments`. */
   onOpenReferences?: () => void;
+  /** As `onOpenComments`; given only while chat is available for this note. */
+  onOpenChat?: () => void;
 }
 
 /**
@@ -94,9 +96,10 @@ interface NoteMenuCoreProps {
   onOpenComments?: () => void;
   /** As `onOpenComments`. */
   onOpenReferences?: () => void;
+  onOpenChat?: () => void;
 }
 
-export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences }: NoteMenuProps) {
+export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat }: NoteMenuProps) {
   const { presentHere } = usePresentEntry();
   return (
     <NoteMenuCore
@@ -110,6 +113,7 @@ export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, wid
       onAddTag={onAddTag}
       onOpenComments={onOpenComments}
       onOpenReferences={onOpenReferences}
+      onOpenChat={onOpenChat}
     />
   );
 }
@@ -196,7 +200,7 @@ function FavoriteMenuItem({ noteId, onAdd, onRemove }: { noteId: string; onAdd: 
   );
 }
 
-function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences }: NoteMenuCoreProps) {
+function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat }: NoteMenuCoreProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -473,6 +477,16 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
                 onActivate={() => {
                   setMenuOpen(false);
                   onOpenReferences();
+                }}
+              />
+            )}
+            {onOpenChat && (
+              <PhoneMenuItem
+                icon={<MessagesSquare className="mr-2 h-4 w-4" />}
+                label={t("note.menu.chat")}
+                onActivate={() => {
+                  setMenuOpen(false);
+                  onOpenChat();
                 }}
               />
             )}

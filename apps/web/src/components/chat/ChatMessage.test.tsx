@@ -1,9 +1,10 @@
 import type { ComponentProps } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n/chat-strings";
 import { Toaster } from "@/components/ui/toast";
+import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import { copyChatText } from "./chat-text";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
 
@@ -134,6 +135,54 @@ describe("ChatAnswer", () => {
     expect(link.querySelector("img")).toBeNull();
     expect(link.firstElementChild?.tagName).toBe("BDI");
     await waitFor(() => expect(link).toHaveTextContent("<img src=x>"));
+  });
+});
+
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{JSON.stringify({ path: loc.pathname, hash: loc.hash, state: loc.state as unknown })}</output>;
+}
+
+const where = () => JSON.parse(screen.getByTestId("where").textContent!) as { path: string; hash: string; state: unknown };
+
+function routedAnswer(props: Partial<AnswerProps>, anchors?: BlockAnchorApi) {
+  const a = <ChatAnswer {...BASE} {...props} />;
+  return render(
+    <MemoryRouter initialEntries={["/somewhere"]}>
+      {anchors === undefined ? a : <BlockAnchorContext.Provider value={anchors}>{a}</BlockAnchorContext.Provider>}
+      <Where />
+    </MemoryRouter>,
+  );
+}
+
+describe("ChatAnswer: where its links go", () => {
+  const LINK_STATE = { openChat: "11111111-1111-4111-8111-111111111111" };
+
+  it("without link state the links navigate with none", () => {
+    routedAnswer({ text: `See [Plan](/notes/${NOTE}#b-x1).`, sources: [{ noteId: OTHER_NOTE, title: "Roadmap" }] });
+    fireEvent.click(screen.getByRole("link", { name: "Plan" }));
+    expect(where()).toEqual({ path: `/notes/${NOTE}`, hash: "#b-x1", state: null });
+    fireEvent.click(screen.getByRole("link", { name: "Roadmap" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER_NOTE}`, hash: "", state: null });
+  });
+
+  it("with link state both the text's links and the notes read carry it", () => {
+    routedAnswer({ text: `See [Plan](/notes/${NOTE}#b-x1).`, sources: [{ noteId: OTHER_NOTE, title: "Roadmap" }], linkState: LINK_STATE });
+    fireEvent.click(screen.getByRole("link", { name: "Plan" }));
+    expect(where()).toEqual({ path: `/notes/${NOTE}`, hash: "#b-x1", state: LINK_STATE });
+    fireEvent.click(screen.getByRole("link", { name: "Roadmap" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER_NOTE}`, hash: "", state: LINK_STATE });
+  });
+
+  it("a link to the note being viewed scrolls within it even without link state", () => {
+    const anchors = { currentNoteId: NOTE, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
+    routedAnswer({ text: `See [Plan](/notes/${NOTE}#b-x1).`, sources: [{ noteId: NOTE, title: "Roadmap" }] }, anchors);
+    fireEvent.click(screen.getByRole("link", { name: "Plan" }));
+    expect(anchors.requestAnchor).toHaveBeenCalledWith("x1");
+    expect(where()).toEqual({ path: "/somewhere", hash: "#b-x1", state: null });
+    fireEvent.click(screen.getByRole("link", { name: "Roadmap" }));
+    expect(anchors.scrollToTop).toHaveBeenCalledTimes(1);
+    expect(where().path).toBe("/somewhere");
   });
 });
 

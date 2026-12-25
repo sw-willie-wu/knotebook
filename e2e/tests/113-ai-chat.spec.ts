@@ -27,7 +27,7 @@ const KEYWORD = `harvest${RUN}`;
 const SEARCH_TITLE = `Harvest log ${RUN}`;
 const REF_TITLE = `Orchard plan ${RUN}`;
 const FIRST_QUESTION = `E2E-SEARCH ${KEYWORD}`;
-const EMPTY_LIST = "No conversations yet. Use New chat above to start one.";
+const EMPTY_LIST = "No conversations yet. Use New chat above, or Chat beside a note, to start one.";
 const PASTE_HINT = "When you paste into a note, the Markdown is converted by the editor's paste rules, so images and links in it become real images and links.";
 
 let alice: Account;
@@ -141,6 +141,8 @@ test.afterAll(async ({ browser }) => {
   try {
     const page = await context.newPage();
     await loginAs(page, ADMIN.email, ADMIN.password);
+    const restored = await page.request.patch("/api/admin/ai/chat/settings", { data: { enabled: false } });
+    expect(restored.status(), await restored.text()).toBe(200);
     const listed = await page.request.get("/api/admin/ai/providers");
     expect(listed.status()).toBe(200);
     const { providers } = (await listed.json()) as { providers: Array<{ id: string; name: string }> };
@@ -148,8 +150,6 @@ test.afterAll(async ({ browser }) => {
       const disabled = await page.request.patch(`/api/admin/ai/providers/${provider.id}`, { data: { enabled: false } });
       expect(disabled.status(), await disabled.text()).toBe(200);
     }
-    const restored = await page.request.patch("/api/admin/ai/chat/settings", { data: { enabled: false } });
-    expect(restored.status(), await restored.text()).toBe(200);
   } finally {
     await context.close();
   }
