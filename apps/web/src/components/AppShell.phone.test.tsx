@@ -204,7 +204,8 @@ describe("AppShell - phone list screen", () => {
     renderAt("/");
     const tablist = await screen.findByRole("tablist");
     const tabs = within(tablist).getAllByRole("tab");
-    expect(tabs).toHaveLength(SIDEBAR_TABS.length);
+    // Chat shows only after a status saying it is on; this stub never says so.
+    expect(tabs).toHaveLength(SIDEBAR_TABS.filter((tab) => tab !== "chat").length);
     for (const tab of tabs) {
       expect(tab.textContent).toBe("");
       expect(tab).toHaveClass("h-11", "flex-1");
