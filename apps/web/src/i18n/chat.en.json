@@ -5,7 +5,8 @@
       "untitled": "New chat",
       "empty": "No conversations yet. Use New chat above to start one.",
       "delete": "Delete conversation",
-      "deleteFor": "Delete ‹{{title}}›"
+      "deleteFor": "Delete ‹{{title}}›",
+      "answering": "Answering…"
     },
     "delete": {
       "title": "Delete this conversation?",

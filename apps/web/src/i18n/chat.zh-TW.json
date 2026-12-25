@@ -5,7 +5,8 @@
       "untitled": "新對話",
       "empty": "還沒有對話。按上方的新對話開一條。",
       "delete": "刪除對話",
-      "deleteFor": "刪除〈{{title}}〉"
+      "deleteFor": "刪除〈{{title}}〉",
+      "answering": "回答中…"
     },
     "delete": {
       "title": "刪除這條對話？",
