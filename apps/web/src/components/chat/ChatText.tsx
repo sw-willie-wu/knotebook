@@ -1,7 +1,7 @@
 import { useMemo, type MouseEvent } from "react";
 import { Link } from "react-router";
 import { cn } from "@/lib/utils";
-import { segmentChatText } from "./chat-text";
+import { linkNoteId, segmentChatText } from "./chat-text";
 
 interface ChatTextProps {
   text: string;
@@ -10,6 +10,8 @@ interface ChatTextProps {
   siteOrigin?: string;
   /** When given, a plain click is handed to it instead of navigating, so the caller can navigate with its own state. */
   onNavigate?: (href: string) => void;
+  /** Keyed by lower-case note id. */
+  noteTitles?: ReadonlyMap<string, string>;
 }
 
 function isPlainClick(e: MouseEvent): boolean {
@@ -17,15 +19,15 @@ function isPlainClick(e: MouseEvent): boolean {
 }
 
 /** Model output as plain text: the only elements it creates are links to notes on this site, never anything that loads a resource. */
-export function ChatText({ text, className, siteOrigin, onNavigate }: ChatTextProps) {
+export function ChatText({ text, className, siteOrigin, onNavigate, noteTitles }: ChatTextProps) {
   const origin = siteOrigin ?? window.location.origin;
   const segments = useMemo(() => segmentChatText(text, origin), [text, origin]);
   return (
     <div className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", className)}>
-      {segments.map((s, i) =>
-        s.kind === "text" ? (
-          s.text
-        ) : (
+      {segments.map((s, i) => {
+        if (s.kind === "text") return s.text;
+        const title = s.bare ? noteTitles?.get(linkNoteId(s.href)) : undefined;
+        return (
           <Link
             key={i}
             to={s.href}
@@ -40,10 +42,11 @@ export function ChatText({ text, className, siteOrigin, onNavigate }: ChatTextPr
                 : undefined
             }
           >
-            <bdi>{s.text}</bdi>
+            {/* A title's line breaks collapse, as in the list of notes read, instead of breaking the answer's line. */}
+            {title === undefined ? <bdi>{s.text}</bdi> : <bdi className="whitespace-normal">{title}</bdi>}
           </Link>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }

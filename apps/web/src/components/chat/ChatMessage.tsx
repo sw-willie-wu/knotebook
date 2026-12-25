@@ -1,4 +1,5 @@
-import { memo, useCallback, useContext, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus } from "@knotebook/shared";
@@ -70,11 +71,17 @@ function useNoteLinks(linkState: OpenChatState | undefined) {
   return { onNavigate: linkState === undefined && currentNoteId === null ? undefined : openLink, onSourceClick };
 }
 
+function sourceTitle(title: string, t: TFunction): string {
+  // Same test as a Markdown label in an answer: a title of only spaces and format characters would be a link with nothing to click.
+  return title.replace(/[\s\p{Cf}]/gu, "") === "" ? t("note.titlePlaceholder") : title;
+}
+
 export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, streaming, steps, linkState }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const { onNavigate, onSourceClick } = useNoteLinks(linkState);
-  const shown = text !== "" || status !== null;
+  const hasText = text.trim() !== "";
+  const noteTitles = useMemo(() => new Map(sources.map((s) => [s.noteId.toLowerCase(), sourceTitle(s.title, t)])), [sources, t]);
   const sentence = status !== null && status !== "complete" ? endSentence(code, text, t) : null;
   const statusWord = status === "stopped" ? t("chat.answer.stopped") : status === "error" && sentence === null ? t("chat.answer.error") : null;
 
@@ -90,8 +97,8 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
   return (
     <div className="space-y-2">
       {steps}
-      {shown && <p className="text-xs text-muted-foreground">{t("chat.answer.label")}</p>}
-      {text !== "" && <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} />}
+      {hasText && <p className="text-xs text-muted-foreground">{t("chat.answer.label")}</p>}
+      {text !== "" && <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} noteTitles={noteTitles} />}
       {(statusWord !== null || sentence !== null) && (
         <p className="text-sm text-muted-foreground">
           {statusWord !== null && <span className="font-medium">{statusWord}</span>}
@@ -99,7 +106,7 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
           {sentence}
         </p>
       )}
-      {!streaming && text.trim() !== "" && (
+      {!streaming && hasText && (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={() => void copy()}>
             {t("chat.copy.button")}
@@ -117,7 +124,7 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
                 return (
                   <li key={`${source.noteId}:${i}`}>
                     <Link to={href} state={linkState} onClick={(e) => onSourceClick(e, href)} className="underline underline-offset-2">
-                      <bdi>{source.title.trim() === "" ? t("note.titlePlaceholder") : source.title}</bdi>
+                      <bdi>{sourceTitle(source.title, t)}</bdi>
                     </Link>
                   </li>
                 );

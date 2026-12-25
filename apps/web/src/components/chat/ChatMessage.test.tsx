@@ -10,6 +10,8 @@ import { ChatAnswer, ChatQuestion } from "./ChatMessage";
 
 const NOTE = "22222222-2222-4222-8222-222222222222";
 const OTHER_NOTE = "33333333-3333-4333-8333-333333333333";
+const UNLISTED = "44444444-4444-4444-8444-444444444444";
+const LETTERED_NOTE = "abcdef01-2345-4678-9abc-def012345678";
 const HINT = "When you paste into a note, the Markdown is converted by the editor's paste rules, so images and links in it become real images and links.";
 
 let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
@@ -73,6 +75,28 @@ describe("ChatAnswer", () => {
     expect(screen.getByText("Stopped").parentElement).toHaveTextContent("Stopped The answer took too long and was stopped.");
   });
 
+  it("no AI label over an answer with no text after a stop or an error", () => {
+    const { unmount } = answer({ text: "", status: "stopped", code: "aborted" });
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+    unmount();
+    const second = answer({ text: " \n", status: "stopped", code: "aborted" });
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+    second.unmount();
+    answer({ text: "", status: "error", code: "upstream_error" });
+    expect(screen.getByText("The call to the model service failed.")).toBeInTheDocument();
+    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+  });
+
+  it("the AI label stays over a partial answer that was stopped or failed", () => {
+    const { unmount } = answer({ text: "Part", status: "stopped", code: "aborted" });
+    expect(screen.getByText("AI-generated; may contain mistakes")).toBeInTheDocument();
+    unmount();
+    answer({ text: "Part", status: "error", code: "upstream_error" });
+    expect(screen.getByText("AI-generated; may contain mistakes")).toBeInTheDocument();
+  });
+
   it("an error with no sentence for its code shows the status word", () => {
     answer({ text: "", status: "error" });
     expect(screen.getByText("Error")).toBeInTheDocument();
@@ -127,6 +151,45 @@ describe("ChatAnswer", () => {
     unmount();
     answer({ text: "Half", status: null, streaming: true });
     expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
+  });
+
+  it("a path standing on its own shows the title of a note read for the answer, as the list shows it", () => {
+    const text = `Tuesdays【/notes/${NOTE}#b-x1】, Fridays【Deliveries】(/notes/${LETTERED_NOTE.toUpperCase()}), and /notes/${UNLISTED}.`;
+    answer({ text, sources: [{ noteId: NOTE, title: "Roadmap" }, { noteId: LETTERED_NOTE.toUpperCase(), title: "  " }] });
+    const box = screen.getByText(/^Tuesdays/);
+    expect(box.textContent).toBe(`Tuesdays【Roadmap】, Fridays【Deliveries】(Untitled), and /notes/${UNLISTED}.`);
+    const inText = [...box.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(inText).toEqual([
+      ["Roadmap", `/notes/${NOTE}#b-x1`],
+      ["Untitled", `/notes/${LETTERED_NOTE}`],
+      [`/notes/${UNLISTED}`, `/notes/${UNLISTED}`],
+    ]);
+  });
+
+  it("Copy of an answer with titled paths is the same as without the notes read", async () => {
+    const text = `See 【/notes/${NOTE}#b-x1】.`;
+    answer({ text, sources: [{ noteId: NOTE, title: "Roadmap" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await screen.findByText("Copied");
+    expect(writeText.mock.calls[0]![0]).toBe(`See 【[/notes/${NOTE}#b-x1](/notes/${NOTE}#b-x1)】.`);
+  });
+
+  it("a title with no visible character shows as Untitled, in the text and in the list", () => {
+    answer({ text: `See /notes/${NOTE}.`, sources: [{ noteId: NOTE, title: "\u200B\u202E" }] });
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Untitled", "Untitled"]);
+  });
+
+  it("a path shows the path until the notes read are there, then the title", () => {
+    const text = `See /notes/${NOTE}.`;
+    const { rerender } = answer({ text, status: null, streaming: true });
+    expect(screen.getByRole("link", { name: `/notes/${NOTE}` })).toHaveAttribute("href", `/notes/${NOTE}`);
+    rerender(
+      <MemoryRouter>
+        <ChatAnswer {...BASE} text={text} sources={[{ noteId: NOTE, title: "Roadmap" }]} />
+        <Toaster />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByRole("link", { name: "Roadmap" })).toHaveLength(2);
   });
 
   it("source titles are text, isolated in bdi", async () => {
