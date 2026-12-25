@@ -659,5 +659,10 @@
     "ocr_unavailable": "Scanned pages can't be recognised: OCR is turned off, or the extractor image has no OCR.",
     "not_extracted": "No extracted text is available for this file.",
     "fallback": "An unexpected error occurred."
+  },
+  "splitPane": {
+    "label": "Second note pane",
+    "close": "Close split pane",
+    "loadError": "Couldn't load this note."
   }
 }

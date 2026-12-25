@@ -659,5 +659,10 @@
     "ocr_unavailable": "無法辨識掃描頁：OCR 已關閉，或抽取工具的映像沒有 OCR。",
     "not_extracted": "這個檔案沒有可用的抽取文字。",
     "fallback": "發生未預期的錯誤。"
+  },
+  "splitPane": {
+    "label": "第二筆記窗格",
+    "close": "關閉分割窗格",
+    "loadError": "無法載入這篇筆記。"
   }
 }
