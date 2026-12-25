@@ -1,0 +1,23 @@
+import type { SiteLimits } from "../../site-limits/store.js";
+import type { ChatLoopLimits } from "./loop.js";
+import type { ChatToolLimits } from "./tools.js";
+
+export interface ChatQuestionLimits { loop: ChatLoopLimits; tools: ChatToolLimits; historyChars: number; referencesListChars: number }
+
+export function chatQuestionLimits(siteLimits: Pick<SiteLimits, "get">): ChatQuestionLimits {
+  return {
+    loop: {
+      maxSteps: siteLimits.get("aiChatMaxSteps"),
+      timeoutMs: siteLimits.get("aiChatTimeoutMs"),
+      // Saving refuses idle > total, but stored values can still disagree after a later version changes a range.
+      idleMs: Math.min(siteLimits.get("aiChatIdleMs"), siteLimits.get("aiChatTimeoutMs")),
+      stepTextChars: siteLimits.get("aiChatStepTextChars"),
+      maxToolCalls: siteLimits.get("aiChatMaxToolCalls"),
+      toolResultChars: siteLimits.get("aiChatToolResultChars"),
+      responseBytes: siteLimits.get("aiChatResponseBytes"),
+    },
+    tools: { searchLimit: siteLimits.get("aiChatSearchLimit"), listNotesLimit: siteLimits.get("aiChatListNotesLimit"), listChars: siteLimits.get("aiChatListChars") },
+    historyChars: siteLimits.get("aiChatHistoryChars"),
+    referencesListChars: siteLimits.get("aiChatReferencesListChars"),
+  };
+}

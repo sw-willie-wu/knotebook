@@ -66,7 +66,8 @@ import { publicRoutes, redactPublicTokens } from "./routes/public.js";
 import { oidcRoutes } from "./routes/oidc.js";
 import { oidcPendingRoutes } from "./routes/oidc-pending.js";
 import { oidcLinkRoutes } from "./routes/oidc-link.js";
-import { mcpRoutes } from "./routes/mcp.js";
+import { mcpRoutes, type McpRouteDeps } from "./routes/mcp.js";
+import { aiChatRoutes } from "./routes/ai-chat.js";
 import type { McpTestHooks } from "./mcp/hooks.js";
 import { apiTokensRoutes } from "./routes/api-tokens.js";
 import { drainWithCap } from "./http/drain.js";
@@ -173,6 +174,10 @@ export interface AppDeps {
   presenceOptions?: PresenceOptions;
   linkSyncTestHooks?: WriteNoteLinksHooks;
   slugUpdateTestHook?: (candidate: string) => void | Promise<void>;
+  /** Test-only: runs before each chat tool call, outside the executor's own catch. */
+  chatExecutorTestHook?: (name: string) => void | Promise<void>;
+  /** Test-only. */
+  chatKeepAliveTestHook?: (e: "write" | "stop") => void;
   slugPatchTestHook?: SlugPatchTestHook;
   noteCreateHooks?: NoteCreateHooks;
   groupTestHook?: GroupTestHook;
@@ -219,6 +224,8 @@ export interface BuildAppOptions {
   webDist?: string;
   /** Milliseconds; test-only, because fake timers with real SSE I/O are unreliable in CI. */
   aiIdleTimeoutMs?: number;
+  /** Milliseconds; test-only, for the same reason. */
+  chatKeepAliveMs?: number;
 }
 
 const CHANGE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -773,27 +780,41 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));
+  // One object for MCP and chat, so both read through the same limiter instances, write service and presence.
+  const mcpDeps: McpRouteDeps = {
+    db: deps.db,
+    config: deps.config,
+    collab: deps.collab,
+    notifications: deps.notifications,
+    editing,
+    // Only MCP's own limiters; upload, folder and comment are the same instances as the REST routes'.
+    limiters: { contentRead: limiters.contentRead, edit: limiters.edit, tokenWrite: limiters.tokenWrite, search: limiters.search, upload: limiters.upload, folder: limiters.folder, comment: limiters.comment },
+    presence,
+    writes,
+    testHooks: deps.mcpTestHooks,
+    groupTestHook: deps.groupTestHook,
+    collabHooks,
+    uploadsDir: deps.uploadsDir,
+    storageLockTimeoutMs,
+    versions,
+    slugUpdateTestHook: deps.slugUpdateTestHook,
+    noteCreateHooks: deps.noteCreateHooks,
+    searchIndexHooks: deps.searchIndexHooks,
+    knowledgeIndexHooks: deps.knowledgeIndexHooks,
+  };
+  void app.register(mcpRoutes(mcpDeps));
   void app.register(
-    mcpRoutes({
+    aiChatRoutes({
       db: deps.db,
       config: deps.config,
-      collab: deps.collab,
-      notifications: deps.notifications,
-      editing,
-      // Only MCP's own limiters; upload, folder and comment are the same instances as the REST routes'.
-      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, tokenWrite: limiters.tokenWrite, search: limiters.search, upload: limiters.upload, folder: limiters.folder, comment: limiters.comment },
-      presence,
-      writes,
-      testHooks: deps.mcpTestHooks,
-      groupTestHook: deps.groupTestHook,
-      collabHooks,
-      uploadsDir: deps.uploadsDir,
-      storageLockTimeoutMs,
-      versions,
-      slugUpdateTestHook: deps.slugUpdateTestHook,
-      noteCreateHooks: deps.noteCreateHooks,
-      searchIndexHooks: deps.searchIndexHooks,
-      knowledgeIndexHooks: deps.knowledgeIndexHooks,
+      runtime: deps.ai,
+      siteLimits: deps.siteLimits,
+      mcp: mcpDeps,
+      publicOrigin: publicUrlIssuer(deps.config.publicUrl),
+      limiters: { aiChat: limiters.aiChat, edit: limiters.edit },
+      keepAliveMs: options.chatKeepAliveMs,
+      chatExecutorTestHook: deps.chatExecutorTestHook,
+      chatKeepAliveTestHook: deps.chatKeepAliveTestHook,
     })
   );
 
