@@ -18,7 +18,7 @@ const U1 = "21111111-1111-4111-8111-111111111111";
 const A1 = "31111111-1111-4111-8111-111111111111";
 const U2 = "41111111-1111-4111-8111-111111111111";
 const A2 = "51111111-1111-4111-8111-111111111111";
-const STATUS: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+const STATUS: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 
 function message(id: string, role: "user" | "assistant", text: string, status: ChatMessageDto["status"] = "complete"): ChatMessageDto {
   return { id, role, text, status, createdAt: "2026-01-01T00:00:00.000Z", sources: [], unavailableSources: 0 };
