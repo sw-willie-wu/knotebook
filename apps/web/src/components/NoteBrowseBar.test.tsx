@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { FolderDto, GroupDto, NoteDto } from "@knotebook/shared";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router";
 import i18n from "@/i18n";
+import { chatKeys } from "@/api/ai-chat-status";
+import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { SidebarTabProvider } from "@/lib/sidebar-tab";
 import { PhoneBrowseContext } from "@/lib/phone-list";
 import { adminRole, customRole, groupDto, memberRole, OWNER_PERMS } from "@/test/fixtures";
 import { folderDto, groupFolder } from "@/test/folder-fixtures";
@@ -10,6 +15,7 @@ import { NoteBrowseBar } from "./NoteBrowseBar";
 const data = vi.hoisted(() => ({ folders: [] as unknown[], groups: [] as unknown[] }));
 vi.mock("@/api/folders", () => ({ useFolders: () => ({ data: data.folders }) }));
 vi.mock("@/api/groups", () => ({ useGroups: () => ({ data: data.groups }) }));
+vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: () => import("@/components/chat/ChatSidebarStart") }));
 
 function note(over: Partial<NoteDto> = {}): NoteDto {
   return {
@@ -172,5 +178,32 @@ describe("NoteBrowseBar", () => {
       setKeyboard(0);
       expect(screen.getByTestId("note-browse-bar")).toBeInTheDocument();
     });
+  });
+
+  it("a note page never shows New conversation, even when the remembered sidebar tab is chat and there is no New note", async () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(chatKeys.status("alice"), { enabled: true, available: true, questionMaxChars: 4000 });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChatHolderContext.Provider value={createChatHolder("alice")}>
+          <MemoryRouter>
+            <SidebarTabProvider>
+              <PhoneBrowseContext.Provider value={{ openSearch, createNote }}>
+                <NoteBrowseBar note={note({ role: "viewer", ownerId: "u2", ownerHandle: "bob" })} />
+              </PhoneBrowseContext.Provider>
+            </SidebarTabProvider>
+          </MemoryRouter>
+        </ChatHolderContext.Provider>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await import("@/components/chat/ChatSidebarStart");
+    });
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Search notes" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New note" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
+    localStorage.clear();
   });
 });

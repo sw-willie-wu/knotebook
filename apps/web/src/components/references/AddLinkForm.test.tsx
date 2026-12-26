@@ -107,4 +107,25 @@ describe("AddLinkForm", () => {
     expect(onClose).toHaveBeenCalled();
     expect(posts(fetchMock)).toHaveLength(0);
   });
+
+  it("the dialog variant drops the panel's inset box and the panel variant keeps it", () => {
+    stubPost(() => linkResult());
+    const owner = { useAddLink: () => useAddLinkReference(REF_NOTE) };
+    const client = new QueryClient();
+    const { container, rerender } = render(
+      <QueryClientProvider client={client}>
+        <AddLinkForm owner={owner} onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+    const panelClass = container.querySelector("form")!.className;
+    expect(panelClass).toContain("border-brand");
+    rerender(
+      <QueryClientProvider client={client}>
+        <AddLinkForm owner={owner} onClose={() => {}} variant="dialog" />
+      </QueryClientProvider>,
+    );
+    const dialogClass = container.querySelector("form")!.className;
+    expect(dialogClass).not.toContain("border-brand");
+    expect(dialogClass).not.toContain("ml-[34px]");
+  });
 });
