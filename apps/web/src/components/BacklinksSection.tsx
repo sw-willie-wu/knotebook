@@ -4,6 +4,7 @@ import { canonicalNotePath } from "@knotebook/shared";
 import { useBacklinks } from "@/api/notes";
 import { BACKLINKS_SCROLL_ROW, SIDEBAR_ROW_HEIGHT } from "@/components/ui/rows";
 import { useIsPhone } from "@/lib/layout-tiers";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import { cn } from "@/lib/utils";
 
 /**
@@ -19,6 +20,7 @@ export function BacklinksSection({ noteId }: { noteId: string | undefined }) {
   const backlinks = backlinksQuery.data;
   const settled = backlinks !== undefined;
   const phone = useIsPhone();
+  const { link } = useNoteNavigation();
   // Desktop always renders the row (empty at 0: discoverability, stable card height). No text while pending/failed: the count is unknown, and an error message is too noisy for a secondary block (the page has its own loading/error UI).
   if (phone && (!settled || backlinks.length === 0)) return null;
 
@@ -35,15 +37,19 @@ export function BacklinksSection({ noteId }: { noteId: string | undefined }) {
         )}
         {settled && backlinks.length > 0 && (
           <div className={cn("flex min-w-0 flex-1 items-center gap-2 overflow-x-scroll", BACKLINKS_SCROLL_ROW)}>
-            {backlinks.map((backlink) => (
-              <Link
-                key={backlink.id}
-                to={canonicalNotePath(backlink)}
-                className="shrink-0 whitespace-nowrap rounded-full bg-accent/60 px-3 py-1 text-xs hover:bg-accent"
-              >
-                {backlink.title}
-              </Link>
-            ))}
+            {backlinks.map((backlink) => {
+              const noteLink = link({ href: canonicalNotePath(backlink), noteId: backlink.id });
+              return (
+                <Link
+                  key={backlink.id}
+                  to={noteLink.to}
+                  onClick={noteLink.onClick}
+                  className="shrink-0 whitespace-nowrap rounded-full bg-accent/60 px-3 py-1 text-xs hover:bg-accent"
+                >
+                  {backlink.title}
+                </Link>
+              );
+            })}
           </div>
         )}
       </div>

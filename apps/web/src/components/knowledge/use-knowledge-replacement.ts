@@ -1,14 +1,16 @@
 import { useContext, useEffect, useState } from "react";
-import { useInRouterContext, useNavigate } from "react-router";
+import { useInRouterContext } from "react-router";
 import { parseKnowledgeRef, type KnowledgeEntry } from "@knotebook/shared";
 import type { KnowledgeReplacementView } from "./KnowledgeCard";
+import { useNoteNavigation, type NoteOpenTarget } from "@/lib/note-navigation-context";
 import { KnowledgeRefSourceContext, type KnowledgeRefCandidate } from "./ref-source";
 
-function useOptionalNavigate(): ((href: string) => void) | null {
+function useOptionalOpen(): ((target: NoteOpenTarget) => void) | null {
   const inRouter = useInRouterContext();
   // Whether a router wraps this component never changes while it is mounted.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  return inRouter ? useNavigate() : null;
+  const navigation = inRouter ? useNoteNavigation() : null;
+  return navigation === null ? null : (target) => navigation.open(target);
 }
 
 /**
@@ -22,7 +24,7 @@ export function useKnowledgeReplacement(
   jump: (blockId: string) => void = () => {},
 ): KnowledgeReplacementView | null {
   const source = useContext(KnowledgeRefSourceContext);
-  const navigate = useOptionalNavigate();
+  const openNote = useOptionalOpen();
   const outdated = entry !== null && entry.info.status === "outdated";
   const raw = outdated ? entry.info.supersededBy : "";
   const ref = raw === "" ? null : parseKnowledgeRef(raw);
@@ -49,7 +51,7 @@ export function useKnowledgeReplacement(
     return {
       state: "otherNote",
       title: candidate ? candidate.heading || candidate.noteTitle : null,
-      open: href && navigate ? () => navigate(href) : null,
+      open: href && openNote && candidate ? () => openNote({ href, noteId: candidate.noteId, anchorBlockId: candidate.blockId }) : null,
     };
   }
   const target = entries.find((e) => e.info.id === ref.knowledgeId);

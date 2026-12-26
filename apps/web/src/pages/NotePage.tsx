@@ -18,6 +18,7 @@ import { readOpenChat, type OpenEditsState, type OpenReferencesState } from "@/l
 import { noteParamsKey } from "@/lib/split-pane";
 import { useAppShellInert } from "@/lib/app-shell-inert";
 import { InTrashCard } from "@/components/InTrashCard";
+import { useSplitNoteActions } from "@/components/split/use-split-note-actions";
 import { toast } from "@/components/ui/toast";
 import { exitOwnedFullscreen } from "@/present/fullscreen";
 import { exitFullscreenIfLeftPresentation, isPresentingSearch } from "@/present/present-url";
@@ -46,6 +47,7 @@ export default function NotePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { leaveNote } = useSplitNoteActions("first");
 
   // Three forms: `n:` (/n/:handle/:slug), `g:` (/g/:groupId/:slug), `ref:` (/notes/:ref); don't credit the prefixes for cross-pattern
   // inequality, no test guards that. The three routes share this component and explicitly don't rely on a remount.
@@ -302,8 +304,8 @@ export default function NotePage() {
     exitOwnedFullscreen(); // exit the fullscreen we own before navigating (#229)
     setActiveNoteId(null);
     toast({ title: t("note.linkInvalid"), variant: "destructive" });
-    void navigate("/", { replace: true });
-  }, [linkInvalid, navigate, setActiveNoteId, t]);
+    leaveNote(undefined);
+  }, [linkInvalid, leaveNote, setActiveNoteId, t]);
 
   // Fallback (#229): if the whole page unmounts and the URL no longer has present, exit the fullscreen we own.
   useEffect(() => () => exitFullscreenIfLeftPresentation(), []);
@@ -322,7 +324,7 @@ export default function NotePage() {
         }}
         onPurged={() => {
           if (shownInTrashIdRef.current !== inTrashId) return;
-          void navigate("/", { replace: true });
+          leaveNote(undefined);
         }}
         onNotFound={() => {
           if (shownInTrashIdRef.current !== inTrashId) return;

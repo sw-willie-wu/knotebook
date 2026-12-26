@@ -1,5 +1,5 @@
 import "@/i18n/folder-strings";
-import { useMemo, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,6 +37,9 @@ export function FolderDeleteDialog({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const openPages = useOpenNotePages();
+  // The request can outlast a view's note: once it returns, only views still showing a note of the folder may be told to leave.
+  const openPagesRef = useRef(openPages);
+  openPagesRef.current = openPages;
   const notesQuery = useNotes();
   const groupsQuery = useGroups();
   const foldersQuery = useFolders();
@@ -60,6 +63,8 @@ export function FolderDeleteDialog({
     const leaving = facts.shared ? [] : openPages.filter((page) => facts.liveNotes.some((note) => note.id === page.noteId));
     for (const page of leaving) page.leavingRef.current = true;
     const goHome = () => void navigate("/", { replace: true });
+    const stillLeaving = () =>
+      openPagesRef.current.filter((page) => leaving.some((gone) => gone.side === page.side && gone.noteId === page.noteId));
     try {
       const result = await deleteFolder.mutateAsync(folder.id);
       if (facts.shared) {
@@ -78,10 +83,11 @@ export function FolderDeleteDialog({
       } else {
         toast({ title: t("folderDialogs.deletedEmpty") });
       }
-      leaveOpenPages(openPages, leaving, goHome);
+      leaveOpenPages(openPagesRef.current, stillLeaving(), goHome);
     } catch (err) {
-      for (const page of leaving) if (!isTerminal(page.state)) page.leavingRef.current = false;
-      leaveOpenPages(openPages, leaving.filter((page) => isTerminal(page.state)), goHome);
+      const terminal = stillLeaving().filter((page) => isTerminal(page.state));
+      for (const page of leaving) if (!terminal.some((gone) => gone.side === page.side)) page.leavingRef.current = false;
+      leaveOpenPages(openPagesRef.current, terminal, goHome);
       toast({ title: folderErrorMessage(t, err), variant: "destructive" });
     } finally {
       setBusy(false);

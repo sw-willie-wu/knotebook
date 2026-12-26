@@ -12,7 +12,7 @@ export const SPLIT_NOTE_MIN_HEIGHT = 240;
 export const SPLIT_DIVIDER = 12;
 /** Gap between the notes area and a docked panel. */
 export const SPLIT_PANEL_GAP = 12;
-/** Smallest size of one note along the divider's axis. */
+/** Width of notes area a capped panel always leaves beside it. */
 export const SPLIT_NOTE_DRAG_MIN = 240;
 
 export type SplitLayout = "row" | "stacked" | "first-only";

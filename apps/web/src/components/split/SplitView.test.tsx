@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MemoryRouter, NavigationType, Route, Routes, useLocation, useNavigate, useNavigationType, useParams, type Location } from "react-router";
 import { AppShellLayout } from "@/components/AppShellLayout";
@@ -154,20 +155,24 @@ function renderAt(entry: string) {
   return render(routesAt(entry));
 }
 
+let queryClient = new QueryClient();
+
 function routesAt(entry: string) {
   return (
-    <MemoryRouter initialEntries={[entry]}>
-      <Routes>
-        <Route element={<AppShellLayout />}>
-          {NOTE_ROUTE_PATTERNS.map((path) => (
-            <Route key={path} path={path} element={<FirstPage />} />
-          ))}
-          <Route path="/chat" element={<p>chat page</p>} />
-          <Route path="/" element={<p>home</p>} />
-        </Route>
-      </Routes>
-      <NavHandle />
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route element={<AppShellLayout />}>
+            {NOTE_ROUTE_PATTERNS.map((path) => (
+              <Route key={path} path={path} element={<FirstPage />} />
+            ))}
+            <Route path="/chat" element={<p>chat page</p>} />
+            <Route path="/" element={<p>home</p>} />
+          </Route>
+        </Routes>
+        <NavHandle />
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -187,6 +192,7 @@ const opened = (id: string) => views.opened.filter((entry) => entry.endsWith(`:$
 describe("SplitView", () => {
   let consoleError: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     // React reports a state update made while rendering another component here: the shell must hear from the compare code in an effect.
     consoleError = vi.spyOn(console, "error");
     stubLayoutTier("docked");

@@ -1,6 +1,12 @@
-import { SPLIT_DIVIDER, SPLIT_NOTE_DRAG_MIN, type SplitLayout } from "./split-layout";
+import { SPLIT_DIVIDER, SPLIT_NOTE_MIN_HEIGHT, SPLIT_NOTE_MIN_WIDTH, type SplitLayout } from "./split-layout";
 
 export type SplitOrientation = Exclude<SplitLayout, "first-only">;
+
+/** The same minimums the layout rule uses, so a dragged note never ends up below what made the orientation fit. */
+export const SPLIT_NOTE_MIN_SIZE: Record<SplitOrientation, number> = {
+  row: SPLIT_NOTE_MIN_WIDTH,
+  stacked: SPLIT_NOTE_MIN_HEIGHT,
+};
 
 export const SPLIT_RATIO_DEFAULT = 0.5;
 export const SPLIT_RATIO_STORAGE_KEYS: Record<SplitOrientation, string> = {
@@ -39,12 +45,13 @@ export function writeSplitRatio(orientation: SplitOrientation, ratio: number): v
 }
 
 /**
- * Ratio actually used at render, so each note keeps at least the drag minimum along the axis. `axisSize` includes the divider.
- * The stored ratio is never rewritten by this clamp.
+ * Ratio actually used at render, so each note keeps at least its orientation's minimum along the axis. `axisSize` includes the
+ * divider. The stored ratio is never rewritten by this clamp.
  */
-export function clampSplitRatio(ratio: number, axisSize: number): number {
+export function clampSplitRatio(ratio: number, axisSize: number, orientation: SplitOrientation): number {
   const content = axisSize - SPLIT_DIVIDER;
-  if (!Number.isFinite(ratio) || !Number.isFinite(content) || content < 2 * SPLIT_NOTE_DRAG_MIN) return SPLIT_RATIO_DEFAULT;
-  const low = SPLIT_NOTE_DRAG_MIN / content;
+  const min = SPLIT_NOTE_MIN_SIZE[orientation];
+  if (!Number.isFinite(ratio) || !Number.isFinite(content) || content < 2 * min) return SPLIT_RATIO_DEFAULT;
+  const low = min / content;
   return Math.min(1 - low, Math.max(low, ratio));
 }

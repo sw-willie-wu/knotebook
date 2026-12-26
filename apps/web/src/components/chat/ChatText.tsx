@@ -1,5 +1,6 @@
 import { useMemo, type MouseEvent } from "react";
 import { Link } from "react-router";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import { cn } from "@/lib/utils";
 import { linkNoteId, segmentChatText } from "./chat-text";
 
@@ -30,16 +31,18 @@ interface ChatSegmentsProps {
 /** The text with links to notes on this site as the only elements it creates, never anything that loads a resource. */
 export function ChatSegments({ text, before, siteOrigin, onNavigate, noteTitles }: ChatSegmentsProps) {
   const origin = siteOrigin ?? window.location.origin;
+  const { link } = useNoteNavigation();
   const segments = useMemo(() => segmentChatText(text, origin, before), [text, origin, before]);
   return (
     <>
       {segments.map((s, i) => {
         if (s.kind === "text") return s.text;
         const title = s.bare ? noteTitles?.get(linkNoteId(s.href)) : undefined;
+        const noteLink = onNavigate ? null : link({ href: s.href });
         return (
           <Link
             key={i}
-            to={s.href}
+            to={noteLink?.to ?? s.href}
             className="underline underline-offset-2"
             onClick={
               onNavigate
@@ -48,7 +51,7 @@ export function ChatSegments({ text, before, siteOrigin, onNavigate, noteTitles 
                     e.preventDefault();
                     onNavigate(s.href);
                   }
-                : undefined
+                : noteLink?.onClick
             }
           >
             {/* A title's line breaks collapse, as in the list of notes read, instead of breaking the answer's line. */}

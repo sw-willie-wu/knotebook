@@ -1,6 +1,8 @@
 {
   "split": {
     "close": "Close this note",
-    "secondLabel": "Second note"
+    "secondLabel": "Second note",
+    "swap": "Swap",
+    "resize": "Resize the two notes"
   }
 }

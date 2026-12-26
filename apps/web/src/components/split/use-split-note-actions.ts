@@ -1,5 +1,6 @@
 import { useCallback, useRef } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate, type Location } from "react-router";
 import type { SplitSide } from "@/lib/note-page-controls";
 import { useHistoryLocation } from "@/lib/real-location";
 import { readPaneNoteId, withoutPane } from "@/lib/split-pane";
@@ -21,6 +22,7 @@ export function useSplitNoteActions(side: SplitSide) {
   const latest = useRef({ location, navigate });
   latest.current = { location, navigate };
   const readHistoryLocation = useHistoryLocation();
+  const queryClient = useQueryClient();
   const pendingTitleFocus = useRef<string | null>(null);
 
   const close = useCallback(
@@ -45,11 +47,36 @@ export function useSplitNoteActions(side: SplitSide) {
     [side, readHistoryLocation],
   );
 
-  /** The second view's exit when its note is gone. */
-  const dropPane = useCallback(() => {
-    const { location: current, navigate: go } = latest.current;
-    void go({ pathname: current.pathname, search: withoutPane(current.search), hash: current.hash }, { replace: true, state: current.state });
-  }, []);
+  /**
+   * The view's exit when `noteId` is gone for this person. The first view hands the page to the second note, or goes home when
+   * there is none. The second view drops `?pane=` only while it still names that note: a link may have moved it on meanwhile.
+   */
+  const leaveNote = useCallback(
+    (noteId: string | undefined) => {
+      const { location: rendered, navigate: go } = latest.current;
+      // On history, as `close`: the rendered location can lag behind a replace in flight, and replacing from it would undo that replace.
+      const current = readHistoryLocation() ?? rendered;
+      const background = (current.state as { backgroundLocation?: Location } | null | undefined)?.backgroundLocation;
+      const paneId = readPaneNoteId((background ?? current).search);
+      const own = noteId?.toLowerCase();
+      if (side === "first") {
+        // Only to a second note that has opened: one still loading may be a dead link, and the route's invalid-link exit is gated by the
+        // flag this exit has just set, so the page would stay on its loading card.
+        const handTo = paneId !== null && paneId !== own && queryClient.getQueryData(["note", paneId]) !== undefined ? paneId : null;
+        void go(handTo === null ? "/" : `/notes/${encodeURIComponent(handTo)}`, { replace: true });
+        return;
+      }
+      if (paneId !== own) return;
+      if (background !== undefined) {
+        // Rewrite the page behind the modal route instead: replacing the real URL would close the modal.
+        const state = { ...(current.state as object), backgroundLocation: { ...background, search: withoutPane(background.search) } };
+        void go({ pathname: current.pathname, search: current.search, hash: current.hash }, { replace: true, state });
+        return;
+      }
+      void go({ pathname: current.pathname, search: withoutPane(current.search), hash: current.hash }, { replace: true, state: current.state });
+    },
+    [side, readHistoryLocation, queryClient],
+  );
 
   /** For a header mount: true once, when a close asked for this note's title. */
   const takeTitleFocus = useCallback((noteId: string) => {
@@ -58,5 +85,5 @@ export function useSplitNoteActions(side: SplitSide) {
     return pending !== null && pending === noteId.toLowerCase();
   }, []);
 
-  return { close, dropPane, takeTitleFocus };
+  return { close, leaveNote, takeTitleFocus };
 }

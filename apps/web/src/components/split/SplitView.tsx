@@ -8,7 +8,7 @@ import { PanelPlacementContext } from "@/lib/panel-placement";
 import { useRealLocation } from "@/lib/real-location";
 import { isCompareOffered } from "@/lib/split-offer";
 import { SplitPanelHostContext } from "@/lib/split-panel-host";
-import { noteRouteParamsKey, readPaneNoteId, withoutPane } from "@/lib/split-pane";
+import { noteIdOfHref, noteRouteParamsKey, readPaneNoteId, withoutPane } from "@/lib/split-pane";
 import { cn } from "@/lib/utils";
 import { CLOSED_SPLIT_SHELL, SplitViewContext, type SplitShell, type SplitViewValue } from "./split-view-context";
 
@@ -51,7 +51,8 @@ export function SplitView({ children }: { children: ReactNode }) {
   // reports the previous note until it re-resolves. Both ids are lower case (the server's, and `readPaneNoteId`'s).
   const first = useOpenNotePages().find((page) => page.side === "first");
   const firstId = first !== undefined && first.paramsKey === paramsKey ? first.noteId : undefined;
-  const sameNote = paneId !== null && firstId !== undefined && firstId === paneId;
+  // The id in a `/notes/<id>` address is known before the first view has resolved, which a slug address is not.
+  const sameNote = paneId !== null && (noteIdOfHref(location.pathname) === paneId || (firstId !== undefined && firstId === paneId));
   const active = comparing && !sameNote;
 
   const [root, setRoot] = useState<HTMLElement | null>(null);
@@ -64,7 +65,8 @@ export function SplitView({ children }: { children: ReactNode }) {
   const secondShown = layout === "row" || layout === "stacked";
   const stacked = layout === "stacked";
 
-  const value = useMemo<SplitViewValue>(() => ({ secondShown }), [secondShown]);
+  const activeSide = current.activeSide;
+  const value = useMemo<SplitViewValue>(() => ({ secondShown, activeSide }), [secondShown, activeSide]);
 
   return (
     <SplitViewContext.Provider value={value}>
@@ -82,7 +84,7 @@ export function SplitView({ children }: { children: ReactNode }) {
               </div>
               {comparing && (
                 <SidebarLazyBoundary chunk="splitPane" fallback={null} errorClassName="p-3">
-                  <SplitCompare root={root} hostElement={hostElement} noteId={sameNote ? undefined : paneId} active={active} onShell={setShell} />
+                  <SplitCompare root={root} hostElement={hostElement} noteId={sameNote ? undefined : paneId} firstId={firstId} active={active} onShell={setShell} />
                 </SidebarLazyBoundary>
               )}
             </div>

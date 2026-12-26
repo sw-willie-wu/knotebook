@@ -1023,6 +1023,31 @@ describe("SelectActionBar", () => {
       expect(location()).toBe("/n/tester/note-p2");
       expect(document.querySelectorAll("li[data-swipe-direction]")).toHaveLength(1);
     });
+
+    it("both open notes in the batch: both go last, each leavingRef set just before its own request; home once, neither view leaves on its own, one toast", async () => {
+      const server = stubServer();
+      const first = openNotePage({ noteId: "p2", leave: vi.fn() });
+      const second = openNotePage({ noteId: "p3", side: "second", leave: vi.fn() });
+      const leavingAt: Record<string, [boolean, boolean]> = {};
+      server.onRequest((key) => {
+        leavingAt[key] = [first.leavingRef.current, second.leavingRef.current];
+      });
+      renderShells({ controls: first, second, path: "/n/tester/note-p2" });
+      await enterSelecting();
+      tick("p3", "p2", "p1");
+      fireEvent.click(barButton("Delete 3 selected items"));
+      expect(await screen.findByText("Moved 3 notes to the trash", { exact: true })).toBeInTheDocument();
+      expect(server.keys()).toEqual(["DELETE /api/notes/p1", "DELETE /api/notes/p2", "DELETE /api/notes/p3"]);
+      expect(leavingAt).toEqual({
+        "DELETE /api/notes/p1": [false, false],
+        "DELETE /api/notes/p2": [true, false],
+        "DELETE /api/notes/p3": [true, true],
+      });
+      await waitFor(() => expect(location()).toBe("/"));
+      expect(first.leave).not.toHaveBeenCalled();
+      expect(second.leave).not.toHaveBeenCalled();
+      expect(document.querySelectorAll("li[data-swipe-direction]")).toHaveLength(1);
+    });
   });
 
   it("Esc with focus on Copy to: selection ends and focus is on the same shell's Select", async () => {

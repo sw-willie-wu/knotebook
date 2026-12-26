@@ -14,6 +14,7 @@ import { onSearchMarkClear } from "@/hooks/search-mark";
 import { takePendingFileTarget, setPendingFileTarget } from "@/components/file-preview/pending-target";
 import { SidebarDrawerContext } from "@/lib/sidebar-drawer";
 import { OpenNotePagesContext, type OpenNotePage } from "@/lib/note-page-bridge";
+import { NoteOpenerHost } from "@/test/note-opener-host";
 import { openNotePage } from "@/test/open-note-page";
 import { BodySearchView } from "./BodySearchResults";
 
@@ -40,6 +41,7 @@ function readyState(hits: NoteSearchHitDto[], over: Partial<Extract<BodySearchSt
 
 let lastLocation: { pathname: string; hash: string; state: unknown } = { pathname: "", hash: "", state: null };
 let lastKey = "";
+let lastSearch = "";
 let lastNavType = "";
 function LocationProbe() {
   const loc = useLocation();
@@ -47,6 +49,7 @@ function LocationProbe() {
   useEffect(() => {
     lastLocation = { pathname: loc.pathname, hash: loc.hash, state: loc.state };
     lastKey = loc.key;
+    lastSearch = loc.search;
     lastNavType = navType;
   });
   return null;
@@ -65,7 +68,7 @@ interface ViewOpts {
   page?: OpenNotePage;
   wrap?: (n: ReactNode) => ReactNode;
   onStatus?: (s: { count: number; more: boolean } | null) => void;
-  entry?: { pathname: string; hash?: string; state?: unknown };
+  entry?: { pathname: string; search?: string; hash?: string; state?: unknown };
 }
 function renderView(state: BodySearchState, opts: ViewOpts = {}) {
   const view = (
@@ -605,6 +608,19 @@ describe("attachment and reference matches", () => {
     expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
     expect(lastLocation.state).toEqual({ openReferences: true });
     expect(activeId).toBe(N2.id);
+  });
+
+  it("a reference match of another note keeps the second note beside the first", () => {
+    const pane = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    renderView(readyState([hit(N2, [reference("i1", "a.txt")])]), {
+      anchors: anchorsFor(null),
+      entry: { pathname: "/start", search: `?pane=${pane}` },
+      wrap: (view) => <NoteOpenerHost>{view}</NoteOpenerHost>,
+    });
+    clickLink();
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastSearch).toBe(`?pane=${pane}`);
+    expect(lastLocation.state).toEqual({ openReferences: true });
   });
 
   it("two parts of one referenced file are two rows that name their pages, link to the note without the part's id and set a library target", async () => {
