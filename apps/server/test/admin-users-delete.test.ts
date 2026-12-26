@@ -795,6 +795,28 @@ describe("#73 account deletion: the route", () => {
     expect(await snapshot(db)).toEqual(before);
   });
 
+  it("an account re-enabled after the preview was read is 409 user_not_disabled before any gate is opened: nobody on its notes is taken out or told they were deleted", async () => {
+    const hooks = spyCollabHooks();
+    const opened = gateSpies(hooks);
+    const { app, db, alice, bob } = await scene({ hooks });
+    const drop = await seedNote(db, { ownerId: bob.id });
+    const preview = await app.inject({ method: "GET", url: `/api/admin/users/${bob.id}/deletion`, cookies: await cookieOf(alice.id) });
+    expect(preview.statusCode, preview.body).toBe(200);
+    const listed = (preview.json() as { notes: { id: string }[] }).notes.map(n => n.id);
+    expect(listed).toEqual([drop.id]);
+    const enabled = await app.inject({ method: "POST", url: `/api/admin/users/${bob.id}/enable`, cookies: await cookieOf(alice.id) });
+    expect(enabled.statusCode).toBe(204);
+    const before = await snapshot(db);
+
+    const res = await del(app, alice.id, bob.id, { notes: { keep: [], delete: listed }, folders: empty, library: empty });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatchObject({ code: "user_not_disabled", message: "Disable the account before deleting it." });
+    expect(hooks.beforeNoteDeleted).not.toHaveBeenCalled();
+    expect(opened.size).toBe(0);
+    expect(hooks.onUserRevoked).not.toHaveBeenCalled();
+    expect(await snapshot(db)).toEqual(before);
+  });
+
   it("a retryable database failure is 409 server_busy; a reference collision from the link merge too", async () => {
     let fail: unknown = null;
     const { app, db, alice, bob } = await scene({
