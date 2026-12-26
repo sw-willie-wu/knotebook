@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from "react-router";
 import {
   AI_CHAT_SSE_EVENTS,
   type ChatConversationDto,
@@ -17,6 +17,8 @@ import { ChatHolderContext, createChatHolder, useChatHolder } from "@/lib/chat-h
 import { CHAT_ROUTE } from "@/lib/chat-path";
 import { SidebarDrawerContext } from "@/lib/sidebar-drawer";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { pressTrigger } from "@/test/menu-trigger";
+import { TITLE_DEBOUNCE_MS } from "@/components/TitleInput";
 import { ChatPage } from "./ChatPage";
 import { ChatTabPanel } from "./ChatTabPanel";
 import { getChatStore, type ChatStore } from "./store";
@@ -126,15 +128,22 @@ function Sidebar() {
 
 function NavProbe() {
   const location = useLocation();
+  const navigationType = useNavigationType();
   useEffect(() => {
     visits.push(location.pathname);
   }, [location.key, location.pathname]);
-  return <span data-testid="location">{location.pathname}</span>;
+  return (
+    <>
+      <span data-testid="location">{location.pathname}</span>
+      <span data-testid="location-state">{JSON.stringify(location.state)}</span>
+      <span data-testid="location-detail">{`${navigationType}|${location.search}|${location.hash}`}</span>
+    </>
+  );
 }
 
 const DRAWER = { setOpen: () => {}, dock: () => {} };
 
-function renderPage(path = `/chat/${CID}`) {
+function renderPage(path: string | { pathname: string; search?: string; hash?: string; state: unknown } = `/chat/${CID}`) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const holder = createChatHolder(USER);
   const store: ChatStore = getChatStore(holder, queryClient);
@@ -159,6 +168,16 @@ function renderPage(path = `/chat/${CID}`) {
     </QueryClientProvider>,
   );
   return { ...view, queryClient, store };
+}
+
+const titleField = () => screen.findByRole("textbox", { name: i18n.t("chat.page.titleLabel") });
+const titleIs = async (value: string) => waitFor(() => expect(screen.getByRole("textbox", { name: i18n.t("chat.page.titleLabel") })).toHaveValue(value));
+// hidden: an open menu or sheet marks the rest of the page aria-hidden.
+const moreButton = () => screen.getByRole("button", { name: "More", hidden: true });
+
+async function openMenu(): Promise<HTMLElement> {
+  pressTrigger(await screen.findByRole("button", { name: "More" }));
+  return screen.findByRole("menu");
 }
 
 const box = () => screen.getByRole("textbox", { name: "Ask a question…" });
@@ -225,7 +244,7 @@ describe("ChatPage: when chat can't be used", () => {
     expect(contentReads()).toBe(0);
     status = ON;
     fireEvent.click(within(alert).getByRole("button", { name: i18n.t("app.retry") }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Weekly plan" })).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Weekly plan")).toBeInTheDocument();
   });
 
   it("opened with chat off, the sentence takes no focus", async () => {
@@ -278,7 +297,7 @@ describe("ChatPage: not found", () => {
 
   it("focus in the input when a reread answers 404 goes to the not-found sentence", async () => {
     const { queryClient } = renderPage();
-    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    await titleIs("Weekly plan");
     act(() => box().focus());
     expect(box()).toHaveFocus();
     const sentence = await rereadGone(queryClient);
@@ -287,7 +306,7 @@ describe("ChatPage: not found", () => {
 
   it("focus in the sidebar when a reread answers 404 stays there", async () => {
     const { queryClient } = renderPage();
-    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    await titleIs("Weekly plan");
     act(() => box().focus());
     const row = await within(sidebar()).findByRole("link", { name: /Weekly plan/ });
     act(() => row.focus());
@@ -299,7 +318,7 @@ describe("ChatPage: not found", () => {
 
   it("focus left for the page body, then put on the sidebar: a reread that answers 404 leaves it on the sidebar", async () => {
     const { queryClient } = renderPage();
-    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    await titleIs("Weekly plan");
     act(() => box().focus());
     act(() => box().blur());
     const row = await within(sidebar()).findByRole("link", { name: /Weekly plan/ });
@@ -312,7 +331,7 @@ describe("ChatPage: not found", () => {
 
   it("focus left the input for the page body: a reread that answers 404 still puts it on the not-found sentence", async () => {
     const { queryClient } = renderPage();
-    await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    await titleIs("Weekly plan");
     act(() => box().focus());
     act(() => box().blur());
     const sentence = await rereadGone(queryClient);
@@ -324,11 +343,44 @@ describe("ChatPage: the top bar", () => {
   it("a title with line breaks is shown on one line", async () => {
     conversations.set(CID, { id: CID, title: "First line\nsecond line", messages: [] });
     renderPage();
-    const heading = await screen.findByRole("heading", { level: 1 });
-    await waitFor(() => expect(heading.textContent).toBe("First line second line"));
+    await titleIs("First line second line");
   });
 
-  it("the references toggle has no number until the list arrives, then counts every row and opens and closes the panel", async () => {
+  it("after the title field there is one button, the menu's", async () => {
+    renderPage();
+    const field = await titleField();
+    const header = field.closest("header")!;
+    const after = within(header)
+      .getAllByRole("button")
+      .filter((b) => field.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after).toEqual([moreButton()]);
+    expect(within(header).queryByRole("heading")).toBeNull();
+  });
+
+  it("an edit not yet saved does not carry over to the conversation opened next", async () => {
+    conversations.set(C2, { id: C2, title: "Second chat", messages: [] });
+    renderPage();
+    await titleIs("Weekly plan");
+    fireEvent.click(await within(sidebar()).findByRole("link", { name: /Second chat/ }));
+    await titleIs("Second chat");
+    // The first conversation is cached by now, so its content is there at once and nothing unmounts the field in between.
+    fireEvent.change(await titleField(), { target: { value: "Half-typed" } });
+    fireEvent.click(within(sidebar()).getByRole("link", { name: /Weekly plan/ }));
+    await titleIs("Weekly plan");
+    await act(async () => new Promise((r) => setTimeout(r, TITLE_DEBOUNCE_MS + 100)));
+    expect(requests.filter((r) => r.method === "PATCH")).toEqual([]);
+    expect(screen.getByRole("textbox", { name: i18n.t("chat.page.titleLabel") })).toHaveValue("Weekly plan");
+  });
+
+  it("a conversation with no title shows the placeholder, not a title", async () => {
+    conversations.set(CID, { id: CID, title: null, messages: [] });
+    renderPage();
+    const field = await titleField();
+    expect(field).toHaveValue("");
+    expect(field).toHaveAttribute("placeholder", i18n.t("chat.sidebar.untitled"));
+  });
+
+  it("the menu lists References and then Delete conversation, and no References count until the list arrives", async () => {
     references = [
       { id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" },
       { id: "r-two", kind: "note", accessible: false },
@@ -336,37 +388,105 @@ describe("ChatPage: the top bar", () => {
     const gate = deferred();
     referencesHold = gate.promise;
     renderPage();
-    const toggle = await screen.findByRole("button", { name: "References" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await titleField();
+    let menu = await openMenu();
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["References", i18n.t("chat.sidebar.delete")]);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await act(async () => gate.resolve());
-    await waitFor(() => expect(toggle).toHaveAccessibleName("References (2)"));
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    const panel = await screen.findByTestId("references-panel");
-    expect(await within(panel).findByText("One")).toBeInTheDocument();
-    fireEvent.click(toggle);
-    await waitFor(() => expect(screen.queryByTestId("references-panel")).toBeNull());
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    menu = await openMenu();
+    await waitFor(() => expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("References (2)"));
   });
 
-  it("640–1279: Esc inside the references panel closes it and focus goes back to the toggle", async () => {
+  it("References opens and closes the panel beside the conversation, and the menu closes with it", async () => {
+    references = [{ id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" }];
+    renderPage();
+    await titleField();
+    let menu = await openMenu();
+    fireEvent.click(await within(menu).findByRole("menuitem", { name: "References (1)" }));
+    const panel = await screen.findByTestId("references-panel");
+    expect(await within(panel).findByText("One")).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByTestId("references-sheet")).toBeNull();
+    menu = await openMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "References (1)" }));
+    await waitFor(() => expect(screen.queryByTestId("references-panel")).toBeNull());
+  });
+
+  it("opened from the menu on a desktop, the panel takes focus", async () => {
+    references = [{ id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" }];
+    renderPage();
+    await titleField();
+    fireEvent.click(await within(await openMenu()).findByRole("menuitem", { name: "References (1)" }));
+    const panel = await screen.findByTestId("references-panel");
+    await waitFor(() => expect(panel).toHaveFocus());
+  });
+
+  it("640–1279: Esc inside the references panel closes it and focus goes back to the menu button", async () => {
     stubLayoutTier("overlay");
     references = [{ id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" }];
     renderPage();
-    const toggle = await screen.findByRole("button", { name: "References (1)" });
-    fireEvent.click(toggle);
+    await titleField();
+    const menu = await openMenu();
+    fireEvent.click(await within(menu).findByRole("menuitem", { name: "References (1)" }));
     const panel = await screen.findByTestId("references-panel");
     await within(panel).findByText("One");
     fireEvent.keyDown(panel, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("references-panel")).toBeNull());
-    expect(toggle).toHaveFocus();
+    expect(moreButton()).toHaveFocus();
   });
 
-  it("deleting from the top bar goes home once, replacing the page", async () => {
+  it("closing the menu without choosing returns focus to the menu button", async () => {
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: i18n.t("chat.sidebar.delete") }));
+    await titleField();
+    const menu = await openMenu();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(moreButton()).toHaveFocus();
+  });
+
+  it("phone: the menu is a sheet titled with the conversation, and References opens the full-page sheet, not the panel", async () => {
+    stubLayoutTier("phone");
+    references = [{ id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" }];
+    renderPage();
+    await titleField();
+    const menu = await openMenu();
+    expect(menu).toHaveAttribute("data-menu-sheet");
+    expect(within(menu).getByText("Weekly plan")).toBeInTheDocument();
+    const refocus = vi.spyOn(moreButton(), "focus");
+    fireEvent.click(await within(menu).findByRole("menuitem", { name: "References (1)" }));
+    const sheet = await screen.findByTestId("references-sheet");
+    await within(sheet).findByText("One");
+    expect(screen.queryByTestId("references-panel")).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(sheet).toContainElement(document.activeElement as HTMLElement);
+    expect(refocus).not.toHaveBeenCalled();
+  });
+
+  it("the delete dialog opens from the menu, and cancelling it returns focus to the menu button", async () => {
+    renderPage();
+    await titleField();
+    const menu = await openMenu();
+    const refocus = vi.spyOn(moreButton(), "focus");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: i18n.t("chat.sidebar.delete") }));
+    const dialog = await screen.findByRole("dialog");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    // The menu's own focus return would otherwise pull focus out of the dialog as it closes.
+    expect(refocus).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Cancel$/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(moreButton()).toHaveFocus();
+    expect(deletes()).toBe(0);
+  });
+
+  it("deleting from the menu goes home once, replacing the page", async () => {
+    renderPage();
+    await titleField();
+    const menu = await openMenu();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: i18n.t("chat.sidebar.delete") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: i18n.t("chat.delete.confirm") }));
     await waitFor(() => expect(location()).toBe("/"));
@@ -374,6 +494,25 @@ describe("ChatPage: the top bar", () => {
     expect(deletes()).toBe(1);
     expect(visits.filter((p) => p === "/")).toHaveLength(1);
     expect(screen.getByText("home")).toBeInTheDocument();
+  });
+
+  it("arriving with the open-references request opens the panel once and clears the request", async () => {
+    references = [{ id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" }];
+    renderPage({ pathname: `/chat/${CID}`, search: "?x=1", hash: "#h", state: { openReferences: true, keep: "me" } });
+    const panel = await screen.findByTestId("references-panel");
+    await within(panel).findByText("One");
+    await waitFor(() => expect(screen.getByTestId("location-state").textContent).toBe('{"keep":"me"}'));
+    expect(location()).toBe(`/chat/${CID}`);
+    expect(screen.getByTestId("location-detail").textContent).toBe("REPLACE|?x=1|#h");
+  });
+
+  it("phone: the open-references request opens nothing, and is cleared", async () => {
+    stubLayoutTier("phone");
+    renderPage({ pathname: `/chat/${CID}`, state: { openReferences: true } });
+    await titleField();
+    await waitFor(() => expect(screen.getByTestId("location-state").textContent).toBe("null"));
+    expect(screen.queryByTestId("references-panel")).toBeNull();
+    expect(screen.queryByTestId("references-sheet")).toBeNull();
   });
 });
 
@@ -477,7 +616,7 @@ describe("ChatPage: a question through the page", () => {
     fireEvent.change(box(), { target: { value: "Unsent words" } });
     fireEvent.click(await within(sidebar()).findByRole("link", { name: /Second chat/ }));
     await waitFor(() => expect(location()).toBe(`/chat/${C2}`));
-    expect(await screen.findByRole("heading", { level: 1, name: "Second chat" })).toBeInTheDocument();
+    await titleIs("Second chat");
     await waitFor(() => expect(box()).toHaveValue(""));
     expect(within(page()).queryByRole("log")).toBeNull();
     expect(within(page()).queryByText("First answer")).toBeNull();
@@ -490,7 +629,7 @@ describe("ChatPage: a question through the page", () => {
     const run = await ask("What changed?");
     await run.send(conversationEvent(), delta(1, "Early words"));
     fireEvent.click(await within(sidebar()).findByRole("link", { name: /Second chat/ }));
-    await screen.findByRole("heading", { level: 1, name: "Second chat" });
+    await titleIs("Second chat");
     expect(run.signal.aborted).toBe(false);
     await run.send(delta(1, " and late words"));
     fireEvent.click(within(sidebar()).getByRole("link", { name: /Weekly plan/ }));
@@ -513,14 +652,14 @@ describe("ChatPage: where the floating references panel starts", () => {
       },
     );
   }
-  // The row is the only element above the heading with a style attribute (the panel width variable).
+  // The row is the only element above the title field with a style attribute (the panel width variable).
   const rowOf = (heading: HTMLElement) => heading.closest<HTMLElement>("[style]")!;
 
   it("the top bar is measured on a wrapper with no padding or border of its own", async () => {
     const observed: Element[] = [];
     stubObserver(observed);
     renderPage();
-    const heading = await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    const heading = await screen.findByDisplayValue("Weekly plan");
     await waitFor(() => expect(rowOf(heading).style.getPropertyValue("--note-header-h")).toBe("57px"));
     const target = observed.filter((el) => el.contains(heading)).find((el) => !observed.some((o) => o !== el && el.contains(o) && o.contains(heading)))!;
     expect(target.className).not.toMatch(/(^|\s)(p[xytblr]?-|border)/);
@@ -531,7 +670,7 @@ describe("ChatPage: where the floating references panel starts", () => {
     renderPage(`/chat/${C2}`);
     expect(await screen.findByText(i18n.t("chat.page.notFound"))).toBeInTheDocument();
     fireEvent.click(await within(sidebar()).findByRole("link", { name: /Weekly plan/ }));
-    const heading = await screen.findByRole("heading", { level: 1, name: "Weekly plan" });
+    const heading = await screen.findByDisplayValue("Weekly plan");
     await waitFor(() => expect(rowOf(heading).style.getPropertyValue("--note-header-h")).toBe("57px"));
   });
 });
