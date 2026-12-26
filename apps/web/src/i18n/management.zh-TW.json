@@ -1,6 +1,62 @@
 {
   "admin": {
-    "users": { "user": "使用者", "lastActive": "最後活動", "online": "上線中", "lastActiveNone": "尚無紀錄", "enabled": "啟用", "roleFor": "{{email}} 的角色", "tableActions": "操作" },
+    "users": { "user": "使用者", "lastActive": "最後活動", "online": "上線中", "lastActiveNone": "尚無紀錄", "enabled": "啟用", "roleFor": "{{email}} 的角色", "tableActions": "操作" , "delete": {
+      "action": "刪除 {{email}} 的帳號",
+      "needsDisable": "請先停用帳號，才能刪除。",
+      "title": "刪除帳號",
+      "description": "{{name}}（@{{handle}}）將被永久刪除。請決定他擁有的每一項內容要如何處理，此動作無法復原。",
+      "loading": "正在載入此帳號擁有的內容…",
+      "recipient": "轉移給",
+      "recipientPlaceholder": "選擇帳號",
+      "recipientHint": "你選擇轉移的項目，都會交給另一個已啟用的帳號。",
+      "recipientNeeded": "請選擇接收轉移項目的帳號。",
+      "soleAdmin": "此人是 {{groups}} 唯一的管理員。請先指定其他群組管理員，或刪除該群組，才能刪除帳號。",
+      "notes": {
+        "title": "筆記（{{count}}）",
+        "empty": "此帳號沒有任何筆記。",
+        "transferAll": "全部轉移",
+        "deleteAll": "全部刪除",
+        "summary": "轉移 {{transfer}}、刪除 {{remove}}、未決定 {{undecided}}",
+        "choiceFor": "{{title}} 的處理方式",
+        "untitled": "未命名",
+        "trashed": "在回收桶中",
+        "sharedWith": "已分享給 {{count}} 人",
+        "list": "此帳號擁有的筆記"
+      },
+      "folders": {
+        "title": "資料夾（{{count}}）",
+        "transferAll": "全部保留",
+        "deleteAll": "全部刪除",
+        "summary": "保留 {{transfer}}、刪除 {{remove}}、未決定 {{undecided}}",
+        "choiceFor": "資料夾 {{name}} 的處理方式",
+        "noteCount": "{{count}} 篇筆記",
+        "hint": "保留的資料夾會移到接收者筆記中的一個新最上層資料夾。刪除資料夾不會刪除其中的筆記，筆記依各自的選擇處理。",
+        "list": "此帳號擁有的資料夾"
+      },
+      "choice": {
+        "transfer": "轉移",
+        "delete": "刪除",
+        "keep": "保留"
+      },
+      "library": {
+        "title": "資料庫",
+        "summary": "{{files}} 個檔案（{{size}}）與 {{links}} 個連結",
+        "choiceFor": "資料庫的處理方式",
+        "hint": "轉移的項目會併入接收者的資料庫，筆記上的參考會保留。刪除的檔案會從伺服器移除。"
+      },
+      "cleanup": "另外會移除：對 {{shared}} 篇分享筆記的存取、{{groups}} 個群組成員資格、{{tokens}} 個 API 權杖、登入狀態與進行中的共同編輯連線。群組筆記不受影響。",
+      "review": "檢視刪除內容",
+      "back": "返回",
+      "confirmTitle": "永久刪除 {{name}}？",
+      "confirmTransfer": "{{count}} 篇筆記與 {{folders}} 個資料夾會轉移給 {{recipient}}。",
+      "confirmDelete": "{{count}} 篇筆記會連同附件永久刪除，不會進入回收桶。",
+      "confirmLibrary": "資料庫會{{choice}}。",
+      "libraryTransferred": "轉移",
+      "libraryDeleted": "刪除",
+      "confirm": "永久刪除帳號",
+      "deleting": "刪除中…",
+      "failed": "帳號未被刪除：{{reason}}"
+    } },
     "auth": {
       "title": "登入",
       "description": "可以用來登入的身分提供者（OpenID Connect）。每個登入服務都有自己的回呼網址，要登記在身分提供者那一側。",

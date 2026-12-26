@@ -140,3 +140,42 @@ export function useAssignUserPlan() {
     },
   });
 }
+
+/** Mirrors `DeletePreviewDto` in `apps/server/src/auth/delete-user-preview.ts`. */
+export interface DeletionPreviewDto {
+  user: { id: string; email: string; handle: string; displayName: string; disabled: boolean };
+  notes: Array<{ id: string; title: string; folderId: string | null; trashed: boolean; sharedWith: number; uploadBytes: number }>;
+  folders: Array<{ id: string; parentId: string | null; name: string; noteCount: number }>;
+  library: { files: number; links: number; bytes: number };
+  cleanup: { sharedWithUser: number; groups: number; apiTokens: number };
+  soleAdminGroups: Array<{ id: string; name: string }>;
+}
+
+export type DeletionChoice = "transfer" | "delete";
+export interface DeletionDecisions { default: DeletionChoice; overrides: Record<string, DeletionChoice> }
+export interface DeleteUserBody { transferTo: string | null; notes: DeletionDecisions; folders: DeletionDecisions; library: DeletionChoice }
+
+/** `gcTime: 0` and no refetch on focus: the preview feeds an irreversible decision, so it must not be a stale cached list. */
+export function useDeletionPreview(userId: string, enabled: boolean): UseQueryResult<DeletionPreviewDto> {
+  return useQuery({
+    queryKey: [...ADMIN_USERS_QUERY_KEY, userId, "deletion"],
+    queryFn: () => api<DeletionPreviewDto>(`/api/admin/users/${encodeURIComponent(userId)}/deletion`),
+    enabled,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Resolves after the user list refetch; the notes list is invalidated too because the recipient may be the signed-in admin. */
+export function useDeleteAdminUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, body }: { userId: string; body: DeleteUserBody }) =>
+      api<void>(`/api/admin/users/${encodeURIComponent(userId)}`, { method: "DELETE", body: JSON.stringify(body) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["notes"] });
+      void queryClient.invalidateQueries({ queryKey: STORAGE_USAGE_QUERY_KEY });
+      return queryClient.invalidateQueries({ queryKey: ADMIN_USERS_QUERY_KEY });
+    },
+  });
+}

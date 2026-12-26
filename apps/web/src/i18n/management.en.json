@@ -1,6 +1,62 @@
 {
   "admin": {
-    "users": { "user": "User", "lastActive": "Last active", "online": "Online", "lastActiveNone": "Not recorded", "enabled": "Enabled", "roleFor": "Role for {{email}}", "tableActions": "Actions" },
+    "users": { "user": "User", "lastActive": "Last active", "online": "Online", "lastActiveNone": "Not recorded", "enabled": "Enabled", "roleFor": "Role for {{email}}", "tableActions": "Actions" , "delete": {
+      "action": "Delete account for {{email}}",
+      "needsDisable": "Disable the account first, then delete it.",
+      "title": "Delete account",
+      "description": "{{name}} (@{{handle}}) will be deleted permanently. Decide what happens to everything they own. This can't be undone.",
+      "loading": "Loading what this account owns…",
+      "recipient": "Transfer to",
+      "recipientPlaceholder": "Choose an account",
+      "recipientHint": "Another enabled account receives everything you choose to transfer.",
+      "recipientNeeded": "Choose who receives the transferred items.",
+      "soleAdmin": "This person is the only admin of {{groups}}. Make someone else a group admin, or delete the group, before deleting the account.",
+      "notes": {
+        "title": "Notes ({{count}})",
+        "empty": "This account owns no notes.",
+        "transferAll": "Transfer all",
+        "deleteAll": "Delete all",
+        "summary": "{{transfer}} to transfer, {{remove}} to delete, {{undecided}} undecided",
+        "choiceFor": "What to do with {{title}}",
+        "untitled": "Untitled",
+        "trashed": "In trash",
+        "sharedWith": "Shared with {{count}}",
+        "list": "Notes owned by this account"
+      },
+      "folders": {
+        "title": "Folders ({{count}})",
+        "transferAll": "Keep all",
+        "deleteAll": "Delete all",
+        "summary": "{{transfer}} to keep, {{remove}} to delete, {{undecided}} undecided",
+        "choiceFor": "What to do with the folder {{name}}",
+        "noteCount": "{{count}} notes",
+        "hint": "Kept folders move to a new top-level folder in the recipient's notes. Deleting a folder doesn't delete its notes; they follow their own choice.",
+        "list": "Folders owned by this account"
+      },
+      "choice": {
+        "transfer": "Transfer",
+        "delete": "Delete",
+        "keep": "Keep"
+      },
+      "library": {
+        "title": "Library",
+        "summary": "{{files}} files ({{size}}) and {{links}} links",
+        "choiceFor": "What to do with the library",
+        "hint": "Transferred items join the recipient's library; notes keep their references. Deleted files are removed from the server."
+      },
+      "cleanup": "Also removed: access to {{shared}} shared notes, {{groups}} group memberships, {{tokens}} API tokens, sessions and any open editing connections. Group notes stay.",
+      "review": "Review deletion",
+      "back": "Back",
+      "confirmTitle": "Delete {{name}} permanently?",
+      "confirmTransfer": "{{count}} notes and {{folders}} folders move to {{recipient}}.",
+      "confirmDelete": "{{count}} notes are deleted permanently, with their attachments. They don't go to the trash.",
+      "confirmLibrary": "The library is {{choice}}.",
+      "libraryTransferred": "transferred",
+      "libraryDeleted": "deleted",
+      "confirm": "Delete account permanently",
+      "deleting": "Deleting…",
+      "failed": "The account wasn't deleted: {{reason}}"
+    } },
     "auth": {
       "title": "Sign-in",
       "description": "Identity providers (OpenID Connect) that people can sign in with. Each sign-in service has its own callback URL to register on the identity provider.",
