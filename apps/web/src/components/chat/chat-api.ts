@@ -3,6 +3,7 @@ import {
   AI_CHAT_SSE_EVENTS,
   type ChatConversationDto,
   type ChatConversationEvent,
+  type ChatConversationRenameDto,
   type ChatConversationSummaryDto,
   type ChatDeltaEvent,
   type ChatEndCode,
@@ -35,9 +36,6 @@ export function createConversation(noteId?: string): Promise<{ id: string }> {
 export function fetchConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
   return api<ChatConversationDto>(conversationPath(id), { signal });
 }
-
-/** Mirrors the response of the rename route; replace with the shared DTO once it is exported from `@knotebook/shared`. */
-export interface ChatConversationRenameDto { id: string; title: string }
 
 /** The server trims and refuses an empty title, one over 200 UTF-16 units, and any line break. */
 export function renameConversation(id: string, title: string): Promise<ChatConversationRenameDto> {
