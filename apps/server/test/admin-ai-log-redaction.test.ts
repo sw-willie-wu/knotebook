@@ -260,6 +260,42 @@ describe("POST /providers/:id/test connection failure log has no credentials fro
   });
 });
 
+describe("POST /providers/:id/test with an upstream error body that never ends", () => {
+  it("answers 502 without waiting for the body, and logs the status with a body cut to the log cap", async () => {
+    let written = 0;
+    const upstream = http.createServer((_req, res) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      const chunk = "e".repeat(65_536);
+      const t = setInterval(() => {
+        if (res.destroyed) return clearInterval(t);
+        res.write(chunk);
+        written += chunk.length;
+      }, 5);
+      res.on("close", () => clearInterval(t));
+    });
+    await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+    const port = (upstream.address() as { port: number }).port;
+    try {
+      const { out, options } = logged();
+      const { app, db, cookies } = await adminApp({}, options);
+      const p = await insertProvider(db, `http://127.0.0.1:${port}/v1`);
+      const t0 = Date.now();
+      const res = await app.inject({ method: "POST", url: `/api/admin/ai/providers/${p.id}/test`, cookies });
+      expect(res.statusCode).toBe(502);
+      expect(res.json()).toMatchObject({ error: { code: "upstream_error" } });
+      expect(Date.now() - t0).toBeLessThan(3_000);
+      const hits = parseLines(out).filter(l => l.msg === "AI provider 測試連線失敗（上游非 2xx）");
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ providerId: p.id, status: 500 });
+      expect(String(hits[0]!.body).length).toBeLessThanOrEqual(2_048 + "...(truncated)".length);
+      expect(written).toBeLessThan(8 * 1_048_576);
+    } finally {
+      upstream.closeAllConnections();
+      await new Promise<void>(resolve => upstream.close(() => resolve()));
+    }
+  });
+});
+
 describe("POST /api/ai upstream failure log has no credentials from base_url (any user who can trigger an AI action can make this line appear)", () => {
   const MSG = "ai upstream failed";
 

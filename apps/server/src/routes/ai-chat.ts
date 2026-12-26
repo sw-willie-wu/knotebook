@@ -1,0 +1,537 @@
+import type { FastifyInstance, FastifyReply } from "fastify";
+import { and, asc, count, eq, exists, inArray, ne, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import {
+  AI_CHAT_SSE_EVENTS,
+  canonicalNotePath,
+  SITE_LIMITS,
+  type ChatConversationDto,
+  type ChatConversationSummaryDto,
+  type ChatEndCode,
+  type ChatMessageDto,
+  type ChatMessageStatus,
+  type ChatStatusDto,
+  type NoteReferenceDto,
+} from "@knotebook/shared";
+import type { AppConfig } from "../config.js";
+import type { Db } from "../db/index.js";
+import { aiConversationReferences, aiConversations, aiMessages, notes, siteSettings, spaceItems } from "../db/schema.js";
+import { foreignKeyViolationConstraint, isLockTimeout } from "../db/pg-errors.js";
+import { AiKeyDecryptError, decryptApiKey } from "../ai/crypto.js";
+import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
+import type { AiRuntime } from "../ai/runtime.js";
+import { buildChatHistory, buildStep0Block, step0UserMessage, type StoredTurn } from "../ai/chat/context.js";
+import { createChatToolExecutor } from "../ai/chat/executor.js";
+import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
+import { chatQuestionLimits } from "../ai/chat/limits.js";
+import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
+import type { RunningChatQuestions } from "../ai/chat/running.js";
+import { buildChatStrings } from "../ai/chat/strings.js";
+import { buildChatTools } from "../ai/chat/tools.js";
+import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
+import { sendError } from "../http/errors.js";
+import type { FixedWindowLimiter } from "../http/rate-limit.js";
+import { fetchErrorSummary, urlHasCredentials } from "../lib/fetch-error-summary.js";
+import { errorSummaryFields } from "../lib/redact-db-error.js";
+import { safeTarget } from "../lib/safe-target.js";
+import { truncateCodeUnits } from "../mcp/limits.js";
+import { buildMcpToolCtx } from "../mcp/session-ctx.js";
+import { referenceForModel } from "../mcp/tools/list-note-references.js";
+import { visibleNoteTargets } from "../notes/editing/candidates.js";
+import { visibleNoteBranches } from "../notes/list-query.js";
+import { accessQuery, noteAccessFromRow, UUID_RE } from "../notes/service.js";
+import { REFERENCE_NOT_FOUND_MESSAGE, REFERENCE_NOTE_NOT_FOUND_MESSAGE, REFERENCE_TARGET_ITEM_NOT_FOUND_MESSAGE } from "../references/messages.js";
+import { hasUnstorableChar } from "../oauth/storable.js";
+import type { SiteLimits } from "../site-limits/store.js";
+import type { McpRouteDeps } from "./mcp.js";
+
+export interface AiChatRouteDeps {
+  db: Db;
+  config: AppConfig;
+  runtime: AiRuntime;
+  siteLimits: SiteLimits;
+  /** The same object the MCP route gets, so chat reads share its limiter instances, write service, presence and hooks. */
+  mcp: McpRouteDeps;
+  publicOrigin: string;
+  limiters: { aiChat: FixedWindowLimiter; edit: FixedWindowLimiter };
+  /** Where a revoked account or session stops its running question. */
+  running: RunningChatQuestions;
+  /** Milliseconds; test-only. */
+  keepAliveMs?: number;
+  /** Test-only: runs before each tool call, outside the executor's own catch, so a throw ends the question as `internal`. */
+  chatExecutorTestHook?: (name: string) => void | Promise<void>;
+  chatKeepAliveTestHook?: (e: "write" | "stop") => void;
+}
+
+const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.string() }).strict();
+
+const NO_ROUTE_MESSAGE = "No endpoint matches this method and path.";
+const AI_UNAVAILABLE_MESSAGE = "This AI service is unavailable right now. Contact the site admin.";
+const TITLE_MAX = 200;
+const CONVERSATION_NOT_FOUND_MESSAGE = "No conversation with that id.";
+const TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Wait a moment and try again.";
+const SERVER_BUSY_MESSAGE = "The server is busy. Try again in a moment.";
+const CONVERSATION_LIMIT_MESSAGE = "You have the maximum number of conversations. Delete one before starting another.";
+const REFERENCE_LIMIT_MESSAGE = "This conversation has the maximum number of references. Remove one before adding more.";
+const BUSY_MESSAGE = "This conversation is still being answered. Wait for it to finish.";
+// Name from the migration that creates the table; a user row deleted mid-request fails another key and stays a 500.
+const CONVERSATION_REFERENCE_NOTE_FK = "ai_conversation_references_target_note_id_notes_id_fk";
+
+const listQuery = z.object({ note: z.string().optional() }).strict();
+const createBody = z.object({ note_id: z.string().uuid().optional() }).strict();
+const referencesBody = z
+  .object({
+    targets: z
+      .array(
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("note"), noteId: z.string().uuid() }).strict(),
+          z.object({ kind: z.literal("item"), itemId: z.string().uuid() }).strict(),
+        ]),
+      )
+      .min(1)
+      .max(SITE_LIMITS.aiChatReferencesPerConversation.max),
+  })
+  .strict();
+
+/** The reader's current access, trash excluded; `ids` are lowercased UUIDs. */
+async function visibleSourceTitles(db: Db, userId: string, ids: readonly string[]): Promise<Array<{ id: string; title: string }>> {
+  const { owned, shared, grouped } = visibleNoteBranches(db, userId, { extraWhere: inArray(notes.id, [...ids]) });
+  return unionAll(owned, shared, grouped);
+}
+
+async function chatEnabled(db: Db): Promise<boolean> {
+  const [row] = await db.select({ enabled: siteSettings.aiChatEnabled }).from(siteSettings).where(eq(siteSettings.singleton, true)).limit(1);
+  return row?.enabled === true;
+}
+
+/** Callers have checked that the conversation is the asker's. Notes are filtered by what the asker can read now: an unreadable note keeps only its reference id. */
+async function conversationReferences(db: Db, userId: string, conversationId: string): Promise<NoteReferenceDto[]> {
+  const rows = await db
+    .select({
+      id: aiConversationReferences.id, noteId: aiConversationReferences.targetNoteId,
+      itemId: spaceItems.id, itemKind: spaceItems.kind, fileName: spaceItems.fileName, mime: spaceItems.mime, size: spaceItems.size, url: spaceItems.url, title: spaceItems.title,
+    })
+    .from(aiConversationReferences)
+    .leftJoin(spaceItems, eq(spaceItems.id, aiConversationReferences.targetItemId))
+    .where(eq(aiConversationReferences.conversationId, conversationId))
+    .orderBy(asc(aiConversationReferences.addedAt), asc(aiConversationReferences.id));
+  const visible = new Map((await visibleNoteTargets(db, userId, rows.flatMap(r => (r.noteId === null ? [] : [r.noteId])))).map(t => [t.id, t]));
+  const listed = rows.map((r): NoteReferenceDto => {
+    if (r.noteId !== null) {
+      const t = visible.get(r.noteId);
+      return t === undefined
+        ? { id: r.id, kind: "note", accessible: false }
+        : { id: r.id, kind: "note", accessible: true, noteId: t.id, title: t.title, path: canonicalNotePath(t) };
+    }
+    // Only items of the asker's personal library are accepted, and a personal item never moves to another space; a deleted item takes this row with it (FK cascade).
+    if (r.itemKind === "link") return { id: r.id, kind: "link", accessible: true, itemId: r.itemId!, url: r.url!, title: r.title };
+    return { id: r.id, kind: "file", accessible: true, itemId: r.itemId!, fileName: r.fileName, mime: r.mime!, size: r.size! };
+  });
+  return (["note", "file", "link"] as const).flatMap(kind => listed.filter(r => r.kind === kind));
+}
+
+export function aiChatRoutes(deps: AiChatRouteDeps) {
+  // In-process: one question per person across tabs; the seq of ai_messages relies on it, and DELETE checks it.
+  const answering = new Map<string, string>();
+  return async function register(app: FastifyInstance): Promise<void> {
+    // Reading sections needs both; without editing, readNoteSection would throw only after authorizeNoteRead charged contentRead.
+    const canRead = deps.mcp.collab !== undefined && deps.mcp.editing !== undefined;
+
+    app.get("/api/ai/chat/status", { preHandler: app.authenticate }, async (): Promise<ChatStatusDto> => {
+      const questionMaxChars = deps.siteLimits.get("aiChatQuestionChars");
+      const enabled = await chatEnabled(deps.db);
+      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", questionMaxChars };
+      const resolved = resolveChatModel(await loadAiSnapshot(deps.db));
+      return resolved.ok ? { enabled, available: true, questionMaxChars } : { enabled, available: false, reason: resolved.reason, questionMaxChars };
+    });
+
+    if (!canRead) return;
+
+    /** Everything that can fail with an HTTP error happens before reply.hijack(); afterwards every ending is an `end` event. */
+    app.post("/api/ai/chat/questions", { preHandler: app.authenticate }, async (request, reply) => {
+      const parsed = questionBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      const question = parsed.data.question.trim();
+      const questionMax = deps.siteLimits.get("aiChatQuestionChars");
+      if (question.length === 0 || question.length > questionMax) {
+        return sendError(reply, 400, "invalid_body", `A question must be 1 to ${questionMax} characters, not counting spaces at either end.`);
+      }
+      // Refused, not stripped: this is what the person typed. Only model text is cleaned before it is stored.
+      if (hasUnstorableChar(question)) return sendError(reply, 400, "invalid_body", "The question contains a character that can't be stored.");
+
+      if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
+
+      const resolved = resolveChatModel(await loadAiSnapshot(deps.db));
+      if (!resolved.ok) {
+        return reply.code(503).send({ error: { code: "ai_chat_unavailable", message: "AI chat isn't available on this site right now. Contact the site admin.", reason: resolved.reason } });
+      }
+      const { model, provider } = resolved;
+      // resolveChatModel doesn't look at the degraded set, so a changed APP_SECRET stops chat here.
+      if (deps.runtime.degraded.has(provider.id)) return sendError(reply, 503, "provider_unavailable", AI_UNAVAILABLE_MESSAGE);
+      // Before the question is stored, so a key that can't be decrypted leaves no question without an answer. A NULL key is allowed (local servers).
+      let apiKey: string | undefined;
+      if (provider.apiKeyEncrypted !== null) {
+        try {
+          apiKey = decryptApiKey(deps.config.appSecret, provider.apiKeyEncrypted, provider.id);
+        } catch (err) {
+          if (!(err instanceof AiKeyDecryptError)) throw err;
+          deps.runtime.degraded.add(provider.id);
+          return sendError(reply, 503, "provider_unavailable", AI_UNAVAILABLE_MESSAGE);
+        }
+      }
+
+      const user = request.user!;
+      const userId = user.id;
+      const conversationId = parsed.data.conversation_id.toLowerCase();
+      const [conversation] = await deps.db
+        .select({ title: aiConversations.title })
+        .from(aiConversations)
+        .where(and(eq(aiConversations.id, conversationId), eq(aiConversations.userId, userId)))
+        .limit(1);
+      if (conversation === undefined) return sendError(reply, 404, "not_found", CONVERSATION_NOT_FOUND_MESSAGE);
+      const [stored] = await deps.db.select({ n: count() }).from(aiMessages).where(eq(aiMessages.conversationId, conversationId));
+      // This question adds two messages: the question and its answer.
+      if (stored!.n >= deps.siteLimits.get("aiChatMessagesPerConversation") - 1) {
+        return sendError(reply, 409, "conversation_full", "This conversation can't take more questions. Start a new conversation.");
+      }
+
+      if (answering.has(userId)) return sendError(reply, 409, "chat_busy", "Another of your questions is still being answered. Wait for it to finish.");
+      answering.set(userId, conversationId);
+      const clientGone = new AbortController();
+      // Taken with the slot, so a revocation while the question is stored stops it before its first step.
+      const unregisterRunning = deps.running.add(userId, request.sessionId!, () => clientGone.abort());
+      try {
+        if (!deps.limiters.aiChat.consume(userId)) {
+          return sendError(reply, 429, "too_many_requests", TOO_MANY_REQUESTS_MESSAGE);
+        }
+        const text = question;
+        const title = truncateCodeUnits(question, TITLE_MAX).text;
+        let userMessageId: string;
+        try {
+          userMessageId = await deps.db.transaction(tx => insertUserMessageInTx(tx, { conversationId, text, title }));
+        } catch (err) {
+          // Deleted from another tab, or by retention, after the lookup above.
+          if (errorSummaryFields(err).code === "23503") return sendError(reply, 404, "not_found", CONVERSATION_NOT_FOUND_MESSAGE);
+          throw err;
+        }
+        // Read once: a change saved while this question runs applies from the next question.
+        const q = chatQuestionLimits(deps.siteLimits);
+        const started = Date.now();
+
+        reply.hijack();
+        const raw = reply.raw;
+        raw.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+        });
+        // Without a listener, a write to a destroyed socket becomes an unhandled error event.
+        raw.on("error", err => request.log.warn({ ...errorSummaryFields(err) }, "sse socket error"));
+        const write = (chunk: string): boolean => {
+          if (raw.destroyed || raw.writableEnded) return false;
+          try {
+            raw.write(chunk);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const keepAlive = createSseKeepAlive(chunk => {
+          deps.chatKeepAliveTestHook?.("write");
+          write(chunk);
+        }, deps.keepAliveMs);
+        let keepAliveStopped = false;
+        const stopKeepAlive = (): void => {
+          if (keepAliveStopped) return;
+          keepAliveStopped = true;
+          keepAlive.stop();
+          deps.chatKeepAliveTestHook?.("stop");
+        };
+        const send = (event: string, data: unknown): void => {
+          if (write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)) keepAlive.sent();
+        };
+        // The response's 'close', not the request's: see routes/ai.ts.
+        const onClose = (): void => {
+          stopKeepAlive();
+          clientGone.abort();
+        };
+        raw.on("close", onClose);
+        if (raw.destroyed) onClose();
+
+        // Set before the first try, so a throw after a failed save neither stores a second answer nor sends a second end.
+        let answerTried = false;
+        const saveAnswer = async (a: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[] }): Promise<string | null> => {
+          answerTried = true;
+          try {
+            return await deps.db.transaction(tx => insertAssistantMessageInTx(tx, a));
+          } catch (err) {
+            request.log.error({ userId, conversationId, ...errorSummaryFields(err) }, "AI chat answer could not be saved");
+            return null;
+          }
+        };
+        try {
+          send(AI_CHAT_SSE_EVENTS.conversation, { id: conversationId, title: conversation.title ?? title, userMessageId });
+
+          const turns = await deps.db
+            .select({ role: aiMessages.role, text: aiMessages.text })
+            .from(aiMessages)
+            .where(and(eq(aiMessages.conversationId, conversationId), ne(aiMessages.id, userMessageId)))
+            .orderBy(asc(aiMessages.seq));
+          const history = buildChatHistory(turns as StoredTurn[], q.historyChars);
+
+          // Built per question from the session: never cached across questions or people.
+          const ctx = buildMcpToolCtx(app, deps.mcp, deps.publicOrigin, { log: request.log, userId, userHandle: user.handle, tokenId: null, authKind: "session", tokenScope: null });
+          // From the context, not config, so the tools offered always match what the context can read.
+          const hasExtractor = ctx.attachmentText !== null;
+
+          const refs = await conversationReferences(deps.db, userId, conversationId);
+          const readable = refs.filter(r => r.accessible).map(referenceForModel);
+          const inaccessible = refs.length - readable.length;
+          const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars });
+          if (block !== null) {
+            const sentOf = (kind: NoteReferenceDto["kind"]) => block.sent.filter(r => r.kind === kind).length;
+            send(AI_CHAT_SSE_EVENTS.tool, { step: 0, display: { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more } });
+          }
+
+          // conversationId was loaded above by id and asker; reading a file of its references relies on that and doesn't compare user_id.
+          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId });
+          const hook = deps.chatExecutorTestHook;
+          const executor: ChatToolExecutor =
+            hook === undefined
+              ? tools
+              : {
+                  has: name => tools.has(name),
+                  async run(name, args, budget, signal) {
+                    await hook(name);
+                    return tools.run(name, args, budget, signal);
+                  },
+                };
+
+          const result: ChatLoopResult = await runChatLoop({
+            upstream: { baseUrl: provider.baseUrl, apiKey, model: model.modelId, hasStoredKey: provider.apiKeyEncrypted !== null },
+            system: buildChatStrings({ hasExtractor }).system,
+            history,
+            user: step0UserMessage(block, question),
+            preloadedToolChars: block?.chars ?? 0,
+            tools: buildChatTools(q.tools, { hasExtractor }),
+            executor,
+            limits: q.loop,
+            signal: clientGone.signal,
+            chargeStep: () => deps.limiters.aiChat.consume(userId),
+            emit: e => (e.type === "delta" ? send(AI_CHAT_SSE_EVENTS.delta, { step: e.step, text: e.text }) : send(AI_CHAT_SSE_EVENTS.tool, { step: e.step, display: e.display })),
+          });
+
+          const answer = {
+            conversationId,
+            // Postgres text can't hold U+0000; the rest is kept exactly as the model wrote it and is never rendered here.
+            text: result.answer.replaceAll("\u0000", ""),
+            status: result.status,
+            code: result.code ?? null,
+            sourceNoteIds: result.sourceNoteIds,
+          };
+          const messageId = await saveAnswer(answer);
+          if (messageId === null) send(AI_CHAT_SSE_EVENTS.end, { messageId: null, status: "error", code: "save_failed" });
+          else send(AI_CHAT_SSE_EVENTS.end, { messageId, status: result.status, ...(result.code ? { code: result.code } : {}) });
+
+          const failure = result.upstreamFailure;
+          // Never the error itself or its body: a fetch error can carry user:pass@ from the base URL, and the body can echo the request, which holds note text.
+          const upstreamFields =
+            failure === undefined
+              ? {}
+              : {
+                  requestChars: failure.requestChars,
+                  status: failure.status,
+                  bodyLength: failure.bodyLength,
+                  target: safeTarget(provider.baseUrl),
+                  urlHasCredentials: urlHasCredentials(provider.baseUrl),
+                  ...fetchErrorSummary(failure.error),
+                };
+          request.log.info({ userId, conversationId, aiModelId: model.id, providerId: provider.id, steps: result.steps, toolCounts: result.toolCounts, toolChars: result.toolChars, end: messageId === null ? "save_failed" : (result.code ?? "complete"), ms: Date.now() - started, ...upstreamFields }, "AI chat question");
+          if (result.code === "internal") {
+            // Only the summary: the message of a non-database error can carry note text or query parameters.
+            request.log.error({ userId, conversationId, end: "internal", ...errorSummaryFields(result.internalError) }, "AI chat question ended with an internal error");
+          }
+        } catch (err) {
+          request.log.error({ userId, conversationId, end: "internal", ...errorSummaryFields(err) }, "AI chat question ended with an internal error");
+          if (!answerTried) {
+            const messageId = await saveAnswer({ conversationId, text: "", status: "error", code: "internal", sourceNoteIds: [] });
+            send(AI_CHAT_SSE_EVENTS.end, messageId === null ? { messageId: null, status: "error", code: "save_failed" } : { messageId, status: "error", code: "internal" });
+            request.log.info({ conversationId, userId, aiModelId: model.id, providerId: provider.id, end: messageId === null ? "save_failed" : "internal", ms: Date.now() - started }, "AI chat question");
+          }
+        } finally {
+          stopKeepAlive();
+          clientGone.abort();
+          if (!raw.writableEnded) raw.end();
+        }
+      } finally {
+        unregisterRunning();
+        answering.delete(userId);
+      }
+    });
+
+    const notFound = (reply: FastifyReply): FastifyReply => sendError(reply, 404, "not_found", CONVERSATION_NOT_FOUND_MESSAGE);
+    const tooManyRequests = (reply: FastifyReply): FastifyReply => sendError(reply, 429, "too_many_requests", TOO_MANY_REQUESTS_MESSAGE);
+    /** Lowercased, or null for anything that isn't a UUID: those answer 404 like a missing id. */
+    const idParam = (raw: string): string | null => (UUID_RE.test(raw) ? raw.toLowerCase() : null);
+
+    app.get("/api/ai/chat/conversations", { preHandler: app.authenticate }, async (request, reply) => {
+      const query = listQuery.safeParse(request.query ?? {});
+      if (!query.success) return sendError(reply, 400, "invalid_body", "Invalid query parameters.");
+      const userId = request.user!.id;
+      let noteId: string | null = null;
+      if (query.data.note !== undefined) {
+        noteId = idParam(query.data.note);
+        if (noteId === null || noteAccessFromRow((await accessQuery(deps.db, userId, noteId))[0], userId).role === "none") {
+          return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+        }
+      }
+      const referencesNote = (id: string) =>
+        exists(
+          deps.db
+            .select({ one: sql`1` })
+            .from(aiConversationReferences)
+            .where(and(eq(aiConversationReferences.conversationId, aiConversations.id), eq(aiConversationReferences.targetNoteId, id))),
+        );
+      const rows = await deps.db
+        .select({ id: aiConversations.id, title: aiConversations.title, updatedAt: aiConversations.updatedAt })
+        .from(aiConversations)
+        .where(noteId === null ? eq(aiConversations.userId, userId) : and(eq(aiConversations.userId, userId), referencesNote(noteId)))
+        // Same expression as ai_conversations_user_updated_idx, so the list reads the index in order.
+        .orderBy(sql`${aiConversations.updatedAt} desc nulls last`, asc(aiConversations.id))
+        .limit(deps.siteLimits.get("aiChatConversationsPerUser"));
+      const conversations: ChatConversationSummaryDto[] = rows.map(r => ({ id: r.id, title: r.title, updatedAt: r.updatedAt.toISOString() }));
+      return { conversations };
+    });
+
+    app.post("/api/ai/chat/conversations", { preHandler: app.authenticate }, async (request, reply) => {
+      const parsed = createBody.safeParse(request.body ?? {});
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
+      const userId = request.user!.id;
+      if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
+      const limit = deps.siteLimits.get("aiChatConversationsPerUser");
+      const lockTimeoutMs = deps.mcp.storageLockTimeoutMs;
+      const noteId = parsed.data.note_id?.toLowerCase() ?? null;
+      let out;
+      try {
+        out = await deps.db.transaction(tx => createAiConversationInTx(tx, { userId, limit, lockTimeoutMs, noteId }));
+      } catch (err) {
+        if (isLockTimeout(err)) return sendError(reply, 409, "server_busy", SERVER_BUSY_MESSAGE);
+        // The note was deleted for good after the readable check; the conversation is rolled back with the reference.
+        if (noteId !== null && foreignKeyViolationConstraint(err) === CONVERSATION_REFERENCE_NOTE_FK) return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+        throw err;
+      }
+      if (out.kind === "note_not_found") return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+      if (out.kind === "limit") return sendError(reply, 409, "conversation_limit", CONVERSATION_LIMIT_MESSAGE);
+      return reply.code(201).send({ id: out.id });
+    });
+
+    app.get("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {
+      const id = idParam((request.params as { id: string }).id);
+      if (id === null) return notFound(reply);
+      const userId = request.user!.id;
+      const [conversation] = await deps.db.select({ id: aiConversations.id, title: aiConversations.title }).from(aiConversations).where(and(eq(aiConversations.id, id), eq(aiConversations.userId, userId))).limit(1);
+      if (conversation === undefined) return notFound(reply);
+      const rows = await deps.db
+        .select({ id: aiMessages.id, role: aiMessages.role, text: aiMessages.text, status: aiMessages.status, code: aiMessages.code, createdAt: aiMessages.createdAt, sourceNoteIds: aiMessages.sourceNoteIds })
+        .from(aiMessages)
+        .where(eq(aiMessages.conversationId, id))
+        .orderBy(asc(aiMessages.seq));
+      const ids = [...new Set(rows.flatMap(r => r.sourceNoteIds))];
+      // Re-checked on every read: a note shared earlier, now unshared, trashed or deleted, keeps only its count.
+      const visible = ids.length === 0 ? [] : await visibleSourceTitles(deps.db, userId, ids);
+      const titles = new Map(visible.map(v => [v.id, v.title]));
+      const messages: ChatMessageDto[] = rows.map(r => {
+        const sources = r.sourceNoteIds.flatMap(noteId => {
+          const title = titles.get(noteId);
+          return title === undefined ? [] : [{ noteId, title }];
+        });
+        return {
+          id: r.id,
+          role: r.role as ChatMessageDto["role"],
+          text: r.text,
+          status: r.status as ChatMessageStatus,
+          ...(r.code !== null ? { code: r.code as ChatEndCode } : {}),
+          createdAt: r.createdAt.toISOString(),
+          sources,
+          unavailableSources: r.sourceNoteIds.length - sources.length,
+        };
+      });
+      return { id: conversation.id, title: conversation.title, messages } satisfies ChatConversationDto;
+    });
+
+    app.delete("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {
+      const id = idParam((request.params as { id: string }).id);
+      if (id === null) return notFound(reply);
+      const userId = request.user!.id;
+      if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
+      // The map is keyed by the asker, so another user's question never shows here.
+      if (answering.get(userId) === id) return sendError(reply, 409, "chat_busy", BUSY_MESSAGE);
+      const deleted = await deps.db.delete(aiConversations).where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id))).returning({ id: aiConversations.id });
+      if (deleted.length === 0) return notFound(reply);
+      return reply.code(204).send();
+    });
+
+    app.get("/api/ai/chat/conversations/:id/references", { preHandler: app.authenticate }, async (request, reply) => {
+      const id = idParam((request.params as { id: string }).id);
+      if (id === null) return notFound(reply);
+      const userId = request.user!.id;
+      const [own] = await deps.db.select({ id: aiConversations.id }).from(aiConversations).where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id))).limit(1);
+      if (own === undefined) return notFound(reply);
+      return { references: await conversationReferences(deps.db, userId, id) };
+    });
+
+    app.post("/api/ai/chat/conversations/:id/references", { preHandler: app.authenticate }, async (request, reply) => {
+      const conversationId = idParam((request.params as { id: string }).id);
+      if (conversationId === null) return notFound(reply);
+      const parsed = referencesBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
+      const userId = request.user!.id;
+      if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
+      const targets = parsed.data.targets;
+      const noteIds = [...new Set(targets.flatMap(t => (t.kind === "note" ? [t.noteId.toLowerCase()] : [])))];
+      const itemIds = [...new Set(targets.flatMap(t => (t.kind === "item" ? [t.itemId.toLowerCase()] : [])))];
+      const limit = deps.siteLimits.get("aiChatReferencesPerConversation");
+      let out;
+      try {
+        out = await deps.db.transaction(tx => addConversationReferencesInTx(tx, { userId, conversationId, noteIds, itemIds, limit }));
+      } catch (err) {
+        // Deleted for good after the check; nothing of the request was added.
+        const fk = foreignKeyViolationConstraint(err);
+        if (fk === CONVERSATION_REFERENCE_NOTE_FK) return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+        throw err;
+      }
+      if (out.kind === "conversation_not_found") return notFound(reply);
+      if (out.kind === "note_not_found") return sendError(reply, 404, "not_found", REFERENCE_NOTE_NOT_FOUND_MESSAGE);
+      if (out.kind === "item_not_found") return sendError(reply, 404, "not_found", REFERENCE_TARGET_ITEM_NOT_FOUND_MESSAGE);
+      if (out.kind === "limit") return sendError(reply, 409, "chat_reference_limit", REFERENCE_LIMIT_MESSAGE);
+      // Read after the commit: unreadable rows come back as accessible:false, like GET.
+      return { references: await conversationReferences(deps.db, userId, conversationId) };
+    });
+
+    app.delete("/api/ai/chat/conversations/:id/references/:referenceId", { preHandler: app.authenticate }, async (request, reply) => {
+      const params = request.params as { id: string; referenceId: string };
+      const id = idParam(params.id);
+      const referenceId = idParam(params.referenceId);
+      const userId = request.user!.id;
+      const missing = (): FastifyReply => sendError(reply, 404, "not_found", REFERENCE_NOT_FOUND_MESSAGE);
+      if (id === null || referenceId === null) return missing();
+      if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
+      const deleted = await deps.db
+        .delete(aiConversationReferences)
+        .where(
+          and(
+            eq(aiConversationReferences.id, referenceId),
+            eq(aiConversationReferences.conversationId, id),
+            inArray(aiConversationReferences.conversationId, deps.db.select({ id: aiConversations.id }).from(aiConversations).where(eq(aiConversations.userId, userId))),
+          ),
+        )
+        .returning({ id: aiConversationReferences.id });
+      if (deleted.length === 0) return missing();
+      return reply.code(204).send();
+    });
+  };
+}

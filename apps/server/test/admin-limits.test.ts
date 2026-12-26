@@ -107,6 +107,35 @@ describe("all or nothing", () => {
   });
 });
 
+describe("AI chat limits", () => {
+  it("an idle limit longer than the time per question -> 409 limit_relation, nothing written", async () => {
+    const b = await adminApp();
+    const res = await patch(b, { set: { aiChatIdleMs: 300_000 } });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().error).toEqual({ code: "limit_relation", message: "The idle limit for a step can't be longer than the time per question." });
+    expect(await counts(b)).toEqual({ limits: 0, changes: 0 });
+  });
+
+  it("rateAiChat above its maximum -> 400 invalid_body", async () => {
+    const b = await adminApp();
+    const res = await patch(b, { set: { rateAiChat: 601 } });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json().error.code).toBe("invalid_body");
+  });
+
+  it("aiChatResponseBytes: 4 MiB -> 200; 3 MiB and a value that isn't a whole MiB -> 400", async () => {
+    const b = await adminApp();
+    for (const bad of [3_145_728, 4_194_305]) {
+      const res = await patch(b, { set: { aiChatResponseBytes: bad } });
+      expect(res.statusCode, res.body).toBe(400);
+      expect(res.json().error.code).toBe("invalid_body");
+    }
+    const ok = await patch(b, { set: { aiChatResponseBytes: 4_194_304 } });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(item(ok.json(), "aiChatResponseBytes").stored).toBe(4_194_304);
+  });
+});
+
 const LOCK_MSG = "noteMaxBytes is set by the server's environment variable NOTE_MAX_BYTES. Change it there and restart the server.";
 const envConfig = { ...testConfig, limitEnv: { noteMaxBytes: 2_097_152 } };
 

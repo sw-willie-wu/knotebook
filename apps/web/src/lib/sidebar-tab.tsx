@@ -24,9 +24,10 @@ import { EMPTY_SELECTION, reduceSelection, type SelectionOp, type SidebarSelecti
  * - `showTab` reads refs instead of the drawer/phone-list contexts: the `SidebarDrawerContext.Provider` value in
  *   `AppShell` is a new object every render and would make the actions object change with it.
  */
-export type SidebarTab = "recent" | "favorites" | "myNotes" | "workspace" | "shared" | "trash";
+export type SidebarTab = "recent" | "favorites" | "myNotes" | "workspace" | "shared" | "chat" | "trash";
 
-export const SIDEBAR_TABS: readonly SidebarTab[] = ["recent", "favorites", "myNotes", "workspace", "shared", "trash"];
+export const SIDEBAR_TABS: readonly SidebarTab[] = ["recent", "favorites", "myNotes", "workspace", "shared", "chat", "trash"];
+const TABS_WITHOUT_CHAT: readonly SidebarTab[] = SIDEBAR_TABS.filter((tab) => tab !== "chat");
 export const DEFAULT_SIDEBAR_TAB: SidebarTab = "myNotes";
 export const SIDEBAR_TAB_STORAGE_KEY = "sidebar.tab";
 
@@ -65,6 +66,8 @@ export interface SidebarTabActions {
 }
 export interface SidebarTabState {
   tab: SidebarTab;
+  /** The tabs the tab bar shows, in order; `chat` only once the chat status says it is on. */
+  tabs: readonly SidebarTab[];
   selection: SidebarSelection;
 }
 
@@ -78,19 +81,36 @@ const NOOP_ACTIONS: SidebarTabActions = {
   getSelectionSession: () => null,
   getTab: () => DEFAULT_SIDEBAR_TAB,
 };
-const DEFAULT_STATE: SidebarTabState = { tab: DEFAULT_SIDEBAR_TAB, selection: EMPTY_SELECTION };
+const DEFAULT_STATE: SidebarTabState = { tab: DEFAULT_SIDEBAR_TAB, tabs: TABS_WITHOUT_CHAT, selection: EMPTY_SELECTION };
 
+/**
+ * `chatEnabled` undefined means the chat status hasn't arrived: a remembered `chat` tab stays (its panel shows loading) but the
+ * tab bar doesn't show it yet. When chat is off the remembered `chat` is shown as the default tab without being overwritten
+ * in storage, so it comes back once chat is on again.
+ */
 export function SidebarTabProvider({
   children,
   actionsRef,
+  chatEnabled,
 }: {
   children: ReactNode;
   actionsRef?: MutableRefObject<SidebarTabActions | null>;
+  chatEnabled?: boolean;
 }) {
-  const [tab, setTab] = useState<SidebarTab>(readSidebarTab);
+  const [stored, setStored] = useState<SidebarTab>(readSidebarTab);
+  const tab: SidebarTab = stored === "chat" && chatEnabled === false ? DEFAULT_SIDEBAR_TAB : stored;
+  const tabs = chatEnabled === true ? SIDEBAR_TABS : TABS_WITHOUT_CHAT;
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  const chatEnabledRef = useRef(chatEnabled);
+  chatEnabledRef.current = chatEnabled;
   const [selection, dispatchSelection] = useReducer(reduceSelection, EMPTY_SELECTION);
+  // The shown tab also changes without showTab (the chat status arriving or changing); that ends selection like a switch does.
+  const [selectionTab, setSelectionTab] = useState(tab);
+  if (selectionTab !== tab) {
+    setSelectionTab(tab);
+    dispatchSelection({ type: "end" });
+  }
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const sessionRef = useRef(0);
@@ -102,7 +122,8 @@ export function SidebarTabProvider({
   phoneListRef.current = phoneList;
 
   const showTab = useCallback((next: SidebarTab, options?: { reveal?: boolean }) => {
-    setTab(next);
+    if (next === "chat" && chatEnabledRef.current !== true) return;
+    setStored(next);
     writeSidebarTab(next);
     if (next !== tabRef.current) {
       dispatchSelection({ type: "end" });
@@ -133,7 +154,7 @@ export function SidebarTabProvider({
     [showTab, updateSelection, endSelectionIfActive, getSelectionSession, getTab],
   );
   if (actionsRef) actionsRef.current = actions;
-  const state = useMemo<SidebarTabState>(() => ({ tab, selection }), [tab, selection]);
+  const state = useMemo<SidebarTabState>(() => ({ tab, tabs, selection }), [tab, tabs, selection]);
 
   return (
     <SidebarTabActionsContext.Provider value={actions}>

@@ -82,9 +82,11 @@ import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } fro
 import { CornerStack, useCornerStackBubbles } from "@/components/CornerStack";
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
 import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
+import { ChatLazyBoundary } from "@/components/chat/ChatLazyBoundary";
 import { ViewerCommentToolbar } from "@/components/comments/ViewerCommentToolbar";
 import { useComments } from "@/lib/comments-context";
 import { useReferences } from "@/lib/references-context";
+import { useChatPanel } from "@/lib/chat-panel-context";
 import { useVersions } from "@/lib/versions-context";
 import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { notifyEditorEditable, registerEditor } from "@/lib/tour-bridge";
@@ -122,6 +124,7 @@ import { useOutlineHeadings } from "@/components/outline/use-outline-headings";
 const VersionsPanel = preloadableLazy(() => import("@/components/versions/VersionsLazy").then((m) => m.VersionsPanel));
 const CommentsPanel = preloadableLazy(() => import("@/components/comments/CommentsLazy").then((m) => m.CommentsPanel));
 const ReferencesPanel = preloadableLazy(() => import("@/components/references/ReferencesLazy").then((m) => m.ReferencesPanel));
+const ChatNotePanel = preloadableLazy(() => import("@/components/chat/ChatLazy").then((m) => m.ChatNotePanel));
 
 export { collabUserColor };
 
@@ -468,15 +471,18 @@ export function NoteEditor({
   const { panelOpen: versionsPanelOpen, enabled: versionsEnabled } = useVersions();
   const { panelOpen: commentsPanelOpen, enabled: commentsEnabled } = useComments();
   const { panelOpen: referencesPanelOpen, enabled: referencesEnabled } = useReferences();
+  const chat = useChatPanel();
+  const { panelOpen: chatPanelOpen, enabled: chatEnabled } = chat;
   // The panels share the right-hand slot, its width setting and its floating rules; at most one is open.
-  const panelOpen = versionsPanelOpen || commentsPanelOpen || referencesPanelOpen;
+  const panelOpen = versionsPanelOpen || commentsPanelOpen || referencesPanelOpen || chatPanelOpen;
   useEffect(() => {
     if (!panelOpen) return;
     // A bubble switches to another panel: unloaded, the slot would stay empty while its chunk loads.
     if (versionsEnabled) VersionsPanel.preload();
     if (commentsEnabled) CommentsPanel.preload();
     if (referencesEnabled) ReferencesPanel.preload();
-  }, [panelOpen, versionsEnabled, commentsEnabled, referencesEnabled]);
+    if (chatEnabled) ChatNotePanel.preload();
+  }, [panelOpen, versionsEnabled, commentsEnabled, referencesEnabled, chatEnabled]);
   const cornerBubbles = useCornerStackBubbles().count;
   const panelWidth = useVersionsPanelWidth();
   // floating panel (640-1279: the versions panel floats over the note): top edge leaves room for the header (`floating-panel.ts`)
@@ -851,6 +857,22 @@ export function NoteEditor({
             <ReferencesLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
               <ReferencesPanel width={panelWidth.width} onWidthChange={panelWidth.onChange} />
             </ReferencesLazyBoundary>
+          </div>
+        )}
+        {chatPanelOpen && (
+          <div data-chat-panel-slot="" className="contents">
+            <ChatLazyBoundary resetKey={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
+              <ChatNotePanel
+                noteId={noteId}
+                noteTitle={chat.noteTitle}
+                conversationId={chat.conversationId}
+                onSelect={chat.select}
+                onShowList={chat.showList}
+                onClose={chat.close}
+                width={panelWidth.width}
+                onWidthChange={panelWidth.onChange}
+              />
+            </ChatLazyBoundary>
           </div>
         )}
         {mobileToolbar && <MobileEditToolbar editor={editor} onCreateLink={openLinkDialog} />}

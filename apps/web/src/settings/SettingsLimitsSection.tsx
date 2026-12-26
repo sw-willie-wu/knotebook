@@ -21,7 +21,7 @@ import { effectiveWorkers, estimateParseMemoryMb, formatMib, fromInput, toInput 
 import "@/i18n/management-strings";
 
 /** `signIn` lives on the sign-in tab and `attachmentExtraction` on the plugins page; categories with no registry items aren't drawn. */
-export const PAGE_CATEGORIES: readonly SiteLimitCategory[] = ["uploadsNotes", "parseWorkers", "rateLimits", "bulkTransfer"];
+export const PAGE_CATEGORIES: readonly SiteLimitCategory[] = ["uploadsNotes", "parseWorkers", "rateLimits", "bulkTransfer", "aiChatModel", "aiChatReading", "aiChatStorage"];
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
@@ -30,6 +30,7 @@ const GiB = 1024 * MiB;
 export function serverErrorMessage(t: TFunction, err: unknown): string {
   if (err instanceof ApiFail) {
     if (err.code === "limit_locked_by_env") return t("errors.limit_locked_by_env");
+    if (err.code === "limit_relation") return t("errors.limit_relation");
     if (err.code === "invalid_body") return t("admin.limits.invalidRange");
     return t(`errors.${err.code}`, { defaultValue: t("errors.fallback") });
   }

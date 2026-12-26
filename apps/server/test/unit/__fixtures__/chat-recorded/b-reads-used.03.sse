@@ -1,0 +1,20 @@
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"I have enough","reasoning_content":"I have enough"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":". I","reasoning_content":". I"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"'ll produce","reasoning_content":"'ll produce"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":"etable section was beyond"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":" the available reading limit"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":".*"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{}}],"usage":{"completion_tokens":0,"prompt_tokens":0,"total_tokens":0,"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

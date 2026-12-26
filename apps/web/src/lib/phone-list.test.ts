@@ -45,12 +45,15 @@ describe("isPageRoutePath", () => {
     ["/knowledge/me", true],
     ["/knowledge/g/9f3c", true],
     ["/knowledge/f/9f3c", true],
+    ["/chat/11111111-1111-4111-8111-111111111111", true],
     ["/", false],
     ["/trash", false],
     ["/groups/x", false],
     ["/settings/account", false],
     ["/knowledge", false],
     ["/knowledge/g", false],
+    ["/chat", false],
+    ["/chat/a/b", false],
   ])("%s -> %s", (pathname, expected) => {
     expect(isPageRoutePath(pathname)).toBe(expected);
   });

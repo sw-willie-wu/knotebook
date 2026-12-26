@@ -1,5 +1,6 @@
 import type { Db } from "../db/index.js";
 import { aiModels, aiProviders } from "../db/schema.js";
+import { toolCheckFingerprint } from "./chat/tool-check.js";
 import type { AiProviderRow } from "./runtime.js";
 
 export type AiModelRow = typeof aiModels.$inferSelect;
@@ -44,12 +45,31 @@ export function resolveActionModel(
   }
   if (candidates.length === 0) return null;
 
-  candidates.sort((a, b) => {
-    if (a.model.isDefault !== b.model.isDefault) return a.model.isDefault ? -1 : 1;
-    const byCreatedAt = a.model.createdAt.getTime() - b.model.createdAt.getTime();
-    if (byCreatedAt !== 0) return byCreatedAt;
-    return a.model.id < b.model.id ? -1 : a.model.id > b.model.id ? 1 : 0;
-  });
+  candidates.sort((a, b) => byPreference(a.model, b.model));
 
   return candidates[0];
+}
+
+function byPreference(a: AiModelRow, b: AiModelRow): number {
+  if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+  const byCreatedAt = a.createdAt.getTime() - b.createdAt.getTime();
+  if (byCreatedAt !== 0) return byCreatedAt;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+export type ChatModelResolution = { ok: true; model: AiModelRow; provider: AiProviderRow } | { ok: false; reason: "no_model" | "anthropic_only" | "not_checked" };
+
+export function resolveChatModel(snapshot: AiSnapshot): ChatModelResolution {
+  const providerById = new Map(snapshot.providers.map(p => [p.id, p]));
+  const usable = snapshot.models.flatMap(model => {
+    const provider = providerById.get(model.providerId);
+    return model.enabled && model.purpose === "chat" && provider?.enabled ? [{ model, provider }] : [];
+  });
+  if (usable.length === 0) return { ok: false, reason: "no_model" };
+  const compatible = usable.filter(c => c.provider.type === "openai_compatible");
+  if (compatible.length === 0) return { ok: false, reason: "anthropic_only" };
+  const checked = compatible.filter(c => c.model.toolCheck === "supported" && c.model.toolCheckFingerprint === toolCheckFingerprint(c.provider, c.model));
+  if (checked.length === 0) return { ok: false, reason: "not_checked" };
+  checked.sort((a, b) => byPreference(a.model, b.model));
+  return { ok: true, ...checked[0]! };
 }

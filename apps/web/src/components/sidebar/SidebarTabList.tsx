@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { SIDEBAR_TABS, useSidebarTabActions, useSidebarTabState, type SidebarTab } from "@/lib/sidebar-tab";
-import { SIDEBAR_TAB_SPECS } from "@/components/sidebar/tab-specs";
+import { useSidebarTabActions, useSidebarTabState, type SidebarTab } from "@/lib/sidebar-tab";
+import { visibleTabSpecs } from "@/components/sidebar/tab-specs";
 import { tourTarget } from "@/lib/tour-targets";
 
 export function sidebarTabId(idBase: string, tab: SidebarTab): string {
@@ -15,14 +15,17 @@ export function sidebarPanelId(idBase: string): string {
 /** `idBase` comes from the caller's `useId`: the static card and the drawer are two instances and their ids must not collide. */
 export function SidebarTabList({ idBase }: { idBase: string }) {
   const { t } = useTranslation();
-  const { tab: current } = useSidebarTabState();
+  const { tab: current, tabs } = useSidebarTabState();
   const { showTab } = useSidebarTabActions();
+  // A remembered chat tab is current before the chat status arrives, while the bar doesn't show it yet: keep one tab reachable with Tab.
+  const focusable = tabs.includes(current) ? current : tabs[0];
   const buttonRefs = useRef<Record<SidebarTab, HTMLButtonElement | null>>({
     recent: null,
     favorites: null,
     myNotes: null,
     workspace: null,
     shared: null,
+    chat: null,
     trash: null,
   });
 
@@ -32,7 +35,7 @@ export function SidebarTabList({ idBase }: { idBase: string }) {
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
-    const last = SIDEBAR_TABS.length - 1;
+    const last = tabs.length - 1;
     let target: number;
     switch (event.key) {
       case "ArrowRight":
@@ -51,12 +54,12 @@ export function SidebarTabList({ idBase }: { idBase: string }) {
         return;
     }
     event.preventDefault();
-    moveTo(SIDEBAR_TABS[target]);
+    moveTo(tabs[target]);
   }
 
   return (
     <div role="tablist" aria-label={t("sidebar.tabsLabel")} {...tourTarget("tabs")} className="mx-2 mt-2 flex border-b border-border">
-      {SIDEBAR_TAB_SPECS.map(({ id, labelKey, Icon }, index) => {
+      {visibleTabSpecs(tabs).map(({ id, labelKey, Icon }, index) => {
         const selected = id === current;
         const name = t(labelKey);
         return (
@@ -72,7 +75,7 @@ export function SidebarTabList({ idBase }: { idBase: string }) {
             aria-controls={sidebarPanelId(idBase)}
             aria-label={name}
             title={name}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={id === focusable ? 0 : -1}
             onClick={() => showTab(id)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={

@@ -1,0 +1,131 @@
+{
+  "chat": {
+    "sidebar": {
+      "newChat": "新對話",
+      "untitled": "新對話",
+      "empty": "還沒有對話。按上方的新對話，或在筆記旁的對話按鈕開一條。",
+      "delete": "刪除對話",
+      "deleteFor": "刪除〈{{title}}〉",
+      "answering": "回答中…"
+    },
+    "delete": {
+      "title": "刪除這條對話？",
+      "body": "這條對話的提問與回答都會刪除；參考資料裡的筆記、檔案與連結不受影響。",
+      "confirm": "刪除"
+    },
+    "page": {
+      "notFound": "找不到這條對話",
+      "off": "這個站台沒有開啟 AI 對話",
+      "referencesToggle": "參考資料（{{count}}）",
+      "referencesToggleLoading": "參考資料",
+      "empty": "問我任何你讀得到的筆記，或先在參考資料加入要我整理的筆記。回答附出處連結；我不會修改任何筆記。",
+      "examples": [
+        "把這條對話參考資料裡的筆記整理成重點。",
+        "最近有哪些筆記提到會議決議？",
+        "比較參考資料裡兩篇筆記的差異。"
+      ]
+    },
+    "references": {
+      "subtitle": "每題開始時，對話會先看這份清單。移除只是從這條對話拿掉。",
+      "pickNotes": "從你讀得到的筆記選取",
+      "filesNote": "在這裡上傳的檔案會存進你個人的空間資料庫。每次提問時，模型供應商會收到每個檔案的名稱、類型與大小，以及對話讀取的檔案抽出的文字。",
+      "linksNote": "對話不會打開連結，只知道網址與標題。每次提問時，模型供應商會收到這些網址與標題。在這裡新增的連結會存進你個人的空間資料庫。"
+    },
+    "input": {
+      "placeholder": "問一個問題…",
+      "send": "送出",
+      "stop": "停止",
+      "over_other": "超過上限 {{count}} 字",
+      "sending": "送出中…",
+      "busyIn": "〈{{title}}〉還在回答，請等它結束或到那條對話停止。"
+    },
+    "reason": {
+      "no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",
+      "anthropic_only": "對話功能目前只支援 OpenAI 相容的模型服務，這個站台設定的模型不是這一類，請洽站台管理員。",
+      "not_checked": "這個站台的模型還沒通過對話能力檢查，請洽站台管理員。",
+      "reading_unavailable": "這個站台的伺服器沒有開啟筆記編輯服務，對話讀不到筆記，請洽站台管理員。"
+    },
+    "step": {
+      "conversationReferences": "讀取這條對話的參考資料：{{parts}}。",
+      "references": "讀取〈{{title}}〉的參考資料：{{parts}}。",
+      "referencesNone": "讀取〈{{title}}〉的參考資料：沒有任何項目。",
+      "part": {
+        "notes_other": "筆記 {{count}} 篇",
+        "files_other": "檔案 {{count}} 個",
+        "links_other": "連結 {{count}} 個，只有網址與標題",
+        "inaccessible_other": "{{count}} 項你無法存取"
+      },
+      "partSeparator": "；",
+      "more": "後面還有。",
+      "search_other": "搜尋「{{query}}」— {{count}} 篇",
+      "list_other": "列出筆記 — {{count}} 篇",
+      "outline": "讀取〈{{title}}〉的大綱",
+      "section": "讀取〈{{title}}〉的一段",
+      "sections_other": "讀取〈{{title}}〉的 {{count}} 段",
+      "attachment": "讀取〈{{title}}〉的附件「{{fileName}}」",
+      "referenceFile": "讀取〈{{title}}〉參考的檔案「{{fileName}}」",
+      "conversationFile": "讀取這條對話參考資料裡的檔案「{{fileName}}」",
+      "attachmentUnreadable": {
+        "pending": "附件「{{fileName}}」的內文無法讀取（尚未抽取）",
+        "unsupported": "附件「{{fileName}}」的內文無法讀取（不支援）",
+        "failed": "附件「{{fileName}}」的內文無法讀取（抽取失敗）"
+      },
+      "fileUnreadable": {
+        "pending": "檔案「{{fileName}}」的內文無法讀取（尚未抽取）",
+        "unsupported": "檔案「{{fileName}}」的內文無法讀取（不支援）",
+        "failed": "檔案「{{fileName}}」的內文無法讀取（抽取失敗）"
+      },
+      "failed": {
+        "not_found": "找不到或無權讀取的筆記或檔案，或站台不讀取內文的檔案類型",
+        "section_not_found": "要讀的那一段不存在。",
+        "too_many_requests": "讀取太頻繁",
+        "budget_exhausted": "本題的讀取額度已用完",
+        "internal": "讀取時站台出了問題，這一步沒有讀到內容；助理會繼續回答。",
+        "request": "助理這一步的讀取要求無法執行。"
+      }
+    },
+    "answer": {
+      "label": "AI 產生，可能有誤",
+      "read": "這次讀了",
+      "unavailableSources_other": "另有 {{count}} 篇目前無法存取的筆記",
+      "done": "回答完成",
+      "stopped": "已停止",
+      "error": "錯誤",
+      "table": "表格"
+    },
+    "copy": {
+      "button": "複製",
+      "done": "已複製",
+      "pasteRulesHint": "貼進筆記時，Markdown 會照編輯器的貼上規則轉換，其中的圖片與連結也會變成真的圖片與連結。"
+    },
+    "end": {
+      "step_limit": "這題查了太多步，先停在這裡。可以把問題問得更具體。",
+      "empty_answer": "模型沒有給出回答，請再問一次。",
+      "time_limit": "回答花太久，已停止。",
+      "idle_timeout": "模型服務太久沒有回應，已停止。",
+      "answer_limit": "回答太長，只顯示前面一段。",
+      "upstream_length": "模型服務在回答途中截斷了。",
+      "upstream_length_empty": "模型服務在寫出回答之前就停了，可能是思考用掉了全部的輸出空間。可以把問題問得更具體，或少放幾篇參考資料。",
+      "upstream_error": "呼叫模型服務失敗。",
+      "save_failed": "回答沒能儲存，重新整理後不會出現。"
+    },
+    "errors": {
+      "providerUnavailable": "AI 服務目前無法使用，請洽站台管理員。",
+      "rateLimited": "對話用量暫時到上限，請稍後再問。"
+    },
+    "panel": {
+      "related": "與這篇有關聯的對話",
+      "empty": "這篇還沒有和你的對話關聯。開一條新對話，這篇會自動加進它的參考資料。",
+      "added": "已把〈{{title}}〉加進這條對話的參考資料。",
+      "notInReferences": "這篇不在這條對話的參考資料裡。",
+      "addToReferences": "加入參考資料",
+      "openAsPage": "以頁面開啟",
+      "backToList": "回到清單",
+      "close": "關閉對話面板",
+      "resize": "調整對話面板寬度"
+    },
+    "sheet": {
+      "back": "返回"
+    }
+  }
+}

@@ -10,8 +10,9 @@
  *   `insertAvatarInTx` (shared by the upload and OIDC forms), `replaceOidcAvatarInTx` (only in the branch that replaces the original
  *   image; with no candidate found it calls `insertAvatarInTx` instead) and `updateAvatarDisplayInTx`; `selectAvatarInTx` and
  *   `deleteAvatarInTx` (usage only shrinks or stays) don't call it. quota.ts has exactly one declaration and no calls; other files none.
- * - `pg_advisory` appears only in quota.ts, the folder structure lock folders/tx/lock.ts and the per-user lock on saved AI actions
- *   ai/tx/personal-actions.ts (key prefixes `knotebook.storage:`, `knotebook.folders:` and `personal-ai-actions:` differ, so the key spaces don't overlap).
+ * - `pg_advisory` appears only in quota.ts, the folder structure lock folders/tx/lock.ts, the per-user lock on saved AI actions
+ *   ai/tx/personal-actions.ts and the per-user lock on AI chat conversations ai/chat/tx/conversations.ts (key prefixes `knotebook.storage:`,
+ *   `knotebook.folders:`, `personal-ai-actions:` and `ai-conversations:` differ, so the key spaces don't overlap).
  * - The `tx.execute(` call in quota.ts that takes the lock does not contain `sum(`; the SUM query comes after it, as separate statements.
  * - In the whitelisted files `assertSpaceRoomInTx(` precedes `writeSlugInTx(` / `insertNoteWithAutoSlug(` in the same function (the
  *   space lock before the slug write).
@@ -116,8 +117,8 @@ describe("storage quota structure guard", () => {
     expect(insCallsIn("insertLibraryFileInTx")).toBe(1);
   });
 
-  it("pg_advisory appears only in storage/tx/quota.ts, folders/tx/lock.ts and ai/tx/personal-actions.ts (different key prefixes)", () => {
-    expect(files.filter(p => /pg_advisory/.test(code(p))).map(rel).sort()).toEqual(["ai/tx/personal-actions.ts", "folders/tx/lock.ts", "storage/tx/quota.ts"]);
+  it("pg_advisory appears only in storage/tx/quota.ts, folders/tx/lock.ts, ai/tx/personal-actions.ts and ai/chat/tx/conversations.ts (different key prefixes)", () => {
+    expect(files.filter(p => /pg_advisory/.test(code(p))).map(rel).sort()).toEqual(["ai/chat/tx/conversations.ts", "ai/tx/personal-actions.ts", "folders/tx/lock.ts", "storage/tx/quota.ts"]);
   });
 
   it("quota.ts: the lock-taking tx.execute( does not contain sum(; a SUM query follows separately", () => {

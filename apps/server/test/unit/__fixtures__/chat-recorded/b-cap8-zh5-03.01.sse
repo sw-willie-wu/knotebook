@@ -1,0 +1,20 @@
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"Now formulate","reasoning_content":"Now formulate"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" 5 sections","reasoning_content":" 5 sections"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" each 3 bullet","reasoning_content":" each 3 bullet"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"12: (","reasoning_content":"12: ("}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"6+","reasoning_content":"6+"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"9+","reasoning_content":"9+"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{}}],"usage":{"completion_tokens":0,"prompt_tokens":0,"total_tokens":0,"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

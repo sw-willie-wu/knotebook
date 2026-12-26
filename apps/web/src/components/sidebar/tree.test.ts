@@ -168,6 +168,11 @@ describe("buildTabNodes", () => {
     expect(groups.length).toBeGreaterThan(0);
     expect(buildTabNodes("trash", notes, groups, EMPTY_FOLDER_INDEX)).toEqual([]);
   });
+
+  it("chat -> [] (it does not hit the group fallback)", () => {
+    expect(groups.length).toBeGreaterThan(0);
+    expect(buildTabNodes("chat", notes, groups, EMPTY_FOLDER_INDEX)).toEqual([]);
+  });
 });
 
 describe("favoriteNotes / buildTabNodes(favorites)", () => {

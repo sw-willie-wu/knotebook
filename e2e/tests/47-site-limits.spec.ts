@@ -61,3 +61,30 @@ test("47-1 parse timeout: changing to 5 seconds persists after reload, the newes
   await page.reload();
   await expect(input).toHaveValue("10");
 });
+
+test("47-2 the longest AI chat unit words fit their cell and stay inside the row, at 1280 and at 390 wide", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await page.goto("/");
+  const dialog = await openSiteAdmin(page);
+  await adminNav(page, "Site limits");
+
+  const cases = [
+    ["Conversations per person", "conversations"],
+    ["Messages per conversation", "messages"],
+  ] as const;
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const [label, unit] of cases) {
+      const row = dialog.getByRole("group", { name: label });
+      const cell = row.getByText(unit, { exact: true });
+      await cell.scrollIntoViewIfNeeded();
+      const m = await cell.evaluate((el) => {
+        const group = el.closest('[role="group"]')!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, right: box.right, groupRight: group.right };
+      });
+      expect(m.scrollWidth, `${label} at ${width}: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.clientWidth);
+      expect(m.right, `${label} at ${width}: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.groupRight + 0.5);
+    }
+  }
+});

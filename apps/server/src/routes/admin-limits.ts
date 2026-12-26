@@ -6,7 +6,7 @@ import { sendInvalidBody } from "../auth/admin-provider-input.js";
 import type { Db } from "../db/index.js";
 import { siteLimitChanges, users } from "../db/schema.js";
 import { sendError } from "../http/errors.js";
-import { LimitLockedError, LimitRangeError, LimitStepError } from "../site-limits/errors.js";
+import { LimitLockedError, LimitRangeError, LimitRelationError, LimitStepError } from "../site-limits/errors.js";
 import type { SiteLimits } from "../site-limits/store.js";
 
 const CHANGES_LIMIT = 50;
@@ -65,6 +65,7 @@ export function adminLimitsRoutes(deps: { db: Db; siteLimits: SiteLimits }) {
       } catch (err) {
         if (err instanceof LimitLockedError) return sendError(reply, 409, "limit_locked_by_env", err.message);
         if (err instanceof LimitRangeError || err instanceof LimitStepError) return sendError(reply, 400, "invalid_body", err.message);
+        if (err instanceof LimitRelationError) return sendError(reply, 409, "limit_relation", err.message);
         throw err;
       }
       return reply.send(await body());

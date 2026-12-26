@@ -1,5 +1,6 @@
 import { AI_SSE_EVENTS, type AiActionDto } from "@knotebook/shared";
 import { api, ApiFail } from "./client";
+import { readSseFrames } from "./sse-frame";
 
 export function fetchAiActions(): Promise<AiActionDto[]> {
   return api<{ actions: AiActionDto[] }>("/api/ai/actions").then((body) => body.actions);
@@ -22,22 +23,6 @@ function parseErrorBody(body: unknown): ApiErrorPayload | null {
   const code = (error as { code?: unknown }).code;
   const message = (error as { message?: unknown }).message;
   return typeof code === "string" && typeof message === "string" ? { code, message } : null;
-}
-
-/** null for frames without an `event:` line (e.g. whitespace keep-alive); callers skip them. */
-function parseSseFrame(frame: string): { event: string; data: unknown } | null {
-  let event = "";
-  let dataLine = "";
-  for (const line of frame.split("\n")) {
-    if (line.startsWith("event:")) event = line.slice(6).trim();
-    else if (line.startsWith("data:")) dataLine = line.slice(5).trim();
-  }
-  if (!event) return null;
-  try {
-    return { event, data: JSON.parse(dataLine || "{}") };
-  } catch {
-    return null;
-  }
 }
 
 /** Not `api()`: a 2xx response is an event stream. Sets what `api()` would: `Content-Type: application/json`
@@ -84,34 +69,22 @@ export async function streamAiAction(
   // Defensive: the server always sends a stream body.
   if (!reader) return;
 
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) return; // closed without a `done` event: treated as a normal end, not an error
-    buffer += decoder.decode(value, { stream: true });
-
-    let separatorIndex: number;
-    while ((separatorIndex = buffer.indexOf("\n\n")) !== -1) {
-      const frame = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
-      const parsed = parseSseFrame(frame);
-      if (!parsed) continue;
-
-      if (parsed.event === AI_SSE_EVENTS.delta) {
-        const payload = parsed.data as { text?: unknown };
-        if (typeof payload.text === "string") opts.onDelta(payload.text);
-      } else if (parsed.event === AI_SSE_EVENTS.done) {
-        return;
-      } else if (parsed.event === AI_SSE_EVENTS.error) {
-        const payload = parsed.data as { code?: unknown; message?: unknown };
-        throw new ApiFail(
-          200,
-          typeof payload.code === "string" ? payload.code : "internal",
-          typeof payload.message === "string" ? payload.message : "AI stream error",
-        );
-      }
+  // Closed without a `done` event: treated as a normal end, not an error.
+  await readSseFrames(reader, (frame) => {
+    if (frame.event === AI_SSE_EVENTS.delta) {
+      const payload = frame.data as { text?: unknown };
+      if (typeof payload.text === "string") opts.onDelta(payload.text);
+      return false;
     }
-  }
+    if (frame.event === AI_SSE_EVENTS.done) return true;
+    if (frame.event === AI_SSE_EVENTS.error) {
+      const payload = frame.data as { code?: unknown; message?: unknown };
+      throw new ApiFail(
+        200,
+        typeof payload.code === "string" ? payload.code : "internal",
+        typeof payload.message === "string" ? payload.message : "AI stream error",
+      );
+    }
+    return false;
+  });
 }

@@ -21,6 +21,23 @@ export function isSiteLimitKey(key: string): key is SiteLimitKey {
   return Object.prototype.hasOwnProperty.call(SITE_LIMITS, key);
 }
 
+const CHAT_UNITS: Partial<Record<SiteLimitKey, "steps" | "reads" | "characters" | "notes" | "conversations" | "messages" | "items">> = {
+  rateAiChat: "steps",
+  aiChatMaxSteps: "steps",
+  aiChatMaxToolCalls: "reads",
+  aiChatQuestionChars: "characters",
+  aiChatStepTextChars: "characters",
+  aiChatHistoryChars: "characters",
+  aiChatToolResultChars: "characters",
+  aiChatListChars: "characters",
+  aiChatReferencesListChars: "characters",
+  aiChatSearchLimit: "notes",
+  aiChatListNotesLimit: "notes",
+  aiChatConversationsPerUser: "conversations",
+  aiChatMessagesPerConversation: "messages",
+  aiChatReferencesPerConversation: "items",
+};
+
 /** Unit names shown without a number (e.g. beside an empty input) use the plural form. */
 const UNIT_PLURAL_COUNT = 2;
 
@@ -31,6 +48,8 @@ export function inputUnitLabel(t: TFunction, key: SiteLimitKey, count: number = 
   if (key === "apiTokensPerUser") return t("admin.limits.units.tokens", { count });
   if (key === "extractMaxPages") return t("admin.limits.units.pages", { count });
   if (key === "extractTextMaxChars") return t("admin.limits.units.characters", { count });
+  const chatUnit = CHAT_UNITS[key];
+  if (chatUnit !== undefined) return t(`admin.limits.units.${chatUnit}`, { count });
   return t(`admin.limits.units.${siteLimitDef(key).input.unit}`, { count });
 }
 
@@ -181,7 +200,7 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
             onChange={(event) => onDraft(event.target.value)}
             className={showUnit ? "w-28" : "w-40"}
           />
-          {showUnit && <span className="w-16 text-sm text-muted-foreground">{inputUnitLabel(t, key, unitCount(value, placeholder))}</span>}
+          {showUnit && <span className="min-w-16 text-sm text-muted-foreground">{inputUnitLabel(t, key, unitCount(value, placeholder))}</span>}
         </div>
       </div>
       <p id={hintId} className="text-xs text-muted-foreground">

@@ -150,7 +150,7 @@ function PickerShell({
   );
 }
 
-export function NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwner, "useAdd" | "noteCandidates">; onClose: () => void }) {
+export function NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwner, "useAdd" | "noteCandidates" | "pickNotesLabel">; onClose: () => void }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS);
@@ -166,7 +166,7 @@ export function NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwn
   const status = candidates.isError ? "error" : candidates.data === undefined ? "loading" : "ready";
   return (
     <PickerShell
-      title={t("references.pickNotes")}
+      title={owner.pickNotesLabel ?? t("references.pickNotes")}
       query={query}
       onQuery={setQuery}
       rows={rows}

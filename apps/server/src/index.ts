@@ -177,6 +177,7 @@ async function main(): Promise<void> {
       startVersionJobs: true,
       startTrashPurge: true,
       startNotificationPurge: true,
+      startAiChatPurge: true,
       startOrphanSweep: true,
       startExtraction: config.extractor !== null,
       ...(config.testHooks ? { versionAutoScanIntervalMs: 1000 } : {}),

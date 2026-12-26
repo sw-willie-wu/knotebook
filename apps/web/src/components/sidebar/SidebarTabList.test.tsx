@@ -9,9 +9,9 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function renderList() {
+function renderList(chatEnabled?: boolean) {
   return render(
-    <SidebarTabProvider>
+    <SidebarTabProvider chatEnabled={chatEnabled}>
       <SidebarTabList idBase="x" />
     </SidebarTabProvider>,
   );
@@ -166,6 +166,69 @@ describe("SidebarTabList", () => {
     }
   });
 
+  it("chat off: six tabs and no chat tab; chat on: seven, with chat between shared and trash", () => {
+    const off = renderList(false);
+    expect(screen.getAllByRole("tab").map((tab) => tab.id)).toEqual(TAB_IDS.map((id) => `x-tab-${id}`));
+    off.unmount();
+    renderList(true);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.id)).toEqual(["recent", "favorites", "myNotes", "workspace", "shared", "chat", "trash"].map((id) => `x-tab-${id}`));
+    const chat = screen.getByRole("tab", { name: "Chat" });
+    expect(chat).toHaveAttribute("title", "Chat");
+    expect(chat).toHaveAttribute("aria-selected", "false");
+    expect(chat).toHaveAttribute("aria-controls", "x-panel");
+    expect(chat.tabIndex).toBe(-1);
+    expect(chat.querySelector("svg")).toHaveAttribute("data-icon", "messages-square");
+  });
+
+  it("keyboard with chat off: arrows step from Shared to Trash and back, skipping the hidden chat tab", () => {
+    renderList(false);
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    fireEvent.click(tab("Shared with me"));
+    expect(fireEvent.keyDown(tab("Shared with me"), { key: "ArrowRight" })).toBe(false);
+    expect(tab("Trash")).toHaveAttribute("aria-selected", "true");
+    expect(tab("Trash")).toHaveFocus();
+    expect(fireEvent.keyDown(tab("Trash"), { key: "ArrowLeft" })).toBe(false);
+    expect(tab("Shared with me")).toHaveAttribute("aria-selected", "true");
+    expect(tab("Shared with me")).toHaveFocus();
+    expect(fireEvent.keyDown(tab("Shared with me"), { key: "End" })).toBe(false);
+    expect(tab("Trash")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keyboard with chat on: arrows go through the chat tab; Home and End reach the first and last of the seven", () => {
+    renderList(true);
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    fireEvent.click(tab("Shared with me"));
+    expect(fireEvent.keyDown(tab("Shared with me"), { key: "ArrowRight" })).toBe(false);
+    expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+    expect(tab("Chat")).toHaveFocus();
+    expect(tab("Chat").tabIndex).toBe(0);
+    expect(localStorage.getItem("sidebar.tab")).toBe("chat");
+    expect(fireEvent.keyDown(tab("Chat"), { key: "ArrowRight" })).toBe(false);
+    expect(tab("Trash")).toHaveFocus();
+    expect(fireEvent.keyDown(tab("Trash"), { key: "ArrowLeft" })).toBe(false);
+    expect(tab("Chat")).toHaveFocus();
+    expect(fireEvent.keyDown(tab("Chat"), { key: "Home" })).toBe(false);
+    expect(tab("Recent")).toHaveFocus();
+    expect(fireEvent.keyDown(tab("Recent"), { key: "ArrowLeft" })).toBe(false);
+    expect(tab("Trash")).toHaveFocus();
+    expect(fireEvent.keyDown(tab("Trash"), { key: "End" })).toBe(false);
+    expect(tab("Trash")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("a remembered chat tab while the status is unknown: no tab is selected but the first one still takes Tab focus", () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    renderList(undefined);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.filter((tab) => tab.getAttribute("aria-selected") === "true")).toHaveLength(0);
+    expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[0]]);
+  });
+
+  it("header actions: the chat tab has only the new-chat action", () => {
+    expect(tabSpec("chat").actions).toEqual(["newChat"]);
+    expect(tabSpec("chat").labelKey).toBe("sidebar.chat");
+  });
+
   it("zh-TW: tablist and tab names", async () => {
     await i18n.changeLanguage("zh-TW");
     renderList();
@@ -178,5 +241,11 @@ describe("SidebarTabList", () => {
       "與我共享",
       "垃圾桶",
     ]);
+  });
+
+  it("zh-TW: the chat tab's name", async () => {
+    await i18n.changeLanguage("zh-TW");
+    renderList(true);
+    expect(screen.getByRole("tab", { name: "對話" })).toHaveAttribute("title", "對話");
   });
 });

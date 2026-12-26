@@ -1,0 +1,8 @@
+{
+ "responses": [
+  {
+   "status": 400,
+   "contentType": "application/json; charset=utf-8"
+  }
+ ]
+}

@@ -4,3 +4,7 @@
 # Shell scripts run under bash (Git Bash and WSL): keep them LF on every checkout.
 *.sh text eol=lf
 .nvmrc text eol=lf
+
+# Chat SSE fixtures are split into events on "\n\n" and cut at byte offsets: keep them LF on every checkout.
+/apps/server/test/unit/__fixtures__/chat-sse/** text eol=lf
+/apps/server/test/unit/__fixtures__/chat-recorded/** text eol=lf

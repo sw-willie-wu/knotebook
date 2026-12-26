@@ -45,26 +45,78 @@ export function truncateBody(text: string): string {
   return text.length > MAX_LOGGED_BODY_CHARS ? `${text.slice(0, MAX_LOGGED_BODY_CHARS)}...(truncated)` : text;
 }
 
-async function* readSseLines(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+export const SSE_LINE_MAX_CHARS = 1_048_576;
+export const UPSTREAM_RESPONSE_MAX_BYTES = 4_194_304;
+// Quick actions forward each delta instead of keeping it, so this cap only has to end a stream that never stops; at about 220 bytes per streamed token, 4 MiB would cut off a long reasoning-model answer.
+export const QUICK_AI_RESPONSE_MAX_BYTES = 67_108_864;
+
+export class UpstreamLineTooLongError extends Error {
+  constructor() {
+    super("upstream SSE line too long");
+    this.name = "UpstreamLineTooLongError";
+  }
+}
+
+export class UpstreamResponseTooLargeError extends Error {
+  constructor() {
+    super("upstream response too large");
+    this.name = "UpstreamResponseTooLargeError";
+  }
+}
+
+export async function* readBoundedSseLines(body: ReadableStream<Uint8Array>, onRead?: () => void, maxBytes = UPSTREAM_RESPONSE_MAX_BYTES): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let bytes = 0;
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      bytes += value.byteLength;
+      if (bytes > maxBytes) throw new UpstreamResponseTooLargeError();
+      onRead?.();
+      const text = decoder.decode(value, { stream: true });
+      buffer += text;
+      // Only the new text can hold the next newline; rescanning the whole pending line on every read is quadratic when an upstream trickles one long line.
+      if (!text.includes("\n")) {
+        if (buffer.length > SSE_LINE_MAX_CHARS) throw new UpstreamLineTooLongError();
+        continue;
+      }
       let newlineIndex: number;
       while ((newlineIndex = buffer.indexOf("\n")) !== -1) {
         const rawLine = buffer.slice(0, newlineIndex);
         buffer = buffer.slice(newlineIndex + 1);
+        if (rawLine.length > SSE_LINE_MAX_CHARS) throw new UpstreamLineTooLongError();
         yield rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
       }
+      if (buffer.length > SSE_LINE_MAX_CHARS) throw new UpstreamLineTooLongError();
     }
+    buffer += decoder.decode();
     if (buffer.length > 0) yield buffer;
   } finally {
     reader.releaseLock();
   }
+}
+
+/** Reads only a little past the log cap, then cancels: an upstream must not make the server buffer an unbounded error body. */
+export async function readErrorBody(res: Response): Promise<string> {
+  if (res.body === null) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    while (text.length <= MAX_LOGGED_BODY_CHARS) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    // Keep what arrived; the status is what the caller acts on.
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  return truncateBody(text);
 }
 
 interface OpenAiCompatibleOpts {
@@ -108,14 +160,13 @@ export function streamOpenAiCompatible(opts: OpenAiCompatibleOpts): UpstreamHand
       });
 
       if (!res.ok) {
-        const bodyText = await res.text().catch(() => "");
-        throw new UpstreamError(res.status, truncateBody(bodyText));
+        throw new UpstreamError(res.status, await readErrorBody(res));
       }
       if (res.body === null) {
         throw new UpstreamError(res.status);
       }
 
-      for await (const line of readSseLines(res.body)) {
+      for await (const line of readBoundedSseLines(res.body, undefined, QUICK_AI_RESPONSE_MAX_BYTES)) {
         if (!line.startsWith("data:")) continue;
         const payload = line.slice("data:".length).trim();
         if (payload.length === 0) continue;
@@ -136,6 +187,154 @@ export function streamOpenAiCompatible(opts: OpenAiCompatibleOpts): UpstreamHand
   }
 
   return { stream: generate(), abort: () => controller.abort() };
+}
+
+export type ChatReasoningField = "reasoning_content" | "reasoning";
+export interface ChatToolCallWire {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+export type ChatWireMessage =
+  | { role: "system"; content: string }
+  | { role: "user"; content: string }
+  | ({ role: "assistant"; content: string | null; tool_calls?: ChatToolCallWire[] } & Partial<Record<ChatReasoningField, string>>)
+  | { role: "tool"; tool_call_id: string; content: string };
+export interface ChatToolDef {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+export interface ChatStepCall {
+  id: string;
+  name: string;
+  argsText: string;
+}
+export interface ChatStepResult {
+  text: string;
+  calls: ChatStepCall[];
+  finishReason: string | null;
+  reasoning: { field: ChatReasoningField; text: string } | null;
+}
+export interface ChatStepOpts {
+  baseUrl: string;
+  apiKey?: string;
+  body: string;
+  step: number;
+  signal: AbortSignal;
+  maxBytes?: number;
+  onText(text: string): void;
+  onToolCall(): void;
+  onActivity(): void;
+}
+
+interface OpenAiChatChunk {
+  choices?: Array<{ finish_reason?: unknown; delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; tool_calls?: unknown } }>;
+  error?: unknown;
+}
+interface RawToolCallDelta {
+  index?: unknown;
+  id?: unknown;
+  function?: { name?: unknown; arguments?: unknown };
+}
+
+export function buildChatRequestBody(o: { model: string; messages: readonly ChatWireMessage[]; tools?: readonly ChatToolDef[] }): string {
+  return JSON.stringify({
+    model: o.model,
+    stream: true,
+    messages: o.messages,
+    ...(o.tools && o.tools.length > 0 ? { tools: o.tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
+  });
+}
+
+export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
+  const controller = new AbortController();
+  const onAbort = (): void => controller.abort();
+  if (o.signal.aborted) controller.abort();
+  else o.signal.addEventListener("abort", onAbort);
+  try {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (o.apiKey !== undefined) headers.authorization = `Bearer ${o.apiKey}`;
+    const res = await fetch(`${o.baseUrl}/chat/completions`, { method: "POST", headers, body: o.body, signal: controller.signal, redirect: "manual" });
+    if (!res.ok) throw new UpstreamError(res.status, await readErrorBody(res));
+    if (res.body === null) throw new UpstreamError(res.status);
+
+    let text = "";
+    let reasoningText = "";
+    let sawReasoningContent = false;
+    let finishReason: string | null = null;
+    const calls: Array<{ id?: string; name: string; args: string }> = [];
+    const slotByIndex = new Map<number, number>();
+    for await (const line of readBoundedSseLines(res.body, undefined, o.maxBytes)) {
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice("data:".length).trim();
+      o.onActivity();
+      if (payload.length === 0) continue;
+      if (payload === "[DONE]") break;
+      let chunk: OpenAiChatChunk | null;
+      try {
+        chunk = JSON.parse(payload) as OpenAiChatChunk | null;
+      } catch {
+        continue;
+      }
+      // Gateways can report a failure inside a 200 stream, some alongside a choices entry whose finish reason is "error".
+      if (chunk !== null && typeof chunk === "object" && chunk.error != null) throw new UpstreamError(res.status, truncateBody(payload));
+      const choice = chunk?.choices?.[0];
+      if (!choice) continue;
+      if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+      const delta = choice.delta ?? {};
+      // Some servers send the same thinking text in both fields; reading both would double it.
+      if (typeof delta.reasoning_content === "string") {
+        sawReasoningContent = true;
+        reasoningText += delta.reasoning_content;
+      } else if (typeof delta.reasoning === "string") {
+        reasoningText += delta.reasoning;
+      }
+      if (typeof delta.content === "string" && delta.content.length > 0) {
+        text += delta.content;
+        o.onText(delta.content);
+      }
+      for (const raw of Array.isArray(delta.tool_calls) ? (delta.tool_calls as RawToolCallDelta[]) : []) {
+        if (raw === null || typeof raw !== "object") continue;
+        if (calls.length === 0) o.onToolCall();
+        const name = typeof raw.function?.name === "string" ? raw.function.name : "";
+        const id = typeof raw.id === "string" && raw.id !== "" ? raw.id : undefined;
+        let slot = typeof raw.index === "number" ? slotByIndex.get(raw.index) : calls.length > 0 && name === "" && id === undefined ? calls.length - 1 : undefined;
+        if (slot === undefined) {
+          calls.push({ id, name, args: "" });
+          slot = calls.length - 1;
+          if (typeof raw.index === "number") slotByIndex.set(raw.index, slot);
+        } else if (name !== "" && calls[slot]!.name === "") {
+          calls[slot]!.name = name;
+        }
+        const a = raw.function?.arguments;
+        if (typeof a === "string") calls[slot]!.args += a;
+        else if (a !== null && typeof a === "object") calls[slot]!.args += JSON.stringify(a);
+      }
+    }
+    // The same ids go into the echoed assistant message and the tool results, so the next request stays consistent.
+    const seen = new Set<string>();
+    const out: ChatStepCall[] = calls.map((call, i) => {
+      let id = call.id ?? `call_${o.step}_${i}`;
+      if (seen.has(id)) {
+        let k = i;
+        while (seen.has(`${id}_${k}`)) k++;
+        id = `${id}_${k}`;
+      }
+      seen.add(id);
+      return { id, name: call.name, argsText: call.args === "" ? "{}" : call.args };
+    });
+    return {
+      text,
+      calls: out,
+      finishReason,
+      reasoning: reasoningText === "" ? null : { field: sawReasoningContent ? "reasoning_content" : "reasoning", text: reasoningText },
+    };
+  } finally {
+    o.signal.removeEventListener("abort", onAbort);
+    // This abort is what closes the connection: the reader releases its lock without cancelling the body, and some servers keep the connection open after [DONE].
+    controller.abort();
+  }
 }
 
 interface AnthropicOpts {

@@ -1,0 +1,155 @@
+import { memo, useCallback, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate } from "react-router";
+import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus } from "@knotebook/shared";
+import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
+import { isPlainLeftClick, useWikilinkActivate, type WikilinkClickTarget } from "@/components/wikilink/useWikilinkClick";
+import { BlockAnchorContext } from "@/hooks/block-anchor-context";
+import { copyText } from "@/lib/clipboard";
+import { sameNoteId } from "@/lib/note-id";
+import type { OpenChatState } from "@/lib/note-page-controls";
+import { ChatMarkdown } from "./ChatMarkdown";
+import { ChatText } from "./ChatText";
+import { copyChatText } from "./chat-text";
+import { endSentence } from "./end-text";
+import { useAnswerTree } from "./use-answer-tree";
+
+export const ChatQuestion = memo(function ChatQuestion({ text }: { text: string }) {
+  return (
+    <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]">{text}</div>
+  );
+});
+
+interface ChatAnswerProps {
+  text: string;
+  status: ChatMessageStatus | null;
+  code?: ChatEndCode;
+  sources: ChatMessageDto["sources"];
+  unavailableSources: number;
+  streaming: boolean;
+  /** The step rows of a question asked in this tab; answers read from the server have none. */
+  steps?: ReactNode;
+  /** Navigation state for the answer's links to other notes. */
+  linkState?: OpenChatState;
+}
+
+/**
+ * A link to the note being viewed goes through the wikilink same-note path: navigating to `/notes/<id>` would leave the
+ * note's canonical URL and remount the editor and the panel beside it.
+ */
+function useNoteLinks(linkState: OpenChatState | undefined) {
+  const navigate = useNavigate();
+  const activate = useWikilinkActivate();
+  const { currentNoteId } = useContext(BlockAnchorContext);
+  const currentNoteTarget = useCallback(
+    (href: string): WikilinkClickTarget | null => {
+      if (currentNoteId === null) return null;
+      const parsed = parseSiteNoteHref(href, window.location.origin);
+      if (parsed?.path.kind !== "ref" || !sameNoteId(parsed.path.ref, currentNoteId)) return null;
+      return { href, targetNoteId: parsed.path.ref, anchorBlockId: parsed.anchorBlockId, broken: false };
+    },
+    [currentNoteId],
+  );
+  const openLink = useCallback(
+    (href: string) => {
+      const target = currentNoteTarget(href);
+      if (target !== null) activate(target);
+      else void navigate(href, { state: linkState });
+    },
+    [activate, currentNoteTarget, linkState, navigate],
+  );
+  const onSourceClick = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+      if (!isPlainLeftClick(event)) return;
+      const target = currentNoteTarget(href);
+      if (target === null) return;
+      event.preventDefault();
+      activate(target);
+    },
+    [activate, currentNoteTarget],
+  );
+  return { onNavigate: linkState === undefined && currentNoteId === null ? undefined : openLink, onSourceClick };
+}
+
+function sourceTitle(title: string, t: TFunction): string {
+  // Same test as a Markdown label in an answer: a title of only spaces and format characters would be a link with nothing to click.
+  return title.replace(/[\s\p{Cf}]/gu, "") === "" ? t("note.titlePlaceholder") : title;
+}
+
+const NO_TITLES: ReadonlyMap<string, string> = new Map();
+
+export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, streaming, steps, linkState }: ChatAnswerProps) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const { onNavigate, onSourceClick } = useNoteLinks(linkState);
+  const hasText = text.trim() !== "";
+  const tree = useAnswerTree(text, streaming);
+  // While an answer streams, the caller passes a new empty list on every delta: a shared empty map keeps the blocks' memo working.
+  const noteTitles = useMemo(
+    () => (sources.length === 0 ? NO_TITLES : new Map(sources.map((s) => [s.noteId.toLowerCase(), sourceTitle(s.title, t)]))),
+    [sources, t],
+  );
+  const sentence = status !== null && status !== "complete" ? endSentence(code, text, t) : null;
+  const statusWord = status === "stopped" ? t("chat.answer.stopped") : status === "error" && sentence === null ? t("chat.answer.error") : null;
+
+  const copy = async () => {
+    if (await copyText(copyChatText(text, window.location.origin))) {
+      setCopied(true);
+      toast({ title: t("chat.copy.done") });
+    } else {
+      toast({ title: t("note.blockCopy.failed"), variant: "destructive" });
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      {steps}
+      {hasText && <p className="text-xs text-muted-foreground">{t("chat.answer.label")}</p>}
+      {text !== "" &&
+        (tree === null ? (
+          <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} noteTitles={noteTitles} />
+        ) : (
+          <div className="text-sm leading-relaxed">
+            <ChatMarkdown tree={tree} onNavigate={onNavigate} noteTitles={noteTitles} />
+          </div>
+        ))}
+      {(statusWord !== null || sentence !== null) && (
+        <p className="text-sm text-muted-foreground">
+          {statusWord !== null && <span className="font-medium">{statusWord}</span>}
+          {statusWord !== null && sentence !== null && " "}
+          {sentence}
+        </p>
+      )}
+      {!streaming && hasText && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => void copy()}>
+            {t("chat.copy.button")}
+          </Button>
+          {copied && <p className="text-xs text-muted-foreground">{t("chat.copy.pasteRulesHint")}</p>}
+        </div>
+      )}
+      {(sources.length > 0 || unavailableSources > 0) && (
+        <div className="text-xs text-muted-foreground">
+          <p>{t("chat.answer.read")}</p>
+          {sources.length > 0 && (
+            <ul className="mt-1 space-y-0.5">
+              {sources.map((source, i) => {
+                const href = wikilinkHref(source.noteId, "");
+                return (
+                  <li key={`${source.noteId}:${i}`}>
+                    <Link to={href} state={linkState} onClick={(e) => onSourceClick(e, href)} className="underline underline-offset-2">
+                      <bdi>{sourceTitle(source.title, t)}</bdi>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {unavailableSources > 0 && <p className="mt-1">{t("chat.answer.unavailableSources", { count: unavailableSources })}</p>}
+        </div>
+      )}
+    </div>
+  );
+});

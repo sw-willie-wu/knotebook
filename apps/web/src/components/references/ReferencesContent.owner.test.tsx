@@ -190,3 +190,38 @@ describe("ReferencesContent with a non-note owner", () => {
     expect(within(dialog).getByText(/Search to narrow the list\./)).toBeInTheDocument();
   });
 });
+
+describe("ReferencesContent: a line under a category's header", () => {
+  const notes = { file: "Files go to the library.", link: "Links are not opened." };
+  const threeKinds = (over: Partial<ReferencesOwner> = {}) =>
+    fakeOwner({ kinds: ["note", "file", "link"], list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false }, ...over });
+  const category = (kind: string) => screen.getByTestId(`references-category-${kind}`);
+  const toggleOf = (kind: string) => within(category(kind)).getAllByRole("button").find((b) => b.hasAttribute("aria-expanded"))!;
+
+  it("shows the owner's line under its category while the category is expanded", () => {
+    renderContent(threeKinds({ categoryNotes: { link: notes.link } }));
+    expect(within(category("link")).getByText(notes.link)).toBeInTheDocument();
+    fireEvent.click(toggleOf("link"));
+    expect(within(category("link")).queryByText(notes.link)).toBeNull();
+    fireEvent.click(toggleOf("link"));
+    expect(within(category("link")).getByText(notes.link)).toBeInTheDocument();
+    expect(within(category("note")).queryByText(notes.link)).toBeNull();
+  });
+
+  it("the line comes before the upload rows", async () => {
+    const owner = threeKinds({ categoryNotes: { file: notes.file }, upload: { send: vi.fn(() => new Promise(() => {})), onUploaded: vi.fn(), precheckCtx: () => Promise.resolve({ roomBytes: null }) } });
+    renderContent(owner);
+    fireEvent.change(screen.getByTestId("references-file-input"), { target: { files: [new File(["%PDF"], "plan.pdf", { type: "application/pdf" })] } });
+    const uploads = await within(category("file")).findByRole("list", { name: "Upload" });
+    const line = within(category("file")).getByText(notes.file);
+    expect(line.compareDocumentPosition(uploads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("an owner with no lines draws no extra paragraph in any category", () => {
+    renderContent(threeKinds());
+    const paragraphs = (kind: string) => Array.from(category(kind).querySelectorAll("p")).map((p) => p.textContent);
+    expect(paragraphs("note")).toEqual([]);
+    expect(paragraphs("file")).toEqual([]);
+    expect(paragraphs("link")).toEqual([i18n.t("references.emptyCategory")]);
+  });
+});

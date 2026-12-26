@@ -1,0 +1,20 @@
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{"reasoning_content":"","reasoning":""}}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{"reasoning_content":"My","reasoning":"My"}}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{"reasoning_content":" section","reasoning":" section"}}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{"reasoning_content":" that","reasoning":" that"}}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{"reasoning_content":" exact","reasoning":" exact"}}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{"reasoning_content":".\n\n","reasoning":".\n\n"}}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"model":"recorded-model-a","choices":[{"index":0,"delta":{}}],"usage":{"completion_tokens":0,"prompt_tokens":0,"total_tokens":0,"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

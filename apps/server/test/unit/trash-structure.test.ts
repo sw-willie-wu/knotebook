@@ -90,6 +90,7 @@ type Disposition = { excludes?: number; trashOnly?: number; includes?: number; w
 
 // `excludes`: carries `deleted_at IS NULL`, or its result always passes the gate that hides trashed notes; `trashOnly`: looks only at the trash; `includes`: deliberately ignores state (with a reason); `write`: `UPDATE` / `DELETE` / write CTE whose statement carries `deleted_at IS NULL` or is protected by an earlier conditioned `FOR UPDATE` in the same transaction.
 const REGISTRY: Record<string, Disposition> = {
+  "ai/chat/executor.ts": { excludes: 1 },
   "collab/server.ts": { includes: 1, why: "last-edited stamp is written even for a trashed note" },
   "collab/store.ts": { includes: 1, why: "links_clock clamp on load, unrelated to whether the note is live" },
   // excludes: scanRound (scanDue).

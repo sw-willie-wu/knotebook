@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { VERSION_DAYS_MAX, type ContentSettingsDto, type FrameScriptsPolicy, type NotificationSettingsDto, type TrashSettingsDto, type VersionSettingsDto } from "@knotebook/shared";
+import { VERSION_DAYS_MAX, type AiChatSettingsDto, type ContentSettingsDto, type FrameScriptsPolicy, type NotificationSettingsDto, type TrashSettingsDto, type VersionSettingsDto } from "@knotebook/shared";
 import type { Tx } from "../../db/tx.js";
 import { authProviders, siteSettings } from "../../db/schema.js";
 import { TxAbort } from "../../http/tx-abort.js";
@@ -130,4 +130,19 @@ export async function updateNotificationSettingsInTx(tx: Tx, input: { retentionD
     .set({ notificationRetentionDays: input.retentionDays, updatedAt: sql`now()` })
     .where(eq(siteSettings.singleton, true));
   return { retentionDays: input.retentionDays };
+}
+
+/** The route validates the range (CHECK `site_settings_ai_chat_retention_chk` is the backstop); `null` keeps conversations forever; only later cleanup rounds are affected. */
+export async function updateAiChatSettingsInTx(tx: Tx, input: { enabled?: boolean; retentionDays?: number | null }): Promise<AiChatSettingsDto> {
+  await lockSiteSettingsInTx(tx);
+  const [row] = await tx
+    .update(siteSettings)
+    .set({
+      ...(input.enabled !== undefined ? { aiChatEnabled: input.enabled } : {}),
+      ...(input.retentionDays !== undefined ? { aiChatRetentionDays: input.retentionDays } : {}),
+      updatedAt: sql`now()`,
+    })
+    .where(eq(siteSettings.singleton, true))
+    .returning({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays });
+  return row!;
 }

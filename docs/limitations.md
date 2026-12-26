@@ -68,6 +68,8 @@ These are the limitations to know before you deploy Knotebook or trust it with y
 
 - **AI quick actions can change formatting, and long Anthropic answers can be cut off.** The selection travels to the provider as Markdown and back, so formatting that doesn't survive that can be altered. Anthropic responses stop at 4096 output tokens with no error. See [AI quick actions round-trip your note content through Markdown](./known-limitations/ai.md) and [Anthropic responses are capped at 4096 output tokens](./known-limitations/ai.md).
 
+- **When AI chat is on, what it reads goes to the AI provider.** Chat reads, as the person asking, any note they can read, including notes others shared with them and group notes, and the library files those notes reference and the files from their personal library they add to a conversation, and sends what it reads to the provider the site admin set up; it is off until a site admin turns it on. See [AI quick actions](./ai.md).
+
 ## Sharing and groups
 
 - **A public link publishes the note's whole collaborative document.** The public page's data is the note's full editing state, which includes collaboration internals and can include traces of edit history, not only the text shown. See [A public share exposes the note's full CRDT state, not just its rendered text](./known-limitations/public-pages.md).

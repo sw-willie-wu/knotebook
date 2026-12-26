@@ -160,5 +160,13 @@ export const ERROR_CODES = [
   "ocr_unavailable",
   // An attachment whose text is not (yet) available to read: still queued, failed, or of a type the extractor refuses.
   "not_extracted",
+  "ai_chat_unavailable",
+  "chat_busy",
+  "conversation_full",
+  "conversation_limit",
+  "chat_reference_limit",
+  // Made by the web app, never sent by the server: a library item was created but adding it to the conversation failed.
+  "chat_reference_not_added",
+  "limit_relation",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

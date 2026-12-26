@@ -69,7 +69,7 @@ export function toolResultWithText<T extends Record<string, unknown>>(
 }
 
 /** Never includes the exception's message. */
-const INTERNAL_MESSAGE = "The server hit an unexpected error handling this tool call.";
+export const INTERNAL_MESSAGE = "The server hit an unexpected error handling this tool call.";
 
 export interface RunToolCtx {
   log: FastifyBaseLogger;

@@ -1,0 +1,10 @@
+: keepalive
+
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"call_e","type":"function","function":{"name":"list_notes","arguments":""}}]},"finish_reason":null}]}
+
+data: not json
+
+data:
+
+data: {"choices":[{"index":0,"delta":{"content":null},"finish_reason":"tool_calls"}]}
+

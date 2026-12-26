@@ -30,6 +30,8 @@ import { isOverlayOpen } from "@/lib/versions-context";
 import { openSettings } from "@/lib/open-settings";
 import { SIDEBAR_SELECT_BUTTON } from "@/lib/sidebar-selection";
 import { useSession } from "@/auth/useSession";
+import { useChatStatus } from "@/api/ai-chat-status";
+import { ChatHolderContext, createChatHolder, useChatHolder } from "@/lib/chat-holder";
 import { SidebarQueryContext, useSidebarQuery } from "@/lib/sidebar-query";
 import { DEFAULT_SIDEBAR_TAB, SidebarTabProvider, useSidebarTabActions, useSidebarTabState, type SidebarTabActions } from "@/lib/sidebar-tab";
 import { registerShellControls } from "@/lib/tour-bridge";
@@ -61,14 +63,15 @@ import { PaneResizeHandle } from "@/components/PaneResizeHandle";
 import { TOUR_TARGET_ATTR, tourTarget } from "@/lib/tour-targets";
 
 const TrashPanel = lazy(() => import("@/components/sidebar/TrashLazy").then((m) => ({ default: m.TrashPanel })));
+const ChatTabPanel = lazy(() => import("@/components/chat/ChatLazy").then((m) => ({ default: m.ChatTabPanel })));
 
-function TrashPanelFallback() {
+function TabPanelFallback({ labelKey }: { labelKey: "sidebar.trash" | "sidebar.chat" }) {
   const { t } = useTranslation();
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className={cn("flex items-center gap-0.5 px-2 pt-3 pb-1", PHONE_LIST_HEADER_STICKY)}>
         <span className="flex h-6 min-w-0 flex-1 items-center px-2 text-[11px] font-semibold tracking-wide text-muted-foreground">
-          <span className="truncate">{t("sidebar.trash")}</span>
+          <span className="truncate">{t(labelKey)}</span>
         </span>
       </div>
       <div className={cn("min-h-0 flex-1 overflow-y-auto px-2", PHONE_LIST_SCROLLER)}>
@@ -78,7 +81,13 @@ function TrashPanelFallback() {
   );
 }
 
+function TrashPanelFallback() {
+  return <TabPanelFallback labelKey="sidebar.trash" />;
+}
 
+function ChatTabFallback() {
+  return <TabPanelFallback labelKey="sidebar.chat" />;
+}
 
 const toggleShortcutLabel = () => (isMacPlatform() ? "⌘\\" : "Ctrl+\\");
 
@@ -145,8 +154,10 @@ function SidebarContent({
   const { t } = useTranslation();
   // separate `useId` per instance so tab/tabpanel ids do not collide
   const idBase = useId();
-  const { tab, selection } = useSidebarTabState();
+  const { tab, tabs, selection } = useSidebarTabState();
   const { updateSelection } = useSidebarTabActions();
+  // The drawer mounts this each time it opens; the shell's own reader keeps the status current.
+  const chatStatus = useChatStatus(useChatHolder().userId, { refetchOnMount: false, retryOnMount: false });
   // Whitespace-only counts as searching (deliberate).
   const { tagTokens, setTagTokens } = useSidebarQuery();
   const searching = query.length > 0 || tagTokens.length > 0;
@@ -269,12 +280,21 @@ function SidebarContent({
           <div
             role="tabpanel"
             id={sidebarPanelId(idBase)}
-            aria-labelledby={sidebarTabId(idBase, tab)}
+            aria-labelledby={tabs.includes(tab) ? sidebarTabId(idBase, tab) : undefined}
+            aria-label={tabs.includes(tab) ? undefined : t("sidebar.chat")}
             // APG: Tab must be able to stop on a panel whose first content element is not focusable.
             tabIndex={0}
             className="flex min-h-0 flex-1 flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            {tab === "trash" ? (
+            {tab === "chat" ? (
+              chatStatus.data?.enabled === true ? (
+                <SidebarLazyBoundary chunk="chat" fallback={<ChatTabFallback />} errorClassName="p-3">
+                  <ChatTabPanel status={chatStatus.data} />
+                </SidebarLazyBoundary>
+              ) : (
+                <ChatTabFallback />
+              )
+            ) : tab === "trash" ? (
               <SidebarLazyBoundary chunk="trash" fallback={<TrashPanelFallback />} errorClassName="p-3">
                 <TrashPanel />
               </SidebarLazyBoundary>
@@ -305,7 +325,7 @@ function SidebarContent({
                   flushSync(() => onSearchOpenChange?.(true));
                   searchRef.current?.focus();
                 }}
-                showNewNote={tab !== "trash"}
+                showNewNote={tab !== "trash" && tab !== "chat"}
                 onCreateNote={() => onCreateNote()}
                 newNotePending={newNotePending}
               />
@@ -349,6 +369,13 @@ export function AppShell({ children, inert }: AppShellProps) {
   const { query, setQuery, clearSearch, claim } = sidebarQuery;
   const { user: sessionUser } = useSession();
   const sessionUserId = sessionUser?.id;
+  // Swapped during render, not in an effect: nothing below may ever run with the previous user's holder.
+  const [chatHolder, setChatHolder] = useState(() => createChatHolder(sessionUserId ?? null));
+  if (chatHolder.userId !== (sessionUserId ?? null)) setChatHolder(createChatHolder(sessionUserId ?? null));
+  useEffect(() => () => chatHolder.abortRunning?.(), [chatHolder]);
+  const chatStatus = useChatStatus(chatHolder.userId);
+  // A failed background refetch keeps the last data and also sets isError; only a status never received counts as off.
+  const chatEnabled = chatStatus.isError && chatStatus.data === undefined ? false : chatStatus.data?.enabled;
   useNotificationLive(sessionUserId);
   useEffect(() => {
     if (sessionUserId !== undefined) claim(sessionUserId); // a different user signed in: clear the previous user's search text
@@ -747,7 +774,8 @@ export function AppShell({ children, inert }: AppShellProps) {
       <PhoneListContext.Provider value={phoneState}>
       <PhoneBrowseContext.Provider value={browseState}>
       <ShortcutsDialogContext.Provider value={shortcutsApi}>
-        <SidebarTabProvider actionsRef={tabActionsRef}>
+        <ChatHolderContext.Provider value={chatHolder}>
+        <SidebarTabProvider actionsRef={tabActionsRef} chatEnabled={chatEnabled}>
           {/* phone: content hugs the screen edge; safe area comes from the edge elements (note header top, floating buttons bottom, `main` left/right) */}
           <div
             inert={inert}
@@ -881,6 +909,7 @@ export function AppShell({ children, inert }: AppShellProps) {
           />
           <AvatarDisplayFiller />
         </SidebarTabProvider>
+        </ChatHolderContext.Provider>
       </ShortcutsDialogContext.Provider>
       </PhoneBrowseContext.Provider>
       </PhoneListContext.Provider>

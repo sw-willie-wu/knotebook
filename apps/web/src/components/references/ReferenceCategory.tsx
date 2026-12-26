@@ -34,7 +34,7 @@ export function ReferenceCategory({
   children,
 }: {
   kind: ReferenceKind;
-  owner: Pick<ReferencesOwner, "fileHref">;
+  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel" | "categoryNotes" | "noteLinkState">;
   rows: NoteReferenceDto[];
   canEdit: boolean;
   isLibraryMember: boolean;
@@ -55,6 +55,7 @@ export function ReferenceCategory({
     </button>
   );
   const icon = "h-4 w-4";
+  const note = owner.categoryNotes?.[kind];
 
   return (
     <section
@@ -81,13 +82,14 @@ export function ReferenceCategory({
           {name}{" "}
           <span className="rounded-full bg-card px-[7px] text-[11px] font-semibold leading-[18px] tracking-normal text-brand-on-soft">{rows.length}</span>
         </button>
-        {canEdit && kind === "note" && button(t("references.pickNotes"), <PickList className={icon} />, actions.onPickNotes)}
+        {canEdit && kind === "note" && button(owner.pickNotesLabel ?? t("references.pickNotes"), <PickList className={icon} />, actions.onPickNotes)}
         {canEdit && kind === "file" && button(t("references.upload"), <UploadTray className={icon} />, actions.onUpload)}
         {canEdit && kind === "link" && button(t("references.addLink"), <Plus aria-hidden="true" className={icon} />, actions.onAddLink)}
         {canEdit && isLibraryMember && kind !== "note" && button(t("references.pickFromLibrary"), <PickList className={icon} />, actions.onPickFromLibrary && (() => actions.onPickFromLibrary!(kind)))}
       </div>
       {!collapsed && (
         <>
+          {note && <p className="py-1 pl-[34px] pr-2 text-[11px] leading-snug text-muted-foreground">{note}</p>}
           {children}
           {rows.length === 0 ? (
             canEdit && <p className="py-1.5 pl-[34px] pr-2 text-[13px] text-muted-foreground">{t("references.emptyCategory")}</p>

@@ -22,6 +22,7 @@ import type { KnowledgeIndexHooks } from "../knowledge/tx/index-write.js";
 import { hasCollabReadTools, hasOpenNotesAsFiles, registerMcpTools } from "../mcp/register.js";
 import { mcpInstructions, MCP_SERVER_NAME, MCP_SERVER_VERSION, versionReadFailed } from "../mcp/server-info.js";
 import { canWriteNotes } from "../mcp/write-scope.js";
+import { buildMcpToolCtx } from "../mcp/session-ctx.js";
 import { sendWebResponse, toWebRequest } from "../mcp/transport.js";
 
 /**
@@ -120,33 +121,17 @@ export function mcpRoutes(deps: McpRouteDeps) {
         { instructions: mcpInstructions(canWrite, filesTool, hasCollabReadTools(deps), authKind === "token") }
       );
       // Identity is bound into the tool closures (tools never read request); registerCapabilities must come after tool registration.
-      registerMcpTools(server, {
-        db: deps.db,
-        collab: deps.collab,
-        notifications: deps.notifications,
-        editing: deps.editing,
-        presence: deps.presence,
-        writes: deps.writes,
-        limiters: deps.limiters,
-        log: request.log,
-        userId: request.user!.id,
-        userHandle: request.user!.handle,
-        tokenId: request.tokenId ?? null,
-        authKind: request.authKind === "session" ? "session" : "token",
-        tokenScope: request.tokenScope ?? null,
-        publicOrigin,
-        hooks: deps.testHooks,
-        groupTestHook: deps.groupTestHook,
-        collabHooks: deps.collabHooks,
-        uploadsDir: deps.uploadsDir,
-        attachmentText: deps.config.extractor === null ? null : { formats: () => app.extraction.status().capabilities?.formats ?? [] },
-        storageLockTimeoutMs: deps.storageLockTimeoutMs,
-        versions: deps.versions,
-        slugUpdateTestHook: deps.slugUpdateTestHook,
-        noteCreateHooks: deps.noteCreateHooks,
-        searchIndexHooks: deps.searchIndexHooks,
-        knowledgeIndexHooks: deps.knowledgeIndexHooks,
-      });
+      registerMcpTools(
+        server,
+        buildMcpToolCtx(app, deps, publicOrigin, {
+          log: request.log,
+          userId: request.user!.id,
+          userHandle: request.user!.handle,
+          tokenId: request.tokenId ?? null,
+          authKind: request.authKind === "session" ? "session" : "token",
+          tokenScope: request.tokenScope ?? null,
+        })
+      );
       server.server.registerCapabilities({ tools: { listChanged: false } });
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       await server.connect(transport);

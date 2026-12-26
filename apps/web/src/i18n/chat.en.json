@@ -1,0 +1,140 @@
+{
+  "chat": {
+    "sidebar": {
+      "newChat": "New chat",
+      "untitled": "New chat",
+      "empty": "No conversations yet. Use New chat above, or Chat beside a note, to start one.",
+      "delete": "Delete conversation",
+      "deleteFor": "Delete ‹{{title}}›",
+      "answering": "Answering…"
+    },
+    "delete": {
+      "title": "Delete this conversation?",
+      "body": "Its questions and answers are deleted; the notes, files and links in its references aren't touched.",
+      "confirm": "Delete"
+    },
+    "page": {
+      "notFound": "Conversation not found.",
+      "off": "AI chat isn't turned on for this site.",
+      "referencesToggle": "References ({{count}})",
+      "referencesToggleLoading": "References",
+      "empty": "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I don't change any note.",
+      "examples": [
+        "Summarise the notes in this conversation's references.",
+        "Which notes mention meeting decisions?",
+        "Compare two of the notes in the references."
+      ]
+    },
+    "references": {
+      "subtitle": "Chat looks at this list at the start of each question. Removing an item only takes it off this conversation.",
+      "pickNotes": "Pick from notes you can read",
+      "filesNote": "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.",
+      "linksNote": "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library."
+    },
+    "input": {
+      "placeholder": "Ask a question…",
+      "send": "Send",
+      "stop": "Stop",
+      "over_one": "{{count}} character over the limit",
+      "over_other": "{{count}} characters over the limit",
+      "sending": "Sending…",
+      "busyIn": "‹{{title}}› is still being answered. Wait for it to finish, or stop it there."
+    },
+    "reason": {
+      "no_model": "AI isn't set up on this site. Ask the site admin.",
+      "anthropic_only": "Chat works only with an OpenAI-compatible model service, and this site's models aren't one. Ask the site admin.",
+      "not_checked": "None of this site's models has passed the chat check. Ask the site admin.",
+      "reading_unavailable": "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin."
+    },
+    "step": {
+      "conversationReferences": "Read this conversation's references: {{parts}}.",
+      "references": "Read the references of ‹{{title}}›: {{parts}}.",
+      "referencesNone": "Read the references of ‹{{title}}›: none.",
+      "part": {
+        "notes_one": "{{count}} note",
+        "notes_other": "{{count}} notes",
+        "files_one": "{{count}} file",
+        "files_other": "{{count}} files",
+        "links_one": "{{count}} link, address and title only",
+        "links_other": "{{count}} links, address and title only",
+        "inaccessible_one": "{{count}} item you can't access",
+        "inaccessible_other": "{{count}} items you can't access"
+      },
+      "partSeparator": "; ",
+      "more": " More follow.",
+      "search_one": "Searched “{{query}}” — {{count}} note",
+      "search_other": "Searched “{{query}}” — {{count}} notes",
+      "list_one": "Listed notes — {{count}}",
+      "list_other": "Listed notes — {{count}}",
+      "outline": "Read the outline of ‹{{title}}›",
+      "section": "Read a section of ‹{{title}}›",
+      "sections_one": "Read {{count}} section of ‹{{title}}›",
+      "sections_other": "Read {{count}} sections of ‹{{title}}›",
+      "attachment": "Read the attachment “{{fileName}}” in ‹{{title}}›",
+      "referenceFile": "Read the file “{{fileName}}” referenced by ‹{{title}}›",
+      "conversationFile": "Read the file “{{fileName}}” in this conversation's references",
+      "attachmentUnreadable": {
+        "pending": "The text of the attachment “{{fileName}}” can't be read yet (not extracted)",
+        "unsupported": "The text of the attachment “{{fileName}}” can't be read (file type not supported)",
+        "failed": "The text of the attachment “{{fileName}}” can't be read (extraction failed)"
+      },
+      "fileUnreadable": {
+        "pending": "The text of the file “{{fileName}}” can't be read yet (not extracted)",
+        "unsupported": "The text of the file “{{fileName}}” can't be read (file type not supported)",
+        "failed": "The text of the file “{{fileName}}” can't be read (extraction failed)"
+      },
+      "failed": {
+        "not_found": "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from",
+        "section_not_found": "The section it asked for doesn't exist.",
+        "too_many_requests": "Too many reads in a short time",
+        "budget_exhausted": "This question's reading allowance is used up",
+        "internal": "Something went wrong on the site while reading. Nothing was read in this step; the assistant will carry on answering.",
+        "request": "The assistant's request in this step couldn't be carried out."
+      }
+    },
+    "answer": {
+      "label": "AI-generated; may contain mistakes",
+      "read": "Read for this answer",
+      "unavailableSources_one": "{{count}} more note you can't open now",
+      "unavailableSources_other": "{{count}} more notes you can't open now",
+      "done": "Answer complete",
+      "stopped": "Stopped",
+      "error": "Error",
+      "table": "Table"
+    },
+    "copy": {
+      "button": "Copy",
+      "done": "Copied",
+      "pasteRulesHint": "When you paste into a note, the Markdown is converted by the editor's paste rules, so images and links in it become real images and links."
+    },
+    "end": {
+      "step_limit": "This question took too many steps, so it stopped here. Try asking something more specific.",
+      "empty_answer": "The model didn't give an answer. Try asking again.",
+      "time_limit": "The answer took too long and was stopped.",
+      "idle_timeout": "The model service stopped responding, so the answer was stopped.",
+      "answer_limit": "The answer was too long; only the first part is shown.",
+      "upstream_length": "The model service cut the answer off.",
+      "upstream_length_empty": "The model service stopped before writing an answer, perhaps because its thinking used up all the room for output. Try a more specific question, or fewer references.",
+      "upstream_error": "The call to the model service failed.",
+      "save_failed": "The answer couldn't be saved and won't be there after you reload."
+    },
+    "errors": {
+      "providerUnavailable": "The AI service isn't available right now. Ask the site admin.",
+      "rateLimited": "You've reached the chat usage limit for now. Ask again in a little while."
+    },
+    "panel": {
+      "related": "Conversations with this note",
+      "empty": "This note isn't in any of your conversations yet. Start one and this note is added to its references.",
+      "added": "Added ‹{{title}}› to this conversation's references.",
+      "notInReferences": "This note isn't in this conversation's references.",
+      "addToReferences": "Add to references",
+      "openAsPage": "Open as page",
+      "backToList": "Back to list",
+      "close": "Close the chat panel",
+      "resize": "Resize the chat panel"
+    },
+    "sheet": {
+      "back": "Back"
+    }
+  }
+}
