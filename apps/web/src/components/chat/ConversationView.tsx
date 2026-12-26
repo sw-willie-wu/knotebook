@@ -4,6 +4,7 @@ import type { ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
 import { Button } from "@/components/ui/button";
 import { useChatHolder } from "@/lib/chat-holder";
 import { useIsPhone } from "@/lib/layout-tiers";
+import { useReferences } from "@/lib/references-context";
 import type { OpenChatState } from "@/lib/note-page-controls";
 import { useConversationQuery } from "./chat-api";
 import { ChatInput } from "./ChatInput";
@@ -107,6 +108,9 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   // On a phone a note has no chat panel, so a link only opens the note.
   const linkState = useMemo<OpenChatState | undefined>(() => (phone ? undefined : { openChat: conversationId }), [phone, conversationId]);
   const inset = placement === "panel" ? "px-3" : "px-4";
+  // The panel beside a note never lists the conversation's references; the page does while its references panel or sheet is open.
+  const referencesShown = useReferences().mode !== null;
+  const confirmAdds = placement === "panel" || !referencesShown;
 
   useEffect(() => {
     if (!(autoFocus ?? placement === "page")) return;
@@ -199,7 +203,8 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
         )}
       </div>
       <div className={`shrink-0 ${inset} ${placement === "panel" ? "pb-3" : "pb-4"} pt-2`}>
-        <ChatInput conversationId={conversationId} status={status} inputRef={inputRef} />
+        {/* Keyed so a queued upload never goes to the next conversation the panel shows. */}
+        <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} />
       </div>
     </div>
   );

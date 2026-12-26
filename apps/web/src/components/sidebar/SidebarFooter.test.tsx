@@ -18,7 +18,21 @@ import { TrashPanel } from "./TrashPanel";
 import { PHONE_BAR_CONTROL_HEIGHT, PHONE_BAR_FRAME } from "./phone-bar";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { mockWidePointer } from "@/test/wide-pointer";
+import { chatKeys } from "@/api/ai-chat-status";
+import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 
+
+const chatMocks = vi.hoisted(() => ({ create: vi.fn() }));
+vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: () => import("@/components/chat/ChatSidebarStart") }));
+vi.mock("@/components/chat/start-conversation", () => ({ createAndOpenConversation: chatMocks.create }));
+
+// A "not shown" check passes while the lazy button is still suspended, so wait for the chunk first.
+async function chunkSettled(): Promise<void> {
+  await act(async () => {
+    await import("@/components/chat/ChatSidebarStart");
+  });
+  await act(async () => {});
+}
 
 afterEach(() => {
   localStorage.clear();
@@ -945,5 +959,95 @@ describe("SidebarFooter phone layout", () => {
     stubTrash(7);
     renderPhoneFooter("trash");
     expect(await screen.findByTestId("trash-footer")).toHaveTextContent(/^Permanently deleted 7 days after deletion$/);
+  });
+});
+
+describe("SidebarFooter - chat tab", () => {
+  const ON = { enabled: true, available: true, questionMaxChars: 4000 };
+
+  function ChatProbe() {
+    const { updateSelection } = useSidebarTabActions();
+    return (
+      <button type="button" onClick={() => updateSelection({ type: "start" })}>
+        probe-start
+      </button>
+    );
+  }
+
+  function renderChatFooter(props: { searching?: boolean; phone?: boolean; status?: Record<string, unknown> } = {}) {
+    localStorage.setItem("sidebar.tab", "chat");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(chatKeys.status("alice"), props.status ?? ON);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChatHolderContext.Provider value={createChatHolder("alice")}>
+          <MemoryRouter>
+            <SidebarTabProvider>
+              <ChatProbe />
+              <div data-testid="footer">
+                <SidebarFooter phone={props.phone} searching={props.searching ?? false} onCreateNote={() => {}} newNotePending={false} />
+              </div>
+            </SidebarTabProvider>
+          </MemoryRouter>
+        </ChatHolderContext.Provider>
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    chatMocks.create.mockReset();
+    chatMocks.create.mockResolvedValue({ ok: true, id: "c1", opened: true });
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the full-width brand New conversation button, with the New note button's wrapper and classes, and no New note", async () => {
+    renderChatFooter();
+    const button = await screen.findByRole("button", { name: "New conversation" });
+    expect(button).toHaveClass("w-full", "h-8", "bg-brand-soft", "text-brand-on-soft");
+    expect(button.parentElement).toHaveClass("m-2");
+    expect(screen.queryByRole("button", { name: "New note" })).toBeNull();
+    expect(button.getAttributeNames().filter((name) => name.includes("tour"))).toEqual([]);
+  });
+
+  it("pressing it starts a conversation once", async () => {
+    renderChatFooter();
+    const button = await screen.findByRole("button", { name: "New conversation" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(chatMocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("hidden while the chat list can't be read", async () => {
+    renderChatFooter({ status: { ...ON, available: false, reason: "reading_unavailable" } });
+    await chunkSettled();
+    expect(screen.getByTestId("footer")).toBeEmptyDOMElement();
+  });
+
+  it("phones: nothing in the footer (the floating button is in PhoneListFabs)", async () => {
+    renderChatFooter({ phone: true });
+    await chunkSettled();
+    expect(screen.getByTestId("footer")).toBeEmptyDOMElement();
+  });
+
+  it("searching: the search view's New note, not New conversation", async () => {
+    renderChatFooter({ searching: true });
+    await chunkSettled();
+    expect(screen.getByRole("button", { name: "New note" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
+  });
+
+  it("wide select mode: no New conversation", async () => {
+    mockWidePointer(true);
+    renderChatFooter();
+    expect(await screen.findByRole("button", { name: "New conversation" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "probe-start" }));
+    await chunkSettled();
+    expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
   });
 });

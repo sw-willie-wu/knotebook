@@ -8,6 +8,9 @@
       "deleteFor": "刪除〈{{title}}〉",
       "answering": "回答中…"
     },
+    "start": {
+      "pending": "新對話還在建立中，請稍後再試。"
+    },
     "delete": {
       "title": "刪除這條對話？",
       "body": "這條對話的提問與回答都會刪除；參考資料裡的筆記、檔案與連結不受影響。",
@@ -23,6 +26,7 @@
       "link": "新增連結",
       "notes": "選取筆記",
       "cancelUpload": "取消上傳 {{name}}",
+      "dismissUpload": "關閉 {{name}}",
       "uploadThenStart": "上傳完成後會開始一條新對話，你打的字會留著。",
       "uploadFailed": "{{name}}：{{reason}}",
       "added": "已加入這條對話的參考資料。"

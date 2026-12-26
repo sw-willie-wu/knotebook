@@ -7,3 +7,5 @@ export { ReferencesSheet } from "./ReferencesSheet";
 export { ReferencesContent } from "./ReferencesContent";
 export { ReferencesPanelShell } from "./ReferencesPanelShell";
 export { ReferencesSheetShell } from "./ReferencesSheetShell";
+export { NotePickerDialog, LibraryPickerDialog } from "./ReferencePickers";
+export { AddLinkDialog } from "./AddLinkDialog";

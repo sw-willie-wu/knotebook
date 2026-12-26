@@ -1,15 +1,37 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import type { UseMutationResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ChatStatusDto } from "@knotebook/shared";
+import type { ApiFail } from "@/api/client";
 import { Composer } from "@/components/composer/Composer";
+import { useSpaceFileUploads } from "@/components/references/use-space-file-uploads";
+import { toast } from "@/components/ui/toast";
 import type { ChatSendError } from "./store";
 import { useChatHolder } from "@/lib/chat-holder";
 import { useConversationQuery } from "./chat-api";
+import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type ComposerAddOwner } from "./ComposerAddMenu";
 import { singleLineTitle } from "./relative-title";
 import { cleanStepValue } from "./step-text";
+import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
 import { sentenceWithValue } from "./value-sentence";
+
+type AddMutation<TData, TVariables> = Pick<UseMutationResult<TData, ApiFail, TVariables>, "mutate" | "isPending">;
+
+function confirming<TData, TVariables>(mutation: AddMutation<TData, TVariables>, onAdded: () => void): AddMutation<TData, TVariables> {
+  return {
+    isPending: mutation.isPending,
+    mutate: (variables, options) =>
+      mutation.mutate(variables, {
+        ...options,
+        onSuccess: (...args) => {
+          onAdded();
+          options?.onSuccess?.(...args);
+        },
+      }),
+  };
+}
 
 // Same cut as the server's conversation title: never half of a surrogate pair.
 const BUSY_NAME_MAX = 200;
@@ -53,9 +75,11 @@ interface ChatInputProps {
   conversationId: string;
   status: ChatStatusDto;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  /** A toast confirms each add from "+": the conversation's references list isn't on screen. Read when the add succeeds. */
+  confirmAdds?: boolean;
 }
 
-export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) {
+export function ChatInput({ conversationId, status, inputRef, confirmAdds = true }: ChatInputProps) {
   const { t } = useTranslation();
   const { store, snapshot } = useChatStore();
   const stopRef = useRef<HTMLButtonElement>(null);
@@ -79,6 +103,45 @@ export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) 
     wasMine.current = mine;
   }, [mine, inputRef]);
 
+  const references = useChatReferencesOwner(conversationId);
+  const add = useComposerAdd();
+  const confirmRef = useRef(confirmAdds);
+  confirmRef.current = confirmAdds;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const onAdded = useCallback(() => {
+    if (confirmRef.current && mountedRef.current) toast({ title: t("chat.composer.added") });
+  }, [t]);
+  const uploads = useSpaceFileUploads(references.upload.send, {
+    onUploaded: () => {
+      references.upload.onUploaded();
+      onAdded();
+    },
+    precheckCtx: references.upload.precheckCtx,
+  });
+  const dismissChip = (rowId: string) => {
+    uploads.dismiss(rowId);
+    // The ✕ goes away with its chip; without this, focus falls to the page.
+    add.triggerRef.current?.focus();
+  };
+  const referenceList = references.list.data?.references;
+  const addedItemIds = useMemo(
+    () => new Set((referenceList ?? []).flatMap((r) => (r.accessible && r.kind !== "note" ? [r.itemId] : []))),
+    [referenceList],
+  );
+  const addOwner: ComposerAddOwner = {
+    space: references.space,
+    noteCandidates: references.noteCandidates,
+    pickNotesLabel: references.pickNotesLabel,
+    useAdd: () => confirming(references.useAdd(), onAdded),
+    useAddLink: () => confirming(references.useAddLink(), onAdded),
+  };
+
   if (!status.available) return <p className="text-sm text-muted-foreground">{chatReasonText(status.reason, t)}</p>;
 
   const draft = snapshot.drafts[conversationId] ?? "";
@@ -100,17 +163,22 @@ export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) 
       : null;
 
   return (
-    <Composer
-      value={draft}
-      onChange={(value) => store.setDraft(conversationId, value)}
-      onSubmit={send}
-      canSend={canSend}
-      disabled={running !== null}
-      running={mine ? { onStop: () => store.stop(), stopRef, label: t("chat.input.stop") } : null}
-      overBy={over ? length - status.questionMaxChars : null}
-      hint={hint}
-      error={error ? sendErrorText(error, t) : null}
-      inputRef={inputRef}
-    />
+    <>
+      <Composer
+        value={draft}
+        onChange={(value) => store.setDraft(conversationId, value)}
+        onSubmit={send}
+        canSend={canSend}
+        disabled={running !== null}
+        running={mine ? { onStop: () => store.stop(), stopRef, label: t("chat.input.stop") } : null}
+        overBy={over ? length - status.questionMaxChars : null}
+        hint={hint}
+        error={error ? sendErrorText(error, t) : null}
+        add={<ComposerAddMenu control={add} side="top" />}
+        attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
+        inputRef={inputRef}
+      />
+      <ComposerAddHost control={add} multiple onFiles={uploads.enqueue} owner={addOwner} addedItemIds={addedItemIds} />
+    </>
   );
 }
