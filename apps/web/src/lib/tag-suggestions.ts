@@ -1,3 +1,4 @@
+import "@/i18n/tags-strings";
 import type { TFunction } from "i18next";
 
 const SUGGESTION_KEYS = ["todo", "reference", "meeting", "decision", "idea", "draft", "important", "archive"] as const;

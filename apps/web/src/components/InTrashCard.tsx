@@ -1,3 +1,4 @@
+import "@/i18n/trash-strings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { NoteDto } from "@knotebook/shared";

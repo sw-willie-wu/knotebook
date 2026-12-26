@@ -1,0 +1,81 @@
+{
+  "note": {
+    "width": {
+      "label": "Width",
+      "cycle": "Width: {{name}} — click for {{next}}",
+      "standard": "Standard",
+      "wide": "Wide",
+      "full": "Full width"
+    },
+    "outline": {
+      "untitled": "(Untitled heading)",
+      "pin": "Pin outline",
+      "unpin": "Unpin outline",
+      "close": "Close outline",
+      "position": "{{title}} · {{index}}/{{total}}",
+      "openAt": "Open heading outline: {{position}}"
+    },
+    "blockLink": {
+      "copyHeading": "Copy link to this section",
+      "copied": "Block link copied",
+      "copyFailed": "Couldn't copy the link."
+    },
+    "blockCopy": {
+      "copy": "Copy",
+      "copied": "Copied"
+    },
+    "wikilink": {
+      "toolbar": {
+        "label": "Note link",
+        "editText": "Edit text",
+        "changeTarget": "Change target",
+        "remove": "Remove link",
+        "textLabel": "Link text",
+        "save": "Save",
+        "search": "Find a note"
+      }
+    },
+    "filePanel": {
+      "upload": {
+        "tabLabel": "Upload",
+        "inputLabel": "Choose an image file to upload"
+      }
+    },
+    "mermaid": {
+      "empty": "Click to add diagram source",
+      "edit": "Edit",
+      "editArea": "Edit diagram source",
+      "error": "Diagram error",
+      "sourceLabel": "Mermaid source",
+      "showSource": "Show source",
+      "escHint": "Press Esc or click elsewhere to finish",
+      "rendering": "Rendering diagram…"
+    },
+    "zoom": {
+      "open": "Zoom in",
+      "openDiagram": "Zoom in on diagram",
+      "close": "Close",
+      "imageTitle": "Image",
+      "diagramTitle": "Diagram",
+      "hint": "Scroll or pinch to zoom and drag to move. Press + or - to zoom, 0 to fit, the arrow keys to move, and Esc to close."
+    },
+    "knowledge": {
+      "slashTitle": "Knowledge info",
+      "slashSubtext": "Mark this heading as a piece of knowledge",
+      "menuItem": "Knowledge info…",
+      "menuEditItem": "Edit knowledge info…"
+    }
+  },
+  "present": {
+    "dialogLabel": "{{title}} — presentation",
+    "close": "Exit presentation",
+    "enterFullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
+    "mermaidError": "This diagram couldn't be drawn — here is its source",
+    "configRefused": "Presentation settings were unexpected, so playback stopped"
+  },
+  "public": {
+    "readonly": "Read-only",
+    "invalidLink": "This link doesn't exist or is no longer active."
+  }
+}

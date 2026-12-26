@@ -7,6 +7,7 @@ import {
 } from "@knotebook/shared";
 import { fetchAuthConfig } from "@/api/authConfig";
 import "@/i18n/frame-strings";
+import "@/i18n/note-content-strings";
 import { safeMediaUrl } from "@/lib/media-url";
 import { sameNoteId } from "@/lib/note-id";
 import { formatNoteLimit } from "@/lib/note-size-guard";

@@ -1,3 +1,4 @@
+import "@/i18n/account-strings";
 import { SAFE_PAGE_PADDING } from "@/components/ui/safe-area";
 import { useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";

@@ -165,6 +165,16 @@ export const FRAME_I18N_PACK_SHAPE = `${FRAME_I18N_MARKER}:"`;
 // A versions.menu.* key that lives only in note-page.en.json (strings for UI reachable only through NotePage or the transfer dialog); in entry means note-page-strings is statically imported.
 export const NOTE_PAGE_I18N_MARKER = 'baseNotDeletable';
 export const NOTE_PAGE_I18N_PACK_SHAPE = `${NOTE_PAGE_I18N_MARKER}:"`;
+// String packs that every consumer imports itself. The marker is a key only that pack's JSON has, matched in its bundled shape (key, colon,
+// quoted value, as MATH_I18N_PACK_SHAPE) because a bare word like `meeting` can turn up in entry code for other reasons. In entry means the pack,
+// a consumer, or the key itself moved back into en.json / zh-TW.json reached the entry; some other chunk must hold it, or the pack was dropped.
+export const LAZY_STRING_PACKS = [
+  { pack: 'trash-strings', json: 'trash', path: 'trash', marker: 'previewDecodeFailed' },
+  { pack: 'share-strings', json: 'share', path: 'share.access', marker: 'confirmHintWithLink_one' },
+  { pack: 'account-strings', json: 'account', path: 'changePassword', marker: 'ssoOnlyNote' },
+  { pack: 'tags-strings', json: 'tags', path: 'tags.suggestions', marker: 'meeting' },
+  { pack: 'note-content-strings', json: 'note-content', path: 'note.zoom', marker: 'openDiagram' },
+];
 // Lazy chunks that must not reach KaTeX through static imports: KaTeX loads only when a formula is drawn.
 export const KATEX_FREE_CLOSURE_RES = [NOTEPAGE_RE, /^PublicNotePage-[A-Za-z0-9_-]+\.js$/, PRESENTATION_RE];
 const STATIC_IMPORT_RE = /(?:\bfrom\s*|\bimport\s*)["']\.\/([^"']+\.js)["']/g;
@@ -779,6 +789,18 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     throw new Error(`沒有任何 lazy chunk 含筆記頁字串包的鍵值 ${NOTE_PAGE_I18N_PACK_SHAPE}——note-page.*.json 的內容沒進包（或鍵改名了，請同步更新 NOTE_PAGE_I18N_MARKER）`);
   }
 
+  for (const { pack, json, marker } of LAZY_STRING_PACKS) {
+    const shape = `${marker}:"`;
+    if (entrySource.includes(shape)) {
+      throw new Error(
+        `entry chunk ${entryName} 含字串包 ${pack} 的鍵值 ${shape}——\`@/i18n/${pack}\`（或 import 它的模組）被首包靜態 import，或這個鍵被搬回 en.json／zh-TW.json；這些字串只能經 lazy chunk 載入`
+      );
+    }
+    if (!jsNames.some(n => n !== entryName && readFileSync(join(assetsDir, n), 'utf8').includes(shape))) {
+      throw new Error(`沒有任何 lazy chunk 含字串包 ${pack} 的鍵值 ${shape}——${json}.*.json 的內容沒進包（或鍵改名了，請同步更新 LAZY_STRING_PACKS）`);
+    }
+  }
+
   return { entryName, entryBytes, notePageChunks, mermaidChunks, shikiChunks, adminSectionsChunks, versionsChunks, presentationChunks, trashChunks, selectChunks, folderChunks, shortcutsChunks, tourChunks, managementChunks, bodySearchChunks, commentsChunks, referencesChunks, chatChunks, notificationsChunks, uploadsChunks, avatarEncodeChunks, groupDialogChunks, katexChunks };
 }
 
@@ -842,7 +864,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         GROUP_LAZY_DIALOGS.map(d => `${result.groupDialogChunks[d.name].join(', ')}（entry 不含 ${d.marker}）、`).join('') +
         `${result.avatarEncodeChunks.join(', ')}（${AVATAR_IMAGE_MARKER} 只在這個 chunk，entry 與其他 chunk 都不含）、` +
         `${result.katexChunks.join(', ')}（${KATEX_MARKER} 只在這個 chunk，沒有 chunk 靜態 import 它；entry 不含 ${MATH_I18N_MARKER}）；` +
-        `entry 不含 ${FRAME_I18N_MARKER}`
+        `entry 不含 ${FRAME_I18N_MARKER}；` +
+        `entry 不含 ${LAZY_STRING_PACKS.map(p => `${p.marker}（${p.pack}）`).join('、')}`
     );
   } catch (err) {
     console.error(String(err instanceof Error ? err.message : err));

@@ -30,7 +30,31 @@
       "deleteTitle": "要刪除標籤「{{name}}」嗎？",
       "deleteDescription_one": "會從 {{count}} 篇筆記移除，垃圾桶裡的筆記也會一併移除；筆記內容不變。",
       "deleteDescription_other": "會從 {{count}} 篇筆記移除，垃圾桶裡的筆記也會一併移除；筆記內容不變。"
-    }
+    },
+    "colors": {
+      "blue": "藍色",
+      "green": "綠色",
+      "orange": "橘色",
+      "purple": "紫色",
+      "pink": "粉紅色",
+      "red": "紅色",
+      "yellow": "黃色",
+      "brown": "棕色",
+      "gray": "灰色"
+    },
+    "suggestions": {
+      "todo": "待辦",
+      "reference": "參考",
+      "meeting": "會議紀錄",
+      "decision": "決策",
+      "idea": "想法",
+      "draft": "草稿",
+      "important": "重要",
+      "archive": "封存"
+    },
+    "inputLabel": "標籤名稱",
+    "nameInvalid": "標籤名稱須為 1 到 40 個字。",
+    "remove": "移除標籤 {{name}}"
   },
   "tagSearch": {
     "removeToken": "移除標籤篩選 {{name}}",

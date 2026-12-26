@@ -1,3 +1,5 @@
+import "@/i18n/share-strings";
+import "@/i18n/note-content-strings";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";

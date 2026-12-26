@@ -1,3 +1,4 @@
+import "@/i18n/trash-strings";
 import { useTranslation } from "react-i18next";
 import type { TrashItemDto, TrashPurgeResultDto, TrashRestoreResultDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";

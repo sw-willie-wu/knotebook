@@ -1,4 +1,5 @@
 import "@/i18n/upload-block-strings";
+import "@/i18n/note-content-strings";
 import { useCallback, useState, type ChangeEvent, type FC, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { FilePanelExtension, filenameFromURL } from "@blocknote/core";

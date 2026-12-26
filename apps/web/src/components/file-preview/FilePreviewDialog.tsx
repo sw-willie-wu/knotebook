@@ -1,4 +1,5 @@
 import "@/i18n/file-preview-strings";
+import "@/i18n/note-content-strings";
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { hideOthers } from "aria-hidden";
 import { useTranslation } from "react-i18next";

@@ -7,6 +7,7 @@ import { SetPasswordForm } from "./SetPasswordForm";
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
 import { SignInMethodsSection } from "./SignInMethodsSection";
 import "@/i18n/management-strings";
+import "@/i18n/account-strings";
 
 /**
  * Must stay on this page: the server's OIDC link return always redirects here and `SignInMethodsSection` reads

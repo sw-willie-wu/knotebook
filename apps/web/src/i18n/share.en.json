@@ -1,0 +1,27 @@
+{
+  "share": {
+    "slugError": {
+      "length": "Must be 1–100 characters long.",
+      "charset": "Only letters, numbers, and hyphens are allowed.",
+      "dash": "Hyphens can't be at the start or end, or appear twice in a row.",
+      "reserved": "This word is reserved and can't be used.",
+      "uuid_like": "This looks like an internal ID and can't be used."
+    },
+    "access": {
+      "confirmHint_one": "This removes {{count}} member.",
+      "confirmHint_other": "This removes all {{count}} members.",
+      "confirmHintWithLink_one": "This removes {{count}} member and turns off the public link (including its custom public URL).",
+      "confirmHintWithLink_other": "This removes all {{count}} members and turns off the public link (including its custom public URL).",
+      "confirmPrivate_one": "Remove {{count}} member and make private",
+      "confirmPrivate_other": "Remove {{count}} members and make private"
+    },
+    "move": {
+      "moveRemovesPeople_one": "Per-person sharing with {{names}} is removed; if they aren't in the group, they lose access.",
+      "moveRemovesPeople_other": "Per-person sharing with {{count}} people is removed: {{names}}. Anyone not in the group loses access.",
+      "moveSubmit": "Move into group",
+      "copySubmit": "Copy into group",
+      "copyHereSubmit": "Make a copy",
+      "copyPersonalSubmit": "Copy to my notes"
+    }
+  }
+}

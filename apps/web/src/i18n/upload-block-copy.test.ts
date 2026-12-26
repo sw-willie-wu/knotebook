@@ -32,10 +32,10 @@ describe("upload block lazy bundle", () => {
 
   it("is not in the main files, and the strings it replaced are gone from them", () => {
     for (const raw of [enRaw, zhTWRaw]) {
-      const main = JSON.parse(raw) as { uploadBlock?: unknown; note: { transferNonImage?: unknown; filePanel: { upload: Record<string, unknown> } } };
+      const main = JSON.parse(raw) as { uploadBlock?: unknown; note: { transferNonImage?: unknown; filePanel?: { upload?: Record<string, unknown> } } };
       expect(main.uploadBlock).toBeUndefined();
       expect(main.note.transferNonImage).toBeUndefined();
-      expect(main.note.filePanel.upload.error).toBeUndefined();
+      expect(main.note.filePanel?.upload?.error).toBeUndefined();
     }
   });
 
