@@ -22,11 +22,13 @@ export const ERROR_CODES = [
   // Not `last_admin`: that is the group code, and web maps messages by code (`errors.<code>`).
   "cannot_demote_self",
   "last_site_admin",
-  // Deleting an account (#73): the account must be disabled first; the recipient must be another enabled account; a group the person alone administers blocks the deletion.
+  // Deleting an account (#73): the account must be disabled first and can't be the caller's own; a group the person alone administers blocks the deletion; what the account owns must still match the preview the request was built from.
   "user_not_disabled",
   "invalid_recipient",
   "recipient_required",
   "sole_group_admin",
+  "cannot_delete_self",
+  "deletion_preview_stale",
   "cannot_share_with_self",
   "share_not_found",
   "slug_taken",
