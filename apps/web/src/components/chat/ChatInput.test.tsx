@@ -397,7 +397,7 @@ describe("ChatInput's + menu", () => {
     holder.store = store;
     function Harness() {
       const inputRef = useRef<HTMLTextAreaElement>(null);
-      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
+      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
     }
     const ui = (shown: boolean) => (
       <QueryClientProvider client={queryClient}>

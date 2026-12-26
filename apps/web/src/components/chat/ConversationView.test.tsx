@@ -640,7 +640,7 @@ describe("ConversationView's + menu", () => {
     const holder = createChatHolder(USER);
     const store = createChatStore({ userId: USER, queryClient, stream: vi.fn(), fetchConversation: vi.fn(), sleep: () => Promise.resolve() });
     holder.store = store;
-    const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+    const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
     const ui = (conversationId: string) => (
       <MemoryRouter>
         <QueryClientProvider client={queryClient}>
