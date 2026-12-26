@@ -95,4 +95,6 @@ export interface ChatConversationSummaryDto { id: string; title: string | null; 
 export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number }
 export interface ChatConversationDto { id: string; title: string | null; messages: ChatMessageDto[] }
 export interface ChatConversationRenameDto { id: string; title: string }
+/** `not_found` covers an id that doesn't exist and one that belongs to someone else. */
+export interface ChatConversationsDeleteResultDto { deleted: string[]; skipped: Array<{ id: string; reason: "chat_busy" | "not_found" }> }
 export interface AiChatSettingsDto { enabled: boolean; retentionDays: number | null }

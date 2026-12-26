@@ -66,6 +66,12 @@ describe("a conversation belongs to its owner only", () => {
 
     expect(await snapshot(s)).toEqual(before);
     expect((await s.ctx.db.select().from(aiConversations).where(eq(aiConversations.id, conv)))[0]).toEqual(rowBefore);
+    // The batch route answers 200 with a per-id result: another person's id is reported exactly like an unknown one.
+    const batch = await s.call(bob, "POST", "/api/ai/chat/conversations/delete", { ids: [conv, missing] });
+    expect(batch.statusCode).toBe(200);
+    expect(batch.json()).toEqual({ deleted: [], skipped: [{ id: conv, reason: "not_found" }, { id: missing, reason: "not_found" }] });
+    expect((await s.ctx.db.select().from(aiConversations).where(eq(aiConversations.id, conv)))[0]).toEqual(rowBefore);
+    expect(await snapshot(s)).toEqual(before);
     expect(await refsOf(s, alice, conv)).toHaveLength(1);
     const bobsList = (await s.call(bob, "GET", "/api/ai/chat/conversations")).json() as { conversations: unknown[] };
     expect(bobsList.conversations).toEqual([]);
@@ -85,6 +91,7 @@ describe("a conversation belongs to its owner only", () => {
       ["GET", `/api/ai/chat/conversations/${conv}`, undefined],
       ["PATCH", `/api/ai/chat/conversations/${conv}`, { title: "Renamed by token" }],
       ["DELETE", `/api/ai/chat/conversations/${conv}`, undefined],
+      ["POST", "/api/ai/chat/conversations/delete", { ids: [conv] }],
       ["GET", `/api/ai/chat/conversations/${conv}/references`, undefined],
       ["POST", "/api/ai/chat/questions", { conversation_id: conv, question: "hi" }],
     ] as const) {
@@ -424,6 +431,149 @@ describe("renaming a conversation", () => {
     const other = await s.create(alice);
     expect((await s.ask(alice, other, "an unrelated first question")).events.at(-1)!.data).toMatchObject({ status: "complete" });
     expect((await rowOf(s, other)).title).toBe("an unrelated first question");
+  });
+});
+
+describe("deleting several conversations", () => {
+  const BATCH = "/api/ai/chat/conversations/delete";
+  const del = (s: Scene, u: SeededUser, ids: unknown) => s.call(u, "POST", BATCH, { ids });
+  const exists = async (s: Scene, id: string) => (await s.ctx.db.select({ id: aiConversations.id }).from(aiConversations).where(eq(aiConversations.id, id))).length === 1;
+
+  it("deletes only the caller's own, reports in send order in lowercase, handles a repeat once, and cascades like the single delete", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const bob = await seedUser(s.ctx.db);
+    const note = await seedNote(s.ctx.db, { ownerId: alice.id });
+    const [a, b, c] = [await s.create(alice), await s.create(alice), await s.create(alice)] as [string, string, string];
+    const bobs = await s.create(bob);
+    for (const id of [a, b]) {
+      await addRefs(s, alice, id, [note.id]);
+      await insertMessages(s, id, [{ role: "user", text: "q" }, { role: "assistant", text: "a", sourceNoteIds: [note.id] }]);
+    }
+    const missing = randomUUID();
+    const res = await del(s, alice, [b.toUpperCase(), bobs, a, b, missing.toUpperCase()]);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      deleted: [b, a],
+      skipped: [{ id: bobs, reason: "not_found" }, { id: missing, reason: "not_found" }],
+    });
+    expect(await exists(s, a)).toBe(false);
+    expect(await exists(s, b)).toBe(false);
+    expect(await exists(s, c)).toBe(true);
+    expect(await exists(s, bobs)).toBe(true);
+    for (const id of [a, b]) {
+      expect(await s.ctx.db.select().from(aiMessages).where(eq(aiMessages.conversationId, id))).toEqual([]);
+      expect(await s.ctx.db.select().from(aiConversationReferences).where(eq(aiConversationReferences.conversationId, id))).toEqual([]);
+    }
+    expect(await s.ctx.db.select({ id: notes.id }).from(notes).where(eq(notes.id, note.id))).toHaveLength(1);
+    expect(await del(s, alice, [a])).toMatchObject({ statusCode: 200 });
+    expect((await del(s, alice, [a])).json()).toEqual({ deleted: [], skipped: [{ id: a, reason: "not_found" }] });
+  });
+
+  it("skips the conversation being answered with chat_busy and deletes the others; the answer is still stored", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const busy = await s.create(alice);
+    const other = await s.create(alice);
+    const hold = s.holdNext();
+    const question = s.ask(alice, busy, "keep going");
+    await until("the held question", hold.started);
+    const res = await del(s, alice, [other, busy]);
+    expect(res.json()).toEqual({ deleted: [other], skipped: [{ id: busy, reason: "chat_busy" }] });
+    expect(await exists(s, busy)).toBe(true);
+    expect(await exists(s, other)).toBe(false);
+    expect((await del(s, alice, [busy])).json()).toEqual({ deleted: [], skipped: [{ id: busy, reason: "chat_busy" }] });
+    expect(await exists(s, busy)).toBe(true);
+    hold.finish();
+    expect((await question).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect((await s.ctx.db.select({ n: count() }).from(aiMessages).where(eq(aiMessages.conversationId, busy)))[0]!.n).toBe(2);
+    expect((await del(s, alice, [busy])).json()).toEqual({ deleted: [busy], skipped: [] });
+  });
+
+  it("is a static route: it never reads 'delete' as an id, and the single routes still resolve", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const [a, b] = [await s.create(alice), await s.create(alice)] as [string, string];
+    expect((await del(s, alice, [a])).statusCode).toBe(200);
+    expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${b}`)).statusCode).toBe(204);
+    expect((await s.call(alice, "DELETE", "/api/ai/chat/conversations/delete")).statusCode).toBe(404);
+    expect((await s.call(alice, "GET", "/api/ai/chat/conversations/delete")).statusCode).toBe(404);
+    expect((await s.call(alice, "PATCH", "/api/ai/chat/conversations/delete", { title: "x" })).statusCode).toBe(404);
+  });
+
+  it("refuses a bad body with 400, deletes nothing, and doesn't charge the write budget; 500 ids pass and 501 don't", async () => {
+    const s = await chatApp({ limiters: { edit: new FixedWindowLimiter({ limit: 5, windowMs: 60_000 }) } });
+    const alice = await seedUser(s.ctx.db);
+    const [a, b, c] = [await s.create(alice), await s.create(alice), await s.create(alice)] as [string, string, string];
+    const ids = (n: number) => Array.from({ length: n }, () => randomUUID());
+    const bad: unknown[] = [undefined, {}, { ids: [] }, { ids: a }, { ids: [a, 5] }, { ids: ["not-a-uuid"] }, { ids: [a], extra: 1 }, { ids: ids(501) }, [a], { ids: null }];
+    for (const payload of bad) {
+      const res = await s.call(alice, "POST", BATCH, payload);
+      expect(res.statusCode, JSON.stringify(payload)?.slice(0, 40)).toBe(400);
+      expect(res.json().error.code).toBe("invalid_body");
+    }
+    expect((await snapshot(s)).conversations).toBe(3);
+    // Two ids are one charge (3 creates + 1), then 500 unknown ids are one more (5).
+    expect((await del(s, alice, [a, b])).json().deleted).toEqual([a, b]);
+    const five = await del(s, alice, ids(500));
+    expect(five.statusCode).toBe(200);
+    expect(five.json().skipped).toHaveLength(500);
+    const over = await del(s, alice, [c]);
+    expect(over.statusCode).toBe(429);
+    expect(over.json().error.code).toBe("too_many_requests");
+    expect(await exists(s, c)).toBe(true);
+  });
+
+  // Holds the row, starts `remove` (which then waits on the lock), and asks in the same conversation.
+  const askWhileDeleteWaits = async (s: Scene, alice: SeededUser, conv: string, remove: () => Promise<{ statusCode: number; json: () => unknown }>) => {
+    const holder = await s.ctx.db.$client.connect();
+    let pending: ReturnType<typeof remove> | undefined;
+    try {
+      await holder.query("begin");
+      await holder.query("select id from ai_conversations where id = $1 for update", [conv]);
+      const holderPid = (await holder.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]!.pid;
+      pending = remove();
+      // Other files run in parallel on one cluster: wait for a lock request this holder blocks. pg_stat_activity doesn't list the app's backends here.
+      await until("the delete waiting on the row lock", async () => (await holder.query("select 1 from pg_locks where not granted and $1 = any(pg_blocking_pids(pid))", [holderPid])).rowCount! > 0);
+      // Without the guard the question waits on the same row lock: fail here, not at the test timeout.
+      const asked = await Promise.race([
+        s.ask(alice, conv, "too late"),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("the question waited on the row lock")), 5_000)),
+      ]);
+      expect(asked.res.statusCode).toBe(404);
+      expect(asked.res.json().error.code).toBe("not_found");
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    return pending!;
+  };
+
+  it("a question can't start in a conversation while the batch delete is waiting on its row", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    const batch = await askWhileDeleteWaits(s, alice, conv, () => del(s, alice, [conv]));
+    expect(batch.json()).toEqual({ deleted: [conv], skipped: [] });
+    expect((await snapshot(s)).messages).toBe(0);
+  });
+
+  it("the same holds for the single delete", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    const single = await askWhileDeleteWaits(s, alice, conv, () => s.call(alice, "DELETE", `/api/ai/chat/conversations/${conv}`));
+    expect(single.statusCode).toBe(204);
+    expect((await snapshot(s)).messages).toBe(0);
+  });
+
+  it("keeps working while chat is off, like the single delete", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    await s.ctx.db.update(siteSettings).set({ aiChatEnabled: false });
+    expect((await del(s, alice, [conv])).json()).toEqual({ deleted: [conv], skipped: [] });
+    expect(await exists(s, conv)).toBe(false);
   });
 });
 
