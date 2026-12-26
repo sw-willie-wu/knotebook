@@ -217,6 +217,10 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
   await expect(chat.getByRole("link", { name: `/notes/${searchNote.id}`, exact: true })).toHaveAttribute("href", `/notes/${searchNote.id}`);
   await expect(chat).toContainText("![x](https://images.invalid/x.png)");
   await expect(chat.locator("img")).toHaveCount(0);
+  await expect(chat.getByRole("region", { name: "Table", exact: true }).locator("table")).toHaveCount(1);
+  await expect(chat.locator("table strong")).toHaveText("1");
+  await expect(chat.locator("table code")).toHaveText("2");
+  await expect(chat).not.toContainText("**");
   await expect(chat).not.toContainText(REASONING_MARKER);
 });
 
@@ -228,7 +232,7 @@ test("Copy puts the answer's text on the clipboard as written, with the bare not
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const path = `/notes/${searchNote.id}`;
   expect(copied).toBe(
-    `Found in [Harvest](${path}#b-${searchSectionId}). The whole note: [${path}](${path})\n![x](https://images.invalid/x.png)\nMore at [the guide](https://example.invalid/guide).`,
+    `Found in [Harvest](${path}#b-${searchSectionId}). The whole note: [${path}](${path})\n![x](https://images.invalid/x.png)\nMore at [the guide](https://example.invalid/guide).\n\n| a | b |\n|---|---|\n| **1** | \`2\` |`,
   );
 });
 

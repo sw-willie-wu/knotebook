@@ -5,13 +5,29 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n/chat-strings";
 import { Toaster } from "@/components/ui/toast";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
+import { parseAnswerTree } from "./answer-markdown";
+import { HOSTILE_INPUTS } from "./chat-hostile-inputs";
 import { copyChatText } from "./chat-text";
+import { ChatSegments } from "./ChatText";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
+
+vi.mock("./answer-markdown", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("./answer-markdown")>();
+  return { ...mod, parseAnswerTree: vi.fn(mod.parseAnswerTree) };
+});
+
+vi.mock("./ChatText", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("./ChatText")>();
+  return { ...mod, ChatSegments: vi.fn(mod.ChatSegments) };
+});
 
 const NOTE = "22222222-2222-4222-8222-222222222222";
 const OTHER_NOTE = "33333333-3333-4333-8333-333333333333";
 const UNLISTED = "44444444-4444-4444-8444-444444444444";
 const LETTERED_NOTE = "abcdef01-2345-4678-9abc-def012345678";
+const RESOURCE_ELEMENTS = "img, video, audio, source, iframe, object, embed, link, picture, track, script, style, svg, image";
+const ADDRESS_RE = /(?:https?:\/\/|\/\/|javascript:|data:|vbscript:|mailto:|www\.)[^\s)"'<>\]|]+/g;
+const MARKDOWN = `## Plan\n\n**Bold** and \`code\` and /notes/${NOTE}.\n\n| a | b |\n|---|---|\n| **1** | \`2\` |`;
 const HINT = "When you paste into a note, the Markdown is converted by the editor's paste rules, so images and links in it become real images and links.";
 
 let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
@@ -23,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, "clipboard");
+  vi.mocked(parseAnswerTree).mockClear();
 });
 
 type AnswerProps = ComponentProps<typeof ChatAnswer>;
@@ -199,6 +216,91 @@ describe("ChatAnswer", () => {
     expect(link.firstElementChild?.tagName).toBe("BDI");
     await waitFor(() => expect(link).toHaveTextContent("<img src=x>"));
   });
+
+  it("shows the answer's Markdown formatted from the first render, with its paths still links", () => {
+    const { container } = answer({ text: MARKDOWN, sources: [{ noteId: NOTE, title: "Roadmap" }] });
+    expect(container.querySelector("strong")?.textContent).toBe("Bold");
+    expect(container.querySelector("table strong")?.textContent).toBe("1");
+    expect(container.querySelector("table code")?.textContent).toBe("2");
+    expect(container.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
+    expect(screen.getByText("Plan").tagName).toBe("P");
+    expect(container.textContent).not.toContain("**");
+    expect(screen.getAllByRole("link", { name: "Roadmap" }).map((a) => a.getAttribute("href"))).toEqual([`/notes/${NOTE}`, `/notes/${NOTE}`]);
+  });
+
+  it("an answer with no Markdown is formatted too, as one paragraph", () => {
+    const text = `Tuesdays【/notes/${NOTE}#b-x1】.`;
+    answer({ text });
+    expect(screen.getByText(/^Tuesdays/).tagName).toBe("P");
+    expect(screen.getByText(/^Tuesdays/).closest("[dir=auto]")).not.toBeNull();
+  });
+
+  it("a streamed delta that waits for its parse renders no block again, though each render brings a new empty list of notes read", () => {
+    // No time passes, so both deltas wait for the next parse.
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const text = "One.\n\nTwo.\n\nThree.";
+      const el = (shown: string) => (
+        <MemoryRouter>
+          <ChatAnswer {...BASE} text={shown} status={null} streaming sources={[]} />
+        </MemoryRouter>
+      );
+      vi.mocked(ChatSegments).mockClear();
+      const { rerender } = render(el(text));
+      expect(vi.mocked(ChatSegments)).toHaveBeenCalledTimes(3);
+      vi.mocked(ChatSegments).mockClear();
+      rerender(el(text + " a"));
+      rerender(el(text + " ab"));
+      expect(vi.mocked(ChatSegments)).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("while streaming a newer text waits for its parse, and the end of the stream formats the final text at once", () => {
+    // No time passes, so the second text waits for the next parse until the stream ends.
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const el = (text: string, streaming: boolean) => (
+        <MemoryRouter>
+          <ChatAnswer {...BASE} text={text} status={streaming ? null : "complete"} streaming={streaming} />
+        </MemoryRouter>
+      );
+      const { container, rerender } = render(el("**a", true));
+      rerender(el("**a**", true));
+      expect(container.querySelector("strong")).toBeNull();
+      rerender(el("**a**", false));
+      expect(container.querySelector("strong")?.textContent).toBe("a");
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("Copy of a formatted answer copies its source, not the text shown", async () => {
+    answer({ text: MARKDOWN });
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await screen.findByText("Copied");
+    expect(writeText).toHaveBeenCalledWith(copyChatText(MARKDOWN, window.location.origin));
+    expect(writeText.mock.calls[0]![0]).toContain("| **1** | `2` |");
+  });
+
+  it("an answer the parser can't read is plain text, with its links", () => {
+    vi.mocked(parseAnswerTree).mockReturnValueOnce(null);
+    const { container } = answer({ text: `**Bold** /notes/${NOTE}` });
+    expect(container.querySelector("strong")).toBeNull();
+    expect(screen.getByText(/^\*\*Bold\*\*/).tagName).toBe("DIV");
+    expect(screen.getByRole("link", { name: `/notes/${NOTE}` })).toHaveAttribute("href", `/notes/${NOTE}`);
+  });
+
+  it.each(HOSTILE_INPUTS)("%s, formatted, creates nothing that loads a resource, no style and no link off this site", (_name, text) => {
+    const box = answer({ text }).container.firstElementChild!;
+    expect(vi.mocked(parseAnswerTree)).toHaveBeenCalledWith(text);
+    expect(box.querySelector("[dir=auto]")).not.toBeNull();
+    expect(box.querySelectorAll(RESOURCE_ELEMENTS)).toHaveLength(0);
+    expect(box.querySelectorAll("[style]")).toHaveLength(0);
+    expect(box.querySelectorAll("a")).toHaveLength(0);
+    for (const address of text.match(ADDRESS_RE) ?? []) expect(box.textContent).toContain(address);
+  });
 });
 
 function Where() {
@@ -255,5 +357,12 @@ describe("ChatQuestion", () => {
     expect(container.querySelector("b")).toBeNull();
     expect(container.firstElementChild).toHaveTextContent("Line one <b>two</b>", { normalizeWhitespace: true });
     expect(container.firstElementChild?.textContent).toBe("Line one\n<b>two</b>");
+  });
+
+  it("shows Markdown in the question as written", () => {
+    const text = "## Plan\n**bold** and `code`\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+    const { container } = render(<ChatQuestion text={text} />);
+    expect(container.querySelector("strong, code, table, p")).toBeNull();
+    expect(container.firstElementChild?.textContent).toBe(text);
   });
 });
