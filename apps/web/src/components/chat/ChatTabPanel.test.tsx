@@ -11,6 +11,7 @@ import { ChatHolderContext, createChatHolder, useChatHolder, type ChatHolder } f
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { createChatStore, type ChatStore } from "./store";
 import { ChatTabPanel } from "./ChatTabPanel";
+import { createAndOpenConversation } from "./start-conversation";
 
 const C1 = "11111111-1111-4111-8111-111111111111";
 const C2 = "22222222-2222-4222-8222-222222222222";
@@ -285,6 +286,49 @@ describe("ChatTabPanel New chat", () => {
     expect(button).not.toBeDisabled();
   });
 
+  it("joins an empty start already pending elsewhere: one create, one navigation", async () => {
+    const answer = deferred<Response>();
+    stubFetch(({ method }) => (method === "POST" ? answer.promise : json({ conversations: [] })));
+    const { holder, queryClient } = renderPanel();
+    await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
+    const navigate = vi.fn();
+    const elsewhere = createAndOpenConversation({ holder, queryClient, navigate });
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await act(async () => answer.resolve(json({ id: C3 }, 201)));
+    expect(await elsewhere).toEqual({ ok: true, id: C3, opened: true });
+    expect(count("POST", LIST)).toBe(1);
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(location()).toBe("/");
+  });
+
+  it("leaves the failure of a start it joined to the caller that began it", async () => {
+    const answer = deferred<Response>();
+    stubFetch(({ method }) => (method === "POST" ? answer.promise : json({ conversations: [] })));
+    const { holder, queryClient } = renderPanel();
+    await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
+    const elsewhere = createAndOpenConversation({ holder, queryClient, navigate: vi.fn() });
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    await act(async () => answer.resolve(fail(409, "conversation_limit")));
+    expect(await elsewhere).toMatchObject({ ok: false, code: "conversation_limit" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "New chat" })).not.toBeDisabled());
+    expect(screen.queryByText("You've reached the conversation limit. Delete an old conversation first.")).toBeNull();
+  });
+
+  it("while a start carrying a question is pending, says a start is still under way and creates nothing more", async () => {
+    const answer = deferred<Response>();
+    // The question's own request never answers: only the create matters here.
+    stubFetch(({ method, url }) => (method !== "POST" ? json({ conversations: [] }) : url === LIST ? answer.promise : new Promise<Response>(() => undefined)));
+    const { holder, queryClient } = renderPanel();
+    await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
+    const elsewhere = createAndOpenConversation({ holder, queryClient, navigate: vi.fn() }, { question: "What changed?" });
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(await screen.findByText("A new conversation is still being started. Try again in a moment.")).toBeInTheDocument();
+    expect(count("POST", LIST)).toBe(1);
+    await act(async () => answer.resolve(json({ id: C3 }, 201)));
+    await elsewhere;
+    expect(location()).toBe("/");
+  });
+
   it("shows the conversation limit as a toast and stays where it is", async () => {
     stubFetch(({ method }) => (method === "POST" ? fail(409, "conversation_limit") : json({ conversations: [summary(C1, "First")] })));
     renderPanel();
@@ -321,7 +365,9 @@ describe("ChatTabPanel New chat", () => {
     expect(count("GET", "/api/ai/chat/status")).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     await waitFor(() => expect(count("GET", "/api/ai/chat/status")).toBe(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New chat" })).not.toBeDisabled());
     expect(screen.queryByText("We couldn't find what you were looking for.")).toBeNull();
+    expect(screen.queryByText("An unexpected error occurred.")).toBeNull();
     expect(location()).toBe("/");
   });
 });

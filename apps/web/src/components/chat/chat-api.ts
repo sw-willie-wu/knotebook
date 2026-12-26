@@ -101,14 +101,6 @@ export function useConversationReferencesQuery(userId: string, id: string, optio
   });
 }
 
-export function useCreateConversationMutation(userId: string) {
-  const queryClient = useQueryClient();
-  return useMutation<{ id: string }, ApiFail, void>({
-    mutationFn: () => createConversation(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) }),
-  });
-}
-
 export function useCreateNoteConversationMutation(userId: string, noteId: string) {
   const queryClient = useQueryClient();
   return useMutation<{ id: string }, ApiFail, void>({

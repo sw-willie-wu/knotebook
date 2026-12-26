@@ -3,8 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChatConversationSummaryDto, ChatStatusDto } from "@knotebook/shared";
-import { chatKeys } from "@/api/ai-chat-status";
-import { ApiFail } from "@/api/client";
 import { useChatHolder } from "@/lib/chat-holder";
 import { chatPath } from "@/lib/chat-path";
 import { cn } from "@/lib/utils";
@@ -18,9 +16,10 @@ import { relativeTime } from "@/components/comments/comment-format";
 import { tabSpec, type HeaderActionId } from "@/components/sidebar/tab-specs";
 import { PHONE_LIST_HEADER_STICKY, PHONE_LIST_SCROLLER } from "@/components/sidebar/phone-bar";
 import { usePhoneListScroll } from "@/components/sidebar/phone-list-scroll";
-import { useConversationsQuery, useCreateConversationMutation } from "./chat-api";
+import { useConversationsQuery } from "./chat-api";
 import { DeleteConversationDialog } from "./DeleteConversationDialog";
 import { singleLineTitle } from "./relative-title";
+import { createAndOpenConversation } from "./start-conversation";
 import { chatErrorText, useDeleteConversation, useOpenConversationId } from "./use-delete-conversation";
 import { useRunningConversationId } from "./use-running-conversation";
 
@@ -83,32 +82,26 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
   // Without the note editing service the server has no other chat route, so the list would only answer 404.
   const readable = status.reason !== "reading_unavailable";
   const list = useConversationsQuery(userId, { enabled: readable });
-  const create = useCreateConversationMutation(userId);
   const { deleteConversation, isPending: deletePending } = useDeleteConversation();
   const openId = useOpenConversationId();
   const runningId = useRunningConversationId();
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   usePhoneListScroll(listRef, headerRef);
-  const createBusyRef = useRef(false);
+  const [starting, setStarting] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   // A ref: the state is already cleared in the render that closes the dialog.
   const openerRef = useRef<HTMLElement | null>(null);
   const submittedRef = useRef(false);
 
-  async function startConversation(): Promise<void> {
-    if (createBusyRef.current) return;
-    createBusyRef.current = true;
-    try {
-      const { id } = await create.mutateAsync();
-      void navigate(chatPath(id));
-    } catch (err) {
-      // Chat was turned off since the status was read: the refetched status takes the tab away.
-      if (err instanceof ApiFail && err.status === 404) void queryClient.invalidateQueries({ queryKey: chatKeys.status(userId) });
-      else toast({ title: chatErrorText(t, err), variant: "destructive" });
-    } finally {
-      createBusyRef.current = false;
-    }
+  function startConversation(): void {
+    setStarting(true);
+    void createAndOpenConversation({ holder, queryClient, navigate }).then((result) => {
+      setStarting(false);
+      // A joined start is reported by the caller that began it. A 404 means chat was turned off since the status was read: the
+      // refetched status takes the tab away.
+      if (!result.ok && result.joined !== true && result.code !== "not_found") toast({ title: result.message, variant: "destructive" });
+    });
   }
 
   function renderAction(action: HeaderActionId): ReactNode {
@@ -122,8 +115,8 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
         size="icon"
         aria-label={label}
         title={label}
-        disabled={create.isPending}
-        onClick={() => void startConversation()}
+        disabled={starting}
+        onClick={startConversation}
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault();
         }}

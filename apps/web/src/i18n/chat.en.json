@@ -8,6 +8,9 @@
       "deleteFor": "Delete ‹{{title}}›",
       "answering": "Answering…"
     },
+    "start": {
+      "pending": "A new conversation is still being started. Try again in a moment."
+    },
     "delete": {
       "title": "Delete this conversation?",
       "body": "Its questions and answers are deleted; the notes, files and links in its references aren't touched.",

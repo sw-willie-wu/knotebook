@@ -20,7 +20,6 @@ import {
   useConversationQuery,
   useConversationReferencesQuery,
   useConversationsQuery,
-  useCreateConversationMutation,
   useCreateNoteConversationMutation,
   useDeleteConversationMutation,
   useNoteConversationsQuery,
@@ -220,15 +219,6 @@ describe("chat query and mutation hooks", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("creating a conversation refetches the user's list", async () => {
-    stubFetch(() => jsonResponse(201, { id: CID }));
-    const queryClient = client();
-    queryClient.setQueryData(chatKeys.conversations("u1"), []);
-    const { result } = renderHook(() => useCreateConversationMutation("u1"), { wrapper: wrapperFor(queryClient) });
-    await act(() => result.current.mutateAsync());
-    expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(true);
-  });
-
   it("deleting a conversation drops its content and references from the cache and refetches the list", async () => {
     stubFetch(() => jsonResponse(204));
     const queryClient = client();
@@ -342,15 +332,6 @@ describe("chat query and mutation hooks", () => {
     expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(chatKeys.noteConversations("u1", NOTE))?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(chatKeys.noteConversations("u1", OTHER_NOTE))?.isInvalidated).toBe(true);
-  });
-
-  it("creating a conversation from the sidebar refetches the note lists too", async () => {
-    stubFetch(() => jsonResponse(201, { id: CID }));
-    const queryClient = client();
-    queryClient.setQueryData(chatKeys.noteConversations("u1", NOTE), []);
-    const { result } = renderHook(() => useCreateConversationMutation("u1"), { wrapper: wrapperFor(queryClient) });
-    await act(() => result.current.mutateAsync());
-    expect(queryClient.getQueryState(chatKeys.noteConversations("u1", NOTE))?.isInvalidated).toBe(true);
   });
 
   function seedLists(queryClient: QueryClient) {
