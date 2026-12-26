@@ -240,6 +240,24 @@ describe("NoteEditor with a split panel host", () => {
     doc.destroy();
   });
 
+  it("with a host, the note's card has the accent top edge only while its panel is open", async () => {
+    const { doc } = await renderHarness();
+    const card = () => document.querySelector("[data-note-header-slot]")!.parentElement!;
+    expect(card()).not.toHaveClass("border-t-brand");
+    await openVersions();
+    expect(card()).toHaveClass("border-t-2", "border-t-brand");
+    fireEvent.click(screen.getByRole("button", { name: "Close version history" }));
+    expect(card()).not.toHaveClass("border-t-brand");
+    doc.destroy();
+  });
+
+  it("without a host an open panel leaves the card's edge alone", async () => {
+    const { doc } = await renderHarness({ hosted: false });
+    await openVersions();
+    expect(document.querySelector("[data-note-header-slot]")!.parentElement).not.toHaveClass("border-t-brand");
+    doc.destroy();
+  });
+
   it("the open panel stays the same node when the host provider re-renders", async () => {
     const { doc, rerender } = await renderHarness();
     const panel = await openVersions();

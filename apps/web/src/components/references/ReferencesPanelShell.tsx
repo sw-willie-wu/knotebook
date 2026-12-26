@@ -15,6 +15,7 @@ import {
 } from "@/components/versions/versions-panel-width";
 import { useReferences } from "@/lib/references-context";
 import { cn } from "@/lib/utils";
+import { PanelOwnerLabel } from "@/components/split/panel-owner";
 
 export function ReferencesPanelShell({
   width,
@@ -60,6 +61,7 @@ export function ReferencesPanelShell({
             </button>
           </div>
         </div>
+        <PanelOwnerLabel />
         {children}
       </div>
       <PaneResizeHandle

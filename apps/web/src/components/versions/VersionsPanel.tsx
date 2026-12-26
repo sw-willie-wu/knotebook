@@ -24,6 +24,7 @@ import {
   VERSIONS_PANEL_WIDTH_STEP,
   useSharedPanelWidth,
 } from "./versions-panel-width";
+import { PanelOwnerLabel } from "@/components/split/panel-owner";
 
 export function VersionRowContent({ version }: { version: VersionDto }) {
   const { t, i18n } = useTranslation();
@@ -155,6 +156,7 @@ export function VersionsPanel({
             <X className="h-4 w-4" />
           </button>
         </div>
+        <PanelOwnerLabel />
         <div data-testid="versions-current" className="mx-3 mt-3 border-b border-dashed border-border pb-2">
           <p className="text-sm font-medium">{t("versions.currentLabel")}</p>
           {current && <p className="text-xs text-muted-foreground">{currentSubtitle(t, current)}</p>}

@@ -11,6 +11,7 @@ import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
 import { stubLayoutTier } from "@/test/layout-tier";
 import type { streamChatQuestion } from "./chat-api";
+import { PanelOwnerContext } from "@/components/split/panel-owner";
 import { ChatNotePanel } from "./ChatNotePanel";
 import { createChatStore } from "./store";
 
@@ -127,6 +128,7 @@ interface SetupOptions {
   initial?: string | null;
   noteId?: string;
   placement?: PanelPlacementMode;
+  owner?: string;
 }
 
 function setup(o: SetupOptions = {}) {
@@ -156,7 +158,16 @@ function setup(o: SetupOptions = {}) {
             Elsewhere
           </button>
           <Routes>
-            <Route path="/notes/n" element={show ? <Host noteId={noteId} initial={initial} onClose={onClose} /> : null} />
+            <Route
+              path="/notes/n"
+              element={
+                show ? (
+                  <PanelOwnerContext.Provider value={o.owner ?? null}>
+                    <Host noteId={noteId} initial={initial} onClose={onClose} />
+                  </PanelOwnerContext.Provider>
+                ) : null
+              }
+            />
             <Route path="*" element={null} />
           </Routes>
           <LocationProbe />
@@ -193,6 +204,12 @@ describe("ChatNotePanel: list and conversation", () => {
     expect(heading()).toHaveFocus();
     expect(await row(/Second/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Ask a question…" })).toBeNull();
+  });
+
+  it("in the compare view the header names the note the panel belongs to", async () => {
+    setup({ owner: "Trip plan" });
+    await screen.findByRole("heading", { name: RELATED });
+    expect(within(screen.getByTestId("chat-panel")).getByTestId("panel-owner")).toHaveTextContent("For Trip plan");
   });
 
   it("opening the panel again sends no second status request", async () => {

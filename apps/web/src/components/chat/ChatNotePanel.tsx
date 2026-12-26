@@ -29,6 +29,7 @@ import { singleLineTitle } from "./relative-title";
 import { getChatStore } from "./store";
 import { chatErrorText } from "./use-delete-conversation";
 import { sentenceNoteTitle, sentenceWithValue } from "./value-sentence";
+import { PanelOwnerLabel } from "@/components/split/panel-owner";
 
 const MESSAGE_CLASS = "px-3 py-2 text-sm text-muted-foreground";
 const HEADER_BUTTON = "rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground";
@@ -205,6 +206,7 @@ export function ChatNotePanel({
             </button>
           </div>
         </div>
+        <PanelOwnerLabel />
         <div role="status" data-testid="chat-panel-notice" className="shrink-0">
           {notice !== null && <p className="px-3 pt-2 text-sm text-muted-foreground">{notice}</p>}
         </div>

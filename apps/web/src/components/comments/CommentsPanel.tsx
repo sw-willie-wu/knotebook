@@ -17,6 +17,7 @@ import {
 import { useComments } from "@/lib/comments-context";
 import { cn } from "@/lib/utils";
 import { CommentThread } from "./CommentThread";
+import { PanelOwnerLabel } from "@/components/split/panel-owner";
 
 export function CommentsPanel({ doc, width, onWidthChange }: { doc: Y.Doc; width: number; onWidthChange: (px: number, commit: boolean) => void }) {
   const { t } = useTranslation();
@@ -42,6 +43,7 @@ export function CommentsPanel({ doc, width, onWidthChange }: { doc: Y.Doc; width
             <X className="h-4 w-4" />
           </button>
         </div>
+        <PanelOwnerLabel />
         <CommentThread key={noteId ?? ""} doc={doc} />
       </div>
       <PaneResizeHandle

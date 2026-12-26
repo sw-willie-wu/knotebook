@@ -21,6 +21,7 @@ import {
   page,
   stubCommentFetch,
 } from "@/test/comment-fixtures";
+import { PanelOwnerContext } from "@/components/split/panel-owner";
 import { CommentsPanel } from "./CommentsPanel";
 
 const READ = `POST /api/notes/${COMMENT_NOTE}/comments/read`;
@@ -107,6 +108,24 @@ describe("CommentsPanel", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Comment" }));
     fireEvent.click(screen.getByRole("button", { name: "Close comments" }));
     expect(screen.queryByTestId("comments-panel")).not.toBeInTheDocument();
+  });
+
+  it("in the compare view the header names the note the panel belongs to", async () => {
+    stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json(page([])) });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const anchor: BlockAnchorApi = { currentNoteId: COMMENT_NOTE, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BlockAnchorContext.Provider value={anchor}>
+          <PanelOwnerContext.Provider value="Trip plan">
+            <Host doc={docWithBlocks("b1")} live={createLiveSource()} />
+          </PanelOwnerContext.Provider>
+        </BlockAnchorContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("host-open"));
+    const panel = await screen.findByTestId("comments-panel");
+    expect(within(panel).getByTestId("panel-owner")).toHaveTextContent("For Trip plan");
   });
 
   it("renders a comment: agent author as handle (label), edited mark, quote chip that scrolls the note, reply summary, mention chips only from `mentions`, actions by permission", async () => {

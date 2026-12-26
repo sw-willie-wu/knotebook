@@ -8,9 +8,11 @@ import { ArrowLeftRight } from "@/components/ui/icons-extra";
 import "@/i18n/split-strings";
 import { useOpenNotePages } from "@/lib/note-page-bridge";
 import { SPLIT_DIVIDER } from "@/lib/split-layout";
+import { useSplitPanelHost } from "@/lib/split-panel-host";
 import { noteRouteParamsKey, withPaneNoteId } from "@/lib/split-pane";
 import { clampSplitRatio, readSplitRatio, SPLIT_NOTE_MIN_SIZE, writeSplitRatio, type SplitOrientation } from "@/lib/split-ratio";
 import { cn } from "@/lib/utils";
+import { swapPanel } from "./split-view-panels";
 
 export const SPLIT_DIVIDER_STEP = 16;
 /** Covers the first note's re-resolve after a swap; the arriving editors normally end the hold at once. */
@@ -47,14 +49,16 @@ function useSwap(secondId: string | undefined): (() => void) | null {
   const paramsKey = noteRouteParamsKey(pathname);
   const first = useOpenNotePages().find((page) => page.side === "first");
   const firstId = first !== undefined && first.paramsKey === paramsKey ? first.noteId : undefined;
+  const host = useSplitPanelHost();
   const swap = useCallback(() => {
     if (firstId === undefined || secondId === undefined) return;
+    if (host !== null) swapPanel(host);
     holdNoteConnection(firstId, SPLIT_SWAP_HOLD_MS);
     holdNoteConnection(secondId, SPLIT_SWAP_HOLD_MS);
     // By id: the route resolves from the second view's cached note (the same query key), then writes the canonical path. The
     // hash belonged to the first note.
     void navigate({ pathname: `/notes/${encodeURIComponent(secondId)}`, search: withPaneNoteId("", firstId) }, { replace: true });
-  }, [navigate, firstId, secondId]);
+  }, [navigate, firstId, secondId, host]);
   return firstId === undefined || secondId === undefined || firstId === secondId ? null : swap;
 }
 

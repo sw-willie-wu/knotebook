@@ -776,6 +776,8 @@ export function NoteEditor({
           "max-sm:min-h-svh max-sm:overflow-visible",
           // The floating toolbar brings its own bottom safe area; the container bottom sits above it so the toolbar top is 60px above (caret scroll boundary and AI box flip use it). With the keyboard closed the toolbar top is exactly 60px above the container bottom; with keyboard or palette open the gap is a few px larger, harmless.
           mobileToolbar && "max-sm:pb-[env(safe-area-inset-bottom)]",
+          // With two notes on screen, the edge marks which one the panel beside them belongs to.
+          panelHost !== null && panelOpen && "border-t-2 border-t-brand",
         )}>
           {/* phone: header slot owns the notch safe area and is pinned (opaque) */}
           <div ref={headerSlotRef} data-note-header-slot="" className="max-sm:sticky max-sm:top-0 max-sm:z-30 max-sm:bg-card max-sm:pt-[env(safe-area-inset-top)]">

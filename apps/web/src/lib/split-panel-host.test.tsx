@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import {
   VERSIONS_PANEL_WIDTH_CSS_VAR,
@@ -60,6 +60,37 @@ describe("useSplitPanelHostState", () => {
     expect(result.current.value.panelOwner).toBe("first");
     act(() => result.current.value.releasePanel("first"));
     expect(result.current.value.panelOwner).toBeNull();
+  });
+
+  it("claimPanel closes the other side's panels and leaves the claimer's", () => {
+    const { result } = renderHook(() => useHostState(1200));
+    const first = { noteId: "a", current: () => null, closeAll: vi.fn(), takeCommentDraft: () => null };
+    const second = { noteId: "b", current: () => null, closeAll: vi.fn(), takeCommentDraft: () => null };
+    act(() => {
+      result.current.value.registerPanels("first", first);
+      result.current.value.registerPanels("second", second);
+    });
+    act(() => result.current.value.claimPanel("second"));
+    expect(first.closeAll).toHaveBeenCalledTimes(1);
+    expect(second.closeAll).not.toHaveBeenCalled();
+  });
+
+  it("adoptPanel claims only while no side owns the panel", () => {
+    const { result } = renderHook(() => useHostState(1200));
+    act(() => result.current.value.adoptPanel("first"));
+    expect(result.current.value.panelOwner).toBe("first");
+    act(() => result.current.value.adoptPanel("second"));
+    expect(result.current.value.panelOwner).toBe("first");
+  });
+
+  it("an unregister leaves a newer registration for the same side alone", () => {
+    const { result } = renderHook(() => useHostState(1200));
+    const older = { noteId: "a", current: () => null, closeAll: () => {}, takeCommentDraft: () => null };
+    const newer = { noteId: "c", current: () => null, closeAll: () => {}, takeCommentDraft: () => null };
+    const unregisterOlder = result.current.value.registerPanels("first", older);
+    result.current.value.registerPanels("first", newer);
+    unregisterOlder();
+    expect(result.current.value.panelsOf("first")).toBe(newer);
   });
 
   it("the value carries the host element it is given", () => {
