@@ -93,7 +93,7 @@ function stubServer() {
       if (url === "/api/notes" && method === "GET") return json([]);
       if (url === "/api/ai/chat/status") return json(ON);
       if (url === "/api/ai/chat/conversations" && method === "GET") {
-        if (alice) return json({ conversations: [{ id: CID, title: "Alice plan", updatedAt: new Date().toISOString() }] });
+        if (alice) return json({ conversations: [{ id: CID, title: "Alice plan", updatedAt: new Date().toISOString(), unread: false }] });
         if (bobList) await bobList;
         return json({ conversations: [] });
       }

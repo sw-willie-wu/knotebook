@@ -136,7 +136,7 @@ function stubServer() {
         return json(ON);
       }
       if (url === `${CONVERSATIONS}?note=${NOTE_ID}` || (url === CONVERSATIONS && method === "GET")) {
-        if (alice) return json({ conversations: [{ id: CID, title: "Alice plan", updatedAt: new Date().toISOString() }] });
+        if (alice) return json({ conversations: [{ id: CID, title: "Alice plan", updatedAt: new Date().toISOString(), unread: false }] });
         if (bobList) await bobList;
         return json({ conversations: [] });
       }

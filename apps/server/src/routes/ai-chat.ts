@@ -403,14 +403,44 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             .where(and(eq(aiConversationReferences.conversationId, aiConversations.id), eq(aiConversationReferences.targetNoteId, id))),
         );
       const rows = await deps.db
-        .select({ id: aiConversations.id, title: aiConversations.title, updatedAt: aiConversations.updatedAt })
+        .select({ id: aiConversations.id, title: aiConversations.title, updatedAt: aiConversations.updatedAt, unread: aiConversations.unread })
         .from(aiConversations)
         .where(noteId === null ? eq(aiConversations.userId, userId) : and(eq(aiConversations.userId, userId), referencesNote(noteId)))
         // Same expression as ai_conversations_user_updated_idx, so the list reads the index in order.
         .orderBy(sql`${aiConversations.updatedAt} desc nulls last`, asc(aiConversations.id))
         .limit(deps.siteLimits.get("aiChatConversationsPerUser"));
-      const conversations: ChatConversationSummaryDto[] = rows.map(r => ({ id: r.id, title: r.title, updatedAt: r.updatedAt.toISOString() }));
+      const conversations: ChatConversationSummaryDto[] = rows.map(r => ({ id: r.id, title: r.title, updatedAt: r.updatedAt.toISOString(), unread: r.unread }));
       return { conversations };
+    });
+
+    const readBody = z.object({ message_id: z.string().uuid() }).strict();
+    app.post("/api/ai/chat/conversations/:id/read", { preHandler: app.authenticate }, async (request, reply) => {
+      const id = idParam((request.params as { id: string }).id);
+      if (id === null) return notFound(reply);
+      const parsed = readBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      const userId = request.user!.id;
+      const messageId = parsed.data.message_id.toLowerCase();
+      // Safe under READ COMMITTED only because a conversation answers one question at a time and asking clears unread in its own commit: an answer's UPDATE
+      // always starts from false, so `unread` drops the row before any wait, and a recheck after waiting on the question sees false, though it runs the ai_messages subqueries on this statement's older snapshot.
+      const cleared = await deps.db
+        .update(aiConversations)
+        .set({ unread: false })
+        .where(
+          and(
+            eq(aiConversations.id, id),
+            eq(aiConversations.userId, userId),
+            eq(aiConversations.unread, true),
+            sql`exists (select 1 from ${aiMessages} m where m.id = ${messageId} and m.conversation_id = ${id})`,
+            sql`not exists (select 1 from ${aiMessages} a where a.conversation_id = ${id} and a.role = 'assistant' and a.seq > (select m.seq from ${aiMessages} m where m.id = ${messageId}))`,
+          ),
+        )
+        .returning({ id: aiConversations.id });
+      if (cleared.length === 0) {
+        const [own] = await deps.db.select({ id: aiConversations.id }).from(aiConversations).where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id))).limit(1);
+        if (own === undefined) return notFound(reply);
+      }
+      return reply.code(204).send();
     });
 
     app.post("/api/ai/chat/conversations", { preHandler: app.authenticate }, async (request, reply) => {

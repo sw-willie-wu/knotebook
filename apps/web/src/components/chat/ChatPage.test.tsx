@@ -96,7 +96,7 @@ function stubServer() {
       requests.push({ method, url });
       if (url === "/api/ai/chat/status") return status === "fail" ? json({ error: { code: "internal", message: "boom" } }, 500) : json(status);
       if (url === "/api/ai/chat/conversations" && method === "GET") {
-        return json({ conversations: [...conversations.values()].map((c) => ({ id: c.id, title: c.title, updatedAt: new Date().toISOString() })) });
+        return json({ conversations: [...conversations.values()].map((c) => ({ id: c.id, title: c.title, updatedAt: new Date().toISOString(), unread: false })) });
       }
       if (url === "/api/ai/chat/questions" && method === "POST") return openStream(init);
       const refs = /^\/api\/ai\/chat\/conversations\/([^/]+)\/references$/.exec(url);

@@ -25,7 +25,7 @@ const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars:
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 function summary(id: string, title: string | null, updatedAt = ago(HOUR + 60_000)): ChatConversationSummaryDto {
-  return { id, title, updatedAt };
+  return { id, title, updatedAt, unread: false };
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

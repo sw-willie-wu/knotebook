@@ -18,7 +18,7 @@ const HOUR = 3600 * 1000;
 const EMPTY = "This note isn't in any of your conversations yet. Start one and this note is added to its references.";
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-const summary = (id: string, title: string | null, updatedAt = ago(HOUR + 60_000)): ChatConversationSummaryDto => ({ id, title, updatedAt });
+const summary = (id: string, title: string | null, updatedAt = ago(HOUR + 60_000)): ChatConversationSummaryDto => ({ id, title, updatedAt, unread: false });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const fail = (status: number, code: string) => json({ error: { code, message: code } }, status);
 const deferred = <T,>() => {

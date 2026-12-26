@@ -130,7 +130,7 @@ function stubServer() {
         if (statusGate) await statusGate;
         return statusFails ? json({ error: { code: "internal", message: "Internal" } }, 500) : json(status);
       }
-      if (url === `${CONVERSATIONS}?note=${NOTE_A}`) return json({ conversations: [{ id: C1, title: "Trip", updatedAt: new Date().toISOString() }] });
+      if (url === `${CONVERSATIONS}?note=${NOTE_A}`) return json({ conversations: [{ id: C1, title: "Trip", updatedAt: new Date().toISOString(), unread: false }] });
       if (url.startsWith(`${CONVERSATIONS}?note=`)) return json({ conversations: [] });
       if (url === "/api/ai/chat/questions" && method === "POST") return openStream(init);
       for (const id of Object.keys(conversations)) {

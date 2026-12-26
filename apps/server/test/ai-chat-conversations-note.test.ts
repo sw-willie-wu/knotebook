@@ -8,7 +8,7 @@ import { chatApp, until } from "./ai-chat-helpers.js";
 import { seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 
 type Scene = Awaited<ReturnType<typeof chatApp>>;
-type Listed = { conversations: Array<{ id: string; title: string | null; updatedAt: string }> };
+type Listed = { conversations: Array<{ id: string; title: string | null; updatedAt: string; unread: boolean }> };
 
 const NOTE_NOT_FOUND = { error: { code: "not_found", message: "No note with that id." } };
 
@@ -45,12 +45,13 @@ describe("listing the conversations that reference a note", () => {
     await s.setUpdatedAt(both, new Date("2026-01-03T00:00:00Z"));
     await s.setUpdatedAt(neither, new Date("2026-01-04T00:00:00Z"));
     await s.setUpdatedAt(bobs, new Date("2026-01-05T00:00:00Z"));
+    await s.ctx.db.update(aiConversations).set({ unread: true }).where(eq(aiConversations.id, both));
 
     const res = await listFor(s, alice, `?note=${n.id}`);
     expect(res.statusCode).toBe(200);
     expect((res.json() as Listed).conversations).toEqual([
-      { id: both, title: null, updatedAt: "2026-01-03T00:00:00.000Z" },
-      { id: onlyN, title: null, updatedAt: "2026-01-01T00:00:00.000Z" },
+      { id: both, title: null, updatedAt: "2026-01-03T00:00:00.000Z", unread: true },
+      { id: onlyN, title: null, updatedAt: "2026-01-01T00:00:00.000Z", unread: false },
     ]);
     expect(await idsFor(s, alice, `?note=${n.id.toUpperCase()}`)).toEqual([both, onlyN]);
     expect(await idsFor(s, alice, `?note=${m.id}`)).toEqual([neither, both]);

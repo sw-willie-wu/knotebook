@@ -96,7 +96,7 @@ afterEach(() => {
 
 describe("chat REST functions", () => {
   it("fetchConversations: GET the list and return its items", async () => {
-    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z", unread: false }];
     const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
     await expect(fetchConversations()).resolves.toEqual(list);
     expect(call(fetchMock)).toMatchObject({ url: "/api/ai/chat/conversations", method: "GET", body: undefined });
@@ -301,7 +301,7 @@ describe("chat query and mutation hooks", () => {
   });
 
   it("a note's list is stored under a key that carries the user id and the note id, and asks for that note", async () => {
-    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z", unread: false }];
     const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
     const queryClient = client();
     const { result } = renderHook(() => useNoteConversationsQuery("u1", NOTE), { wrapper: wrapperFor(queryClient) });

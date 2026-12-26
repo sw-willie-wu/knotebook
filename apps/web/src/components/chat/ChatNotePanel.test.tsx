@@ -35,7 +35,7 @@ const deferred = <T,>() => {
   const promise = new Promise<T>((r) => (resolve = r));
   return { promise, resolve };
 };
-const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 60_000).toISOString() });
+const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 60_000).toISOString(), unread: false });
 const conversation = (id: string, title: string | null): ChatConversationDto => ({ id, title, messages: [] });
 const noteRef = (noteId: string): NoteReferenceDto => ({ id: `r-${noteId}`, kind: "note", accessible: true, noteId, title: "T", path: `/notes/${noteId}` });
 

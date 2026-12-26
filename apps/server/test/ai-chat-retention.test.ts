@@ -14,8 +14,8 @@ const setRetention = (db: Db, v: number | null) => db.execute(sql`update site_se
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 const conversationIds = async (db: Db) => (await db.select({ id: aiConversations.id }).from(aiConversations)).map(r => r.id).sort();
 
-async function seedConversation(db: Db, userId: string, updatedAt: Date, opts: { noteId?: string } = {}): Promise<string> {
-  const [c] = await db.insert(aiConversations).values({ userId, updatedAt }).returning({ id: aiConversations.id });
+async function seedConversation(db: Db, userId: string, updatedAt: Date, opts: { noteId?: string; unread?: boolean } = {}): Promise<string> {
+  const [c] = await db.insert(aiConversations).values({ userId, updatedAt, unread: opts.unread ?? false }).returning({ id: aiConversations.id });
   if (opts.noteId !== undefined) {
     await db.insert(aiMessages).values([
       { conversationId: c!.id, seq: 1, role: "user", text: "q", status: "complete" },
@@ -43,6 +43,21 @@ describe("the AI chat purge", () => {
     expect(await db.select().from(aiConversationReferences).where(inArray(aiConversationReferences.conversationId, [oldWithMessages, oldEmpty]))).toEqual([]);
     expect(await db.select().from(aiMessages).where(eq(aiMessages.conversationId, fresh))).toHaveLength(2);
     expect(await db.select({ id: notes.id }).from(notes).where(eq(notes.id, note.id))).toHaveLength(1);
+  });
+
+  it("an unread conversation expires like any other", async () => {
+    const { db } = await buildTestApp();
+    const alice = await seedUser(db);
+    await setRetention(db, 1);
+    await seedConversation(db, alice.id, daysAgo(2), { unread: true });
+    await seedConversation(db, alice.id, daysAgo(2));
+    const freshUnread = await seedConversation(db, alice.id, new Date(), { unread: true });
+    const freshRead = await seedConversation(db, alice.id, new Date());
+
+    expect(await createAiChatPurger({ db, log: silent }).runOnce()).toBe(2);
+    expect(await conversationIds(db)).toEqual([freshUnread, freshRead].sort());
+    const kept = await db.select({ id: aiConversations.id, unread: aiConversations.unread }).from(aiConversations);
+    expect(Object.fromEntries(kept.map(r => [r.id, r.unread]))).toEqual({ [freshUnread]: true, [freshRead]: false });
   });
 
   it("null keeps everything; a change applies on the next round", async () => {
