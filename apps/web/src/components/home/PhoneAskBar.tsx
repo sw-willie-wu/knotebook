@@ -54,6 +54,16 @@ function Bar({ raised, onRaisedChange }: { raised?: boolean; onRaisedChange(rais
 
   return (
       <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-20 right-20 z-10 flex flex-col gap-2">
+        {/* Before the box: when both mount in one commit, this ref is set by the time the box's layout effects look for it. */}
+        {handing && (
+          <textarea
+            ref={handoffRef}
+            autoFocus
+            aria-label={t("composer.placeholder")}
+            onBlur={() => setHanding(false)}
+            className="absolute h-px w-px text-base opacity-0"
+          />
+        )}
         <SidebarLazyBoundary chunk="chat" fallback={null} errorClassName="rounded-xl bg-card p-3 shadow-md">
           <PhoneAsk key={userId ?? ""} maxChars={status.questionMaxChars} handoffRef={handoffRef} onRaisedChange={onRaisedChange} />
         </SidebarLazyBoundary>
@@ -73,15 +83,6 @@ function Bar({ raised, onRaisedChange }: { raised?: boolean; onRaisedChange(rais
             <MessagesSquare className="h-[18px] w-[18px] shrink-0 text-brand-on-soft" />
             {t("composer.placeholder")}
           </button>
-        )}
-        {handing && (
-          <textarea
-            ref={handoffRef}
-            autoFocus
-            aria-label={t("composer.placeholder")}
-            onBlur={() => setHanding(false)}
-            className="absolute h-px w-px text-base opacity-0"
-          />
         )}
       </div>
   );

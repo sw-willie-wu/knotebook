@@ -64,6 +64,13 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
     return () => onRaisedChange();
   }, [raised, onRaisedChange]);
 
+  // A tap in the turn this code arrived renders the box and the hand-off field together, so the field wasn't there yet for the
+  // initial state; it is by now, still inside the tap.
+  useLayoutEffect(() => {
+    if (handoffRef.current !== null) setRaised(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Runs inside the tap's own commit (the pill raises with flushSync), so the phone opens its keyboard for this focus.
   useLayoutEffect(() => {
     if (!raised) return;

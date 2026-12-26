@@ -533,6 +533,24 @@ describe("PhoneAskBar: the raised question box", () => {
 });
 
 describe("PhoneAskBar: a tap before the chat code has loaded", () => {
+  it("a tap in the same turn as the code arriving, before the box's first render: the box is up with the focus in it", async () => {
+    const chunk = deferred<Awaited<ReturnType<typeof chatChunk>>>();
+    mocks.load.mockReturnValue(chunk.promise);
+    await renderBar();
+    const loaded = await chatChunk();
+    // Outside act, so the code is in but React hasn't rendered the box yet when the tap comes.
+    chunk.resolve(loaded);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    const focused = focusAtEndOfTap(pill());
+    // Not the hidden hand-off field, which has the same name.
+    expect(focused?.closest("[data-phone-ask]")).not.toBeNull();
+    await act(async () => {});
+    expect(field()).toHaveFocus();
+    expect(document.querySelectorAll("textarea")).toHaveLength(1);
+    fireEvent.change(field(), { target: { value: "Budget" } });
+    expect(field()).toHaveValue("Budget");
+  });
+
   it("the tap focuses a hidden, labelled field within the click; the box then takes the focus and what was typed", async () => {
     const chunk = deferred<Awaited<ReturnType<typeof chatChunk>>>();
     mocks.load.mockReturnValue(chunk.promise);
