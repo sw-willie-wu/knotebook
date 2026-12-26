@@ -14,6 +14,7 @@ import {
   fetchConversationReferences,
   fetchConversations,
   removeConversationReference,
+  renameConversation,
   streamChatQuestion,
   useAddConversationReferencesMutation,
   useConversationQuery,
@@ -24,6 +25,7 @@ import {
   useDeleteConversationMutation,
   useNoteConversationsQuery,
   useRemoveConversationReferenceMutation,
+  useRenameConversationMutation,
   type ChatStreamEvent,
 } from "./chat-api";
 
@@ -138,6 +140,21 @@ describe("chat REST functions", () => {
     expect(call(fetchMock)).toMatchObject({ url: `/api/ai/chat/conversations/${CID}`, method: "DELETE", body: undefined });
   });
 
+  it("renameConversation: PATCH the title as JSON, id encoded, and return the stored title", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(200, { id: CID, title: "Plan" }));
+    await expect(renameConversation(CID, "Plan")).resolves.toEqual({ id: CID, title: "Plan" });
+    const c = call(fetchMock);
+    expect(c).toMatchObject({ url: `/api/ai/chat/conversations/${CID}`, method: "PATCH", body: { title: "Plan" } });
+    expect(c.headers.get("Content-Type")).toBe("application/json");
+    await renameConversation("a/b", "x");
+    expect(call(fetchMock, 1).url).toBe("/api/ai/chat/conversations/a%2Fb");
+  });
+
+  it("renameConversation: a refusal becomes ApiFail with its code", async () => {
+    stubFetch(() => jsonResponse(400, { error: { code: "invalid_body", message: "bad" } }));
+    await expect(renameConversation(CID, "x")).rejects.toMatchObject({ status: 400, code: "invalid_body" });
+  });
+
   it("fetchConversationReferences: GET the conversation's references and return the list", async () => {
     const fetchMock = stubFetch(() => jsonResponse(200, { references: [REF] }));
     await expect(fetchConversationReferences(CID)).resolves.toEqual([REF]);
@@ -236,6 +253,42 @@ describe("chat query and mutation hooks", () => {
     await act(() => result.current.mutateAsync([{ kind: "note", noteId: NOTE }]));
     expect(queryClient.getQueryData(chatKeys.references("u1", CID))).toEqual([REF]);
     expect(queryClient.getQueryState(chatKeys.noteSearch("u1", CID, "p"))?.isInvalidated).toBe(true);
+  });
+
+  it("renaming sets the title in the conversation's cache, refetches it and the lists, and cancels nothing", async () => {
+    stubFetch(() => jsonResponse(200, { id: CID, title: "Plan" }));
+    const queryClient = client();
+    const messages = [{ id: "m1", role: "user", text: "Q?", status: "complete", createdAt: "2026-01-01T00:00:00.000Z", sources: [], unavailableSources: 0 }] as ChatConversationDto["messages"];
+    queryClient.setQueryData(chatKeys.conversation("u1", CID), { id: CID, title: null, messages });
+    queryClient.setQueryData(chatKeys.conversations("u1"), []);
+    queryClient.setQueryData(chatKeys.noteConversations("u1", NOTE), []);
+    const cancel = vi.spyOn(queryClient, "cancelQueries");
+    const { result } = renderHook(() => useRenameConversationMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync("Plan"));
+    expect(queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation("u1", CID))).toEqual({ id: CID, title: "Plan", messages });
+    expect(queryClient.getQueryState(chatKeys.conversation("u1", CID))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(chatKeys.noteConversations("u1", NOTE))?.isInvalidated).toBe(true);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("renaming does not create a cache entry for a conversation that was never loaded", async () => {
+    stubFetch(() => jsonResponse(200, { id: CID, title: "Plan" }));
+    const queryClient = client();
+    const { result } = renderHook(() => useRenameConversationMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync("Plan"));
+    expect(queryClient.getQueryData(chatKeys.conversation("u1", CID))).toBeUndefined();
+  });
+
+  it("a refused rename leaves the cache as it was", async () => {
+    stubFetch(() => jsonResponse(400, { error: { code: "invalid_body", message: "bad" } }));
+    const queryClient = client();
+    queryClient.setQueryData(chatKeys.conversation("u1", CID), { id: CID, title: "Old", messages: [] });
+    queryClient.setQueryData(chatKeys.conversations("u1"), []);
+    const { result } = renderHook(() => useRenameConversationMutation("u1", CID), { wrapper: wrapperFor(queryClient) });
+    await act(() => result.current.mutateAsync("x").catch(() => undefined));
+    expect(queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation("u1", CID))?.title).toBe("Old");
+    expect(queryClient.getQueryState(chatKeys.conversations("u1"))?.isInvalidated).toBe(false);
   });
 
   it("removing a reference refetches the references", async () => {
