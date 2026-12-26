@@ -501,8 +501,7 @@ test("a formula drawn far below its line (negative \\raisebox or \\rule depth) i
   await expectCappedScrollers(page, scrollers);
   const after = editorLocator(page).getByText("After the formulas", { exact: true });
   await expectReachableAfter(page, scrollers, after);
-  await after.click();
-  await page.keyboard.press("End");
+  await clickEndOfParagraph(page, after);
   await page.keyboard.type(" and more");
   await expect(editorLocator(page).getByText("After the formulas and more", { exact: true })).toBeVisible();
 });
