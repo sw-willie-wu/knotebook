@@ -347,6 +347,38 @@ describe("#269 useBlockAnchor (member: real useCollab)", () => {
   });
 });
 
+describe("useBlockAnchor with an initial anchor (a view whose address is not its note's)", () => {
+  type Initial = { noteId: string; blockId: string; findText?: string } | undefined;
+  function InitialHost({ noteKey, initialAnchor }: { noteKey: string; initialAnchor: Initial }) {
+    const [root, setRoot] = useState<HTMLElement | null>(null);
+    useBlockAnchor({ noteKey, ready: true, root, ignoreInitialAnchor: true, currentNoteId: null, initialAnchor });
+    return (
+      <div ref={setRoot}>
+        <div className="bn-block-outer" data-id="x" data-note={noteKey} />
+        <div className="bn-block-outer" data-id="y" data-note={noteKey} />
+      </div>
+    );
+  }
+  const tree = (noteKey: string, initialAnchor: Initial) => (
+    <MemoryRouter initialEntries={["/n/h/first#b-y"]}>
+      <InitialHost noteKey={noteKey} initialAnchor={initialAnchor} />
+    </MemoryRouter>
+  );
+
+  it("scrolls to it when the note changes to the one it names, and ignores the address's hash", () => {
+    const { rerender } = render(tree("note-a", undefined));
+    expect(scrolls).toEqual([]);
+    rerender(tree("note-b", { noteId: "NOTE-B", blockId: "x" }));
+    expect(scrolls).toEqual(["note-b:x"]);
+  });
+
+  it("does nothing for an anchor that names another note, or when there is none", () => {
+    const { rerender } = render(tree("note-a", { noteId: "note-b", blockId: "x" }));
+    rerender(tree("note-c", undefined));
+    expect(scrolls).toEqual([]);
+  });
+});
+
 describe("#269 useBlockAnchor (public page)", () => {
   it("/p/h/a -> /p/h/b#b-x (same instance): scrolls exactly once when b's doc arrives", () => {
     const tree = (refKey: string, loaded: boolean) => (

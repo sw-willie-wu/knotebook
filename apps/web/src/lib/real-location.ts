@@ -33,12 +33,12 @@ export function useHistoryLocationKey(): () => string | undefined {
   return useCallback(() => (navigator as { location?: { key?: string } }).location?.key, [navigator]);
 }
 
-type HistorySnapshot = Pick<Location, "key" | "pathname" | "state"> & { action: NavigationType | undefined };
+type HistorySnapshot = Pick<Location, "key" | "pathname" | "search" | "hash" | "state"> & { action: NavigationType | undefined };
 
 export function useHistoryLocation(): () => HistorySnapshot | undefined {
   const { navigator } = useContext(UNSAFE_NavigationContext);
   return useCallback(() => {
-    const history = navigator as { location?: Pick<Location, "key" | "pathname" | "state">; action?: NavigationType };
+    const history = navigator as { location?: Pick<Location, "key" | "pathname" | "search" | "hash" | "state">; action?: NavigationType };
     return history.location ? { ...history.location, action: history.action } : undefined;
   }, [navigator]);
 }

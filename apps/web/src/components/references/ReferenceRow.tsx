@@ -4,6 +4,7 @@ import { formatBytes, isSafeLinkUrl, linkHostLabel, type NoteReferenceDto } from
 import { PREVIEW_LINK_ATTR } from "@/components/file-preview/file-preview-target";
 import { X } from "@/components/ui/icons";
 import { ExternalLink } from "@/components/ui/icons-extra";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import type { ReferencesOwner } from "./owner";
 
 const ICON_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -25,6 +26,7 @@ export function ReferenceRow({
   removeDisabled: boolean;
 }) {
   const { t } = useTranslation();
+  const { link } = useNoteNavigation();
   const remove = canEdit && (
     <button type="button" aria-label={t("references.remove")} title={t("references.remove")} disabled={removeDisabled} onClick={() => onRemove(reference.id)} className={ICON_BUTTON}>
       <X aria-hidden="true" className="h-[15px] w-[15px]" />
@@ -41,8 +43,9 @@ export function ReferenceRow({
     muted = true;
   } else if (reference.kind === "note") {
     main = reference.title;
+    const noteLink = link({ href: reference.path, noteId: reference.noteId, state: owner.noteLinkState });
     open = (
-      <Link to={reference.path} state={owner.noteLinkState} aria-label={t("references.open")} title={t("references.open")} className={OPEN_BUTTON}>
+      <Link to={noteLink.to} state={noteLink.state} onClick={noteLink.onClick} aria-label={t("references.open")} title={t("references.open")} className={OPEN_BUTTON}>
         <ExternalLink aria-hidden="true" className="h-[15px] w-[15px]" />
       </Link>
     );

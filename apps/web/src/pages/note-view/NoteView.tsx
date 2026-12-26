@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import "@/i18n/note-page-strings";
 import { useNavigate } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { canEditNoteTags, canonicalNotePath, type NoteDto, type Role } from "@knotebook/shared";
@@ -11,6 +12,7 @@ import type { HashTagBatchInput } from "@/collab/hash-tag-input";
 import { canEdit, isTerminal, stopsReconnect, type CollabState } from "@/collab/connection";
 import { useActiveNote } from "@/lib/active-note";
 import { createPrecheckCtxProvider } from "@/uploads/precheck";
+import { NoteNavigationContext, takeTitleFocusAfterOpen } from "@/lib/note-navigation-context";
 import { NotePageControlsContext, type NotePageControls, type SplitSide } from "@/lib/note-page-controls";
 import { useRegisterNotePage } from "@/lib/note-page-bridge";
 import { isOverlayOpen, useVersionsController, VersionsProvider } from "@/lib/versions-context";
@@ -26,7 +28,7 @@ import { createLinkSync, type LinkSync } from "@/collab/link-sync";
 import type { CursorScroller } from "@/collab/cursor-scroll";
 import { useCollab } from "@/collab/useCollab";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
-import { memberAnchorReady, useMemberBlockAnchor } from "@/hooks/useBlockAnchor";
+import { memberAnchorReady, useMemberBlockAnchor, type InitialBlockAnchor } from "@/hooks/useBlockAnchor";
 import { AiEditsDialog } from "@/components/AiEditsDialog";
 import { createPortal } from "react-dom";
 import { SidebarDrawerButton } from "@/components/AppShell";
@@ -63,6 +65,11 @@ import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { exitOwnedFullscreen } from "@/present/fullscreen";
 import { LazyPresentation } from "@/present/lazy";
 import { PresentationShell, type PresentationShellStatus } from "@/present/PresentationShell";
+import { CloseNoteButton } from "@/components/split/CloseNoteButton";
+import { ComparePicker } from "@/components/split/ComparePicker";
+import { focusNoteTitle } from "@/components/split/focus-note-title";
+import { useIsActiveView, useSplitView } from "@/components/split/split-view-context";
+import { otherSplitPart, useSplitNoteActions } from "@/components/split/use-split-note-actions";
 
 // The versions UI is referenced only through the lazy `VersionsLazy` entry; each mount point wraps its own `VersionsLazyBoundary`.
 const PreviewBanner = lazy(() => import("@/components/versions/VersionsLazy").then((m) => ({ default: m.PreviewBanner })));
@@ -141,45 +148,68 @@ export interface NoteViewRequests {
   consumeComment: () => void;
 }
 
+const NO_REQUESTS: NoteViewRequests = {
+  openEdits: false,
+  openReferences: false,
+  openChat: null,
+  comment: null,
+  consumeOpenEdits: () => {},
+  consumeOpenReferences: () => {},
+  consumeOpenChat: () => {},
+  consumeComment: () => {},
+};
+
 interface NoteViewProps {
   /**
    * Undefined while the route layer resolves. The view stays mounted, and unkeyed, through it: the panel controllers, the block anchor
    * and the role baseline rely on seeing that transition.
    */
   noteId: string | undefined;
-  side?: SplitSide;
+  /** Required: a second view registering as "first" would replace the routed note's entry with the shell. */
+  side: SplitSide;
   routeBody?: ReactNode;
   /** The resolve layer's failure, or null; read only while `noteId` is undefined. */
   resolveError: unknown;
-  paramsKey: string;
+  /** First view only: the route params `noteId` was resolved for. */
+  paramsKey?: string;
   /** `params.ref` on the legacy route; undefined on the path and group routes. */
   resolveRef: string | undefined;
   presenting: boolean;
   isNavigatingAway: () => boolean;
-  requests: NoteViewRequests;
+  /** First view only: one-shot open requests from the URL. */
+  requests?: NoteViewRequests;
+  /** Create with `useRef`: it is in the registered controls, and a new object each render re-registers the view. */
   leavingRef: RefObject<boolean>;
-  focusTitleAfterRestoreRef: RefObject<string | null>;
+  focusTitleAfterRestoreRef?: RefObject<string | null>;
+  /** Second view only: where to scroll when it opens a note that a link named a section of. */
+  initialAnchor?: InitialBlockAnchor | undefined;
 }
 
 /** A downgrade to viewer is not terminal: the connection stays; `editable` turns false and a toast announces it. */
 export function NoteView({
   noteId,
-  side = "first",
+  side,
   routeBody,
   resolveError,
   paramsKey,
   resolveRef,
   presenting,
   isNavigatingAway,
-  requests,
+  requests = NO_REQUESTS,
   leavingRef,
   focusTitleAfterRestoreRef,
+  initialAnchor,
 }: NoteViewProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useSession();
   const phone = useIsPhone();
+  const first = side === "first";
+  const secondShown = useSplitView()?.secondShown === true;
+  // Window-level shortcuts: with two views mounted, only the one the person last worked in answers them.
+  const active = useIsActiveView(side);
+  const splitActions = useSplitNoteActions(side);
   // Phone: focus inside the editor or the edit toolbar means editing, and the bottom floating buttons make way; the header title and blank page
   // areas don't count.
   const [editingFocus, setEditingFocus] = useState(false);
@@ -245,7 +275,9 @@ export function NoteView({
   }, [queryClient, listNoteId, leAt, leBy, leAgent]);
 
   const { state, doc, provider, synced, syncedFor } = useCollab({
-    noteId,
+    // The second note has no resolve layer in front of it: connecting before its GET succeeds would let a dead link end as a
+    // revoked connection instead of an invalid link.
+    noteId: first || noteQuery.data !== undefined ? noteId : undefined,
     onUnauthorized: handleUnauthorized,
     onDocUpdate,
   });
@@ -269,7 +301,7 @@ export function NoteView({
   });
 
   const [anchorRoot, setAnchorRoot] = useState<HTMLElement | null>(null);
-  const blockAnchor = useMemberBlockAnchor({ noteId, collab: { synced, syncedFor }, root: anchorRoot, presenting });
+  const blockAnchor = useMemberBlockAnchor({ noteId, collab: { synced, syncedFor }, root: anchorRoot, presenting, ignoreLocation: !first, initialAnchor });
 
   // Link index committer (client side), mounted here rather than in NoteEditor because `noteId` and useCollab's `doc`/`provider` live here.
   // `canEditRef` is written during render (same as `onUnauthorizedRef` in useCollab) because the mount effect's deps must stay `[noteId, doc, provider]`: with `state`/`note` there, a role change would resubscribe and the provider's one-time `synced` edge could be missed, so the connection would never commit. canEdit is therefore read once as a snapshot when the effect starts.
@@ -383,7 +415,7 @@ export function NoteView({
   const { enabled: vEnabled, openSave, preview: vPreview, stopPreview } = versions;
   const saveDialogOpen = versions.dialog?.kind === "save";
   useEffect(() => {
-    if (!vEnabled || presenting) return;
+    if (!vEnabled || presenting || !active) return;
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
       if (saveDialogOpen) {
@@ -396,7 +428,7 @@ export function NoteView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [vEnabled, presenting, saveDialogOpen, openSave]);
+  }, [vEnabled, presenting, active, saveDialogOpen, openSave]);
 
   // Esc exits preview (the banner has no close button); open dialogs/menus handle their own Esc.
   // Main check is `event.defaultPrevented`: Radix's DismissableLayer handles Esc in document capture and always calls preventDefault before
@@ -404,7 +436,7 @@ export function NoteView({
   // reaches window, and checking overlay DOM (isOverlayOpen) reads false in real browsers. It stays as a second check for overlays that don't
   // preventDefault. jsdom's fireEvent doesn't flush microtasks, so the two checks can't be told apart there; e2e/tests/22-versions.spec.ts covers the real keyboard.
   useEffect(() => {
-    if (vPreview === null) return;
+    if (vPreview === null || !active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || isOverlayOpen()) return;
       event.preventDefault(); // this Esc closes only the preview (the search-mark Esc listener yields on defaultPrevented)
@@ -412,7 +444,7 @@ export function NoteView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [vPreview, stopPreview]);
+  }, [vPreview, active, stopPreview]);
 
   useEffect(() => {
     if (!noteId || !doc || !provider) return;
@@ -440,24 +472,40 @@ export function NoteView({
 
   /** Focus fallback when the pre-open element (menu item) was unmounted by closing the full-page versions view. */
   const noteMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const { takeTitleFocus, leaveNote } = splitActions;
   const noteHeaderRef = useCallback(
     (header: HTMLElement | null) => {
-      if (!header) return;
+      if (!header || noteId === undefined) return;
+      // A close of the other note, or a menu that opened this one alongside, asked for this title (input, or the read-only h1).
+      if (takeTitleFocus(noteId) || (!first && takeTitleFocusAfterOpen(noteId))) {
+        focusNoteTitle(header);
+        // A second note hidden for lack of room (`display: none`) can't take focus: the first note's title takes it, as when the second hides.
+        if (!header.contains(document.activeElement)) focusNoteTitle(otherSplitPart(header, side));
+        return;
+      }
+      if (!focusTitleAfterRestoreRef) return;
       const target = focusTitleAfterRestoreRef.current;
       focusTitleAfterRestoreRef.current = null;
       if (target === null || target !== noteId) return;
       // Input only; read-only renders an h1, which isn't moved.
       header.querySelector<HTMLInputElement>("input[data-note-title-input]")?.focus();
     },
-    [noteId, focusTitleAfterRestoreRef],
+    [noteId, first, side, focusTitleAfterRestoreRef, takeTitleFocus],
   );
 
-  const leave = useCallback(() => void navigate("/", { replace: true }), [navigate]);
+  // Read through a ref so `leave`, and with it the registered controls, keep one identity across URL changes.
+  const leaveToRef = useRef<() => void>(() => {});
+  leaveToRef.current = () => leaveNote(noteId);
+  const leave = useCallback(() => leaveToRef.current(), []);
 
   // Only set once noteId is resolved. A sidebar delete of this note must share `leavingRef` (or it toasts "deleted" a second time); AI edit history opens this view's dialog without navigating.
+  const controlsParamsKey = first ? paramsKey : undefined;
   const controls = useMemo<NotePageControls | null>(
-    () => (noteId ? { side, noteId, state, leavingRef, openEdits, openReferences: openReferencesPanel, leave } : null),
-    [side, noteId, state, leavingRef, openEdits, openReferencesPanel, leave],
+    () =>
+      noteId
+        ? { side, paramsKey: controlsParamsKey, noteId, state, leavingRef, openEdits, openReferences: openReferencesPanel, leave }
+        : null,
+    [side, controlsParamsKey, noteId, state, leavingRef, openEdits, openReferencesPanel, leave],
   );
   // The sidebar lives outside the view (AppShellLayout): register this view's controls and anchor API with it.
   useRegisterNotePage(side, controls, blockAnchor);
@@ -467,14 +515,17 @@ export function NoteView({
   // `deleted` terminal at the same time, and a card would fight the terminal effect for the exit; recovery is via the trash tab.
   const noteGone =
     noteId !== undefined && noteQuery.isError && noteQuery.error instanceof ApiFail && noteQuery.error.status === 404;
+  // The first note's dead links end in the route layer; the second note's first GET is its only check of the link.
+  const linkDead = noteGone && !first && noteQuery.data === undefined;
   useEffect(() => {
     if (!noteGone || leavingRef.current) return;
     leavingRef.current = true;
     exitOwnedFullscreen(); // exit the fullscreen we own before navigating (#229)
-    setActiveNoteId(null);
-    toast({ title: t("note.deleted"), variant: "destructive" });
+    // The sidebar highlight is the routed note's.
+    if (first) setActiveNoteId(null);
+    toast({ title: linkDead ? t("note.linkInvalid") : t("note.deleted"), variant: "destructive" });
     leave();
-  }, [leave, leavingRef, noteGone, setActiveNoteId, t]);
+  }, [first, leave, leavingRef, linkDead, noteGone, setActiveNoteId, t]);
 
   useEffect(() => {
     if (!isTerminal(state) || leavingRef.current) return;
@@ -493,9 +544,19 @@ export function NoteView({
     leave();
   }, [leave, leavingRef, noteId, queryClient, state, t]);
 
+  // `leavingRef` gates one note's exits, and this view can stay mounted into another note (the first view handed the second
+  // note, a link moving the second view on): a flag left from the last note would swallow every exit of this one. Declared after
+  // the two exits: in the commit that brings the new id, `state` is still the previous note's, and they must see the old flag.
+  const shownNoteRef = useRef(noteId);
+  useEffect(() => {
+    if (noteId === undefined || noteId === shownNoteRef.current) return;
+    shownNoteRef.current = noteId;
+    leavingRef.current = false;
+  }, [leavingRef, noteId]);
+
   // Role changes during a connection (revoke downgrade to viewer, access restored) are announced; recovery has no server notice, it arrives
   // with the role of the next token round-trip (see useCollab).
-  // Baseline per connection (`{ provider, role }`): when the provider changes (new note's connection) the first connected only records. The page doesn't remount on note change, so a role-only baseline would take the previous note's role (editable -> read-only note reports a false downgrade, the reverse a
+  // Baseline per connection (`{ provider, role }`): when the provider changes (new note's connection) the first connected only records. The view doesn't remount on note change, so a role-only baseline would take the previous note's role (editable -> read-only note reports a false downgrade, the reverse a
   // false recovery, and the #182 invalidation runs for nothing).
   // Keyed by provider, not noteId: after a switch useCollab resets state in an effect, so for a few renders `state` is still the previous note's connected while noteId is already new; noteId alone can't catch that. Provider and state change together (useCollab sets INITIAL and the new provider in one effect, effective in the same render; cleanup already
   // set the session to null), so a stale connected only pairs with the old provider or null. Within one note the provider is constant (one per connection effect; reconnecting-once and reconnects reuse it), so the second revoke hit and role changes after reconnect still compare.
@@ -605,6 +666,8 @@ export function NoteView({
         onOpenComments={comments.enabled ? () => comments.open() : undefined}
         onOpenReferences={references.enabled ? () => references.open() : undefined}
         onOpenChat={chat.enabled ? () => chat.open() : undefined}
+        presentInPlace={first}
+        comparePicker={first ? (onClose) => <ComparePicker noteId={note.id} returnFocusRef={noteMenuTriggerRef} onClose={onClose} /> : undefined}
       />
     );
     body = (
@@ -633,7 +696,8 @@ export function NoteView({
               noteMaxBytes={noteMaxBytes}
               precheckCtx={precheckCtx}
               // When focus isn't in the editor, page-level Ctrl+Z also undoes this note (#430); not while presenting.
-              pageUndoShortcut={!presenting}
+              pageUndoShortcut={!presenting && active}
+              tourEditor={first}
               headerSlot={
                 // The header spans the full card width (#115): a single-row header is itself the content row, title left, controls right;
                 // `px-5` (20px) lines up with the body's left edge below md. Don't put the article column back on the header;
@@ -677,8 +741,8 @@ export function NoteView({
                       </>
                     ) : (
                       <>
-                        <BackToListButton />
-                        <SidebarDrawerButton />
+                        {first && <BackToListButton />}
+                        {first && <SidebarDrawerButton />}
                         <TitleInput note={note} readOnly={!roleCanEdit} isNavigatingAway={isNavigatingAway} />
                         <ConnectionBadge state={state} synced={synced} canEdit={roleCanEdit} />
                         {presenceAvatars}
@@ -688,6 +752,7 @@ export function NoteView({
                         {/* Width icon only when the header is wide enough (#297; @container, see NoteWidthToggle). */}
                         <NoteWidthToggle noteId={noteId!} />
                         {noteMenu}
+                        {secondShown && <CloseNoteButton onClose={splitActions.close} />}
                       </>
                     )}
                   </header>
@@ -714,7 +779,7 @@ export function NoteView({
                 ) : undefined
               }
             />
-            {/* Outside the header: its state lives on this page, shared by both triggers. */}
+            {/* Outside the header: its state lives in this view, shared by both triggers. */}
             <AiEditsDialog note={note} open={editsOpen} onOpenChange={setEditsOpen} />
             {/* Narrow-width full page. It always opens before the dialog (a modal dialog blocks the menu), and both are z-50 portals to body with the later mount on top, so the dialog always overlays the page.
                 As the editor's sibling it is outside the editor's field settings, and the cards in its preview need their own. */}
@@ -770,31 +835,33 @@ export function NoteView({
   return (
     <NotePageControlsContext.Provider value={controls}>
       <BlockAnchorContext.Provider value={blockAnchor}>
-        {body}
-        {/* Mounted on body: NotePage sits inside the sidebar shell, which is inert while presenting. */}
-        {shellMounted &&
-          createPortal(
-            <PresentationShell
-              title={note?.title ?? ""}
-              status={presentStatus}
-              errorMessage={presentFailure !== null ? errorText(presentFailure) : undefined}
-              toolbarExtra={
-                note && (state.phase !== "connected" || !synced) ? (
-                  <ConnectionBadge state={state} synced={synced} canEdit={presentRoleCanEdit} />
-                ) : null
-              }
-            >
-              {overlayReady && doc !== null && note !== undefined && (
-                <LazyRouteErrorBoundary resetKey={paramsKey} chunk="present" frame="inline">
-                  <Suspense fallback={<LazyRouteLoading frame="inline" />}>
-                    <LazyPresentation variant="member" doc={doc} title={note.title} />
-                    <ChunkLoadBeacon chunk="present" />
-                  </Suspense>
-                </LazyRouteErrorBoundary>
-              )}
-            </PresentationShell>,
-            document.body,
-          )}
+        <NoteNavigationContext.Provider value={side}>
+          {body}
+          {/* Mounted on body: the view sits inside the sidebar shell, which is inert while presenting. */}
+          {shellMounted &&
+            createPortal(
+              <PresentationShell
+                title={note?.title ?? ""}
+                status={presentStatus}
+                errorMessage={presentFailure !== null ? errorText(presentFailure) : undefined}
+                toolbarExtra={
+                  note && (state.phase !== "connected" || !synced) ? (
+                    <ConnectionBadge state={state} synced={synced} canEdit={presentRoleCanEdit} />
+                  ) : null
+                }
+              >
+                {overlayReady && doc !== null && note !== undefined && (
+                  <LazyRouteErrorBoundary resetKey={paramsKey} chunk="present" frame="inline">
+                    <Suspense fallback={<LazyRouteLoading frame="inline" />}>
+                      <LazyPresentation variant="member" doc={doc} title={note.title} />
+                      <ChunkLoadBeacon chunk="present" />
+                    </Suspense>
+                  </LazyRouteErrorBoundary>
+                )}
+              </PresentationShell>,
+              document.body,
+            )}
+        </NoteNavigationContext.Provider>
       </BlockAnchorContext.Provider>
     </NotePageControlsContext.Provider>
   );

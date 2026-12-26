@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -316,5 +316,60 @@ describe("FolderDeleteDialog", () => {
     expect(other.leavingRef.current).toBe(false);
     expect(location()).toBe(canonicalNotePath(P2));
     expect(document.querySelectorAll('li[data-swipe-direction][data-state="open"]')).toHaveLength(1);
+  });
+
+  it("both open notes in the folder: home once, neither view leaves on its own, one toast", async () => {
+    const first = openNotePage({ noteId: "p2", leave: vi.fn() });
+    const second = openNotePage({ noteId: "p1", side: "second", leave: vi.fn() });
+    stubServer({ del: deleted(["p1", "p2"]) });
+    renderDialog(A, { pages: [first, second], path: canonicalNotePath(P2) });
+    await screen.findByText(DF3_A);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Folder deleted; 2 notes moved to the trash")).toBeInTheDocument();
+    await waitFor(() => expect(location()).toBe("/"));
+    expect(first.leavingRef.current).toBe(true);
+    expect(second.leavingRef.current).toBe(true);
+    expect(first.leave).not.toHaveBeenCalled();
+    expect(second.leave).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('li[data-swipe-direction][data-state="open"]')).toHaveLength(1);
+  });
+
+  it("a view that moves to another note while the request runs is not told to leave", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<Response>((resolve) => (release = () => resolve(deleted(["p1", "p2"])())));
+    stubServer({ del: () => held });
+    const first = openNotePage({ noteId: "p2", leave: vi.fn() });
+    const second = openNotePage({ noteId: "p9", side: "second", leave: vi.fn() });
+    const pages: { set: (next: readonly OpenNotePage[]) => void } = { set: () => {} };
+    function Pages({ children }: { children: ReactNode }) {
+      const [value, setValue] = useState<readonly OpenNotePage[]>([first, second]);
+      pages.set = setValue;
+      return <OpenNotePagesContext.Provider value={value}>{children}</OpenNotePagesContext.Provider>;
+    }
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return open ? <FolderDeleteDialog folder={A} open onOpenChange={setOpen} /> : null;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[canonicalNotePath(P2)]}>
+          <Pages>
+            <Host />
+          </Pages>
+          <LocationProbe />
+          <Toaster />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText(DF3_A);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled());
+    act(() => pages.set([{ ...first, noteId: "p5" }, second]));
+    release();
+    expect(await screen.findByText("Folder deleted; 2 notes moved to the trash")).toBeInTheDocument();
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(first.leave).not.toHaveBeenCalled();
+    expect(second.leave).not.toHaveBeenCalled();
+    expect(location()).toBe(canonicalNotePath(P2));
   });
 });

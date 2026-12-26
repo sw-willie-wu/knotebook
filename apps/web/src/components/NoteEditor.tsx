@@ -431,6 +431,8 @@ export interface NoteEditorProps {
   /** A new provider (the person's view of the space changed) is picked up without rebuilding the editor. */
   precheckCtx?: () => Promise<PrecheckCtx>;
   pageUndoShortcut?: boolean;
+  /** The feature tour drives only one editor (its registry keeps the last one), so a second note on screen stays out of it. */
+  tourEditor?: boolean;
 }
 
 function blockLine(block: HTMLElement): Element {
@@ -463,6 +465,7 @@ export function NoteEditor({
   noteMaxBytes,
   precheckCtx,
   pageUndoShortcut = false,
+  tourEditor = true,
 }: NoteEditorProps) {
   const { t, i18n } = useTranslation();
   const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
@@ -678,14 +681,14 @@ export function NoteEditor({
     return () => report?.(null);
   }, [editor]);
 
-  useEffect(() => registerEditor(noteId, editor), [noteId, editor]);
+  useEffect(() => (tourEditor ? registerEditor(noteId, editor) : undefined), [tourEditor, noteId, editor]);
   const knowledge = useKnowledgeController();
   // `editable` flips remount the view and rebuild the plugin state without a change event.
   const knowledgeEntries = useKnowledgeEntries(editor, editable);
   // Notify once per editor instance when it first becomes editable (the registry dedups). Register first, then notify in the same commit; `editor.isEditable` is set by BlockNoteView ref callback earlier in commit.
   useEffect(() => {
-    if (editable) notifyEditorEditable(noteId, editor);
-  }, [noteId, editor, editable]);
+    if (editable && tourEditor) notifyEditorEditable(noteId, editor);
+  }, [noteId, editor, editable, tourEditor]);
 
   const { open: openKnowledgeSurface } = knowledge;
   const openKnowledge = useCallback(

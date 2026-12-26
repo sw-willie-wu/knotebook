@@ -110,6 +110,8 @@
   "note": {
     "backToList": "Back to notes",
     "titlePlaceholder": "Untitled",
+    "compare": "Compare side by side…",
+    "openAlongside": "Open alongside",
     "menu": {
       "label": "More",
       "labelFor": "Note actions for {{title}}",
@@ -669,9 +671,7 @@
     "limit_relation": "The idle limit for a step can't be longer than the time per question.",
     "fallback": "An unexpected error occurred."
   },
-  "splitPane": {
-    "label": "Second note pane",
-    "close": "Close split pane",
-    "loadError": "Couldn't load this note."
+  "split": {
+    "firstLabel": "First note"
   }
 }

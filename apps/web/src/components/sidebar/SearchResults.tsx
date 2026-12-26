@@ -7,6 +7,7 @@ import { useFolders } from "@/api/folders";
 import { useGroups } from "@/api/groups";
 import { useNotes } from "@/api/notes";
 import { useActiveNote } from "@/lib/active-note";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import { foldedHitRanges, lowerSearchTerms } from "@/lib/search-match";
 import { useDebounced } from "@/lib/useDebounced";
 import { cn } from "@/lib/utils";
@@ -67,10 +68,15 @@ export function SearchRow({
   active: boolean;
   onClick: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
+  const { link } = useNoteNavigation();
+  const noteLink = link({ href: canonicalNotePath(note), noteId: note.id });
   return (
     <Link
-      to={canonicalNotePath(note)}
-      onClick={onClick}
+      to={noteLink.to}
+      onClick={(event) => {
+        noteLink.onClick(event);
+        onClick(event);
+      }}
       aria-current={active ? "page" : undefined}
       className={cn(
         "group block min-w-0 rounded-md px-2 py-1.5 hover:bg-brand-soft hover:text-brand-on-soft active:bg-brand-soft-strong",
@@ -123,7 +129,7 @@ function TitleRows({
             active={activeNoteId === note.id}
             onClick={(event) => {
               // Same rule as NoteRow: only a plain left-click sets optimistically.
-              if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) onPick(note.id);
+              if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.defaultPrevented) onPick(note.id);
             }}
           />
         </li>

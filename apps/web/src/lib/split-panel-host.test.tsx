@@ -7,13 +7,14 @@ import {
   useVersionsPanelWidth,
 } from "@/components/versions/versions-panel-width";
 import { SPLIT_NOTE_DRAG_MIN, SPLIT_PANEL_GAP } from "./split-layout";
-import { splitPanelShownWidth, useSplitPanelHost, useSplitPanelHostState } from "./split-panel-host";
+import { useSplitPanelHost } from "./split-panel-host";
+import { splitPanelShownWidth, useSplitPanelHostState } from "./split-panel-host-state";
 
 const ROOM = SPLIT_PANEL_GAP + SPLIT_NOTE_DRAG_MIN;
 
-function useHostState(mainWidth: number) {
+function useHostState(mainWidth: number, element: HTMLElement | null = null) {
   const stored = useVersionsPanelWidth();
-  return useSplitPanelHostState({ stored, mainWidth, panelMin: VERSIONS_PANEL_WIDTH_MIN, widthVar: VERSIONS_PANEL_WIDTH_CSS_VAR });
+  return useSplitPanelHostState({ stored, mainWidth, panelMin: VERSIONS_PANEL_WIDTH_MIN, widthVar: VERSIONS_PANEL_WIDTH_CSS_VAR, element });
 }
 
 describe("splitPanelShownWidth", () => {
@@ -61,11 +62,13 @@ describe("useSplitPanelHostState", () => {
     expect(result.current.value.panelOwner).toBeNull();
   });
 
-  it("the ref callback records the host element", () => {
-    const { result } = renderHook(() => useHostState(1200));
+  it("the value carries the host element it is given", () => {
+    const { result, rerender } = renderHook(({ element }) => useHostState(1200, element), {
+      initialProps: { element: null as HTMLElement | null },
+    });
     expect(result.current.value.element).toBeNull();
     const el = document.createElement("div");
-    act(() => result.current.ref(el));
+    rerender({ element: el });
     expect(result.current.value.element).toBe(el);
   });
 });

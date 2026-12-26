@@ -269,6 +269,9 @@ export interface MemberBlockAnchorOptions {
   collab: { synced: boolean; syncedFor: string | null };
   root: HTMLElement | null;
   presenting: boolean;
+  /** The URL's hash and find state belong to the routed note: a view of another note must not scroll to them. */
+  ignoreLocation?: boolean;
+  initialAnchor?: InitialBlockAnchor | undefined;
 }
 
 export function useMemberBlockAnchor(opts: MemberBlockAnchorOptions): BlockAnchorApi {
@@ -276,8 +279,9 @@ export function useMemberBlockAnchor(opts: MemberBlockAnchorOptions): BlockAncho
     noteKey: opts.noteId,
     ready: memberAnchorReady({ syncedFor: opts.collab.syncedFor, noteId: opts.noteId }),
     root: opts.root,
-    ignoreInitialAnchor: opts.presenting,
+    ignoreInitialAnchor: opts.presenting || opts.ignoreLocation === true,
     currentNoteId: opts.noteId ?? null,
+    initialAnchor: opts.initialAnchor,
   });
 }
 
@@ -289,6 +293,14 @@ export interface UseBlockAnchorOptions {
   /** True while presenting (?present): both the `#b-` hash and the search-hit find state from location.state are ignored. */
   ignoreInitialAnchor?: boolean;
   currentNoteId: string | null;
+  /** Used instead of the hash and find state when the note changes to `noteId`: for a view whose address is not the note's. */
+  initialAnchor?: InitialBlockAnchor | undefined;
+}
+
+export interface InitialBlockAnchor {
+  noteId: string;
+  blockId: string;
+  findText?: string | undefined;
 }
 
 // The pending anchor is set only when noteKey changes (from location.hash) or by requestAnchor; other location changes
@@ -303,6 +315,8 @@ export function useBlockAnchor(opts: UseBlockAnchorOptions): BlockAnchorApi {
   noteKeyRef.current = opts.noteKey;
   const stateRef = useRef(location.state);
   stateRef.current = location.state;
+  const initialRef = useRef(opts.initialAnchor);
+  initialRef.current = opts.initialAnchor;
   const [pending, setPending] = useState<{ noteKey: string; blockId: string; findText?: string } | null>(null);
 
   const lastKeyRef = useRef<string | undefined>(undefined);
@@ -310,6 +324,11 @@ export function useBlockAnchor(opts: UseBlockAnchorOptions): BlockAnchorApi {
     if (opts.noteKey === undefined) return;
     if (lastKeyRef.current === opts.noteKey) return;
     lastKeyRef.current = opts.noteKey;
+    const initial = initialRef.current;
+    if (initial !== undefined && BLOCK_ANCHOR_RE.test(initial.blockId) && initial.noteId.toLowerCase() === opts.noteKey.toLowerCase()) {
+      setPending({ noteKey: opts.noteKey, blockId: initial.blockId, ...(initial.findText === undefined || initial.findText === "" ? {} : { findText: initial.findText }) });
+      return;
+    }
     const findText = ignoreRef.current ? null : findTextFromState(stateRef.current);
     // A search hit in another note's `_top` section navigates with state but no hash.
     const id = ignoreRef.current ? null : (blockIdFromHash(hashRef.current) ?? (findText === null ? null : TOP_SECTION_ID));

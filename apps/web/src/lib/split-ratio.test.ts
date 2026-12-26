@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SPLIT_DIVIDER, SPLIT_NOTE_DRAG_MIN } from "./split-layout";
-import { SPLIT_RATIO_DEFAULT, SPLIT_RATIO_STORAGE_KEYS, clampSplitRatio, readSplitRatio, writeSplitRatio } from "./split-ratio";
+import { SPLIT_DIVIDER, SPLIT_NOTE_MIN_HEIGHT, SPLIT_NOTE_MIN_WIDTH } from "./split-layout";
+import { SPLIT_NOTE_MIN_SIZE, SPLIT_RATIO_DEFAULT, SPLIT_RATIO_STORAGE_KEYS, clampSplitRatio, readSplitRatio, writeSplitRatio } from "./split-ratio";
 
 const ROW = SPLIT_RATIO_STORAGE_KEYS.row;
 const STACKED = SPLIT_RATIO_STORAGE_KEYS.stacked;
@@ -66,45 +66,54 @@ describe("split ratio storage", () => {
   });
 });
 
-describe("clampSplitRatio", () => {
-  const axis = 1000;
-  const content = axis - SPLIT_DIVIDER;
-  const low = SPLIT_NOTE_DRAG_MIN / content;
+describe.each(["row", "stacked"] as const)("clampSplitRatio (%s)", (orientation) => {
+  const min = SPLIT_NOTE_MIN_SIZE[orientation];
+  const content = 4 * min;
+  const axis = content + SPLIT_DIVIDER;
+  const low = min / content;
 
   it("leaves a ratio that already fits", () => {
-    expect(clampSplitRatio(0.4, axis)).toBe(0.4);
+    expect(clampSplitRatio(0.4, axis, orientation)).toBe(0.4);
   });
 
   it("keeps the first note at the minimum at the low end", () => {
-    expect(clampSplitRatio(0, axis)).toBeCloseTo(low, 10);
-    expect(clampSplitRatio(0.01, axis) * content).toBeCloseTo(SPLIT_NOTE_DRAG_MIN, 6);
+    expect(clampSplitRatio(0, axis, orientation)).toBeCloseTo(low, 10);
+    expect(clampSplitRatio(0.01, axis, orientation) * content).toBeCloseTo(min, 6);
   });
 
   it("keeps the second note at the minimum at the high end", () => {
-    expect(clampSplitRatio(1, axis)).toBeCloseTo(1 - low, 10);
-    expect((1 - clampSplitRatio(0.99, axis)) * content).toBeCloseTo(SPLIT_NOTE_DRAG_MIN, 6);
+    expect(clampSplitRatio(1, axis, orientation)).toBeCloseTo(1 - low, 10);
+    expect((1 - clampSplitRatio(0.99, axis, orientation)) * content).toBeCloseTo(min, 6);
   });
 
   it("is exact at the boundary and just inside it", () => {
-    expect(clampSplitRatio(low, axis)).toBeCloseTo(low, 10);
-    expect(clampSplitRatio(low + 0.01, axis)).toBeCloseTo(low + 0.01, 10);
+    expect(clampSplitRatio(low, axis, orientation)).toBeCloseTo(low, 10);
+    expect(clampSplitRatio(low + 0.01, axis, orientation)).toBeCloseTo(low + 0.01, 10);
   });
 
   it("re-clamps a stored ratio after a resize that makes it invalid", () => {
     const stored = 0.2;
-    expect(clampSplitRatio(stored, 2000)).toBe(stored);
-    expect(clampSplitRatio(stored, 700)).toBeCloseTo(SPLIT_NOTE_DRAG_MIN / (700 - SPLIT_DIVIDER), 10);
+    expect(clampSplitRatio(stored, 10 * min + SPLIT_DIVIDER, orientation)).toBe(stored);
+    expect(clampSplitRatio(stored, 3 * min + SPLIT_DIVIDER, orientation)).toBeCloseTo(1 / 3, 10);
   });
 
   it("falls back to the default when both minimums cannot fit", () => {
-    const tight = 2 * SPLIT_NOTE_DRAG_MIN + SPLIT_DIVIDER;
-    expect(clampSplitRatio(0.3, tight)).toBe(SPLIT_RATIO_DEFAULT);
-    expect(clampSplitRatio(0.3, tight - 1)).toBe(SPLIT_RATIO_DEFAULT);
-    expect(clampSplitRatio(0.3, tight + 100)).toBeGreaterThanOrEqual(SPLIT_NOTE_DRAG_MIN / (tight + 100 - SPLIT_DIVIDER));
+    const tight = 2 * min + SPLIT_DIVIDER;
+    expect(clampSplitRatio(0.3, tight, orientation)).toBe(SPLIT_RATIO_DEFAULT);
+    expect(clampSplitRatio(0.3, tight - 1, orientation)).toBe(SPLIT_RATIO_DEFAULT);
+    expect(clampSplitRatio(0.3, tight + 100, orientation)).toBeGreaterThanOrEqual(min / (tight + 100 - SPLIT_DIVIDER));
   });
 
   it("falls back to the default for non-finite input", () => {
-    expect(clampSplitRatio(Number.NaN, axis)).toBe(SPLIT_RATIO_DEFAULT);
-    expect(clampSplitRatio(0.4, Number.NaN)).toBe(SPLIT_RATIO_DEFAULT);
+    expect(clampSplitRatio(Number.NaN, axis, orientation)).toBe(SPLIT_RATIO_DEFAULT);
+    expect(clampSplitRatio(0.4, Number.NaN, orientation)).toBe(SPLIT_RATIO_DEFAULT);
+  });
+});
+
+describe("clampSplitRatio minimums", () => {
+  it("side by side keeps each note as wide as the row layout needs; stacked keeps each as high as stacking needs", () => {
+    expect(SPLIT_NOTE_MIN_SIZE).toEqual({ row: SPLIT_NOTE_MIN_WIDTH, stacked: SPLIT_NOTE_MIN_HEIGHT });
+    expect(clampSplitRatio(0, 1000 + SPLIT_DIVIDER, "row")).toBeCloseTo(SPLIT_NOTE_MIN_WIDTH / 1000, 10);
+    expect(clampSplitRatio(0, 1000 + SPLIT_DIVIDER, "stacked")).toBeCloseTo(SPLIT_NOTE_MIN_HEIGHT / 1000, 10);
   });
 });

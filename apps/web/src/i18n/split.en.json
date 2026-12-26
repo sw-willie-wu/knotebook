@@ -1,0 +1,11 @@
+{
+  "split": {
+    "close": "Close this note",
+    "secondLabel": "Second note",
+    "swap": "Swap",
+    "resize": "Resize the two notes",
+    "pickTitle": "Compare with…",
+    "pickEmpty": "No other notes to compare with.",
+    "pickCancel": "Cancel"
+  }
+}

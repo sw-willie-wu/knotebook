@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import * as Y from "yjs";
@@ -18,10 +18,10 @@ import { createLiveSource } from "@/test/comment-fixtures";
 
 vi.mock("@/components/NoteEditor", async () => {
   const { useComments } = await import("@/lib/comments-context");
-  function NoteEditorMock({ headerSlot }: { headerSlot?: ReactNode }) {
+  function NoteEditorMock({ headerSlot, tourEditor = true }: { headerSlot?: ReactNode; tourEditor?: boolean }) {
     const comments = useComments();
     return (
-      <div data-testid="note-editor">
+      <div data-testid="note-editor" data-tour-editor={String(tourEditor)}>
         {headerSlot}
         <span data-testid="comments">{JSON.stringify({ noteId: comments.noteId, mode: comments.mode })}</span>
         <button type="button" onClick={() => comments.open()}>
@@ -34,6 +34,8 @@ vi.mock("@/components/NoteEditor", async () => {
 });
 
 vi.mock("@/lib/use-container-width", () => ({ useContainerWidth: () => 600 }));
+// Room for two notes side by side; jsdom measures every element as 0.
+vi.mock("@/components/split/use-element-size", () => ({ useElementSize: () => ({ width: 1440, height: 900 }) }));
 
 const collab = vi.hoisted(() => ({
   doc: undefined as unknown as Y.Doc,
@@ -153,7 +155,12 @@ function NavHandle() {
   const navigate = useNavigate();
   const location = useLocation();
   nav.go = (to) => void navigate(to);
-  return <span data-testid="router-path">{location.pathname}</span>;
+  return (
+    <>
+      <span data-testid="router-path">{location.pathname}</span>
+      <span data-testid="router-search">{location.search}</span>
+    </>
+  );
 }
 
 function renderNotePage(entry: string) {
@@ -183,6 +190,7 @@ const noop = () => {};
 function viewProps(overrides: Partial<ViewProps>): ViewProps {
   return {
     noteId: undefined,
+    side: "first",
     resolveError: null,
     paramsKey: "ref:x",
     resolveRef: undefined,
@@ -332,5 +340,55 @@ describe("NoteView", () => {
     expect(await screen.findByText("home landing")).toBeInTheDocument();
     expect(toastSpy.mock.calls.filter(([options]) => options.title === "This note has been deleted.")).toHaveLength(1);
     expect(toastSpy).toHaveBeenCalledTimes(1);
+  });
+
+  describe("as the second note of the compare view", () => {
+    const region = (name: string) => screen.getByRole("region", { name });
+    const bothLoaded = () =>
+      waitFor(() => {
+        expect(within(region("First note")).getByLabelText("Note title")).toHaveValue("Note A");
+        expect(within(region("Second note")).getByLabelText("Note title")).toHaveValue("Note B");
+      });
+
+    it("both views mount with ✕ in their headers; only the first has the sidebar button and drives the feature tour", async () => {
+      stubLayoutTier("docked");
+      stubFetch([NOTE_A, NOTE_B]);
+      renderNotePage(`/notes/${NOTE_A.slug}?pane=${NOTE_B.id}`);
+      await bothLoaded();
+      expect(within(region("First note")).getByRole("button", { name: "Close this note" })).toBeInTheDocument();
+      expect(within(region("Second note")).getByRole("button", { name: "Close this note" })).toBeInTheDocument();
+      expect(within(region("First note")).getByRole("button", { name: "Open sidebar" })).toBeInTheDocument();
+      expect(within(region("Second note")).queryByRole("button", { name: "Open sidebar" })).toBeNull();
+      expect(within(region("First note")).getByTestId("note-editor")).toHaveAttribute("data-tour-editor", "true");
+      expect(within(region("Second note")).getByTestId("note-editor")).toHaveAttribute("data-tour-editor", "false");
+      expect(views.mounts).toBe(2);
+    });
+
+    it("✕ on the second note closes it and focuses the first title", async () => {
+      stubLayoutTier("docked");
+      stubFetch([NOTE_A, NOTE_B]);
+      renderNotePage(`/notes/${NOTE_A.slug}?pane=${NOTE_B.id}`);
+      await bothLoaded();
+      fireEvent.click(within(region("Second note")).getByRole("button", { name: "Close this note" }));
+      await waitFor(() => expect(screen.getByTestId("router-search")).toBeEmptyDOMElement());
+      await waitFor(() => {
+        expect(screen.getAllByLabelText("Note title")).toHaveLength(1);
+        expect(document.activeElement).toBe(screen.getByLabelText("Note title"));
+      });
+      expect(screen.getByLabelText("Note title")).toHaveValue("Note A");
+      expect(screen.queryByRole("button", { name: "Close this note" })).toBeNull();
+    });
+
+    it("✕ on the first note makes the second the single note, at its own address, with its title focused", async () => {
+      stubLayoutTier("docked");
+      stubFetch([NOTE_A, NOTE_B]);
+      renderNotePage(`/notes/${NOTE_A.slug}?pane=${NOTE_B.id}`);
+      await bothLoaded();
+      fireEvent.click(within(region("First note")).getByRole("button", { name: "Close this note" }));
+      await waitFor(() => expect(screen.getByTestId("router-path")).toHaveTextContent(`/n/alice/${NOTE_B.slug}`));
+      expect(screen.getByTestId("router-search")).toBeEmptyDOMElement();
+      await waitFor(() => expect(screen.getByLabelText("Note title")).toHaveValue("Note B"));
+      expect(document.activeElement).toBe(screen.getByLabelText("Note title"));
+    });
   });
 });

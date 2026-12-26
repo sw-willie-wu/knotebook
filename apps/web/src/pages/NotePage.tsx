@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import "@/i18n/note-page-strings";
 import { NavigationType, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { canonicalNotePath, type NoteDto } from "@knotebook/shared";
@@ -16,8 +15,10 @@ import {
   withCanonicalizedFrom,
 } from "@/lib/real-location";
 import { readOpenChat, type OpenEditsState, type OpenReferencesState } from "@/lib/note-page-controls";
+import { noteParamsKey } from "@/lib/split-pane";
 import { useAppShellInert } from "@/lib/app-shell-inert";
 import { InTrashCard } from "@/components/InTrashCard";
+import { useSplitNoteActions } from "@/components/split/use-split-note-actions";
 import { toast } from "@/components/ui/toast";
 import { exitOwnedFullscreen } from "@/present/fullscreen";
 import { exitFullscreenIfLeftPresentation, isPresentingSearch } from "@/present/present-url";
@@ -46,10 +47,10 @@ export default function NotePage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { leaveNote } = useSplitNoteActions("first");
 
-  // Three forms: `n:` (/n/:handle/:slug), `g:` (/g/:groupId/:slug), `ref:` (/notes/:ref). The prefixes are defensive (a `ref` can't contain `/`,
-  // so content alone tells the forms apart); don't credit them for cross-pattern inequality, no test guards that. The three routes share this
-  // component and explicitly don't rely on a remount.
+  // Three forms: `n:` (/n/:handle/:slug), `g:` (/g/:groupId/:slug), `ref:` (/notes/:ref); don't credit the prefixes for cross-pattern
+  // inequality, no test guards that. The three routes share this component and explicitly don't rely on a remount.
   // Never derive this from window.location.pathname: with the settings modal open it is `/settings/*` (the main tree uses the background location), and the background page would be resolved as another note.
   const form: "group" | "user" | "ref" =
     params.groupId !== undefined && params.slug !== undefined
@@ -57,12 +58,8 @@ export default function NotePage() {
       : params.handle !== undefined && params.slug !== undefined
         ? "user"
         : "ref";
-  const paramsKey =
-    form === "group"
-      ? `g:${params.groupId}/${params.slug}`
-      : form === "user"
-        ? `n:${params.handle}/${params.slug}`
-        : `ref:${params.ref ?? ""}`;
+  // The compare view reads the same key from the pathname (`noteRouteParamsKey`) to tell whether the first view's registration is current.
+  const paramsKey = noteParamsKey(params);
   // `knownKeys`: paramsKeys known to belong to this note during this mount (the resolve key plus every canonical params followed). Reset when the resident note changes.
   const [resolvedFor, setResolvedFor] = useState<{ key: string; id: string; knownKeys: readonly string[] } | null>(
     null,
@@ -307,8 +304,8 @@ export default function NotePage() {
     exitOwnedFullscreen(); // exit the fullscreen we own before navigating (#229)
     setActiveNoteId(null);
     toast({ title: t("note.linkInvalid"), variant: "destructive" });
-    void navigate("/", { replace: true });
-  }, [linkInvalid, navigate, setActiveNoteId, t]);
+    leaveNote(undefined);
+  }, [linkInvalid, leaveNote, setActiveNoteId, t]);
 
   // Fallback (#229): if the whole page unmounts and the URL no longer has present, exit the fullscreen we own.
   useEffect(() => () => exitFullscreenIfLeftPresentation(), []);
@@ -327,7 +324,7 @@ export default function NotePage() {
         }}
         onPurged={() => {
           if (shownInTrashIdRef.current !== inTrashId) return;
-          void navigate("/", { replace: true });
+          leaveNote(undefined);
         }}
         onNotFound={() => {
           if (shownInTrashIdRef.current !== inTrashId) return;
@@ -350,6 +347,7 @@ export default function NotePage() {
 
   return (
     <NoteView
+      side="first"
       noteId={noteId}
       routeBody={routeBody}
       resolveError={resolveError}

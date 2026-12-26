@@ -12,6 +12,7 @@ import { clearSearchMark } from "@/hooks/search-mark";
 import { FIND_STATE_KEY } from "@/hooks/useBlockAnchor";
 import "@/i18n/search-results-strings";
 import { useActiveNote } from "@/lib/active-note";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import { findOpenNotePage, useOpenNotePages } from "@/lib/note-page-bridge";
 import type { OpenReferencesState } from "@/lib/note-page-controls";
 import { useCloseSidebarDrawer } from "@/lib/sidebar-drawer";
@@ -83,6 +84,7 @@ export function BodySearchView({
   const closeDrawer = useCloseSidebarDrawer();
   const activate = useWikilinkActivate();
   const navigate = useNavigate();
+  const { open: openNote } = useNoteNavigation();
   const routeLocation = useLocation();
   const openPages = useOpenNotePages();
 
@@ -110,7 +112,7 @@ export function BodySearchView({
   const noMatch = ready && !state.stale && items.length === 0;
 
   const onTitleClick = (note: NoteDto) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (isPlainLeftClick(event)) {
+    if (isPlainLeftClick(event) && !event.defaultPrevented) {
       setActiveNoteId(note.id);
       setPendingFileTarget(null);
     }
@@ -124,7 +126,8 @@ export function BodySearchView({
   const onMatchClick = (note: NoteDto, match: NoteSearchMatchDto, href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (!isPlainLeftClick(event)) return;
     event.preventDefault();
-    setActiveNoteId(note.id);
+    // A hit in the second note focuses it; the highlight stays on the first.
+    if (findOpenNotePage(openPages, note.id)?.side !== "second") setActiveNoteId(note.id);
     closeDrawer();
     setPendingFileTarget(null);
     // broken is always false: hits are cross-checked against the sidebar list, so they resolve.
@@ -158,7 +161,7 @@ export function BodySearchView({
       page.openReferences();
       replaceWithoutFind();
     } else {
-      void navigate(canonicalNotePath(note), { state: { openReferences: true } satisfies OpenReferencesState });
+      openNote({ href: canonicalNotePath(note), noteId: note.id, state: { openReferences: true } satisfies OpenReferencesState });
     }
   };
   const onReferenceTextClick = (note: NoteDto, ref: ReferenceTextDto) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -174,7 +177,7 @@ export function BodySearchView({
       page.openReferences();
       replaceWithoutFind();
     } else {
-      void navigate(canonicalNotePath(note), { state: { openReferences: true } satisfies OpenReferencesState });
+      openNote({ href: canonicalNotePath(note), noteId: note.id, state: { openReferences: true } satisfies OpenReferencesState });
     }
   };
 
