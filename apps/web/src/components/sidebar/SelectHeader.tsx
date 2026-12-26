@@ -1,3 +1,4 @@
+import "@/i18n/trash-strings";
 import "@/i18n/select-strings";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";

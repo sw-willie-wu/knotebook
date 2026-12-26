@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authErrorMessage } from "./auth-error-message";
 import "@/i18n/management-strings";
+import "@/i18n/account-strings";
 
 /** Length and confirmation are checked on the client first; the server validates again. `outline` submit: the settings panel card has no solid button. */
 export function SetPasswordForm({ onSuccess }: { onSuccess: () => void }) {

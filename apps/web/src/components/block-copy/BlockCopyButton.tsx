@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useEffect, useRef, useState, type JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy } from "@/components/ui/icons";

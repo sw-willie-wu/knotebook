@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { SAFE_INSETS } from "@/components/ui/safe-area";
 import {
   Component, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,

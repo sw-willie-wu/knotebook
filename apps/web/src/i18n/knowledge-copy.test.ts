@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import i18n from "@/i18n";
 import "@/i18n/knowledge-strings";
@@ -7,6 +8,8 @@ import knowledgeEn from "./knowledge.en.json";
 import knowledgeZhTW from "./knowledge.zh-TW.json";
 import knowledgeEnRaw from "./knowledge.en.json?raw";
 import knowledgeZhTWRaw from "./knowledge.zh-TW.json?raw";
+import noteContentEnRaw from "./note-content.en.json?raw";
+import noteContentZhTWRaw from "./note-content.zh-TW.json?raw";
 
 /** Lazy string bundle for knowledge info (`knowledge.*`), registered only by the lazy knowledge chain via `knowledge-strings.ts`. */
 
@@ -176,12 +179,16 @@ describe("main JSON has no knowledge top-level key (strings go only into the laz
   });
 });
 
-describe("entry strings for the slash menu and the block menu stay in the main bundle", () => {
+describe("the slash menu and block menu items that open knowledge info don't wait for the knowledge bundle", () => {
   it.each([
-    ["en", enRaw, { slashTitle: "Knowledge info", slashSubtext: "Mark this heading as a piece of knowledge", menuItem: "Knowledge info…", menuEditItem: "Edit knowledge info…" }],
-    ["zh-TW", zhTWRaw, { slashTitle: "知識資訊", slashSubtext: "把這個標題標成一條知識", menuItem: "知識資訊…", menuEditItem: "編輯知識資訊…" }],
+    ["en", noteContentEnRaw, { slashTitle: "Knowledge info", slashSubtext: "Mark this heading as a piece of knowledge", menuItem: "Knowledge info…", menuEditItem: "Edit knowledge info…" }],
+    ["zh-TW", noteContentZhTWRaw, { slashTitle: "知識資訊", slashSubtext: "把這個標題標成一條知識", menuItem: "知識資訊…", menuEditItem: "編輯知識資訊…" }],
   ] as const)("%s", (_name, raw, expected) => {
     expect((JSON.parse(raw) as { note: { knowledge: unknown } }).note.knowledge).toEqual(expected);
+  });
+
+  it.each(["src/components/slash-menu.tsx", "src/components/editor/KnotebookSideMenu.tsx"])("%s imports the note-content bundle itself", (path) => {
+    expect(readFileSync(`${process.cwd()}/${path}`, "utf8")).toMatch(/^import "@\/i18n\/note-content-strings";$/m);
   });
 });
 

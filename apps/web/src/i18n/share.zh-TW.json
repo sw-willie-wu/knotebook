@@ -1,0 +1,27 @@
+{
+  "share": {
+    "slugError": {
+      "length": "長度需為 1–100 字元。",
+      "charset": "只能包含文字、數字與連字號（-）。",
+      "dash": "不可以連字號開頭或結尾，也不可連續出現。",
+      "reserved": "此字詞為系統保留字，不可使用。",
+      "uuid_like": "這看起來像內部識別碼，不可使用。"
+    },
+    "access": {
+      "confirmHint_one": "這會移除 {{count}} 位成員。",
+      "confirmHint_other": "這會移除全部 {{count}} 位成員。",
+      "confirmHintWithLink_one": "這會移除 {{count}} 位成員並關閉公開連結（含自訂公開網址）。",
+      "confirmHintWithLink_other": "這會移除全部 {{count}} 位成員並關閉公開連結（含自訂公開網址）。",
+      "confirmPrivate_one": "移除 {{count}} 位成員並改為私人",
+      "confirmPrivate_other": "移除 {{count}} 位成員並改為私人"
+    },
+    "move": {
+      "moveRemovesPeople_one": "{{count}} 位分享對象的逐人分享會被移除：{{names}}；不在這個群組裡的人會失去存取。",
+      "moveRemovesPeople_other": "{{count}} 位分享對象的逐人分享會被移除：{{names}}；不在這個群組裡的人會失去存取。",
+      "moveSubmit": "移進群組",
+      "copySubmit": "複製到群組",
+      "copyHereSubmit": "建立副本",
+      "copyPersonalSubmit": "複製到我的筆記"
+    }
+  }
+}

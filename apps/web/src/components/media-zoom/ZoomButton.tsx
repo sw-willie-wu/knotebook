@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import type { ButtonHTMLAttributes, JSX } from "react";
 import { useTranslation } from "react-i18next";
 import { ZoomIn } from "@/components/ui/icons-extra";
