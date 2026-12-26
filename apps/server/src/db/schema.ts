@@ -69,8 +69,8 @@ export const users = pgTable("users", {
   index("users_storage_plan_idx").on(t.storagePlanId),
 ]);
 
-// #122: sole handle allocator. No FK on `user_id`: user creation inserts here before `users` in the same tx, and users are
-// never deleted. `released` rows come only from older servers after a rollback (#291).
+// #122: sole handle allocator. No FK on `user_id`: user creation inserts here before `users` in the same tx, and the row
+// outlives a deleted account (#73) so its handles stay reserved. `released` rows come only from older servers after a rollback (#291).
 export const handles = pgTable(
   "handles",
   {
@@ -723,14 +723,15 @@ export const noteLinks = pgTable("note_links", {
 
 // #106: the only source for revert (#137); trimmed to `RETENTION` rows per note in the insert tx (`insertEditRecord`).
 // Two-way CHECKs: one-way versions would silently accept half-filled rows. `file_sync`: anchor ⇔ deleted region.
-// `revert_of` CASCADE: reverting a trimmed row is meaningless. `token_id` SET NULL: revoking a token keeps the audit trail.
+// `revert_of` CASCADE: reverting a trimmed row is meaningless. `token_id` and `user_id` SET NULL: revoking a token or deleting
+// the account (#73) keeps the audit trail, and a cascade would also take other people's revert rows with it.
 // `before_blocks` is unbounded so revert can restore exactly.
 export const noteAiEdits = pgTable(
   "note_ai_edits",
   {
     id: uuid().primaryKey().defaultRandom(),
     noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
-    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     tokenId: uuid("token_id").references((): AnyPgColumn => apiTokens.id, { onDelete: "set null" }),
     agentLabel: text("agent_label"),
     op: text().notNull(),
@@ -968,7 +969,8 @@ export const aiConversationReferences = pgTable("ai_conversation_references", {
 export const noteReferenceEvents = pgTable("note_reference_events", {
   id: uuid().primaryKey().defaultRandom(),
   noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
-  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  // SET NULL: a deleted account's reference changes stay in the note's log and stay revertable (#73).
+  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
   tokenId: uuid("token_id").references((): AnyPgColumn => apiTokens.id, { onDelete: "set null" }),
   agentLabel: text("agent_label"),
   action: text().notNull(),
@@ -1390,7 +1392,8 @@ export const noteComments = pgTable(
   {
     id: uuid().primaryKey().defaultRandom(),
     noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
-    authorId: uuid("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    // SET NULL: a deleted account's comments stay in the discussion, without an author (#73).
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
     tokenId: uuid("token_id").references((): AnyPgColumn => apiTokens.id, { onDelete: "set null" }),
     agentLabel: text("agent_label"),
     replyToId: uuid("reply_to_id"),

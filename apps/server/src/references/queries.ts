@@ -459,21 +459,21 @@ export async function listReferenceEvents(
       createdText: cursorTimestamp(noteReferenceEvents.createdAt), handle: users.handle, tokenName: apiTokens.name, tokenLabel: apiTokens.agentLabel,
     })
     .from(noteReferenceEvents)
-    .innerJoin(users, eq(users.id, noteReferenceEvents.userId))
+    .leftJoin(users, eq(users.id, noteReferenceEvents.userId))
     .leftJoin(apiTokens, eq(apiTokens.id, noteReferenceEvents.tokenId))
     .where(and(...conds))
     .orderBy(desc(noteReferenceEvents.createdAt), desc(noteReferenceEvents.id))
     .limit(opts.limit + 1));
   const page = rows.slice(0, opts.limit);
-  const avatars = await readAvatarRefs(db, page.map(r => r.userId));
+  const avatars = await readAvatarRefs(db, page.flatMap(r => (r.userId === null ? [] : [r.userId])));
   const lookup = await loadReferenceTargetLookup(db, viewerId, noteId, page.map(r => ({ kind: r.targetKind as ReferenceKind, id: r.targetId })));
   const events: ReferenceEventDto[] = page.map(r => ({
     id: r.id,
     action: r.action as ReferenceEventAction,
     source: r.source as ReferenceEventSource,
-    byHandle: r.handle,
+    byHandle: r.handle ?? "",
     agentLabel: r.tokenId !== null && r.tokenName !== null ? agentLabelOf({ agentLabel: r.tokenLabel, name: r.tokenName }) : r.agentLabelSnapshot,
-    avatar: avatars.get(r.userId) ?? null,
+    avatar: r.userId === null ? null : (avatars.get(r.userId) ?? null),
     createdAt: r.createdAt.toISOString(),
     target: referenceTargetView({ kind: r.targetKind as ReferenceKind, id: r.targetId }, lookup),
     revertOf: r.revertOf,
