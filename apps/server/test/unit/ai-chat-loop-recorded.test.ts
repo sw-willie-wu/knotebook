@@ -3,7 +3,7 @@ import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { runChatLoop, type ChatLoopEvent, type ChatLoopLimits, type ChatToolBudget, type ChatToolExecutor } from "../../src/ai/chat/loop.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
-import { callReply, recorded, recordedStrings, startFakeUpstream, startReplay, textReply, writeRecorded, writeSse, type FakeHandler, type FakeUpstream } from "./chat-upstream-fake.js";
+import { callReply, CLOSING_ADDED, recorded, recordedStrings, startFakeUpstream, startReplay, textReply, writeRecorded, writeSse, type FakeHandler, type FakeUpstream } from "./chat-upstream-fake.js";
 
 const SIX = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"];
 const OK = '{"ok":true}';
@@ -61,7 +61,7 @@ const tool = (id: string, content = OK) => ({ role: "tool", tool_call_id: id, co
 const turn = (label: string, n: number, contents: Record<number, string> = {}) => [assistant(label, n), ...recorded(label, n).calls.map((c, i) => tool(c.id, contents[i] ?? OK))];
 const body = (messages: unknown[]) => ({ model: "m", stream: true, messages, tools: WIRE_TOOLS });
 const rec = recordedStrings();
-const closingBody = (messages: unknown[]) => ({ model: "m", stream: true, messages: [...messages, { role: "user", content: rec.closing }] });
+const closingBody = (messages: unknown[]) => ({ model: "m", stream: true, messages: [...messages, { role: "user", content: rec.closing + CLOSING_ADDED }] });
 
 const LIST = { kind: "list", count: 0 } as const;
 const okEvents = (step: number, n: number): ChatLoopEvent[] => Array.from({ length: n }, () => ({ type: "tool", step, display: LIST }));
@@ -169,7 +169,7 @@ describe("whole recorded questions replayed through the loop", () => {
     const m2 = [...START, ...turn("a-resend", 1), ...turn("a-resend", 2)];
     expect(requests).toEqual([body(START), body([...START, ...turn("a-resend", 1)]), body(m2), body(m2), closingBody(m2)]);
     expect(raw[3]).toBe(raw[2]);
-    expect(requests[4]!.messages).toEqual([...requests[2]!.messages, { role: "user", content: rec.closing }]);
+    expect(requests[4]!.messages).toEqual([...requests[2]!.messages, { role: "user", content: rec.closing + CLOSING_ADDED }]);
     expect(exec.run).toHaveBeenCalledTimes(2);
     expect(result).toEqual({
       status: "complete", answer: ANSWER, steps: 5, toolCalls: 2, toolCounts: { read_note_outline: 1, read_note_section: 1 }, toolChars: 2 * OK.length,

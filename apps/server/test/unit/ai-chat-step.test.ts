@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamLineTooLongError, UpstreamResponseTooLargeError, type ChatStepOpts } from "../../src/ai/upstream.js";
 import { CLOSING_MESSAGE } from "../../src/ai/chat/strings.js";
-import { c, recordedStrings, startFakeUpstream, writeFixture, writeRecorded, writeSse } from "./chat-upstream-fake.js";
+import { c, CLOSING_ADDED, recordedStrings, startFakeUpstream, writeFixture, writeRecorded, writeSse } from "./chat-upstream-fake.js";
 
 const opts = (baseUrl: string, over: Partial<ChatStepOpts> = {}): ChatStepOpts => ({
   baseUrl,
@@ -405,7 +405,7 @@ describe("recorded responses (models A and B, one server)", () => {
   });
 
   it("the capability check's closing request carried the server's closing message", () => {
-    expect(recordedStrings().check.closing).toBe(CLOSING_MESSAGE);
+    expect(recordedStrings().check.closing + CLOSING_ADDED).toBe(CLOSING_MESSAGE);
   });
 
   it("the recorded fixtures stay within 290,000 bytes", () => {

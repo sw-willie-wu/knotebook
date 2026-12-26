@@ -5,12 +5,12 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { runChatLoop, type ChatLoopInput, type ChatLoopLimits, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
-import { c, callReply, emptyReply, recordedStrings, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
+import { c, callReply, CLOSING_ADDED, emptyReply, recordedStrings, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
 
 describe("model-facing strings are the recorded ones, verbatim", () => {
   const rec = recordedStrings();
   it("closing message and the three refusals", () => {
-    expect(CLOSING_MESSAGE).toBe(rec.closing);
+    expect(CLOSING_MESSAGE).toBe(rec.closing + CLOSING_ADDED);
     expect(refusalContent("unknown_tool", unknownToolMessage("list_notes<|channel|>commentary"))).toBe(rec.toolResults.unknown_tool);
     expect(refusalContent("invalid_arguments", INVALID_JSON_MESSAGE)).toBe(rec.toolResults.invalid_arguments_json);
     expect(refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE)).toBe(rec.toolResults.budget_exhausted);

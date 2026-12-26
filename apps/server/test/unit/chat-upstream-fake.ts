@@ -88,6 +88,8 @@ export interface RecordedStrings {
   check: { user: string; tools: Array<{ name: string; description: string; parameters: Record<string, unknown> }>; toolResult: string; closing: string };
   toolResults: Record<RecordedToolResult, string>;
 }
+// Sent after the recording: the recorded closing message plus this sentence is what the server sends now.
+export const CLOSING_ADDED = " Answer in the language and script of the user's question, unless they asked for another.";
 export const recordedStrings = (): RecordedStrings => JSON.parse(readFileSync(path.join(RECORDED_DIR, "model-strings.json"), "utf8")) as RecordedStrings;
 
 // An independent reading of a recorded response, so expected requests in tests don't come from the code under test.
