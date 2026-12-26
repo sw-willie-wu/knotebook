@@ -26,11 +26,6 @@ const LINK_TITLE = `Team handbook ${RUN}`;
 const PHONE_LINK_URL = `https://example.com/phone-${RUN}`;
 const PHONE_LINK_TITLE = `Phone link ${RUN}`;
 
-// As committed in apps/web/src/i18n/chat.en.json, references.en.json and en.json.
-const FILES_NOTE =
-  "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.";
-const LINKS_NOTE =
-  "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library.";
 const NOT_ADDED = "Saved in your personal space's library, but not added to this conversation. Use “Pick from the space library” to add it.";
 const LINK_REUSED = "That address is already in the library, so the existing link was kept.";
 const REMOVE = "Remove reference (does not delete)";
@@ -169,8 +164,10 @@ test("a text file uploaded in the conversation's references is read by chat, and
   const panel = referencesPanel(page);
   const files = category(panel, "file");
   const links = category(panel, "link");
-  await expect(files.getByText(FILES_NOTE, { exact: true })).toBeVisible();
-  await expect(links.getByText(LINKS_NOTE, { exact: true })).toBeVisible();
+  await expect(files.getByText("Nothing referenced yet", { exact: true })).toBeVisible();
+  await expect(links.getByText("Nothing referenced yet", { exact: true })).toBeVisible();
+  await expect(files.getByText(/saved in your personal space/)).toHaveCount(0);
+  await expect(links.getByText(/doesn't open links/)).toHaveCount(0);
 
   const before = await settledCounts(admin.page);
   await uploadText(page, FIRST_FILE, `The ${MARKER} report is filed here.\nA second line the answer does not quote.\n`);
@@ -304,7 +301,7 @@ test("a file whose text extraction failed is shown in the step list as unreadabl
   await expect(steps).not.toContainText(`Read the file “${PDF_FILE}”`);
 });
 
-test("on a phone the references sheet adds a link and shows the line under External links", async ({ browser }) => {
+test("on a phone the references sheet adds a link", async ({ browser }) => {
   test.setTimeout(120_000);
   const { context, page } = await openAs(browser, alice, { viewport: PHONE, hasTouch: true, isMobile: true });
   try {
@@ -315,7 +312,6 @@ test("on a phone the references sheet adds a link and shows the line under Exter
     await expect(sheet).toBeVisible();
     await expect(page.getByTestId("references-panel")).toHaveCount(0);
     const links = category(sheet, "link");
-    await expect(links.getByText(LINKS_NOTE, { exact: true })).toBeVisible();
     await expect(listed(links)).toHaveCount(1);
     await links.getByRole("button", { name: "Add link", exact: true }).click();
     await links.getByLabel("Address").fill(PHONE_LINK_URL);
@@ -324,7 +320,6 @@ test("on a phone the references sheet adds a link and shows the line under Exter
     await expect(links.getByLabel("Address")).toHaveCount(0);
     await expect(listed(links)).toHaveCount(2);
     await expect(listedRow(links, PHONE_LINK_TITLE)).toHaveCount(1);
-    await expect(links.getByText(LINKS_NOTE, { exact: true })).toBeVisible();
     await sheet.getByRole("button", { name: "Back", exact: true }).click();
     await expect(sheet).toHaveCount(0);
     await expect(page.getByRole("button", { name: "References (3)", exact: true })).toBeVisible();

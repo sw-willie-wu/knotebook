@@ -11,9 +11,32 @@
     "delete": {
       "title": "Delete this conversation?",
       "body": "Its questions and answers are deleted; the notes, files and links in its references aren't touched.",
-      "confirm": "Delete"
+      "confirm": "Delete",
+      "titleMany_one": "Delete {{count}} conversation?",
+      "titleMany_other": "Delete {{count}} conversations?",
+      "bodyMany": "Their questions and answers are deleted; the notes, files and links in their references aren't touched.",
+      "doneMany_one": "Deleted {{count}} conversation.",
+      "doneMany_other": "Deleted {{count}} conversations.",
+      "busySkipped_one": "{{count}} conversation is still being answered and wasn't deleted.",
+      "busySkipped_other": "{{count}} conversations are still being answered and weren't deleted."
+    },
+    "composer": {
+      "upload": "Upload a file",
+      "library": "Pick from your space library",
+      "link": "Add a link",
+      "notes": "Pick notes",
+      "cancelUpload": "Cancel uploading {{name}}",
+      "uploadThenStart": "A new conversation opens when the upload finishes. What you typed stays.",
+      "uploadFailed": "{{name}}: {{reason}}",
+      "added": "Added to this conversation's references."
+    },
+    "select": {
+      "selected_one": "{{count}} selected",
+      "selected_other": "{{count}} selected",
+      "delete": "Delete"
     },
     "page": {
+      "titleLabel": "Conversation title",
       "notFound": "Conversation not found.",
       "off": "AI chat isn't turned on for this site.",
       "referencesToggle": "References ({{count}})",
@@ -27,9 +50,7 @@
     },
     "references": {
       "subtitle": "Chat looks at this list at the start of each question. Removing an item only takes it off this conversation.",
-      "pickNotes": "Pick from notes you can read",
-      "filesNote": "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.",
-      "linksNote": "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library."
+      "pickNotes": "Pick from notes you can read"
     },
     "input": {
       "placeholder": "Ask a question…",

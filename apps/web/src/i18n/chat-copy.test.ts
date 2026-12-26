@@ -169,8 +169,6 @@ describe("chat copy written in the design, word for word", () => {
     "chat.end.upstream_error": "呼叫模型服務失敗。",
     "chat.end.save_failed": "回答沒能儲存，重新整理後不會出現。",
     "chat.errors.providerUnavailable": "AI 服務目前無法使用，請洽站台管理員。",
-    "chat.references.filesNote": "在這裡上傳的檔案會存進你個人的空間資料庫。每次提問時，模型供應商會收到每個檔案的名稱、類型與大小，以及對話讀取的檔案抽出的文字。",
-    "chat.references.linksNote": "對話不會打開連結，只知道網址與標題。每次提問時，模型供應商會收到這些網址與標題。在這裡新增的連結會存進你個人的空間資料庫。",
     "chat.errors.rateLimited": "對話用量暫時到上限，請稍後再問。",
     "chat.panel.empty": "這篇還沒有和你的對話關聯。開一條新對話，這篇會自動加進它的參考資料。",
     "chat.panel.added": "已把〈{{title}}〉加進這條對話的參考資料。",
@@ -195,14 +193,90 @@ describe("chat copy written in the design, word for word", () => {
     "chat.step.more": " More follow.",
     "chat.step.failed.internal": "Something went wrong on the site while reading. Nothing was read in this step; the assistant will carry on answering.",
     "chat.step.failed.request": "The assistant's request in this step couldn't be carried out.",
-    "chat.references.linksNote":
-      "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library.",
-    "chat.references.filesNote":
-      "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.",
     "chat.end.empty_answer": "The model didn't give an answer. Try asking again.",
   };
   for (const [key, text] of Object.entries(ZH)) it(`zh ${key}`, () => expect(get(chatZhTW, key)).toBe(text));
   for (const [key, text] of Object.entries(EN)) it(`en ${key}`, () => expect(get(chatEn, key)).toBe(text));
+});
+
+describe("home and composer copy, word for word", () => {
+  const ENTRY_ZH: Record<string, string> = {
+    "home.ask.starting": "正在開始新對話…",
+    "composer.placeholder": "問一個問題…",
+    "composer.send": "送出",
+    "composer.add": "加入參考資料",
+    "composer.over_one": "超過上限 {{count}} 字",
+    "composer.over_other": "超過上限 {{count}} 字",
+    "sidebar.newConversation": "新增對話",
+    "errors.chat_saved_not_started": "已存進你個人的空間資料庫，但無法開始新對話。",
+  };
+  const ENTRY_EN: Record<string, string> = {
+    "home.ask.starting": "Starting a new conversation…",
+    "composer.placeholder": "Ask a question…",
+    "composer.send": "Send",
+    "composer.add": "Add references",
+    "composer.over_one": "{{count}} character over the limit",
+    "composer.over_other": "{{count}} characters over the limit",
+    "sidebar.newConversation": "New conversation",
+    "errors.chat_saved_not_started": "Saved in your personal space's library, but a new conversation couldn't be started.",
+  };
+  const CHAT_ZH: Record<string, string> = {
+    "chat.composer.upload": "上傳檔案",
+    "chat.composer.library": "從你的空間資料庫選取",
+    "chat.composer.link": "新增連結",
+    "chat.composer.notes": "選取筆記",
+    "chat.composer.cancelUpload": "取消上傳 {{name}}",
+    "chat.composer.uploadThenStart": "上傳完成後會開始一條新對話，你打的字會留著。",
+    "chat.composer.uploadFailed": "{{name}}：{{reason}}",
+    "chat.composer.added": "已加入這條對話的參考資料。",
+    "chat.page.titleLabel": "對話標題",
+    "chat.select.selected_other": "已選 {{count}} 條",
+    "chat.select.delete": "刪除",
+    "chat.delete.titleMany_other": "刪除 {{count}} 條對話？",
+    "chat.delete.bodyMany": "這些對話的提問與回答都會刪除；參考資料裡的筆記、檔案與連結不受影響。",
+    "chat.delete.doneMany_other": "已刪除 {{count}} 條對話。",
+    "chat.delete.busySkipped_other": "{{count}} 條對話還在回答，沒有刪除。",
+  };
+  const CHAT_EN: Record<string, string> = {
+    "chat.composer.upload": "Upload a file",
+    "chat.composer.library": "Pick from your space library",
+    "chat.composer.link": "Add a link",
+    "chat.composer.notes": "Pick notes",
+    "chat.composer.cancelUpload": "Cancel uploading {{name}}",
+    "chat.composer.uploadThenStart": "A new conversation opens when the upload finishes. What you typed stays.",
+    "chat.composer.uploadFailed": "{{name}}: {{reason}}",
+    "chat.composer.added": "Added to this conversation's references.",
+    "chat.page.titleLabel": "Conversation title",
+    "chat.select.selected_one": "{{count}} selected",
+    "chat.select.selected_other": "{{count}} selected",
+    "chat.select.delete": "Delete",
+    "chat.delete.titleMany_one": "Delete {{count}} conversation?",
+    "chat.delete.titleMany_other": "Delete {{count}} conversations?",
+    "chat.delete.bodyMany": "Their questions and answers are deleted; the notes, files and links in their references aren't touched.",
+    "chat.delete.doneMany_one": "Deleted {{count}} conversation.",
+    "chat.delete.doneMany_other": "Deleted {{count}} conversations.",
+    "chat.delete.busySkipped_one": "{{count}} conversation is still being answered and wasn't deleted.",
+    "chat.delete.busySkipped_other": "{{count}} conversations are still being answered and weren't deleted.",
+  };
+  it("the home heading and description exist in both languages", () => {
+    for (const raw of [enRaw, zhTWRaw]) {
+      for (const key of ["home.ask.title", "home.ask.description"]) {
+        const value = get(JSON.parse(raw), key);
+        expect(typeof value === "string" && value.length > 0).toBe(true);
+      }
+    }
+  });
+  const entryZh = JSON.parse(zhTWRaw) as unknown;
+  const entryEn = JSON.parse(enRaw) as unknown;
+  for (const [key, text] of Object.entries(ENTRY_ZH)) it(`entry zh ${key}`, () => expect(get(entryZh, key)).toBe(text));
+  for (const [key, text] of Object.entries(ENTRY_EN)) it(`entry en ${key}`, () => expect(get(entryEn, key)).toBe(text));
+  for (const [key, text] of Object.entries(CHAT_ZH)) it(`zh ${key}`, () => expect(get(chatZhTW, key)).toBe(text));
+  for (const [key, text] of Object.entries(CHAT_EN)) it(`en ${key}`, () => expect(get(chatEn, key)).toBe(text));
+
+  it("the entry pack carries no chat.* group", () => {
+    expect(Object.keys(entryEn as object)).not.toContain("chat");
+    expect(Object.keys(entryZh as object)).not.toContain("chat");
+  });
 });
 
 describe("available after registration", () => {

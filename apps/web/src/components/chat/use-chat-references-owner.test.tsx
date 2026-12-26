@@ -132,15 +132,6 @@ describe("useChatReferencesOwner", () => {
     expect(owner().pendingFor).toBeNull();
   });
 
-  it("files and links each carry a line saying where they are saved and what the AI provider receives", async () => {
-    const { owner } = renderOwner();
-    await screen.findByText("Alpha");
-    expect(owner().categoryNotes).toEqual({
-      file: "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.",
-      link: "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library.",
-    });
-  });
-
   it("the note picker sends no search while its box is empty, then searches titles and bodies", async () => {
     renderOwner();
     const dialog = await openPicker();
