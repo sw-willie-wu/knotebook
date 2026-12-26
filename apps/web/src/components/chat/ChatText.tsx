@@ -18,12 +18,21 @@ function isPlainClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
-/** Model output as plain text: the only elements it creates are links to notes on this site, never anything that loads a resource. */
-export function ChatText({ text, className, siteOrigin, onNavigate, noteTitles }: ChatTextProps) {
+interface ChatSegmentsProps {
+  text: string;
+  /** The character before `text` in the answer, when `text` is a piece of a longer one. */
+  before?: string;
+  siteOrigin?: string;
+  onNavigate?: (href: string) => void;
+  noteTitles?: ReadonlyMap<string, string>;
+}
+
+/** The text with links to notes on this site as the only elements it creates, never anything that loads a resource. */
+export function ChatSegments({ text, before, siteOrigin, onNavigate, noteTitles }: ChatSegmentsProps) {
   const origin = siteOrigin ?? window.location.origin;
-  const segments = useMemo(() => segmentChatText(text, origin), [text, origin]);
+  const segments = useMemo(() => segmentChatText(text, origin, before), [text, origin, before]);
   return (
-    <div className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", className)}>
+    <>
       {segments.map((s, i) => {
         if (s.kind === "text") return s.text;
         const title = s.bare ? noteTitles?.get(linkNoteId(s.href)) : undefined;
@@ -47,6 +56,15 @@ export function ChatText({ text, className, siteOrigin, onNavigate, noteTitles }
           </Link>
         );
       })}
+    </>
+  );
+}
+
+/** Model output as plain text. */
+export function ChatText({ text, className, siteOrigin, onNavigate, noteTitles }: ChatTextProps) {
+  return (
+    <div className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", className)}>
+      <ChatSegments text={text} siteOrigin={siteOrigin} onNavigate={onNavigate} noteTitles={noteTitles} />
     </div>
   );
 }
