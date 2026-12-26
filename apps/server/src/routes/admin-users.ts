@@ -6,13 +6,13 @@ import { sendError } from "../http/errors.js";
 import type { Db } from "../db/index.js";
 import type { VersionService } from "../collab/versions.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
-import { oneTimeLinks, storagePlans, users } from "../db/schema.js";
+import { notes, oneTimeLinks, storagePlans, users } from "../db/schema.js";
 import { activeOneTimeLink } from "../auth/one-time-link.js";
 import { disableUserInTx } from "../auth/tx/disable-user.js";
 import type { UserGate } from "../auth/session.js";
 import type { CollabHooks } from "../collab/hooks.js";
 import { UUID_RE } from "../notes/service.js";
-import { foreignKeyViolationConstraint, isRetryableTxError } from "../db/pg-errors.js";
+import { foreignKeyViolationConstraint, isRetryableTxError, uniqueViolationConstraint } from "../db/pg-errors.js";
 import { listSpaceContentUsage, listSpaceUsage, readSpaceContentUsage, readSpaceUsage } from "../storage/usage.js";
 import { redactDbError } from "../lib/redact-db-error.js";
 import { TxAbort } from "../http/tx-abort.js";
@@ -20,20 +20,17 @@ import type { AdminTestHook } from "../auth/admin-test-hook.js";
 import { demoteSiteAdminInTx } from "../auth/tx/admin-demote.js";
 import { readAvatarRefs } from "../avatars/read.js";
 import { readDeletePreview } from "../auth/delete-user-preview.js";
-import { deleteUserInTx } from "../auth/tx/delete-user.js";
-import { fallbackGroupFolderName } from "../folders/names.js";
-import { sendStorageQuotaExceeded } from "../http/errors.js";
-import { StorageQuotaExceeded } from "../storage/tx/quota.js";
-import { quotaErrorDetail } from "../storage/usage.js";
+import { DELETION_PREVIEW_STALE_MESSAGE, deleteUserInTx } from "../auth/tx/delete-user.js";
 import { deleteUploadFiles } from "../uploads/service.js";
-import { notes } from "../db/schema.js";
+import { ACCOUNT_DELETION_BODY_LIMIT } from "../http/body-limits.js";
 
-const decisionSchema = z.enum(["transfer", "delete"]);
-const decisionMapSchema = z.object({ default: decisionSchema, overrides: z.record(z.string(), decisionSchema) }).strict();
-// Every group of items carries a mandatory `default`, so a body can't leave anything undecided; ids it doesn't list (items that appeared after the preview) fall under it.
-const deleteUserBodySchema = z
-  .object({ transferTo: z.string().nullable(), notes: decisionMapSchema, folders: decisionMapSchema, library: decisionSchema })
-  .strict();
+const uuidSchema = z.string().regex(UUID_RE).transform(s => s.toLowerCase());
+// An id twice in one list, or in both, can't describe what the account owns; refused here so no collaboration gate is opened for such a request.
+const choicesSchema = z
+  .object({ keep: z.array(uuidSchema), delete: z.array(uuidSchema) })
+  .strict()
+  .refine(c => new Set([...c.keep, ...c.delete]).size === c.keep.length + c.delete.length);
+const deleteUserBodySchema = z.object({ notes: choicesSchema, folders: choicesSchema, library: choicesSchema }).strict();
 
 const assignPlanSchema = z.object({ planId: z.string() }).strict();
 
@@ -179,49 +176,35 @@ export function adminUsersRoutes(deps: AdminUsersRouteDeps) {
     app.get("/api/admin/users/:id/deletion", { preHandler: app.requireAdmin }, async (request, reply) => {
       const { id: rawId } = request.params as { id: string };
       if (!UUID_RE.test(rawId)) return sendError(reply, 404, "user_not_found", "No user with that id.");
-      const preview = await readDeletePreview(deps.db, rawId.toLowerCase());
+      const preview = await readDeletePreview(deps.db, rawId.toLowerCase(), request.user!.id);
       if (!preview) return sendError(reply, 404, "user_not_found", "No user with that id.");
       if (!preview.user.disabled) return sendError(reply, 409, "user_not_disabled", "Disable the account before deleting it.");
       return preview;
     });
 
-    // Hard delete of a disabled account (#73). 409: user_not_disabled, sole_group_admin, storage_quota_exceeded (the recipient's space can't fit the transferred files; numbers are shown because the caller is a site admin), server_busy.
-    // The collab gates of the notes being deleted open before the transaction (as for a group delete-all); a note the user gained after the gates is deleted ungated and its viewers are closed as revoked within 5 s.
-    app.delete("/api/admin/users/:id", { preHandler: app.requireAdmin }, async (request, reply) => {
+    // Hard delete of a disabled account (#73). The deleted live notes get their collaboration gate before the transaction, as in a group's delete-all.
+    // A listed note that became the account's after the gate read is deleted ungated, and people connected to it aren't told; that needs the note to leave the disabled account and come back between the preview and the locks.
+    app.delete("/api/admin/users/:id", { preHandler: app.requireAdmin, bodyLimit: ACCOUNT_DELETION_BODY_LIMIT }, async (request, reply) => {
       const { id: rawId } = request.params as { id: string };
       if (!UUID_RE.test(rawId)) return sendError(reply, 404, "user_not_found", "No user with that id.");
       const id = rawId.toLowerCase();
-      if (id === request.user!.id) return sendError(reply, 400, "cannot_disable_self", "You can't delete your own account.");
+      if (id === request.user!.id) return sendError(reply, 400, "cannot_delete_self", "You can't delete your own account.");
       const parsed = deleteUserBodySchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", "Invalid request body.");
-      const body = parsed.data;
-      // Non-UUID ids would reach PG as 22P02 (a 500); keys are lowercased because the decisions are looked up by the DB's lowercase ids.
-      const lower = (map: typeof body.notes): { default: "transfer" | "delete"; overrides: Record<string, "transfer" | "delete"> } => ({
-        default: map.default,
-        overrides: Object.fromEntries(Object.entries(map.overrides).filter(([k]) => UUID_RE.test(k)).map(([k, v]) => [k.toLowerCase(), v])),
-      });
-      if (body.transferTo !== null && !UUID_RE.test(body.transferTo)) return sendError(reply, 400, "invalid_recipient", "The recipient must be another enabled account.");
-      const input = {
-        targetId: id,
-        by: request.user!.id,
-        transferTo: body.transferTo === null ? null : body.transferTo.toLowerCase(),
-        notes: lower(body.notes),
-        folders: lower(body.folders),
-        library: body.library,
-        fallbackFolderName: fallbackGroupFolderName(request.headers["accept-language"]),
-        lockTimeoutMs: deps.storageLockTimeoutMs,
-      };
+      const input = { targetId: id, by: request.user!.id, ...parsed.data, lockTimeoutMs: deps.storageLockTimeoutMs };
 
+      // Filtered in JS: a parameter per id would pass PostgreSQL's bind limit on a large account.
       const live = await deps.db.select({ id: notes.id }).from(notes).where(and(eq(notes.ownerId, id), isNull(notes.deletedAt)));
-      const gated = live.map(r => r.id).filter(noteId => (input.notes.overrides[noteId] ?? input.notes.default) === "delete");
+      const toDelete = new Set(input.notes.delete);
+      const gated = live.map(r => r.id).filter(noteId => toDelete.has(noteId));
       const settled = await Promise.allSettled(gated.map(noteId => deps.collabHooks.beforeNoteDeleted(noteId)));
-      const gates = settled.flatMap(s => (s.status === "fulfilled" ? [s.value] : []));
-      const releaseAll = (): void => {
-        for (const g of gates) g.release();
+      const gates = new Map(settled.flatMap((s, i) => (s.status === "fulfilled" ? [[gated[i]!, s.value] as const] : [])));
+      const releaseWhere = (keep: (noteId: string) => boolean): void => {
+        for (const [noteId, g] of gates) if (keep(noteId)) g.release();
       };
       const rejected = settled.find((s): s is PromiseRejectedResult => s.status === "rejected");
       if (rejected) {
-        releaseAll();
+        releaseWhere(() => true);
         throw rejected.reason;
       }
 
@@ -229,18 +212,37 @@ export function adminUsersRoutes(deps: AdminUsersRouteDeps) {
       try {
         out = await deps.db.transaction(tx => deleteUserInTx(tx, input, deps.groupTestHook));
       } catch (err) {
-        releaseAll();
-        if (err instanceof StorageQuotaExceeded) return sendStorageQuotaExceeded(reply, await quotaErrorDetail(deps.db, request.user!, err));
+        releaseWhere(() => true);
         if (err instanceof TxAbort) return sendError(reply, err.status, err.errCode, err.message);
-        if (isRetryableTxError(err)) return sendError(reply, 409, "server_busy", "The server is busy. Try again in a moment.");
+        if (isRetryableTxError(err) || uniqueViolationConstraint(err) === "note_references_note_target_item_idx") return sendError(reply, 409, "server_busy", "The server is busy. Try again in a moment.");
+        // A note or library item reached the account after the locks (for example a note it created from a request begun before it was disabled), so the final DELETE found it still referenced.
+        const fk = foreignKeyViolationConstraint(err);
+        if (fk === "notes_owner_id_users_id_fk" || fk === "space_items_owner_id_users_id_fk") return sendError(reply, 409, "deletion_preview_stale", DELETION_PREVIEW_STALE_MESSAGE);
         throw redactDbError(request.log, err, "刪除帳號");
       }
 
+      const deleted = new Set(out.deletedNoteIds);
+      releaseWhere(noteId => !deleted.has(noteId));
       deps.gate.invalidate(id);
       deps.collabHooks.onUserRevoked(id);
-      if (out.transferredNoteIds.length > 0) deps.versions.relocated(out.transferredNoteIds);
+      if (out.keptNoteIds.length > 0) {
+        deps.versions.relocated(out.keptNoteIds);
+        deps.collabHooks.onGroupAccessChanged(out.keptNoteIds, [request.user!.id]);
+      }
       await deleteUploadFiles(deps.uploadsDir, out.fileIds, request.log);
-      request.log.info({ userId: request.user!.id, targetUserId: id, transferred: out.transferredNoteIds.length, deleted: out.deletedNoteIds.length }, "刪除帳號");
+      request.log.info(
+        {
+          userId: request.user!.id,
+          userHandle: out.callerHandle,
+          targetUserId: id,
+          targetHandle: out.targetHandle,
+          notes: { kept: out.keptNoteIds.length, deleted: out.deletedNoteIds.length },
+          folders: out.folders,
+          library: out.library,
+          topFolderId: out.topFolderId,
+        },
+        "刪除帳號",
+      );
       return reply.code(204).send();
     });
 

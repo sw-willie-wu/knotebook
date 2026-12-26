@@ -24,8 +24,10 @@ export type GroupRacePoint =
   /** Outside the transaction, after all gates are open. Windows: a note enters the group after the gates; another admin's transfer finishes first. */
   | "group-delete-gated"
   | "group-delete-locked"
-  /** Inside the account deletion transaction, after the recipient row and the user's groups are locked. */
+  /** Inside the account deletion transaction, after the account's and the caller's rows and the account's groups are locked. */
   | "user-delete-locked"
+  /** Inside the account deletion transaction, after every other write and right before the `users` row is deleted. */
+  | "user-delete-before-final"
   | "storage-space-locked"
   | "note-trash-locked"
   | "note-restore-locked"
