@@ -12,6 +12,8 @@ import { captureRemoveContext, focusAfterRemoveLater, type RemoveContext } from 
 import { placeNoteWithUndo } from "@/lib/note-place";
 import type { NotePageControls, OpenEditsState } from "@/lib/note-page-controls";
 import { findOpenNotePage, useOpenNotePages } from "@/lib/note-page-bridge";
+import { useCompareOffered } from "@/lib/compare-offered";
+import { useOpenAlongside } from "@/lib/note-navigation-context";
 import { useCloseSidebarDrawer } from "@/lib/sidebar-drawer";
 import { showTrashedToast } from "@/lib/trash-undo";
 import { useIsOutlineCompact, useIsPhone } from "@/lib/layout-tiers";
@@ -31,7 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { BookMarked } from "@/components/ui/icon-book-marked";
 import { preloadPresentation } from "@/present/lazy";
-import { EllipsisVertical, History, Link as LinkIcon, ListTree, MessageCircle, MessageSquare, MessagesSquare, Presentation, Star, Tag, Trash } from "@/components/ui/icons";
+import { EllipsisVertical, History, Link as LinkIcon, ListTree, MessageCircle, MessageSquare, MessagesSquare, PanelLeft, Presentation, Star, Tag, Trash } from "@/components/ui/icons";
 import { useOutlineMenu, type OutlineMenuValue } from "@/components/outline/outline-menu-context";
 import { FavoriteRemoveDialog } from "@/components/FavoriteRemoveDialog";
 import { ManualCopyField } from "@/components/ManualCopyField";
@@ -75,6 +77,8 @@ export interface NoteMenuProps {
   onOpenChat?: () => void;
   /** False for the second note of the compare view: presenting in place belongs to the routed note, so it presents as the single note. */
   presentInPlace?: boolean;
+  /** The first note's picker for the compare view, passed in so this shared file has no static dependency on it; undefined leaves the item out. */
+  comparePicker?: (onClose: () => void) => ReactNode;
 }
 
 /**
@@ -99,9 +103,11 @@ interface NoteMenuCoreProps {
   /** As `onOpenComments`. */
   onOpenReferences?: () => void;
   onOpenChat?: () => void;
+  comparePicker?: (onClose: () => void) => ReactNode;
+  onOpenAlongside?: () => void;
 }
 
-export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, presentInPlace = true }: NoteMenuProps) {
+export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, presentInPlace = true, comparePicker }: NoteMenuProps) {
   const { presentHere, presentNote } = usePresentEntry();
   return (
     <NoteMenuCore
@@ -116,15 +122,18 @@ export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, trigge
       onOpenComments={onOpenComments}
       onOpenReferences={onOpenReferences}
       onOpenChat={onOpenChat}
+      comparePicker={comparePicker}
     />
   );
 }
 
 export function SidebarNoteMenu({ note }: { note: NoteDto }) {
   const navigate = useNavigate();
-  const page = findOpenNotePage(useOpenNotePages(), note.id);
+  const pages = useOpenNotePages();
+  const page = findOpenNotePage(pages, note.id);
   const closeDrawer = useCloseSidebarDrawer();
   const { presentHere, presentNote } = usePresentEntry();
+  const openAlongside = useOpenAlongside();
   return (
     <NoteMenuCore
       note={note}
@@ -132,6 +141,8 @@ export function SidebarNoteMenu({ note }: { note: NoteDto }) {
       // Presenting in place belongs to the routed note; any other note is presented as the single note.
       onPresent={page?.side === "first" ? presentHere : () => presentNote(canonicalNotePath(note))}
       page={page ?? null}
+      // Only beside a routed note, and never for a note already open on either side.
+      onOpenAlongside={page === undefined && pages.some((open) => open.side === "first") ? () => openAlongside({ href: canonicalNotePath(note), noteId: note.id }) : undefined}
       onOpenEdits={
         page
           ? () => {
@@ -156,6 +167,24 @@ function PhoneMenuItem({ icon, label, onActivate }: { icon: ReactNode; label: st
       }}
     >
       {icon}
+      {label}
+    </DropdownMenuItem>
+  );
+}
+
+/** Inside the menu content, so a sidebar row subscribes to the window size only while its menu is open; conditional render as in `PhoneMenuItem`. */
+function CompareMenuItem({ label, onActivate }: { label: string; onActivate: () => void }) {
+  const offered = useCompareOffered();
+  if (!offered) return null;
+  return (
+    <DropdownMenuItem
+      onSelect={(event) => {
+        event.preventDefault();
+        onActivate();
+      }}
+    >
+      {/* Mirrored: the panel on the right. */}
+      <PanelLeft className="mr-2 h-4 w-4 -scale-x-100" />
       {label}
     </DropdownMenuItem>
   );
@@ -202,7 +231,7 @@ function FavoriteMenuItem({ noteId, onAdd, onRemove }: { noteId: string; onAdd: 
   );
 }
 
-function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat }: NoteMenuCoreProps) {
+function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, comparePicker, onOpenAlongside }: NoteMenuCoreProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -220,11 +249,12 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
   /** No DialogTrigger, so Radix would drop focus to body: this ref returns focus to the ⋮ trigger after the move/copy dialog closes. */
   const ownTriggerRef = useRef<HTMLButtonElement>(null);
   const triggerRef = externalTriggerRef ?? ownTriggerRef;
-  /** Skip returning focus to the trigger on close: it is about to be inside the inert AppShell (the presentation layer focuses its own root). */
-  const enteringPresentationRef = useRef(false);
+  /** Skip returning focus to the trigger on close: it is about to be inside the inert AppShell (the presentation layer focuses its own root), or a note opened alongside takes it for its title. */
+  const keepFocusRef = useRef(false);
   /** Same, for the tag input: it takes focus itself, so it must not be pulled back to ⋮. */
   const addingTagRef = useRef(false);
   const [transfer, setTransfer] = useState<GroupTransferPick | null>(null);
+  const [pickingCompare, setPickingCompare] = useState(false);
   const [groupExpanded, setGroupExpanded] = useState<GroupTransferKind | null>(null);
   const [paths, setPaths] = useState<DestPaths>(EMPTY_DEST_PATHS);
   const [widthExpanded, setWidthExpanded] = useState(false);
@@ -387,8 +417,8 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               event.preventDefault();
               return;
             }
-            if (!enteringPresentationRef.current) return;
-            enteringPresentationRef.current = false;
+            if (!keepFocusRef.current) return;
+            keepFocusRef.current = false;
             event.preventDefault();
           }}
         >
@@ -432,7 +462,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               onFocus={preloadPresentation}
               onSelect={(event) => {
                 event.preventDefault();
-                enteringPresentationRef.current = true;
+                keepFocusRef.current = true;
                 setMenuOpen(false);
                 onPresent();
               }}
@@ -440,6 +470,25 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               <Presentation className="mr-2 h-4 w-4" />
               {t("note.menu.present")}
             </DropdownMenuItem>
+            {comparePicker !== undefined && (
+              <CompareMenuItem
+                label={t("note.compare")}
+                onActivate={() => {
+                  setMenuOpen(false);
+                  setPickingCompare(true);
+                }}
+              />
+            )}
+            {onOpenAlongside && (
+              <CompareMenuItem
+                label={t("note.openAlongside")}
+                onActivate={() => {
+                  keepFocusRef.current = true;
+                  setMenuOpen(false);
+                  onOpenAlongside();
+                }}
+              />
+            )}
             {/* no trigger button: focus returns to the ⋮ trigger on close */}
             {trigger === "header" && (
               <OutlineMenuItem
@@ -554,6 +603,8 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
           <GroupTransferDialog note={note} pick={transfer} onClose={() => setTransfer(null)} returnFocusRef={triggerRef} />
         </SidebarLazyBoundary>
       )}
+
+      {pickingCompare && comparePicker?.(() => setPickingCompare(false))}
 
       {/* DialogTitle reuses share.copyLink (Radix requires a title) */}
       <Dialog open={manualCopyUrl !== null} onOpenChange={(open) => !open && setManualCopyUrl(null)}>

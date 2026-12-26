@@ -19,6 +19,10 @@ export function withPaneNoteId(search: string, noteId: string): string {
   return `?${params.toString()}`;
 }
 
+export function paneAddress(here: { pathname: string; search: string; hash: string }, noteId: string): { pathname: string; search: string; hash: string } {
+  return { pathname: here.pathname, search: withPaneNoteId(here.search, noteId), hash: here.hash };
+}
+
 /** Returns a `?...` string, or "" when nothing is left. */
 export function withoutPane(search: string): string {
   const params = new URLSearchParams(search);

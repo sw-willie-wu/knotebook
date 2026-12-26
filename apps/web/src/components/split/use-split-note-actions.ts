@@ -2,6 +2,7 @@ import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, type Location } from "react-router";
 import type { SplitSide } from "@/lib/note-page-controls";
+import { clearTitleFocusAfterOpen } from "@/lib/note-navigation-context";
 import { useHistoryLocation } from "@/lib/real-location";
 import { readPaneNoteId, withoutPane } from "@/lib/split-pane";
 import { focusNoteTitle } from "./focus-note-title";
@@ -67,12 +68,15 @@ export function useSplitNoteActions(side: SplitSide) {
         return;
       }
       if (paneId !== own) return;
+      clearTitleFocusAfterOpen();
       if (background !== undefined) {
         // Rewrite the page behind the modal route instead: replacing the real URL would close the modal.
         const state = { ...(current.state as object), backgroundLocation: { ...background, search: withoutPane(background.search) } };
         void go({ pathname: current.pathname, search: current.search, hash: current.hash }, { replace: true, state });
         return;
       }
+      // A menu or picker that opened this note left focus for its title, which never showed.
+      if (document.activeElement === document.body) focusNoteTitle(document.querySelector('[data-split-side="first"]'));
       void go({ pathname: current.pathname, search: withoutPane(current.search), hash: current.hash }, { replace: true, state: current.state });
     },
     [side, readHistoryLocation, queryClient],

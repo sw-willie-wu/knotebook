@@ -110,6 +110,8 @@
   "note": {
     "backToList": "Back to notes",
     "titlePlaceholder": "Untitled",
+    "compare": "Compare side by side…",
+    "openAlongside": "Open alongside",
     "menu": {
       "label": "More",
       "labelFor": "Note actions for {{title}}",

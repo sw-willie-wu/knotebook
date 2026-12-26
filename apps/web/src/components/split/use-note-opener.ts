@@ -8,7 +8,7 @@ import type { SplitSide } from "@/lib/note-page-controls";
 import { useHistoryLocation } from "@/lib/real-location";
 import { useCloseSidebarDrawer } from "@/lib/sidebar-drawer";
 import { paneAnchorState, planNoteOpen, type NoteOpenPlan } from "@/lib/split-open-plan";
-import { withPaneNoteId } from "@/lib/split-pane";
+import { paneAddress } from "@/lib/split-pane";
 import { focusNoteTitle } from "./focus-note-title";
 
 function isPlainLeftClick(event: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean {
@@ -69,7 +69,7 @@ export function useNoteOpener(secondShown: boolean): NoteOpener {
       // History may be ahead of the rendered location (the first note writing its canonical path).
       const here = readHistory() ?? rendered;
       const anchor = blockId === null ? null : { noteId: chosen.noteId, blockId, ...(target.findText === undefined ? {} : { findText: target.findText }) };
-      void go({ pathname: here.pathname, search: withPaneNoteId(here.search, chosen.noteId), hash: here.hash }, { state: paneAnchorState(anchor) });
+      void go(paneAddress(here, chosen.noteId), { state: paneAnchorState(anchor) });
     };
 
     return {

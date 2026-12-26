@@ -110,6 +110,8 @@
   "note": {
     "backToList": "返回筆記清單",
     "titlePlaceholder": "無標題",
+    "compare": "並排對照…",
+    "openAlongside": "並排開啟",
     "menu": {
       "label": "更多",
       "labelFor": "{{title}} 的筆記選單",

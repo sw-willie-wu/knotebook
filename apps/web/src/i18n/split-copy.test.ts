@@ -46,5 +46,22 @@ describe("split copy literals", () => {
     expect(zh("split.swap")).toBe("對調");
     expect(en("split.resize")).toBe("Resize the two notes");
     expect(zh("split.resize")).toBe("調整兩篇的大小");
+    expect(en("split.pickTitle")).toBe("Compare with…");
+    expect(zh("split.pickTitle")).toBe("選擇要對照的筆記");
+    expect(en("split.pickEmpty")).toBe("No other notes to compare with.");
+    expect(zh("split.pickEmpty")).toBe("沒有其他筆記可以對照。");
+    expect(en("split.pickCancel")).toBe("Cancel");
+    expect(zh("split.pickCancel")).toBe("取消");
+  });
+
+  it("the two menu items are in the main JSON, which the entry's menus read", () => {
+    const en = i18n.getFixedT("en");
+    const zh = i18n.getFixedT("zh-TW");
+    expect(en("note.compare")).toBe("Compare side by side…");
+    expect(zh("note.compare")).toBe("並排對照…");
+    expect(en("note.openAlongside")).toBe("Open alongside");
+    expect(zh("note.openAlongside")).toBe("並排開啟");
+    expect(mainEn.note?.compare).toBe("Compare side by side…");
+    expect(mainZhTW.note?.openAlongside).toBe("並排開啟");
   });
 });

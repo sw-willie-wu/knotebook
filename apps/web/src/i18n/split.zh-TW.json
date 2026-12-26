@@ -3,6 +3,9 @@
     "close": "關閉這一篇",
     "secondLabel": "第二篇筆記",
     "swap": "對調",
-    "resize": "調整兩篇的大小"
+    "resize": "調整兩篇的大小",
+    "pickTitle": "選擇要對照的筆記",
+    "pickEmpty": "沒有其他筆記可以對照。",
+    "pickCancel": "取消"
   }
 }

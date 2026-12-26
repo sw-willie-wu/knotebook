@@ -12,7 +12,7 @@ import type { HashTagBatchInput } from "@/collab/hash-tag-input";
 import { canEdit, isTerminal, stopsReconnect, type CollabState } from "@/collab/connection";
 import { useActiveNote } from "@/lib/active-note";
 import { createPrecheckCtxProvider } from "@/uploads/precheck";
-import { NoteNavigationContext } from "@/lib/note-navigation-context";
+import { NoteNavigationContext, takeTitleFocusAfterOpen } from "@/lib/note-navigation-context";
 import { NotePageControlsContext, type NotePageControls, type SplitSide } from "@/lib/note-page-controls";
 import { useRegisterNotePage } from "@/lib/note-page-bridge";
 import { isOverlayOpen, useVersionsController, VersionsProvider } from "@/lib/versions-context";
@@ -66,9 +66,10 @@ import { exitOwnedFullscreen } from "@/present/fullscreen";
 import { LazyPresentation } from "@/present/lazy";
 import { PresentationShell, type PresentationShellStatus } from "@/present/PresentationShell";
 import { CloseNoteButton } from "@/components/split/CloseNoteButton";
+import { ComparePicker } from "@/components/split/ComparePicker";
 import { focusNoteTitle } from "@/components/split/focus-note-title";
 import { useIsActiveView, useSplitView } from "@/components/split/split-view-context";
-import { useSplitNoteActions } from "@/components/split/use-split-note-actions";
+import { otherSplitPart, useSplitNoteActions } from "@/components/split/use-split-note-actions";
 
 // The versions UI is referenced only through the lazy `VersionsLazy` entry; each mount point wraps its own `VersionsLazyBoundary`.
 const PreviewBanner = lazy(() => import("@/components/versions/VersionsLazy").then((m) => ({ default: m.PreviewBanner })));
@@ -475,9 +476,11 @@ export function NoteView({
   const noteHeaderRef = useCallback(
     (header: HTMLElement | null) => {
       if (!header || noteId === undefined) return;
-      // A close of the other note asked for this title (input, or the read-only h1).
-      if (takeTitleFocus(noteId)) {
+      // A close of the other note, or a menu that opened this one alongside, asked for this title (input, or the read-only h1).
+      if (takeTitleFocus(noteId) || (!first && takeTitleFocusAfterOpen(noteId))) {
         focusNoteTitle(header);
+        // A second note hidden for lack of room (`display: none`) can't take focus: the first note's title takes it, as when the second hides.
+        if (!header.contains(document.activeElement)) focusNoteTitle(otherSplitPart(header, side));
         return;
       }
       if (!focusTitleAfterRestoreRef) return;
@@ -487,7 +490,7 @@ export function NoteView({
       // Input only; read-only renders an h1, which isn't moved.
       header.querySelector<HTMLInputElement>("input[data-note-title-input]")?.focus();
     },
-    [noteId, focusTitleAfterRestoreRef, takeTitleFocus],
+    [noteId, first, side, focusTitleAfterRestoreRef, takeTitleFocus],
   );
 
   // Read through a ref so `leave`, and with it the registered controls, keep one identity across URL changes.
@@ -664,6 +667,7 @@ export function NoteView({
         onOpenReferences={references.enabled ? () => references.open() : undefined}
         onOpenChat={chat.enabled ? () => chat.open() : undefined}
         presentInPlace={first}
+        comparePicker={first ? (onClose) => <ComparePicker noteId={note.id} returnFocusRef={noteMenuTriggerRef} onClose={onClose} /> : undefined}
       />
     );
     body = (

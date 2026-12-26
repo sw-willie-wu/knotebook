@@ -1,12 +1,11 @@
-import { lazy, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { SidebarLazyBoundary } from "@/components/sidebar/SidebarLazyBoundary";
-import { isCoarsePointer, isPhone, subscribeViewport } from "@/lib/layout-tiers";
+import { useCompareOffered } from "@/lib/compare-offered";
 import { useOpenNotePages } from "@/lib/note-page-bridge";
 import { PanelPlacementContext } from "@/lib/panel-placement";
 import { useRealLocation } from "@/lib/real-location";
-import { isCompareOffered } from "@/lib/split-offer";
 import { SplitPanelHostContext } from "@/lib/split-panel-host";
 import { noteIdOfHref, noteRouteParamsKey, readPaneNoteId, withoutPane } from "@/lib/split-pane";
 import { cn } from "@/lib/utils";
@@ -14,15 +13,6 @@ import { CLOSED_SPLIT_SHELL, SplitViewContext, type SplitShell, type SplitViewVa
 
 // Load only this way: a static import moves NoteView and NoteEditor (BlockNote) into the entry chunk (scripts/check-bundle-size.mjs).
 const SplitCompare = lazy(() => import("./SplitCompare").then((m) => ({ default: m.SplitCompare })));
-
-// `isPhone()` as well as the width: the wrappers' `max-sm:contents` follows the same query, and the two must never disagree.
-function compareOffered(): boolean {
-  return !isPhone() && isCompareOffered({ width: window.innerWidth, height: window.innerHeight, coarsePointer: isCoarsePointer() });
-}
-
-function useCompareOffered(): boolean {
-  return useSyncExternalStore(subscribeViewport, compareOffered, () => false);
-}
 
 /**
  * Always the same elements around the route's page, so opening, closing or re-flowing the compare view never remounts the
