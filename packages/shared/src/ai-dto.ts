@@ -94,4 +94,5 @@ export interface ChatConversationSummaryDto { id: string; title: string | null; 
 /** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
 export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number }
 export interface ChatConversationDto { id: string; title: string | null; messages: ChatMessageDto[] }
+export interface ChatConversationRenameDto { id: string; title: string }
 export interface AiChatSettingsDto { enabled: boolean; retentionDays: number | null }

@@ -7,6 +7,7 @@ import {
   canonicalNotePath,
   SITE_LIMITS,
   type ChatConversationDto,
+  type ChatConversationRenameDto,
   type ChatConversationSummaryDto,
   type ChatEndCode,
   type ChatMessageDto,
@@ -25,6 +26,7 @@ import { buildChatHistory, buildStep0Block, step0UserMessage, type StoredTurn } 
 import { createChatToolExecutor } from "../ai/chat/executor.js";
 import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
 import { chatQuestionLimits } from "../ai/chat/limits.js";
+import { normalizeConversationTitle, TITLE_MAX } from "../ai/chat/title.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
 import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { buildChatStrings } from "../ai/chat/strings.js";
@@ -68,7 +70,6 @@ const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.
 
 const NO_ROUTE_MESSAGE = "No endpoint matches this method and path.";
 const AI_UNAVAILABLE_MESSAGE = "This AI service is unavailable right now. Contact the site admin.";
-const TITLE_MAX = 200;
 const CONVERSATION_NOT_FOUND_MESSAGE = "No conversation with that id.";
 const TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Wait a moment and try again.";
 const SERVER_BUSY_MESSAGE = "The server is busy. Try again in a moment.";
@@ -80,6 +81,8 @@ const CONVERSATION_REFERENCE_NOTE_FK = "ai_conversation_references_target_note_i
 
 const listQuery = z.object({ note: z.string().optional() }).strict();
 const createBody = z.object({ note_id: z.string().uuid().optional() }).strict();
+const renameBody = z.object({ title: z.string() }).strict();
+const INVALID_TITLE_MESSAGE = `A title must be 1 to ${TITLE_MAX} characters after trimming, on one line, with no NUL or unpaired surrogate.`;
 const referencesBody = z
   .object({
     targets: z
@@ -460,6 +463,26 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         };
       });
       return { id: conversation.id, title: conversation.title, messages } satisfies ChatConversationDto;
+    });
+
+    app.patch("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {
+      const id = idParam((request.params as { id: string }).id);
+      if (id === null) return notFound(reply);
+      const parsed = renameBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      const title = normalizeConversationTitle(parsed.data.title);
+      if (title === null) return sendError(reply, 400, "invalid_body", INVALID_TITLE_MESSAGE);
+      if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
+      const userId = request.user!.id;
+      if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
+      // No updated_at: renaming isn't activity, and retention and the list order go by it.
+      const [renamed] = await deps.db
+        .update(aiConversations)
+        .set({ title })
+        .where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id)))
+        .returning({ id: aiConversations.id, title: aiConversations.title });
+      if (renamed === undefined) return notFound(reply);
+      return { id: renamed.id, title: renamed.title! } satisfies ChatConversationRenameDto;
     });
 
     app.delete("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {

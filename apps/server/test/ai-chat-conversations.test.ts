@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { and, asc, count, eq } from "drizzle-orm";
 import type { ChatConversationDto, NoteReferenceDto } from "@knotebook/shared";
-import { aiConversationReferences, aiConversations, aiMessages, noteShares, notes, spaceItems } from "../src/db/schema.js";
+import { aiConversationReferences, aiConversations, aiMessages, noteShares, notes, siteSettings, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { chatApp, until } from "./ai-chat-helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
@@ -42,10 +42,12 @@ describe("a conversation belongs to its owner only", () => {
     expect((await addRefs(s, alice, conv, [note.id])).statusCode).toBe(200);
     const [ref] = await refsOf(s, alice, conv);
     const before = await snapshot(s);
+    const rowBefore = (await s.ctx.db.select().from(aiConversations).where(eq(aiConversations.id, conv)))[0];
 
     const missing = randomUUID();
-    const pairs: Array<[string, "GET" | "POST" | "DELETE", (id: string) => string, unknown?]> = [
+    const pairs: Array<[string, "GET" | "POST" | "PATCH" | "DELETE", (id: string) => string, unknown?]> = [
       ["read", "GET", id => `/api/ai/chat/conversations/${id}`],
+      ["rename", "PATCH", id => `/api/ai/chat/conversations/${id}`, { title: "Taken over" }],
       ["delete", "DELETE", id => `/api/ai/chat/conversations/${id}`],
       ["references", "GET", id => `/api/ai/chat/conversations/${id}/references`],
       ["add reference", "POST", id => `/api/ai/chat/conversations/${id}/references`, { targets: [{ kind: "note", noteId: bobsNote.id }] }],
@@ -63,6 +65,7 @@ describe("a conversation belongs to its owner only", () => {
     expect(notUuid.statusCode).toBe(404);
 
     expect(await snapshot(s)).toEqual(before);
+    expect((await s.ctx.db.select().from(aiConversations).where(eq(aiConversations.id, conv)))[0]).toEqual(rowBefore);
     expect(await refsOf(s, alice, conv)).toHaveLength(1);
     const bobsList = (await s.call(bob, "GET", "/api/ai/chat/conversations")).json() as { conversations: unknown[] };
     expect(bobsList.conversations).toEqual([]);
@@ -80,6 +83,7 @@ describe("a conversation belongs to its owner only", () => {
       ["GET", "/api/ai/chat/conversations", undefined],
       ["POST", "/api/ai/chat/conversations", {}],
       ["GET", `/api/ai/chat/conversations/${conv}`, undefined],
+      ["PATCH", `/api/ai/chat/conversations/${conv}`, { title: "Renamed by token" }],
       ["DELETE", `/api/ai/chat/conversations/${conv}`, undefined],
       ["GET", `/api/ai/chat/conversations/${conv}/references`, undefined],
       ["POST", "/api/ai/chat/questions", { conversation_id: conv, question: "hi" }],
@@ -88,22 +92,25 @@ describe("a conversation belongs to its owner only", () => {
       expect(res.statusCode, `${method} ${url}`).toBe(401);
     }
     expect((await snapshot(s)).conversations).toBe(1);
+    expect((await conversationOf(s, alice, conv)).title).toBeNull();
   });
   it("an id that isn't a UUID answers like a missing one on every route", async () => {
     const s = await chatApp();
     const alice = await seedUser(s.ctx.db);
     const conv = await s.create(alice);
     const missing = randomUUID();
-    const cases: Array<["GET" | "DELETE", string, string]> = [
+    const cases: Array<["GET" | "PATCH" | "DELETE", string, string]> = [
       ["GET", "/api/ai/chat/conversations/not-a-uuid", `/api/ai/chat/conversations/${missing}`],
+      ["PATCH", "/api/ai/chat/conversations/not-a-uuid", `/api/ai/chat/conversations/${missing}`],
       ["DELETE", "/api/ai/chat/conversations/not-a-uuid", `/api/ai/chat/conversations/${missing}`],
       ["GET", "/api/ai/chat/conversations/not-a-uuid/references", `/api/ai/chat/conversations/${missing}/references`],
       ["DELETE", `/api/ai/chat/conversations/${conv}/references/not-a-uuid`, `/api/ai/chat/conversations/${conv}/references/${missing}`],
       ["DELETE", `/api/ai/chat/conversations/not-a-uuid/references/${missing}`, `/api/ai/chat/conversations/${missing}/references/${missing}`],
     ];
     for (const [method, bad, none] of cases) {
-      const a = await s.call(alice, method, bad);
-      const b = await s.call(alice, method, none);
+      const payload = method === "PATCH" ? { title: "Renamed" } : undefined;
+      const a = await s.call(alice, method, bad, payload);
+      const b = await s.call(alice, method, none, payload);
       expect(a.statusCode, bad).toBe(404);
       expect(a.body, bad).toBe(b.body);
     }
@@ -165,7 +172,7 @@ describe("creating and listing", () => {
     ]);
   });
 
-  it("the edit limit applies to create, delete and both reference changes", async () => {
+  it("the edit limit applies to create, rename, delete and both reference changes", async () => {
     const s = await chatApp({ limiters: { edit: new FixedWindowLimiter({ limit: 1, windowMs: 60_000 }) } });
     const alice = await seedUser(s.ctx.db);
     const note = await seedNote(s.ctx.db, { ownerId: alice.id });
@@ -173,6 +180,7 @@ describe("creating and listing", () => {
     const before = await snapshot(s);
     for (const res of [
       await s.call(alice, "POST", "/api/ai/chat/conversations", {}),
+      await s.call(alice, "PATCH", `/api/ai/chat/conversations/${conv}`, { title: "Renamed" }),
       await s.call(alice, "DELETE", `/api/ai/chat/conversations/${conv}`),
       await addRefs(s, alice, conv, [note.id]),
       await s.call(alice, "DELETE", `/api/ai/chat/conversations/${conv}/references/${randomUUID()}`),
@@ -181,6 +189,7 @@ describe("creating and listing", () => {
       expect(res.json().error.code).toBe("too_many_requests");
     }
     expect(await snapshot(s)).toEqual(before);
+    expect((await conversationOf(s, alice, conv)).title).toBeNull();
   });
   it("answers 409 server_busy when the per-user lock isn't free in time", async () => {
     const s = await chatApp({ storageLockTimeoutMs: 300 });
@@ -284,6 +293,137 @@ describe("deleting a conversation", () => {
     expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${busy}`)).statusCode).toBe(204);
     expect(await s.ctx.db.select().from(aiMessages).where(eq(aiMessages.conversationId, busy))).toEqual([]);
     expect(await s.ctx.db.select({ id: notes.id }).from(notes).where(eq(notes.id, note.id))).toHaveLength(1);
+  });
+});
+
+describe("renaming a conversation", () => {
+  const rename = (s: Scene, u: SeededUser, id: string, payload: unknown) => s.call(u, "PATCH", `/api/ai/chat/conversations/${id}`, payload);
+  const rowOf = async (s: Scene, id: string) => (await s.ctx.db.select().from(aiConversations).where(eq(aiConversations.id, id)))[0]!;
+
+  it("stores the trimmed title, answers {id, title}, and leaves updatedAt alone", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    const stamp = new Date("2026-01-02T03:04:05.000Z");
+    await s.setUpdatedAt(conv, stamp);
+    const res = await rename(s, alice, conv.toUpperCase(), { title: "  Trip plan  " });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ id: conv, title: "Trip plan" });
+    const row = await rowOf(s, conv);
+    expect(row.title).toBe("Trip plan");
+    expect(row.updatedAt).toEqual(stamp);
+    expect((await conversationOf(s, alice, conv)).title).toBe("Trip plan");
+    const list = (await s.call(alice, "GET", "/api/ai/chat/conversations")).json() as { conversations: Array<{ title: string | null; updatedAt: string }> };
+    expect(list.conversations).toEqual([expect.objectContaining({ title: "Trip plan", updatedAt: stamp.toISOString() })]);
+  });
+
+  it("changes only the caller's own conversation: another person's id and an unknown id answer alike", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const bob = await seedUser(s.ctx.db);
+    const mine = await s.create(alice);
+    const bobs = await s.create(bob);
+    expect((await rename(s, alice, mine, { title: "Alice's" })).statusCode).toBe(200);
+    expect((await rename(s, bob, bobs, { title: "Bob's" })).statusCode).toBe(200);
+
+    const theirs = await rename(s, bob, mine, { title: "Hijacked" });
+    const none = await rename(s, bob, randomUUID(), { title: "Hijacked" });
+    expect(theirs.statusCode).toBe(404);
+    expect(theirs.body).toBe(none.body);
+    expect((await rowOf(s, mine)).title).toBe("Alice's");
+    expect((await rowOf(s, bobs)).title).toBe("Bob's");
+  });
+
+  it("refuses a bad body with 400, changes nothing, and doesn't charge the write budget", async () => {
+    const s = await chatApp({ limiters: { edit: new FixedWindowLimiter({ limit: 3, windowMs: 60_000 }) } });
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect((await rename(s, alice, conv, { title: "Kept" })).statusCode).toBe(200);
+    const bad: unknown[] = [
+      {},
+      { title: 5 },
+      { title: null },
+      { title: "ok", extra: 1 },
+      { title: "" },
+      { title: "   " },
+      { title: "a".repeat(201) },
+      { title: "a\u0000b" },
+      { title: "a\ud83db" },
+      { title: "line one\nline two" },
+      { title: "line one\u2028line two" },
+    ];
+    for (const payload of bad) {
+      const res = await rename(s, alice, conv, payload);
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+      expect(res.json().error.code).toBe("invalid_body");
+    }
+    expect((await s.call(alice, "PATCH", `/api/ai/chat/conversations/${conv}`)).statusCode).toBe(400);
+    expect((await rename(s, alice, "not-a-uuid", { title: "" })).statusCode).toBe(404);
+    expect((await rowOf(s, conv)).title).toBe("Kept");
+    expect((await rename(s, alice, "not-a-uuid", { title: "Not counted" })).statusCode).toBe(404);
+    expect((await rename(s, alice, conv, { title: "Third write" })).statusCode).toBe(200);
+    expect((await rename(s, alice, conv, { title: "Over" })).statusCode).toBe(429);
+  });
+
+  it("accepts exactly 200 code units", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    const title = `${"a".repeat(198)}\u{1F600}`;
+    expect((await rename(s, alice, conv, { title })).statusCode).toBe(200);
+    expect((await rowOf(s, conv)).title).toBe(title);
+  });
+
+  it("answers 404 with the no-route body while chat is off, changes nothing, and doesn't charge the write budget", async () => {
+    const s = await chatApp({ limiters: { edit: new FixedWindowLimiter({ limit: 3, windowMs: 60_000 }) } });
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect((await rename(s, alice, conv, { title: "Before" })).statusCode).toBe(200);
+    await s.ctx.db.update(siteSettings).set({ aiChatEnabled: false });
+    const res = await rename(s, alice, conv, { title: "After" });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error).toEqual({ code: "not_found", message: "No endpoint matches this method and path." });
+    expect((await rowOf(s, conv)).title).toBe("Before");
+    await s.ctx.db.update(siteSettings).set({ aiChatEnabled: true });
+    expect((await rename(s, alice, conv, { title: "Third write" })).statusCode).toBe(200);
+  });
+
+  it("charges the write budget once per rename and answers 429 after it", async () => {
+    const s = await chatApp({ limiters: { edit: new FixedWindowLimiter({ limit: 3, windowMs: 60_000 }) } });
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect((await rename(s, alice, conv, { title: "One" })).statusCode).toBe(200);
+    expect((await rename(s, alice, conv, { title: "Two" })).statusCode).toBe(200);
+    const over = await rename(s, alice, conv, { title: "Three" });
+    expect(over.statusCode).toBe(429);
+    expect(over.json().error.code).toBe("too_many_requests");
+    expect((await rowOf(s, conv)).title).toBe("Two");
+  });
+
+  it("works while that conversation is being answered, and the question keeps the new title", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    const hold = s.holdNext();
+    const question = s.ask(alice, conv, "what is in my notes?");
+    await until("the held question", hold.started);
+    const res = await rename(s, alice, conv, { title: "Mine" });
+    expect(res.statusCode).toBe(200);
+    hold.finish();
+    expect((await question).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect((await rowOf(s, conv)).title).toBe("Mine");
+  });
+
+  it("a renamed conversation keeps its title through the first question", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect((await rename(s, alice, conv, { title: "Chosen" })).statusCode).toBe(200);
+    expect((await s.ask(alice, conv, "an unrelated first question")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect((await rowOf(s, conv)).title).toBe("Chosen");
+    const other = await s.create(alice);
+    expect((await s.ask(alice, other, "an unrelated first question")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect((await rowOf(s, other)).title).toBe("an unrelated first question");
   });
 });
 
