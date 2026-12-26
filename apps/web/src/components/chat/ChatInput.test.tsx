@@ -144,6 +144,26 @@ describe("ChatInput", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
   });
 
+  it("the sending and busy sentences sit under the field as status lines", async () => {
+    const { store } = setup();
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(screen.getByRole("status")).toHaveTextContent("is still being answered");
+  });
+
+  it("while this conversation's question is being sent the line under the field says so", () => {
+    const { store } = setup();
+    act(() => store.ask(CID, "Q"));
+    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+  });
+
+  it("the field is a rounded composer with an icon-only Send inside the form", () => {
+    setup();
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toHaveClass("rounded-full");
+    expect(send.closest("form")).toContainElement(box());
+    expect(send).toHaveTextContent("");
+  });
+
   it("Stop works from the keyboard and puts the focus back in the input", () => {
     setup();
     type("Q");

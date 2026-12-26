@@ -273,6 +273,27 @@ describe("ConversationView: focus", () => {
     expect(box()).toHaveFocus();
   });
 
+  it("the caret is at the end of a text handed over before the view mounted", () => {
+    setup({ beforeMount: (store) => store.setDraft(CID, "handed over") });
+    expect(box()).toHaveFocus();
+    expect((box() as HTMLTextAreaElement).selectionStart).toBe("handed over".length);
+    expect((box() as HTMLTextAreaElement).selectionEnd).toBe("handed over".length);
+  });
+
+  it("arriving with this conversation's question already running leaves the focus on the message list, not on Stop", () => {
+    setup({ beforeMount: (store) => store.ask(CID, "Already sent") });
+    expect(box()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stop" })).not.toHaveFocus();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
+  });
+
+  it("sending from the input moves the focus to Stop", () => {
+    setup();
+    fireEvent.change(box(), { target: { value: "Q" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
+  });
+
   it("in the panel with autoFocus while another conversation is answering the focus goes to the message list", () => {
     setup({ placement: "panel", autoFocus: true, beforeMount: (store) => store.ask("77777777-7777-4777-8777-777777777777", "Elsewhere") });
     expect(box()).toBeDisabled();
@@ -426,7 +447,7 @@ describe("ConversationView: scrolling", () => {
 });
 
 describe("ConversationView: the text inset", () => {
-  const inputFrame = () => box().closest(".border-t")!;
+  const inputFrame = () => box().closest(".shrink-0")!;
 
   it("is 16 px on the page", () => {
     setup();

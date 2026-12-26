@@ -53,11 +53,7 @@
       "pickNotes": "Pick from notes you can read"
     },
     "input": {
-      "placeholder": "Ask a question…",
-      "send": "Send",
       "stop": "Stop",
-      "over_one": "{{count}} character over the limit",
-      "over_other": "{{count}} characters over the limit",
       "sending": "Sending…",
       "busyIn": "‹{{title}}› is still being answered. Wait for it to finish, or stop it there."
     },

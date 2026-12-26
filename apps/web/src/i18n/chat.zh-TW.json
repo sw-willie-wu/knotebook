@@ -49,10 +49,7 @@
       "pickNotes": "從你讀得到的筆記選取"
     },
     "input": {
-      "placeholder": "問一個問題…",
-      "send": "送出",
       "stop": "停止",
-      "over_other": "超過上限 {{count}} 字",
       "sending": "送出中…",
       "busyIn": "〈{{title}}〉還在回答，請等它結束或到那條對話停止。"
     },

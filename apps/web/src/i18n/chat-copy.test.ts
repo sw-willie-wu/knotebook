@@ -290,9 +290,9 @@ describe("available after registration", () => {
   });
 
   it("the over-the-limit count reads right at one and at many", () => {
-    expect(i18n.t("chat.input.over", { count: 1, lng: "en" })).toBe("1 character over the limit");
-    expect(i18n.t("chat.input.over", { count: 2, lng: "en" })).toBe("2 characters over the limit");
-    expect(i18n.t("chat.input.over", { count: 1, lng: "zh-TW" })).toBe("超過上限 1 字");
+    expect(i18n.t("composer.over", { count: 1, lng: "en" })).toBe("1 character over the limit");
+    expect(i18n.t("composer.over", { count: 2, lng: "en" })).toBe("2 characters over the limit");
+    expect(i18n.t("composer.over", { count: 1, lng: "zh-TW" })).toBe("超過上限 1 字");
   });
 
   it("the example questions are a list of three", () => {
