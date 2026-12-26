@@ -162,6 +162,7 @@ export const ERROR_CODES = [
   "not_extracted",
   "ai_chat_unavailable",
   "chat_busy",
+  "chat_answering_limit",
   "conversation_full",
   "conversation_limit",
   "chat_reference_limit",

@@ -17,10 +17,10 @@ const C2 = "22222222-2222-4222-8222-222222222222";
 const C3 = "33333333-3333-4333-8333-333333333333";
 const HOUR = 3600 * 1000;
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000 };
-const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
@@ -389,7 +389,7 @@ describe("ChatTabPanel delete", () => {
     renderPanel();
     await screen.findByRole("link", { name: /First/ });
     fireEvent.click(within(await openDelete("First")).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("You still have a question being answered. Wait for it to finish, or stop it first.")).toBeInTheDocument();
+    expect(await screen.findByText("This conversation is still being answered. Wait for it to finish, or stop it first.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /First/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

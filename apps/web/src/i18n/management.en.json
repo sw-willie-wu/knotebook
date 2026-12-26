@@ -399,6 +399,10 @@
           "label": "History sent with a question",
           "description": "How many characters of earlier questions and answers in the conversation go with each new question; more keeps more context. The model's context must hold them: 12,000 characters are about 10,500 tokens in Chinese and 3,600 in English, and 200,000 are about 175,000 and 60,000."
         },
+        "aiChatAnsweringPerUser": {
+          "label": "Conversations answering at once per person",
+          "description": "How many of one person's conversations can be answered at the same time; at 1, a person waits for each answer before asking in another conversation. Each answer being written holds one request to the model service and one connection to the browser. More puts more load on the model service at once, and a model service that answers one request at a time makes the others wait, so they can stop at the idle limit per step; when the browser reaches the site over HTTP/1.1 (always so without HTTPS), it keeps at most six connections to the site for all its tabs, so above 3 the rest of the app can slow down while answers are written. All of a person's answers share their AI chat rate limit and their read and search limits. Lowering it stops no answer already being written; the person can ask in another conversation once they are under it."
+        },
         "aiChatMaxToolCalls": {
           "label": "Reads per question",
           "description": "The most reads in one question: each read-tool call counts once, and a call that reads several sections counts once per section. At the default 24, a summary of five or more notes often stops here first and says which sections it did not read; more reads more but takes longer. Each read counts against the person's read and search limits (reads: 120 a minute by default); when one runs out, the question's further reads fail and the person's own page reads are blocked until that minute ends."

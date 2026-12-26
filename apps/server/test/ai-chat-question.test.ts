@@ -196,7 +196,7 @@ describe("gating", () => {
     const conv = await s.conversation();
     const status = async () => (await s.ctx.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(s.asker.id) })).json();
 
-    expect(await status()).toEqual({ enabled: false, available: false, reason: "not_checked", questionMaxChars: 4_000 });
+    expect(await status()).toEqual({ enabled: false, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3 });
     let r = await s.ask(conv, "hello");
     expect(r.res.statusCode).toBe(404);
     expect(r.res.json().error.code).toBe("not_found");
@@ -205,10 +205,10 @@ describe("gating", () => {
     r = await s.ask(conv, "hello");
     expect(r.res.statusCode).toBe(503);
     expect(r.res.json().error).toMatchObject({ code: "ai_chat_unavailable", reason: "not_checked" });
-    expect(await status()).toEqual({ enabled: true, available: false, reason: "not_checked", questionMaxChars: 4_000 });
+    expect(await status()).toEqual({ enabled: true, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3 });
 
     await s.markChecked();
-    expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000 });
+    expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000, answeringMax: 3 });
 
     for (const question of ["   ", "x".repeat(4_001), "a\u0000b", "a\ud800b"]) {
       r = await s.ask(conv, question);
@@ -264,7 +264,7 @@ describe("gating", () => {
     const u = await seedUser(t.db);
     const res = await t.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(u.id) });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ enabled: false, available: false, reason: "reading_unavailable", questionMaxChars: 4_000 });
+    expect(res.json()).toEqual({ enabled: false, available: false, reason: "reading_unavailable", questionMaxChars: 4_000, answeringMax: 3 });
     const post = await t.app.inject({ method: "POST", url: "/api/ai/chat/questions", cookies: await cookieOf(u.id), payload: { conversation_id: randomUUID(), question: "hi" } });
     expect(post.statusCode).toBe(404);
   });

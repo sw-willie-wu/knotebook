@@ -26,8 +26,8 @@ const USER: UserDto = {
 };
 const OTHER: UserDto = { ...USER, id: "u2", email: "b@example.com", handle: "other", displayName: "Bea" };
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

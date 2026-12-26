@@ -28,6 +28,7 @@ const CHAT_UNITS: Partial<Record<SiteLimitKey, "steps" | "reads" | "characters" 
   aiChatQuestionChars: "characters",
   aiChatStepTextChars: "characters",
   aiChatHistoryChars: "characters",
+  aiChatAnsweringPerUser: "conversations",
   aiChatToolResultChars: "characters",
   aiChatListChars: "characters",
   aiChatReferencesListChars: "characters",

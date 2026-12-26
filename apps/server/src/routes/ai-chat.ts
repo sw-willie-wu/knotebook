@@ -147,10 +147,11 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
 
     app.get("/api/ai/chat/status", { preHandler: app.authenticate }, async (): Promise<ChatStatusDto> => {
       const questionMaxChars = deps.siteLimits.get("aiChatQuestionChars");
+      const answeringMax = deps.siteLimits.get("aiChatAnsweringPerUser");
       const enabled = await chatEnabled(deps.db);
-      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", questionMaxChars };
+      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", questionMaxChars, answeringMax };
       const resolved = resolveChatModel(await loadAiSnapshot(deps.db));
-      return resolved.ok ? { enabled, available: true, questionMaxChars } : { enabled, available: false, reason: resolved.reason, questionMaxChars };
+      return resolved.ok ? { enabled, available: true, questionMaxChars, answeringMax } : { enabled, available: false, reason: resolved.reason, questionMaxChars, answeringMax };
     });
 
     if (!canRead) return;

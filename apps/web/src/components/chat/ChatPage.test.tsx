@@ -29,9 +29,9 @@ const C2 = "b2c3d4e5-2222-4222-8222-222222222222";
 const UMID = "c3d4e5f6-3333-4333-8333-333333333333";
 const AMID = "d4e5f6a7-4444-4444-8444-444444444444";
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
-const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
+const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const notFound = () => json({ error: { code: "not_found", message: "Not found" } }, 404);
