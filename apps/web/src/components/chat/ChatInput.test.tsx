@@ -1,14 +1,50 @@
 import { useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import type { ChatStatusDto } from "@knotebook/shared";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatStatusDto, NoteReferenceDto } from "@knotebook/shared";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
+import type { ReferencesOwner } from "@/components/references/owner";
+import { Toaster } from "@/components/ui/toast";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { pressTrigger } from "@/test/menu-trigger";
 import { ChatSendFail, type ChatStreamEvent, type fetchConversation, type streamChatQuestion } from "./chat-api";
 import { ChatInput } from "./ChatInput";
 import { createChatStore } from "./store";
+
+const uploadLibraryFile = vi.hoisted(() => vi.fn());
+vi.mock("@/api/space-items", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/api/space-items")>()), uploadLibraryFile }));
+
+const pickedIds = vi.hoisted(() => ({ library: null as ReadonlySet<string> | null }));
+
+// Each stand-in adds through the owner it is given, as the real picker and link form do.
+vi.mock("@/components/references/ReferencesLazy", () => ({
+  NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwner, "useAdd">; onClose: () => void }) {
+    const add = owner.useAdd();
+    return (
+      <div role="dialog" aria-label="notes">
+        <button type="button" onClick={() => add.mutate([{ kind: "note", noteId: "n-beta" }], { onSuccess: onClose })}>
+          add note
+        </button>
+      </div>
+    );
+  },
+  LibraryPickerDialog({ addedItemIds }: { addedItemIds: ReadonlySet<string> }) {
+    pickedIds.library = addedItemIds;
+    return <div role="dialog" aria-label="library" />;
+  },
+  AddLinkDialog({ owner, onClose }: { owner: Pick<ReferencesOwner, "useAddLink">; onClose: () => void }) {
+    const add = owner.useAddLink();
+    return (
+      <div role="dialog" aria-label="link">
+        <button type="button" onClick={() => add.mutate({ url: "https://example.com/", title: null }, { onSuccess: onClose })}>
+          add link
+        </button>
+      </div>
+    );
+  },
+}));
 
 const USER = "alice";
 const CID = "11111111-1111-4111-8111-111111111111";
@@ -202,14 +238,15 @@ describe("ChatInput", () => {
   });
 
   it("without a cached title it names the running question and sends no request for it", async () => {
-    const httpFetch = vi.fn(() => new Promise<Response>(() => undefined));
+    const httpFetch = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(() => new Promise<Response>(() => undefined));
     vi.stubGlobal("fetch", httpFetch);
     try {
       const { store, fetchOne } = setup();
       act(() => store.ask(OTHER, "what is in the budget"));
       await act(async () => undefined);
       expect(sentence("\u2039what is in the budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument();
-      expect(httpFetch).not.toHaveBeenCalled();
+      // Only this conversation's own references, which the "+" menu needs.
+      expect(httpFetch.mock.calls.map(([input]) => String(input))).toEqual([`/api/ai/chat/conversations/${CID}/references`]);
       expect(fetchOne).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -300,5 +337,208 @@ describe("ChatInput", () => {
     view.unmount();
     render(view.ui());
     expect(box()).toHaveValue("half a question");
+  });
+});
+
+const REFS_URL = `/api/ai/chat/conversations/${CID}/references`;
+const fileItem = { id: "item-file", kind: "file" as const, fileName: "a.pdf", mime: "application/pdf", size: 10, createdAt: "2026-01-01T00:00:00Z", createdByHandle: "alice", canDelete: true };
+const linkItem = { id: "item-link", kind: "link" as const, url: "https://example.com/", title: null, createdAt: "2026-01-01T00:00:00Z", createdByHandle: "alice", canDelete: true };
+const fileRef: NoteReferenceDto = { id: "r-file", kind: "file", accessible: true, itemId: "item-old-file", fileName: "old.pdf", mime: "application/pdf", size: 3 };
+const linkRef: NoteReferenceDto = { id: "r-link", kind: "link", accessible: true, itemId: "item-old-link", url: "https://example.org/", title: null };
+const noteRef: NoteReferenceDto = { id: "r-note", kind: "note", accessible: true, noteId: "n-alpha", title: "Alpha", path: "/n/alice/alpha" };
+
+describe("ChatInput's + menu", () => {
+  let refs: NoteReferenceDto[];
+  let maxUploadBytes: number | undefined;
+  let posts: { url: string; body: unknown }[];
+  let holdAdd: Promise<void> | null;
+
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+  beforeEach(() => {
+    refs = [noteRef, fileRef, linkRef];
+    maxUploadBytes = undefined;
+    posts = [];
+    holdAdd = null;
+    pickedIds.library = null;
+    uploadLibraryFile.mockReset();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === "/api/auth/config") return maxUploadBytes === undefined ? json({ error: { code: "internal" } }, 500) : json({ maxUploadBytes, maxMediaUploadBytes: maxUploadBytes });
+        if (url === REFS_URL && method === "GET") return json({ references: refs });
+        if (method === "POST") posts.push({ url, body: JSON.parse(String(init?.body)) as unknown });
+        if (url === "/api/spaces/me/items/links" && method === "POST") return json({ item: linkItem, created: true }, 201);
+        if (url === REFS_URL && method === "POST") {
+          if (holdAdd !== null) await holdAdd;
+          const { targets } = JSON.parse(String(init?.body)) as { targets: ({ kind: "note"; noteId: string } | { kind: "item"; itemId: string })[] };
+          for (const t of targets) {
+            if (t.kind === "note") refs = [...refs, { id: `r-${t.noteId}`, kind: "note", accessible: true, noteId: t.noteId, title: "Beta", path: "/n/alice/beta" }];
+            else if (t.itemId === fileItem.id) refs = [...refs, { id: "r-new-file", kind: "file", accessible: true, itemId: t.itemId, fileName: "a.pdf", mime: "application/pdf", size: 10 }];
+            else refs = [...refs, { id: "r-new-link", kind: "link", accessible: true, itemId: t.itemId, url: linkItem.url, title: null }];
+          }
+          return json({ references: refs });
+        }
+        return json({ error: { code: "not_found", message: "Not found" } }, 404);
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function setupAdds({ confirmAdds }: { confirmAdds?: boolean } = {}) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const holder = createChatHolder(USER);
+    const store = createChatStore({ userId: USER, queryClient, stream: fakeStream().fn, fetchConversation: vi.fn(), sleep: () => Promise.resolve() });
+    holder.store = store;
+    function Harness() {
+      const inputRef = useRef<HTMLTextAreaElement>(null);
+      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
+    }
+    const ui = (shown: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <ChatHolderContext.Provider value={holder}>
+          {shown && <Harness />}
+          <Toaster />
+        </ChatHolderContext.Provider>
+      </QueryClientProvider>
+    );
+    const view = render(ui(true));
+    return { queryClient, leave: () => view.rerender(ui(false)) };
+  }
+
+  const plus = () => screen.getByRole("button", { name: "Add references" });
+  const pill = () => box().closest("form")!;
+  const fileInput = () => screen.getByTestId<HTMLInputElement>("composer-file-input");
+  const choose = (files: File[]) => fireEvent.change(fileInput(), { target: { files } });
+  const confirmed = "Added to this conversation's references.";
+
+  function deferredUploads() {
+    const pending: { name: string; progress: (loaded: number, total: number) => void; resolve: () => void; signal: AbortSignal }[] = [];
+    uploadLibraryFile.mockImplementation(
+      (_space: unknown, file: File, onProgress: (loaded: number, total: number) => void, signal: AbortSignal) =>
+        new Promise((resolve) => {
+          pending.push({ name: file.name, progress: onProgress, resolve: () => resolve({ item: fileItem }), signal });
+        }),
+    );
+    return pending;
+  }
+
+  async function chooseItem(name: string) {
+    pressTrigger(plus());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+    });
+  }
+
+  it("+ sits inside the pill, at its start", () => {
+    setupAdds();
+    expect(pill()).toContainElement(plus());
+    expect(plus().compareDocumentPosition(box()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fileInput().multiple).toBe(true);
+    expect(pill()).not.toContainElement(fileInput());
+  });
+
+  it("files upload one at a time as chips in the pill: waiting, then uploading with its percent, then added and confirmed", async () => {
+    const pending = deferredUploads();
+    setupAdds();
+    choose([new File(["a"], "a.pdf"), new File(["b"], "b.pdf")]);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    const chips = within(pill());
+    expect(chips.getByRole("progressbar", { name: "a.pdf" })).toHaveAttribute("aria-valuenow", "0");
+    expect(chips.getByText("b.pdf")).toBeInTheDocument();
+    expect(chips.queryByRole("progressbar", { name: "b.pdf" })).not.toBeInTheDocument();
+    expect(chips.getByRole("button", { name: "Cancel uploading b.pdf" })).toBeInTheDocument();
+    act(() => pending[0]!.progress(5, 10));
+    expect(chips.getByText("50%")).toBeInTheDocument();
+    await act(async () => pending[0]!.resolve());
+    expect(await screen.findByText(confirmed)).toBeInTheDocument();
+    expect(posts).toContainEqual({ url: REFS_URL, body: { targets: [{ kind: "item", itemId: fileItem.id }] } });
+    expect(chips.queryByText("a.pdf")).not.toBeInTheDocument();
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(chips.getByRole("progressbar", { name: "b.pdf" })).toBeInTheDocument();
+  });
+
+  it("cancelling a chip stops its upload, or keeps a waiting file from starting", async () => {
+    const pending = deferredUploads();
+    setupAdds();
+    choose([new File(["a"], "a.pdf"), new File(["b"], "b.pdf")]);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel uploading b.pdf" }));
+    expect(screen.queryByText("b.pdf")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel uploading a.pdf" }));
+    expect(pending[0]!.signal.aborted).toBe(true);
+    expect(screen.queryByText("a.pdf")).not.toBeInTheDocument();
+    await act(async () => undefined);
+    expect(pending).toHaveLength(1);
+  });
+
+  it("a file the precheck refuses stays as a failed chip until dismissed, and is never sent", async () => {
+    maxUploadBytes = 1;
+    setupAdds();
+    choose([new File(["too big"], "big.pdf")]);
+    const alert = await within(pill()).findByRole("alert");
+    expect(alert.textContent).toMatch(/^big\.pdf: .+/);
+    expect(uploadLibraryFile).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss: big.pdf" }));
+    expect(within(pill()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(plus()).toHaveFocus();
+  });
+
+  it("an add from the note picker or the link dialog is confirmed by a toast", async () => {
+    setupAdds();
+    await chooseItem("Pick notes");
+    fireEvent.click(await screen.findByRole("button", { name: "add note" }));
+    expect(await screen.findByText(confirmed)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "notes" })).not.toBeInTheDocument();
+    await chooseItem("Add a link");
+    fireEvent.click(await screen.findByRole("button", { name: "add link" }));
+    await waitFor(() => expect(screen.getAllByText(confirmed)).toHaveLength(2));
+    expect(posts.map((p) => p.url)).toEqual([REFS_URL, "/api/spaces/me/items/links", REFS_URL]);
+  });
+
+  it("with the references list on screen, adds are not confirmed by a toast", async () => {
+    const pending = deferredUploads();
+    setupAdds({ confirmAdds: false });
+    await chooseItem("Pick notes");
+    fireEvent.click(await screen.findByRole("button", { name: "add note" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "notes" })).not.toBeInTheDocument());
+    choose([new File(["a"], "a.pdf")]);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => pending[0]!.resolve());
+    await waitFor(() => expect(screen.queryByText("a.pdf")).not.toBeInTheDocument());
+    await act(async () => undefined);
+    expect(screen.queryByText(confirmed)).not.toBeInTheDocument();
+    expect(posts).toHaveLength(2);
+  });
+
+  it("an upload whose add finishes after leaving the conversation shows no toast on the next screen", async () => {
+    const pending = deferredUploads();
+    let release!: () => void;
+    holdAdd = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { leave } = setupAdds();
+    choose([new File(["a"], "a.pdf")]);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => pending[0]!.resolve());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    leave();
+    await act(async () => release());
+    await act(async () => undefined);
+    expect(screen.queryByText(confirmed)).not.toBeInTheDocument();
+  });
+
+  it("the library picker is told which files and links the conversation already has", async () => {
+    setupAdds();
+    await waitFor(() => expect(screen.getByTestId("composer-file-input")).toBeInTheDocument());
+    await act(async () => undefined);
+    await chooseItem("Pick from your space library");
+    await screen.findByRole("dialog", { name: "library" });
+    expect([...pickedIds.library!]).toEqual(["item-old-file", "item-old-link"]);
   });
 });

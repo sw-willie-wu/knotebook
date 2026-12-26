@@ -6,3 +6,5 @@ export { ChatNotePanel } from "./ChatNotePanel";
 export { ChatNoteSheet } from "./ChatNoteSheet";
 export { ChatPage } from "./ChatPage";
 export { ChatTabPanel } from "./ChatTabPanel";
+export { ChatFooterButton, ChatNewConversationFab } from "./ChatSidebarStart";
+export { createAndOpenConversation, type StartContext, type StartOptions, type StartResult } from "./start-conversation";

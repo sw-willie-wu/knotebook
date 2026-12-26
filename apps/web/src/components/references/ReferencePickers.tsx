@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useDebounced } from "@/lib/useDebounced";
+import "@/i18n/references-strings";
 import type { ReferencesOwner } from "./owner";
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -35,6 +36,8 @@ function PickerShell({
   loadMore,
   owner,
   hint,
+  toolbar,
+  resetKey,
   onClose,
 }: {
   title: string;
@@ -45,12 +48,21 @@ function PickerShell({
   loadMore: { hasMore: boolean; fetching: boolean; failed: boolean; fetch: () => void };
   owner: Pick<ReferencesOwner, "useAdd">;
   hint?: string;
+  toolbar?: ReactNode;
+  /** A new value drops the picks and the error: they belong to the list that was on screen. */
+  resetKey?: string;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const add = owner.useAdd();
   const [picked, setPicked] = useState<Map<string, ReferenceTargetBody>>(new Map());
   const [error, setError] = useState<string | null>(null);
+  const [seenResetKey, setSeenResetKey] = useState(resetKey);
+  if (seenResetKey !== resetKey) {
+    setSeenResetKey(resetKey);
+    setPicked(new Map());
+    setError(null);
+  }
   const errorId = useId();
   const listRef = useRef<HTMLUListElement | null>(null);
   const sentinelRef = useRef<HTMLLIElement | null>(null);
@@ -128,6 +140,7 @@ function PickerShell({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
         </DialogHeader>
+        {toolbar}
         <Input type="search" autoFocus value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t("references.picker.search")} aria-label={t("references.picker.search")} maxLength={SEARCH_MAX_LENGTH} />
         {hint !== undefined && <p className="text-xs text-muted-foreground">{hint}</p>}
         {full && <p className="text-xs text-muted-foreground">{t("references.picker.pickLimit")}</p>}
@@ -180,22 +193,32 @@ export function NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwn
 }
 
 export function LibraryPickerDialog({
-  kind,
+  kind: initialKind,
+  kindSwitch = false,
   space,
   owner,
   addedItemIds,
   onClose,
 }: {
   kind: "file" | "link";
+  /** Shows a Files / External links switch; `kind` is the one shown when the dialog opens. */
+  kindSwitch?: boolean;
   space: SpaceRef;
   owner: Pick<ReferencesOwner, "useAdd">;
   addedItemIds: ReadonlySet<string>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const [chosen, setChosen] = useState(initialKind);
+  const kind = kindSwitch ? chosen : initialKind;
   const [query, setQuery] = useState("");
+  const switchKind = (next: "file" | "link") => {
+    if (next === kind) return;
+    setChosen(next);
+    setQuery("");
+  };
   const q = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS);
-  const items = useSpaceItems(space, { kind, q, sort: "created" }, true);
+  const items = useSpaceItems(space, { kind, q: query.trim() === "" ? "" : q, sort: "created" }, true);
   const all: SpaceItemDto[] = (items.data?.pages ?? []).flatMap((page) => page.items);
   const rows: PickRow[] = all.map((item) => ({
     key: item.id,
@@ -213,6 +236,18 @@ export function LibraryPickerDialog({
       onQuery={setQuery}
       rows={rows}
       status={status}
+      resetKey={kind}
+      toolbar={
+        kindSwitch ? (
+          <div role="group" aria-label={t("references.picker.kindSwitch")} className="flex gap-1.5">
+            {(["file", "link"] as const).map((k) => (
+              <Button key={k} type="button" size="sm" variant={k === kind ? "default" : "outline"} aria-pressed={k === kind} onClick={() => switchKind(k)}>
+                {t(`references.${k}`)}
+              </Button>
+            ))}
+          </div>
+        ) : undefined
+      }
       loadMore={{ hasMore: items.hasNextPage, fetching: items.isFetchingNextPage, failed: items.isFetchNextPageError, fetch: () => void items.fetchNextPage() }}
       owner={owner}
       onClose={onClose}
