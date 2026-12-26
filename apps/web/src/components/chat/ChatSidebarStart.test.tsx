@@ -12,10 +12,10 @@ import { ChatFooterButton, ChatNewConversationFab } from "./ChatSidebarStart";
 const mocks = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("./start-conversation", () => ({ createAndOpenConversation: mocks.create }));
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000 };
-const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
+const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;

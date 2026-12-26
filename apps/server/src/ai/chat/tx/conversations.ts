@@ -5,7 +5,7 @@ import type { Tx } from "../../../db/tx.js";
 import { aiConversationReferences, aiConversations, aiMessages, spaceItems } from "../../../db/schema.js";
 import { accessQuery, noteAccessFromRow } from "../../../notes/service.js";
 
-// Callers hold the asker's one question at a time, so no other write takes the same seq; the unique index is the last guard.
+// Callers hold the conversation for its one question at a time, so no other write takes the same seq; the unique index is the last guard.
 const nextSeq = (conversationId: string) =>
   sql<number>`(select coalesce(max(${aiMessages.seq}), 0) + 1 from ${aiMessages} where ${aiMessages.conversationId} = ${conversationId})`;
 

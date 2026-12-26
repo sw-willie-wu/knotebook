@@ -292,7 +292,7 @@ describe("ChatNoteList New chat", () => {
     stubFetch(({ method }) => (method === "POST" ? fail(404, "not_found") : json({ conversations: [] })));
     const { queryClient } = renderList();
     await screen.findByText(EMPTY);
-    queryClient.setQueryData(chatKeys.status("alice"), { enabled: true, available: true, questionMaxChars: 4000 });
+    queryClient.setQueryData(chatKeys.status("alice"), { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 });
     fireEvent.click(newChat());
     await screen.findByRole("alert");
     expect(queryClient.getQueryState(chatKeys.status("alice"))?.isInvalidated).toBe(true);

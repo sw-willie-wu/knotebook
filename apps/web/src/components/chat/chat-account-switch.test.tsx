@@ -31,7 +31,7 @@ const BOB: UserDto = { ...ALICE, id: "u-bob", email: "bob@example.com", handle: 
 
 const CID = "a1b2c3d4-1111-4111-8111-111111111111";
 const UMID = "c3d4e5f6-3333-4333-8333-333333333333";
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 const ALICE_CONVERSATION: ChatConversationDto = { id: CID, title: "Alice plan", messages: [] };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

@@ -58,13 +58,15 @@ export interface AiChatRouteDeps {
   mcp: McpRouteDeps;
   publicOrigin: string;
   limiters: { aiChat: FixedWindowLimiter; edit: FixedWindowLimiter };
-  /** Where a revoked account or session stops its running question. */
+  /** Holds the conversations being answered; a revoked account or session stops its running questions there. */
   running: RunningChatQuestions;
   /** Milliseconds; test-only. */
   keepAliveMs?: number;
   /** Test-only: runs before each tool call, outside the executor's own catch, so a throw ends the question as `internal`. */
   chatExecutorTestHook?: (name: string) => void | Promise<void>;
   chatKeepAliveTestHook?: (e: "write" | "stop") => void;
+  /** Test-only: awaited after the conversation lookup and before the checks that take the conversation. */
+  chatBeforeTakeTestHook?: () => Promise<void>;
 }
 
 const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.string() }).strict();
@@ -77,6 +79,7 @@ const SERVER_BUSY_MESSAGE = "The server is busy. Try again in a moment.";
 const CONVERSATION_LIMIT_MESSAGE = "You have the maximum number of conversations. Delete one before starting another.";
 const REFERENCE_LIMIT_MESSAGE = "This conversation has the maximum number of references. Remove one before adding more.";
 const BUSY_MESSAGE = "This conversation is still being answered. Wait for it to finish.";
+const ANSWERING_LIMIT_MESSAGE = "You already have the most conversations being answered at once. Wait for one to finish, or stop one.";
 // Name from the migration that creates the table; a user row deleted mid-request fails another key and stays a 500.
 const CONVERSATION_REFERENCE_NOTE_FK = "ai_conversation_references_target_note_id_notes_id_fk";
 
@@ -103,6 +106,13 @@ const referencesBody = z
 async function visibleSourceTitles(db: Db, userId: string, ids: readonly string[]): Promise<Array<{ id: string; title: string }>> {
   const { owned, shared, grouped } = visibleNoteBranches(db, userId, { extraWhere: inArray(notes.id, [...ids]) });
   return unionAll(owned, shared, grouped);
+}
+
+/** `ids` come from the registry, so they are already the asker's own; the user filter keeps it so if that changes. */
+async function answeringTitles(db: Db, userId: string, ids: readonly string[]): Promise<Array<{ id: string; title: string | null }>> {
+  const rows = await db.select({ id: aiConversations.id, title: aiConversations.title }).from(aiConversations).where(and(eq(aiConversations.userId, userId), inArray(aiConversations.id, [...ids])));
+  const titles = new Map(rows.map(r => [r.id, r.title]));
+  return ids.map(id => ({ id, title: titles.get(id) ?? null }));
 }
 
 async function chatEnabled(db: Db): Promise<boolean> {
@@ -137,8 +147,6 @@ async function conversationReferences(db: Db, userId: string, conversationId: st
 }
 
 export function aiChatRoutes(deps: AiChatRouteDeps) {
-  // In-process: one question per person across tabs; the seq of ai_messages relies on it, and DELETE checks it.
-  const answering = new Map<string, string>();
   // `${userId}:${id}` of conversations a delete has accepted and not finished: a question for one is refused, so it can't start between the check and the delete.
   const deleting = new Set<string>();
   return async function register(app: FastifyInstance): Promise<void> {
@@ -147,10 +155,11 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
 
     app.get("/api/ai/chat/status", { preHandler: app.authenticate }, async (): Promise<ChatStatusDto> => {
       const questionMaxChars = deps.siteLimits.get("aiChatQuestionChars");
+      const answeringMax = deps.siteLimits.get("aiChatAnsweringPerUser");
       const enabled = await chatEnabled(deps.db);
-      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", questionMaxChars };
+      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", questionMaxChars, answeringMax };
       const resolved = resolveChatModel(await loadAiSnapshot(deps.db));
-      return resolved.ok ? { enabled, available: true, questionMaxChars } : { enabled, available: false, reason: resolved.reason, questionMaxChars };
+      return resolved.ok ? { enabled, available: true, questionMaxChars, answeringMax } : { enabled, available: false, reason: resolved.reason, questionMaxChars, answeringMax };
     });
 
     if (!canRead) return;
@@ -197,19 +206,23 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         .where(and(eq(aiConversations.id, conversationId), eq(aiConversations.userId, userId)))
         .limit(1);
       if (conversation === undefined) return sendError(reply, 404, "not_found", CONVERSATION_NOT_FOUND_MESSAGE);
-      const [stored] = await deps.db.select({ n: count() }).from(aiMessages).where(eq(aiMessages.conversationId, conversationId));
-      // This question adds two messages: the question and its answer.
-      if (stored!.n >= deps.siteLimits.get("aiChatMessagesPerConversation") - 1) {
-        return sendError(reply, 409, "conversation_full", "This conversation can't take more questions. Start a new conversation.");
-      }
+      await deps.chatBeforeTakeTestHook?.();
 
-      if (answering.has(userId)) return sendError(reply, 409, "chat_busy", "Another of your questions is still being answered. Wait for it to finish.");
+      // No await from here to the take: a question either takes the conversation or sees it taken, and a delete either sees it taken or sets `deleting` first.
+      if (deps.running.isAnswering(userId, conversationId)) return sendError(reply, 409, "chat_busy", BUSY_MESSAGE);
       if (deleting.has(`${userId}:${conversationId}`)) return sendError(reply, 404, "not_found", CONVERSATION_NOT_FOUND_MESSAGE);
-      answering.set(userId, conversationId);
       const clientGone = new AbortController();
-      // Taken with the slot, so a revocation while the question is stored stops it before its first step.
-      const unregisterRunning = deps.running.add(userId, request.sessionId!, () => clientGone.abort());
+      // Taken with the stop, so a revocation while the question is stored stops it before its first step.
+      const slot = deps.running.take(userId, request.sessionId!, conversationId, deps.siteLimits.get("aiChatAnsweringPerUser"), () => clientGone.abort());
+      if (slot.kind === "busy") return sendError(reply, 409, "chat_busy", BUSY_MESSAGE);
+      if (slot.kind === "limit") return reply.code(409).send({ error: { code: "chat_answering_limit", message: ANSWERING_LIMIT_MESSAGE, answering: await answeringTitles(deps.db, userId, slot.answering) } });
       try {
+        // Counted while holding the conversation, so no other question of it can add messages between this count and the insert.
+        const [stored] = await deps.db.select({ n: count() }).from(aiMessages).where(eq(aiMessages.conversationId, conversationId));
+        // This question adds two messages: the question and its answer.
+        if (stored!.n >= deps.siteLimits.get("aiChatMessagesPerConversation") - 1) {
+          return sendError(reply, 409, "conversation_full", "This conversation can't take more questions. Start a new conversation.");
+        }
         if (!deps.limiters.aiChat.consume(userId)) {
           return sendError(reply, 429, "too_many_requests", TOO_MANY_REQUESTS_MESSAGE);
         }
@@ -374,8 +387,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           if (!raw.writableEnded) raw.end();
         }
       } finally {
-        unregisterRunning();
-        answering.delete(userId);
+        slot.release();
       }
     });
 
@@ -506,8 +518,8 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const userId = request.user!.id;
       if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
       const ids = [...new Set(parsed.data.ids.map(id => id.toLowerCase()))];
-      // Decided with no await in between: a question either set `answering` before this point and is skipped, or sees `deleting` and is refused.
-      const busy = new Set(ids.filter(id => answering.get(userId) === id));
+      // Decided with no await in between: a question either took its conversation before this point and is skipped, or sees `deleting` and is refused.
+      const busy = new Set(ids.filter(id => deps.running.isAnswering(userId, id)));
       const candidates = ids.filter(id => !busy.has(id));
       const keys = candidates.map(id => `${userId}:${id}`);
       for (const key of keys) deleting.add(key);
@@ -549,8 +561,8 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (id === null) return notFound(reply);
       const userId = request.user!.id;
       if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
-      // The map is keyed by the asker, so another user's question never shows here.
-      if (answering.get(userId) === id) return sendError(reply, 409, "chat_busy", BUSY_MESSAGE);
+      // The registry is keyed by the asker, so another user's question never shows here.
+      if (deps.running.isAnswering(userId, id)) return sendError(reply, 409, "chat_busy", BUSY_MESSAGE);
       const key = `${userId}:${id}`;
       deleting.add(key);
       let deleted: Array<{ id: string }>;
