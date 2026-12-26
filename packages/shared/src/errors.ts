@@ -24,8 +24,6 @@ export const ERROR_CODES = [
   "last_site_admin",
   // Deleting an account (#73): the account must be disabled first and can't be the caller's own; a group the person alone administers blocks the deletion; what the account owns must still match the preview the request was built from.
   "user_not_disabled",
-  "invalid_recipient",
-  "recipient_required",
   "sole_group_admin",
   "cannot_delete_self",
   "deletion_preview_stale",

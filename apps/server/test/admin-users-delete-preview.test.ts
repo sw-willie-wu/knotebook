@@ -255,6 +255,24 @@ describe("#73 account deletion preview: the numbers the over-limit warning needs
   });
 });
 
+describe("#73 account deletion preview: the route's room", () => {
+  it("GET returns the caller's usage and limit as room, not the account's", async () => {
+    const { app, db } = await buildTestApp();
+    const alice = await seedUser(db, { isAdmin: true });
+    const bob = await seedUser(db);
+    const aliceNote = await seedNote(db, { ownerId: alice.id });
+    const bobNote = await seedNote(db, { ownerId: bob.id });
+    await ok(upload(app, aliceNote.id, alice.id, 200));
+    await ok(upload(app, bobNote.id, bob.id, 70));
+    await giveUserQuota(db, alice.id, 1000);
+    await giveUserQuota(db, bob.id, 5000);
+    await disable(app, alice.id, bob.id);
+    const usage = await readSpaceUsage(db, { kind: "user", id: alice.id });
+    expect(usage!.usedBytes).toBe(200);
+    expect((await previewOf(app, alice.id, bob.id)).room).toEqual({ callerUsedBytes: usage!.usedBytes, callerQuotaBytes: 1000 });
+  });
+});
+
 describe("#73 account deletion preview: guards", () => {
   it("anonymous 401, non-admin 403, malformed or unknown id 404, an enabled account 409 user_not_disabled", async () => {
     const { app, db } = await buildTestApp();

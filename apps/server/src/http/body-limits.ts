@@ -7,3 +7,6 @@ export const TRANSFER_WRITE_BODY_LIMIT = WRITE_BODY_LIMIT;
 
 /** Bytes → 413 content_too_large. 4,000 code points of body, a 200-code-point quote and the JSON envelope fit with room to spare even when every character is a control character escaped to six bytes. */
 export const COMMENT_BODY_LIMIT = 65_536;
+
+/** Bytes → 413 content_too_large. Carries only the ids of what one account owns, about 100,000 of them. */
+export const ACCOUNT_DELETION_BODY_LIMIT = 4 * 1024 * 1024;

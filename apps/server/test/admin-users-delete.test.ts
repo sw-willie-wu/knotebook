@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { Writable } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -125,7 +126,10 @@ describe("#73 account deletion: refused, nothing changes", () => {
     const { app, db, alice } = await scene();
     await seedNote(db, { ownerId: alice.id });
     const before = await snapshot(db);
-    expect((await del(app, alice.id, alice.id, await bodyFor(db, alice.id))).statusCode).toBe(400);
+    const res = await del(app, alice.id, alice.id, await bodyFor(db, alice.id));
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("cannot_delete_self");
+    expect((await del(app, alice.id, alice.id.toUpperCase(), { nonsense: true })).json().error.code).toBe("cannot_delete_self");
     expect(await snapshot(db)).toEqual(before);
   });
 
@@ -188,7 +192,6 @@ describe("#73 account deletion: refused, nothing changes", () => {
       { ...full, folders: { keep: [f, randomUUID()], delete: [] } },
       { ...full, library: { keep: [], delete: [] } },
       { ...full, library: { keep: [item], delete: [randomUUID()] } },
-      { ...full, notes: { keep: [n.id], delete: [n.id] } },
     ];
     for (const payload of variants) {
       const res = await del(app, alice.id, bob.id, payload);
@@ -640,5 +643,263 @@ describe("#73 account deletion: the admin's storage limit", () => {
     expect((await del(app, alice.id, dave.id, await bodyFor(db, dave.id))).statusCode).toBe(204);
     expect((await readSpaceUsage(db, { kind: "user", id: alice.id }))!.usedBytes).toBe(100 + 1000 + 300 + 50);
     expect((await upload(app, aliceNote.id, alice.id, 20)).statusCode).toBe(409);
+  });
+});
+
+describe("#73 account deletion: the route", () => {
+  const ID_A = "00000000-0000-4000-8000-00000000000a";
+  const ID_B = "00000000-0000-4000-8000-00000000000b";
+  const empty = { keep: [], delete: [] };
+
+  /** The collaboration gates the route opens, each with a spy on its release. */
+  function gateSpies(hooks: ReturnType<typeof spyCollabHooks>) {
+    const opened = new Map<string, ReturnType<typeof vi.fn>>();
+    hooks.beforeNoteDeleted.mockImplementation(async (...args: unknown[]) => {
+      const noteId = args[0] as string;
+      const release = opened.get(noteId) ?? vi.fn();
+      opened.set(noteId, release);
+      return { release };
+    });
+    return opened;
+  }
+
+  it("a body that is not exactly the shared shape is 400 invalid_body before any gate is opened or row written", async () => {
+    const hooks = spyCollabHooks();
+    const opened = gateSpies(hooks);
+    const { app, db, alice, bob } = await scene({ hooks });
+    const n = await seedNote(db, { ownerId: bob.id });
+    const before = await snapshot(db);
+    const bad: unknown[] = [
+      undefined,
+      {},
+      { notes: { keep: [n.id], delete: [] } },
+      { notes: empty, folders: empty, library: empty, transferTo: alice.id },
+      { notes: { keep: [n.id], delete: [], extra: [] }, folders: empty, library: empty },
+      { notes: { keep: [], delete: [n.id], }, folders: { keep: [] }, library: empty },
+      { notes: { keep: ["not-a-uuid"], delete: [n.id] }, folders: empty, library: empty },
+      { notes: { keep: [], delete: [n.id, n.id] }, folders: empty, library: empty },
+      { notes: { keep: [n.id, n.id.toUpperCase()], delete: [] }, folders: empty, library: empty },
+      { notes: { keep: [n.id], delete: [n.id.toUpperCase()] }, folders: empty, library: empty },
+      { notes: empty, folders: { keep: [ID_A], delete: [ID_A] }, library: empty },
+      { notes: empty, folders: empty, library: { keep: [ID_B, ID_B], delete: [] } },
+      { notes: { keep: [n.id, 5], delete: [] }, folders: empty, library: empty },
+      { default: "delete", notes: { default: "keep", overrides: {} }, folders: empty, library: empty },
+    ];
+    for (const payload of bad) {
+      const res = await del(app, alice.id, bob.id, payload);
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+      expect(res.json().error.code, JSON.stringify(payload)).toBe("invalid_body");
+    }
+    expect(hooks.beforeNoteDeleted).not.toHaveBeenCalled();
+    expect(opened.size).toBe(0);
+    expect(await snapshot(db)).toEqual(before);
+  });
+
+  it("a body of two MiB (the default limit is one) is read, one over four MiB is 413, and nothing is written either way", async () => {
+    const { app, db, alice, bob } = await scene();
+    await seedNote(db, { ownerId: bob.id });
+    const before = await snapshot(db);
+    const ids = Array.from({ length: 50_000 }, () => randomUUID());
+    const big = await del(app, alice.id, bob.id, { notes: { keep: ids, delete: [] }, folders: empty, library: empty });
+    expect(big.statusCode, big.body.slice(0, 200)).toBe(409);
+    expect(big.json().error.code).toBe("deletion_preview_stale");
+    const res = await del(app, alice.id, bob.id, { notes: { keep: ["x".repeat(4 * 1024 * 1024)], delete: [] }, folders: empty, library: empty });
+    expect(res.statusCode).toBe(413);
+    expect(await snapshot(db)).toEqual(before);
+  });
+
+  it("uppercase ids are accepted", async () => {
+    const { app, db, alice, bob } = await scene();
+    const keep = await seedNote(db, { ownerId: bob.id });
+    const drop = await seedNote(db, { ownerId: bob.id });
+    await folderOf(db, bob.id, "Work");
+    const up = (c: { keep: string[]; delete: string[] }) => ({ keep: c.keep.map(i => i.toUpperCase()), delete: c.delete.map(i => i.toUpperCase()) });
+    const body = await bodyFor(db, bob.id, { notes: [drop.id] });
+    const res = await del(app, alice.id, bob.id.toUpperCase(), { notes: up(body.notes), folders: up(body.folders), library: up(body.library) });
+    expect(res.statusCode, res.body).toBe(204);
+    expect((await noteRow(db, keep.id))!.ownerId).toBe(alice.id);
+    expect(await noteRow(db, drop.id)).toBeUndefined();
+    expect(await db.select().from(users).where(eq(users.id, bob.id))).toEqual([]);
+  });
+
+  it("gates only the target's live notes named in notes.delete: another person's open note in that list is 409 stale and its gate is never opened", async () => {
+    const hooks = spyCollabHooks();
+    const opened = gateSpies(hooks);
+    const { app, db, alice, bob, carol } = await scene({ hooks });
+    const mine = await seedNote(db, { ownerId: bob.id });
+    await seedNote(db, { ownerId: bob.id });
+    const trashed = await seedNote(db, { ownerId: bob.id });
+    await db.update(notes).set({ deletedAt: new Date(), trashFolderPath: [] }).where(eq(notes.id, trashed.id));
+    const carols = await seedNote(db, { ownerId: carol.id });
+    const full = await bodyFor(db, bob.id, { notes: [mine.id, trashed.id] });
+    const before = await snapshot(db);
+
+    const res = await del(app, alice.id, bob.id, { ...full, notes: { keep: full.notes.keep, delete: [...full.notes.delete, carols.id] } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("deletion_preview_stale");
+    expect([...opened.keys()]).toEqual([mine.id]);
+    expect(await snapshot(db)).toEqual(before);
+  });
+
+  it("every refusal and failure after the gates opened releases them, and a success leaves the deleted notes' gates closed", async () => {
+    let boom = false;
+    const hooks = spyCollabHooks();
+    const opened = gateSpies(hooks);
+    const { app, db, alice, bob, carol } = await scene({
+      hooks,
+      groupTestHook: async point => {
+        if (point === "user-delete-before-final" && boom) throw new Error("boom");
+      },
+    });
+    const drop = await seedNote(db, { ownerId: bob.id });
+    const keep = await seedNote(db, { ownerId: bob.id });
+    const g = await seedGroup(db, "Team", [{ userId: bob.id, role: "admin" }, { userId: carol.id, role: "member" }]);
+    const body = await bodyFor(db, bob.id, { notes: [drop.id] });
+
+    const sole = await del(app, alice.id, bob.id, body);
+    expect(sole.json().error.code).toBe("sole_group_admin");
+    expect(opened.get(drop.id)).toHaveBeenCalledTimes(1);
+
+    await db.update(groupMembers).set({ roleId: g.adminRoleId }).where(and(eq(groupMembers.groupId, g.id), eq(groupMembers.userId, carol.id)));
+    const stale = await del(app, alice.id, bob.id, { ...body, notes: { keep: [], delete: [drop.id] } });
+    expect(stale.json().error.code).toBe("deletion_preview_stale");
+    expect(opened.get(drop.id)).toHaveBeenCalledTimes(2);
+
+    boom = true;
+    const failed = await del(app, alice.id, bob.id, body);
+    expect(failed.statusCode).toBe(500);
+    expect(opened.get(drop.id)).toHaveBeenCalledTimes(3);
+
+    boom = false;
+    const done = await del(app, alice.id, bob.id, body);
+    expect(done.statusCode, done.body).toBe(204);
+    expect(opened.get(drop.id)).toHaveBeenCalledTimes(3);
+    expect(opened.has(keep.id)).toBe(false);
+  });
+
+  it("a gate that fails to open is a 500 and releases the gates that did open; nothing is written", async () => {
+    const hooks = spyCollabHooks();
+    const opened = gateSpies(hooks);
+    const { app, db, alice, bob } = await scene({ hooks });
+    const a = await seedNote(db, { ownerId: bob.id });
+    const b = await seedNote(db, { ownerId: bob.id });
+    const impl = hooks.beforeNoteDeleted.getMockImplementation()!;
+    hooks.beforeNoteDeleted.mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === b.id) throw new Error("gate failed");
+      return impl(...(args as []));
+    });
+    const before = await snapshot(db);
+    const res = await del(app, alice.id, bob.id, await bodyFor(db, bob.id, { notes: [a.id, b.id] }));
+    expect(res.statusCode).toBe(500);
+    expect(opened.get(a.id)).toHaveBeenCalledTimes(1);
+    expect(await snapshot(db)).toEqual(before);
+  });
+
+  it("a retryable database failure is 409 server_busy; a reference collision from the link merge too", async () => {
+    let fail: unknown = null;
+    const { app, db, alice, bob } = await scene({
+      groupTestHook: async point => {
+        if (point === "user-delete-before-final" && fail) throw fail;
+      },
+    });
+    await seedNote(db, { ownerId: bob.id });
+    const before = await snapshot(db);
+    for (const err of [
+      Object.assign(new Error("deadlock"), { code: "40P01" }),
+      Object.assign(new Error("lock timeout"), { code: "55P03" }),
+      Object.assign(new Error("duplicate"), { code: "23505", constraint: "note_references_note_target_item_idx" }),
+    ]) {
+      fail = err;
+      const res = await del(app, alice.id, bob.id, await bodyFor(db, bob.id));
+      expect(res.statusCode, String((err as { code: string }).code)).toBe(409);
+      expect(res.json().error.code).toBe("server_busy");
+    }
+    fail = Object.assign(new Error("another duplicate"), { code: "23505", constraint: "some_other_idx" });
+    expect((await del(app, alice.id, bob.id, await bodyFor(db, bob.id))).statusCode).toBe(500);
+    fail = Object.assign(new Error("another reference"), { code: "23503", constraint: "some_other_fk" });
+    expect((await del(app, alice.id, bob.id, await bodyFor(db, bob.id))).statusCode).toBe(500);
+    expect(await snapshot(db)).toEqual(before);
+  });
+
+  it("a note that reaches the account while the transaction runs fails the last statement with a foreign-key error, which is 409 deletion_preview_stale and releases the gates", async () => {
+    const hooks = spyCollabHooks();
+    const opened = gateSpies(hooks);
+    const arrived: { db?: Db; bobId?: string; noteId?: string } = {};
+    const { app, db, alice, bob } = await scene({
+      hooks,
+      groupTestHook: async point => {
+        if (point === "user-delete-before-final") arrived.noteId = (await seedNote(arrived.db!, { ownerId: arrived.bobId! })).id;
+      },
+    });
+    arrived.db = db;
+    arrived.bobId = bob.id;
+    const drop = await seedNote(db, { ownerId: bob.id });
+    const res = await del(app, alice.id, bob.id, await bodyFor(db, bob.id, { notes: [drop.id] }));
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().error.code).toBe("deletion_preview_stale");
+    expect(arrived.noteId).toBeDefined();
+    expect(opened.get(drop.id)).toHaveBeenCalledTimes(1);
+    expect((await db.select({ id: users.id }).from(users).where(eq(users.id, bob.id)))).toHaveLength(1);
+    expect((await noteRow(db, drop.id))!.ownerId).toBe(bob.id);
+    expect((await noteRow(db, arrived.noteId!))!.ownerId).toBe(bob.id);
+  });
+
+  it("after the commit: the admin is told about the kept notes, the person's connections are closed, nothing is announced when nothing is kept", async () => {
+    const hooks = spyCollabHooks();
+    const { app, db, alice, bob } = await scene({ hooks });
+    const keep = await seedNote(db, { ownerId: bob.id });
+    const keep2 = await seedNote(db, { ownerId: bob.id });
+    const drop = await seedNote(db, { ownerId: bob.id });
+    const res = await del(app, alice.id, bob.id, await bodyFor(db, bob.id, { notes: [drop.id] }));
+    expect(res.statusCode, res.body).toBe(204);
+    expect(hooks.onGroupAccessChanged).toHaveBeenCalledTimes(1);
+    const [noteIds, userIds] = hooks.onGroupAccessChanged.mock.calls[0]!;
+    expect([...noteIds].sort()).toEqual([keep.id, keep2.id].sort());
+    expect(userIds).toEqual([alice.id]);
+    expect(hooks.onUserRevoked).toHaveBeenCalledWith(bob.id);
+
+    const dave = await person(db, "dave", { disabled: true });
+    await seedNote(db, { ownerId: dave.id });
+    hooks.onGroupAccessChanged.mockClear();
+    expect((await del(app, alice.id, dave.id, await deleteAll(db, dave.id))).statusCode).toBe(204);
+    expect(hooks.onGroupAccessChanged).not.toHaveBeenCalled();
+  });
+
+  it("the log line names both handles and the counts and the top folder, and carries no title, name or e-mail", async () => {
+    const lines: string[] = [];
+    const stream = new Writable({ write(chunk, _enc, cb) { lines.push(String(chunk)); cb(); } });
+    const built = await buildTestApp({}, { logger: { level: "info", stream } });
+    const alice = await person(built.db, "alice", { isAdmin: true });
+    const bob = await person(built.db, "bob-quill", { disabled: true, displayName: "Bob Quill" });
+    const keep = await seedNote(built.db, { ownerId: bob.id }, { title: "Quarterly secret title" });
+    const drop = await seedNote(built.db, { ownerId: bob.id }, { title: "Another private title" });
+    await folderOf(built.db, bob.id, "Kept folder");
+    await folderOf(built.db, bob.id, "Dropped folder");
+    await writeLibraryFile(built.db, built.uploadsDir, bob.id, 3, "kept-file.bin");
+    const droppedItem = await writeLibraryFile(built.db, built.uploadsDir, bob.id, 4, "dropped-file.bin");
+    await built.db.insert(spaceItems).values({ ownerId: bob.id, kind: "link", url: "https://example.com/l" });
+    const folderIds = (await built.db.select({ id: folders.id, name: folders.name }).from(folders).where(eq(folders.ownerId, bob.id)));
+    const droppedFolder = folderIds.find(f => f.name === "Dropped folder")!.id;
+    const res = await del(built.app, alice.id, bob.id, await bodyFor(built.db, bob.id, { notes: [drop.id], folders: [droppedFolder], library: [droppedItem] }));
+    expect(res.statusCode, res.body).toBe(204);
+
+    const entries = lines.join("").split("\n").filter(Boolean).map(l => JSON.parse(l) as Record<string, unknown>);
+    const mine = entries.filter(e => e.targetUserId === bob.id);
+    expect(mine).toHaveLength(1);
+    const top = (await noteRow(built.db, keep.id))!.folderId;
+    expect(mine[0]).toMatchObject({
+      level: 30,
+      userId: alice.id,
+      userHandle: "alice",
+      targetUserId: bob.id,
+      targetHandle: "bob-quill",
+      notes: { kept: 1, deleted: 1 },
+      folders: { kept: 1, deleted: 1 },
+      library: { kept: 2, deleted: 1 },
+      topFolderId: top,
+    });
+    expect(top).not.toBeNull();
+    const text = JSON.stringify(mine[0]);
+    for (const secret of ["Quarterly secret title", "Another private title", "Bob Quill", bob.email, "Kept folder", "kept-file.bin"]) expect(text).not.toContain(secret);
   });
 });

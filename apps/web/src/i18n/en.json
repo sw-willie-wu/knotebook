@@ -535,8 +535,6 @@
     "cannot_demote_self": "You can't remove your own admin role.",
     "last_site_admin": "The site needs at least one enabled admin.",
     "user_not_disabled": "Disable the account before deleting it.",
-    "invalid_recipient": "Choose another enabled account to receive the transferred items.",
-    "recipient_required": "Choose an account to receive the transferred items.",
     "sole_group_admin": "This person is the only admin of a group. Make someone else a group admin or delete the group first.",
     "cannot_delete_self": "You can't delete your own account.",
     "deletion_preview_stale": "What the account owns changed. Review the list again.",
