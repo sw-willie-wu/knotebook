@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ChatStatusDto } from "@knotebook/shared";
 import { chatKeys, useChatStatus } from "@/api/ai-chat-status";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
-import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
+import { focusFromCorner, useFocusCornerBubble } from "@/components/corner-stack-state";
 import { Button } from "@/components/ui/button";
 import { cardSurface } from "@/components/ui/card";
 import { ArrowLeft, X } from "@/components/ui/icons";
@@ -151,10 +151,11 @@ export function ChatNotePanel({
     // The button that had the focus goes away with the hint, before or after this runs.
     if (hadFocus || document.activeElement === null || document.activeElement === document.body) headingRef.current?.focus({ preventScroll: true });
   };
+  const focusBubble = useFocusCornerBubble();
   const close = () => {
     onClose();
     // As with Esc, the bubble takes the focus the ✕ had.
-    requestAnimationFrame(() => focusCornerBubble("chat-bubble"));
+    requestAnimationFrame(() => focusBubble("chat-bubble"));
   };
 
   const heading =

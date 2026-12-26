@@ -7,7 +7,7 @@ import { useVersionCurrent, useVersionList, versionsKey } from "@/api/versions";
 import { Button } from "@/components/ui/button";
 import { cardSurface } from "@/components/ui/card";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
-import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
+import { focusFromCorner, useFocusCornerBubble } from "@/components/corner-stack-state";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EllipsisVertical, X } from "@/components/ui/icons";
 import { useVersions } from "@/lib/versions-context";
@@ -87,10 +87,11 @@ export function VersionsPanel({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { noteId, preview, kindFilter, startPreview, stopPreview, close: closeVersions, openSave } = useVersions();
+  const focusBubble = useFocusCornerBubble();
   // The ✕ goes away with the panel; its focus goes to the bubble, as with Esc.
   const close = () => {
     closeVersions();
-    requestAnimationFrame(() => focusCornerBubble("versions-bubble"));
+    requestAnimationFrame(() => focusBubble("versions-bubble"));
   };
   const id = noteId ?? "";
   const list = useVersionList(id, true, kindFilter);
