@@ -47,7 +47,9 @@ export function AddLinkForm({ owner, onClose, variant = "panel" }: { owner: Pick
           onClose();
         },
         onError: (err) => {
-          setError(err instanceof ApiFail ? t(`errors.${err.code}`, { defaultValue: t("references.addLinkForm.failed") }) : t("references.addLinkForm.failed"));
+          const text = err instanceof ApiFail ? t(`errors.${err.code}`, { defaultValue: t("references.addLinkForm.failed") }) : t("references.addLinkForm.failed");
+          // Only the home page's "+" sends this code; its message is the reason the conversation couldn't be started.
+          setError(err instanceof ApiFail && err.code === "chat_saved_not_started" ? `${text} ${err.message}` : text);
         },
       },
     );

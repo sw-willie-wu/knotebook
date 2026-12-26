@@ -21,7 +21,8 @@ function renderFabs(overrides: FabOverrides = {}) {
 }
 
 const chatMocks = vi.hoisted(() => ({ create: vi.fn() }));
-vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: () => import("@/components/chat/ChatSidebarStart") }));
+// The ask bar on the notes tabs mounts the chunk's question box; this file is about the buttons, so that box draws nothing here.
+vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: async () => ({ ...(await import("@/components/chat/ChatSidebarStart")), PhoneAsk: () => null }) }));
 vi.mock("@/components/chat/start-conversation", () => ({ createAndOpenConversation: chatMocks.create }));
 
 // A "not shown" check passes while the lazy button is still suspended, so wait for the chunk first.
