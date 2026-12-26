@@ -4,8 +4,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
 import { useChatHolder } from "@/lib/chat-holder";
 import { loadChatChunk } from "@/lib/chat-chunk";
+import { useRealLocation } from "@/lib/real-location";
 
-export type HomeAskPhase = "idle" | "preparing";
+export type HomeAskPhase = "idle" | "preparing" | "uploading";
+
+export interface HomeAskRun {
+  /** The text as it is now: an upload ends well after its file was chosen, and the person can type meanwhile. */
+  text(): string;
+  stillWanted(): boolean;
+  setPhase(phase: Exclude<HomeAskPhase, "idle">): void;
+}
+
+/** `ok`: the text went into the new conversation and the box is cleared. Otherwise the text stays, with `message` under the box. */
+export type HomeAskOutcome = { ok: true } | { ok: false; message: string | null };
 
 export interface HomeAskState {
   text: string;
@@ -13,6 +24,8 @@ export interface HomeAskState {
   phase: HomeAskPhase;
   message: string | null;
   send(): void;
+  /** One start at a time, whether from Send or from "+": `null` when another one is still running. */
+  run(phase: Exclude<HomeAskPhase, "idle">, task: (run: HomeAskRun) => Promise<HomeAskOutcome>): Promise<HomeAskOutcome> | null;
 }
 
 export function useHomeAsk(): HomeAskState {
@@ -20,13 +33,17 @@ export function useHomeAsk(): HomeAskState {
   const holder = useChatHolder();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const shown = useLocation();
+  // Under a settings, group or admin dialog this tree's location is the home page drawn behind it; the dialog is on the real one.
+  const pathname = useRealLocation()?.pathname ?? shown.pathname;
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<HomeAskPhase>("idle");
   const [message, setMessage] = useState<string | null>(null);
   // State alone lets a second press in the same tick through.
   const busy = useRef(false);
   const live = useRef({ mounted: false, pathname });
+  const textRef = useRef(text);
+  textRef.current = text;
 
   useEffect(() => {
     live.current.pathname = pathname;
@@ -40,30 +57,42 @@ export function useHomeAsk(): HomeAskState {
     };
   }, []);
 
-  function send(): void {
-    const question = text.trim();
-    if (busy.current || question === "") return;
+  function run(first: Exclude<HomeAskPhase, "idle">, task: (run: HomeAskRun) => Promise<HomeAskOutcome>): Promise<HomeAskOutcome> | null {
+    if (busy.current) return null;
     busy.current = true;
-    setPhase("preparing");
+    setPhase(first);
     setMessage(null);
-    loadChatChunk()
-      .then(
-        (chat) =>
-          chat.createAndOpenConversation(
-            { holder, queryClient, navigate },
-            // The home page also stays mounted behind the route dialogs, so being mounted alone doesn't mean the person still sees it.
-            { question, stillWanted: () => live.current.mounted && live.current.pathname === "/" },
-          ),
-        () => ({ ok: false as const, code: "internal", message: t("errors.fallback") }),
-      )
-      .then((result) => {
+    const handle: HomeAskRun = {
+      text: () => textRef.current,
+      // The home page also stays mounted behind the route dialogs, so being mounted alone doesn't mean the person still sees it.
+      stillWanted: () => live.current.mounted && live.current.pathname === "/",
+      setPhase,
+    };
+    return task(handle)
+      .catch((): HomeAskOutcome => ({ ok: false, message: t("errors.fallback") }))
+      .then((outcome) => {
         busy.current = false;
         // Every settle leaves "preparing": an ok result doesn't always mean the page navigated away.
         setPhase("idle");
-        if (result.ok) setText("");
-        else setMessage(result.message);
+        if (outcome.ok) setText("");
+        else setMessage(outcome.message);
+        return outcome;
       });
   }
 
-  return { text, setText, phase, message, send };
+  function send(): void {
+    const question = text.trim();
+    if (question === "") return;
+    void run("preparing", (r) =>
+      loadChatChunk().then(
+        async (chat) => {
+          const result = await chat.createAndOpenConversation({ holder, queryClient, navigate }, { question, stillWanted: r.stillWanted });
+          return result.ok ? { ok: true } : { ok: false, message: result.message };
+        },
+        () => ({ ok: false, message: t("errors.fallback") }),
+      ),
+    );
+  }
+
+  return { text, setText, phase, message, send, run };
 }

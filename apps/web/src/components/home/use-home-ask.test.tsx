@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { MemoryRouter, useNavigate } from "react-router";
+import { MemoryRouter, NavigationType, useNavigate } from "react-router";
 import i18n from "@/i18n";
 import { ChatHolderContext, createChatHolder, type ChatHolder } from "@/lib/chat-holder";
-import { useHomeAsk } from "./use-home-ask";
+import { RealLocationContext } from "@/lib/real-location";
+import { useHomeAsk, type HomeAskOutcome, type HomeAskRun } from "./use-home-ask";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), load: vi.fn() }));
 vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: mocks.load, prefetchChatChunk: () => undefined }));
@@ -160,5 +161,91 @@ describe("useHomeAsk", () => {
     unmount();
     expect(options().stillWanted()).toBe(false);
     await act(async () => start.resolve({ ok: true, id: "c1", opened: false }));
+  });
+});
+
+describe("useHomeAsk: a start from +", () => {
+  it("a settings, group or admin dialog opened over home counts as having left it", () => {
+    const queryClient = new QueryClient();
+    const holder: ChatHolder = createChatHolder("alice");
+    const real = { location: { pathname: "/settings/account", search: "", hash: "", state: null, key: "real" }, navigationType: NavigationType.Push };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <ChatHolderContext.Provider value={holder}>
+          <RealLocationContext.Provider value={real}>
+            <MemoryRouter initialEntries={["/"]}>{children}</MemoryRouter>
+          </RealLocationContext.Provider>
+        </ChatHolderContext.Provider>
+      </QueryClientProvider>
+    );
+    const { result } = renderHook(() => useHomeAsk(), { wrapper });
+    let handle!: HomeAskRun;
+    act(() => {
+      void result.current.run("uploading", (r) => {
+        handle = r;
+        return new Promise<HomeAskOutcome>(() => {});
+      });
+    });
+    expect(handle.stillWanted()).toBe(false);
+  });
+
+  it("runs one start at a time: while it runs, Send and a second start are refused", async () => {
+    const done = deferred<HomeAskOutcome>();
+    const { result } = setup();
+    let first: Promise<HomeAskOutcome> | null = null;
+    act(() => {
+      first = result.current.ask.run("uploading", () => done.promise);
+    });
+    expect(first).not.toBeNull();
+    expect(result.current.ask.phase).toBe("uploading");
+    let second: Promise<HomeAskOutcome> | null | undefined;
+    act(() => {
+      second = result.current.ask.run("preparing", () => Promise.resolve({ ok: true }));
+    });
+    expect(second).toBeNull();
+    act(() => result.current.ask.setText("Q"));
+    act(() => result.current.ask.send());
+    await act(async () => {});
+    expect(mocks.load).not.toHaveBeenCalled();
+    await act(async () => done.resolve({ ok: false, message: null }));
+    expect(result.current.ask.phase).toBe("idle");
+    act(() => result.current.ask.send());
+    await act(async () => {});
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the text as it is when asked, and moves from uploading to preparing when told", async () => {
+    const done = deferred<HomeAskOutcome>();
+    const { result } = setup();
+    let run!: HomeAskRun;
+    act(() => result.current.ask.setText("What"));
+    act(() => {
+      result.current.ask.run("uploading", (r) => {
+        run = r;
+        return done.promise;
+      });
+    });
+    act(() => result.current.ask.setText("What is in it?"));
+    expect(run.text()).toBe("What is in it?");
+    expect(run.stillWanted()).toBe(true);
+    act(() => run.setPhase("preparing"));
+    expect(result.current.ask.phase).toBe("preparing");
+    await act(async () => done.resolve({ ok: true }));
+    expect(result.current.ask.phase).toBe("idle");
+    expect(result.current.ask.text).toBe("");
+  });
+
+  it("a failed start keeps the text and shows its line; one without a line shows nothing; one that throws shows the fallback", async () => {
+    const { result } = setup();
+    act(() => result.current.ask.setText("Q"));
+    await act(async () => void result.current.ask.run("uploading", () => Promise.resolve({ ok: false, message: "a.pdf: too big" })));
+    expect(result.current.ask.message).toBe("a.pdf: too big");
+    expect(result.current.ask.text).toBe("Q");
+    await act(async () => void result.current.ask.run("uploading", () => Promise.resolve({ ok: false, message: null })));
+    expect(result.current.ask.message).toBeNull();
+    await act(async () => void result.current.ask.run("preparing", () => Promise.reject(new Error("x"))));
+    expect(result.current.ask.message).toBe(i18n.t("errors.fallback"));
+    expect(result.current.ask.phase).toBe("idle");
+    expect(result.current.ask.text).toBe("Q");
   });
 });

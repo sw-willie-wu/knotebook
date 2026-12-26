@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
+import { ComposerAddHost, ComposerAddMenu, UploadChips } from "@/components/chat/ComposerAddMenu";
 import { Composer } from "@/components/composer/Composer";
 import { Button } from "@/components/ui/button";
 import { Plus } from "@/components/ui/icons";
+import { useHomeAdd } from "./use-home-add";
 import { useHomeAsk } from "./use-home-ask";
 
 export interface HomeAskProps {
@@ -20,9 +22,11 @@ export function HomeAsk({ maxChars, newNote }: HomeAskProps) {
   // Also drawn behind the dialogs of /groups/* and /admin/*, and it can appear well after the page (the status, then the chat chunk):
   // it takes the focus only on the home address and only while nothing else has it, so it never pulls the focus from a field, tab or dialog already in use.
   const [focusOnArrival] = useState(() => pathname === "/" && (document.activeElement === null || document.activeElement === document.body));
+  const add = useHomeAdd(ask);
   const length = ask.text.trim().length;
   const over = length > maxChars;
-  const preparing = ask.phase !== "idle";
+  const idle = ask.phase === "idle";
+  const hint = ask.phase === "preparing" ? t("home.ask.starting") : ask.phase === "uploading" ? t("chat.composer.uploadThenStart") : undefined;
 
   return (
     <div className="flex min-h-[calc(100%-7.5rem)] items-center justify-center px-6 py-8">
@@ -34,14 +38,17 @@ export function HomeAsk({ maxChars, newNote }: HomeAskProps) {
             value={ask.text}
             onChange={ask.setText}
             onSubmit={ask.send}
-            canSend={!preparing && length > 0 && !over}
-            readOnly={preparing}
+            canSend={idle && length > 0 && !over}
+            readOnly={ask.phase === "preparing"}
             overBy={over ? length - maxChars : null}
-            hint={preparing ? t("home.ask.starting") : undefined}
+            hint={hint}
             error={ask.message}
+            add={<ComposerAddMenu control={add.control} side="bottom" disabled={!idle} />}
+            attachment={<UploadChips rows={add.upload === null ? [] : [add.upload]} onDismiss={add.cancelUpload} />}
             inputRef={inputRef}
             autoFocus={focusOnArrival}
           />
+          <ComposerAddHost control={add.control} multiple={false} onFiles={add.onFiles} owner={add.owner} addedItemIds={add.addedItemIds} />
         </div>
         <Button variant="ghost" size="sm" className="mt-3 text-[13px] text-muted-foreground" onClick={newNote.create} disabled={newNote.pending}>
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
