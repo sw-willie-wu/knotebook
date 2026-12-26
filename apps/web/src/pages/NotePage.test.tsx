@@ -2554,7 +2554,7 @@ describe("NotePage x /g/ group notes (#175)", () => {
   });
 });
 
-// Wiring between the sidebar note row kebab and NotePage (NotePageControlsContext / location.state openEdits).
+// Wiring between the sidebar note row kebab and NotePage (the shell's list of open note views / location.state openEdits).
 
 function SidebarLocationProbe() {
   const location = useLocation();

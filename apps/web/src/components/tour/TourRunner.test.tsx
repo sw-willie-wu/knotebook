@@ -223,7 +223,7 @@ function NoteStandIn() {
           <SidebarDrawerButton />
           {noteTitleShown && <input data-note-title-input="" aria-label="Note title" defaultValue={note.title} />}
           <ShareDialog note={note} />
-          <NoteMenu note={note} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />
+          <NoteMenu note={note} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />
         </header>
         <CornerStack />
         {/* Round button at the bottom of the phone note screen (as in NotePage; mounted only on phones). */}

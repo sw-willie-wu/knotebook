@@ -11,7 +11,7 @@ import type { HashTagBatchInput } from "@/collab/hash-tag-input";
 import { canEdit, isTerminal, stopsReconnect, type CollabState } from "@/collab/connection";
 import { useActiveNote } from "@/lib/active-note";
 import { createPrecheckCtxProvider } from "@/uploads/precheck";
-import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";
+import { NotePageControlsContext, type NotePageControls, type SplitSide } from "@/lib/note-page-controls";
 import { useRegisterNotePage } from "@/lib/note-page-bridge";
 import { isOverlayOpen, useVersionsController, VersionsProvider } from "@/lib/versions-context";
 import { CommentsProvider, useCommentsController } from "@/lib/comments-context";
@@ -147,6 +147,7 @@ interface NoteViewProps {
    * and the role baseline rely on seeing that transition.
    */
   noteId: string | undefined;
+  side?: SplitSide;
   routeBody?: ReactNode;
   /** The resolve layer's failure, or null; read only while `noteId` is undefined. */
   resolveError: unknown;
@@ -163,6 +164,7 @@ interface NoteViewProps {
 /** A downgrade to viewer is not terminal: the connection stays; `editable` turns false and a toast announces it. */
 export function NoteView({
   noteId,
+  side = "first",
   routeBody,
   resolveError,
   paramsKey,
@@ -206,7 +208,7 @@ export function NoteView({
   }, [navigate, queryClient]);
 
   // AI edits dialog state (#106) lives here, not on a trigger, because several open it: the menu item and the header `LastEditedLabel`
-  // (the sidebar note row menu is a third, via NotePageControlsContext).
+  // (the sidebar note row menu is a third, through this view's registered `controls.openEdits`).
   const [editsOpen, setEditsOpen] = useState(false);
   const openEdits = useCallback(() => setEditsOpen(true), []);
 
@@ -450,13 +452,15 @@ export function NoteView({
     [noteId, focusTitleAfterRestoreRef],
   );
 
-  // Only set once noteId is resolved. A sidebar delete of this note must share `leavingRef` (or it toasts "deleted" a second time); AI edit history opens this page's dialog without navigating.
+  const leave = useCallback(() => void navigate("/", { replace: true }), [navigate]);
+
+  // Only set once noteId is resolved. A sidebar delete of this note must share `leavingRef` (or it toasts "deleted" a second time); AI edit history opens this view's dialog without navigating.
   const controls = useMemo<NotePageControls | null>(
-    () => (noteId ? { noteId, state, leavingRef, openEdits, openReferences: openReferencesPanel } : null),
-    [noteId, state, leavingRef, openEdits, openReferencesPanel],
+    () => (noteId ? { side, noteId, state, leavingRef, openEdits, openReferences: openReferencesPanel, leave } : null),
+    [side, noteId, state, leavingRef, openEdits, openReferencesPanel, leave],
   );
-  // The sidebar lives outside the page (AppShellLayout): register this page's controls and anchor API with it.
-  useRegisterNotePage(controls, blockAnchor);
+  // The sidebar lives outside the view (AppShellLayout): register this view's controls and anchor API with it.
+  useRegisterNotePage(side, controls, blockAnchor);
 
   // Resident-layer 404 = real deletion (id-keyed, so rename/invalidate never trip it, unlike the old slug key, which mistook a live note for deleted on a focus refetch). Same exit as the collab `deleted` terminal; set(null) is an idempotent backstop (cleanup also clears).
   // `in_trash` isn't split from other resident-layer 404s: it only happens when the note is trashed while open, collab kicks with the
@@ -469,8 +473,8 @@ export function NoteView({
     exitOwnedFullscreen(); // exit the fullscreen we own before navigating (#229)
     setActiveNoteId(null);
     toast({ title: t("note.deleted"), variant: "destructive" });
-    void navigate("/", { replace: true });
-  }, [leavingRef, navigate, noteGone, setActiveNoteId, t]);
+    leave();
+  }, [leave, leavingRef, noteGone, setActiveNoteId, t]);
 
   useEffect(() => {
     if (!isTerminal(state) || leavingRef.current) return;
@@ -486,8 +490,8 @@ export function NoteView({
       previous?.filter((candidate) => candidate.id !== noteId),
     );
     scheduleTerminalReconcile(queryClient, noteId);
-    void navigate("/", { replace: true });
-  }, [leavingRef, navigate, noteId, queryClient, state, t]);
+    leave();
+  }, [leave, leavingRef, noteId, queryClient, state, t]);
 
   // Role changes during a connection (revoke downgrade to viewer, access restored) are announced; recovery has no server notice, it arrives
   // with the role of the next token round-trip (see useCollab).
@@ -594,6 +598,7 @@ export function NoteView({
         onAddTag={tagEntry && versions.preview === null ? () => tagEntry.open({ returnFocus: () => noteMenuTriggerRef.current?.focus() }) : undefined}
         state={state}
         leavingRef={leavingRef}
+        onLeave={leave}
         onOpenEdits={openEdits}
         triggerRef={noteMenuTriggerRef}
         widthItems={(control) => <NoteWidthMenuItems noteId={note.id} {...control} />}

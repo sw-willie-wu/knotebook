@@ -6,7 +6,8 @@ import { MemoryRouter, useLocation } from "react-router";
 import { canonicalNotePath, type FolderDto, type NoteDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import type { CollabState } from "@/collab/connection";
-import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";
+import { OpenNotePagesContext, type OpenNotePage } from "@/lib/note-page-bridge";
+import { openNotePage } from "@/test/open-note-page";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { folderDto, sharedFolder } from "@/test/folder-fixtures";
 import { clickOutside } from "@/test/outside-click";
@@ -81,16 +82,16 @@ function LocationProbe() {
   return <div data-testid="location">{useLocation().pathname}</div>;
 }
 
-function renderDialog(folder: FolderDto, opts: { controls?: NotePageControls; path?: string } = {}) {
+function renderDialog(folder: FolderDto, opts: { pages?: readonly OpenNotePage[]; path?: string } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Host() {
     const [open, setOpen] = useState(true);
     return open ? <FolderDeleteDialog folder={folder} open onOpenChange={setOpen} /> : null;
   }
-  const tree = opts.controls ? (
-    <NotePageControlsContext.Provider value={opts.controls}>
+  const tree = opts.pages ? (
+    <OpenNotePagesContext.Provider value={opts.pages}>
       <Host />
-    </NotePageControlsContext.Provider>
+    </OpenNotePagesContext.Provider>
   ) : (
     <Host />
   );
@@ -110,8 +111,8 @@ const dialog = () => screen.queryByRole("dialog");
 const deleted = (ids: string[]) => () => json({ trashedNoteIds: ids, deletedFolderIds: ["A", "A1"] });
 const DF3_A = "The folder and its 1 subfolder will be deleted. The 2 notes in it will move to the trash. Notes in the trash are permanently deleted after 7 days. Restoring from the trash rebuilds the folders along the original path.";
 
-function controls(state: CollabState): NotePageControls {
-  return { noteId: "p2", state, leavingRef: { current: false }, openEdits: () => {}, openReferences: () => {} };
+function controls(state: CollabState): OpenNotePage {
+  return openNotePage({ noteId: "p2", state, leavingRef: { current: false } });
 }
 
 describe("FolderDeleteDialog", () => {
@@ -250,7 +251,7 @@ describe("FolderDeleteDialog", () => {
       },
       restore: () => json({ restored: [P1, P2], skipped: [] }),
     });
-    renderDialog(A, { controls: ctl, path: canonicalNotePath(P2) });
+    renderDialog(A, { pages: [ctl], path: canonicalNotePath(P2) });
     await screen.findByText(DF3_A);
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Folder deleted; 2 notes moved to the trash")).toBeInTheDocument();
@@ -262,14 +263,14 @@ describe("FolderDeleteDialog", () => {
   });
 
   it("the open note is inside the removed shared folder: it does not leave: location unchanged, leavingRef stays false, one toast", async () => {
-    const ctl: NotePageControls = { noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef: { current: false }, openEdits: () => {}, openReferences: () => {} };
+    const ctl = openNotePage({ noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef: { current: false } });
     let leavingAtDelete: boolean | null = null;
     stubServer({
       onDelete: () => {
         leavingAtDelete = ctl.leavingRef.current;
       },
     });
-    renderDialog(SF, { controls: ctl, path: canonicalNotePath(S1) });
+    renderDialog(SF, { pages: [ctl], path: canonicalNotePath(S1) });
     await screen.findByText(/its 2 shared notes go back/);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("Folder removed; 2 shared notes moved back to the top level")).toBeInTheDocument();
@@ -283,7 +284,7 @@ describe("FolderDeleteDialog", () => {
   it("the open note is in the subtree and the request fails with 500 (non-terminal): leavingRef is reset to false, no navigation", async () => {
     const ctl = controls({ phase: "connected", role: "owner" });
     stubServer({ del: () => json({ error: { code: "internal", message: "x" } }, 500) });
-    renderDialog(A, { controls: ctl, path: canonicalNotePath(P2) });
+    renderDialog(A, { pages: [ctl], path: canonicalNotePath(P2) });
     await screen.findByText(DF3_A);
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(dialog()).toBeNull());
@@ -294,9 +295,26 @@ describe("FolderDeleteDialog", () => {
   it("the open note is in the subtree and the request fails with 500 (terminal): navigates home", async () => {
     const ctl = controls({ phase: "deleted" });
     stubServer({ del: () => json({ error: { code: "internal", message: "x" } }, 500) });
-    renderDialog(A, { controls: ctl, path: canonicalNotePath(P2) });
+    renderDialog(A, { pages: [ctl], path: canonicalNotePath(P2) });
     await screen.findByText(DF3_A);
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(location()).toBe("/"));
+  });
+
+  it("two notes open and the folder holds only one: that view leaves on its own (its leave(), no navigation home), the other is untouched, one toast", async () => {
+    const leave = vi.fn();
+    const inFolder = openNotePage({ noteId: "p2", leave });
+    const other = openNotePage({ noteId: "p9", side: "second", leave: vi.fn() });
+    stubServer({ del: deleted(["p1", "p2"]) });
+    renderDialog(A, { pages: [inFolder, other], path: canonicalNotePath(P2) });
+    await screen.findByText(DF3_A);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Folder deleted; 2 notes moved to the trash")).toBeInTheDocument();
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    expect(inFolder.leavingRef.current).toBe(true);
+    expect(other.leave).not.toHaveBeenCalled();
+    expect(other.leavingRef.current).toBe(false);
+    expect(location()).toBe(canonicalNotePath(P2));
+    expect(document.querySelectorAll('li[data-swipe-direction][data-state="open"]')).toHaveLength(1);
   });
 });

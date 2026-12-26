@@ -33,7 +33,7 @@ function renderMenu(onOpenReferences?: () => void) {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={["/notes/shared"]}>
-        <NoteMenu note={NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onOpenEdits={() => {}} onOpenReferences={onOpenReferences} />
+        <NoteMenu note={NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} onOpenReferences={onOpenReferences} />
       </MemoryRouter>
     </QueryClientProvider>,
   );

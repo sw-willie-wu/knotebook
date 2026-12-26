@@ -157,6 +157,7 @@ function renderMenu(note: NoteDto = NOTE) {
                 note={note}
                 state={{ phase: "connected", role: "owner" }}
                 leavingRef={{ current: false }}
+                onLeave={() => {}}
                 onOpenEdits={() => {}}
               />
             }

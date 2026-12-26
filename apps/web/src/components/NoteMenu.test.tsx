@@ -2,12 +2,12 @@ import { createRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import type { CollabState } from "@/collab/connection";
 import { canonicalNotePath, type NoteDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
-import { NoteMenu, SidebarNoteMenu } from "./NoteMenu";
+import { NoteMenu, SidebarNoteMenu, type NoteMenuProps } from "./NoteMenu";
 import { NoteWidthMenuItems } from "./NoteWidthMenuItems";
 import { NoteWidthToggle } from "./NoteWidthToggle";
 import { EDITOR_PERMS, OWNER_PERMS } from "@/test/fixtures";
@@ -64,6 +64,21 @@ function openMenu(): void {
   pressTrigger(screen.getByRole("button", { name: "More" }));
 }
 
+/** Counts the menu's calls of the view's exit; going home is what the view's `leave()` does with a single open note. */
+const leave = vi.fn();
+function MenuInView(props: Omit<NoteMenuProps, "onLeave">) {
+  const navigate = useNavigate();
+  return (
+    <NoteMenu
+      {...props}
+      onLeave={() => {
+        leave();
+        void navigate("/", { replace: true });
+      }}
+    />
+  );
+}
+
 // `onOpenEdits` (#138) is required on `NoteMenuProps`: a no-op default here, only passed by the case that observes it.
 function renderMenu(
   note: NoteDto,
@@ -80,7 +95,7 @@ function renderMenu(
         <Routes>
           <Route
             path="/notes/:ref"
-            element={<NoteMenu note={note} state={state} leavingRef={leavingRef} onOpenEdits={onOpenEdits} />}
+            element={<MenuInView note={note} state={state} leavingRef={leavingRef} onOpenEdits={onOpenEdits} />}
           />
           <Route path="/" element={<div>home landing</div>} />
         </Routes>
@@ -121,7 +136,7 @@ function renderRoutedMenu(
 ) {
   vi.stubGlobal("fetch", fetchImpl);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const menu = <NoteMenu note={note} state={CONNECTED} leavingRef={leavingRef} onOpenEdits={() => {}} />;
+  const menu = <MenuInView note={note} state={CONNECTED} leavingRef={leavingRef} onOpenEdits={() => {}} />;
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[canonicalNotePath(note)]}>
@@ -154,6 +169,7 @@ describe("NoteMenu (more menu)", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     dismissAllToasts();
+    leave.mockClear();
   });
 
   afterEach(() => {
@@ -269,7 +285,7 @@ describe("NoteMenu (more menu)", () => {
     Reflect.deleteProperty(document, "execCommand");
   });
 
-  it("owner moves to trash: no confirm, sent on click (leavingRef is already true synchronously) -> back to / -> toast has Undo", async () => {
+  it("owner moves to trash: no confirm, sent on click (leavingRef is already true synchronously) -> the view's leave() once -> toast has Undo", async () => {
     const leavingRef = { current: false };
     // Two separately monotonic conditions inside `waitFor` (fetchSpy was called + leavingRef is now true) is a tautology: whether `leavingRef.current = true`
     // is placed before or after sending the request, both conditions eventually hold together, so the order can't be detected.
@@ -297,6 +313,7 @@ describe("NoteMenu (more menu)", () => {
     expect(leavingAtFetch).toBe(true);
 
     await waitFor(() => expect(screen.getByTestId("loc").textContent).toBe("/"));
+    expect(leave).toHaveBeenCalledTimes(1);
     expect(leavingRef.current).toBe(true);
     expect(await screen.findByText("Moved to the trash", { exact: true })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
@@ -387,6 +404,7 @@ describe("NoteMenu (more menu)", () => {
 
     await waitFor(() => expect(screen.getByText("Something went wrong. Please try again.")).toBeInTheDocument());
     expect(leavingRef.current).toBe(false);
+    expect(leave).not.toHaveBeenCalled();
     expect(screen.queryByText("home landing")).not.toBeInTheDocument();
     expect(screen.queryByText("Moved to the trash", { exact: true })).toBeNull();
   });
@@ -394,7 +412,7 @@ describe("NoteMenu (more menu)", () => {
   // When a delete fails but the note is already in a terminal state, NotePage's terminal effect is gated by the `leavingRef.current=true` this handler set
   // and never fires again - `NoteMenu` must provide the same exit itself (same text, same destination). This really distinguishes "toast + navigation"
   // from the old misjudgement "no duplicate toast, let the terminal flow take over" (that path is never reached).
-  it("delete fails but already terminal (deleted) -> toast 'deleted' in place + back to / (NotePage's terminal effect won't fire again)", async () => {
+  it("delete fails but already terminal (deleted) -> toast 'deleted' in place + the view's leave() (its terminal effect won't fire again)", async () => {
     const leavingRef = { current: false };
     const fetchSpy = vi.fn(() =>
       Promise.resolve(
@@ -409,6 +427,7 @@ describe("NoteMenu (more menu)", () => {
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText("This note has been deleted.")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("home landing")).toBeInTheDocument());
+    expect(leave).toHaveBeenCalledTimes(1);
     // leavingRef stays true: this branch is meant to leave, it isn't the "stay on the page" error branch.
     expect(leavingRef.current).toBe(true);
     // Not the "Something went wrong" error mapping of the non-terminal path: the text must match the terminal exit.
@@ -416,7 +435,7 @@ describe("NoteMenu (more menu)", () => {
     expect(screen.queryByText("Moved to the trash", { exact: true })).toBeNull();
   });
 
-  it("delete fails but already terminal (kicked) -> toast 'lost access' in place + back to /", async () => {
+  it("delete fails but already terminal (kicked) -> toast 'lost access' in place + the view's leave()", async () => {
     const leavingRef = { current: false };
     const fetchSpy = vi.fn(() =>
       Promise.resolve(
@@ -431,6 +450,7 @@ describe("NoteMenu (more menu)", () => {
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText("You no longer have access to this note.")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("home landing")).toBeInTheDocument());
+    expect(leave).toHaveBeenCalledTimes(1);
     expect(leavingRef.current).toBe(true);
     expect(screen.queryByText("Moved to the trash", { exact: true })).toBeNull();
   });
@@ -464,7 +484,7 @@ describe("NoteMenu (more menu)", () => {
               <Route
                 path="/notes/:ref"
                 element={
-                  <NoteMenu note={OWNER_NOTE} state={state} leavingRef={leavingRef} onOpenEdits={() => {}} />
+                  <MenuInView note={OWNER_NOTE} state={state} leavingRef={leavingRef} onOpenEdits={() => {}} />
                 }
               />
               <Route path="/" element={<div>home landing</div>} />
@@ -492,6 +512,7 @@ describe("NoteMenu (more menu)", () => {
     // (the closure reads connected from creation time) it would take the non-terminal branch - this case must go red.
     await waitFor(() => expect(screen.getByText("This note has been deleted.")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("home landing")).toBeInTheDocument());
+    expect(leave).toHaveBeenCalledTimes(1);
     expect(leavingRef.current).toBe(true);
     expect(screen.queryByText("Something went wrong. Please try again.")).not.toBeInTheDocument();
     expect(screen.queryByText("Moved to the trash", { exact: true })).toBeNull();
@@ -535,7 +556,7 @@ function renderCopyMenu(
       <MemoryRouter initialEntries={["/start"]}>
         <LocationProbe />
         {shell === "header" ? (
-          <NoteMenu note={note} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />
+          <NoteMenu note={note} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />
         ) : (
           <SidebarNoteMenu note={note} />
         )}
@@ -597,7 +618,7 @@ describe("NoteMenu - add tag", () => {
     const ui = (onAddTag?: () => void) => (
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/start"]}>
-          <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} onAddTag={onAddTag} />
+          <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} onAddTag={onAddTag} />
         </MemoryRouter>
       </QueryClientProvider>
     );
@@ -629,7 +650,7 @@ describe("NoteMenu - add tag", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/start"]}>
-          <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} onAddTag={() => openTagEntry(OWNER_NOTE.id)} />
+          <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} onAddTag={() => openTagEntry(OWNER_NOTE.id)} />
           <NoteTagRow note={OWNER_NOTE} canEdit />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -663,7 +684,7 @@ describe("NoteMenu - version history", () => {
   function renderVersionsMenu(provider: "enabled" | "disabled" | "none") {
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("unexpected fetch"))));
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const menu = <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />;
+    const menu = <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />;
     return render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/notes/my-note"]}>
@@ -755,7 +776,7 @@ describe("NoteMenu - version history", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/notes/my-note"]}>
-          <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} triggerRef={triggerRef} />
+          <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} triggerRef={triggerRef} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -781,7 +802,7 @@ describe("NoteMenu - heading outline (#465)", () => {
       opts.shell === "sidebar" ? (
         <SidebarNoteMenu note={OWNER_NOTE} />
       ) : (
-        <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />
+        <NoteMenu note={OWNER_NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />
       );
     return render(
       <QueryClientProvider client={queryClient}>
@@ -1115,7 +1136,7 @@ describe("NoteMenu - favorites", () => {
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/start"]}>
           {shell === "header" ? (
-            <NoteMenu note={note} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />
+            <NoteMenu note={note} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />
           ) : (
             <SidebarNoteMenu note={note} />
           )}
@@ -1481,6 +1502,7 @@ describe("NoteMenu - width", () => {
               note={OWNER_NOTE}
               state={CONNECTED}
               leavingRef={{ current: false }}
+              onLeave={() => {}}
               onOpenEdits={() => {}}
               widthItems={(control) => <NoteWidthMenuItems noteId={OWNER_NOTE.id} {...control} />}
             />

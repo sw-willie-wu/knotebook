@@ -8,7 +8,8 @@ import i18n from "@/i18n";
 import { ActiveNoteProvider } from "@/lib/active-note";
 import { OVERLAY_QUERY } from "@/lib/layout-tiers";
 import { stubLayoutTier } from "@/test/layout-tier";
-import { NotePageControlsContext } from "@/lib/note-page-controls";
+import { OpenNotePagesContext } from "@/lib/note-page-bridge";
+import { openNotePage } from "@/test/open-note-page";
 import { ThemeProvider } from "@/theme";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { AppShell, SidebarDrawerButton } from "./AppShell";
@@ -619,7 +620,7 @@ describe("AppShell - #115 sidebar drawer", () => {
   }
 
   // The sidebar button lives at page level (NotePage header / NarrowTopBar), not in AppShell, so the harness acts as that consumer and puts SidebarDrawerButton into children.
-  // `wrap`: a provider that must go outside `<AppShell>` (e.g. NotePage's NotePageControlsContext); the children slot is inside AppShell and can't hold it.
+  // `wrap`: a provider that must go outside `<AppShell>` (e.g. the shell's OpenNotePagesContext); the children slot is inside AppShell and can't hold it.
   function renderShell(
     children: ReactNode = <SidebarDrawerButton />,
     wrap: (shell: ReactNode) => ReactNode = (shell) => shell,
@@ -729,11 +730,7 @@ describe("AppShell - #115 sidebar drawer", () => {
     stubFetchWithNotes([NOTE]);
     const openEdits = vi.fn();
     renderShell(<SidebarDrawerButton />, (shell) => (
-      <NotePageControlsContext.Provider
-        value={{ noteId: NOTE.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits, openReferences: () => {} }}
-      >
-        {shell}
-      </NotePageControlsContext.Provider>
+      <OpenNotePagesContext.Provider value={[openNotePage({ noteId: NOTE.id, openEdits })]}>{shell}</OpenNotePagesContext.Provider>
     ));
 
     fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));

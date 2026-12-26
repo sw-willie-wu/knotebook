@@ -9,7 +9,7 @@ import { useGroups } from "@/api/groups";
 import { useNotes } from "@/api/notes";
 import { useTrash } from "@/api/trash";
 import { isTerminal } from "@/collab/connection";
-import { useNotePageControls } from "@/lib/note-page-controls";
+import { leaveOpenPages, useOpenNotePages } from "@/lib/note-page-bridge";
 import { showTrashedToast } from "@/lib/trash-undo";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
@@ -36,7 +36,7 @@ export function FolderDeleteDialog({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const controls = useNotePageControls();
+  const openPages = useOpenNotePages();
   const notesQuery = useNotes();
   const groupsQuery = useGroups();
   const foldersQuery = useFolders();
@@ -44,22 +44,22 @@ export function FolderDeleteDialog({
   const deleteFolder = useDeleteFolder();
   const [busy, setBusy] = useState(false);
 
-  const openNoteId = controls?.noteId ?? null;
   const facts = useMemo(() => {
     const groupIds = new Set((groupsQuery.data ?? []).map((group) => group.id));
-    return folderDeleteFacts(indexFolders(foldersQuery.data ?? EMPTY_FOLDERS), folder, notesQuery.data ?? EMPTY_NOTES, openNoteId, (note) =>
+    return folderDeleteFacts(indexFolders(foldersQuery.data ?? EMPTY_FOLDERS), folder, notesQuery.data ?? EMPTY_NOTES, (note) =>
       noteSpaceKey(note, groupIds),
     );
-  }, [groupsQuery.data, foldersQuery.data, folder, notesQuery.data, openNoteId]);
+  }, [groupsQuery.data, foldersQuery.data, folder, notesQuery.data]);
   const body = folderDeleteBody(facts, trashQuery.data?.retentionDays, t);
 
   async function handleConfirm(): Promise<void> {
     if (busy) return;
     setBusy(true);
     const count = facts.liveNotes.length;
-    // Removing a shared folder skips the trash and deletes no notes: the open note stays usable, no navigation.
-    const containsOpen = facts.containsOpen && !facts.shared;
-    if (containsOpen && controls) controls.leavingRef.current = true;
+    // Removing a shared folder skips the trash and deletes no notes: the open notes stay usable, no navigation.
+    const leaving = facts.shared ? [] : openPages.filter((page) => facts.liveNotes.some((note) => note.id === page.noteId));
+    for (const page of leaving) page.leavingRef.current = true;
+    const goHome = () => void navigate("/", { replace: true });
     try {
       const result = await deleteFolder.mutateAsync(folder.id);
       if (facts.shared) {
@@ -70,7 +70,7 @@ export function FolderDeleteDialog({
           undoIds: result.trashedNoteIds,
           title: t("folderDialogs.deleted", { count: result.trashedNoteIds.length }),
           reopen: false,
-          reopenId: containsOpen ? openNoteId : null,
+          reopenId: leaving[0]?.noteId ?? null,
           queryClient,
           navigate,
           t,
@@ -78,12 +78,10 @@ export function FolderDeleteDialog({
       } else {
         toast({ title: t("folderDialogs.deletedEmpty") });
       }
-      if (containsOpen) void navigate("/", { replace: true });
+      leaveOpenPages(openPages, leaving, goHome);
     } catch (err) {
-      if (containsOpen && controls) {
-        if (isTerminal(controls.state)) void navigate("/", { replace: true });
-        else controls.leavingRef.current = false;
-      }
+      for (const page of leaving) if (!isTerminal(page.state)) page.leavingRef.current = false;
+      leaveOpenPages(openPages, leaving.filter((page) => isTerminal(page.state)), goHome);
       toast({ title: folderErrorMessage(t, err), variant: "destructive" });
     } finally {
       setBusy(false);

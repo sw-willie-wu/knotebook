@@ -10,7 +10,8 @@ import { isTerminal, type CollabState } from "@/collab/connection";
 import { copyText } from "@/lib/clipboard";
 import { captureRemoveContext, focusAfterRemoveLater, type RemoveContext } from "@/lib/favorite-focus";
 import { placeNoteWithUndo } from "@/lib/note-place";
-import { useNotePageControls, type OpenEditsState } from "@/lib/note-page-controls";
+import type { NotePageControls, OpenEditsState } from "@/lib/note-page-controls";
+import { findOpenNotePage, useOpenNotePages } from "@/lib/note-page-bridge";
 import { useCloseSidebarDrawer } from "@/lib/sidebar-drawer";
 import { showTrashedToast } from "@/lib/trash-undo";
 import { useIsOutlineCompact, useIsPhone } from "@/lib/layout-tiers";
@@ -57,6 +58,8 @@ export interface NoteMenuProps {
   state: CollabState;
   /** Shared with NotePage: collab `deleted` and "delete from ⋮" are two leave paths; one gate avoids double toast and navigation. Required on purpose (as is `state`) so NotePage cannot forget it; do not make it optional. */
   leavingRef: RefObject<boolean>;
+  /** The view's own exit, for when this note is gone: the menu never picks the destination. Required for the same reason as `leavingRef`. */
+  onLeave: () => void;
   onOpenEdits: () => void;
   /** Fallback focus target when the full-page version history closes. */
   triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -74,14 +77,11 @@ export interface NoteMenuProps {
 
 /**
  * Focus trap: Radix DropdownMenu is modal and fights Dialog FocusScope; `lib/clipboard.ts` `execCommand` fallback only accepts `[role="dialog"],[role="menu"]` hosts. So the copy item calls `event.preventDefault()`, awaits `copyText` while the menu still has focus, and only then closes the menu manually (`DropdownMenu` is therefore controlled).
- * Delete vs collaboration `deleted` terminal state: the server closes the initiator connection first, so `close(NOTE_DELETED)` can arrive before the DELETE response. The handler sets `leavingRef` before awaiting. On failure in a terminal state NotePage terminal effect will never fire (it is gated by `leavingRef`), so this handler must reproduce its exit (kicked -> `note.accessRevoked`, else `note.deleted`, destructive toast, navigate home). On failure otherwise, reset `leavingRef` to false so the error toast is not swallowed. Terminal state is read from `stateRef.current`, not the closure `state`, which is likely still `connected`.
- * Sidebar rows decide "the open note" from `NotePageControlsContext`, not `useActiveNote`: `activeNoteId` is set optimistically on click, before NotePage holds that note's `leavingRef`. Open note: same leave path as header; AI history opens the dialog directly without navigating (a different canonical path would re-resolve and tear down collaboration). Other note: delete only toasts; AI history navigates with `state.openEdits`, which NotePage reads and `replace`s away.
+ * Delete vs collaboration `deleted` terminal state: the server closes the initiator connection first, so `close(NOTE_DELETED)` can arrive before the DELETE response. The handler sets `leavingRef` before awaiting. On failure in a terminal state the view's terminal effect will never fire (it is gated by `leavingRef`), so this handler must reproduce its exit (kicked -> `note.accessRevoked`, else `note.deleted`, destructive toast, the view's `leave()`). On failure otherwise, reset `leavingRef` to false so the error toast is not swallowed. Terminal state is read from `stateRef.current`, not the closure `state`, which is likely still `connected`.
+ * Sidebar rows decide "the open note" from the open note views (`useOpenNotePages`), not `useActiveNote`: `activeNoteId` is set optimistically on click, before a view holds that note's `leavingRef`. Open note: same leave path as header; AI history opens the dialog directly without navigating (a different canonical path would re-resolve and tear down collaboration). Other note: delete only toasts; AI history navigates with `state.openEdits`, which NotePage reads and `replace`s away.
  */
 
-interface PageExit {
-  state: CollabState;
-  leavingRef: RefObject<boolean>;
-}
+type PageExit = Pick<NotePageControls, "state" | "leavingRef" | "leave">;
 
 interface NoteMenuCoreProps {
   note: NoteDto;
@@ -99,7 +99,7 @@ interface NoteMenuCoreProps {
   onOpenChat?: () => void;
 }
 
-export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat }: NoteMenuProps) {
+export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat }: NoteMenuProps) {
   const { presentHere } = usePresentEntry();
   return (
     <NoteMenuCore
@@ -107,7 +107,7 @@ export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, wid
       trigger="header"
       onOpenEdits={onOpenEdits}
       onPresent={presentHere}
-      page={{ state, leavingRef }}
+      page={{ state, leavingRef, leave: onLeave }}
       triggerRef={triggerRef}
       widthItems={widthItems}
       onAddTag={onAddTag}
@@ -120,21 +120,21 @@ export function NoteMenu({ note, state, leavingRef, onOpenEdits, triggerRef, wid
 
 export function SidebarNoteMenu({ note }: { note: NoteDto }) {
   const navigate = useNavigate();
-  const controls = useNotePageControls();
+  const page = findOpenNotePage(useOpenNotePages(), note.id);
   const closeDrawer = useCloseSidebarDrawer();
-  const isOpenPage = controls !== null && controls.noteId === note.id;
   const { presentHere, presentNote } = usePresentEntry();
   return (
     <NoteMenuCore
       note={note}
       trigger="sidebar"
-      onPresent={isOpenPage ? presentHere : () => presentNote(canonicalNotePath(note))}
-      page={isOpenPage ? { state: controls.state, leavingRef: controls.leavingRef } : null}
+      // Presenting in place belongs to the routed note; any other note is presented as the single note.
+      onPresent={page?.side === "first" ? presentHere : () => presentNote(canonicalNotePath(note))}
+      page={page ?? null}
       onOpenEdits={
-        isOpenPage
+        page
           ? () => {
               closeDrawer(); // close the drawer first when pressed inside it (the other-note path is closed by AppShell's pathname effect)
-              controls.openEdits();
+              page.openEdits();
             }
           : () => void navigate(canonicalNotePath(note), { state: { openEdits: true } satisfies OpenEditsState })
       }
@@ -305,12 +305,12 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
       }
       return;
     }
-    const { leavingRef } = page;
+    const { leavingRef, leave } = page;
     leavingRef.current = true;
     try {
       await deleteNote.mutateAsync(note.id);
       showTrashedToast({ notes: [note], queryClient, navigate, t, reopen: true });
-      void navigate("/", { replace: true });
+      leave();
     } catch (err) {
       const currentState = stateRef.current;
       if (currentState !== undefined && isTerminal(currentState)) {
@@ -319,7 +319,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
           title: currentState.phase === "kicked" ? t("note.accessRevoked") : t("note.deleted"),
           variant: "destructive",
         });
-        void navigate("/", { replace: true });
+        leave();
         return;
       }
       leavingRef.current = false;

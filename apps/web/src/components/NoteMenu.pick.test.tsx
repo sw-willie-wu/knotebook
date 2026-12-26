@@ -59,7 +59,7 @@ function renderMenu(): void {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <NoteMenu note={NOTE} state={{ phase: "connected", role: "owner" }} leavingRef={{ current: false }} onOpenEdits={() => {}} />
+        <NoteMenu note={NOTE} state={{ phase: "connected", role: "owner" }} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />
         <Toaster />
       </MemoryRouter>
     </QueryClientProvider>,

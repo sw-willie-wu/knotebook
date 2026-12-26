@@ -1,11 +1,10 @@
-import { lazy, useMemo, useState } from "react";
+import { lazy, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { AppShell } from "@/components/AppShell";
 import { SidebarLazyBoundary } from "@/components/sidebar/SidebarLazyBoundary";
-import { BlockAnchorContext, NO_BLOCK_ANCHOR, type BlockAnchorApi } from "@/hooks/block-anchor-context";
+import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { AppShellInertContext } from "@/lib/app-shell-inert";
-import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";
-import { NotePageBridgeContext, type NotePageBridge } from "@/lib/note-page-bridge";
+import { NotePageBridgeContext, OpenNotePagesContext, useNotePageRegistry } from "@/lib/note-page-bridge";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { readPaneNoteId, withoutPane } from "@/lib/split-pane";
 
@@ -15,9 +14,7 @@ const SecondaryNotePane = lazy(() => import("@/components/SecondaryNotePane").th
 /** Sidebar shell mounts once so list scroll and selection mode survive route changes. */
 export function AppShellLayout() {
   const [inert, setInert] = useState(false);
-  const [controls, setControls] = useState<NotePageControls | null>(null);
-  const [anchors, setAnchors] = useState<BlockAnchorApi | null>(null);
-  const bridge = useMemo<NotePageBridge>(() => ({ setControls, setAnchors }), []);
+  const { bridge, pages, firstAnchors } = useNotePageRegistry();
   const location = useLocation();
   const navigate = useNavigate();
   const phone = useIsPhone();
@@ -26,8 +23,8 @@ export function AppShellLayout() {
   return (
     <AppShellInertContext.Provider value={setInert}>
       <NotePageBridgeContext.Provider value={bridge}>
-        <NotePageControlsContext.Provider value={controls}>
-          <BlockAnchorContext.Provider value={anchors ?? NO_BLOCK_ANCHOR}>
+        <OpenNotePagesContext.Provider value={pages}>
+          <BlockAnchorContext.Provider value={firstAnchors}>
             <AppShell inert={inert}>
               {paneNoteId === null ? (
                 <Outlet />
@@ -47,7 +44,7 @@ export function AppShellLayout() {
               )}
             </AppShell>
           </BlockAnchorContext.Provider>
-        </NotePageControlsContext.Provider>
+        </OpenNotePagesContext.Provider>
       </NotePageBridgeContext.Provider>
     </AppShellInertContext.Provider>
   );
