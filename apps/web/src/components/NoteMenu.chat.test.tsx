@@ -33,7 +33,7 @@ function renderMenu(onOpenChat?: () => void) {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={["/notes/shared"]}>
-        <NoteMenu note={NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onOpenEdits={() => {}} onOpenChat={onOpenChat} />
+        <NoteMenu note={NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} onOpenChat={onOpenChat} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -81,7 +81,7 @@ describe("NoteMenu - chat", () => {
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={["/notes/shared"]}>
-          <NoteMenu note={NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onOpenEdits={() => {}} onOpenReferences={() => {}} onOpenChat={() => {}} />
+          <NoteMenu note={NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} onOpenReferences={() => {}} onOpenChat={() => {}} />
         </MemoryRouter>
       </QueryClientProvider>,
     );

@@ -4,13 +4,19 @@ import type { CollabState } from "@/collab/connection";
 // Not shared's UUID_RE: it sits in the module that imports yjs, and this file is in the entry bundle.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Deleting from the sidebar ⋮ must share NotePage's `leavingRef` / collab state (see the NoteMenu.tsx header). */
+/** The routed note is `first`; the note opened beside it is `second`. */
+export type SplitSide = "first" | "second";
+
+/** Deleting from the sidebar ⋮ must share the view's `leavingRef` / collab state (see the NoteMenu.tsx header). */
 export interface NotePageControls {
+  side: SplitSide;
   noteId: string;
   state: CollabState;
   leavingRef: RefObject<boolean>;
   openEdits: () => void;
   openReferences: () => void;
+  /** Where this view goes when its note is gone; the caller sets `leavingRef` and shows the toast. */
+  leave: () => void;
 }
 
 export const NotePageControlsContext = createContext<NotePageControls | null>(null);

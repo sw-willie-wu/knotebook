@@ -5,6 +5,7 @@ import i18n from "@/i18n";
 import { History } from "@/components/ui/icons";
 import { ReferencesProvider, useReferences, useReferencesController } from "@/lib/references-context";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
 import { REF_NOTE, referencesDto, stubReferencesFetch } from "@/test/reference-fixtures";
 import { ReferencesPanel } from "./ReferencesPanel";
 
@@ -24,11 +25,13 @@ function Host() {
   );
 }
 
-function renderPanel() {
+function renderPanel(placement: PanelPlacementMode = "auto") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <Host />
+      <PanelPlacementContext.Provider value={placement}>
+        <Host />
+      </PanelPlacementContext.Provider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByText("host-open"));
@@ -110,5 +113,26 @@ describe("ReferencesPanel", () => {
     fireEvent.click(screen.getByText("host-open"));
     await screen.findByRole("complementary", { name: "References" });
     expect(input).toHaveFocus();
+  });
+});
+
+describe("ReferencesPanel placement", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    stubLayoutTier("overlay");
+    stubReferencesFetch(referencesDto(0));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("docked at 900 px: the docked literal, none of the floating classes", async () => {
+    renderPanel("docked");
+    const panel = await screen.findByTestId("references-panel");
+    expect(panel).toHaveClass("relative", "z-30", "w-[var(--versions-panel-width)]");
+    expect(panel).not.toHaveClass("absolute", "shadow-lg", "z-20");
+  });
+
+  it("auto at 900 px: still floating", async () => {
+    renderPanel();
+    expect(await screen.findByTestId("references-panel")).toHaveClass("absolute", "z-20", "shadow-lg");
   });
 });

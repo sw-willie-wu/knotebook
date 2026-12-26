@@ -9,6 +9,8 @@ import { setPendingFileTarget } from "@/components/file-preview/pending-target";
 import { FilePreviewLayer } from "@/components/file-preview/FilePreviewLayer";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import { ActiveNoteProvider } from "@/lib/active-note";
+import { OpenNotePagesContext } from "@/lib/note-page-bridge";
+import { openNotePage } from "@/test/open-note-page";
 import { PHONE_PAGE_SCROLL_ATTR } from "@/lib/page-scroll";
 import { useSidebarTabActions } from "@/lib/sidebar-tab";
 import { stubLayoutTier, type LayoutTier } from "@/test/layout-tier";
@@ -107,7 +109,7 @@ function NoteColumnWithFileBlock() {
   );
 }
 
-/** Like `renderAt`, with the open note's block anchors above the shell, where the sidebar reads them (`AppShellLayout`). */
+/** Like `renderAt`, with the open note's view and block anchors above the shell, where the sidebar reads them (`AppShellLayout`). */
 function renderOpenNoteAt(path: string, anchors: BlockAnchorApi, children: ReactNode) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -115,9 +117,11 @@ function renderOpenNoteAt(path: string, anchors: BlockAnchorApi, children: React
         <MemoryRouter initialEntries={[path]}>
           <ActiveNoteProvider>
             <BlockAnchorContext.Provider value={anchors}>
-              <Routes>
-                <Route path="*" element={<AppShell>{children}</AppShell>} />
-              </Routes>
+              <OpenNotePagesContext.Provider value={anchors.currentNoteId === null ? [] : [openNotePage({ noteId: anchors.currentNoteId, anchors })]}>
+                <Routes>
+                  <Route path="*" element={<AppShell>{children}</AppShell>} />
+                </Routes>
+              </OpenNotePagesContext.Provider>
             </BlockAnchorContext.Provider>
           </ActiveNoteProvider>
         </MemoryRouter>

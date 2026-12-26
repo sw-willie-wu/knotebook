@@ -7,7 +7,8 @@ import type { FavoriteDto, GroupDto, NoteDto, UserDto } from "@knotebook/shared"
 import i18n from "@/i18n";
 import type { CollabState } from "@/collab/connection";
 import { ActiveNoteProvider } from "@/lib/active-note";
-import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";
+import { OpenNotePagesContext, type OpenNotePage } from "@/lib/note-page-bridge";
+import { openNotePage } from "@/test/open-note-page";
 import { SidebarTabProvider, type SidebarTab } from "@/lib/sidebar-tab";
 import { NoteList } from "@/components/NoteList";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
@@ -234,22 +235,24 @@ function LocationProbe() {
 
 interface RenderOpts {
   tab?: SidebarTab;
-  controls?: NotePageControls;
+  controls?: OpenNotePage;
+  /** A second open note view next to `controls`. */
+  second?: OpenNotePage;
   path?: string;
   outside?: ReactNode;
 }
 
-/** Stand-in for NotePage: `controls` can be swapped mid-test (the same NotePage instance changing note = the same leavingRef with a new noteId), and it gives the test a navigate. */
+/** Stand-in for the shell's list of open views: a view can be swapped mid-test (the same view changing note = the same leavingRef with a new noteId), and it gives the test a navigate. */
 interface PageHost {
-  setControls: (controls: NotePageControls) => void;
+  setControls: (controls: OpenNotePage) => void;
   navigate: NavigateFunction;
 }
 
-function ControlsHost({ initial, host, children }: { initial: NotePageControls; host: { current: PageHost | null }; children: ReactNode }) {
-  const [controls, setControls] = useState(initial);
+function ControlsHost({ initial, host, children }: { initial: readonly OpenNotePage[]; host: { current: PageHost | null }; children: ReactNode }) {
+  const [pages, setPages] = useState(initial);
   const navigate = useNavigate();
-  host.current = { setControls, navigate };
-  return <NotePageControlsContext.Provider value={controls}>{children}</NotePageControlsContext.Provider>;
+  host.current = { setControls: (controls) => setPages((previous) => previous.map((page) => (page.side === controls.side ? controls : page))), navigate };
+  return <OpenNotePagesContext.Provider value={pages}>{children}</OpenNotePagesContext.Provider>;
 }
 
 function renderShells(opts: RenderOpts = {}) {
@@ -274,7 +277,7 @@ function renderShells(opts: RenderOpts = {}) {
       <MemoryRouter initialEntries={[opts.path ?? "/"]}>
         <ActiveNoteProvider>
           {opts.controls ? (
-            <ControlsHost initial={opts.controls} host={host}>
+            <ControlsHost initial={opts.second ? [opts.controls, opts.second] : [opts.controls]} host={host}>
               {shells}
             </ControlsHost>
           ) : (
@@ -896,7 +899,7 @@ describe("SelectActionBar", () => {
   describe("the currently open note", () => {
     function controlsFor(state: CollabState) {
       const leavingRef = { current: false };
-      const controls: NotePageControls = { noteId: "p2", state, leavingRef, openEdits: () => {}, openReferences: () => {} };
+      const controls = openNotePage({ noteId: "p2", state, leavingRef });
       return { controls, leavingRef };
     }
 
@@ -995,6 +998,30 @@ describe("SelectActionBar", () => {
       await releaseP1();
       expect(await screen.findByText("Something went wrong. Please try again.", { exact: true })).toBeInTheDocument();
       expect(leavingRef.current).toBe(true);
+    });
+
+    it("two notes open and the batch holds only one: it goes last with its leavingRef set just before, then that view leaves on its own (its leave(), no navigation home); the other is untouched; one toast", async () => {
+      const server = stubServer();
+      const { controls, leavingRef } = controlsFor({ phase: "connected", role: "owner" });
+      const leave = vi.fn();
+      const other = openNotePage({ noteId: "p3", side: "second", leave: vi.fn() });
+      const leavingAt: Record<string, boolean> = {};
+      server.onRequest((key) => {
+        leavingAt[key] = leavingRef.current;
+      });
+      renderShells({ controls: { ...controls, leave }, second: other, path: "/n/tester/note-p2" });
+      await enterSelecting();
+      tick("p2", "p1");
+      fireEvent.click(barButton("Delete 2 selected items"));
+      expect(await screen.findByText("Moved 2 notes to the trash", { exact: true })).toBeInTheDocument();
+      expect(server.keys()).toEqual(["DELETE /api/notes/p1", "DELETE /api/notes/p2"]);
+      expect(leavingAt).toEqual({ "DELETE /api/notes/p1": false, "DELETE /api/notes/p2": true });
+      await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+      expect(other.leave).not.toHaveBeenCalled();
+      expect(other.leavingRef.current).toBe(false);
+      await settleTimers();
+      expect(location()).toBe("/n/tester/note-p2");
+      expect(document.querySelectorAll("li[data-swipe-direction]")).toHaveLength(1);
     });
   });
 
@@ -1551,7 +1578,7 @@ describe("SelectActionBar (folders)", () => {
   it("delete with a folder: A + p3 -> summary confirm -> DELETE folder first then note -> toast + Undo (three ids); with the open p2 inside A: leavingRef is set when sending A, navigates home, one toast", async () => {
     const server = stubServer(MY);
     const leavingRef = { current: false };
-    const controls: NotePageControls = { noteId: "p2", state: { phase: "connected", role: "owner" }, leavingRef, openEdits: () => {}, openReferences: () => {} };
+    const controls = openNotePage({ noteId: "p2", state: { phase: "connected", role: "owner" }, leavingRef });
     const leavingAt: Record<string, boolean> = {};
     server.onRequest((key) => {
       leavingAt[key] = leavingRef.current;
@@ -1590,7 +1617,7 @@ describe("SelectActionBar (folders)", () => {
     const s2 = sharedNote({ id: "s2", title: "s2" });
     const server = stubServer({ notes: [s1, s2], groups: [FG], folders: [SF] });
     const leavingRef = { current: false };
-    const controls: NotePageControls = { noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef, openEdits: () => {}, openReferences: () => {} };
+    const controls = openNotePage({ noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef });
     const leavingAt: Record<string, boolean> = {};
     server.onRequest((key) => {
       leavingAt[key] = leavingRef.current;

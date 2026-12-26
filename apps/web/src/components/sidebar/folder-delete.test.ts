@@ -12,7 +12,6 @@ const facts = (subfolders: number, notes: number, shared = false): FolderDeleteF
   subfolders,
   liveNotes: Array.from({ length: notes }, (_, i) => baseNote({ id: `n${i}`, title: `n${i}` })),
   shared,
-  containsOpen: false,
 });
 
 beforeEach(async () => {
@@ -24,7 +23,7 @@ afterEach(async () => {
 });
 
 describe("folderDeleteFacts", () => {
-  it("subfolder count excludes itself, live notes include the grandchild level, containsOpen; shared folder gets shared", () => {
+  it("subfolder count excludes itself, live notes include the grandchild level; shared folder gets shared", () => {
     const index = indexFolders([
       folderDto({ id: "A", name: "A" }),
       folderDto({ id: "A1", name: "A1", parentId: "A" }),
@@ -37,14 +36,11 @@ describe("folderDeleteFacts", () => {
       baseNote({ id: "p2", title: "p2", folderId: "A2" }),
       baseNote({ id: "out", title: "out", folderId: "S" }),
     ];
-    const a = folderDeleteFacts(index, index.byId.get("A")!, notes, "p2", spaceOf);
+    const a = folderDeleteFacts(index, index.byId.get("A")!, notes, spaceOf);
     expect(a.subfolders).toBe(2);
     expect(a.liveNotes.map((n) => n.id)).toEqual(["p1", "p2"]);
     expect(a.shared).toBe(false);
-    expect(a.containsOpen).toBe(true);
-    expect(folderDeleteFacts(index, index.byId.get("A")!, notes, "out", spaceOf).containsOpen).toBe(false);
-    expect(folderDeleteFacts(index, index.byId.get("A")!, notes, null, spaceOf).containsOpen).toBe(false);
-    expect(folderDeleteFacts(index, index.byId.get("SF")!, notes, null, spaceOf).shared).toBe(true);
+    expect(folderDeleteFacts(index, index.byId.get("SF")!, notes, spaceOf).shared).toBe(true);
   });
 });
 

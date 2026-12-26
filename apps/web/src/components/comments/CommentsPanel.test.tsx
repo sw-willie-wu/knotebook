@@ -8,6 +8,7 @@ import i18n from "@/i18n";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import { CommentsProvider, useComments, useCommentsController } from "@/lib/comments-context";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
 import {
   COMMENT_NOTE,
   NEWEST_URL,
@@ -65,14 +66,16 @@ function Host({ doc, live }: { doc: Y.Doc; live: ReturnType<typeof createLiveSou
   );
 }
 
-function renderPanel({ doc = docWithBlocks("b1"), open = "host-open" }: { doc?: Y.Doc; open?: string } = {}) {
+function renderPanel({ doc = docWithBlocks("b1"), open = "host-open", placement = "auto" }: { doc?: Y.Doc; open?: string; placement?: PanelPlacementMode } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const live = createLiveSource();
   const anchor: BlockAnchorApi = { currentNoteId: COMMENT_NOTE, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
   render(
     <QueryClientProvider client={queryClient}>
       <BlockAnchorContext.Provider value={anchor}>
-        <Host doc={doc} live={live} />
+        <PanelPlacementContext.Provider value={placement}>
+          <Host doc={doc} live={live} />
+        </PanelPlacementContext.Provider>
       </BlockAnchorContext.Provider>
     </QueryClientProvider>,
   );
@@ -651,5 +654,29 @@ describe("CommentsPanel", () => {
     n = 2;
     act(() => live.emit("synced"));
     await waitFor(() => expect(bodies()).toEqual(["comment 1", "comment 2"]));
+  });
+});
+
+describe("CommentsPanel placement", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    stubLayoutTier("overlay");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("docked at 900 px: the docked literal, none of the floating classes", async () => {
+    stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json(page([])) });
+    renderPanel({ placement: "docked" });
+    const panel = await screen.findByTestId("comments-panel");
+    expect(panel).toHaveClass("relative", "z-30", "w-[var(--versions-panel-width)]");
+    expect(panel).not.toHaveClass("absolute", "shadow-lg", "z-20");
+  });
+
+  it("auto at 900 px: still floating", async () => {
+    stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json(page([])) });
+    renderPanel();
+    expect(await screen.findByTestId("comments-panel")).toHaveClass("absolute", "z-20", "shadow-lg");
   });
 });

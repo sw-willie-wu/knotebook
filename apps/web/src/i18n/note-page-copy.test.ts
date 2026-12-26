@@ -114,7 +114,7 @@ const NOTE_PAGE_ONLY = new Set([
   "src/components/versions/use-apply-flow.ts",
   "src/components/versions/version-labels.ts",
   "src/components/wikilink/menu.ts",
-  "src/pages/NotePage.tsx",
+  "src/pages/note-view/NoteView.tsx",
 ]);
 
 function listNonTestSources(): string[] {

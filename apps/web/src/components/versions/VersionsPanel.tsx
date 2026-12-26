@@ -17,7 +17,7 @@ import { KindFilter, KindFilterEmpty } from "./KindFilter";
 import { baseLabelOrDeleted, currentSubtitle, editorsText, formatVersionTime, versionLabel } from "./version-labels";
 import { useApplyFlow } from "./use-apply-flow";
 import {
-  VERSIONS_PANEL_PLACEMENT,
+  useVersionsPanelPlacement,
   VERSIONS_PANEL_WIDTH_DEFAULT,
   VERSIONS_PANEL_WIDTH_MAX,
   VERSIONS_PANEL_WIDTH_MIN,
@@ -95,6 +95,7 @@ export function VersionsPanel({
   const list = useVersionList(id, true, kindFilter);
   const rowsRef = useRef<Array<HTMLButtonElement | null>>([]);
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
+  const placement = useVersionsPanelPlacement();
   // Same rule as the comments panel; the list has nothing to type in, so the panel itself takes focus.
   useEffect(() => {
     if (focusFromCorner()) asideRef.current?.focus({ preventScroll: true });
@@ -143,7 +144,7 @@ export function VersionsPanel({
       className={cn(
         cardSurface,
         "flex shrink-0 flex-col outline-none",
-        VERSIONS_PANEL_PLACEMENT,
+        placement,
       )}
     >
       {/* Clipping (rounding, inner scroll) lives here: the aside itself can't be overflow-hidden or the handle sticking out would be clipped */}

@@ -8,6 +8,8 @@ import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
+import { stubLayoutTier } from "@/test/layout-tier";
 import type { streamChatQuestion } from "./chat-api";
 import { ChatNotePanel } from "./ChatNotePanel";
 import { createChatStore } from "./store";
@@ -124,6 +126,7 @@ function Panel(p: PanelProps & { onSelect: (id: string) => void; onShowList: () 
 interface SetupOptions {
   initial?: string | null;
   noteId?: string;
+  placement?: PanelPlacementMode;
 }
 
 function setup(o: SetupOptions = {}) {
@@ -144,6 +147,7 @@ function setup(o: SetupOptions = {}) {
   const tree = (noteId: string, show = true, initial = o.initial ?? null) => (
     <QueryClientProvider client={queryClient}>
       <ChatHolderContext.Provider value={current}>
+        <PanelPlacementContext.Provider value={o.placement ?? "auto"}>
         <MemoryRouter initialEntries={["/notes/n"]}>
           <button type="button" data-testid="chat-bubble">
             Chat
@@ -157,6 +161,7 @@ function setup(o: SetupOptions = {}) {
           </Routes>
           <LocationProbe />
         </MemoryRouter>
+        </PanelPlacementContext.Provider>
       </ChatHolderContext.Provider>
     </QueryClientProvider>
   );
@@ -552,5 +557,21 @@ describe("ChatNotePanel: layout and running questions", () => {
     v.unmount();
     expect(v.signals[0]!.aborted).toBe(false);
     expect(v.store.getSnapshot().running?.conversationId).toBe(C1);
+  });
+});
+
+describe("ChatNotePanel: placement", () => {
+  it("docked at 900 px: the docked literal, none of the floating classes", () => {
+    stubLayoutTier("overlay");
+    setup({ initial: C1, placement: "docked" });
+    const aside = screen.getByTestId("chat-panel");
+    expect(aside).toHaveClass("relative", "z-30", "w-[var(--versions-panel-width)]");
+    expect(aside).not.toHaveClass("absolute", "shadow-lg", "z-20");
+  });
+
+  it("auto at 900 px: still floating", () => {
+    stubLayoutTier("overlay");
+    setup({ initial: C1 });
+    expect(screen.getByTestId("chat-panel")).toHaveClass("absolute", "z-20", "shadow-lg");
   });
 });
