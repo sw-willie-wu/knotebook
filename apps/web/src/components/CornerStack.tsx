@@ -13,6 +13,7 @@ import { useReferences } from "@/lib/references-context";
 import { cn } from "@/lib/utils";
 import { useVersions } from "@/lib/versions-context";
 import { tourTarget } from "@/lib/tour-targets";
+import { usePanelPlacementMode } from "@/lib/panel-placement";
 import { CORNER_STACK_BESIDE_PANEL } from "./versions/versions-panel-width";
 import { useCornerStackExpanded } from "./corner-stack-state";
 
@@ -56,6 +57,7 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
   const comments = useComments();
   const references = useReferences();
   const chat = useChatPanel();
+  const placementMode = usePanelPlacementMode();
   const bubbles = useCornerStackBubbles();
   const [, toggle] = useCornerStackExpanded();
   const { expanded } = bubbles;
@@ -86,7 +88,7 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
         data-testid="corner-stack"
         className={cn(
           "pointer-events-auto absolute bottom-[18px] right-[calc(18px+var(--bubble-gutter,var(--scrollbar-size)))] flex flex-col-reverse gap-3",
-          (versions.panelOpen || comments.panelOpen || references.panelOpen || chat.panelOpen) && CORNER_STACK_BESIDE_PANEL,
+          placementMode === "auto" && (versions.panelOpen || comments.panelOpen || references.panelOpen || chat.panelOpen) && CORNER_STACK_BESIDE_PANEL,
         )}
         style={gutter !== null && gutter > 0 ? ({ "--bubble-gutter": `${gutter}px` } as CSSProperties) : undefined}
       >

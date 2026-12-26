@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useIsOverlay } from "@/lib/layout-tiers";
+import { usePanelFloats, usePanelPlacementMode } from "@/lib/panel-placement";
 
 /** Structure as `components/sidebar-width.ts`. Range 240–560, default 320 (the pre-change `md:w-80`). The key is separate from the sidebar's (`sidebar.width`). Phones (< 640) use the full page and ignore it. */
 export const VERSIONS_PANEL_WIDTH_DEFAULT = 320;
@@ -18,8 +18,15 @@ export const VERSIONS_PANEL_WIDTH_CSS_VAR = "--versions-panel-width";
 export const VERSIONS_PANEL_PLACEMENT =
   "absolute right-0 bottom-0 top-[var(--note-header-h,0px)] z-20 w-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))] shadow-lg " +
   "xl:relative xl:inset-auto xl:z-30 xl:w-[var(--versions-panel-width)] xl:shadow-none";
+/** Docked placement: beside the note at any width, in the row like the 1280+ segment above. */
+export const VERSIONS_PANEL_PLACEMENT_DOCKED = "relative z-30 w-[var(--versions-panel-width)]";
 export const FLOATING_PANEL_PREVIEW_MARGIN = "max-xl:mr-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]";
 export const CORNER_STACK_BESIDE_PANEL = "max-xl:right-[calc(min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))_+_18px)]";
+
+/** Placement classes for the panel (and its error frame) under the current placement mode. */
+export function useVersionsPanelPlacement(): string {
+  return usePanelPlacementMode() === "docked" ? VERSIONS_PANEL_PLACEMENT_DOCKED : VERSIONS_PANEL_PLACEMENT;
+}
 
 export function clampVersionsPanelWidth(px: number): number {
   return Math.min(VERSIONS_PANEL_WIDTH_MAX, Math.max(VERSIONS_PANEL_WIDTH_MIN, Math.round(px)));
@@ -75,8 +82,8 @@ export function useSharedPanelWidth(width: number, onWidthChange: (px: number, c
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const overlay = useIsOverlay();
-  const shownWidth = overlay && renderedWidth > 0 ? Math.min(width, renderedWidth) : width;
+  const floats = usePanelFloats();
+  const shownWidth = floats && renderedWidth > 0 ? Math.min(width, renderedWidth) : width;
   const handleWidthChange = (px: number, commit: boolean) => {
     if (px >= shownWidth && px < width) return; // only the floating segment can have shownWidth < width
     onWidthChange(px, commit);

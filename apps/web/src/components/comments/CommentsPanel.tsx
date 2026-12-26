@@ -7,7 +7,7 @@ import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-st
 import { cardSurface } from "@/components/ui/card";
 import { X } from "@/components/ui/icons";
 import {
-  VERSIONS_PANEL_PLACEMENT,
+  useVersionsPanelPlacement,
   VERSIONS_PANEL_WIDTH_DEFAULT,
   VERSIONS_PANEL_WIDTH_MAX,
   VERSIONS_PANEL_WIDTH_MIN,
@@ -27,13 +27,14 @@ export function CommentsPanel({ doc, width, onWidthChange }: { doc: Y.Doc; width
     requestAnimationFrame(() => focusCornerBubble("comments-bubble"));
   };
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
+  const placement = useVersionsPanelPlacement();
   // Opened from a bubble, or from the version history panel that just unmounted (focus is then on the page). The panel also remounts on
   // every note switch while it stays open: focus that is somewhere else stays there.
   useEffect(() => {
     if (focusFromCorner()) asideRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
   }, [asideRef]);
   return (
-    <aside ref={asideRef} data-testid="comments-panel" aria-label={t("comments.title")} className={cn(cardSurface, "flex shrink-0 flex-col", VERSIONS_PANEL_PLACEMENT)}>
+    <aside ref={asideRef} data-testid="comments-panel" aria-label={t("comments.title")} className={cn(cardSurface, "flex shrink-0 flex-col", placement)}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
         <div className="flex items-center justify-between px-3 pt-3">
           <h2 className="text-sm font-semibold">{t("comments.title")}</h2>

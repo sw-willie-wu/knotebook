@@ -66,7 +66,8 @@ import { cardSurface } from "@/components/ui/card";
 import { ARTICLE_COLUMN_PADDING, ARTICLE_TEXT_INSET, articleColumn, articleColumnState } from "@/components/ui/article-column";
 import { useNoteWidth } from "@/components/note-width";
 import { cn } from "@/lib/utils";
-import { useIsOutlineCompact, useIsOverlay, useIsPhone } from "@/lib/layout-tiers";
+import { useIsOutlineCompact, useIsPhone } from "@/lib/layout-tiers";
+import { usePanelFloats, usePanelPlacementMode } from "@/lib/panel-placement";
 import { stickyTopInset, useStickyTopVar, useTierScrollAnchor } from "@/lib/page-scroll";
 import { useTableScrollHint } from "@/lib/table-scroll-hint";
 import { useTheme } from "@/theme";
@@ -631,9 +632,11 @@ export function NoteEditor({
 
   // Phones have their own entry. Outline is hidden during version preview (it maps only the live document) and when the floating version panel would cover it (768-1279). Layout is measured only when it may appear: a changed measurement re-renders this layer, once per frame while resizing.
   const outlineHeadings = useOutlineHeadings(editor);
-  const overlay = useIsOverlay();
+  const panelFloats = usePanelFloats();
+  const placementMode = usePanelPlacementMode();
   const outlineCompact = useIsOutlineCompact();
-  const outlineCanShow = !outlineCompact && !hasPreview && !(panelOpen && overlay) && outlineHeadings.length > 0;
+  const panelErrorFrame = placementMode === "docked" ? VERSIONS_ERROR_FRAME.panelDocked : VERSIONS_ERROR_FRAME.panel;
+  const outlineCanShow = !outlineCompact && !hasPreview && !(panelOpen && panelFloats) && outlineHeadings.length > 0;
   const outlineBox = useOutlineBox(outlineCanShow ? scrollEl : null, outlineCanShow ? columnEl : null);
   const showOutline = outlineCanShow && outlineBox !== null;
   // Pinning preference is site-wide; it applies only with an outline, standard width and room for a 640 column (after subtracting the panel), else it falls back to the thin line without changing the preference; it re-pins automatically when conditions return.
@@ -827,7 +830,7 @@ export function NoteEditor({
               data-testid="preview-slot"
               className={cn(
                 "min-h-0 min-w-0 flex-1 overflow-y-auto",
-                panelOpen && FLOATING_PANEL_PREVIEW_MARGIN,
+                panelOpen && placementMode === "auto" && FLOATING_PANEL_PREVIEW_MARGIN,
               )}
             >
               {previewSlot}
@@ -840,28 +843,28 @@ export function NoteEditor({
         {versionsPanelOpen && (
           // `display: contents` keeps the row container as positioning base; collapse and Esc checks recognise this node.
           <div data-versions-panel-slot="" className="contents">
-            <VersionsLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
+            <VersionsLazyBoundary noteId={noteId} errorClassName={panelErrorFrame}>
               <VersionsPanel doc={doc} width={panelWidth.width} onWidthChange={panelWidth.onChange} />
             </VersionsLazyBoundary>
           </div>
         )}
         {commentsPanelOpen && (
           <div data-comments-panel-slot="" className="contents">
-            <CommentsLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
+            <CommentsLazyBoundary noteId={noteId} errorClassName={panelErrorFrame}>
               <CommentsPanel doc={doc} width={panelWidth.width} onWidthChange={panelWidth.onChange} />
             </CommentsLazyBoundary>
           </div>
         )}
         {referencesPanelOpen && (
           <div data-references-panel-slot="" className="contents">
-            <ReferencesLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
+            <ReferencesLazyBoundary noteId={noteId} errorClassName={panelErrorFrame}>
               <ReferencesPanel width={panelWidth.width} onWidthChange={panelWidth.onChange} />
             </ReferencesLazyBoundary>
           </div>
         )}
         {chatPanelOpen && (
           <div data-chat-panel-slot="" className="contents">
-            <ChatLazyBoundary resetKey={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
+            <ChatLazyBoundary resetKey={noteId} errorClassName={panelErrorFrame}>
               <ChatNotePanel
                 noteId={noteId}
                 noteTitle={chat.noteTitle}

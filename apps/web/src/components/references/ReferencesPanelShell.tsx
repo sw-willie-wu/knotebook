@@ -6,7 +6,7 @@ import { focusFromCorner } from "@/components/corner-stack-state";
 import { cardSurface } from "@/components/ui/card";
 import { X } from "@/components/ui/icons";
 import {
-  VERSIONS_PANEL_PLACEMENT,
+  useVersionsPanelPlacement,
   VERSIONS_PANEL_WIDTH_DEFAULT,
   VERSIONS_PANEL_WIDTH_MAX,
   VERSIONS_PANEL_WIDTH_MIN,
@@ -38,6 +38,7 @@ export function ReferencesPanelShell({
     requestAnimationFrame(() => focusAfterClose());
   };
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
+  const placement = useVersionsPanelPlacement();
   // Opened from a bubble, or from a panel that just unmounted (focus is then on the page). The panel also remounts on every note switch
   // while it stays open: focus that is somewhere else stays there.
   useEffect(() => {
@@ -45,7 +46,7 @@ export function ReferencesPanelShell({
   }, [asideRef]);
 
   return (
-    <aside ref={asideRef} data-testid="references-panel" aria-label={t("references.title")} tabIndex={-1} className={cn(cardSurface, "flex shrink-0 flex-col outline-none", VERSIONS_PANEL_PLACEMENT)}>
+    <aside ref={asideRef} data-testid="references-panel" aria-label={t("references.title")} tabIndex={-1} className={cn(cardSurface, "flex shrink-0 flex-col outline-none", placement)}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
         <div className="flex items-start justify-between gap-2 px-3 pt-3">
           <div className="min-w-0">

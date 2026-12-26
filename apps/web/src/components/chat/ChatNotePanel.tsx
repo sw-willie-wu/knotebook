@@ -11,7 +11,7 @@ import { cardSurface } from "@/components/ui/card";
 import { ArrowLeft, X } from "@/components/ui/icons";
 import { Maximize } from "@/components/ui/icons-extra";
 import {
-  VERSIONS_PANEL_PLACEMENT,
+  useVersionsPanelPlacement,
   VERSIONS_PANEL_WIDTH_DEFAULT,
   VERSIONS_PANEL_WIDTH_MAX,
   VERSIONS_PANEL_WIDTH_MIN,
@@ -103,6 +103,7 @@ export function ChatNotePanel({
   // A reread that answers 404 keeps the old data next to the error, so the data can't be what decides.
   const notFound = conversationId !== null && content.error?.status === 404;
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
+  const placement = useVersionsPanelPlacement();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [listNotice, setListNotice] = useState<"notFound" | null>(null);
   // Dropped on a note or account change: the sentence names the note, and focus follows only a conversation picked or started here.
@@ -176,7 +177,7 @@ export function ChatNotePanel({
   }
 
   return (
-    <aside ref={asideRef} data-testid="chat-panel" aria-label={t("sidebar.chat")} tabIndex={-1} className={cn(cardSurface, "flex shrink-0 flex-col outline-none", VERSIONS_PANEL_PLACEMENT)}>
+    <aside ref={asideRef} data-testid="chat-panel" aria-label={t("sidebar.chat")} tabIndex={-1} className={cn(cardSurface, "flex shrink-0 flex-col outline-none", placement)}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
         <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3">
           <h2 ref={headingRef} tabIndex={-1} dir="auto" title={heading} className="min-h-5 min-w-0 flex-1 truncate text-sm font-semibold outline-none">
