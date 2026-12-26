@@ -4,7 +4,7 @@ import type { AiModelRow } from "../../src/ai/resolve.js";
 import type { AiProviderRow } from "../../src/ai/runtime.js";
 import { PING_PROMPT, PING_RESULT, PING_TOOL, runToolCheck, TOOL_CHECK_TIMEOUT_MS, toolCheckFingerprint, toolCheckState } from "../../src/ai/chat/tool-check.js";
 import { CLOSING_MESSAGE } from "../../src/ai/chat/strings.js";
-import { c, callReply, recorded, recordedStrings, startFakeUpstream, startReplay, textReply, writeSse } from "./chat-upstream-fake.js";
+import { c, callReply, CLOSING_ADDED, recorded, recordedStrings, startFakeUpstream, startReplay, textReply, writeSse } from "./chat-upstream-fake.js";
 
 const check = (baseUrl: string, timeoutMs?: number) => runToolCheck({ baseUrl, model: "m", timeoutMs });
 const rec = recordedStrings().check;
@@ -12,7 +12,7 @@ const firstBody = { model: "m", stream: true, messages: [{ role: "user", content
 const secondBody = (assistant: unknown, toolCallId: string) => ({
   model: "m",
   stream: true,
-  messages: [{ role: "user", content: rec.user }, assistant, { role: "tool", tool_call_id: toolCallId, content: rec.toolResult }, { role: "user", content: rec.closing }],
+  messages: [{ role: "user", content: rec.user }, assistant, { role: "tool", tool_call_id: toolCallId, content: rec.toolResult }, { role: "user", content: rec.closing + CLOSING_ADDED }],
 });
 
 describe("runToolCheck", () => {
@@ -30,7 +30,7 @@ describe("runToolCheck", () => {
     expect(PING_PROMPT).toBe(rec.user);
     expect([PING_TOOL]).toEqual(rec.tools);
     expect(PING_RESULT).toBe(rec.toolResult);
-    expect(CLOSING_MESSAGE).toBe(rec.closing);
+    expect(CLOSING_MESSAGE).toBe(rec.closing + CLOSING_ADDED);
   });
 
   it("text on request 1 → inconclusive, with no second request", async () => {

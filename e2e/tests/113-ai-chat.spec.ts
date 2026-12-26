@@ -220,6 +220,13 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
   await expect(chat.getByRole("region", { name: "Table", exact: true }).locator("table")).toHaveCount(1);
   await expect(chat.locator("table strong")).toHaveText("1");
   await expect(chat.locator("table code")).toHaveText("2");
+  const outerList = chat.locator("ul", { hasText: "first" });
+  const nestedList = outerList.locator("ul");
+  await expect(nestedList).toHaveCount(1);
+  expect(await outerList.evaluate((el) => parseFloat(getComputedStyle(el).paddingInlineStart))).toBeGreaterThan(0);
+  expect(await outerList.evaluate((el) => getComputedStyle(el).listStyleType)).toBe("disc");
+  const [outerBox, nestedBox] = [await outerList.boundingBox(), await nestedList.boundingBox()];
+  expect(nestedBox!.x).toBeGreaterThan(outerBox!.x);
   await expect(chat).not.toContainText("**");
   await expect(chat).not.toContainText(REASONING_MARKER);
 });
@@ -232,7 +239,7 @@ test("Copy puts the answer's text on the clipboard as written, with the bare not
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const path = `/notes/${searchNote.id}`;
   expect(copied).toBe(
-    `Found in [Harvest](${path}#b-${searchSectionId}). The whole note: [${path}](${path})\n![x](https://images.invalid/x.png)\nMore at [the guide](https://example.invalid/guide).\n\n| a | b |\n|---|---|\n| **1** | \`2\` |`,
+    `Found in [Harvest](${path}#b-${searchSectionId}). The whole note: [${path}](${path})\n![x](https://images.invalid/x.png)\nMore at [the guide](https://example.invalid/guide).\n\n| a | b |\n|---|---|\n| **1** | \`2\` |\n\n- first\n  - nested\n- second`,
   );
 });
 

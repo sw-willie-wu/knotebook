@@ -1,5 +1,5 @@
 export const CLOSING_MESSAGE =
-  "No more tools can be called for this question. Answer now using only what the tool results above contain. A section counts as read only if a `read_note_section` result above contains its text; a heading seen in an outline is not a read. For each note or section you did not read, say that you did not read it and do not describe its content.";
+  "No more tools can be called for this question. Answer now using only what the tool results above contain. A section counts as read only if a `read_note_section` result above contains its text; a heading seen in an outline is not a read. For each note or section you did not read, say that you did not read it and do not describe its content. Answer in the language and script of the user's question, unless they asked for another.";
 
 // Refusals only say what happened; how to answer is left to CLOSING_MESSAGE, so the model never sees two different "answer now" wordings.
 export const INVALID_JSON_MESSAGE = "The tool arguments were not valid JSON.";
