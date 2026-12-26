@@ -18,7 +18,19 @@
     "selectTitle": "No note selected",
     "selectDescription": "Select a note from the sidebar, or create a new one.",
     "newNote": "New note",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "ask": {
+      "title": "Talk with your knowledge base",
+      "description": "Answers draw on the notes and references you can read, and list the notes they read.",
+      "starting": "Starting a new conversation…"
+    }
+  },
+  "composer": {
+    "placeholder": "Ask a question…",
+    "send": "Send",
+    "add": "Add references",
+    "over_one": "{{count}} character over the limit",
+    "over_other": "{{count}} characters over the limit"
   },
   "sidebar": {
     "resize": "Resize sidebar",
@@ -40,6 +52,7 @@
     "newGroup": "New group",
     "newNoteIn": "New note in {{name}}",
     "newPersonalNote": "New personal note",
+    "newConversation": "New conversation",
     "tabsLabel": "Sidebar sections",
     "titleMatches_one": "{{count}} title match",
     "titleMatches_other": "{{count}} title matches",
@@ -666,6 +679,7 @@
     "conversation_limit": "You've reached the conversation limit. Delete an old conversation first.",
     "chat_reference_limit": "This conversation's references are full. Remove one before adding another.",
     "chat_reference_not_added": "Saved in your personal space's library, but not added to this conversation. Use “Pick from the space library” to add it.",
+    "chat_saved_not_started": "Saved in your personal space's library, but a new conversation couldn't be started.",
     "limit_relation": "The idle limit for a step can't be longer than the time per question.",
     "fallback": "An unexpected error occurred."
   }

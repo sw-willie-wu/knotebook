@@ -26,11 +26,6 @@ const LINK_TITLE = `Team handbook ${RUN}`;
 const PHONE_LINK_URL = `https://example.com/phone-${RUN}`;
 const PHONE_LINK_TITLE = `Phone link ${RUN}`;
 
-// As committed in apps/web/src/i18n/chat.en.json, references.en.json and en.json.
-const FILES_NOTE =
-  "Files you upload here are saved in your personal space's library. With each question, the AI provider receives each file's name, type and size, and the text extracted from any file chat reads.";
-const LINKS_NOTE =
-  "Chat doesn't open links; it only knows their address and title. The AI provider receives these addresses and titles with each question. Links you add here are saved in your personal space's library.";
 const NOT_ADDED = "Saved in your personal space's library, but not added to this conversation. Use “Pick from the space library” to add it.";
 const LINK_REUSED = "That address is already in the library, so the existing link was kept.";
 const REMOVE = "Remove reference (does not delete)";
@@ -43,6 +38,25 @@ let conversationId: string;
 
 const chatInput = (page: Page) => page.getByRole("textbox", { name: "Ask a question…", exact: true });
 const chatRegion = (page: Page) => page.getByRole("region", { name: "Chat", exact: true });
+
+// The conversation page's top bar: the title field, then the one ⋮ button whose menu holds References (N) and Delete conversation.
+const chatMore = (page: Page) =>
+  page
+    .locator("header")
+    .filter({ has: page.getByRole("textbox", { name: "Conversation title", exact: true }) })
+    .getByRole("button", { name: "More", exact: true });
+
+async function chooseFromChatMenu(page: Page, name: string): Promise<void> {
+  await chatMore(page).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+async function expectReferencesCount(page: Page, count: number): Promise<void> {
+  await chatMore(page).click();
+  await expect(page.getByRole("menuitem", { name: `References (${count})`, exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
 const referencesPanel = (page: Page) => page.getByRole("complementary", { name: "References", exact: true });
 const category = (scope: Locator, kind: "note" | "file" | "link") => scope.getByTestId(`references-category-${kind}`);
 
@@ -165,18 +179,20 @@ test("a text file uploaded in the conversation's references is read by chat, and
   await expect(chatInput(page)).toBeVisible();
   conversationId = new URL(page.url()).pathname.split("/")[2]!;
 
-  await page.getByRole("button", { name: "References (0)", exact: true }).click();
+  await chooseFromChatMenu(page, "References (0)");
   const panel = referencesPanel(page);
   const files = category(panel, "file");
   const links = category(panel, "link");
-  await expect(files.getByText(FILES_NOTE, { exact: true })).toBeVisible();
-  await expect(links.getByText(LINKS_NOTE, { exact: true })).toBeVisible();
+  await expect(files.getByText("Nothing referenced yet", { exact: true })).toBeVisible();
+  await expect(links.getByText("Nothing referenced yet", { exact: true })).toBeVisible();
+  await expect(files.getByText(/saved in your personal space/)).toHaveCount(0);
+  await expect(links.getByText(/doesn't open links/)).toHaveCount(0);
 
   const before = await settledCounts(admin.page);
   await uploadText(page, FIRST_FILE, `The ${MARKER} report is filed here.\nA second line the answer does not quote.\n`);
   await expect(listedRow(files, FIRST_FILE)).toHaveCount(1, { timeout: 20_000 });
   await expect(files.getByRole("list", { name: "Upload", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "References (1)", exact: true })).toBeVisible();
+  await expectReferencesCount(page, 1);
   await expect
     .poll(async () => {
       const counts = await extractionCounts(admin.page);
@@ -204,7 +220,7 @@ test("removing the file only takes it off the conversation; it stays in the pers
 
   await listedRow(files, FIRST_FILE).getByRole("button", { name: REMOVE, exact: true }).click();
   await expect(listed(files)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "References (0)", exact: true })).toBeVisible();
+  await expectReferencesCount(page, 0);
   expect((await libraryItems(page, "file")).map((i) => i.id)).toContain(item!.id);
   expect(await conversationItemIds(page)).toEqual([]);
 
@@ -304,18 +320,17 @@ test("a file whose text extraction failed is shown in the step list as unreadabl
   await expect(steps).not.toContainText(`Read the file “${PDF_FILE}”`);
 });
 
-test("on a phone the references sheet adds a link and shows the line under External links", async ({ browser }) => {
+test("on a phone the references sheet adds a link", async ({ browser }) => {
   test.setTimeout(120_000);
   const { context, page } = await openAs(browser, alice, { viewport: PHONE, hasTouch: true, isMobile: true });
   try {
     await page.goto(`/chat/${conversationId}`);
     await expect(chatInput(page)).toBeVisible({ timeout: 15_000 });
-    await page.getByRole("button", { name: "References (2)", exact: true }).click();
+    await chooseFromChatMenu(page, "References (2)");
     const sheet = page.getByTestId("references-sheet");
     await expect(sheet).toBeVisible();
     await expect(page.getByTestId("references-panel")).toHaveCount(0);
     const links = category(sheet, "link");
-    await expect(links.getByText(LINKS_NOTE, { exact: true })).toBeVisible();
     await expect(listed(links)).toHaveCount(1);
     await links.getByRole("button", { name: "Add link", exact: true }).click();
     await links.getByLabel("Address").fill(PHONE_LINK_URL);
@@ -324,10 +339,9 @@ test("on a phone the references sheet adds a link and shows the line under Exter
     await expect(links.getByLabel("Address")).toHaveCount(0);
     await expect(listed(links)).toHaveCount(2);
     await expect(listedRow(links, PHONE_LINK_TITLE)).toHaveCount(1);
-    await expect(links.getByText(LINKS_NOTE, { exact: true })).toBeVisible();
     await sheet.getByRole("button", { name: "Back", exact: true }).click();
     await expect(sheet).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "References (3)", exact: true })).toBeVisible();
+    await expectReferencesCount(page, 3);
   } finally {
     await context.close();
   }

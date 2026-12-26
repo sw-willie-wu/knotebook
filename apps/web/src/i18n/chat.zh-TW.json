@@ -11,9 +11,28 @@
     "delete": {
       "title": "刪除這條對話？",
       "body": "這條對話的提問與回答都會刪除；參考資料裡的筆記、檔案與連結不受影響。",
-      "confirm": "刪除"
+      "confirm": "刪除",
+      "titleMany_other": "刪除 {{count}} 條對話？",
+      "bodyMany": "這些對話的提問與回答都會刪除；參考資料裡的筆記、檔案與連結不受影響。",
+      "doneMany_other": "已刪除 {{count}} 條對話。",
+      "busySkipped_other": "{{count}} 條對話還在回答，沒有刪除。"
+    },
+    "composer": {
+      "upload": "上傳檔案",
+      "library": "從你的空間資料庫選取",
+      "link": "新增連結",
+      "notes": "選取筆記",
+      "cancelUpload": "取消上傳 {{name}}",
+      "uploadThenStart": "上傳完成後會開始一條新對話，你打的字會留著。",
+      "uploadFailed": "{{name}}：{{reason}}",
+      "added": "已加入這條對話的參考資料。"
+    },
+    "select": {
+      "selected_other": "已選 {{count}} 條",
+      "delete": "刪除"
     },
     "page": {
+      "titleLabel": "對話標題",
       "notFound": "找不到這條對話",
       "off": "這個站台沒有開啟 AI 對話",
       "referencesToggle": "參考資料（{{count}}）",
@@ -27,15 +46,10 @@
     },
     "references": {
       "subtitle": "每題開始時，對話會先看這份清單。移除只是從這條對話拿掉。",
-      "pickNotes": "從你讀得到的筆記選取",
-      "filesNote": "在這裡上傳的檔案會存進你個人的空間資料庫。每次提問時，模型供應商會收到每個檔案的名稱、類型與大小，以及對話讀取的檔案抽出的文字。",
-      "linksNote": "對話不會打開連結，只知道網址與標題。每次提問時，模型供應商會收到這些網址與標題。在這裡新增的連結會存進你個人的空間資料庫。"
+      "pickNotes": "從你讀得到的筆記選取"
     },
     "input": {
-      "placeholder": "問一個問題…",
-      "send": "送出",
       "stop": "停止",
-      "over_other": "超過上限 {{count}} 字",
       "sending": "送出中…",
       "busyIn": "〈{{title}}〉還在回答，請等它結束或到那條對話停止。"
     },

@@ -9,10 +9,12 @@ import { BackToListButton } from "@/components/BackToListButton";
 import { LazyRouteLoading } from "@/components/ErrorBoundary";
 import { NarrowTopBar } from "@/components/NarrowTopBar";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cardSurface } from "@/components/ui/card";
 import { articleColumn } from "@/components/ui/article-column";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
-import { Trash } from "@/components/ui/icons";
+import { BookMarked } from "@/components/ui/icon-book-marked";
+import { EllipsisVertical, Trash } from "@/components/ui/icons";
 import { useNoteHeaderHeight } from "@/components/versions/floating-panel";
 import { useVersionsPanelWidth } from "@/components/versions/versions-panel-width";
 import { useChatHolder } from "@/lib/chat-holder";
@@ -22,6 +24,7 @@ import { useSidebarTabActions } from "@/lib/sidebar-tab";
 import { cn } from "@/lib/utils";
 import { useConversationQuery, useConversationReferencesQuery } from "./chat-api";
 import { ChatReferencesPanelSlot, ChatReferencesSheet, useChatReferencesController } from "./ChatReferences";
+import { ConversationTitleInput } from "./ConversationTitleInput";
 import { ConversationView } from "./ConversationView";
 import { DeleteConversationDialog } from "./DeleteConversationDialog";
 import { singleLineTitle } from "./relative-title";
@@ -95,14 +98,16 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
   // A reread that answers 404 keeps the old data next to the error, so the data can't be what decides.
   const notFound = content.error?.status === 404;
   const references = useChatReferencesController(id);
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  const { onKeyDown } = useChatReferencesDismiss(references, toggleRef);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const { onKeyDown } = useChatReferencesDismiss(references, menuButtonRef);
   const panelWidth = useVersionsPanelWidth();
   const rowRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const { deleteConversation, isPending: deletePending } = useDeleteConversation();
   const [deleteFor, setDeleteFor] = useState<string | null>(null);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // The sheet and the dialog take focus themselves as the menu closes.
+  const handOffFocusRef = useRef(false);
 
   useEffect(() => {
     if (notFound) store.forgetConversation(id);
@@ -118,7 +123,6 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
 
   const title = content.data === undefined ? "" : singleLineTitle(content.data.title, t("chat.sidebar.untitled"));
   const referencesShown = references.mode !== null;
-  const deleteLabel = t("chat.sidebar.delete");
 
   return (
     <ReferencesProvider value={references}>
@@ -134,35 +138,56 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
           <header className="flex items-center gap-3 border-b border-border px-5 py-3 max-sm:gap-2 max-sm:px-3 max-sm:pt-[calc(0.75rem+env(safe-area-inset-top))]">
             <BackToListButton />
             <SidebarDrawerButton />
-            <h1 dir="auto" title={title} className="min-h-6 min-w-0 flex-1 truncate text-base font-semibold">
-              {title}
-            </h1>
-            <Button
-              ref={toggleRef}
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-pressed={referencesShown}
-              aria-expanded={referencesShown}
-              onClick={() => (referencesShown ? references.close() : references.open())}
-              className="shrink-0"
-            >
-              {referenceList.data === undefined
-                ? t("chat.page.referencesToggleLoading")
-                : t("chat.page.referencesToggle", { count: referenceList.data.length })}
-            </Button>
-            <Button
-              ref={deleteButtonRef}
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={deleteLabel}
-              title={deleteLabel}
-              onClick={() => setDeleteFor(id)}
-              className={cn("h-8 w-8 shrink-0", HEADER_ICON_HIT)}
-            >
-              <Trash aria-hidden="true" className="h-4 w-4" />
-            </Button>
+            {content.data === undefined ? (
+              <div className="flex-1" />
+            ) : (
+              <ConversationTitleInput key={id} userId={userId} conversationId={id} title={content.data.title} />
+            )}
+            <DropdownMenu phoneSheet open={menuOpen} onOpenChange={setMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button ref={menuButtonRef} type="button" variant="ghost" size="icon" aria-label={t("note.menu.label")} className={cn("shrink-0", HEADER_ICON_HIT)}>
+                  <EllipsisVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                sheetTitle={title}
+                onCloseAutoFocus={(event) => {
+                  if (!handOffFocusRef.current) return;
+                  handOffFocusRef.current = false;
+                  event.preventDefault();
+                }}
+              >
+                <DropdownMenuItem
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    handOffFocusRef.current = !referencesShown;
+                    // The panel shell takes focus on mounting only while focus is on the page, not on the item being removed.
+                    if (!referencesShown) (document.activeElement as HTMLElement | null)?.blur();
+                    setMenuOpen(false);
+                    if (referencesShown) references.close();
+                    else references.open();
+                  }}
+                >
+                  <BookMarked className="mr-2 h-4 w-4" />
+                  {referenceList.data === undefined
+                    ? t("chat.page.referencesToggleLoading")
+                    : t("chat.page.referencesToggle", { count: referenceList.data.length })}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    handOffFocusRef.current = true;
+                    setMenuOpen(false);
+                    setDeleteFor(id);
+                  }}
+                >
+                  <Trash className="mr-2 h-4 w-4" />
+                  {t("chat.sidebar.delete")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </header>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
@@ -171,10 +196,10 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
             </div>
           </div>
         </div>
-        <ChatReferencesPanelSlot conversationId={id} width={panelWidth.width} onWidthChange={panelWidth.onChange} toggleRef={toggleRef} />
+        <ChatReferencesPanelSlot conversationId={id} width={panelWidth.width} onWidthChange={panelWidth.onChange} toggleRef={menuButtonRef} />
         <HeaderHeight rowRef={rowRef} headerRef={headerRef} />
       </div>
-      <ChatReferencesSheet conversationId={id} returnFocusRef={toggleRef} />
+      <ChatReferencesSheet conversationId={id} returnFocusRef={menuButtonRef} />
       <DeleteConversationDialog
         open={deleteFor === id}
         pending={deletePending}
@@ -187,7 +212,7 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (deleteButtonRef.current?.isConnected) deleteButtonRef.current.focus();
+          if (menuButtonRef.current?.isConnected) menuButtonRef.current.focus();
         }}
       />
     </ReferencesProvider>

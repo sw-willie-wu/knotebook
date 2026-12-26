@@ -18,7 +18,19 @@
     "selectTitle": "尚未選取筆記",
     "selectDescription": "從側欄選取一篇筆記，或建立新筆記。",
     "newNote": "新增筆記",
-    "cancel": "取消"
+    "cancel": "取消",
+    "ask": {
+      "title": "和你的知識庫對話",
+      "description": "回答會從你讀得到的筆記與參考資料中查找，並列出讀過的筆記。",
+      "starting": "正在開始新對話…"
+    }
+  },
+  "composer": {
+    "placeholder": "問一個問題…",
+    "send": "送出",
+    "add": "加入參考資料",
+    "over_one": "超過上限 {{count}} 字",
+    "over_other": "超過上限 {{count}} 字"
   },
   "sidebar": {
     "resize": "調整側欄寬度",
@@ -40,6 +52,7 @@
     "newGroup": "新增群組",
     "newNoteIn": "在 {{name}} 建立筆記",
     "newPersonalNote": "新增個人筆記",
+    "newConversation": "新增對話",
     "tabsLabel": "側欄分類",
     "titleMatches_one": "標題符合 · {{count}} 篇",
     "titleMatches_other": "標題符合 · {{count}} 篇",
@@ -666,6 +679,7 @@
     "conversation_limit": "對話已達上限，請先刪除舊的對話。",
     "chat_reference_limit": "這條對話的參考資料已達上限，先移除再加。",
     "chat_reference_not_added": "已存進你個人的空間資料庫，但沒有加進這條對話；可以用「從空間資料庫選取」把它加進來。",
+    "chat_saved_not_started": "已存進你個人的空間資料庫，但無法開始新對話。",
     "limit_relation": "每步閒置時限不能比每題總時間長。",
     "fallback": "發生未預期的錯誤。"
   }

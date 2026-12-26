@@ -111,8 +111,10 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   useEffect(() => {
     if (!(autoFocus ?? placement === "page")) return;
     const input = inputRef.current;
-    if (input !== null && !input.disabled) input.focus();
-    else listRef.current?.focus();
+    if (input !== null && !input.disabled) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    } else listRef.current?.focus();
   }, [autoFocus, placement, conversationId]);
 
   const followRef = useRef(true);
@@ -196,7 +198,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
           </ol>
         )}
       </div>
-      <div className={`shrink-0 border-t border-border ${inset} py-3`}>
+      <div className={`shrink-0 ${inset} ${placement === "panel" ? "pb-3" : "pb-4"} pt-2`}>
         <ChatInput conversationId={conversationId} status={status} inputRef={inputRef} />
       </div>
     </div>
