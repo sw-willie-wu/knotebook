@@ -26,6 +26,7 @@
       "link": "新增連結",
       "notes": "選取筆記",
       "cancelUpload": "取消上傳 {{name}}",
+      "dismissUpload": "關閉 {{name}}",
       "uploadThenStart": "上傳完成後會開始一條新對話，你打的字會留著。",
       "uploadFailed": "{{name}}：{{reason}}",
       "added": "已加入這條對話的參考資料。"

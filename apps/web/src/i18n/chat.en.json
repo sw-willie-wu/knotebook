@@ -29,6 +29,7 @@
       "link": "Add a link",
       "notes": "Pick notes",
       "cancelUpload": "Cancel uploading {{name}}",
+      "dismissUpload": "Dismiss: {{name}}",
       "uploadThenStart": "A new conversation opens when the upload finishes. What you typed stays.",
       "uploadFailed": "{{name}}: {{reason}}",
       "added": "Added to this conversation's references."
