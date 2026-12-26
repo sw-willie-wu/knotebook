@@ -36,7 +36,7 @@ export const commentAuthorSchema = z.object({ handle: z.string(), agentLabel: z.
 
 export const commentForModelSchema = z.object({
   id: z.string(),
-  author: commentAuthorSchema.describe("Who wrote it; `agentLabel` is set when one of their agents did."),
+  author: commentAuthorSchema.describe("Who wrote it; `agentLabel` is set when one of their agents did. `handle` is \"\" when that person's account has been deleted."),
   createdAt: z.string(),
   editedAt: z.string().nullable(),
   replyToId: z.string().nullable().describe("The comment this one answers; it may have been deleted since."),
