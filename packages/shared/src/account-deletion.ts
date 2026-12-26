@@ -26,7 +26,7 @@ export interface AccountDeletionPreviewLibraryItem {
   name: string;
   /** Null for a file. */
   url: string | null;
-  /** Null for a link. */
+  /** Bytes; null for a link. */
   size: number | null;
   /** References from notes the person doesn't own. */
   referencedBy: number;
@@ -41,6 +41,7 @@ export interface AccountDeletionPreviewDto {
   notes: AccountDeletionPreviewNote[];
   folders: AccountDeletionPreviewFolder[];
   library: AccountDeletionPreviewLibraryItem[];
+  /** The person's rows on notes they don't own, which stay without an author. */
   anonymised: { comments: number; aiEdits: number; referenceEvents: number };
   removed: {
     sharedWithUser: number;

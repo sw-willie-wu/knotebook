@@ -21,19 +21,14 @@ import { demoteSiteAdminInTx } from "../auth/tx/admin-demote.js";
 import { readAvatarRefs } from "../avatars/read.js";
 import { readDeletePreview } from "../auth/delete-user-preview.js";
 import { deleteUserInTx } from "../auth/tx/delete-user.js";
-import { fallbackGroupFolderName } from "../folders/names.js";
 import { sendStorageQuotaExceeded } from "../http/errors.js";
 import { StorageQuotaExceeded } from "../storage/tx/quota.js";
 import { quotaErrorDetail } from "../storage/usage.js";
 import { deleteUploadFiles } from "../uploads/service.js";
 import { notes } from "../db/schema.js";
 
-const decisionSchema = z.enum(["transfer", "delete"]);
-const decisionMapSchema = z.object({ default: decisionSchema, overrides: z.record(z.string(), decisionSchema) }).strict();
-// Every group of items carries a mandatory `default`, so a body can't leave anything undecided; ids it doesn't list (items that appeared after the preview) fall under it.
-const deleteUserBodySchema = z
-  .object({ transferTo: z.string().nullable(), notes: decisionMapSchema, folders: decisionMapSchema, library: decisionSchema })
-  .strict();
+const choicesSchema = z.object({ keep: z.array(z.string()), delete: z.array(z.string()) }).strict();
+const deleteUserBodySchema = z.object({ notes: choicesSchema, folders: choicesSchema, library: choicesSchema }).strict();
 
 const assignPlanSchema = z.object({ planId: z.string() }).strict();
 
@@ -179,7 +174,7 @@ export function adminUsersRoutes(deps: AdminUsersRouteDeps) {
     app.get("/api/admin/users/:id/deletion", { preHandler: app.requireAdmin }, async (request, reply) => {
       const { id: rawId } = request.params as { id: string };
       if (!UUID_RE.test(rawId)) return sendError(reply, 404, "user_not_found", "No user with that id.");
-      const preview = await readDeletePreview(deps.db, rawId.toLowerCase());
+      const preview = await readDeletePreview(deps.db, rawId.toLowerCase(), request.user!.id);
       if (!preview) return sendError(reply, 404, "user_not_found", "No user with that id.");
       if (!preview.user.disabled) return sendError(reply, 409, "user_not_disabled", "Disable the account before deleting it.");
       return preview;
@@ -195,25 +190,19 @@ export function adminUsersRoutes(deps: AdminUsersRouteDeps) {
       const parsed = deleteUserBodySchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", "Invalid request body.");
       const body = parsed.data;
-      // Non-UUID ids would reach PG as 22P02 (a 500); keys are lowercased because the decisions are looked up by the DB's lowercase ids.
-      const lower = (map: typeof body.notes): { default: "transfer" | "delete"; overrides: Record<string, "transfer" | "delete"> } => ({
-        default: map.default,
-        overrides: Object.fromEntries(Object.entries(map.overrides).filter(([k]) => UUID_RE.test(k)).map(([k, v]) => [k.toLowerCase(), v])),
-      });
-      if (body.transferTo !== null && !UUID_RE.test(body.transferTo)) return sendError(reply, 400, "invalid_recipient", "The recipient must be another enabled account.");
+      const lower = (c: typeof body.notes) => ({ keep: c.keep.map(s => s.toLowerCase()), delete: c.delete.map(s => s.toLowerCase()) });
       const input = {
         targetId: id,
         by: request.user!.id,
-        transferTo: body.transferTo === null ? null : body.transferTo.toLowerCase(),
         notes: lower(body.notes),
         folders: lower(body.folders),
-        library: body.library,
-        fallbackFolderName: fallbackGroupFolderName(request.headers["accept-language"]),
+        library: lower(body.library),
         lockTimeoutMs: deps.storageLockTimeoutMs,
       };
 
       const live = await deps.db.select({ id: notes.id }).from(notes).where(and(eq(notes.ownerId, id), isNull(notes.deletedAt)));
-      const gated = live.map(r => r.id).filter(noteId => (input.notes.overrides[noteId] ?? input.notes.default) === "delete");
+      const toDelete = new Set(input.notes.delete);
+      const gated = live.map(r => r.id).filter(noteId => toDelete.has(noteId));
       const settled = await Promise.allSettled(gated.map(noteId => deps.collabHooks.beforeNoteDeleted(noteId)));
       const gates = settled.flatMap(s => (s.status === "fulfilled" ? [s.value] : []));
       const releaseAll = (): void => {
@@ -238,9 +227,9 @@ export function adminUsersRoutes(deps: AdminUsersRouteDeps) {
 
       deps.gate.invalidate(id);
       deps.collabHooks.onUserRevoked(id);
-      if (out.transferredNoteIds.length > 0) deps.versions.relocated(out.transferredNoteIds);
+      if (out.keptNoteIds.length > 0) deps.versions.relocated(out.keptNoteIds);
       await deleteUploadFiles(deps.uploadsDir, out.fileIds, request.log);
-      request.log.info({ userId: request.user!.id, targetUserId: id, transferred: out.transferredNoteIds.length, deleted: out.deletedNoteIds.length }, "刪除帳號");
+      request.log.info({ userId: request.user!.id, targetUserId: id, kept: out.keptNoteIds.length, deleted: out.deletedNoteIds.length }, "刪除帳號");
       return reply.code(204).send();
     });
 

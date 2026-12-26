@@ -10,11 +10,11 @@
  * in the schema, the file holding `trashNotesInTx` / `restoreNotesInTx`, the trash list query (including DTO mapping) and MCP
  * `list_trash` (outputSchema and DTO mapping), with registered counts.
  * trash_folder_path guard: the `trashFolderPath:` / `trash_folder_path` literals may appear only in the schema, `notes/tx/trash.ts`,
- * `folders/tx/delete-folder.ts`, `groups/tx/delete-group.ts` and the trash list query, with registered counts (a separate table from the
+ * `folders/tx/delete-folder.ts`, `groups/tx/delete-group.ts`, `auth/tx/delete-user.ts` and the trash list query, with registered counts (a separate table from the
  * deleted_at guard).
  * folders guard: files that write the `folders` table (`.update|insert|delete(folders)`, SQL literals `update folders` / `delete from
  * folders` / `insert into folders`, also the quoted identifier `"folders"` and the `sql` template `${folders}`) may only be inside
- * `folders/tx/*.ts` and `groups/tx/delete-group.ts`. `notes/tx/trash.ts` is not listed because restore goes through
+ * `folders/tx/*.ts`, `groups/tx/delete-group.ts` and `auth/tx/delete-user.ts`. `notes/tx/trash.ts` is not listed because restore goes through
  * `folders/tx/ensure-path.ts`; add it back if trash.ts ever writes directly.
  * note_placements guard: same form for the `note_placements` table (including `"note_placements"` and `${notePlacements}`); files may
  * only be inside `folders/tx/*.ts`. This and the folders guard compare file sets only and record no counts.
@@ -92,9 +92,9 @@ type Disposition = { excludes?: number; trashOnly?: number; includes?: number; w
 const REGISTRY: Record<string, Disposition> = {
   "ai/chat/executor.ts": { excludes: 1 },
   // Preview lists every note the account owns, trashed ones flagged.
-  "auth/delete-user-preview.ts": { includes: 2, why: "the admin decides about trashed notes too" },
-  // Lock, upload sizes and the two recipient-owned subselects include trashed notes; write: the ownership transfer.
-  "auth/tx/delete-user.ts": { includes: 4, write: 1, why: "an account can only be deleted once nothing it owns is left, trashed notes included" },
+  "auth/delete-user-preview.ts": { includes: 6, why: "the admin decides about trashed notes too" },
+  // includes: the lock-read of every note the account owns; write: moving a kept note to the admin.
+  "auth/tx/delete-user.ts": { includes: 1, write: 1, why: "an account can only be deleted once nothing it owns is left, trashed notes included" },
   "routes/admin-users.ts": { excludes: 1 },
   "collab/server.ts": { includes: 1, why: "last-edited stamp is written even for a trashed note" },
   "collab/store.ts": { includes: 1, why: "links_clock clamp on load, unrelated to whether the note is live" },
@@ -206,6 +206,7 @@ const DELETED_AT_WRITERS: Record<string, number> = {
 /** Values are hit counts. */
 const TRASH_FOLDER_PATH_WRITE = /trashFolderPath:|trash_folder_path/gi;
 const TRASH_FOLDER_PATH_WRITERS: Record<string, number> = {
+  "auth/tx/delete-user.ts": 2, // kept trashed notes: the rebuilt path of a deleted folder, or the new top-level name prepended to the snapshot
   "db/schema.ts": 3, // column definition (key, column name), CHECK name notes_trash_folder_path_chk
   "folders/tx/delete-folder.ts": 1, // folder delete refreshes the snapshot of the subtree's trashed notes
   "groups/tx/delete-group.ts": 1, // transfer: prepends the new top-level name to the snapshot
@@ -242,7 +243,7 @@ describe("trash structure guard (#181)", () => {
     expect(hits(DELETED_AT_WRITE)).toEqual(DELETED_AT_WRITERS);
   });
 
-  it("trash_folder_path literals appear only in five files, counts frozen", () => {
+  it("trash_folder_path literals appear only in six files, counts frozen", () => {
     expect(hits(TRASH_FOLDER_PATH_WRITE)).toEqual(TRASH_FOLDER_PATH_WRITERS);
   });
 

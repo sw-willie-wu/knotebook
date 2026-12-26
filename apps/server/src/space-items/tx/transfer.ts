@@ -3,7 +3,9 @@ import type { Tx } from "../../db/tx.js";
 import { noteReferenceEvents, noteReferences, spaceItems } from "../../db/schema.js";
 import { findSpaceLinkInTx } from "./links.js";
 
-/** The caller holds the source space's row FOR UPDATE (group row, or the owner's `users` row) and the recipient's space lock; the recipient's links are only read through `findSpaceLinkInTx`, a transfer never creates one. */
+/**
+ * The caller holds the source space's row (the group row FOR UPDATE, or the owner's `users` row FOR NO KEY UPDATE, which doesn't block an insert's KEY SHARE: safe because library
+ * inserts into a personal space come through the note row lock or the owner's own session, and a deleted account is disabled) and the recipient's space lock; the recipient's links are only read through `findSpaceLinkInTx`, a transfer never creates one. */
 export async function mergeAndMoveSpaceItemsInTx(tx: Tx, source: { groupId: string } | { ownerId: string }, recipientId: string): Promise<void> {
   const from = () => ("groupId" in source ? eq(spaceItems.groupId, source.groupId) : eq(spaceItems.ownerId, source.ownerId));
   const groupLinks = await tx

@@ -64,7 +64,7 @@ export async function moveNoteToGroup(
     if (isNoteFolderSpaceViolation(err) || foreignKeyViolationConstraint(err) === "notes_folder_fk") {
       return { kind: "aborted", err: new TxAbort(404, "folder_not_found", FOLDER_NOT_FOUND_MESSAGE) };
     }
-    // Defence in depth: the group's KEY SHARE is held. Only a hard-deleted mover account (`uploads.charged_to_id` FK; no such path in `src/`) could hit an FK here; both map to `group_not_found`.
+    // Defence in depth: the group's KEY SHARE is held. Only the mover's account being deleted while this runs (`uploads.charged_to_id` FK; #73, disabled after this request was authorized) could hit an FK here; both map to `group_not_found`.
     if (isForeignKeyViolation(err)) return { kind: "group_not_found" };
     if (isRetryableTxError(err)) return { kind: "busy" };
     throw err;

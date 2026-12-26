@@ -1,59 +1,59 @@
 /**
- * Hard-deletes a disabled account (#73) after settling everything it owns. `notes.owner_id` and `space_items.owner_id` are RESTRICT, so every note and library item is
- * transferred or deleted first; everything else bound to the user is removed by the `users` row's ON DELETE CASCADE / SET NULL (see docs/known-limitations/accounts.md for the audit).
- * Lock order: target `users` row (NO KEY UPDATE, like disable/enable) → recipient `users` row (KEY SHARE) → groups the user belongs to (by id) → folder structure locks (by key) →
- * the user's folders and notes (by id) → library items (by id) → recipient's quota lock; the same order as the group transfer. The recipient's row stays KEY SHARE locked until
- * commit, so a concurrent delete or disable-then-delete of the recipient waits (a plain disable only needs `disabled_at`, which is re-read after the lock).
- * Every decision is explicit: `default` covers anything not listed, including items that appeared after the admin's preview. Rejection writes nothing.
+ * Hard-deletes a disabled account (#73). `notes.owner_id` and `space_items.owner_id` are RESTRICT, so every note and library item is kept (moved to the
+ * caller) or deleted first; the rest bound to the user goes with the `users` row's ON DELETE CASCADE / SET NULL.
+ * Lock order: target and caller `users` rows (NO KEY UPDATE, id order, like demote and disable) → the target's groups (by id) → both personal folder
+ * structure locks → the target's folders, notes and library items (FOR UPDATE, by id) → the caller's space lock; the same order as the group transfer.
+ * A row that becomes the target's after these locks is either serialised behind them (a group transfer to the target waits on `lockGroup` and then finds
+ * no admin membership; a note-path library upload waits on the note row) or makes the final `DELETE users` fail with 23503.
+ * The id lists must name exactly what the account owns once locked, or nothing is written (409 `deletion_preview_stale`).
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { AccountDeletionChoices } from "@knotebook/shared";
 import type { Tx } from "../../db/tx.js";
-import { folders, groupMembers, groupRoles, groups, noteShares, notes, spaceItems, uploads, userAvatars, users } from "../../db/schema.js";
+import { folders, groupMembers, groupRoles, groups, noteShares, notes, spaceItems, userAvatars, users } from "../../db/schema.js";
 import { folderNameWithSuffix, normalizeFolderNameLoose } from "../../folders/names.js";
 import { lockFolderSpacesInTx } from "../../folders/tx/lock.js";
 import { createSystemTopFolderInTx } from "../../folders/tx/system-top.js";
-import { countAdmins, lockGroup } from "../../groups/queries.js";
+import { countAdmins } from "../../groups/queries.js";
 import type { GroupTestHook } from "../../groups/test-hook.js";
 import { TxAbort } from "../../http/tx-abort.js";
 import { userNotePath } from "../../notes/redirects.js";
 import { deleteNotesInTx } from "../../notes/tx/delete-notes.js";
 import { recordRedirectsInTx } from "../../notes/tx/redirects.js";
+import { clearPendingVersionStateInTx } from "../../notes/tx/versions.js";
 import { writeSlugInTx } from "../../notes/tx/write-slug.js";
 import { mergeAndMoveSpaceItemsInTx } from "../../space-items/tx/transfer.js";
-import { sumSpaceFileBytesSql } from "../../storage/space.js";
-import { assertSpaceRoomInTx, lockSpaceInTx } from "../../storage/tx/quota.js";
+import { lockSpaceInTx } from "../../storage/tx/quota.js";
 import { moveNoteTagsInTx } from "../../tags/tx/space-change.js";
-
-export type ItemDecision = "transfer" | "delete";
-export interface DecisionMap { default: ItemDecision; overrides: Readonly<Record<string, ItemDecision>> }
 
 export interface DeleteUserInput {
   /** Lowercased uuid. */
   targetId: string;
+  /** The site admin performing the deletion; receives everything kept. */
   by: string;
-  /** Lowercased uuid, or null when everything is deleted. */
-  transferTo: string | null;
-  notes: DecisionMap;
-  folders: DecisionMap;
-  library: ItemDecision;
-  /** Used when the target's display name has no usable characters. */
-  fallbackFolderName: string;
+  /** Lowercased ids; an id listed twice, or in both lists, makes the request stale. */
+  notes: AccountDeletionChoices;
+  folders: AccountDeletionChoices;
+  library: AccountDeletionChoices;
   lockTimeoutMs: number;
 }
 
 export interface DeleteUserResult {
-  transferredNoteIds: string[];
+  targetHandle: string;
+  callerHandle: string;
+  keptNoteIds: string[];
   deletedNoteIds: string[];
+  folders: { kept: number; deleted: number };
+  library: { kept: number; deleted: number };
+  topFolderId: string | null;
   /** Files to unlink after commit: note uploads, library files and avatar originals. */
   fileIds: string[];
 }
 
 export const NOT_DISABLED_MESSAGE = "Disable the account before deleting it.";
-export const INVALID_RECIPIENT_MESSAGE = "The recipient must be another enabled account.";
-export const RECIPIENT_REQUIRED_MESSAGE = "Choose an account to receive the transferred items.";
+export const DELETION_PREVIEW_STALE_MESSAGE = "What the account owns changed. Review the list again.";
 
 const CHUNK = 5000;
-const decide = (map: DecisionMap, id: string): ItemDecision => map.overrides[id] ?? map.default;
 
 function chunks<T>(list: readonly T[]): T[][] {
   const out: T[][] = [];
@@ -61,9 +61,9 @@ function chunks<T>(list: readonly T[]): T[][] {
   return out;
 }
 
-/** Shallowest first, so a folder's parent has moved before it does. */
-function foldersByDepth<T extends { id: string; parentId: string | null }>(rows: readonly T[]): T[] {
-  const byId = new Map(rows.map(r => [r.id, r]));
+/** Shallowest first, so a folder's parent has moved before it does. Depth in the whole `tree`, so a folder that was already at the root claims its name before one lifted out of a deleted folder. */
+function foldersByDepth<T extends { id: string; parentId: string | null }>(rows: readonly T[], tree: readonly T[]): T[] {
+  const byId = new Map(tree.map(r => [r.id, r]));
   const depth = (r: T): number => {
     let d = 0;
     for (let p = r.parentId === null ? undefined : byId.get(r.parentId); p; p = p.parentId === null ? undefined : byId.get(p.parentId)) d++;
@@ -72,19 +72,23 @@ function foldersByDepth<T extends { id: string; parentId: string | null }>(rows:
   return rows.map(r => ({ r, d: depth(r) })).sort((a, b) => a.d - b.d || (a.r.id < b.r.id ? -1 : 1)).map(x => x.r);
 }
 
+function sameIds(found: readonly { id: string }[], choices: AccountDeletionChoices): boolean {
+  const listed = new Set([...choices.keep, ...choices.delete]);
+  return listed.size === choices.keep.length + choices.delete.length && listed.size === found.length && found.every(r => listed.has(r.id));
+}
+
 export async function deleteUserInTx(tx: Tx, input: DeleteUserInput, hook?: GroupTestHook): Promise<DeleteUserResult> {
-  const [target] = await tx
-    .select({ id: users.id, handle: users.handle, displayName: users.displayName, disabledAt: users.disabledAt })
+  const locked = await tx
+    .select({ id: users.id, handle: users.handle, displayName: users.displayName, disabledAt: users.disabledAt, isAdmin: users.isAdmin })
     .from(users)
-    .where(eq(users.id, input.targetId))
+    .where(inArray(users.id, [input.targetId, input.by]))
+    .orderBy(asc(users.id))
     .for("no key update");
+  const target = locked.find(u => u.id === input.targetId);
+  const caller = locked.find(u => u.id === input.by);
   if (!target) throw new TxAbort(404, "user_not_found", "No user with that id.");
   if (target.disabledAt === null) throw new TxAbort(409, "user_not_disabled", NOT_DISABLED_MESSAGE);
-
-  if (input.transferTo !== null) {
-    const [recipient] = await tx.select({ id: users.id, disabledAt: users.disabledAt }).from(users).where(eq(users.id, input.transferTo)).for("key share");
-    if (!recipient || recipient.disabledAt !== null || recipient.id === target.id) throw new TxAbort(400, "invalid_recipient", INVALID_RECIPIENT_MESSAGE);
-  }
+  if (!caller || caller.disabledAt !== null || !caller.isAdmin) throw new TxAbort(403, "forbidden", "Only site admins can do this.");
 
   // Memberships go with the user row, so a group left without a built-in admin would be unmanageable; locked before counting, as every membership change does.
   const memberships = await tx
@@ -94,7 +98,9 @@ export async function deleteUserInTx(tx: Tx, input: DeleteUserInput, hook?: Grou
     .where(eq(groupMembers.userId, target.id))
     .orderBy(asc(groupMembers.groupId));
   for (const m of memberships) {
-    if (!(await lockGroup(tx, m.groupId))) continue;
+    // NO KEY UPDATE, not lockGroup's FOR UPDATE: it still excludes membership and role changes (they take lockGroup) while the group's note writes (KEY SHARE) go on during a long deletion.
+    const [g] = await tx.select({ id: groups.id }).from(groups).where(eq(groups.id, m.groupId)).for("no key update");
+    if (!g) continue;
     const [mine] = await tx
       .select({ builtin: groupRoles.builtin })
       .from(groupMembers)
@@ -106,121 +112,150 @@ export async function deleteUserInTx(tx: Tx, input: DeleteUserInput, hook?: Grou
   }
   await hook?.("user-delete-locked", {});
 
-  const spaces = [{ kind: "personal", ownerId: target.id } as const, ...(input.transferTo !== null ? [{ kind: "personal", ownerId: input.transferTo } as const] : [])];
-  await lockFolderSpacesInTx(tx, spaces, { lockTimeoutMs: input.lockTimeoutMs, ...(hook ? { hook } : {}), hookCtx: {} });
+  const spaceOpts = { lockTimeoutMs: input.lockTimeoutMs, ...(hook ? { hook } : {}), hookCtx: {} };
+  await lockFolderSpacesInTx(tx, [{ kind: "personal", ownerId: target.id }, { kind: "personal", ownerId: caller.id }], spaceOpts);
 
   const ownFolders = await tx
-    .select({ id: folders.id, parentId: folders.parentId, name: folders.name })
+    // lower() as the database computes it: the sibling-name index uses it, and JS case mapping differs for a few characters.
+    .select({ id: folders.id, parentId: folders.parentId, name: folders.name, nameKey: sql<string>`lower(${folders.name})` })
     .from(folders)
     .where(and(eq(folders.kind, "personal"), eq(folders.ownerId, target.id)))
     .orderBy(asc(folders.id))
     .for("update");
   const ownNotes = await tx
-    .select({ id: notes.id, slug: notes.slug, folderId: notes.folderId, trashed: sql<boolean>`${notes.deletedAt} is not null` })
+    .select({
+      id: notes.id,
+      slug: notes.slug,
+      folderId: notes.folderId,
+      trashed: sql<boolean>`${notes.deletedAt} is not null`,
+      hasSnapshot: sql<boolean>`coalesce(jsonb_typeof(${notes.trashFolderPath}) = 'array' and jsonb_array_length(${notes.trashFolderPath}) > 0, false)`,
+    })
     .from(notes)
     .where(eq(notes.ownerId, target.id))
     .orderBy(asc(notes.id))
     .for("update");
   const items = await tx
-    .select({ id: spaceItems.id, kind: spaceItems.kind })
+    .select({ id: spaceItems.id })
     .from(spaceItems)
     .where(eq(spaceItems.ownerId, target.id))
     .orderBy(asc(spaceItems.id))
     .for("update");
 
-  const moving = ownNotes.filter(n => decide(input.notes, n.id) === "transfer");
-  const dropping = ownNotes.filter(n => decide(input.notes, n.id) === "delete");
-  const keptFolders = ownFolders.filter(f => decide(input.folders, f.id) === "transfer");
-  const libraryMoves = input.library === "transfer" && items.length > 0;
-  const recipientId = input.transferTo;
-  if (recipientId === null && (moving.length > 0 || keptFolders.length > 0 || libraryMoves)) throw new TxAbort(400, "recipient_required", RECIPIENT_REQUIRED_MESSAGE);
-
-  const fileIds: string[] = [];
-  if (recipientId !== null) {
-    const recipient = { kind: "user", id: recipientId } as const;
-    const spaceOpts = { lockTimeoutMs: input.lockTimeoutMs, ...(hook ? { hook } : {}), hookCtx: {} };
-    // The notes are locked FOR UPDATE, which blocks uploads (they take KEY SHARE on the note), so these sums are final.
-    const sized = await tx
-      .select({ noteId: uploads.noteId, bytes: sql<string>`sum(${uploads.size})::bigint` })
-      .from(uploads)
-      .innerJoin(notes, eq(notes.id, uploads.noteId))
-      .where(eq(notes.ownerId, target.id))
-      .groupBy(uploads.noteId);
-    const movingIds = new Set(moving.map(n => n.id));
-    let incoming = sized.reduce((sum, r) => sum + (movingIds.has(r.noteId) ? Number(r.bytes) : 0), 0);
-    if (libraryMoves) {
-      const [files] = await tx.select({ bytes: sumSpaceFileBytesSql({ kind: "user", id: target.id }) }).from(users).where(eq(users.id, target.id));
-      incoming += files?.bytes ?? 0;
-    }
-    await assertSpaceRoomInTx(tx, recipient, incoming, spaceOpts);
-    // `assertSpaceRoomInTx` only locks when something is incoming; merging a same-URL link must still exclude a concurrent add of it.
-    if (!(incoming > 0)) await lockSpaceInTx(tx, recipient, spaceOpts);
-    if (libraryMoves) await mergeAndMoveSpaceItemsInTx(tx, { ownerId: target.id }, recipientId);
+  if (!sameIds(ownNotes, input.notes) || !sameIds(ownFolders, input.folders) || !sameIds(items, input.library)) {
+    throw new TxAbort(409, "deletion_preview_stale", DELETION_PREVIEW_STALE_MESSAGE);
   }
-  if (input.library === "delete" && items.length > 0) {
-    const removed = await tx.delete(spaceItems).where(eq(spaceItems.ownerId, target.id)).returning({ id: spaceItems.id, kind: spaceItems.kind });
+
+  // Taken even with nothing incoming: the link merge must exclude a concurrent add of the same URL to the caller's library. No room check: the deletion is never refused for space.
+  await lockSpaceInTx(tx, { kind: "user", id: caller.id }, spaceOpts);
+
+  const keepNote = new Set(input.notes.keep);
+  const keepFolder = new Set(input.folders.keep);
+  const keepItem = new Set(input.library.keep);
+  const keptNotes = ownNotes.filter(n => keepNote.has(n.id));
+  const deletedNotes = ownNotes.filter(n => !keepNote.has(n.id));
+  const keptFolders = ownFolders.filter(f => keepFolder.has(f.id));
+  const deletedItemIds = items.filter(i => !keepItem.has(i.id)).map(i => i.id);
+  const fileIds: string[] = [];
+
+  // Before the move: once moved, these would be the caller's items and be merged or kept with the rest.
+  if (deletedItemIds.length > 0) {
+    const removed = await tx
+      .delete(spaceItems)
+      .where(and(sql`${spaceItems.id} = any(${sql.param(deletedItemIds)}::uuid[])`, eq(spaceItems.ownerId, target.id)))
+      .returning({ id: spaceItems.id, kind: spaceItems.kind });
     fileIds.push(...removed.filter(i => i.kind === "file").map(i => i.id));
   }
+  if (deletedItemIds.length < items.length) await mergeAndMoveSpaceItemsInTx(tx, { ownerId: target.id }, caller.id);
 
-  for (const part of chunks(dropping.map(n => n.id))) fileIds.push(...(await deleteNotesInTx(tx, part)));
+  for (const part of chunks(deletedNotes.map(n => n.id))) fileIds.push(...(await deleteNotesInTx(tx, part)));
 
-  if (recipientId !== null && (moving.length > 0 || keptFolders.length > 0)) {
-    const keptIds = new Set(keptFolders.map(f => f.id));
-    // A kept folder under a deleted one is rescued into the same new top folder as the kept roots.
-    const underTop = keptFolders.filter(f => f.parentId === null || !keptIds.has(f.parentId));
-    const strandedNotes = moving.filter(n => n.folderId !== null && !n.trashed && !keptIds.has(n.folderId));
-    let top: { id: string; name: string } | null = null;
-    if (underTop.length > 0 || strandedNotes.length > 0) {
-      top = await createSystemTopFolderInTx(tx, { ownerId: recipientId, baseName: normalizeFolderNameLoose(target.displayName, input.fallbackFolderName), by: input.by });
-    }
+  let top: { id: string; name: string } | null = null;
+  if (keptNotes.length > 0 || keptFolders.length > 0) {
+    top = await createSystemTopFolderInTx(tx, { ownerId: caller.id, baseName: normalizeFolderNameLoose(target.displayName, target.handle), by: caller.id });
+    const topId = top.id;
+    const topName = top.name;
+
+    const placement = new Map<string, { parentId: string; name: string }>();
     const taken = new Set<string>();
-    const placement = new Map<string, { parentId: string | null; name: string }>();
-    for (const f of keptFolders) {
-      if (top !== null && underTop.includes(f)) {
-        let name = f.name;
-        for (let n = 2; taken.has(name.toLowerCase()); n++) name = folderNameWithSuffix(f.name, n);
-        taken.add(name.toLowerCase());
-        placement.set(f.id, { parentId: top.id, name });
-      } else {
+    for (const f of foldersByDepth(keptFolders, ownFolders)) {
+      if (f.parentId !== null && keepFolder.has(f.parentId)) {
         placement.set(f.id, { parentId: f.parentId, name: f.name });
+        continue;
       }
+      let name = f.name;
+      let key = f.nameKey;
+      for (let n = 2; taken.has(key); n++) {
+        name = folderNameWithSuffix(f.name, n);
+        key = (await tx.execute<{ k: string }>(sql`select lower(${name}::text) as k`)).rows[0]!.k;
+      }
+      taken.add(key);
+      placement.set(f.id, { parentId: topId, name });
     }
     // One folder per statement: the same-space trigger runs after each statement, so parents move before their children.
-    for (const f of foldersByDepth(keptFolders)) {
+    for (const f of foldersByDepth(keptFolders, ownFolders)) {
       const p = placement.get(f.id)!;
-      await tx.update(folders).set({ ownerId: recipientId, parentId: p.parentId, name: p.name }).where(eq(folders.id, f.id));
+      await tx.update(folders).set({ ownerId: caller.id, parentId: p.parentId, name: p.name }).where(eq(folders.id, f.id));
     }
 
-    const redirects: Array<{ path: string; noteId: string }> = [];
-    for (const row of moving) {
-      const folderId = row.folderId !== null && keptIds.has(row.folderId) ? row.folderId : row.trashed ? null : top !== null && row.folderId !== null ? top.id : null;
+    // Where restore rebuilds a trashed note whose folder is deleted: under its nearest kept ancestor's new place, else under the top folder.
+    const byId = new Map(ownFolders.map(f => [f.id, f]));
+    const keptPath = (id: string): string[] => {
+      const p = placement.get(id)!;
+      return p.parentId === topId ? [topName, p.name] : [...keptPath(p.parentId), p.name];
+    };
+    const restorePath = (id: string): string[] => {
+      const f = byId.get(id)!;
+      const above = f.parentId === null ? [topName] : keepFolder.has(f.parentId) ? keptPath(f.parentId) : restorePath(f.parentId);
+      return [...above, f.name];
+    };
+
+    for (const row of keptNotes) {
+      const place = row.folderId !== null && keepFolder.has(row.folderId)
+        ? {}
+        : !row.trashed
+          ? { folderId: topId }
+          : row.folderId !== null
+            ? { folderId: null, trashFolderPath: restorePath(row.folderId) }
+            : row.hasSnapshot
+              ? { trashFolderPath: sql`jsonb_build_array(${topName}::text) || ${notes.trashFolderPath}` }
+              : { folderId: topId };
       await writeSlugInTx(
         tx,
-        { ownerId: recipientId },
+        { ownerId: caller.id },
         { base: row.slug },
         async slug => {
           await tx
             .update(notes)
-            .set({ ownerId: recipientId, slug, prevSlug: null, publicToken: null, publicSlug: null, folderId })
+            .set({ ownerId: caller.id, slug, prevSlug: null, publicToken: null, publicSlug: null, ...place })
             .where(eq(notes.id, row.id));
         },
         { excludeNoteId: row.id },
       );
-      await moveNoteTagsInTx(tx, { noteId: row.id, source: { kind: "personal", ownerId: target.id }, target: { kind: "personal", ownerId: recipientId }, createdBy: input.by });
-      redirects.push({ path: userNotePath(target.handle, row.slug), noteId: row.id });
+      await clearPendingVersionStateInTx(tx, row.id);
+      await moveNoteTagsInTx(tx, { noteId: row.id, source: { kind: "personal", ownerId: target.id }, target: { kind: "personal", ownerId: caller.id }, createdBy: caller.id });
+      await recordRedirectsInTx(tx, [userNotePath(target.handle, row.slug)], row.id);
     }
-    for (const r of redirects) await recordRedirectsInTx(tx, [r.path], r.noteId);
 
-    // The recipient may have been a sharee of a moved note; owners need no share row.
-    await tx.delete(noteShares).where(and(eq(noteShares.userId, recipientId), inArray(noteShares.noteId, sql`(select id from ${notes} where ${notes.ownerId} = ${recipientId})`)));
-    await tx.update(uploads).set({ chargedToId: recipientId }).where(and(eq(uploads.chargedToId, target.id), inArray(uploads.noteId, sql`(select id from ${notes} where ${notes.ownerId} = ${recipientId})`)));
+    await tx
+      .delete(noteShares)
+      .where(and(eq(noteShares.userId, caller.id), sql`${noteShares.noteId} = any(${sql.param(keptNotes.map(n => n.id))}::uuid[])`));
   }
 
-  // Folders left behind (and their trash snapshots' parents) go; kept ones already belong to the recipient.
+  // After the note moves: the trashed notes' snapshots must be written before these folders go.
   await tx.delete(folders).where(and(eq(folders.kind, "personal"), eq(folders.ownerId, target.id)));
 
   const avatars = await tx.select({ originalFile: userAvatars.originalFile }).from(userAvatars).where(eq(userAvatars.userId, target.id));
   fileIds.push(...avatars.map(a => a.originalFile));
+  await hook?.("user-delete-before-final", {});
   await tx.delete(users).where(eq(users.id, target.id));
-  return { transferredNoteIds: moving.map(n => n.id), deletedNoteIds: dropping.map(n => n.id), fileIds };
+  return {
+    targetHandle: target.handle,
+    callerHandle: caller.handle,
+    keptNoteIds: keptNotes.map(n => n.id),
+    deletedNoteIds: deletedNotes.map(n => n.id),
+    folders: { kept: keptFolders.length, deleted: ownFolders.length - keptFolders.length },
+    library: { kept: items.length - deletedItemIds.length, deleted: deletedItemIds.length },
+    topFolderId: top?.id ?? null,
+    fileIds,
+  };
 }
