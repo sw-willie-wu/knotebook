@@ -13,6 +13,7 @@ import {
   fetchConversation,
   fetchConversationReferences,
   fetchConversations,
+  markConversationRead,
   removeConversationReference,
   renameConversation,
   streamChatQuestion,
@@ -137,6 +138,18 @@ describe("chat REST functions", () => {
     const fetchMock = stubFetch(() => jsonResponse(204));
     await expect(deleteConversation(CID)).resolves.toBeUndefined();
     expect(call(fetchMock)).toMatchObject({ url: `/api/ai/chat/conversations/${CID}`, method: "DELETE", body: undefined });
+  });
+
+  it("markConversationRead: POST message_id as JSON to the read route, id encoded; a 204 resolves with nothing, a 404 rejects", async () => {
+    const fetchMock = stubFetch((url) => (url.includes("a%2Fb") ? jsonResponse(404, { error: { code: "not_found", message: "No conversation with that id." } }) : jsonResponse(204)));
+    await expect(markConversationRead(CID, NOTE)).resolves.toBeUndefined();
+    const c = call(fetchMock);
+    expect(c).toMatchObject({ url: `/api/ai/chat/conversations/${CID}/read`, method: "POST", body: { message_id: NOTE } });
+    expect(c.headers.get("Content-Type")).toBe("application/json");
+    const gone = await markConversationRead("a/b", NOTE).catch((e: unknown) => e);
+    expect(call(fetchMock, 1).url).toBe("/api/ai/chat/conversations/a%2Fb/read");
+    expect(gone).toBeInstanceOf(ApiFail);
+    expect(gone).toMatchObject({ status: 404, code: "not_found" });
   });
 
   it("renameConversation: PATCH the title as JSON, id encoded, and return the stored title", async () => {

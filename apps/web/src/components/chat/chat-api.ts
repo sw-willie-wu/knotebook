@@ -46,6 +46,11 @@ export function deleteConversation(id: string): Promise<void> {
   return api<void>(conversationPath(id), { method: "DELETE" });
 }
 
+/** The server clears the mark only if no answer was stored after `messageId`, so an id read from an old copy clears nothing newer. */
+export function markConversationRead(id: string, messageId: string): Promise<void> {
+  return api<void>(`${conversationPath(id)}/read`, { method: "POST", body: JSON.stringify({ message_id: messageId }) });
+}
+
 export function fetchConversationReferences(id: string, signal?: AbortSignal): Promise<NoteReferenceDto[]> {
   return api<{ references: NoteReferenceDto[] }>(referencesPath(id), { signal }).then((body) => body.references);
 }
