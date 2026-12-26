@@ -12,8 +12,6 @@ export interface RunningChatQuestions {
    */
   take(userId: string, sessionId: string, conversationId: string, limit: number, stop: () => void): ChatTake;
   isAnswering(userId: string, conversationId: string): boolean;
-  /** `stop` must end the question as if its connection closed; the returned function unregisters it, and calling it again does nothing. */
-  add(userId: string, sessionId: string, stop: () => void): () => void;
   stopUser(userId: string): void;
   stopSession(userId: string, sessionId: string): void;
 }
@@ -27,7 +25,6 @@ const HELD_TOO_LONG_MS = SITE_LIMITS.aiChatTimeoutMs.max + 60_000;
 
 export function createRunningChatQuestions(log: { error(obj: object, msg: string): void }): RunningChatQuestions {
   const byUser = new Map<string, Map<string, Taken>>();
-  const added = new Map<string, Set<Entry>>();
   // Runs inside a revocation hook after the DB commit, where a throw would turn the committed request into a 500.
   const stopAll = (userId: string, entries: Iterable<Entry>): void => {
     for (const e of entries) {
@@ -52,7 +49,7 @@ export function createRunningChatQuestions(log: { error(obj: object, msg: string
     byUser.delete(userId);
     return undefined;
   };
-  const entriesOf = (userId: string): Entry[] => [...(byUser.get(userId)?.values() ?? []), ...(added.get(userId) ?? [])];
+  const entriesOf = (userId: string): Entry[] => [...(byUser.get(userId)?.values() ?? [])];
   return {
     take(userId, sessionId, conversationId, limit, stop) {
       const current = takenBy(userId);
@@ -74,17 +71,6 @@ export function createRunningChatQuestions(log: { error(obj: object, msg: string
     },
     isAnswering(userId, conversationId) {
       return takenBy(userId)?.has(conversationId) ?? false;
-    },
-    add(userId, sessionId, stop) {
-      const entry: Entry = { sessionId, stop };
-      let set = added.get(userId);
-      if (set === undefined) added.set(userId, (set = new Set()));
-      set.add(entry);
-      return () => {
-        const current = added.get(userId);
-        if (current === undefined || !current.delete(entry)) return;
-        if (current.size === 0) added.delete(userId);
-      };
     },
     stopUser(userId) {
       stopAll(userId, entriesOf(userId));

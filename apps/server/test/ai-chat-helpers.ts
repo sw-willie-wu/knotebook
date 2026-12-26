@@ -85,9 +85,24 @@ export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTime
       },
     };
   };
+  /** Every next question streams one chunk and waits until `finish(i)`; `i` counts questions in the order they reach the model. */
+  const holdEach = () => {
+    const held: http.ServerResponse[] = [];
+    setModel((_b, res) => {
+      writeSse(res, [c({ content: "partial " })], { done: false, keepOpen: true });
+      held.push(res);
+    });
+    return {
+      started: () => held.length,
+      finish: (i: number) => {
+        held[i]!.write(`data: ${JSON.stringify(c({ content: "done" }))}\n\ndata: ${JSON.stringify(c({}, "stop"))}\n\ndata: [DONE]\n\n`);
+        held[i]!.end();
+      },
+    };
+  };
   const setUpdatedAt = (conversationId: string, at: Date) => ctx.db.update(aiConversations).set({ updatedAt: at }).where(eq(aiConversations.id, conversationId));
 
-  return { ctx, up, setModel, admin, call, create, ask, holdNext, setUpdatedAt };
+  return { ctx, up, setModel, admin, call, create, ask, holdNext, holdEach, setUpdatedAt };
 }
 
 export async function until(label: string, check: () => boolean | Promise<boolean>, ms = 5_000): Promise<void> {

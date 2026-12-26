@@ -238,93 +238,16 @@ describe("taking a conversation", () => {
 });
 
 describe("running chat questions", () => {
-  it("stops a registered question, and none once it is unregistered", () => {
-    const running = createRunningChatQuestions(quietLog());
-    const stop = vi.fn();
-    const unregister = running.add("u1", "s1", stop);
-    running.stopUser("u1");
-    expect(stop).toHaveBeenCalledTimes(1);
-    unregister();
-    running.stopUser("u1");
-    running.stopSession("u1", "s1");
-    expect(stop).toHaveBeenCalledTimes(1);
-  });
-
-  it("a second unregister does nothing, and doesn't remove the person's next question", () => {
-    const running = createRunningChatQuestions(quietLog());
-    const first = vi.fn();
-    const unregisterFirst = running.add("u1", "s1", first);
-    unregisterFirst();
-    const next = vi.fn();
-    running.add("u1", "s1", next);
-    unregisterFirst();
-    running.stopUser("u1");
-    expect(first).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledTimes(1);
-  });
-
-  it("by user: every question of that person, on any session, and no one else's", () => {
-    const running = createRunningChatQuestions(quietLog());
-    const a1 = vi.fn();
-    const a2 = vi.fn();
-    const b = vi.fn();
-    running.add("a", "s1", a1);
-    running.add("a", "s2", a2);
-    running.add("b", "s3", b);
-    running.stopUser("a");
-    expect(a1).toHaveBeenCalledTimes(1);
-    expect(a2).toHaveBeenCalledTimes(1);
-    expect(b).not.toHaveBeenCalled();
-  });
-
-  it("by session: only the question asked through that session of that person", () => {
-    const running = createRunningChatQuestions(quietLog());
-    const asked = vi.fn();
-    const otherDevice = vi.fn();
-    const otherPerson = vi.fn();
-    running.add("a", "s1", asked);
-    running.add("a", "s2", otherDevice);
-    running.add("b", "s1", otherPerson);
-    running.stopSession("a", "s1");
-    expect(asked).toHaveBeenCalledTimes(1);
-    expect(otherDevice).not.toHaveBeenCalled();
-    expect(otherPerson).not.toHaveBeenCalled();
-  });
-
   it("unknown people and sessions are ignored", () => {
     const running = createRunningChatQuestions(quietLog());
     const stop = vi.fn();
-    running.add("a", "s1", stop);
+    taken(running.take("a", "s1", "c1", 3, stop));
     expect(() => {
       running.stopUser("nobody");
       running.stopSession("nobody", "s1");
       running.stopSession("a", "unknown");
     }).not.toThrow();
     expect(stop).not.toHaveBeenCalled();
-  });
-
-  it("a stop that throws is logged and the others are still stopped", () => {
-    const log = quietLog();
-    const running = createRunningChatQuestions(log);
-    const after = vi.fn();
-    running.add("a", "s1", () => {
-      throw new Error("boom");
-    });
-    running.add("a", "s1", after);
-    expect(() => running.stopSession("a", "s1")).not.toThrow();
-    expect(() => running.stopUser("a")).not.toThrow();
-    expect(after).toHaveBeenCalledTimes(2);
-    expect(log.error).toHaveBeenCalledTimes(2);
-    expect(log.error.mock.calls[0]![0]).toMatchObject({ userId: "a", name: "Error" });
-    expect(JSON.stringify(log.error.mock.calls)).not.toContain("boom");
-  });
-
-  it("aborts the signal the question listens to", () => {
-    const running = createRunningChatQuestions(quietLog());
-    const ac = new AbortController();
-    running.add("a", "s1", () => ac.abort());
-    running.stopSession("a", "s1");
-    expect(ac.signal.aborted).toBe(true);
   });
 });
 
@@ -342,8 +265,8 @@ describe("withChatStop", () => {
   it("runs the existing hooks first with the same arguments, then stops the questions", () => {
     const { hooks, order } = inner();
     const running = createRunningChatQuestions(quietLog());
-    running.add("a", "s1", () => order.push("stop a s1"));
-    running.add("a", "s2", () => order.push("stop a s2"));
+    running.take("a", "s1", "c1", 3, () => order.push("stop a s1"));
+    running.take("a", "s2", "c2", 3, () => order.push("stop a s2"));
     const wrapped = withChatStop(hooks, running);
     wrapped.onSessionRevoked("a", "s1");
     expect(order).toEqual(["inner session a s1", "stop a s1"]);
@@ -371,7 +294,7 @@ describe("withChatStop", () => {
     };
     const running = createRunningChatQuestions(quietLog());
     const stop = vi.fn();
-    running.add("a", "s1", stop);
+    running.take("a", "s1", "c1", 3, stop);
     const wrapped = withChatStop(hooks, running);
     expect(() => wrapped.onSessionRevoked("a", "s1")).toThrow("session hook");
     expect(stop).toHaveBeenCalledTimes(1);
@@ -382,7 +305,7 @@ describe("withChatStop", () => {
   it("a stop that throws leaves the existing hooks run and the hook itself not throwing", () => {
     const { hooks, order } = inner();
     const running = createRunningChatQuestions(quietLog());
-    running.add("a", "s1", () => {
+    running.take("a", "s1", "c1", 3, () => {
       throw new Error("stop");
     });
     const wrapped = withChatStop(hooks, running);

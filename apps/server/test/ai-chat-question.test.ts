@@ -7,6 +7,7 @@ import { QUESTION_LINE, REFERENCES_INTRO } from "../src/ai/chat/context.js";
 import { CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
 import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
 import { encryptApiKey } from "../src/ai/crypto.js";
+import { hashPassword } from "../src/auth/password.js";
 import { signSession } from "../src/auth/session.js";
 import { insertSession } from "../src/auth/sessions.js";
 import { createAiRuntime } from "../src/ai/runtime.js";
@@ -56,7 +57,9 @@ function parseSse(body: string): Ev[] {
 const lastUser = (b: ChatRequestBody) => String([...b.messages].reverse().find(m => m.role === "user")?.content ?? "");
 const toolMessages = (b: ChatRequestBody) => b.messages.filter(m => m.role === "tool").map(m => String(m.content));
 
-async function scene(o: { keepAliveMs?: number | "default"; executorHook?: (name: string) => void | Promise<void>; modelId?: string; enabled?: boolean; checked?: boolean } = {}) {
+async function scene(
+  o: { keepAliveMs?: number | "default"; executorHook?: (name: string) => void | Promise<void>; beforeTake?: () => Promise<void>; reloginReverifyDelayMs?: number; modelId?: string; enabled?: boolean; checked?: boolean } = {},
+) {
   const logs: Array<Record<string, unknown>> = [];
   const rawLogs: string[] = [];
   const stream = {
@@ -82,6 +85,8 @@ async function scene(o: { keepAliveMs?: number | "default"; executorHook?: (name
     ...(o.keepAliveMs === "default" ? {} : { chatKeepAliveMs: o.keepAliveMs ?? 100 }),
     chatKeepAliveTestHook: e => ka.push(e),
     chatExecutorTestHook: o.executorHook,
+    chatBeforeTakeTestHook: o.beforeTake,
+    ...(o.reloginReverifyDelayMs === undefined ? {} : { reloginReverifyDelayMs: o.reloginReverifyDelayMs }),
   });
   app.siteLimits = ctx.siteLimits;
 
@@ -93,6 +98,29 @@ async function scene(o: { keepAliveMs?: number | "default"; executorHook?: (name
     model = m;
   };
   const requests = () => up.requests.slice(base);
+  /** From now on a question with "hang" in it streams one chunk and waits for `finish`, one with "fail" gets a 500, and the rest answer at once. */
+  const holding = () => {
+    const held = new Map<string, http.ServerResponse>();
+    setModel((b, res) => {
+      const q = lastUser(b);
+      if (q.includes("hang")) {
+        writeSse(res, [c({ content: "partial " })], { done: false, keepOpen: true });
+        held.set(q, res);
+      } else if (q.includes("fail")) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end("{}");
+      } else writeSse(res, textReply("fine"));
+    });
+    return {
+      isHeld: (question: string) => held.has(question),
+      finish: (question: string, text: string) => {
+        const res = held.get(question)!;
+        held.delete(question);
+        res.write(`data: ${JSON.stringify(c({ content: text }))}\n\ndata: ${JSON.stringify(c({}, "stop"))}\n\ndata: [DONE]\n\n`);
+        res.end();
+      },
+    };
+  };
   const raws = () => up.raw.slice(base);
 
   const modelId = o.modelId ?? "model-a";
@@ -185,7 +213,7 @@ async function scene(o: { keepAliveMs?: number | "default"; executorHook?: (name
   const questionLines = () => logs.filter(l => l.msg === "AI chat question");
 
   return {
-    ctx, up, setModel, requests, raws, provider: provider!, modelRow: modelRow!, admin, asker, conversation, ask, open, messages, saved, storedAnswer, askAgain,
+    ctx, up, setModel, holding, requests, raws, provider: provider!, modelRow: modelRow!, admin, asker, conversation, ask, open, messages, saved, storedAnswer, askAgain,
     kaMark, expectKeepAliveCleared, ka, aiChat, chargesFor, readsFor, quickAi, runtime, setKey, setEnabled, markChecked, logs, logText, questionLines,
   };
 }
@@ -259,6 +287,18 @@ describe("gating", () => {
     expect(await s.messages(roomy)).toHaveLength(20);
   });
 
+  it("status reports answeringMax and follows a saved change", async () => {
+    const s = await scene();
+    const status = async () => (await s.ctx.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(s.asker.id) })).json();
+    expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000, answeringMax: 3 });
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 1 });
+    expect((await status()).answeringMax).toBe(1);
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 5 });
+    expect((await status()).answeringMax).toBe(5);
+    await s.setEnabled(false);
+    expect(await status()).toEqual({ enabled: false, available: true, questionMaxChars: 4_000, answeringMax: 5 });
+  });
+
   it("without collab and editing, status says reading_unavailable and the question route doesn't exist", async () => {
     const t = await buildTestApp();
     const u = await seedUser(t.db);
@@ -315,83 +355,176 @@ describe("a question", () => {
   });
 });
 
-describe("one question at a time per person", () => {
-  it("a second question waits for the first however the first ends", async () => {
+describe("several conversations at once", () => {
+  it("questions in two conversations run at once and each stores its question and answer in order", async () => {
     const s = await scene();
-    let held: http.ServerResponse | undefined;
-    s.setModel((b, res) => {
-      const q = lastUser(b);
-      if (q.includes("hang")) {
-        writeSse(res, [c({ content: "partial " })], { done: false, keepOpen: true });
-        held = res;
-      } else if (q.includes("fail")) {
-        res.writeHead(500, { "content-type": "application/json" });
-        res.end("{}");
-      } else writeSse(res, textReply("fine"));
-    });
-    const finishHeld = (text: string) => {
-      held!.write(`data: ${JSON.stringify(c({ content: text }))}\n\ndata: ${JSON.stringify(c({}, "stop"))}\n\ndata: [DONE]\n\n`);
-      held!.end();
-      held = undefined;
-    };
-    const conv1 = await s.conversation();
-    const conv2 = await s.conversation();
-    const bob = await seedUser(s.ctx.db);
-
-    const first = s.ask(conv1, "hang on");
-    await until("the first question upstream", () => held !== undefined);
-    for (const conv of [conv1, conv2]) {
-      const r = await s.ask(conv, "another");
-      expect(r.res.statusCode).toBe(409);
-      expect(r.res.json().error.code).toBe("chat_busy");
+    const h = s.holding();
+    const [conv1, conv2] = [await s.conversation(), await s.conversation()];
+    const first = s.ask(conv1, "hang one");
+    const second = s.ask(conv2, "hang two");
+    await until("both questions upstream", () => h.isHeld("hang one") && h.isHeld("hang two"));
+    h.finish("hang two", "second answer");
+    h.finish("hang one", "first answer");
+    for (const [conv, pending, question, text] of [
+      [conv1, first, "hang one", "partial first answer"],
+      [conv2, second, "hang two", "partial second answer"],
+    ] as const) {
+      const { user, answer, end } = await s.saved(conv, (await pending).events);
+      expect(end.status).toBe("complete");
+      expect([user.seq, user.text, answer.seq, answer.text]).toEqual([1, question, 2, text]);
     }
-    expect((await s.ask(await s.conversation(bob), "mine", bob)).events.at(-1)!.data).toMatchObject({ status: "complete" });
-    finishHeld("done");
-    expect((await first).events.at(-1)!.data).toMatchObject({ status: "complete" });
-    expect((await s.ask(conv2, "after it finished")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-
-    let mark = s.kaMark();
-    expect((await s.ask(conv2, "fail now")).events.at(-1)!.data).toMatchObject({ status: "error", code: "upstream_error" });
-    await s.expectKeepAliveCleared(mark);
-    expect((await s.ask(conv2, "after the error")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-
-    const convGone = await s.conversation();
-    mark = s.kaMark();
-    const gone = await s.open(convGone, "hang again");
-    await until("the held question", () => held !== undefined);
-    gone.close();
-    held = undefined;
-    expect(await s.storedAnswer(convGone)).toMatchObject({ status: "stopped", code: "aborted" });
-    await s.expectKeepAliveCleared(mark);
-    expect((await s.askAgain(conv1, "after a disconnect")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-
-    const doomed = await s.conversation();
-    mark = s.kaMark();
-    const pending = s.ask(doomed, "hang before the delete");
-    await until("the held question", () => held !== undefined);
-    await s.ctx.db.delete(aiConversations).where(eq(aiConversations.id, doomed));
-    const SECRET_ANSWER = `secret-answer-${randomUUID()}`;
-    finishHeld(SECRET_ANSWER);
-    const lost = await pending;
-    expect(lost.events.at(-1)).toEqual({ event: "end", data: { messageId: null, status: "error", code: "save_failed" } });
-    expect(await s.messages(doomed)).toEqual([]);
-    await s.expectKeepAliveCleared(mark);
-    expect(s.logText()).not.toContain(SECRET_ANSWER);
-    expect(s.questionLines().some(l => l.end === "save_failed")).toBe(true);
-    expect((await s.ask(conv1, "after the lost save")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect(s.requests()).toHaveLength(2);
   });
 
-  it("a 429 before the stream frees the slot too", async () => {
+  it("the same conversation asked twice at once: one is answered, the other is chat_busy and stores nothing", async () => {
     const s = await scene();
+    const h = s.holding();
     const conv = await s.conversation();
+    const both = [s.ask(conv, "hang a"), s.ask(conv, "hang b")];
+    const refused = await Promise.race(both);
+    expect(refused.res.statusCode).toBe(409);
+    expect(refused.res.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered. Wait for it to finish." });
+    await until("the other question upstream", () => h.isHeld("hang a") || h.isHeld("hang b"));
+    const asked = h.isHeld("hang a") ? "hang a" : "hang b";
+    h.finish(asked, "answered");
+    const results = await Promise.all(both);
+    expect(results.map(r => r.res.statusCode).sort()).toEqual([200, 409]);
+    expect((await s.messages(conv)).map(m => [m.seq, m.role, m.text])).toEqual([
+      [1, "user", asked],
+      [2, "assistant", "partial answered"],
+    ]);
+    expect(s.requests()).toHaveLength(1);
+  });
+
+  it("at the limit a question in another conversation is chat_answering_limit and lists the conversations being answered; at 1 any second question is refused; a lowered limit stops nothing; a raised one applies to the next question", async () => {
+    const s = await scene();
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 2 });
+    const h = s.holding();
+    const [conv1, conv2, conv3] = [await s.conversation(), await s.conversation(), await s.conversation()];
+    const first = s.ask(conv1, "hang one");
+    await until("the first question upstream", () => h.isHeld("hang one"));
+    const second = s.ask(conv2, "hang two");
+    await until("the second question upstream", () => h.isHeld("hang two"));
+    const limitBody = (answering: Array<{ id: string; title: string | null }>) => ({
+      error: { code: "chat_answering_limit", message: "You already have the most conversations being answered at once. Wait for one to finish, or stop one.", answering },
+    });
+
+    let r = await s.ask(conv3, "a third");
+    expect(r.res.statusCode).toBe(409);
+    expect(r.res.json()).toEqual(limitBody([{ id: conv1, title: "hang one" }, { id: conv2, title: "hang two" }]));
+    const bob = await seedUser(s.ctx.db);
+    expect((await s.ask(await s.conversation(bob), "mine", bob)).events.at(-1)!.data).toMatchObject({ status: "complete" });
+
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 1 });
+    h.finish("hang two", "still answered");
+    const { answer } = await s.saved(conv2, (await second).events);
+    expect(answer).toMatchObject({ status: "complete", text: "partial still answered" });
+    r = await s.ask(conv3, "a third again");
+    expect(r.res.statusCode).toBe(409);
+    expect(r.res.json()).toEqual(limitBody([{ id: conv1, title: "hang one" }]));
+    r = await s.ask(conv1, "the same one");
+    expect(r.res.json().error.code).toBe("chat_busy");
+    expect(await s.messages(conv3)).toEqual([]);
+
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 3 });
+    expect((await s.ask(conv3, "now there is room")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    h.finish("hang one", "first answer");
+    expect((await first).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect((await s.messages(conv1)).map(m => m.text)).toEqual(["hang one", "partial first answer"]);
+  });
+
+  it("the slot of a conversation frees however its question ends", async () => {
+    const s = await scene();
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 2, aiChatMessagesPerConversation: 20 });
+    const h = s.holding();
+    const steady = await s.conversation();
+    const throughout = s.ask(steady, "hang steady");
+    await until("the steady question upstream", () => h.isHeld("hang steady"));
+    /** The conversation takes a new question, and with the steady one still answering a third conversation can start too. */
+    const freed = async (conv: string | null) => {
+      if (conv !== null) expect((await s.askAgain(conv, "once more")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+      expect((await s.askAgain(await s.conversation(), "beside it")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    };
+
+    const completed = await s.conversation();
+    expect((await s.ask(completed, "plain")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    await freed(completed);
+
+    const failed = await s.conversation();
+    expect((await s.ask(failed, "fail now")).events.at(-1)!.data).toMatchObject({ status: "error", code: "upstream_error" });
+    await freed(failed);
+
+    const closed = await s.conversation();
+    const gone = await s.open(closed, "hang closed");
+    await until("the closed question upstream", () => h.isHeld("hang closed"));
+    gone.close();
+    expect(await s.storedAnswer(closed)).toMatchObject({ status: "stopped", code: "aborted" });
+    await freed(closed);
+
+    const doomed = await s.conversation();
+    const pending = s.ask(doomed, "hang doomed");
+    await until("the doomed question upstream", () => h.isHeld("hang doomed"));
+    await s.ctx.db.delete(aiConversations).where(eq(aiConversations.id, doomed));
+    const SECRET_ANSWER = `secret-answer-${randomUUID()}`;
+    h.finish("hang doomed", SECRET_ANSWER);
+    expect((await pending).events.at(-1)).toEqual({ event: "end", data: { messageId: null, status: "error", code: "save_failed" } });
+    expect(s.logText()).not.toContain(SECRET_ANSWER);
+    expect(s.questionLines().some(l => l.end === "save_failed")).toBe(true);
+    await freed(null);
+
+    const limited = await s.conversation();
     await s.ctx.siteLimits.update(s.admin.id, { rateAiChat: 32 });
     while (s.aiChat.consume(s.asker.id)) { /* use up the window */ }
-    const r = await s.ask(conv, "too soon");
+    let r = await s.ask(limited, "too soon");
     expect(r.res.statusCode).toBe(429);
     await s.ctx.siteLimits.update(s.admin.id, { rateAiChat: 600 });
-    const again = await s.ask(conv, "now");
-    expect(again.res.statusCode).toBe(200);
-    expect(again.events.at(-1)!.data).toMatchObject({ status: "complete" });
+    await freed(limited);
+
+    const full = await s.conversation();
+    await s.ctx.db.insert(aiMessages).values(Array.from({ length: 19 }, (_, i) => ({ conversationId: full, seq: i + 1, role: i % 2 === 0 ? "user" : "assistant", text: "m", status: "complete" })));
+    for (const question of ["one more", "and another"]) {
+      r = await s.ask(full, question);
+      expect(r.res.statusCode).toBe(409);
+      expect(r.res.json().error.code).toBe("conversation_full");
+    }
+    await freed(null);
+    expect(await s.messages(full)).toHaveLength(19);
+
+    h.finish("hang steady", "steady answer");
+    expect((await throughout).events.at(-1)!.data).toMatchObject({ status: "complete" });
+  });
+
+  it("a conversation that its own answer fills refuses the next question even when it arrives during that answer", async () => {
+    let holdNextTake = false;
+    let entered = false;
+    let letGo!: () => void;
+    const gate = new Promise<void>(r => (letGo = r));
+    const s = await scene({
+      beforeTake: async () => {
+        if (!holdNextTake) return;
+        holdNextTake = false;
+        entered = true;
+        await gate;
+      },
+    });
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatMessagesPerConversation: 20 });
+    const h = s.holding();
+    const conv = await s.conversation();
+    await s.ctx.db.insert(aiMessages).values(Array.from({ length: 17 }, (_, i) => ({ conversationId: conv, seq: i + 1, role: i % 2 === 0 ? "user" : "assistant", text: "m", status: "complete" })));
+    const first = s.ask(conv, "hang last fitting");
+    await until("the first question upstream", () => h.isHeld("hang last fitting"));
+    holdNextTake = true;
+    const late = s.ask(conv, "one too many");
+    await until("the second question after its lookup", () => entered);
+    h.finish("hang last fitting", "fills it");
+    expect((await first).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect(await s.messages(conv)).toHaveLength(19);
+    letGo();
+    const r = await late;
+    expect(r.res.statusCode).toBe(409);
+    expect(r.res.json().error.code).toBe("conversation_full");
+    expect(await s.messages(conv)).toHaveLength(19);
+    expect(s.requests()).toHaveLength(1);
   });
 
   it("a provider already marked degraded is refused before anything is stored", async () => {
@@ -564,6 +697,77 @@ describe("a revoked account or session", () => {
     const again = await askWith(s, await newSession(s, s.asker.id), conv, "after signing out");
     expect(again.res.statusCode).toBe(200);
     expect(again.events.at(-1)!.data).toMatchObject({ status: "complete" });
+  });
+
+  it("signing out stops every question of that session and not the other session's; disabling the account stops all of them", async () => {
+    const s = await scene();
+    const h = s.holding();
+    const one = await newSession(s, s.asker.id);
+    const two = await newSession(s, s.asker.id);
+    const [a1, a2, b1] = [await s.conversation(), await s.conversation(), await s.conversation()];
+    let otherSettled = false;
+    /** Wrapped, so awaiting the call waits only until the question reaches the model. */
+    const ask = async (cookies: Record<string, string>, conv: string, question: string) => {
+      const pending = askWith(s, cookies, conv, question);
+      await until(`${question} upstream`, () => h.isHeld(question));
+      return { pending };
+    };
+    const { pending: pa1 } = await ask(one, a1, "hang a1");
+    const { pending: pa2 } = await ask(one, a2, "hang a2");
+    const { pending: pb1 } = await ask(two, b1, "hang b1");
+    void pb1.finally(() => (otherSettled = true));
+
+    expect((await s.ctx.app.inject({ method: "POST", url: "/api/auth/logout", cookies: one })).statusCode).toBe(204);
+    for (const [conv, pending] of [[a1, pa1], [a2, pa2]] as const) {
+      const { answer, end } = await s.saved(conv, (await pending).events);
+      expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+      expect(answer.text).toBe("partial ");
+    }
+    await sleep(300);
+    expect(otherSettled).toBe(false);
+
+    const disabled = await s.ctx.app.inject({ method: "POST", url: `/api/admin/users/${s.asker.id}/disable`, cookies: await cookieOf(s.admin.id) });
+    expect(disabled.statusCode).toBe(204);
+    const { answer, end } = await s.saved(b1, (await pb1).events);
+    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+    expect(s.requests()).toHaveLength(3);
+
+    expect((await s.ctx.app.inject({ method: "POST", url: `/api/admin/users/${s.asker.id}/enable`, cookies: await cookieOf(s.admin.id) })).statusCode).toBe(204);
+    const fresh = await newSession(s, s.asker.id);
+    for (const conv of [a1, a2, b1]) expect((await askWith(s, fresh, conv, "back again")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+  });
+
+  it("signing in again in the same browser stops the replaced session's questions after the delay, and not another session's", async () => {
+    const DELAY_MS = 500;
+    const s = await scene({ reloginReverifyDelayMs: DELAY_MS });
+    const password = "correct-horse-battery-staple";
+    await s.ctx.db.update(users).set({ passwordHash: await hashPassword(password) }).where(eq(users.id, s.asker.id));
+    const h = s.holding();
+    const replaced = await newSession(s, s.asker.id);
+    const other = await newSession(s, s.asker.id);
+    const [a1, a2, b1] = [await s.conversation(), await s.conversation(), await s.conversation()];
+    const settled = new Set<string>();
+    const ask = async (cookies: Record<string, string>, conv: string, question: string) => {
+      const pending = askWith(s, cookies, conv, question).finally(() => settled.add(question));
+      await until(`${question} upstream`, () => h.isHeld(question));
+      return { pending };
+    };
+    const { pending: pa1 } = await ask(replaced, a1, "hang a1");
+    const { pending: pa2 } = await ask(replaced, a2, "hang a2");
+    const { pending: pb1 } = await ask(other, b1, "hang b1");
+
+    const login = await s.ctx.app.inject({ method: "POST", url: "/api/auth/login", cookies: replaced, payload: { email: s.asker.email, password } });
+    expect(login.statusCode).toBe(200);
+    await sleep(DELAY_MS / 2);
+    expect([...settled]).toEqual([]);
+    for (const [conv, pending] of [[a1, pa1], [a2, pa2]] as const) {
+      const { end } = await s.saved(conv, (await pending).events);
+      expect(end).toMatchObject({ status: "stopped", code: "aborted" });
+    }
+    expect(settled.has("hang b1")).toBe(false);
+    h.finish("hang b1", "kept");
+    const { answer } = await s.saved(b1, (await pb1).events);
+    expect(answer).toMatchObject({ status: "complete", text: "partial kept" });
   });
 });
 
