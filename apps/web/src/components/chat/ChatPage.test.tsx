@@ -357,7 +357,7 @@ describe("ChatPage: the top bar", () => {
     expect(within(header).queryByRole("heading")).toBeNull();
   });
 
-  it("an edit not yet saved does not carry over to the conversation opened next", async () => {
+  it("an edit not yet saved is saved for its own conversation when another opens, and does not carry over to it", async () => {
     conversations.set(C2, { id: C2, title: "Second chat", messages: [] });
     renderPage();
     await titleIs("Weekly plan");
@@ -368,7 +368,7 @@ describe("ChatPage: the top bar", () => {
     fireEvent.click(within(sidebar()).getByRole("link", { name: /Weekly plan/ }));
     await titleIs("Weekly plan");
     await act(async () => new Promise((r) => setTimeout(r, TITLE_DEBOUNCE_MS + 100)));
-    expect(requests.filter((r) => r.method === "PATCH")).toEqual([]);
+    expect(requests.filter((r) => r.method === "PATCH")).toEqual([{ method: "PATCH", url: `/api/ai/chat/conversations/${C2}` }]);
     expect(screen.getByRole("textbox", { name: i18n.t("chat.page.titleLabel") })).toHaveValue("Weekly plan");
   });
 

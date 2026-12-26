@@ -92,7 +92,21 @@ export function ConversationTitleInput({ userId, conversationId, title }: Conver
     }
   };
 
-  useEffect(() => clearTimer, []);
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  }, [save]);
+
+  // Switching to another conversation or leaving the page unmounts the field without a blur, so the waiting edit is saved here.
+  useEffect(() => {
+    const timer = timerRef;
+    return () => {
+      if (timer.current === null) return;
+      clearTimeout(timer.current);
+      timer.current = null;
+      void saveRef.current(valueRef.current);
+    };
+  }, []);
 
   function handleChange(next: string): void {
     show(next);
