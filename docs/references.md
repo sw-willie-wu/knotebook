@@ -23,7 +23,7 @@ Picking something the note already references adds nothing. A note holds at most
 
 **Removing.** The remove button on a row is named **Remove reference (does not delete)**. It takes the reference off this note only.
 
-**The change log.** **Change log** at the top of the panel lists who added, removed, uploaded or reverted which reference, newest first, 50 at a time. A person's changes can't be undone from here; to take one back, add or remove the reference again. Changes an agent makes over MCP are also listed in the note's **AI edit history**, where they can usually be reverted (see [AI editing](./ai-editing.md#reference-changes)).
+**The change log.** **Change log** at the top of the panel lists who added, removed, uploaded or reverted which reference, newest first, 50 at a time. A change made by an account that has since been deleted stays in the log, shown as **Deleted account** (`byHandle` is `""` and `avatar` is `null` in the API). A person's changes can't be undone from here; to take one back, add or remove the reference again. Changes an agent makes over MCP are also listed in the note's **AI edit history**, where they can usually be reverted (see [AI editing](./ai-editing.md#reference-changes)).
 
 ## The space library
 

@@ -22,6 +22,12 @@ export function fullTime(iso: string, language: string): string {
 }
 
 /** Agents read "handle (label)" from the label snapshot, as last-edited and presence show them. */
-export function authorName(c: { authorHandle: string; authorDisplayName: string; agentLabel: string | null }): string {
-  return c.agentLabel !== null ? `${c.authorHandle} (${c.agentLabel})` : c.authorDisplayName || c.authorHandle;
+export function authorName(c: { authorHandle: string; authorDisplayName: string; agentLabel: string | null }, deletedAccount: string = c.authorHandle): string {
+  return c.agentLabel !== null ? actorName(c.authorHandle, c.agentLabel, deletedAccount) : c.authorDisplayName || c.authorHandle || deletedAccount;
+}
+
+/** A deleted account's rows come back with an empty handle; its agent label snapshot survives. */
+export function actorName(handle: string, agentLabel: string | null, deletedAccount: string): string {
+  const name = handle === "" ? deletedAccount : handle;
+  return agentLabel !== null ? `${name} (${agentLabel})` : name;
 }

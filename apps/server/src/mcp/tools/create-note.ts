@@ -139,7 +139,7 @@ export async function createNote(args: CreateNoteArgs, ctx: McpToolCtx): Promise
     target = { scope: { ownerId: ctx.userId }, ownerHandle: ctx.userHandle, groupName: null, role: "owner" };
   }
   // Same classification as REST `sendCreateInsertFailure`. Retryable errors (40P01/40001/55P03) → server_busy. With a folder: the folder deleted, its space changed (group transferred) or the group deleted after the check (the group FK may fire first) → the folder's not_found. A 23503 is mapped only on the
-  // group branch: on the personal branch it can only be `owner_id → users`, which nothing hard-deletes.
+  // group branch: on the personal branch it can only be `owner_id → users`, from an account deleted after the call was authenticated (#73), and is rethrown.
   const mapCreateInsertFailure = (err: unknown): CallToolResult => {
     if (isRetryableTxError(err)) return toolError("server_busy", CREATE_BUSY_MESSAGE);
     if (folderId !== null && (isNoteFolderSpaceViolation(err) || isForeignKeyViolation(err))) return toolError("not_found", FOLDER_NOT_FOUND_MESSAGE);

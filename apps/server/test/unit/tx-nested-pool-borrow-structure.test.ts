@@ -269,7 +269,7 @@ describe("transaction structure guard (#175)", () => {
       "notes/editing/revert.ts": 1,
       "notes/tx/write-slug.ts": 1, // savepoint inside writeSlugInTx (nested tx.transaction)
       "routes/admin-ai.ts": 3, // model create, model patch, chat settings (updateAiChatSettingsInTx)
-      "routes/admin-users.ts": 2, // demote (demoteSiteAdminInTx) + disable (disableUserInTx)
+      "routes/admin-users.ts": 3, // demote (demoteSiteAdminInTx) + disable (disableUserInTx) + delete (deleteUserInTx)
       "routes/auth.ts": 2, // profile transaction for changing the handle + change password (changePasswordInTx: the tv bump and the session-row swap share one transaction)
       "routes/oauth.ts": 1,
     });

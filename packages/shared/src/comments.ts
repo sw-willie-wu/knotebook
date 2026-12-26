@@ -100,7 +100,8 @@ export interface CommentAnchorDto {
 export interface CommentDto {
   id: string;
   noteId: string;
-  authorId: string;
+  /** Null when the author's account was deleted; handle and display name are then "". */
+  authorId: string | null;
   authorHandle: string;
   authorDisplayName: string;
   authorAvatar: AvatarRef | null;

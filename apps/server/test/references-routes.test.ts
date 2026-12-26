@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import type { Pool, QueryConfig } from "pg";
 import { describe, expect, it } from "vitest";
@@ -440,6 +440,33 @@ describe("GET /api/notes/:id/references/events", () => {
       expect(res.json()).toEqual({ error: { code: "invalid_body", message: "The cursor is invalid. Start again from the first page." } });
     }
     expect((await call(app, alice.id, "GET", `${base}?other=1`)).statusCode).toBe(400);
+  });
+});
+
+describe("GET /api/notes/:id/references/events after an author's account was deleted", () => {
+  it("their changes stay in the log with an empty handle and no avatar, and paging still reaches every change", async () => {
+    const { app, db } = await buildTestApp();
+    const alice = await seedUser(db);
+    const note = await seedNote(db, { ownerId: alice.id });
+    const targets = await Promise.all(Array.from({ length: 51 }, () => seedNote(db, { ownerId: alice.id })));
+    for (const batch of [targets.slice(0, 50), targets.slice(50)]) {
+      expect((await call(app, alice.id, "POST", `/api/notes/${note.id}/references`, { targets: batch.map(t => ({ kind: "note", noteId: t.id })) })).statusCode).toBe(201);
+    }
+    const all = await db.select({ id: noteReferenceEvents.id, targetId: noteReferenceEvents.targetId }).from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, note.id));
+    // The deletion flow empties `user_id` (ON DELETE SET NULL); set directly so this doesn't depend on that flow.
+    const anonymous = new Set(all.filter((_, i) => i % 2 === 0).map(e => e.id));
+    await db.update(noteReferenceEvents).set({ userId: null }).where(inArray(noteReferenceEvents.id, [...anonymous]));
+
+    const base = `/api/notes/${note.id}/references/events`;
+    const page1 = (await call(app, alice.id, "GET", base)).json();
+    expect(page1.events).toHaveLength(50);
+    const page2 = (await call(app, alice.id, "GET", `${base}?cursor=${page1.nextCursor}`)).json();
+    expect(page2.nextCursor).toBeNull();
+    const events = [...page1.events, ...page2.events] as Array<{ id: string; byHandle: string; avatar: unknown; target: { id: string } }>;
+    expect(events.map(e => e.id).sort()).toEqual(all.map(e => e.id).sort());
+    for (const e of events) {
+      expect({ byHandle: e.byHandle, avatar: e.avatar }, e.id).toEqual(anonymous.has(e.id) ? { byHandle: "", avatar: null } : { byHandle: alice.handle, avatar: null });
+    }
   });
 });
 

@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import type { AdminInviteDto, AvatarRef, SpaceStorageDto } from "@knotebook/shared";
-import { api } from "./client";
+import type { AccountDeletionBody, AccountDeletionPreviewDto, AdminInviteDto, AvatarRef, SpaceStorageDto } from "@knotebook/shared";
+import { ApiFail, api } from "./client";
+import { FAVORITES_QUERY_KEY } from "./favorites";
+import { FOLDERS_QUERY_KEY } from "./folders";
+import { GROUPS_QUERY_KEY } from "./groups";
 import { ADMIN_STORAGE_PLANS_QUERY_KEY, STORAGE_USAGE_QUERY_KEY } from "./storage";
+import { TRASH_QUERY_KEY } from "./trash";
 
 /** Mirrors `AdminUserDto` in `apps/server/src/routes/admin-users.ts`; not in shared because only admin pages read it. */
 export interface AdminUserDto {
@@ -137,6 +141,49 @@ export function useAssignUserPlan() {
     // Refetch plans on failure too: 404 storage_plan_not_found means the plan was just deleted, and the dropdown must stop listing it.
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ADMIN_STORAGE_PLANS_QUERY_KEY });
+    },
+  });
+}
+
+/** `gcTime: 0` and no refetch on focus: the preview feeds an irreversible decision, so it must not be a stale cached list. */
+export function useDeletionPreview(userId: string, enabled: boolean): UseQueryResult<AccountDeletionPreviewDto> {
+  return useQuery({
+    queryKey: [...ADMIN_USERS_QUERY_KEY, userId, "deletion"],
+    queryFn: () => api<AccountDeletionPreviewDto>(`/api/admin/users/${encodeURIComponent(userId)}/deletion`),
+    enabled,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Resolves after the user list refetch; notes and folders are invalidated too because kept items land in the signed-in admin's notes. */
+export function useDeleteAdminUser() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, body }: { userId: string; body: AccountDeletionBody }) =>
+      api<void>(`/api/admin/users/${encodeURIComponent(userId)}`, { method: "DELETE", body: JSON.stringify(body) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["notes"] });
+      void queryClient.invalidateQueries({ queryKey: FOLDERS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: TRASH_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["space-items"] });
+      void queryClient.invalidateQueries({ queryKey: GROUPS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: FAVORITES_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: STORAGE_USAGE_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ADMIN_STORAGE_PLANS_QUERY_KEY });
+      return queryClient.invalidateQueries({ queryKey: ADMIN_USERS_QUERY_KEY });
+    },
+    // A 404, a 5xx or no answer at all can follow a deletion that committed (a proxy timing out on a large account); a re-enabled account only needs the users list.
+    onError: (err) => {
+      if (err instanceof ApiFail && err.code === "user_not_disabled") {
+        void queryClient.invalidateQueries({ queryKey: ADMIN_USERS_QUERY_KEY });
+        return;
+      }
+      if (err instanceof ApiFail && err.status !== 404 && err.status < 500) return;
+      void queryClient.invalidateQueries({ queryKey: ["notes"] });
+      void queryClient.invalidateQueries({ queryKey: FOLDERS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: STORAGE_USAGE_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: ADMIN_USERS_QUERY_KEY });
     },
   });
 }

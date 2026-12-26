@@ -7,6 +7,7 @@ import { useNoteEdits, useRevertEdit } from "@/api/noteEdits";
 import { invalidateNoteQueries } from "@/api/notes";
 import { referencesKey } from "@/api/references";
 import { Avatar } from "@/components/Avatar";
+import { actorName } from "@/components/comments/comment-format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
@@ -36,7 +37,7 @@ function EditRow({ note, edit }: { note: NoteDto; edit: NoteEditDto }) {
   const queryClient = useQueryClient();
   const revert = useRevertEdit(note.id);
 
-  const who = edit.agentLabel === null ? edit.byHandle : `${edit.byHandle} (${edit.agentLabel})`;
+  const who = actorName(edit.byHandle, edit.agentLabel, t("aiEdits.deletedAccount"));
 
   async function handleRevert(): Promise<void> {
     try {
@@ -53,7 +54,7 @@ function EditRow({ note, edit }: { note: NoteDto; edit: NoteEditDto }) {
 
   return (
     <li data-testid={`ai-edit-${edit.id}`} className="flex items-start justify-between gap-3 rounded-md border border-border p-2">
-      <Avatar name={edit.byHandle} avatar={edit.avatar ?? null} size={24} />
+      <Avatar name={edit.byHandle || who} avatar={edit.avatar ?? null} size={24} />
       <div className="min-w-0 flex-1 space-y-1">
         {/* handle and agent name are external strings: bidi-isolate */}
         <p dir="ltr" className="truncate text-sm [unicode-bidi:isolate]" data-testid="ai-edit-who">

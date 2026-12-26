@@ -144,6 +144,21 @@ describe("AiEditsDialog", () => {
     expect(within(second).getByTestId("ai-edit-who").textContent).toBe(NOTE.ownerHandle);
   });
 
+  it("an edit by a deleted account reads Deleted account, with the agent label kept, in both languages", async () => {
+    stubFetch((url) => {
+      if (url === EDITS_URL) return listBody([edit({ id: E1, byHandle: "", agentLabel: null }), edit({ id: E2, byHandle: "", agentLabel: "claude" })]);
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    renderWithQuery(<AiEditsDialog note={NOTE} open onOpenChange={vi.fn()} />);
+    const who = async (id: string) => within(await screen.findByTestId(`ai-edit-${id}`)).getByTestId("ai-edit-who");
+    expect((await who(E1)).textContent).toBe("Deleted account");
+    expect((await who(E2)).textContent).toBe("Deleted account (claude)");
+
+    await i18n.changeLanguage("zh-TW");
+    await waitFor(async () => expect((await who(E1)).textContent).toBe("已刪除的帳號"));
+    expect((await who(E2)).textContent).toBe("已刪除的帳號 (claude)");
+  });
+
   it("every row has the writer's avatar (agent rows show the owner's avatar, not an AI icon); avatar is not inside ai-edit-who; missing avatar field -> first letter", async () => {
     const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
     const legacy = edit({ id: E3, agentLabel: null });
