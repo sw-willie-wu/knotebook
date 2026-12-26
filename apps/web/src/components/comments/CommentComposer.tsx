@@ -245,7 +245,7 @@ export function CommentComposer({ noteId, draftAnchor, onClearAnchor, replyTo, e
   };
   const onSelect = (event: SyntheticEvent<HTMLTextAreaElement>) => syncCaret(event.currentTarget);
 
-  const context = editing !== null ? t("comments.composer.editing") : replyTo !== null ? t("comments.composer.replyingTo", { who: authorName(replyTo) }) : null;
+  const context = editing !== null ? t("comments.composer.editing") : replyTo !== null ? t("comments.composer.replyingTo", { who: authorName(replyTo, t("comments.deletedAccount")) }) : null;
   const unmatchedId = `${listId}-unmatched`;
   const counterId = `${listId}-counter`;
   const describedBy = [unmatched.length > 0 ? unmatchedId : null, length >= COUNTER_FROM ? counterId : null].filter(Boolean).join(" ");

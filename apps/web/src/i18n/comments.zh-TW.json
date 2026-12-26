@@ -18,6 +18,7 @@
     "delete": "刪除",
     "actionsFor": "{{who}} 的留言",
     "replyJump": "前往 {{who}} 的原留言",
+    "deletedAccount": "已刪除的帳號",
     "answeredDeleted": "被回覆的留言已經刪除了。",
     "quoteJump": "前往這個段落",
     "passage": "段落",

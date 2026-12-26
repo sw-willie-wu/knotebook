@@ -62,6 +62,7 @@
     },
     "log": {
       "deletedItem": "已刪除的項目",
+      "deletedAccount": "已刪除的帳號",
       "action": {
         "add": "加入",
         "remove": "移除",

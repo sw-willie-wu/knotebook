@@ -95,6 +95,16 @@ describe("ReferenceLog", () => {
     expect(screen.getByTestId("reference-event-reverted")).toHaveTextContent("Reverted");
   });
 
+  it("a change by a deleted account reads Deleted account, with the agent label kept, in both languages", async () => {
+    stubServer({ "": { events: [event("e1", { byHandle: "" }), event("e2", { byHandle: "", agentLabel: "Claude" })], nextCursor: null } });
+    await openLog("zh-TW");
+    await screen.findByTestId("reference-event-e1");
+    const who = () => screen.getAllByTestId("reference-event-who").map((el) => el.textContent);
+    expect(who()).toEqual(["已刪除的帳號", "已刪除的帳號 (Claude)"]);
+    await i18n.changeLanguage("en");
+    await waitFor(() => expect(who()).toEqual(["Deleted account", "Deleted account (Claude)"]));
+  });
+
   it("the time uses the UI language's locale", async () => {
     stubServer({ "": { events: [event("e1")], nextCursor: null } });
     await openLog();
