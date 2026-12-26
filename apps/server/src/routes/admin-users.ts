@@ -20,7 +20,7 @@ import type { AdminTestHook } from "../auth/admin-test-hook.js";
 import { demoteSiteAdminInTx } from "../auth/tx/admin-demote.js";
 import { readAvatarRefs } from "../avatars/read.js";
 import { readDeletePreview } from "../auth/delete-user-preview.js";
-import { DELETION_PREVIEW_STALE_MESSAGE, deleteUserInTx } from "../auth/tx/delete-user.js";
+import { DELETION_PREVIEW_STALE_MESSAGE, NOT_DISABLED_MESSAGE, deleteUserInTx } from "../auth/tx/delete-user.js";
 import { deleteUploadFiles } from "../uploads/service.js";
 import { ACCOUNT_DELETION_BODY_LIMIT } from "../http/body-limits.js";
 
@@ -192,6 +192,11 @@ export function adminUsersRoutes(deps: AdminUsersRouteDeps) {
       const parsed = deleteUserBodySchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", "Invalid request body.");
       const input = { targetId: id, by: request.user!.id, ...parsed.data, lockTimeoutMs: deps.storageLockTimeoutMs };
+
+      // Opening the gates takes everyone out of the chosen notes as if they were deleted, so an account re-enabled since the preview is refused first;
+      // the check under the row lock in the transaction remains the one that counts, and answers for a missing account (which owns nothing to gate).
+      const [target] = await deps.db.select({ disabledAt: users.disabledAt }).from(users).where(eq(users.id, id)).limit(1);
+      if (target && target.disabledAt === null) return sendError(reply, 409, "user_not_disabled", NOT_DISABLED_MESSAGE);
 
       // Filtered in JS: a parameter per id would pass PostgreSQL's bind limit on a large account.
       const live = await deps.db.select({ id: notes.id }).from(notes).where(and(eq(notes.ownerId, id), isNull(notes.deletedAt)));
