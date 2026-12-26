@@ -233,7 +233,7 @@ vi.mock("@/collab/useCollab", () => ({
 
 const { default: NotePage, scheduleTerminalReconcile } = await import("./NotePage");
 
-// Must match TERMINAL_RECONCILE_INTERVAL_MS / TERMINAL_RECONCILE_TIMEOUT_MS in NotePage.tsx; the poll-count assertions use them.
+// Must match TERMINAL_RECONCILE_INTERVAL_MS / TERMINAL_RECONCILE_TIMEOUT_MS in note-view/NoteView.tsx; the poll-count assertions use them.
 const RECONCILE_INTERVAL_MS = 750;
 const RECONCILE_TIMEOUT_MS = 6_000;
 
