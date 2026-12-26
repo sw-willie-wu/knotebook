@@ -4,7 +4,8 @@
  * Lock order: target and caller `users` rows (NO KEY UPDATE, id order, like demote and disable) → the target's groups (by id) → both personal folder
  * structure locks → the target's folders, notes and library items (FOR UPDATE, by id) → the caller's space lock; the same order as the group transfer.
  * A row that becomes the target's after these locks is either serialised behind them (a group transfer to the target waits on `lockGroup` and then finds
- * no admin membership; a note-path library upload waits on the note row) or makes the final `DELETE users` fail with 23503.
+ * no admin membership; a note-path library upload waits on the note row), makes the final `DELETE users` fail with 23503, or, for a group membership,
+ * is found by the re-read under the row's FOR UPDATE just before it.
  * The id lists must name exactly what the account owns once locked, or nothing is written (409 `deletion_preview_stale`).
  */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -247,6 +248,12 @@ export async function deleteUserInTx(tx: Tx, input: DeleteUserInput, hook?: Grou
   const avatars = await tx.select({ originalFile: userAvatars.originalFile }).from(userAvatars).where(eq(userAvatars.userId, target.id));
   fileIds.push(...avatars.map(a => a.originalFile));
   await hook?.("user-delete-before-final", {});
+  // Adding a member only key-shares this row, so a group joined after the membership read above was neither locked nor checked, and the cascade could take its last admin.
+  // FOR UPDATE waits for such an insert to commit and holds off later ones until this commits; a group found now that wasn't checked makes the request stale.
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, target.id)).for("update");
+  const checked = new Set(memberships.map(m => m.groupId));
+  const joined = await tx.select({ groupId: groupMembers.groupId }).from(groupMembers).where(eq(groupMembers.userId, target.id));
+  if (joined.some(j => !checked.has(j.groupId))) throw new TxAbort(409, "deletion_preview_stale", DELETION_PREVIEW_STALE_MESSAGE);
   await tx.delete(users).where(eq(users.id, target.id));
   return {
     targetHandle: target.handle,
