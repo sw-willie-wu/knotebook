@@ -152,6 +152,40 @@ describe("segmentChatText: bare paths", () => {
   });
 });
 
+describe("segmentChatText: the character before the text", () => {
+  const path = `/notes/${L}`;
+
+  it.each([
+    ["no character (a block start)", undefined],
+    ["a space", " "],
+    ["a line break", "\n"],
+    ["*", "*"],
+    ["(", "("],
+    ["【", "【"],
+  ])("a path at the start after %s is linked", (_name, before) => {
+    expect(segmentChatText(`${path} b`, ORIGIN, before)).toEqual([bare(path, path), txt(" b")]);
+  });
+
+  it.each([
+    ["a letter", "a"],
+    ["a backtick", "`"],
+    ["/", "/"],
+    ["=", "="],
+    ["|", "|"],
+  ])("a path at the start after %s is not a link", (_name, before) => {
+    expect(segmentChatText(`${path} b`, ORIGIN, before)).toEqual(plain(`${path} b`));
+  });
+
+  it("only the start of the text looks at it", () => {
+    expect(segmentChatText(`x${path}`, ORIGIN, " ")).toEqual(plain(`x${path}`));
+    expect(segmentChatText(`a ${path}`, ORIGIN, "a")).toEqual([txt("a "), bare(path, path)]);
+  });
+
+  it("a Markdown link does not depend on it", () => {
+    expect(segmentChatText(`[Budget](${path})`, ORIGIN, "a")).toEqual([md("Budget", path)]);
+  });
+});
+
 describe("segmentChatText: U+2011 after #b", () => {
   it("a Markdown link with #b‑ links to the ASCII anchor", () => {
     expect(seg(`[Plan](/notes/${L}#b${NB}abc)`)).toEqual([md("Plan", `/notes/${L}#b-abc`)]);
