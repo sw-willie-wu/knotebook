@@ -28,7 +28,7 @@ export interface HomeAskState {
   run(phase: Exclude<HomeAskPhase, "idle">, task: (run: HomeAskRun) => Promise<HomeAskOutcome>): Promise<HomeAskOutcome> | null;
 }
 
-export function useHomeAsk(): HomeAskState {
+export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskState {
   const { t } = useTranslation();
   const holder = useChatHolder();
   const queryClient = useQueryClient();
@@ -36,7 +36,7 @@ export function useHomeAsk(): HomeAskState {
   const shown = useLocation();
   // Under a settings, group or admin dialog this tree's location is the home page drawn behind it; the dialog is on the real one.
   const pathname = useRealLocation()?.pathname ?? shown.pathname;
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [phase, setPhase] = useState<HomeAskPhase>("idle");
   const [message, setMessage] = useState<string | null>(null);
   // State alone lets a second press in the same tick through.

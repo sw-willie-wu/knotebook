@@ -9,3 +9,4 @@ export { ChatTabPanel } from "./ChatTabPanel";
 export { ChatFooterButton, ChatNewConversationFab } from "./ChatSidebarStart";
 export { createAndOpenConversation, type StartContext, type StartOptions, type StartResult } from "./start-conversation";
 export { HomeAsk } from "@/components/home/HomeAsk";
+export { PhoneAsk } from "@/components/home/PhoneAsk";
