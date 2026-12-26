@@ -33,6 +33,7 @@ export function NoteBrowseBar({ note }: { note: NoteDto }) {
         showNewNote={target !== null}
         onCreateNote={handleCreate}
         newNotePending={pending}
+        showNewConversation={false}
       />
     </div>
   );
