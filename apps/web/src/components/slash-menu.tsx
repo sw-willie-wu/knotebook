@@ -1,4 +1,5 @@
 import "@/i18n/math-strings";
+import "@/i18n/frame-strings";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core";
 import { autoPlacement, offset, shift, size } from "@floating-ui/react";
 import { getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem, type FloatingUIOptions } from "@blocknote/react";
@@ -7,7 +8,8 @@ import { canInsertColumns, insertColumns } from "@/collab/columns/commands";
 import { isInTableParagraph } from "@/collab/cell-image/insert";
 import { openCellImagePanel } from "@/collab/cell-image/panel-store";
 import { Link, Tag } from "@/components/ui/icons";
-import { CircleInfo, Columns2, Diagram, Sigma } from "@/components/ui/icons-extra";
+import { CircleInfo, CodeIcon, Columns2, Diagram, Sigma } from "@/components/ui/icons-extra";
+import { requestFrameEdit } from "@/components/frame/auto-edit";
 import { currentKnowledgeTarget } from "@/components/knowledge/commands";
 
 /** Kept in the mermaid namespace on purpose: the `lastIndexOf(group)` insertion needs identical strings (pinned in slash-menu.test.tsx); renaming touches both translation files for no gain. Extracted so "link and diagram items share one group" is visible in the source; a mismatched group falls to the end. */
@@ -85,6 +87,19 @@ export function buildSlashMenuItems(
     // No `props`: the default tex lives in `mathBlockConfig`.
     onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: "math" }),
   };
+  const frameItem: DefaultReactSuggestionItem = {
+    title: translate("note.frame.slashTitle"),
+    subtext: translate("note.frame.slashSubtext"),
+    aliases: ["frame", "html", "iframe", "embed", "animation", "動畫"],
+    group,
+    icon: <CodeIcon className="h-4 w-4" />,
+    // No `props`: the defaults live in `frameBlockConfig`.
+    onItemClick: () => {
+      // An empty line is turned into the frame in place and may mount during the insert, so its id is requested first; after a non-empty block a new id exists only afterwards.
+      requestFrameEdit(editor.getTextCursorPosition().block.id);
+      requestFrameEdit(insertOrUpdateBlockForSlashMenu(editor, { type: "frame" }).id);
+    },
+  };
   const linkItem: DefaultReactSuggestionItem = {
     title: translate("note.link.slashTitle"),
     subtext: translate("note.link.slashSubtext"),
@@ -134,7 +149,7 @@ export function buildSlashMenuItems(
       : [];
 
   // Cannot just push: the menu draws a group heading only when the group differs from the previous item, so appending would add a second heading; insert after the last item of the same group.
-  const blockItems = inCell ? [] : [mermaidItem, mathItem];
+  const blockItems = inCell ? [] : [mermaidItem, mathItem, frameItem];
   const lastInGroup = defaults.map((entry) => entry.group).lastIndexOf(group);
   if (lastInGroup === -1) return [...defaults, ...blockItems, linkItem, ...columnItems, ...tagItems, ...knowledgeItems];
   return [...defaults.slice(0, lastInGroup + 1), ...blockItems, linkItem, ...columnItems, ...tagItems, ...knowledgeItems, ...defaults.slice(lastInGroup + 1)];

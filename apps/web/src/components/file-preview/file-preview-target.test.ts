@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filePreviewKind, isPlainClick, isSiteUploadUrl, previewNameOf } from "./file-preview-target";
+import { filePreviewKind, isPlainClick, isSiteUploadUrl, isSpaceItemLinkFor, isUploadLinkFor, previewNameOf, withPdfPage } from "./file-preview-target";
 
 const BASE = "https://notes.example/notes/n1";
 
@@ -88,5 +88,45 @@ describe("previewNameOf", () => {
     const a = document.createElement("a");
     a.textContent = "plan.pdf";
     expect(previewNameOf(a)).toBe("plan.pdf");
+  });
+});
+
+describe("isSpaceItemLinkFor", () => {
+  const base = "https://kb.example/n/alice/x";
+  it("matches the file route of that item with or without the note query, in any case", () => {
+    expect(isSpaceItemLinkFor("/api/space-items/ABC/file?note=n1", "abc", base)).toBe(true);
+    expect(isSpaceItemLinkFor("/api/space-items/abc/file", "abc", base)).toBe(true);
+  });
+  it("rejects another item, another route and another origin", () => {
+    expect(isSpaceItemLinkFor("/api/space-items/abd/file", "abc", base)).toBe(false);
+    expect(isSpaceItemLinkFor("/api/uploads/abc", "abc", base)).toBe(false);
+    expect(isSpaceItemLinkFor("https://other.example/api/space-items/abc/file", "abc", base)).toBe(false);
+  });
+});
+
+describe("isUploadLinkFor", () => {
+  it.each(["/api/uploads/u1", "https://notes.example/api/uploads/u1", "/api/uploads/U1", "/API/Uploads/u1", "/api/uploads/u1?download=1"])("%s is the link of upload u1", (href) => {
+    expect(isUploadLinkFor(href, "u1", BASE)).toBe(true);
+  });
+
+  it("matches an upload id given in another case", () => {
+    expect(isUploadLinkFor("/api/uploads/abc-def", "ABC-DEF", BASE)).toBe(true);
+  });
+
+  it.each(["https://other.example/api/uploads/u1", "//other.example/api/uploads/u1", "/api/uploads/u1/x", "/api/uploads/u10", "/api/uploads/u2", "/api/public/notes/TOKEN/uploads/u1", "/uploads/u1", "", "http://[bad"])(
+    "%s is not",
+    (href) => {
+      expect(isUploadLinkFor(href, "u1", BASE)).toBe(false);
+    },
+  );
+});
+
+describe("withPdfPage", () => {
+  it("adds the page to an address without a fragment", () => {
+    expect(withPdfPage("/api/uploads/u1", 3)).toBe("/api/uploads/u1#page=3");
+  });
+
+  it("replaces a fragment the address already has", () => {
+    expect(withPdfPage("/api/uploads/u1?x=1#zoom=50", 12)).toBe("/api/uploads/u1?x=1#page=12");
   });
 });

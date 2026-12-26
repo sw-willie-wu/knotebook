@@ -98,7 +98,7 @@ test("narrow viewport: static sidebar hidden, drawer navigation, selection AI bo
     const input = box.getByRole("textbox", { name: "Instruction for the selected text" });
     await input.fill("Shorten it");
     await input.press("Enter");
-    await expect(box.getByTestId("selection-ai-preview")).toContainText("E2E rewritten text", { timeout: 15_000 });
+    await expect(page.getByTestId("selection-ai-preview")).toContainText("E2E rewritten text", { timeout: 15_000 });
     const doneRect = (await box.boundingBox())!;
     expect(doneRect.x).toBeGreaterThanOrEqual(-1);
     expect(doneRect.x + doneRect.width).toBeLessThanOrEqual(390 + 1);

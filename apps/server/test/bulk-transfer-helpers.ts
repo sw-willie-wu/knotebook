@@ -12,6 +12,7 @@ import { EditorSession, directTarget, withDirectConnection } from "../src/notes/
 import { loadNoteDoc, readNoteContentFromDoc } from "../src/notes/editing/read.js";
 import { YDOC_FRAGMENT, topLevelBlocks, DEFAULT_KNOWLEDGE_FIELD_VIEW } from "@knotebook/shared";
 import type { CollabServer } from "../src/collab/server.js";
+import { EXPORT_USER_BUSY_MESSAGE } from "../src/routes/transfer.js";
 import { seedDoc } from "./copy-helpers.js";
 import { testEditingRuntime } from "./helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
@@ -249,6 +250,16 @@ export function exportRaw(baseUrl: string, token: string, path = "/api/transfer/
     });
     req.on("error", reject);
   });
+}
+
+/** `exportRaw` for a person's next download right after their previous one: the response ends before the server returns their slot, so a first try can answer `user_busy`; retry until it doesn't. */
+export async function exportRawWhenFree(baseUrl: string, token: string, path = "/api/transfer/export"): Promise<RawResponse> {
+  for (let attempt = 0; ; attempt++) {
+    const r = await exportRaw(baseUrl, token, path);
+    if (r.status !== 429 || !r.body.toString("utf8").includes(EXPORT_USER_BUSY_MESSAGE)) return r;
+    if (attempt >= 100) throw new Error(`exportRawWhenFree: still user_busy after ${attempt + 1} attempts; the previous export's slot was not returned`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
 }
 
 /** A gate that can be released from outside (awaited inside the test hook). */

@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import type { NoteDto, NoteSearchHitDto, NoteSearchResultDto } from "@knotebook/shared";
-import { buildTestApp, freshLimiters } from "./helpers.js";
+import { uploadServedName, type NoteDto, type NoteSearchHitDto, type NoteSearchResultDto } from "@knotebook/shared";
+import { buildTestApp, freshLimiters, testConfig } from "./helpers.js";
+import type { Db } from "../src/db/index.js";
+import { attachmentExtractions, attachmentSegments, noteReferences, noteSearchSections, spaceItems, uploads } from "../src/db/schema.js";
+import { ATTACHMENT_SOURCE } from "../src/notes/search-source.js";
 import { bearer, seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedShare, seedUser } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
@@ -11,6 +14,7 @@ import { seedIndexedNote } from "./search-helpers.js";
 import { seedFolder } from "./folder-helpers.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { Blk } from "./search-doc.js";
+import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
 
 type Auth = { cookies: Record<string, string> } | { headers: Record<string, string> };
 const asUser = async (userId: string): Promise<Auth> => ({ cookies: await cookieOf(userId) });
@@ -356,5 +360,158 @@ describe("#399 several keywords", () => {
     const singleFirst = await ok(app, auth, "?q=xray&limit=1");
     const oldSingleCursor = tamper(singleFirst.nextCursor!, p => [p[0]!, pre399Fp("xray"), p[2]!, p[3]!, p[4]!]);
     expect((await get(app, auth, `?q=xray&limit=1&cursor=${enc(oldSingleCursor)}`)).statusCode).toBe(200);
+  });
+});
+
+describe("attachment and reference matches (#664)", () => {
+  const configured = { ...testConfig, extractor: { url: new URL("http://127.0.0.1:9"), secret: "s".repeat(40) } };
+
+  async function seedAttachment(db: Db, noteId: string, seg: { text: string; label?: string; source?: "text_layer" | "ocr" | "vlm"; kind?: "page" | "slide"; number?: number }, fileName: string | null = "report.pdf"): Promise<string> {
+    const [u] = await db.insert(uploads).values({ noteId, mime: "application/pdf", size: 1000, fileName }).returning({ id: uploads.id });
+    const uploadId = u!.id;
+    const kind = seg.kind ?? "page";
+    const number = seg.number ?? 2;
+    await db.insert(attachmentExtractions).values({ uploadId, status: "done", extractorVersion: 1, flavor: "standard", toolRelease: "0.22.0", extractedAt: new Date() });
+    await db.insert(attachmentSegments).values({ uploadId, ord: 0, kind, number, label: seg.label ?? "", format: "text", source: seg.source ?? "text_layer", text: seg.text });
+    await db.insert(noteSearchSections).values({ noteId, sourceKind: ATTACHMENT_SOURCE, sourceId: uploadId, sectionId: `${kind === "page" ? "p" : "s"}${number}`, ord: 0, heading: seg.label ?? "", body: seg.text });
+    return uploadId;
+  }
+
+  async function seedReference(db: Db, noteId: string, space: { ownerId: string } | { groupId: string }, fileName: string): Promise<string> {
+    const [i] = await db.insert(spaceItems).values({ ...space, kind: "file", fileName, mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
+    await db.insert(noteReferences).values({ noteId, targetItemId: i!.id });
+    return i!.id;
+  }
+
+  it("configured: an attachment hit carries attachment with the served file name and machineRecognized for ocr", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("nothing here"));
+    const scan = await seedAttachment(db, n.id, { text: "scanned quokkaword text", source: "ocr", label: "Cover", number: 3 });
+    const r = await ok(app, auth, "?q=quokkaword");
+    expect(r.hits).toHaveLength(1);
+    expect(r.hits[0]!.matchedOn).toBe("body");
+    const m = r.hits[0]!.matches[0]!;
+    expect(m).toMatchObject({ sectionId: "p3", heading: "Cover" });
+    expect(m.snippet).toContain("quokkaword");
+    expect(m.attachment).toEqual({ uploadId: scan, name: "report.pdf", kind: "page", number: 3, label: "Cover", machineRecognized: true });
+    expect(m.reference).toBeUndefined();
+
+    const layer = await seedAttachment(db, n.id, { text: "typed zebraword text", source: "text_layer", number: 1 });
+    const t = (await ok(app, auth, "?q=zebraword")).hits[0]!.matches[0]!;
+    expect(t.attachment).toEqual({ uploadId: layer, name: "report.pdf", kind: "page", number: 1 });
+    expect(t.attachment).not.toHaveProperty("label");
+    expect(t.attachment).not.toHaveProperty("machineRecognized");
+
+    await seedAttachment(db, n.id, { text: "described gnuword text", source: "vlm", number: 5 });
+    const v = (await ok(app, auth, "?q=gnuword")).hits[0]!.matches[0]!;
+    expect(v.attachment).not.toHaveProperty("machineRecognized");
+
+    const unnamed = await seedAttachment(db, n.id, { text: "anonymous yakword text", number: 6 }, null);
+    const a = (await ok(app, auth, "?q=yakword")).hits[0]!.matches[0]!;
+    expect(a.attachment!.name).toBe(`${unnamed}.pdf`);
+  });
+
+  it("not configured: the same data returns no attachment field and the attachment-only word is not a hit", async () => {
+    const { app, db } = await buildTestApp();
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "kappa plain", body("kappa body"));
+    await seedAttachment(db, n.id, { text: "kappa and quokkaword" });
+    expect((await ok(app, auth, "?q=quokkaword")).hits).toEqual([]);
+    const r = await ok(app, auth, "?q=kappa");
+    expect(r.hits).toHaveLength(1);
+    for (const m of r.hits[0]!.matches) expect(m).not.toHaveProperty("attachment");
+  });
+
+  it("a reference hit has sectionId _refs, empty heading and reference", async () => {
+    for (const config of [testConfig, configured]) {
+      const { app, db } = await buildTestApp({ config });
+      const u = await seedUser(db);
+      const auth = await asUser(u.id);
+      const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("nothing here"));
+      const item = await seedReference(db, n.id, { ownerId: u.id }, "Quarterly Refword.pdf");
+      const r = await ok(app, auth, "?q=refword");
+      expect(r.hits[0]!.matchedOn).toBe("body");
+      const m = r.hits[0]!.matches[0]!;
+      expect(m).toMatchObject({ sectionId: "_refs", heading: "", reference: { itemId: item, name: "Quarterly Refword.pdf" } });
+      expect(m.snippet).toContain("Refword");
+      expect(m).not.toHaveProperty("attachment");
+    }
+  });
+
+  it("#712 a match in a referenced file's text carries the part and the served name; a nameless file gets one too", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("nothing here"));
+    const a = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 2, text: "scanned kestrelword", source: "ocr" }], { fileName: "minutes.pdf" });
+    const b = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, text: "typed kestrelword" }], { fileName: null });
+    await referenceItem(db, n.id, a);
+    await referenceItem(db, n.id, b);
+    const r = await ok(app, auth, "?q=kestrelword&match=body");
+    expect(idsOf(r)).toEqual([n.id]);
+    expect(r.hits[0]!.matchedOn).toBe("body");
+    const want = [
+      { itemId: a, match: { sectionId: "p2", heading: "", snippet: expect.stringContaining("kestrelword"), reference: { itemId: a, name: "minutes.pdf", kind: "page", number: 2, machineRecognized: true } } },
+      { itemId: b, match: { sectionId: "p1", heading: "", snippet: expect.stringContaining("kestrelword"), reference: { itemId: b, name: uploadServedName(null, "application/pdf", b), kind: "page", number: 1 } } },
+    ].sort((x, y) => (x.itemId < y.itemId ? -1 : 1));
+    expect(r.hits[0]!.matches).toEqual(want.map(w => w.match));
+
+    const plain = await buildTestApp();
+    const pu = await seedUser(plain.db);
+    const pn = await seedIndexedNote(plain.db, { ownerId: pu.id }, "plain", body("nothing here"));
+    await referenceItem(plain.db, pn.id, await seedLibraryFileWithText(plain.db, { ownerId: pu.id }, [{ number: 1, text: "typed kestrelword" }]));
+    expect((await ok(plain.app, await asUser(pu.id), "?q=kestrelword&match=body")).hits).toEqual([]);
+  });
+
+  it("#712 a note section and a referenced file part with the same section id stay two matches, only the file's carries reference", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", [{ id: "p1", type: "heading", text: "Intro" }, { id: "x", text: "collideword in the note" }]);
+    const item = await seedLibraryFileWithText(db, { ownerId: u.id }, [{ number: 1, label: "Chapter 1", text: "collideword in the file" }], { fileName: "c.pdf" });
+    await referenceItem(db, n.id, item);
+    const r = await ok(app, auth, "?q=collideword");
+    expect(r.hits[0]!.matches).toEqual([
+      { sectionId: "p1", heading: "Intro", snippet: expect.stringContaining("in the note") },
+      { sectionId: "p1", heading: "Chapter 1", snippet: expect.stringContaining("in the file"), reference: { itemId: item, name: "c.pdf", kind: "page", number: 1, label: "Chapter 1" } },
+    ]);
+  });
+
+  it("attachment label is cut at 200 code units", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("nothing here"));
+    await seedAttachment(db, n.id, { text: "longlabelword", label: "x".repeat(300) });
+    const m = (await ok(app, auth, "?q=longlabelword")).hits[0]!.matches[0]!;
+    expect(m.attachment!.label).toBe("x".repeat(200));
+    expect(m.heading).toBe("x".repeat(200));
+  });
+
+  it("attachment file name is returned whole, however long", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const u = await seedUser(db);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("nothing here"));
+    const fileName = `${"n".repeat(150)}.pdf`;
+    await seedAttachment(db, n.id, { text: "longnameword" }, fileName);
+    const m = (await ok(app, auth, "?q=longnameword")).hits[0]!.matches[0]!;
+    expect(m.attachment!.name).toBe(fileName);
+  });
+
+  it("a cross-space reference never appears in matches of a note that matches otherwise", async () => {
+    const { app, db } = await buildTestApp({ config: configured });
+    const [u, bob] = await Promise.all([seedUser(db), seedUser(db)]);
+    const auth = await asUser(u.id);
+    const n = await seedIndexedNote(db, { ownerId: u.id }, "plain", body("a crossword here"));
+    await seedReference(db, n.id, { ownerId: bob.id }, "crossword-secret.pdf");
+    await seedReference(db, n.id, { ownerId: u.id }, "crossword-own.pdf");
+    const r = await ok(app, auth, "?q=crossword");
+    const names = r.hits[0]!.matches.map(m => m.reference?.name);
+    expect(names).toContain("crossword-own.pdf");
+    expect(names).not.toContain("crossword-secret.pdf");
   });
 });

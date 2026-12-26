@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { agentLabelOf } from "../src/auth/agent-label.js";
 import type { Db } from "../src/db/index.js";
 import { noteReferenceEvents, noteReferences, notes, spaceItems } from "../src/db/schema.js";
-import { canDeleteSpaceItem, canReadSpaceItem, canReadSpaceItemViaNote, isLibraryMember } from "../src/references/access.js";
+import { canDeleteSpaceItem, canReadReferencedSpaceItem, canReadSpaceItem, isLibraryMember } from "../src/references/access.js";
 import {
   InvalidCursorError,
   listItemReferrers,
@@ -164,31 +164,40 @@ describe("space library access", () => {
     await seedShare(db, note.id, bob.id, "editor");
     await seedRef(db, note.id, { itemId: item });
     await markTrashed(pool, note.id, alice.id);
-    expect(await canReadSpaceItemViaNote(db, alice.id, item, note.id)).toBe("ok");
-    expect(await canReadSpaceItemViaNote(db, bob.id, item, note.id)).toBe("forbidden");
+    expect(await canReadReferencedSpaceItem(db, alice.id, item, note.id)).toBe("ok");
+    expect(await canReadReferencedSpaceItem(db, bob.id, item, note.id)).toBe("forbidden");
     expect(await canReadSpaceItem(db, bob.id, item, { noteId: note.id })).toBe("forbidden");
   });
 
-  it("canReadSpaceItemViaNote ignores library membership", async () => {
+  it("canReadReferencedSpaceItem needs the reference even for a library member, and lets a member read it from a note in another space", async () => {
     const { db } = await freshDb();
     const alice = await seedUser(db);
+    const bob = await seedUser(db);
     const item = await seedItem(db, userSpace(alice.id));
     const note = await seedNote(db, { ownerId: alice.id });
     expect(await canReadSpaceItem(db, alice.id, item, { noteId: note.id })).toBe("ok");
-    expect(await canReadSpaceItemViaNote(db, alice.id, item, note.id)).toBe("forbidden");
+    expect(await canReadReferencedSpaceItem(db, alice.id, item, note.id)).toBe("forbidden");
 
     const refId = await seedRef(db, note.id, { itemId: item });
-    expect(await canReadSpaceItemViaNote(db, alice.id, item, note.id)).toBe("ok");
+    expect(await canReadReferencedSpaceItem(db, alice.id, item, note.id)).toBe("ok");
     await db.delete(noteReferences).where(eq(noteReferences.id, refId));
-    expect(await canReadSpaceItemViaNote(db, alice.id, item, note.id)).toBe("forbidden");
+    expect(await canReadReferencedSpaceItem(db, alice.id, item, note.id)).toBe("forbidden");
 
     await seedRef(db, note.id, { itemId: item });
-    const g = await seedGroup(db, "g", [{ userId: alice.id, role: "admin" }]);
+    const g = await seedGroup(db, "g", [{ userId: alice.id, role: "admin" }, { userId: bob.id, role: "member" }]);
     await moveNoteToGroup(db, note.id, g.id);
-    expect(await canReadSpaceItemViaNote(db, alice.id, item, note.id)).toBe("forbidden");
+    // alice is still the library member of her personal space; bob reads the note but isn't, as on the web.
+    expect(await canReadReferencedSpaceItem(db, alice.id, item, note.id)).toBe("ok");
+    expect(await canReadSpaceItem(db, alice.id, item, { noteId: note.id })).toBe("ok");
+    expect(await canReadReferencedSpaceItem(db, bob.id, item, note.id)).toBe("forbidden");
+    expect(await canReadSpaceItem(db, bob.id, item, { noteId: note.id })).toBe("forbidden");
+
+    // A member who can no longer read the note isn't let through by membership alone.
+    await setMemberRole(db, g.id, alice.id, await seedRole(db, g.id, "no-read", {}));
+    expect(await canReadReferencedSpaceItem(db, alice.id, item, note.id)).toBe("forbidden");
 
     await db.delete(spaceItems).where(eq(spaceItems.id, item));
-    expect(await canReadSpaceItemViaNote(db, alice.id, item, note.id)).toBe("not_found");
+    expect(await canReadReferencedSpaceItem(db, alice.id, item, note.id)).toBe("not_found");
   });
 });
 

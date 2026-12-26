@@ -60,6 +60,11 @@ describe("OutlineSheet", () => {
     expect(document.activeElement).toBe(current);
   });
 
+  it("keeps wheel scrolling inside the list", () => {
+    setup();
+    expect(document.querySelector("[data-outline-item]")!.closest(".overflow-y-auto")).toHaveClass("overscroll-y-contain");
+  });
+
   it("closes when a heading is tapped, without jumping yet", () => {
     const { props } = setup();
     fireEvent.click(screen.getByText("Usage"));

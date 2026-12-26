@@ -58,7 +58,7 @@ export function OutlineSheet({ open, onOpenChange, headings, activeId, onJump, r
         <DialogHeader>
           <DialogTitle>{t("note.outline.label")}</DialogTitle>
         </DialogHeader>
-        <div className="max-h-[60dvh] overflow-y-auto">
+        <div className="max-h-[60dvh] overflow-y-auto overscroll-y-contain">
           <OutlineList
             headings={headings}
             activeId={activeId}

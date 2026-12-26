@@ -1,0 +1,14 @@
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"I need now","reasoning_content":"I need now"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" respond using","reasoning_content":" respond using"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" only tool","reasoning_content":" only tool"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" shoots are","reasoning_content":" shoots are"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" sometimes pruned and","reasoning_content":" sometimes pruned and"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" bagged.\" Good","reasoning_content":" bagged.\" Good"}}]}
+

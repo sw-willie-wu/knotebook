@@ -8,8 +8,8 @@
  * hand back unchanged for in-app copies, files, non-markdown VS Code pastes, the cursor inside a code block, and HTML whose text has no markdown structure.
  */
 
-import { isTinyImage } from "@knotebook/shared";
-import { collectBlockIds, convertPastedMermaidBlocks, type MermaidPasteEditor } from "./mermaid-paste";
+import { fenceDisplayMath, isTinyImage } from "@knotebook/shared";
+import { caretTextAround, collectBlockIds, convertPastedMermaidBlocks, emptyParagraphCaretId, type MermaidPasteEditor } from "./mermaid-paste";
 import { pasteImageBlockIntoCell } from "./cell-image/image-block-paste";
 import { htmlHasCellImages, withCellImageMarking } from "./cell-image/paste-marking";
 import { IMAGE_TAG_RE, parseDetachedHtml } from "./detached-html";
@@ -240,13 +240,18 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook, imageOpti
 
     // #94: snapshot ids so only blocks newly inserted by this paste are converted (see `mermaid-paste.ts`); on failure skip the conversion, never affect the paste.
     let idsBeforePaste: Set<string> | null = null;
+    let emptyCaretId: string | null = null;
+    let textAround = { before: true, after: true };
     try {
       idsBeforePaste = collectBlockIds(editor.document);
+      emptyCaretId = emptyParagraphCaretId(editor);
+      textAround = caretTextAround(editor);
     } catch {
       idsBeforePaste = null;
     }
-    const convertFenceBlocks = (): void => {
-      if (idsBeforePaste !== null) convertPastedMermaidBlocks(editor, idsBeforePaste);
+    // `dollarParagraphs`: only the HTML route needs the block-level $$ rule; after a markdown paste the string rule has already decided (see `findPastedFenceBlocks`).
+    const convertFenceBlocks = (dollarParagraphs: boolean): void => {
+      if (idsBeforePaste !== null) convertPastedMermaidBlocks(editor, idsBeforePaste, emptyCaretId, { dollarParagraphs });
     };
 
     let siteLinkSnapshot: unknown;
@@ -281,18 +286,19 @@ export function createMarkdownPasteHandler(hook?: PasteConversionHook, imageOpti
       const options = force ? { prioritizeMarkdownOverHTML: false } : undefined;
       const handled = withCellImageMarking(editor, () => defaultPasteHandler(options), prepareHtml);
       finishImages();
-      convertFenceBlocks(); // the default flow can also insert ```mermaid or ```math (it parses plain text as markdown itself)
+      convertFenceBlocks(true); // the default flow can also insert ```mermaid or ```math (it parses plain text as markdown itself)
       convertSiteLinks();
       return handled;
     }
 
     try {
-      withCellImageMarking(editor, () => editor.pasteMarkdown(markdown), prepareHtml);
+      // Before parsing: markdown would turn the underscores of a standalone $$ formula into emphasis. The first pasted block merges into the caret paragraph unless that paragraph is empty (a fenced first block loses its fence and the $$ with it), and the last block takes the text after the caret as its tail; a block that merges stays text.
+      withCellImageMarking(editor, () => editor.pasteMarkdown(fenceDisplayMath(markdown, { leaveFirstBlock: emptyCaretId === null, leaveLastBlock: textAround.after })), prepareHtml);
     } catch {
       // Some content may already be inserted, so don't fall back to the default flow (it would paste again on top); report handled.
     }
     finishImages();
-    convertFenceBlocks();
+    convertFenceBlocks(false);
     convertSiteLinks();
     return true;
   };

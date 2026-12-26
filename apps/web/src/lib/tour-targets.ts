@@ -13,6 +13,8 @@ export type TourTargetId =
   | "noteMenu"
   | "noteWidth"
   | "versions"
+  | "comments"
+  | "references"
   | "userMenu"
   | "drawerButton"
   | "backToList"

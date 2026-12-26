@@ -4,8 +4,9 @@ import { useCommentUnreadCount } from "@/api/comments";
 import { useNoteReferences } from "@/api/references";
 import { Button } from "@/components/ui/button";
 import { FROSTED_SURFACE } from "@/components/ui/frosted";
-import { ChevronDown, ChevronUp, History, MessageSquare } from "@/components/ui/icons";
+import { ChevronDown, ChevronUp, History, MessageSquare, MessagesSquare } from "@/components/ui/icons";
 import { BookMarked } from "@/components/ui/icon-book-marked";
+import { useChatPanel } from "@/lib/chat-panel-context";
 import { useComments } from "@/lib/comments-context";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { useReferences } from "@/lib/references-context";
@@ -27,30 +28,34 @@ export function useCornerStackBubbles(): {
   versions: boolean;
   comments: boolean;
   references: boolean;
+  chat: boolean;
   expanded: boolean;
   count: number;
 } {
   const versions = useVersions();
   const comments = useComments();
   const references = useReferences();
+  const chatPanel = useChatPanel();
   const phone = useIsPhone();
   const [expanded] = useCornerStackExpanded();
   const v = !phone && versions.enabled;
   const c = !phone && comments.enabled;
   const r = !phone && references.enabled;
-  const bubbles = (v ? 1 : 0) + (c ? 1 : 0) + (r ? 1 : 0);
-  return { versions: v, comments: c, references: r, expanded, count: bubbles === 0 ? 0 : 1 + (expanded ? bubbles : 0) };
+  const ch = !phone && chatPanel.enabled;
+  const bubbles = (v ? 1 : 0) + (c ? 1 : 0) + (r ? 1 : 0) + (ch ? 1 : 0);
+  return { versions: v, comments: c, references: r, chat: ch, expanded, count: bubbles === 0 ? 0 : 1 + (expanded ? bubbles : 0) };
 }
 
 /**
  * Pinned to the scroll area bottom (zero-height anchor), not the window corner. Hidden below 640 (reads the same `useIsPhone()` as the ⋮ versions and comments items, so each width has exactly one entry). 18px above the scroll area bottom and 18px left of the scrollbar gutter (the scroll area reserves one from 640 up, `scrollbar-gutter: stable`). Does not fade on scroll.
- * Stays while a panel is open, so the bubbles also switch between the three panels; from 640 to 1279 the panel floats over this corner, so the stack moves to its left.
+ * Stays while a panel is open, so the bubbles also switch between the panels; from 640 to 1279 the panel floats over this corner, so the stack moves to its left.
  */
 export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation();
   const versions = useVersions();
   const comments = useComments();
   const references = useReferences();
+  const chat = useChatPanel();
   const bubbles = useCornerStackBubbles();
   const [, toggle] = useCornerStackExpanded();
   const { expanded } = bubbles;
@@ -74,14 +79,14 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
 
   const commentsLabel = t("note.menu.comments");
   const dot = !expanded && unread > 0;
-  // `flex-col-reverse`: the first child is the bottom one, so the toggle is at the bottom, the comments bubble sits above the version history bubble and the references bubble above that.
+  // `flex-col-reverse`: the first child is the bottom one, so the toggle is at the bottom, the comments bubble sits above the version history bubble, the references bubble above that and the chat bubble on top.
   return (
     <div data-testid="corner-anchor" className="pointer-events-none relative z-20 h-0 shrink-0">
       <div
         data-testid="corner-stack"
         className={cn(
           "pointer-events-auto absolute bottom-[18px] right-[calc(18px+var(--bubble-gutter,var(--scrollbar-size)))] flex flex-col-reverse gap-3",
-          (versions.panelOpen || comments.panelOpen || references.panelOpen) && CORNER_STACK_BESIDE_PANEL,
+          (versions.panelOpen || comments.panelOpen || references.panelOpen || chat.panelOpen) && CORNER_STACK_BESIDE_PANEL,
         )}
         style={gutter !== null && gutter > 0 ? ({ "--bubble-gutter": `${gutter}px` } as CSSProperties) : undefined}
       >
@@ -122,6 +127,7 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
                 variant="ghost"
                 size="icon"
                 data-testid="comments-bubble"
+                {...tourTarget("comments")}
                 // The count joins the name without a translated pattern, which keeps the string out of the first bundle; the badge itself is hidden from screen readers.
                 aria-label={unread > 0 ? `${commentsLabel} (${unread})` : commentsLabel}
                 aria-pressed={comments.panelOpen}
@@ -146,6 +152,7 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
                 variant="ghost"
                 size="icon"
                 data-testid="references-bubble"
+                {...tourTarget("references")}
                 // The count is in the name only, like the comments bubble; it is not an unread count, so there is no dot.
                 aria-label={referenceCount > 0 ? `${t("note.menu.references")} (${referenceCount})` : t("note.menu.references")}
                 aria-pressed={references.panelOpen}
@@ -153,6 +160,20 @@ export function CornerStack({ scrollRef }: { scrollRef?: RefObject<HTMLElement |
                 className={`${BUBBLE} ${BUBBLE_PRESSED}`}
               >
                 <BookMarked aria-hidden="true" className="h-5 w-5" />
+              </Button>
+            )}
+            {bubbles.chat && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="chat-bubble"
+                aria-label={t("note.menu.chat")}
+                aria-pressed={chat.panelOpen}
+                onClick={() => (chat.panelOpen ? chat.close() : chat.open())}
+                className={`${BUBBLE} ${BUBBLE_PRESSED}`}
+              >
+                <MessagesSquare aria-hidden="true" className="h-5 w-5" />
               </Button>
             )}
           </div>

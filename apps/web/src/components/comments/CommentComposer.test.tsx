@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MentionCandidateDto } from "@knotebook/shared";
 import i18n from "@/i18n";
+import { COARSE_POINTER_QUERY, NO_HOVER_QUERY } from "@/lib/layout-tiers";
 import { COMMENT_NOTE, cid, comment, json, stubCommentFetch } from "@/test/comment-fixtures";
 import { CommentComposer, type CommentComposerProps } from "./CommentComposer";
 import { mentionTokenAt } from "./mention-token";
@@ -142,6 +143,103 @@ describe("CommentComposer", () => {
     fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, keyCode: 229 });
     await act(async () => {});
     expect(calls).toHaveLength(0);
+  });
+
+  describe("Enter", () => {
+    const posts = <T extends { method: string }>(calls: T[]) => calls.filter((c) => c.method === "POST");
+    const touch = (...on: string[]) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: on.includes(query), addEventListener: () => {}, removeEventListener: () => {} }));
+
+    it("sends on a keyboard-and-mouse device", async () => {
+      const calls = stubCommentFetch({ [POST]: json(comment(2), 201) });
+      const { box, onDone } = setup();
+      type(box, "hello");
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(JSON.parse(posts(calls)[0]!.body!)).toEqual({ body: "hello" });
+    });
+
+    it("Shift+Enter and Alt+Enter do not send", async () => {
+      const calls = stubCommentFetch({});
+      const { box } = setup();
+      type(box, "hello");
+      expect(fireEvent.keyDown(box, { key: "Enter", shiftKey: true })).toBe(true);
+      expect(fireEvent.keyDown(box, { key: "Enter", altKey: true })).toBe(true);
+      await act(async () => {});
+      expect(posts(calls)).toHaveLength(0);
+    });
+
+    it("an empty or blank box does not send", async () => {
+      const calls = stubCommentFetch({});
+      const { box } = setup();
+      fireEvent.keyDown(box, { key: "Enter" });
+      type(box, "  \n ");
+      fireEvent.keyDown(box, { key: "Enter" });
+      await act(async () => {});
+      expect(posts(calls)).toHaveLength(0);
+    });
+
+    it("an IME-ending Enter does not send", async () => {
+      const calls = stubCommentFetch({});
+      const { box } = setup();
+      type(box, "ok");
+      fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+      fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+      await act(async () => {});
+      expect(posts(calls)).toHaveLength(0);
+    });
+
+    it.each([[NO_HOVER_QUERY], [COARSE_POINTER_QUERY]])("stays a new line on a touch device (%s), where Ctrl+Enter and Cmd+Enter still send", async (query) => {
+      touch(query);
+      const calls = stubCommentFetch({ [POST]: json(comment(2), 201) });
+      const { box, onDone } = setup();
+      type(box, "hello");
+      expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(true);
+      await act(async () => {});
+      expect(posts(calls)).toHaveLength(0);
+      fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(posts(calls)).toHaveLength(1);
+      type(box, "again");
+      fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+      await waitFor(() => expect(posts(calls)).toHaveLength(2));
+    });
+
+    it("does not send while the @ list is still loading, and sends once the query found nobody", async () => {
+      const calls = stubCommentFetch({ [candidatesUrl("bo")]: json({ candidates: [] }), [POST]: json(comment(2), 201) });
+      const { box, onDone } = setup();
+      type(box, "hi @bo");
+      expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(false);
+      await act(async () => {});
+      expect(posts(calls)).toHaveLength(0);
+      await waitFor(() => expect(calls.some((c) => c.url === candidatesUrl("bo"))).toBe(true));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 100));
+      });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(posts(calls)).toHaveLength(1);
+    });
+
+    it("two Enter keydowns in a row post once", async () => {
+      const calls = stubCommentFetch({ [POST]: json(comment(2), 201) });
+      const { box } = setup();
+      type(box, "hello");
+      fireEvent.keyDown(box, { key: "Enter" });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await act(async () => {});
+      expect(posts(calls)).toHaveLength(1);
+    });
+
+    it("picks the person and does not send while the @ list is open", async () => {
+      const calls = stubCommentFetch({ [candidatesUrl("bo")]: json({ candidates: [cand("bob")] }) });
+      const { box } = setup();
+      type(box, "hi @bo");
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(box.value).toBe("hi @bob ");
+      await act(async () => {});
+      expect(posts(calls)).toHaveLength(0);
+    });
   });
 
   it("no list for an email address", async () => {

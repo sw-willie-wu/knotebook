@@ -8,6 +8,7 @@ import { useCreateBlockNote } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
 import type { PublicLinkDto } from "@knotebook/shared";
 import { buildReadonlyNoteEditorOptions } from "@/collab/editor-options";
+import { FrameRunContext } from "@/components/frame/context";
 import type { OutlineEditorLike } from "@/components/outline/use-outline-headings";
 import { WikilinkContext, type WikilinkMode } from "@/components/wikilink/context";
 import { publicRefIdentity, type PublicNoteRef } from "@/lib/public-note-ref";
@@ -49,7 +50,10 @@ export function PublicNoteEditor({ doc, publicRef, links, onEditor }: PublicNote
 
   return (
     <WikilinkContext.Provider value={mode}>
-      <BlockNoteView editor={editor} editable={false} theme={resolvedTheme} data-testid="public-note-editor" />
+      {/* A share page is the public context even for a signed-in visitor. */}
+      <FrameRunContext.Provider value="public">
+        <BlockNoteView editor={editor} editable={false} theme={resolvedTheme} data-testid="public-note-editor" />
+      </FrameRunContext.Provider>
     </WikilinkContext.Provider>
   );
 }

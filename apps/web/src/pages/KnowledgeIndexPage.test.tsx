@@ -40,7 +40,7 @@ function renderAt(path: string, { backToList = vi.fn(), setOpen = vi.fn() } = {}
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <SidebarDrawerContext.Provider value={{ setOpen }}>
+      <SidebarDrawerContext.Provider value={{ setOpen, dock: () => {} }}>
         <PhoneListContext.Provider value={{ backToList }}>
           <MemoryRouter initialEntries={[path]}>
             <LocationProbe />

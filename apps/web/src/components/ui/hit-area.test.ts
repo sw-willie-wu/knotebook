@@ -152,7 +152,7 @@ describe("header 32px icon buttons all apply HEADER_ICON_HIT", () => {
     ["components/FavoriteToggle.tsx", 1],
     ["components/NoteWidthToggle.tsx", 1],
     ["components/BackToListButton.tsx", 1],
-    ["components/AppShell.tsx", 1],
+    ["components/AppShell.tsx", 2],
   ];
   it.each(SITES)("%s: imports and applies it %i times", (path, uses) => {
     expect(read(path)).toMatch(/import \{[^}]*HEADER_ICON_HIT[^}]*\} from "@\/components\/ui\/hit-area";/);

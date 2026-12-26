@@ -13,9 +13,10 @@ Knotebook is a pnpm workspace (`pnpm-workspace.yaml`) with three packages and an
 | `apps/server` | `@knotebook/server`: the Node.js/TypeScript backend. One Fastify process serves the REST API, the `/collab` WebSocket, the MCP endpoint, OAuth and the built web app. |
 | `apps/web` | `@knotebook/web`: the React single-page app, built with Vite. The editor is BlockNote. |
 | `packages/shared` | `@knotebook/shared`: code and types used by both sides, such as the note schema, Markdown conversion rules, DTOs, presence fields, site-limit definitions and collab close codes. Both apps import it as `workspace:*` and it has to be built (`dist/`) before either app runs. |
-| `e2e` | `@knotebook/e2e`: the Playwright suite, run against a Docker Compose stack (`docker-compose.yml` plus `docker-compose.e2e.yml`). `e2e/stubs` holds a fake OIDC provider and an AI stub. |
+| `e2e` | `@knotebook/e2e`: the Playwright suite, run against a Docker Compose stack (`docker-compose.yml` plus `docker-compose.e2e.yml`). `e2e/stubs` holds a fake OIDC provider, an AI stub and an extractor stub. |
 | `docker/Dockerfile` | The app image: builds all packages, deploys the server, and copies the web build next to it as `web-dist`. |
-| `docker-compose.yml` | The self-hosting stack: the `app` service and a bundled PostgreSQL (`db`, the `pgvector/pgvector:pg17` image). |
+| `apps/extractor` | The optional attachment text extractor: a Python service (managed with uv) that the server calls over HTTP, built as two images, standard and OCR. Its interface is in [Writing your own extractor](docs/extractor-interface.md). |
+| `docker-compose.yml` | The self-hosting stack: the `app` service, a bundled PostgreSQL (`db`, the `pgvector/pgvector:pg17` image), and the optional `extractor` service on an internal network. |
 | `scripts` | Repository scripts: license check, bundle-size check, Markdown link check, release preparation, CHANGELOG section extraction, PWA icon generation, and the WSL wrappers for integration and e2e tests. Each `.mjs` has a `.test.mjs` next to it (`pnpm test:scripts`). |
 | `patches` | Patches applied to third-party packages with `pnpm patch` (see [Patched dependencies](#patched-dependencies)). |
 | `docs` | User, operator and contributor documentation. |
@@ -32,7 +33,7 @@ Knotebook is a pnpm workspace (`pnpm-workspace.yaml`) with three packages and an
 4. creates the first admin account on an empty database (`apps/server/src/auth/bootstrap.ts`, from `ADMIN_EMAIL`/`ADMIN_PASSWORD`) and runs a few idempotent backfills that must finish before the server accepts requests;
 5. creates the collaboration server (`createCollabServer` in `apps/server/src/collab/server.ts`);
 6. builds the Fastify app (`buildApp` in `apps/server/src/app.ts`) and listens on port 3000;
-7. after listening, starts background work: the search index backfill and a one-time link conversion.
+7. after listening, starts background work: the search index backfill, the attachment index sync (every 15 seconds; it doesn't look at `EXTRACTOR_URL`), a one-time link conversion and, when `EXTRACTOR_URL` is set, the extractor's health checks and extraction rounds.
 
 On `SIGTERM`/`SIGINT` it stops background scans, then calls `collab.destroy()` **before** `app.close()`: Fastify does not close sockets that were upgraded to WebSockets, and destroying the collab server is what flushes unsaved documents to the database.
 
@@ -162,7 +163,8 @@ Search covers note titles and body text. The body is indexed one row per section
 - extraction: `apps/server/src/notes/search-text.ts`;
 - writing: `apps/server/src/notes/search-index.ts` and `apps/server/src/notes/tx/search-index.ts`, called from `onStoreDocument`, when a note is copied, and by the backfill;
 - backfill: `backfillSearchIndex` in `search-index.ts` runs in the background after the server starts listening, picking up notes whose index is missing or was built by an older extractor version. It can be resumed and is aborted on shutdown;
-- querying: `apps/server/src/notes/search-sql.ts` builds the SQL (case-insensitive substring match on titles and sections, joined with the notes the user can see), `notes/search-query.ts` runs it, and `notes/search-snippet.ts` picks the snippets. REST (`routes/search.ts`) and MCP `search_notes` share it. A `pg_trgm` GIN index on `lower(note_search_sections.body)` (`nss_body_trgm_idx`) serves body matches for queries with three letters or digits in a row; shorter queries use `position()`. Which characters count depends on the database's `LC_CTYPE`, which the server checks once at startup (`initCjkTrigramMode` in `search-sql.ts`).
+- attachment text: the extraction result write (`apps/server/src/extraction/tx/write-result.ts`) removes an attachment's old rows and marks the note's `note_search_state` row dirty; `apps/server/src/notes/attachment-index.ts` and `notes/tx/attachment-index.ts` copy the extracted text of the note's own uploads that its content links to into `note_search_sections` rows with `source_kind = 'attachment'`, one transaction per note, and clear the flag. The note index write, the result write and this sync all take the notes row and then the `note_search_state` row in that order. Attachment rows carry no permissions and are read only when `EXTRACTOR_URL` is set (`includeAttachments`); the names of referenced library files in the note's own space are matched at query time on every site, and with `includeAttachments` so is their extracted text, read from `space_item_segments` with no copy in the index;
+- querying: `apps/server/src/notes/search-sql.ts` builds the SQL (case-insensitive substring match on titles and sections, joined with the notes the user can see), `notes/search-query.ts` runs it, and `notes/search-snippet.ts` picks the snippets. REST (`routes/search.ts`) and MCP `search_notes` share it. With `includeAttachments`, the list statement tests each distinct same-space file referenced by a visible note once (`ref_text_hits`), and the matches statement reads each such file's parts once (`ref_seg_hits`), keeps at most three per file in the order a note shows them, and carries no text through the ranking: the text is read back only for the rows kept. A `pg_trgm` GIN index on `lower(note_search_sections.body)` (`nss_body_trgm_idx`) serves body matches for queries with three letters or digits in a row; shorter queries use `position()`. Which characters count depends on the database's `LC_CTYPE`, which the server checks once at startup (`initCjkTrigramMode` in `search-sql.ts`).
 
 ## Knowledge index
 
@@ -172,6 +174,26 @@ The knowledge info on headings is copied into `note_knowledge` (one row per know
 - writing: `apps/server/src/knowledge/index-write.ts` and `knowledge/tx/index-write.ts`, called from `onStoreDocument` after the full-text index (a failure there never fails the store), when a note is copied, and by the backfill;
 - backfill: `backfillKnowledgeIndex` runs in the background after the server starts listening and then every ten minutes (`startKnowledgeIndexSweep`), picking up notes whose index is missing, was built by an older extractor version, or lags the stored note. A note whose stored document can't be decoded is recorded as empty and capped, so it stops being picked up. It can be resumed and is aborted on shutdown;
 - reading: `knowledge/index-query.ts` answers `GET /api/knowledge/index/*` in one repeatable-read, read-only transaction. `knowledge/scope.ts` first decides, outside the transaction, which personal space, group or folder the caller may open (everything else is one "not found"); inside it, notes come only from the same visibility branches as the note list (`knowledge/index-sql.ts`), so a note in the trash or one the caller can't see never appears, and neither does a replacement that points at one. A response holds at most 5000 entries, cut on a whole-note boundary in page order. `GET /api/notes` adds `hasKnowledge`, an `exists` on the leading column of the `note_knowledge` primary key; `knowledge/refs.ts` serves the replacement picker's search and lookup.
+
+## Attachment text extraction
+
+The optional extractor (`apps/extractor`, [Attachment text extraction](docs/self-hosting.md#attachment-text-extraction-optional)) reads attachments and library files; the server decides what to send and stores the result.
+
+- server side, `apps/server/src/extraction/`: `config.ts` reads `EXTRACTOR_URL`/`EXTRACTOR_SECRET`; `client.ts` and `contract.ts` speak and check the HTTP interface ([Writing your own extractor](docs/extractor-interface.md)); `health.ts` keeps the connection state; `sweep.ts` runs the rounds, one file at a time, after an upload and every 30 seconds; `candidates.ts` and `tx/claim.ts` pick and claim the next file; `process-one.ts` sends it and classifies the answer; `tx/write-result.ts` stores it in `attachment_extractions` and `attachment_segments`, or for a library file in `space_item_extractions` and `space_item_segments`; `read-text.ts` reads the stored text back for `read_note_attachment`, after its own permission check, for attachments and referenced library files, and holds the part ids (`p3`, `s2`, `sh1`, `sec4`) that search matches carry too. `routes/admin-extraction.ts` serves the Plugins page (`apps/web/src/settings/SettingsPluginsSection.tsx`);
+- extractor side, `apps/extractor/src/knotebook_extractor/`: `server.py` is the HTTP server (authentication, one request at a time); `worker.py` runs each file in a fresh child process under an address-space limit, with one started ahead of time; `pdf.py`, `office.py`, `xlsx.py` and `text.py` read the formats, `ocr.py` wraps RapidOCR, and `ooxml_guard.py` checks Office files before a library opens them.
+
+## AI providers
+
+`apps/server/src/ai/` holds the provider code behind the in-app AI actions (`routes/ai.ts`), AI chat (`routes/ai-chat.ts`) and the AI settings (`routes/admin-ai.ts`, which also holds the chat switch and retention):
+
+- `crypto.ts` encrypts provider keys. `resolve.ts` picks the model for an action and, in `resolveChatModel`, the model chat uses: an enabled OpenAI-compatible model on an enabled provider whose chat capability check is supported and current.
+- `upstream.ts` talks to the providers. An OpenAI-compatible stream is read through `readBoundedSseLines`, which caps the length of one line and the size of the whole response. Error bodies are read through `readErrorBody`, which stops a little past what the log keeps. `streamChatStep` sends one step of a tool-calling chat and collects its text, reasoning and tool calls.
+- `chat/loop.ts` runs a chat question as a loop of `streamChatStep` calls, with the tools supplied by its caller (`routes/ai-chat.ts`). `chat/strings.ts` holds the strings the model reads. `chat/tool-check.ts` runs the capability check for `POST /api/admin/ai/models/:id/tool-check`, and computes the fingerprint that tells whether a stored result is still current.
+- `chat/tools.ts` defines the fixed list of read tools chat offers, with their schemas and descriptions, and cuts each result to what the question's budget still allows. `chat/read-sections.ts` reads several sections of one note in one call. `chat/executor.ts` runs those tools by calling the MCP tool functions directly, as the person asking, so every call does its own access check and draws on the same rate limits as MCP. The one exception is `chat/read-conversation-file.ts`, which reads a library file in the conversation's references: it checks that reference and library membership itself and uses the same extraction reader and read limiter as the MCP attachment tool. `mcp/session-ctx.ts` builds the context those functions take, for MCP and chat alike.
+- `chat/context.ts` builds what a question sends besides the tools: the conversation's references at its start and the earlier questions and answers. `chat/limits.ts` reads the chat site limits once per question, and `chat/keep-alive.ts` writes the stream's keep-alive comment line.
+- `chat/tx/conversations.ts` writes conversations, their messages and references. `chat/retention.ts` deletes conversations past the retention period in an hourly background job.
+
+The chat unit tests replay responses through a fake upstream server (`apps/server/test/unit/chat-upstream-fake.ts`). `apps/server/test/unit/__fixtures__/chat-recorded/` holds responses recorded from two models, described in its `README.md`; `__fixtures__/chat-sse/` holds hand-written ones.
 
 ## The web app (`apps/web`)
 
@@ -201,7 +223,8 @@ A patch is tied to an exact version, so upgrading one of these packages means re
 | Web unit and component tests | `apps/web/src/**/*.test.ts(x)` (Vitest, jsdom, Testing Library) | `pnpm --filter @knotebook/web test` | nothing |
 | Server unit tests | `apps/server/test/unit/` | `pnpm --filter @knotebook/server test:unit` (`vitest.unit.config.ts`) | nothing |
 | Server integration tests | `apps/server/test/*.test.ts` | `pnpm --filter @knotebook/server test:integration` | Docker: `apps/server/test/global-setup.ts` starts a PostgreSQL container with Testcontainers |
-| End-to-end tests | `e2e/tests/*.spec.ts` (Playwright) | see [docs/e2e-local.md](docs/e2e-local.md) | Docker Compose stack with the app, Postgres, a fake OIDC provider and an AI stub |
+| End-to-end tests | `e2e/tests/*.spec.ts` (Playwright) | see [docs/e2e-local.md](docs/e2e-local.md) | Docker Compose stack with the app, Postgres, a fake OIDC provider, an AI stub and an extractor stub |
+| Extractor tests | `apps/extractor/tests/` (pytest) | see [Contributing](CONTRIBUTING.md#the-attachment-text-extractor) | uv; the OCR tests need the OCR image, the container tests Docker Compose |
 | Script tests | `scripts/*.test.mjs` | `pnpm test:scripts` | nothing |
 
 The integration tests build a real app with `buildApp` against a fresh database. Shared helpers are in `apps/server/test/helpers.ts` and `apps/server/test/helpers/`. Several server features expose small test hooks (for example `routes/test-hooks.ts`, enabled only with `KNOTEBOOK_E2E_TEST_HOOKS=1` and a loopback `PUBLIC_URL`).
@@ -211,6 +234,8 @@ CI is `.github/workflows/ci.yml`. It runs on pull requests, on pushes to `main`,
 - `build-unit`: install, `pnpm build`, the bundle-size check, `pnpm typecheck`, `pnpm lint`, `pnpm check-licenses`, `pnpm check-doc-links`, `pnpm test:scripts`, then the shared, web and server unit tests;
 - `integration`: the server integration tests in 3 shards;
 - `e2e`: the Playwright suite in 4 shards against the Compose stack;
+- `extractor`: when the extractor, the Compose files or the workflow changed, its lint, tests and license checks, both images built, the OCR tests and the container tests; otherwise one passing step;
+- `extractor-arm64`: the same image builds and tests on arm64; informational only, it never fails the run and isn't part of `ci`;
 - `ci`: succeeds only when all of the above did. It is the required status check on `main`.
 
 `.github/workflows/release.yml` publishes releases after a version bump lands on `main`; see [docs/releasing.md](docs/releasing.md).

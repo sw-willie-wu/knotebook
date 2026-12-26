@@ -229,6 +229,17 @@
       "fieldKeyTaken": "已經有欄位用這個 key（含已關閉的），請換一個。",
       "selectNeedsOption": "單選欄位至少要有一個選項。"
     },
+    "content": {
+      "title": "內容",
+      "framesGroup": "HTML 區塊",
+      "scriptsLabel": "HTML 區塊裡的程式",
+      "scripts": {
+        "off": { "label": "一律不執行", "description": "HTML 區塊只顯示 HTML、CSS 和 SVG。" },
+        "members": { "label": "登入的成員可以執行", "description": "登入的成員可以按筆記裡 HTML 區塊上的「執行」。公開分享頁上的 HTML 區塊沒有「執行」。" },
+        "everyone": { "label": "公開分享頁的訪客也可以執行", "description": "公開分享頁的訪客也可以按那一頁 HTML 區塊上的「執行」。" }
+      },
+      "saved": "已儲存內容設定"
+    },
     "limits": {
       "title": "站台限制",
       "description": "改了立即生效。由伺服器 .env 設定的項目在這裡是鎖住的，要改請改 .env 並重啟伺服器。",
@@ -237,7 +248,11 @@
         "parseWorkers": "解析 worker",
         "rateLimits": "速率限制",
         "bulkTransfer": "批次讀寫",
-        "signIn": "登入期限與 token"
+        "attachmentExtraction": "附件內文抽取",
+        "signIn": "登入期限與 token",
+        "aiChatModel": "AI 對話：模型呼叫",
+        "aiChatReading": "AI 對話：讀取筆記",
+        "aiChatStorage": "AI 對話：保存"
       },
       "items": {
         "uploadMaxBytes": {
@@ -304,6 +319,50 @@
           "label": "批次寫回次數",
           "description": "每人批次寫回的次數上限。"
         },
+        "rateAiChat": {
+          "label": "AI 對話",
+          "description": "每個人能用的模型步數。調高讓一個人連續問更多題，費用與負載落在站台設定的模型服務；讀取仍受讀取與搜尋上限約束。調低時較快要等，進行中的一題用完時會停下、沒有回答。"
+        },
+        "exportConcurrency": {
+          "label": "同時打包數",
+          "description": "同時打包的批次下載數。其他下載在伺服器排隊等候。建議不要超過 CPU 核心數。"
+        },
+        "exportMaxNotes": {
+          "label": "每包篇數上限",
+          "description": "單包篇數上限。超過會被拒絕，請改用較小的範圍。"
+        },
+        "exportPerUser": {
+          "label": "每人同時下載上限",
+          "description": "每人排隊加進行中的下載數上限。每個下載在送出前都會在伺服器磁碟上佔一個暫存檔。"
+        },
+        "exportQueueMax": {
+          "label": "下載佇列上限",
+          "description": "全站最多可容納幾個等候中的下載；滿了新的請求會收到忙碌回應。"
+        },
+        "exportQueueWaitMs": {
+          "label": "下載排隊最長等待",
+          "description": "下載在佇列中最久等多久，超過會收到忙碌回應。若伺服器前面有反向代理，代理的讀取逾時（nginx 的 proxy_read_timeout 預設 60 秒）至少要等於這個值加上最長的打包時間；否則代理會先切斷請求，使用者看到的是代理的 504 頁面，而不是忙碌回應。"
+        },
+        "exportIdleMs": {
+          "label": "傳輸閒置上限",
+          "description": "打包好的下載傳送時，用戶端停著不讀太久，伺服器就中斷連線。"
+        },
+        "extractFileMaxBytes": {
+          "label": "抽取的檔案大小上限",
+          "description": "超過這個大小的檔案不抽取內文。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，以及先前因為太大而略過的檔案，不會重新抽取。"
+        },
+        "extractMaxPages": {
+          "label": "每份檔案的頁數上限",
+          "description": "超過的頁數不抽取。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因頁數超過上限只抽了一部分的，不會重新抽取。"
+        },
+        "extractTextMaxChars": {
+          "label": "每份檔案抽出的文字上限",
+          "description": "超過的文字不保留。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因文字超過上限而被截斷的，不會重新抽取。"
+        },
+        "extractTimeoutMs": {
+          "label": "抽取時間上限",
+          "description": "抽取一份檔案最久花多少時間；時間到時已抽出的文字會保留。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案，包括先前因逾時只抽了一部分的，不會重新抽取。"
+        },
         "sessionTtlSeconds": {
           "label": "網頁登入有效期",
           "description": "網頁登入多久後失效。只影響之後新登入的人。"
@@ -311,6 +370,70 @@
         "apiTokensPerUser": {
           "label": "每人有效 API token 上限",
           "description": "每人最多可持有幾個有效的 API token。調低不會撤銷既有 token。"
+        },
+        "aiChatMaxSteps": {
+          "label": "每題步數",
+          "description": "模型每題最多來回幾次；一步只讀一項的模型，這決定一題能讀幾篇（一步讀很多項的模型先擋到的是每題讀取次數與時間）。每多一步較慢，每一步都把這一題到目前為止的輸入整份再送一次，模型服務處理的 token 總量跟著增加，輸入也多約 300 token（16 步約多 5,000、32 步約多 10,000），讀取的總量仍受「每題讀取的字元」限制。"
+        },
+        "aiChatTimeoutMs": {
+          "label": "每題總時間",
+          "description": "一題最長跑多久。時間到時，正在寫回答就留下已寫的部分；還在讀取就沒有回答。調長時一題佔著連線與這個人唯一的一題更久；調短時讀得多的題目會沒有回答。"
+        },
+        "aiChatIdleMs": {
+          "label": "每步閒置時限",
+          "description": "模型多久沒送任何東西就停止這一題。調長讓啟動慢或先想很久的模型撐過去，但卡住的連線要等更久才結束；調短時，輸入很大的一步可能在模型送出第一個字前就被停掉（模型要先讀完整個輸入）；不能比每題總時間長。"
+        },
+        "aiChatQuestionChars": {
+          "label": "題目長度",
+          "description": "一題最多幾個字元。調高可以把較長的文字貼進題目，但每題送給模型的量變大，追問時也佔掉較多歷史的額度。"
+        },
+        "aiChatStepTextChars": {
+          "label": "每步文字上限",
+          "description": "模型每一步最多寫幾個字元，超過就停，調低會截斷長的草稿。寫出的字也要放進模型的上下文：40,000 字元的中文約 35,000 token、英文約 12,000，上下文剩下的不夠時模型服務可能先截斷回答。"
+        },
+        "aiChatResponseBytes": {
+          "label": "每步回應的大小",
+          "description": "模型服務每一步最多送來多少資料（含思考內容與格式，不只看得到的文字）。調高讓想得很久或寫長草稿的模型寫完；中文每個字約佔 120 位元組，16 MiB 約可寫完 40,000 字的中文草稿。調高時，進行中的一題在伺服器上佔較多記憶體，回送給模型的思考內容也較長、較快用滿上下文；調低時長的回答會在中途停止。"
+        },
+        "aiChatHistoryChars": {
+          "label": "追問時送回的歷史",
+          "description": "追問時把這條對話裡多少字元的先前問答送給模型，調高較記得前文。模型的上下文要放得下：12,000 字元的中文約 10,500 token、英文約 3,600，200,000 字元時中文約 175,000、英文約 60,000。"
+        },
+        "aiChatMaxToolCalls": {
+          "label": "每題讀取次數",
+          "description": "一題最多讀幾次：呼叫一次讀取工具算一次，一次讀多段時每段算一次。預設 24 時，5 篇以上的摘要常在這裡先停下、說明哪些段沒讀；調高讀得較多，但一題較久。每次都算進這個人的讀取與搜尋額度（讀取預設每分鐘 120），用完時這一題後面的讀取會失敗、他在網頁上的讀取也會被擋，直到這一分鐘結束。"
+        },
+        "aiChatToolResultChars": {
+          "label": "每題讀取的字元",
+          "description": "一題送給模型的讀取結果總字元，含對話參考資料清單；調高能讀更多篇，但較慢。模型的上下文要放得下：預設 40,000 字元的中文筆記約 35,000 token、英文約 12,000，200,000 字元時中文約 175,000、英文約 60,000。"
+        },
+        "aiChatListChars": {
+          "label": "每次清單的字元",
+          "description": "搜尋、列筆記、大綱、參考資料清單與一次讀多段，每次最多送幾個字元，其餘告訴模型怎麼接著讀。調高一次列得較多，但較快用完「每題讀取的字元」，超過「每題讀取的字元」的部分沒有作用。"
+        },
+        "aiChatReferencesListChars": {
+          "label": "對話參考資料清單的字元",
+          "description": "每題開頭給模型的參考資料清單最多幾個字元（預設約 47 篇筆記）。調高能列更多篇，但開始讀之前就先佔掉「每題讀取的字元」，超過「每題讀取的字元」減 8,000 的部分沒有作用；調低時列得較少，會告訴模型沒列的項數。"
+        },
+        "aiChatSearchLimit": {
+          "label": "每次搜尋的篇數",
+          "description": "模型一次搜尋最多拿幾篇。調高時放不下的會被截掉，每次搜尋也用掉較多「每題讀取的字元」；調低時命中較少，搜尋又不能接著拿下一批，要找的筆記可能不在結果裡。"
+        },
+        "aiChatListNotesLimit": {
+          "label": "每次列筆記的篇數",
+          "description": "模型列筆記一次最多拿幾篇；最多 5 篇，因為截掉的清單接不下去。調低時要列較多次。"
+        },
+        "aiChatConversationsPerUser": {
+          "label": "每人對話數",
+          "description": "每個人最多保存幾條對話，滿了要先刪舊的。調高時側欄清單較長、載入較慢。調低不會刪掉對話；已超過的人要先刪到低於上限，才能再建立對話。"
+        },
+        "aiChatMessagesPerConversation": {
+          "label": "每條對話的訊息數",
+          "description": "一條對話最多幾則訊息，題目與回答各算一則；滿了要開新對話。最多 200 則，因為一條對話一次全部載入。調低時要更早開新對話，新對話不帶先前的內容；調低不會刪掉訊息，但已達到或超過的對話不能再提問。"
+        },
+        "aiChatReferencesPerConversation": {
+          "label": "每條對話的參考資料",
+          "description": "一條對話最多加幾項參考資料。最多 200 項，和筆記的參考資料相同，因為清單一次全部載入。調低不會移除已加的參考資料；已達到或超過的對話要先移除幾項才能再加。"
         }
       },
       "units": {
@@ -321,13 +444,31 @@
         "hours_other": "小時",
         "count_one": "次",
         "count_other": "次",
+        "downloads_one": "個",
+        "downloads_other": "個",
+        "notes_one": "篇",
+        "notes_other": "篇",
         "workers_one": "個",
         "workers_other": "個",
         "tokens_one": "個",
         "tokens_other": "個",
         "bytes_one": "bytes",
         "bytes_other": "bytes",
-        "ms": "ms"
+        "ms": "ms",
+        "pages_one": "頁",
+        "pages_other": "頁",
+        "characters_one": "字",
+        "characters_other": "字",
+        "steps_one": "步",
+        "steps_other": "步",
+        "reads_one": "次",
+        "reads_other": "次",
+        "conversations_one": "條",
+        "conversations_other": "條",
+        "messages_one": "則",
+        "messages_other": "則",
+        "items_one": "項",
+        "items_other": "項"
       },
       "defaultAndRange": "預設 {{default}} · 範圍 {{min}}–{{max}}",
       "defaultAndRangeWindow": "預設 {{default}} · 範圍 {{min}}–{{max}} · 每 {{window}}",
@@ -395,6 +536,66 @@
         "outOfRange": "請輸入 {{min}} 到 {{max}} 的整數。"
       },
       "invalidRange": "數值不在可調範圍內。"
+    },
+    "plugins": {
+      "title": "外掛",
+      "description": "這個站台可以連接的選配服務。每一項都要先在伺服器上設定好才會運作。",
+      "extraction": {
+        "title": "附件內文抽取",
+        "status": {
+          "notConfigured": "未設定",
+          "connected": "已連線",
+          "unreachable": "連不到抽取工具",
+          "unauthorized": "密鑰不符",
+          "incompatible": "版本不相容",
+          "notChecked": "尚未檢查"
+        },
+        "summary": {
+          "image": "{{flavor}} · 版本 {{release}}",
+          "imageLastSeen": "{{flavor}} · 版本 {{release}}（上次連線成功時的資料）",
+          "imageChecked": "{{image}} · 上次檢查：{{time}}",
+          "checked": "上次檢查：{{time}}"
+        },
+        "flavor": {
+          "standard": "標準版映像",
+          "ocr": "OCR 版映像"
+        },
+        "notConfigured": "要抽取附件與空間資料庫檔案的內文，請在這台伺服器旁執行抽取工具，並設定 EXTRACTOR_URL 與 EXTRACTOR_SECRET。",
+        "docsLink": "設定說明",
+        "progress": {
+          "title": "抽取進度",
+          "pending": "尚未抽取：{{number}} 份",
+          "done": "已抽取：{{number}} 份",
+          "partial": "部分抽取：{{number}} 份",
+          "failed": "失敗：{{number}} 份",
+          "unsupported": "不支援的格式：{{number}} 份",
+          "scope": "包含筆記附件與空間資料庫裡的檔案。"
+        },
+        "ocr": {
+          "title": "辨識掃描頁（OCR）",
+          "description": "用 OCR 讀出掃描頁的文字，只有抽取工具的 OCR 版映像有這個功能。調整後從下一份要抽取的檔案開始套用；已經抽過的檔案要用下面的按鈕重新辨識。",
+          "noOcrImage": "這個抽取工具映像沒有 OCR，要改用 OCR 版映像才能調整。",
+          "noOcrImageOn": "這個抽取工具映像沒有 OCR，就算開著也不會辨識掃描頁；請改用 OCR 版映像，或把這項關閉。",
+          "notConnected": "抽取工具目前沒有連線。設定會先存起來，連上後生效。",
+          "other": "目前存的設定不是這個頁面提供的選項，所以 OCR 是關閉的；用開關即可更改。"
+        },
+        "rerecognize": {
+          "title": "重新辨識掃描頁",
+          "button": "重新辨識",
+          "eligible_one": "還有 {{count}} 份檔案的掃描頁未辨識。",
+          "eligible_other": "還有 {{count}} 份檔案的掃描頁未辨識。",
+          "queued": "排隊中或處理中：{{number}} 份。",
+          "hint": "讀不到的檔案，或 OCR 辨識不出掃描頁的檔案，會一直算在這個數字裡；每按一次都會再試一次。",
+          "needsOcr": "需要開啟 OCR，並使用有 OCR 的抽取工具映像。",
+          "confirmTitle": "要重新辨識掃描頁嗎？",
+          "confirmBody_one": "會重新辨識 {{count}} 份檔案的掃描頁。檔案一次處理一份，OCR 又慢，抽取工具可能會忙上很久。",
+          "confirmBody_other": "會重新辨識 {{count}} 份檔案的掃描頁。檔案一次處理一份，OCR 又慢，抽取工具可能會忙上很久。",
+          "confirm": "重新辨識",
+          "queuedResult_one": "已排入 {{count}} 份檔案重新辨識。",
+          "queuedResult_other": "已排入 {{count}} 份檔案重新辨識。",
+          "nothingQueued": "這次沒有排入任何檔案。可能有檔案正在處理中，可以稍後再試。"
+        }
+      }
     },
     "invites": {
       "create": "建立邀請",
@@ -552,7 +753,7 @@
         "copy": "複製",
         "copied": "已複製。",
         "copyFailed": "無法自動複製——請手動選取。",
-        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且在筆記所屬空間資料庫裡的檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
+        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、read_note_attachment（筆記附件或筆記參考的空間資料庫檔案抽取出來的文字，站台開了附件內文抽取時）、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且你能開啟的空間資料庫檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
       },
       "tokens": {
         "name": "名稱",
@@ -783,6 +984,16 @@
       "deleteModelTitle": "刪除此 model？",
       "deleteModelDescription": "這將移除「{{name}}」。",
       "modelEmpty": "尚無 model。",
+      "toolCheckLabel": "檢查對話能力：{{name}}",
+      "toolChecking": "正在檢查對話能力…",
+      "toolCheckSupported": "對話：支援",
+      "toolCheckUnsupported": "對話：不支援",
+      "toolCheckInconclusive": "對話：無法確定",
+      "toolCheckNone": "對話：未檢查",
+      "toolCheckStale": "對話：設定已變更，需重新檢查",
+      "toolCheckAnthropic": "對話只支援 OpenAI 相容類型",
+      "toolCheckRetryHint": "請再檢查一次。若是模型服務拒絕了請求，伺服器的 log 會記下它的回應。",
+      "toolCheckFailed": "檢查失敗：模型服務回了錯誤或連不上。若是 401 或 403，請確認 API 金鑰。",
       "actionsHeading": "動作",
       "addAction": "新增動作",
       "editAction": "編輯動作",
@@ -801,7 +1012,45 @@
       "moveDown": "下移 {{name}}",
       "deleteActionTitle": "刪除此動作？",
       "deleteActionDescription": "這將移除「{{name}}」。",
-      "actionEmpty": "尚無動作。"
+      "actionEmpty": "尚無動作。",
+      "chat": {
+        "title": "AI 對話",
+        "enabled": "開啟 AI 對話",
+        "dataFlow": "開啟後，模型供應商會收到使用者的提問、同一條對話裡先前的提問與回答，以及對話為了回答而讀取的內容：提問者讀得到的任何筆記的段落——包含別人分享給他的與群組的筆記——搜尋摘錄、對話參考資料的標題、檔名與連結網址，以及附件與空間資料庫檔案抽出的文字。",
+        "retention": "對話保留天數",
+        "retentionHelp": "從最後一則訊息起算。超過保留天數的對話會在每小時的檢查時刪除（每次最多 20,000 條），刪除後無法復原：調低後，下一次檢查就會刪掉變成超過天數的對話；調高只會讓之後保留得更久，已刪除的不會回來。",
+        "forever": "永久保留",
+        "save": "儲存",
+        "retentionSaved": "已儲存對話保留天數"
+      }
+    },
+    "aiActions": {
+      "title": "我的 AI 動作",
+      "description": "把常用的指示存起來，只有你看得到。它們會排在 AI 框裡站台動作的後面，執行起來跟手打的指示一樣：結果會先預覽，按「套用」才會改動筆記。",
+      "sentNotice": "執行時，指示和選取的內容會送到站台管理員設定的 AI 服務；在群組筆記裡也一樣。",
+      "unavailable": "目前無法使用：這個站台的 AI 框不能輸入指示。請洽站台管理員。",
+      "empty": "還沒有存下的動作。",
+      "loadError": "無法載入你的動作。",
+      "retry": "重試",
+      "count": "已存 {{used}}／{{max}} 個",
+      "add": "新增動作",
+      "addTitle": "新增 AI 動作",
+      "editTitle": "編輯 AI 動作",
+      "saveTitle": "存成我的 AI 動作",
+      "name": "名稱",
+      "nameHint": "顯示在 AI 框的按鈕上，最多 40 個字。",
+      "instruction": "指示",
+      "instructionHint": "要 AI 怎麼處理選取的內容，跟在 AI 框裡手打的一樣。最多 500 個字。",
+      "editLabel": "編輯 {{name}}",
+      "deleteLabel": "刪除 {{name}}",
+      "deleteTitle": "刪除這個動作？",
+      "deleteDescription": "「{{name}}」會從你的 AI 框移除，無法復原。",
+      "limitReached": "最多可存 {{max}} 個動作，刪掉一個才能再新增。",
+      "errors": {
+        "invalidChars": "名稱或指示含有無法儲存的字元，例如控制字元。",
+        "gone": "這個動作已在別處被修改或刪除，清單已重新整理。",
+        "conflict": "你的動作已在別處變動，清單已重新整理。"
+      }
     }
   }
 }

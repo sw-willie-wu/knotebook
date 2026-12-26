@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { apiTokens, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { agentNotificationReads, aiConversationReferences, aiConversations, aiMessages, aiModels, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, spaceItemExtractions, spaceItemSegments, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0059_snapshot.json";
+const SNAPSHOT_FILE = "meta/0067_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -32,7 +32,7 @@ describe("runMigrations", () => {
     await runMigrations(db); // freshDb already ran it once; this is the second run
     const r = await pool.query(`select table_name from information_schema.tables where table_schema='public'`);
     const tableNames = r.rows.map(x => x.table_name);
-    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events"])
+    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "personal_ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events", "agent_notification_reads", "attachment_extractions", "attachment_segments", "space_item_extractions", "space_item_segments", "ai_conversations", "ai_messages", "ai_conversation_references"])
       expect(tableNames).toContain(t);
   });
 
@@ -1397,7 +1397,7 @@ describe("0009_api-tokens", () => {
       expect(names, i).toContain(i);
   });
 
-  it("the thirty-two schema.ts table declarations listed here haven't silently drifted: columns, index names, CHECK names and expressions (verbatim against the snapshot), notNull and FKs", async () => {
+  it("the forty-two schema.ts table declarations listed here haven't silently drifted: columns, index names, CHECK names and expressions (verbatim against the snapshot), notNull and FKs", async () => {
     // Same family of guards as 0008: match schema.ts's declarations against the migration-built DB. Without this case a declaration
     // could drift from the DB unnoticed until the next db:generate emits a DROP/ALTER.
     // Guarded (schema.ts <-> DB): column name sets, "declared index names exist in the DB", "declared CHECK names exist in the DB".
@@ -1442,10 +1442,11 @@ describe("0009_api-tokens", () => {
       site_settings: [
         "singleton", "registration_enabled", "password_login_enabled", "legacy_oidc_env_handled_at", "updated_at",
         "default_user_storage_plan_id", "default_group_storage_plan_id",
-        "version_keep_all_days", "version_daily_until_days", "auto_versions_enabled", "version_auto_wait_minutes", "trash_retention_days", "notification_retention_days",
+        "version_keep_all_days", "version_daily_until_days", "auto_versions_enabled", "frame_scripts", "version_auto_wait_minutes", "trash_retention_days", "notification_retention_days",
+        "attachment_ocr_mode", "ai_chat_enabled", "ai_chat_retention_days",
       ],
       note_search_sections: ["id", "note_id", "source_kind", "source_id", "section_id", "ord", "heading", "body"],
-      note_search_state: ["note_id", "extractor_version", "source_version", "content_hash", "indexed_units", "capped", "indexed_at"],
+      note_search_state: ["note_id", "extractor_version", "source_version", "content_hash", "indexed_units", "capped", "indexed_at", "upload_ids", "attachment_units", "attachment_capped", "attachments_dirty"],
       transfer_tokens: ["id", "token_hash", "parent_token_id", "note_id", "purpose", "expires_at", "consumed_at", "created_at", "access", "range", "space_item_id"],
       transfer_bases: [
         "key", "user_id", "note_id", "salt", "key_id", "body_sha", "title_sha", "line_hashes", "line_kinds", "segments",
@@ -1487,6 +1488,20 @@ describe("0009_api-tokens", () => {
         "original_size", "original_width", "original_height", "crop_x", "crop_y", "crop_size", "display_data", "display_mime",
         "display_size", "version", "is_current", "created_at",
       ],
+      personal_ai_actions: ["id", "user_id", "name", "instruction", "position", "created_at"],
+      attachment_extractions: [
+        "upload_id", "status", "extractor_version", "tool_release", "flavor", "error_code", "chars", "page_count", "pages_without_text",
+        "truncated_reason", "attempts", "claimed_at", "reextract_requested_at", "extracted_at", "updated_at",
+      ],
+      attachment_segments: ["upload_id", "ord", "kind", "number", "label", "format", "source", "text"],
+      space_item_extractions: [
+        "item_id", "status", "extractor_version", "tool_release", "flavor", "error_code", "chars", "page_count", "pages_without_text",
+        "truncated_reason", "attempts", "claimed_at", "reextract_requested_at", "extracted_at", "updated_at",
+      ],
+      space_item_segments: ["item_id", "ord", "kind", "number", "label", "format", "source", "text"],
+      ai_conversations: ["id", "user_id", "title", "created_at", "updated_at"],
+      ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at"],
+      ai_conversation_references: ["id", "conversation_id", "target_note_id", "target_item_id", "added_at"],
     };
 
     for (const [table, decl] of [
@@ -1524,6 +1539,14 @@ describe("0009_api-tokens", () => {
       ["note_knowledge", noteKnowledge],
       ["note_knowledge_state", noteKnowledgeState],
       ["user_avatars", userAvatars],
+      ["personal_ai_actions", personalAiActions],
+      ["attachment_extractions", attachmentExtractions],
+      ["attachment_segments", attachmentSegments],
+      ["space_item_extractions", spaceItemExtractions],
+      ["space_item_segments", spaceItemSegments],
+      ["ai_conversations", aiConversations],
+      ["ai_messages", aiMessages],
+      ["ai_conversation_references", aiConversationReferences],
     ] as const) {
       const cfg = getTableConfig(decl);
       // declared column names = DB column names = the hardcoded expectation here (three-way alignment, red if any side drifts)
@@ -4415,7 +4438,10 @@ describe("0050_comments-notifications", () => {
     expect(settingsBefore).toHaveLength(1);
     await runMigrations(db);
     expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
-    expect((await pool.query(`select * from site_settings`)).rows).toEqual(settingsBefore.map(r => ({ ...r, notification_retention_days: 30 })));
+    // runMigrations also applies every later migration, so columns added after 0050 are left out of the comparison.
+    const columns = [...Object.keys(settingsBefore[0]!), "notification_retention_days"];
+    const settingsAfter = (await pool.query(`select * from site_settings`)).rows.map(r => Object.fromEntries(columns.map(c => [c, r[c]])));
+    expect(settingsAfter).toEqual(settingsBefore.map(r => ({ ...r, notification_retention_days: 30 })));
     expect(await tables()).toEqual(["comment_notified", "note_comment_mentions", "note_comment_reads", "note_comments", "notification_seen", "notifications"]);
   });
 
@@ -5054,5 +5080,403 @@ describe("0059_ai-edit-revert-of-index", () => {
     await pool.query(`analyze note_ai_edits`);
     const plan = (await pool.query(`explain (costs off) select id from note_ai_edits where revert_of = $1`, [first!.id])).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
     expect(plan).toContain(NAME);
+  });
+});
+
+describe("0060_agent-notification-reads", () => {
+  const TAG = "0060_agent-notification-reads";
+  const PREV_TAG = "0059_ai-edit-revert-of-index";
+  const NAME = "notifications_agent_idx";
+
+  const seed = async (pool: Pool) => {
+    const alice = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-anr-${randomUUID()}@example.com`])).rows[0].id as string;
+    const bob = (await pool.query(`insert into users (email, display_name) values ($1, 'B') returning id`, [`bob-anr-${randomUUID()}@example.com`])).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    const comment = (await pool.query(`insert into note_comments (note_id, author_id, body) values ($1, $2, 'hi') returning id`, [note, alice])).rows[0].id as string;
+    return { alice, bob, note, comment };
+  };
+
+  it("existing notifications are kept", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const { alice, bob, note, comment } = await seed(pool);
+    await pool.query(`insert into notifications (user_id, agent_label, kind, note_id, comment_id, actor_id) values ($1, 'claude', 'mention', $2, $3, $4), ($1, null, 'mention', $2, $3, $4)`, [bob, note, comment, alice]);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select agent_label from notifications order by agent_label nulls last`)).rows).toEqual([{ agent_label: "claude" }, { agent_label: null }]);
+    expect((await pool.query(`select count(*)::int as n from agent_notification_reads`)).rows[0].n).toBe(0);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the partial index, and the read points go with their person", async () => {
+    const { pool } = await freshDb();
+    const cfg = getTableConfig(notifications);
+    const snap = snapshotLatest.tables["public.notifications"]!.indexes!;
+    const idx = cfg.indexes.find(i => i.config.name === NAME);
+    expect(idx).toBeDefined();
+    expect(idx!.config.columns.map(c => (c as { name?: string }).name)).toEqual(["user_id", "agent_label", "created_at", "id"]);
+    expect(snap[NAME]?.isUnique).toBe(false);
+    expect(pgDialect.sqlToQuery(idx!.config.where!).sql).toBe(snap[NAME]!.where);
+    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'notifications' and indexname = $1`, [NAME]);
+    expect(rows[0]?.indexdef).toBe(`CREATE INDEX ${NAME} ON public.notifications USING btree (user_id, agent_label, created_at, id) WHERE (agent_label IS NOT NULL)`);
+    expect(snapshotLatest.tables["public.agent_notification_reads"]!.foreignKeys!["agent_notification_reads_user_id_users_id_fk"]!.onDelete).toBe("cascade");
+    expect(getTableConfig(agentNotificationReads).foreignKeys[0]!.onDelete).toBe("cascade");
+
+    const { alice, bob, note, comment } = await seed(pool);
+    const id = (await pool.query(`insert into notifications (user_id, agent_label, kind, note_id, comment_id, actor_id) values ($1, 'claude', 'mention', $2, $3, $4) returning id`, [bob, note, comment, alice])).rows[0].id as string;
+    await pool.query(`insert into agent_notification_reads (user_id, agent_label, read_ts, read_id) values ($1, 'claude', now(), $2)`, [bob, id]);
+    await pool.query(`delete from users where id = $1`, [bob]);
+    expect((await pool.query(`select count(*)::int as n from agent_notification_reads`)).rows[0].n).toBe(0);
+  });
+
+  it("the unread count's scan can use it", async () => {
+    const { pool } = await freshDb();
+    const { alice, bob, note, comment } = await seed(pool);
+    await pool.query(
+      `insert into notifications (user_id, agent_label, kind, note_id, comment_id, actor_id) select $1, case when g <= 20 then 'claude' else null end, 'mention', $2, $3, $4 from generate_series(1, 5000) g`,
+      [bob, note, comment, alice],
+    );
+    await pool.query(`analyze notifications`);
+    const plan = (await pool.query(
+      `explain (costs off) select 1 from notifications where user_id = $1 and agent_label = 'claude' and kind in ('mention', 'reply') and (created_at, id) > ('-infinity'::timestamptz, '00000000-0000-0000-0000-000000000000'::uuid) limit 21`,
+      [bob],
+    )).rows.map((r: Record<string, string>) => r["QUERY PLAN"]).join("\n");
+    expect(plan).toContain(NAME);
+  });
+});
+
+describe("0061_attachment-extractions", () => {
+  const TAG = "0061_attachment-extractions";
+  const PREV_TAG = "0060_agent-notification-reads";
+
+  it("existing site settings and uploads are kept, and no extraction rows are created", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const alice = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-ae-${randomUUID()}@example.com`])).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    await pool.query(`insert into uploads (note_id, uploader_id, mime, size) values ($1, $2, 'application/pdf', 100)`, [note, alice]);
+    await pool.query(`update site_settings set trash_retention_days = 9`);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select trash_retention_days, attachment_ocr_mode from site_settings`)).rows).toEqual([{ trash_retention_days: 9, attachment_ocr_mode: "sidecar" }]);
+    expect((await pool.query(`select count(*)::int as n from uploads`)).rows[0].n).toBe(1);
+    expect((await pool.query(`select count(*)::int as n from attachment_extractions`)).rows[0].n).toBe(0);
+  });
+});
+
+describe("0062_attachment-search", () => {
+  const TAG = "0062_attachment-search";
+  const PREV_TAG = "0061_attachment-extractions";
+  const NAME = "note_search_state_dirty_idx";
+
+  it("existing state rows keep their values and get the defaults", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const alice = (await pool.query(`insert into users (email, display_name) values ($1, 'A') returning id`, [`alice-as-${randomUUID()}@example.com`])).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    await pool.query(`insert into note_search_state (note_id, extractor_version, source_version, content_hash, indexed_units, capped) values ($1, 3, 7, 'h', 12, true)`, [note]);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select extractor_version, source_version, content_hash, indexed_units, capped, upload_ids, attachment_units, attachment_capped, attachments_dirty from note_search_state`)).rows).toEqual([
+      { extractor_version: 3, source_version: 7, content_hash: "h", indexed_units: 12, capped: true, upload_ids: [], attachment_units: 0, attachment_capped: false, attachments_dirty: false },
+    ]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the partial index", async () => {
+    const { pool } = await freshDb();
+    const cfg = getTableConfig(noteSearchState);
+    const snap = snapshotLatest.tables["public.note_search_state"]!.indexes!;
+    const idx = cfg.indexes.find(i => i.config.name === NAME);
+    expect(idx).toBeDefined();
+    expect(idx!.config.unique).toBe(false);
+    expect(idx!.config.columns.map(c => (c as { name?: string }).name)).toEqual(["note_id"]);
+    expect(snap[NAME]?.isUnique).toBe(false);
+    expect(pgDialect.sqlToQuery(idx!.config.where!).sql).toBe(snap[NAME]!.where);
+    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'note_search_state' and indexname = $1`, [NAME]);
+    expect(rows[0]?.indexdef).toBe(`CREATE INDEX ${NAME} ON public.note_search_state USING btree (note_id) WHERE attachments_dirty`);
+  });
+});
+
+describe("0063_personal-ai-actions", () => {
+  const TAG = "0063_personal-ai-actions";
+  const PREV_TAG = "0062_attachment-search";
+  const INDEX = "personal_ai_actions_user_name_idx";
+
+  const user = async (pool: Pool, label: string) =>
+    (await pool.query(`insert into users (email, display_name) values ($1, $2) returning id`, [`${label}-paa-${randomUUID()}@example.com`, label])).rows[0].id as string;
+
+  it("existing data is kept", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const alice = await user(pool, "alice");
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select id from users`)).rows).toEqual([{ id: alice }]);
+    expect((await pool.query(`select count(*)::int as n from personal_ai_actions`)).rows[0].n).toBe(0);
+  });
+
+  it("the unique index is on user_id and lower(name)", async () => {
+    const { pool } = await freshDb();
+    const { rows } = await pool.query(`select indexdef from pg_indexes where tablename = 'personal_ai_actions' and indexname = $1`, [INDEX]);
+    expect(rows[0]?.indexdef).toBe(`CREATE UNIQUE INDEX ${INDEX} ON public.personal_ai_actions USING btree (user_id, lower(name))`);
+    const alice = await user(pool, "alice");
+    const bob = await user(pool, "bob");
+    const insert = (userId: string, name: string, position: number) =>
+      pool.query(`insert into personal_ai_actions (user_id, name, instruction, position) values ($1, $2, 'do it', $3)`, [userId, name, position]);
+    await insert(alice, "Tidy", 0);
+    await expect(insert(alice, "tIDY", 1)).rejects.toMatchObject({ code: "23505", constraint: INDEX });
+    await insert(bob, "Tidy", 0);
+  });
+
+  it("rows go with their user", async () => {
+    const { pool } = await freshDb();
+    expect(snapshotLatest.tables["public.personal_ai_actions"]!.foreignKeys!["personal_ai_actions_user_id_users_id_fk"]!.onDelete).toBe("cascade");
+    expect(getTableConfig(personalAiActions).foreignKeys[0]!.onDelete).toBe("cascade");
+    const alice = await user(pool, "alice");
+    const bob = await user(pool, "bob");
+    await pool.query(`insert into personal_ai_actions (user_id, name, instruction, position) values ($1, 'a', 'x', 0), ($2, 'b', 'y', 0)`, [alice, bob]);
+    await pool.query(`delete from users where id = $1`, [alice]);
+    expect((await pool.query(`select user_id from personal_ai_actions`)).rows).toEqual([{ user_id: bob }]);
+    await pool.query(`delete from users where id = $1`, [bob]);
+    expect((await pool.query(`select count(*)::int as n from personal_ai_actions`)).rows[0].n).toBe(0);
+  });
+
+  it("name and instruction CHECKs count code points", async () => {
+    const { pool } = await freshDb();
+    const alice = await user(pool, "alice");
+    const insert = (name: string, instruction: string, position = 0) =>
+      pool.query(`insert into personal_ai_actions (user_id, name, instruction, position) values ($1, $2, $3, $4)`, [alice, name, instruction, position]);
+    const emoji = "\u{1F600}";
+    await insert(emoji.repeat(40), emoji.repeat(500));
+    await expect(insert(emoji.repeat(41), "x", 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_name_chk" });
+    await expect(insert("n", emoji.repeat(501), 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_instruction_chk" });
+    await expect(insert("", "x", 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_name_chk" });
+    await expect(insert("n", "", 1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_instruction_chk" });
+    await expect(insert("n", "x", -1)).rejects.toMatchObject({ code: "23514", constraint: "personal_ai_actions_position_chk" });
+  });
+});
+
+describe("0064_frame-scripts", () => {
+  const TAG = "0064_frame-scripts";
+  const PREV_TAG = "0063_personal-ai-actions";
+
+  it("an existing site keeps its settings and gets members", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    await pool.query(`update site_settings set registration_enabled = false, trash_retention_days = 11`);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect((await pool.query(`select frame_scripts, registration_enabled, trash_retention_days from site_settings`)).rows).toEqual([
+      { frame_scripts: "members", registration_enabled: false, trash_retention_days: 11 },
+    ]);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the column and the CHECK", async () => {
+    const { pool } = await freshDb();
+    const col = getTableConfig(siteSettings).columns.find(c => c.name === "frame_scripts")!;
+    expect(col.notNull).toBe(true);
+    expect(col.default).toBe("members");
+    const snapTable = snapshotLatest.tables["public.site_settings"]!;
+    expect(snapTable.columns!["frame_scripts"]!.notNull).toBe(true);
+    const check = snapTable.checkConstraints!["site_settings_frame_scripts_chk"];
+    expect(check?.value).toBe(`"site_settings"."frame_scripts" in ('off', 'members', 'everyone')`);
+    const decl = getTableConfig(siteSettings).checks.find(c => c.name === "site_settings_frame_scripts_chk");
+    expect(pgDialect.sqlToQuery(decl!.value).sql).toBe(check!.value);
+    expect((await pool.query(`select frame_scripts from site_settings`)).rows).toEqual([{ frame_scripts: "members" }]);
+    for (const v of ["off", "members", "everyone"]) await pool.query(`update site_settings set frame_scripts = $1`, [v]);
+    for (const bad of ["", "Off", "all"]) {
+      await expect(pool.query(`update site_settings set frame_scripts = $1`, [bad])).rejects.toMatchObject({ code: "23514", constraint: "site_settings_frame_scripts_chk" });
+    }
+    await expect(pool.query(`update site_settings set frame_scripts = null`)).rejects.toMatchObject({ code: "23502" });
+  });
+});
+
+describe("0065_reference-extraction", () => {
+  const TAG = "0065_reference-extraction";
+  const PREV_TAG = "0064_frame-scripts";
+
+  it("applies on top of 0064 data without changing existing rows; the new table starts empty", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const user = (await pool.query(`insert into users (email, handle, display_name) values ('a@x.test', 'qa', 'A') returning id`)).rows[0].id as string;
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [user])).rows[0].id as string;
+    const upload = (await pool.query(`insert into uploads (note_id, uploader_id, mime, size) values ($1, $2, 'application/pdf', 10) returning id`, [note, user])).rows[0].id as string;
+    await pool.query(`insert into attachment_extractions (upload_id, status, extractor_version) values ($1, 'done', 1)`, [upload]);
+    await pool.query(`insert into space_items (owner_id, kind, mime, size) values ($1, 'file', 'application/pdf', 10)`, [user]);
+    const before = JSON.stringify((await pool.query(`select * from attachment_extractions`)).rows) + JSON.stringify((await pool.query(`select * from space_items`)).rows);
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(JSON.stringify((await pool.query(`select * from attachment_extractions`)).rows) + JSON.stringify((await pool.query(`select * from space_items`)).rows)).toBe(before);
+    expect((await pool.query(`select count(*)::int as n from space_item_extractions`)).rows[0].n).toBe(0);
+  });
+
+  it("the migration file only creates the two tables, adds their foreign keys and creates the text index", () => {
+    const statements = readFileSync(path.join(drizzleDirForTest, `${TAG}.sql`), "utf8").split("--> statement-breakpoint").map(s => s.trim()).filter(s => s !== "");
+    for (const s of statements) {
+      expect(s).toMatch(/^(CREATE TABLE "space_item_(extractions|segments)" \(|ALTER TABLE "space_item_(extractions|segments)" ADD CONSTRAINT "[a-z_]+" FOREIGN KEY |CREATE INDEX "space_item_segments_text_trgm_idx" ON "space_item_segments" USING gin \(lower\("text"\) gin_trgm_ops\);?$)/);
+    }
+    expect(statements).toHaveLength(5);
+  });
+});
+
+describe("ai-model-tool-check migration", () => {
+  const TAG = journalEntries().find(e => e.tag.endsWith("_ai-model-tool-check"))!.tag;
+
+  it("existing models keep their rows and get null check columns", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(TAG) - 1);
+    const { rows: [p] } = await pool.query(`insert into ai_providers (name, type, base_url) values ('p', 'openai_compatible', 'http://127.0.0.1:1/v1') returning id`);
+    await pool.query(`insert into ai_models (provider_id, model_id, display_name) values ($1, 'm', 'M')`, [p.id]);
+    await runMigrations(db);
+    expect((await pool.query(`select model_id, tool_check, tool_check_at, tool_check_fingerprint from ai_models`)).rows).toEqual([{ model_id: "m", tool_check: null, tool_check_at: null, tool_check_fingerprint: null }]);
+  });
+
+  it("a database migrated through 0065_reference-extraction runs both chat migrations and keeps its library file text", async () => {
+    const PREV_TAG = "0065_reference-extraction";
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    const user = (await pool.query(`insert into users (email, handle, display_name) values ('a@x.test', 'qa', 'A') returning id`)).rows[0].id as string;
+    const item = (await pool.query(`insert into space_items (owner_id, kind, mime, size) values ($1, 'file', 'application/pdf', 10) returning id`, [user])).rows[0].id as string;
+    await pool.query(`insert into space_item_extractions (item_id, status, extractor_version) values ($1, 'done', 1)`, [item]);
+    await pool.query(`insert into space_item_segments (item_id, ord, kind, number, format, source, text) values ($1, 0, 'page', 1, 'text', 'text_layer', 'hello')`, [item]);
+    const before = JSON.stringify((await pool.query(`select * from space_item_extractions`)).rows) + JSON.stringify((await pool.query(`select * from space_item_segments`)).rows);
+    await runMigrations(db);
+    expect((await pool.query(`select count(*)::int as n from drizzle.__drizzle_migrations`)).rows[0].n).toBe(journalEntries().length);
+    expect(JSON.stringify((await pool.query(`select * from space_item_extractions`)).rows) + JSON.stringify((await pool.query(`select * from space_item_segments`)).rows)).toBe(before);
+    expect((await pool.query(`select count(*)::int as n from ai_conversations`)).rows[0].n).toBe(0);
+  });
+
+  it("schema.ts, the snapshot and the DB agree on the CHECK; other values are refused", async () => {
+    const { pool } = await freshDb();
+    const snapCheck = snapshotLatest.tables["public.ai_models"]!.checkConstraints!["ai_models_tool_check_chk"];
+    expect(snapCheck?.value).toBe(`"ai_models"."tool_check" is null or "ai_models"."tool_check" in ('supported','unsupported','inconclusive')`);
+    const decl = getTableConfig(aiModels).checks.find(c => c.name === "ai_models_tool_check_chk");
+    expect(pgDialect.sqlToQuery(decl!.value).sql).toBe(snapCheck!.value);
+    const { rows: [p] } = await pool.query(`insert into ai_providers (name, type, base_url) values ('p', 'openai_compatible', 'http://127.0.0.1:1/v1') returning id`);
+    for (const v of ["supported", "unsupported", "inconclusive", null]) {
+      await pool.query(`insert into ai_models (provider_id, model_id, display_name, tool_check) values ($1, $2, 'M', $3)`, [p.id, `m-${String(v)}`, v]);
+    }
+    for (const bad of ["yes", "", "Supported"]) {
+      await expect(pool.query(`insert into ai_models (provider_id, model_id, display_name, tool_check) values ($1, $2, 'M', $3)`, [p.id, `bad-${bad}`, bad])).rejects.toMatchObject({ code: "23514", constraint: "ai_models_tool_check_chk" });
+    }
+  });
+});
+
+describe("ai-chat migration", () => {
+  const TAG = journalEntries().find(e => e.tag.endsWith("_ai-chat"))!.tag;
+  const refused = (constraint: string) => ({ code: "23514", constraint });
+  const addUser = async (pool: Pool, handle: string): Promise<string> =>
+    (await pool.query(`insert into users (email, handle, display_name) values ($1, $2, 'U') returning id`, [`${handle}@x`, handle])).rows[0].id;
+  const addNote = async (pool: Pool, owner: string): Promise<string> =>
+    (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [owner])).rows[0].id;
+  const addConversation = async (pool: Pool, user: string): Promise<string> =>
+    (await pool.query(`insert into ai_conversations (user_id) values ($1) returning id`, [user])).rows[0].id;
+
+  it("an existing site keeps its settings and gets chat off with 90-day retention", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(TAG) - 1);
+    await pool.query(`update site_settings set registration_enabled = false, notification_retention_days = 11`);
+    await runMigrations(db);
+    expect((await pool.query(`select ai_chat_enabled, ai_chat_retention_days, registration_enabled, notification_retention_days from site_settings`)).rows).toEqual([
+      { ai_chat_enabled: false, ai_chat_retention_days: 90, registration_enabled: false, notification_retention_days: 11 },
+    ]);
+  });
+
+  it("retention days: null, 1 and 3650 are allowed; 0 and 3651 are refused", async () => {
+    const { pool } = await freshDb();
+    for (const v of [null, 1, 3650]) await pool.query(`update site_settings set ai_chat_retention_days = $1`, [v]);
+    for (const bad of [0, 3651]) {
+      await expect(pool.query(`update site_settings set ai_chat_retention_days = $1`, [bad])).rejects.toMatchObject(refused("site_settings_ai_chat_retention_chk"));
+    }
+    await expect(pool.query(`update site_settings set ai_chat_enabled = null`)).rejects.toMatchObject({ code: "23502" });
+  });
+
+  it("ai_conversations title: null and 1 to 200 characters are allowed; empty and 201 are refused", async () => {
+    const { pool } = await freshDb();
+    const user = await addUser(pool, "titler");
+    const add = (title: string | null) => pool.query(`insert into ai_conversations (user_id, title) values ($1, $2)`, [user, title]);
+    for (const ok of [null, "t", "t".repeat(200)]) await add(ok);
+    for (const bad of ["", "t".repeat(201)]) await expect(add(bad)).rejects.toMatchObject(refused("ai_conversations_title_chk"));
+  });
+
+  it("ai_messages: text length by role, role, status, source count and one row per seq", async () => {
+    const { pool } = await freshDb();
+    const conversation = await addConversation(pool, await addUser(pool, "chatter"));
+    let seq = 0;
+    const insert = (role: string, text: string, status = "complete", sources: string[] = []) =>
+      pool.query(`insert into ai_messages (conversation_id, seq, role, text, status, source_note_ids) values ($1, $2, $3, $4, $5, $6::uuid[])`, [conversation, seq++, role, text, status, sources]);
+    await insert("user", "x".repeat(8000));
+    await insert("assistant", "", "error");
+    await insert("assistant", "", "stopped");
+    await insert("assistant", "y".repeat(40000), "stopped");
+    await expect(insert("user", "")).rejects.toMatchObject(refused("ai_messages_text_chk"));
+    await expect(insert("user", "x".repeat(8001))).rejects.toMatchObject(refused("ai_messages_text_chk"));
+    await expect(insert("assistant", "y".repeat(40001))).rejects.toMatchObject(refused("ai_messages_text_chk"));
+    await expect(insert("system", "x")).rejects.toMatchObject(refused("ai_messages_role_chk"));
+    await expect(insert("assistant", "a", "done")).rejects.toMatchObject(refused("ai_messages_status_chk"));
+    const sources = Array.from({ length: 121 }, () => randomUUID());
+    await insert("assistant", "a", "error", sources.slice(0, 120));
+    await expect(insert("assistant", "a", "complete", sources)).rejects.toMatchObject(refused("ai_messages_sources_chk"));
+    const { rows: [plain] } = await pool.query(`insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 1000, 'user', 'q', 'complete') returning source_note_ids, code`, [conversation]);
+    expect(plain).toEqual({ source_note_ids: [], code: null });
+    await expect(pool.query(`insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 1000, 'assistant', 'a', 'complete')`, [conversation])).rejects.toMatchObject({ code: "23505", constraint: "ai_messages_conversation_seq_idx" });
+  });
+
+  it("ai_conversation_references: exactly one target, each note or item once per conversation", async () => {
+    const { pool } = await freshDb();
+    const user = await addUser(pool, "chatter");
+    const conversation = await addConversation(pool, user);
+    const note = await addNote(pool, user);
+    const item = (await pool.query(`insert into space_items (owner_id, kind, url) values ($1, 'link', 'https://a.example/') returning id`, [user])).rows[0].id as string;
+    const add = (conv: string, noteId: string | null, itemId: string | null) =>
+      pool.query(`insert into ai_conversation_references (conversation_id, target_note_id, target_item_id) values ($1, $2, $3)`, [conv, noteId, itemId]);
+    await expect(add(conversation, null, null)).rejects.toMatchObject(refused("ai_conversation_references_target_chk"));
+    await expect(add(conversation, note, item)).rejects.toMatchObject(refused("ai_conversation_references_target_chk"));
+    await add(conversation, note, null);
+    await add(conversation, null, item);
+    await expect(add(conversation, note, null)).rejects.toMatchObject({ code: "23505", constraint: "ai_conversation_references_note_uq" });
+    await expect(add(conversation, null, item)).rejects.toMatchObject({ code: "23505", constraint: "ai_conversation_references_item_uq" });
+    const other = await addConversation(pool, user);
+    await add(other, note, null);
+    await add(other, null, item);
+  });
+
+  it("cascades: deleting the user, a conversation, a note for good or a library item", async () => {
+    const { pool } = await freshDb();
+    const author = await addUser(pool, "author");
+    const reader = await addUser(pool, "reader");
+    const kept = await addNote(pool, author);
+    const purged = await addNote(pool, author);
+    const item = (await pool.query(`insert into space_items (owner_id, kind, url) values ($1, 'link', 'https://a.example/') returning id`, [reader])).rows[0].id as string;
+    const withRows = async (target: { note?: string; item?: string }) => {
+      const id = await addConversation(pool, reader);
+      await pool.query(`insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 0, 'user', 'q', 'complete')`, [id]);
+      await pool.query(`insert into ai_conversation_references (conversation_id, target_note_id, target_item_id) values ($1, $2, $3)`, [id, target.note ?? null, target.item ?? null]);
+      return id;
+    };
+    const rowsOf = async (id: string) => [
+      (await pool.query(`select 1 from ai_conversations where id = $1`, [id])).rowCount,
+      (await pool.query(`select 1 from ai_messages where conversation_id = $1`, [id])).rowCount,
+      (await pool.query(`select 1 from ai_conversation_references where conversation_id = $1`, [id])).rowCount,
+    ];
+    const noteExists = async (id: string) => (await pool.query(`select 1 from notes where id = $1`, [id])).rowCount === 1;
+
+    const deleted = await withRows({ note: kept });
+    await pool.query(`delete from ai_conversations where id = $1`, [deleted]);
+    expect(await rowsOf(deleted)).toEqual([0, 0, 0]);
+    expect(await noteExists(kept)).toBe(true);
+
+    const lostNote = await withRows({ note: purged });
+    await pool.query(`delete from notes where id = $1`, [purged]);
+    expect(await rowsOf(lostNote)).toEqual([1, 1, 0]);
+
+    const lostItem = await withRows({ item });
+    await pool.query(`delete from space_items where id = $1`, [item]);
+    expect(await rowsOf(lostItem)).toEqual([1, 1, 0]);
+
+    const remaining = await withRows({ note: kept });
+    await pool.query(`delete from users where id = $1`, [reader]);
+    for (const id of [lostNote, lostItem, remaining]) expect(await rowsOf(id), id).toEqual([0, 0, 0]);
+    expect(await noteExists(kept)).toBe(true);
   });
 });

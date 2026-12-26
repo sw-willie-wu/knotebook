@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext } from "react";
 
 export interface SidebarDrawerState {
   setOpen: (open: boolean) => void;
+  /** Un-collapses the static sidebar on wide windows. */
+  dock: () => void;
 }
 
 /**

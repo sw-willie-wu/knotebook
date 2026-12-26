@@ -3,7 +3,7 @@ import { uploadServedName, type AvatarRef, type CommentNotificationDto, type Not
 import { readAvatarRefs } from "../avatars/read.js";
 import { agentLagSql, encodeCursor, type CommentCursor } from "../comments/queries.js";
 import type { DbOrTx } from "../db/tx.js";
-import { groupMembers, groupRoles, noteComments, noteShares, notes, notificationSeen, notifications, uploads, users } from "../db/schema.js";
+import { agentNotificationReads, groupMembers, groupRoles, noteComments, noteShares, notes, notificationSeen, notifications, uploads, users } from "../db/schema.js";
 import { UUID_RE, noteAccessFromRow } from "../notes/service.js";
 
 export const NOTIFICATION_PAGE_DEFAULT = 30;
@@ -240,6 +240,54 @@ export async function markNotificationsSeen(db: DbOrTx, userId: string): Promise
     .insert(notificationSeen)
     .values({ userId, seenAt: sql`clock_timestamp()` })
     .onConflictDoUpdate({ target: notificationSeen.userId, set: { seenAt: sql`clock_timestamp()` } });
+}
+
+/** Never moves back, so listing again from an older `since` doesn't make anything unread again. */
+export async function advanceAgentReadPoint(db: DbOrTx, input: { userId: string; agentLabel: string; cursor: CommentCursor }): Promise<void> {
+  await db
+    .insert(agentNotificationReads)
+    .values({ userId: input.userId, agentLabel: input.agentLabel, readTs: sql`${input.cursor.ts}::timestamptz`, readId: input.cursor.id })
+    .onConflictDoUpdate({
+      target: [agentNotificationReads.userId, agentNotificationReads.agentLabel],
+      set: { readTs: sql`excluded.read_ts`, readId: sql`excluded.read_id` },
+      setWhere: sql`(excluded.read_ts, excluded.read_id) > (${agentNotificationReads.readTs}, ${agentNotificationReads.readId})`,
+    });
+}
+
+/**
+ * The rows `scanAgentNotifications` would return after the agent's read point, counted up to `cap + 1`, with that point.
+ * Whether the notes can still be read isn't checked: that needs the visibility rules once more, and a capped look at the oldest rows
+ * could miss a readable one behind unreadable ones; `list_notifications` pages past those, so they stop counting once listed.
+ */
+export async function countAgentUnread(
+  db: DbOrTx,
+  input: { userId: string; agentLabel: string; cap: number },
+): Promise<{ count: number; readUpTo: CommentCursor | null }> {
+  const r = agentNotificationReads;
+  const n = notifications;
+  // A row comparison with the read point, not `not exists`, so the index scan starts there instead of at the agent's oldest row.
+  const res = await db.execute<{ ts: string | null; id: string | null; n: string }>(sql`
+    with point as (
+      select ${r.readTs} as read_ts, ${r.readId} as read_id from ${r} where ${r.userId} = ${input.userId} and ${r.agentLabel} = ${input.agentLabel}
+    )
+    select (select to_char(read_ts at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from point) as ts,
+           (select read_id from point) as id,
+           (select count(*) from (
+              select 1 from ${n}
+               where ${n.userId} = ${input.userId}
+                 and ${n.agentLabel} = ${input.agentLabel}
+                 and ${n.kind} in ('mention', 'reply')
+                 and (${n.createdAt}, ${n.id}) > (
+                   coalesce((select read_ts from point), '-infinity'::timestamptz),
+                   coalesce((select read_id from point), '00000000-0000-0000-0000-000000000000'::uuid)
+                 )
+                 and ${agentLagSql(n.createdAt)}
+               limit ${input.cap + 1}
+           ) c) as n
+  `);
+  const row = res.rows[0];
+  if (row === undefined) return { count: 0, readUpTo: null };
+  return { count: Number(row.n), readUpTo: row.ts !== null && row.id !== null ? { ts: row.ts, id: row.id } : null };
 }
 
 /** Only the caller's own row; false when there is none. */

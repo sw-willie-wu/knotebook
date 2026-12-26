@@ -26,7 +26,10 @@
     "favorites": "最愛",
     "myNotes": "我的筆記",
     "shared": "與我共享",
+    "chat": "對話",
     "openDrawer": "開啟側欄",
+    "collapse": "收合側欄",
+    "dock": "展開側欄",
     "openIndex": "開啟「{{name}}」的索引",
     "drawerTitle": "導覽",
     "searchLabel": "搜尋筆記",
@@ -75,36 +78,10 @@
     "listLabel": "你認識的人"
   },
   "share": {
-    "button": "分享",
-    "title": "分享筆記",
-    "description": "管理誰可以檢視或編輯這篇筆記。",
     "peopleTitle": "有權存取的成員",
-    "noShares": "尚未與任何人分享。",
-    "roleLabel": "{{email}} 的角色",
-    "remove": "移除 {{email}}",
-    "removeConfirm": "要把 {{email}} 從這篇筆記移除嗎？對方將失去這篇筆記的存取權。",
-    "removeSelfConfirm": "要把你自己（{{email}}）從這篇筆記移除嗎？你將失去這篇筆記的存取權，且無法自行加回。",
-    "removeConfirmButton": "移除",
-    "emailPlaceholder": "電子郵件地址",
-    "newRoleLabel": "新分享的角色",
-    "add": "新增",
     "copyLink": "複製連結",
     "linkCopied": "已複製連結。",
     "copyFailed": "無法自動複製——請選取下面的連結自行複製。",
-    "anonymous": {
-      "label": "匿名連結",
-      "desc": "開啟時，連結不含你的使用者名、猜不到。"
-    },
-    "publicSlug": {
-      "saveLabel": "儲存自訂網址",
-      "label": "自訂公開網址",
-      "save": "儲存",
-      "hint": "此網址包含你的使用者名、且可能被猜到。",
-      "randomSlugFailed": "無法產生隨機網址，請再試一次。"
-    },
-    "publicWidth": {
-      "label": "公開頁寬度"
-    },
     "slugError": {
       "length": "長度需為 1–100 字元。",
       "charset": "只能包含文字、數字與連字號（-）。",
@@ -112,26 +89,7 @@
       "reserved": "此字詞為系統保留字，不可使用。",
       "uuid_like": "這看起來像內部識別碼，不可使用。"
     },
-    "membersPanelTitle": "你邀請的人",
-    "publicPanelTitle": "公開連結",
-    "copyPublicLink": "複製公開連結",
-    "state": {
-      "private": "私人——僅你自己可存取",
-      "members": "已與邀請的成員共享",
-      "public": "公開——任何有連結者可檢視",
-      "group": "群組「{{name}}」的成員可存取"
-    },
     "access": {
-      "title": "存取權",
-      "private": "私人",
-      "privateDesc": "僅自己",
-      "members": "限定成員",
-      "membersDesc": "以 email 邀請的成員",
-      "public": "公開連結",
-      "publicDesc": "任何有連結者可唯讀檢視",
-      "publicUrlLabel": "公開連結網址",
-      "regenerate": "重新產生連結",
-      "confirmCancel": "保留成員",
       "confirmHint_one": "這會移除 {{count}} 位成員。",
       "confirmHint_other": "這會移除全部 {{count}} 位成員。",
       "confirmHintWithLink_one": "這會移除 {{count}} 位成員並關閉公開連結（含自訂公開網址）。",
@@ -141,49 +99,17 @@
     },
     "move": {
       "cancel": "取消",
-      "moveLead": "要把這篇筆記移進「{{group}}」嗎？",
       "moveRemovesPeople_one": "{{count}} 位分享對象的逐人分享會被移除：{{names}}；不在這個群組裡的人會失去存取。",
       "moveRemovesPeople_other": "{{count}} 位分享對象的逐人分享會被移除：{{names}}；不在這個群組裡的人會失去存取。",
-      "moveClosesPublicLink": "公開連結會被關閉。",
-      "moveUrlChange": "網址會改為 /g/…，舊網址一個月內自動轉到新網址。",
-      "moveSpaceFiles": "這篇的附件若被其他筆記引用，搬移後沒有權限的人會看不到；參考的筆記、檔案與連結不會跟著搬移。",
-      "moveOwnership": "你將不再是擁有者，權限改由你在群組的角色決定。",
-      "moveClearsVersions": "版本歷史和留言會被清空，且無法復原。",
-      "keepVersions": "連同版本歷史和留言一起搬",
-      "keepVersionsHint": "群組裡能編輯的人會看到之前的版本，以及誰改過；群組裡所有人都會看到留言。",
       "moveSubmit": "移進群組",
-      "copyLead": "會在「{{group}}」建立副本，原筆記不變；AI 修改紀錄、版本歷史與反向連結不會帶過去。",
       "copySubmit": "複製到群組",
       "copyHereSubmit": "建立副本",
-      "copyPersonalSubmit": "複製到我的筆記",
-      "copyLeadInPlace": "這會在「{{group}}」裡、原筆記旁建立一份副本；原筆記維持不變。AI 修改紀錄、版本歷史與反向連結不會一併複製。",
-      "copyLeadPersonal": "這會在你自己的筆記中建立一份副本；原筆記維持不變。AI 修改紀錄、版本歷史與反向連結不會一併複製。",
-      "movedToGroup": "已移到「{{group}}」",
-      "copiedToGroup": "已複製到「{{group}}」",
-      "copiedToPersonal": "已複製到我的筆記",
-      "copiedAtTopLevel": "已建立副本（原資料夾已不在，放在最上層）",
-      "openCopy": "前往副本",
-      "openCopyAlt": "也可以從側欄開啟副本。",
-      "changedElsewhere": "這篇筆記已在別處變更，所以沒有移動。"
-    },
-    "groupNote": {
-      "description": "群組成員依角色權限存取這篇筆記；公開連結只有匿名形。",
-      "access": "群組「{{name}}」中，角色有閱讀權限的成員都能存取。"
-    },
-    "group": {
-      "manageLink": "群組設定"
+      "copyPersonalSubmit": "複製到我的筆記"
     }
   },
   "note": {
     "backToList": "返回筆記清單",
-    "showInList": "在清單中顯示：{{path}}",
-    "titleLabel": "筆記標題",
-    "sizeLimitBlocked": "加進去會超過這篇筆記的大小上限（{{size}}），內容沒有加進去。",
-    "overSizeLimit": "這篇筆記超過大小上限，編輯可能變慢。刪掉一些內容可以讓它變小。",
     "titlePlaceholder": "無標題",
-    "readOnly": "唯讀",
-    "cornerToggle": "筆記面板",
-    "cornerToggleUnread": "筆記面板，有未讀留言",
     "menu": {
       "label": "更多",
       "labelFor": "{{title}} 的筆記選單",
@@ -197,7 +123,8 @@
       "makeCopy": "建立副本",
       "addFavorite": "加入最愛",
       "removeFavorite": "移出最愛",
-      "delete": "刪除"
+      "delete": "刪除",
+      "chat": "對話"
     },
     "favorite": {
       "label": "最愛",
@@ -214,13 +141,6 @@
       "wide": "寬",
       "full": "全寬"
     },
-    "lastEdited": "最後編輯：{{who}} · {{when}}",
-    "lastEditedAt": "最後編輯：{{who}}，{{when}}",
-    "lastEditedTitle": "最後編輯：{{who}}，{{when}}——點一下看改了什麼",
-    "lastEditedDeletedUser": "已刪除的帳號",
-    "transferDataUrl": "不支援直接貼上內嵌圖片，請改用拖曳圖片檔案。",
-    "transferSaveFirst": "無法直接插入此項目，請先另存為檔案再拖曳進來。",
-    "transferImagesDropped": "部分圖片無法加入，請先另存為檔案再拖曳進來。",
     "wikilinkBroken": "已連結的筆記不存在。",
     "outline": {
       "label": "標題導覽",
@@ -232,7 +152,6 @@
       "openAt": "開啟標題導覽：{{position}}"
     },
     "blockLink": {
-      "copy": "複製段落連結",
       "copyHeading": "複製此段落的連結",
       "copied": "已複製段落連結",
       "copyFailed": "無法複製連結。"
@@ -243,8 +162,6 @@
       "failed": "無法複製到剪貼簿。"
     },
     "wikilink": {
-      "createAndLink": "建立「{{query}}」並連結",
-      "createFailed": "建立筆記失敗，請再試一次。",
       "toolbar": {
         "label": "筆記連結",
         "editText": "編輯文字",
@@ -260,55 +177,12 @@
     "linkInvalid": "連結無效或筆記不存在",
     "backlinks": {
       "title_one": "{{count}} 篇筆記提及",
-      "title_other": "{{count}} 篇筆記提及",
-      "empty": "尚無筆記提及"
-    },
-    "downgradedToViewer": "你的權限已改為檢視者，此筆記現在是唯讀。",
-    "restoredEditAccess": "你的編輯權限已恢復。",
-    "connection": {
-      "connecting": "連線中…",
-      "connected": "已連線",
-      "reconnecting": "重新連線中…",
-      "offlineEditing": "離線編輯中——變更尚未同步",
-      "offlineUnsynced": "尚未載入——離線",
-      "offline": "離線",
-      "kicked": "已失去存取權",
-      "deleted": "筆記已刪除",
-      "outdated": "需要重新整理"
-    },
-    "presence": {
-      "label": "目前也在這篇的人",
-      "avatarCursor": "{{name}}，{{role}}，捲到游標位置",
-      "avatarNoCursor": "{{name}}，{{role}}，目前沒有游標位置",
-      "avatarNameCursor": "{{name}}，捲到游標位置",
-      "avatarNameNoCursor": "{{name}}，目前沒有游標位置",
-      "agentCursor": "{{handle}}（{{label}}），AI 代理，捲到游標位置",
-      "agentNoCursor": "{{handle}}（{{label}}），AI 代理，目前沒有游標位置",
-      "agent": "AI 代理",
-      "tipRole": "{{name}} · {{role}}",
-      "tipAgent": "{{handle}} ({{label}}) · AI 代理",
-      "hintCursor": "點一下捲到游標",
-      "hintCursorAgent": "點一下捲到游標",
-      "hintNoCursor": "目前沒有游標位置",
-      "more": "還有 {{count}} 人，顯示完整名單",
-      "menuTitle": "目前在這篇的人（{{count}}）",
-      "rowNoCursor": "沒有游標位置"
-    },
-    "outdated": {
-      "message": "Knotebook 已更新，請重新整理頁面後繼續編輯。這個分頁尚未同步的變更在重新整理後不會保留。",
-      "reload": "重新整理"
+      "title_other": "{{count}} 篇筆記提及"
     },
     "filePanel": {
       "upload": {
         "tabLabel": "上傳",
         "inputLabel": "選擇要上傳的圖片檔案"
-      },
-      "embed": {
-        "tabLabel": "嵌入連結",
-        "urlLabel": "要嵌入的連結",
-        "urlPlaceholder": "貼上連結…",
-        "embedButton": "嵌入",
-        "invalidUrl": "請輸入合法的 http:// 或 https:// 連結。"
       }
     },
     "mermaid": {
@@ -317,9 +191,6 @@
       "editArea": "編輯圖表原始碼",
       "error": "圖表語法錯誤",
       "sourceLabel": "Mermaid 原始碼",
-      "slashTitle": "圖表",
-      "slashSubtext": "用 Mermaid 畫流程圖與各種圖表",
-      "slashGroup": "進階功能",
       "showSource": "顯示原始碼",
       "escHint": "按 Esc 或點其他地方結束",
       "rendering": "圖表渲染中…"
@@ -331,21 +202,6 @@
       "imageTitle": "圖片",
       "diagramTitle": "圖表",
       "hint": "滾輪或雙指縮放，拖曳移動；按 + 或 - 縮放、0 符合視窗、方向鍵移動、Esc 關閉。"
-    },
-    "link": {
-      "slashTitle": "連結",
-      "slashSubtext": "插入一個網址連結",
-      "dialogTitle": "插入連結",
-      "textLabel": "顯示文字",
-      "urlLabel": "網址",
-      "insert": "插入",
-      "invalidUrl": "網址格式不正確"
-    },
-    "columns": {
-      "slashTitle": "並排 {{n}} 欄",
-      "slashSubtext": "把內容分成左右並排的幾欄",
-      "ungroup": "取消並排",
-      "resize": "調整欄寬"
     },
     "knowledge": {
       "slashTitle": "知識資訊",
@@ -401,7 +257,7 @@
   },
   "shortcuts": {
     "title": "說明",
-    "description": "功能導覽、這一版新增，以及常用快捷鍵與打字觸發字"
+    "description": "功能導覽、最近更新、功能說明，以及常用快捷鍵與打字觸發字"
   },
   "admin": {
     "nav": {
@@ -410,8 +266,10 @@
       "groups": "群組",
       "storage": "儲存方案",
       "ai": "AI 代理",
+      "plugins": "外掛",
       "auth": "登入",
       "knowledgeFields": "知識欄位",
+      "content": "內容",
       "limits": "站台限制"
     }
   },
@@ -430,7 +288,6 @@
   },
   "colors": {
     "custom": "自訂…",
-    "back": "返回",
     "hex_label": "色碼",
     "hex_placeholder": "#ff6600",
     "hex_invalid": "請輸入 #rgb 或 #rrggbb 格式的色碼",
@@ -516,6 +373,7 @@
       "login": "登入",
       "authorization": "授權",
       "groups": "群組",
+      "aiActions": "我的 AI 動作",
       "references": "參考資料",
       "storage": "儲存空間",
       "about": "關於"
@@ -524,29 +382,6 @@
   "ai": {
     "toolbar": {
       "trigger": "AI"
-    },
-    "box": {
-      "applyGuardFailed": "原文在此結果產生後已被改動，因此未套用。",
-      "revertStale": "此變更已無法還原——內容可能已被改動。",
-      "rebindNotice": "結果中有部分 [[連結]] 無法自動連結。",
-      "loadingPreview": "載入預覽中…",
-      "previewCrash": "無法顯示預覽。",
-      "apply": "套用",
-      "discard": "捨棄",
-      "retry": "重試",
-      "revert": "還原",
-      "close": "關閉",
-      "noChange": "沒有變更——結果與原文相同。",
-      "layoutRestored": "已依原文還原並排的欄，套用前請確認。",
-      "layoutLost": "這個結果會移除原文中並排的欄，或圖片、表格的尺寸。",
-      "label": "框選 AI",
-      "inputLabel": "對選取文字的指令",
-      "placeholder": "告訴 AI 要怎麼處理選取的文字…",
-      "send": "送出",
-      "instructLabel": "你的指令",
-      "streaming": "產生中…",
-      "cancel": "取消",
-      "stale": "原文已變更。"
     }
   },
   "public": {
@@ -563,87 +398,8 @@
     "configRefused": "簡報設定異常，已停止播放"
   },
   "versions": {
-    "bubble": "版本歷史",
-    "title": "版本歷史",
-    "close": "關閉版本歷史",
-    "resize": "調整版本面板寬度",
-    "currentLabel": "目前狀態",
-    "current": {
-      "noBase": "沒有基底版本",
-      "clean": "沿自 {{label}} · 無修改",
-      "dirty": "沿自 {{label}} · 有未儲存的修改"
-    },
-    "autoOff": "此空間已關閉自動儲存",
     "siteOff": "站台已關閉自動儲存",
-    "takesEffectNote": "正開著的筆記要等所有人關閉後才會套用變更。",
-    "autoBadge": "自動存檔",
-    "filter": {
-      "label": "版本篩選",
-      "all": "全部",
-      "manual": "僅手動",
-      "emptyManual": "沒有手動儲存的版本"
-    },
-    "from": "沿自 {{label}}",
-    "deletedUser": "已刪除的使用者",
-    "deletedSuffix": "{{label}}（已刪除）",
-    "deletedVersion": "已刪除的版本",
-    "rowMenu": "{{label}} 的動作",
-    "menu": {
-      "apply": "套用",
-      "rename": "編輯版本名稱",
-      "delete": "刪除",
-      "baseNotDeletable": "目前內容的基底版本不能刪除"
-    },
-    "applySeq": "套用 {{label}}",
-    "applyNone": "套用",
-    "save": "儲存當前版本",
-    "loadMore": "載入更早的版本",
-    "crash": "版本歷史無法顯示。",
-    "sheet": {
-      "back": "返回",
-      "backToList": "清單",
-      "prev": "較舊的版本",
-      "next": "較新的版本"
-    },
-    "preview": {
-      "banner": "正在預覽 {{label}}",
-      "leftPicker": "左側版本",
-      "rightPicker": "右側版本",
-      "currentOption": "目前狀態",
-      "split": "並排",
-      "single": "單欄",
-      "onlyChanges": "只看差異",
-      "onlyChangesSplitHint": "只看差異只適用於單欄",
-      "collapsed": "… {{count}} 個未變更的區塊 …",
-      "nonTextChanged": "已變更 · 看前後",
-      "before": "之前",
-      "after": "之後",
-      "loading": "正在載入版本…",
-      "gone": "這一版已經不存在，清單已重新整理。"
-    },
-    "dialog": {
-      "saveTitle": "儲存當前版本",
-      "saveDescription": "以目前內容建立一個新版本。",
-      "nameLabel": "版本名稱（選填）",
-      "cancel": "取消",
-      "save": "儲存",
-      "applyTitle": "套用 {{label}}",
-      "applyDescription": "目前有未儲存的修改，套用 {{label}} 會覆蓋它們（也包括其他人尚未存成版本的修改）。",
-      "applyDiscard": "不儲存，直接套用",
-      "applySaveFirst": "儲存當前版本",
-      "renameTitle": "編輯 {{label}} 的名稱",
-      "renameAutoHint": "編輯名稱後，這一版會轉為手動版本並永久保留。",
-      "deleteTitle": "刪除 {{label}}？",
-      "deleteDescription": "這一版會從版本歷史移除，筆記目前的內容不會改變。",
-      "delete": "刪除"
-    },
-    "toast": {
-      "saved": "已存為 {{label}}",
-      "upgraded": "內容與 {{label}} 相同，已將它設為手動版本",
-      "applied": "已套用 {{label}}",
-      "renamed": "已更新版本名稱",
-      "deleted": "已刪除 {{label}}"
-    }
+    "takesEffectNote": "正開著的筆記要等所有人關閉後才會套用變更。"
   },
   "storage": {
     "quotaDetail": "已使用 {{used}}／{{quota}}，請洽站台管理員增加空間",
@@ -710,22 +466,12 @@
     "previewDecodeFailed": "無法顯示這篇筆記的內容。"
   },
   "tags": {
-    "label": "標籤",
-    "add": "新增標籤",
     "inputLabel": "標籤名稱",
-    "inputPlaceholder": "輸入標籤…",
-    "create": "建立「{{name}}」",
-    "inSpace": "現有標籤",
-    "suggested": "建議",
     "remove": "移除標籤 {{name}}",
-    "more": "顯示其餘 {{count}} 個標籤",
-    "showLess": "收合",
     "dots": "標籤：{{names}}",
     "separator": "、",
     "nameInvalid": "標籤名稱須為 1 到 40 個字。",
     "entry": {
-      "slashTitle": "標籤",
-      "slashSubtext": "替這篇筆記加標籤",
       "menuItem": "加標籤"
     },
     "suggestions": {
@@ -895,6 +641,8 @@
     "tag_not_found": "這個標籤已經不存在。",
     "invalid_tags": "這個標籤已無法使用。",
     "merge_same_tag": "請選另一個標籤來合併。",
+    "ai_action_limit": "已存的 AI 動作已達上限，請先刪除一個再新增。",
+    "ai_action_name_taken": "你已經有同名的 AI 動作。",
     "invalid_knowledge": "那段文字裡的知識註解格式不對，所以沒有改動。",
     "knowledge_key_invalid": "這個選項的 key 不合格式。請用小寫英文字母、數字與連字號，且不能用保留字。",
     "knowledge_key_taken": "有兩個選項的 key 相同。",
@@ -906,9 +654,19 @@
     "reference_limit_reached": "這篇已有 {{maxNoteReferences}} 筆參考，先移除再加。",
     "link_limit_reached": "這個空間已有 {{maxSpaceLinks}} 個連結，先移除再加。",
     "invalid_url": "無法加入這個連結。請用 http 或 https 網址，不要帶帳號密碼，長度不超過 {{linkUrlMax}} 字元。",
+    "frame_too_large": "那段文字裡有 HTML 區塊超過單一區塊 128 KB 的上限，所以沒有改動。",
     "invalid_title": "連結標題最多 {{linkTitleMax}} 字元。",
     "reference_gone": "這筆變更加入的參考已經被移除，沒有東西可以撤回。",
     "cannot_restore": "無法加回被移除的參考：項目已不存在或不在這個空間、你沒有權限、這篇已參考它，或已達 {{maxNoteReferences}} 筆參考。",
+    "ocr_unavailable": "無法辨識掃描頁：OCR 已關閉，或抽取工具的映像沒有 OCR。",
+    "not_extracted": "這個檔案沒有可用的抽取文字。",
+    "ai_chat_unavailable": "這個站台目前不能使用對話，請洽站台管理員。",
+    "chat_busy": "你還有一題正在回答，請等它結束或先停止。",
+    "conversation_full": "這條對話已經很長了，請開一條新對話。",
+    "conversation_limit": "對話已達上限，請先刪除舊的對話。",
+    "chat_reference_limit": "這條對話的參考資料已達上限，先移除再加。",
+    "chat_reference_not_added": "已存進你個人的空間資料庫，但沒有加進這條對話；可以用「從空間資料庫選取」把它加進來。",
+    "limit_relation": "每步閒置時限不能比每題總時間長。",
     "fallback": "發生未預期的錯誤。"
   },
   "splitPane": {

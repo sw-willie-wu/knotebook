@@ -68,6 +68,20 @@ function mountFlashOverlay(root: HTMLElement, el: HTMLElement, blockId: string, 
   return overlay;
 }
 
+// An overlay rather than the class on the element itself: the class sets pointer-events: none, which would leave the element's buttons unclickable while it shows.
+export function flashElement(root: HTMLElement, el: HTMLElement, key: string): () => void {
+  const overlay = mountFlashOverlay(root, el, key, false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const remove = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    overlay.remove();
+  };
+  overlay.addEventListener("animationend", remove, { once: true });
+  timer = setTimeout(remove, ANCHOR_FLASH_MS);
+  return remove;
+}
+
 function contentLine(el: HTMLElement): HTMLElement | null {
   return el.querySelector<HTMLElement>(":scope > .bn-block > .bn-block-content");
 }

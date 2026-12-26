@@ -5,6 +5,7 @@ import {
   BlockNoteSchema, createBlockSpec, createCodeBlockSpec, createExtension, createInlineContentSpec, defaultBlockSpecs, defaultInlineContentSpecs,
   type CodeBlockOptions,
 } from "@blocknote/core";
+import { FRAME_HEIGHT_DEFAULT } from "./frame-block.js";
 import { columnBlockSpec, columnListBlockSpec } from "./columns.js";
 import { createInlineImageSpec } from "./inline-image.js";
 import { withKnowledgeProps, withoutKnowledgeInExternalHTML } from "./knowledge-schema.js";
@@ -16,6 +17,12 @@ export const MERMAID_LANGUAGE = "mermaid";
 export const mermaidBlockConfig = { type: MERMAID_LANGUAGE, content: "none", propSchema: { code: { default: "" } } } as const;
 export const MATH_LANGUAGE = "math";
 export const mathBlockConfig = { type: MATH_LANGUAGE, content: "none", propSchema: { tex: { default: "" } } } as const;
+export const FRAME_LANGUAGE = "frame";
+export const frameBlockConfig = {
+  type: FRAME_LANGUAGE,
+  content: "none",
+  propSchema: { html: { default: "" }, height: { default: FRAME_HEIGHT_DEFAULT } },
+} as const;
 // Empty `label`: show the target's current title. Empty `anchorBlockId`: whole note (invalid values read as empty).
 // Changing this changes the note schema: bump NOTE_SCHEMA_VERSION (the digest test fails otherwise).
 export const wikilinkConfig = {
@@ -63,7 +70,7 @@ for (const [id, spec] of Object.entries(SUPPORTED_LANGUAGES)) {
 /**
  * Resolves a code block language name or alias to its canonical lowercase `SUPPORTED_LANGUAGES` id
  * without regard to case or surrounding whitespace. Returns `undefined` for empty or unsupported
- * names (including `"mermaid"` and `"math"`, which are a diagram block and a formula block, not code block
+ * names (including `"mermaid"`, `"math"` and `"frame"`, which are a diagram block, a formula block and an HTML block, not code block
  * languages, and `"tex"`, which is deliberately not an alias for `"latex"`).
  */
 export function resolveCodeBlockLanguage(raw: string | null | undefined): string | undefined {
@@ -77,6 +84,7 @@ export function normalizeCodeBlockLanguage(raw: string | null | undefined): stri
   const lower = trimmed.toLowerCase();
   if (lower === MERMAID_LANGUAGE) return MERMAID_LANGUAGE;
   if (lower === MATH_LANGUAGE) return MATH_LANGUAGE;
+  if (lower === FRAME_LANGUAGE) return FRAME_LANGUAGE;
   return LANGUAGE_ID_BY_LOWER.get(lower) ?? trimmed;
 }
 
@@ -188,6 +196,19 @@ export function createHeadlessNoteSchema(base: string) {
       return { dom: pre };
     },
   })();
+  const frameSpec = createBlockSpec(frameBlockConfig, {
+    render: () => ({ dom: document.createElement("div") }),
+    toExternalHTML: block => {
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.className = `language-${FRAME_LANGUAGE}`;
+      code.setAttribute("data-language", FRAME_LANGUAGE);
+      // Same as math: any value can be written into the prop, and a read never fails on it or on its size.
+      code.textContent = typeof block.props.html === "string" ? block.props.html : "";
+      pre.append(code);
+      return { dom: pre };
+    },
+  })();
   const wikilinkSpec = createInlineContentSpec(wikilinkConfig, {
     render: () => ({ dom: document.createElement("span") }),
     // Same HTML as the web's wikilink toExternalHTML (components/wikilink/spec.tsx).
@@ -210,6 +231,7 @@ export function createHeadlessNoteSchema(base: string) {
       video: withMediaHtmlParse(withGuardedExternalHTML(defaultBlockSpecs.video, base)),
       mermaid: mermaidSpec,
       math: mathSpec,
+      frame: frameSpec,
       codeBlock: createKnotebookCodeBlockSpec(CODE_BLOCK_BASE_OPTIONS),
       columnList: columnListBlockSpec,
       column: columnBlockSpec,

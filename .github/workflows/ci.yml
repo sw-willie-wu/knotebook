@@ -126,7 +126,8 @@ jobs:
   # main ruleset 的 required status check（context `ci`）。`always()`：前面的 job 失敗或取消時也要跑，
   # 才會回報失敗（否則它被 skip，而 skipped 的 required check 會被當成通過）。
   ci:
-    needs: [build-unit, integration, e2e]
+    # extractor-arm64 is left out on purpose: its result is information for the release, not a merge gate.
+    needs: [build-unit, integration, e2e, extractor]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -136,9 +137,263 @@ jobs:
           BUILD_UNIT: ${{ needs.build-unit.result }}
           INTEGRATION: ${{ needs.integration.result }}  # matrix 彙整：任一片失敗／取消則非 success
           E2E: ${{ needs.e2e.result }}  # 同上；e2e 在每種觸發都會跑，skipped 也算失敗
+          EXTRACTOR: ${{ needs.extractor.result }}
         run: |
-          echo "build-unit: $BUILD_UNIT, integration: $INTEGRATION, e2e: $E2E"
-          test "$BUILD_UNIT" = success && test "$INTEGRATION" = success && test "$E2E" = success
+          echo "build-unit: $BUILD_UNIT, integration: $INTEGRATION, e2e: $E2E, extractor: $EXTRACTOR"
+          test "$BUILD_UNIT" = success && test "$INTEGRATION" = success && test "$E2E" = success && test "$EXTRACTOR" = success
+
+  # The optional text-extraction sidecar (#664). A pull request that touches none of its files gets one passing step
+  # instead of a skipped job, because `ci` counts a skipped job as a failure.
+  extractor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # markitdown loads onnxruntime (through magika) in both flavours; unset, it writes a device id and sends telemetry.
+      ORT_DISABLE_TELEMETRY: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find out whether the extractor changed
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # A base that is not in the clone (the base branch was force-pushed) cannot be compared: run everything.
+          if [ "$EVENT" != pull_request ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # ci.yml is in the list so that a change to this job tests itself.
+          changed=$(git diff --name-only "$BASE...HEAD" -- apps/extractor 'docker-compose*.yml' e2e/stubs/extractor-stub.mjs .github/workflows/ci.yml)
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No extractor files changed; nothing to check."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up uv
+        if: steps.changes.outputs.run == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.3" # the UV_IMAGE version in apps/extractor/Dockerfile
+
+      - name: Lint, test and check licences (standard)
+        if: steps.changes.outputs.run == 'true'
+        working-directory: apps/extractor
+        run: |
+          uv sync --locked
+          uv run --no-sync ruff check
+          uv run --no-sync pytest -m "not ocr"
+          uv run --no-sync python scripts/check_licenses.py
+
+      - name: Check licences (OCR)
+        if: steps.changes.outputs.run == 'true'
+        working-directory: apps/extractor
+        run: |
+          uv sync --locked --extra ocr
+          uv run --no-sync python scripts/check_licenses.py
+
+      - name: Set up Docker Buildx
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the standard image
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/extractor
+          build-args: FLAVOR=standard
+          tags: ghcr.io/sw-willie-wu/knotebook-extractor:ci
+          load: true
+          cache-from: type=gha,scope=extractor-standard
+          cache-to: type=gha,mode=max,scope=extractor-standard
+
+      - name: Build the OCR image
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/extractor
+          build-args: FLAVOR=ocr
+          tags: ghcr.io/sw-willie-wu/knotebook-extractor:ci-ocr
+          load: true
+          cache-from: type=gha,scope=extractor-ocr
+          cache-to: type=gha,mode=max,scope=extractor-ocr
+
+      - name: Build the OCR test image
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/extractor
+          target: test
+          build-args: FLAVOR=ocr
+          tags: knotebook-extractor-test:ci
+          load: true
+          cache-from: |
+            type=gha,scope=extractor-ocr
+            type=gha,scope=extractor-ocr-test
+          cache-to: type=gha,mode=max,scope=extractor-ocr-test
+
+      - name: Check the standard image size (at most 512 MiB)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          for tag in ci ci-ocr; do
+            echo "$tag: $(docker image inspect --format '{{.Size}}' "ghcr.io/sw-willie-wu/knotebook-extractor:$tag") bytes"
+          done
+          size=$(docker image inspect --format '{{.Size}}' ghcr.io/sw-willie-wu/knotebook-extractor:ci)
+          if [ "$size" -gt $((512 * 1024 * 1024)) ]; then
+            echo "::error::The standard extractor image is $((size / 1048576)) MiB, over the 512 MiB cap. Raise the cap here only with the reason in the pull request."
+            exit 1
+          fi
+
+      - name: Run the OCR tests in the OCR test image
+        if: steps.changes.outputs.run == 'true'
+        run: docker run --rm --network none knotebook-extractor-test:ci pytest -q -m ocr
+
+      - name: Container tests (standard)
+        if: steps.changes.outputs.run == 'true'
+        env:
+          KNOTEBOOK_VERSION: ci
+        run: bash apps/extractor/scripts/container_test.sh standard
+
+      - name: Container tests (OCR)
+        if: steps.changes.outputs.run == 'true'
+        env:
+          KNOTEBOOK_VERSION: ci
+        run: bash apps/extractor/scripts/container_test.sh ocr
+
+  # Informational: shows whether both images build and pass on arm64, for choosing which platforms the release publishes.
+  extractor-arm64:
+    runs-on: ubuntu-24.04-arm
+    # Without this a failure here still makes the workflow conclude failure, and release.yml publishes only after a
+    # CI run that concluded success. It also makes this job report success whatever happened: read its steps instead.
+    continue-on-error: true
+    timeout-minutes: 45
+    env:
+      ORT_DISABLE_TELEMETRY: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find out whether the image's inputs changed
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request)
+              if ! git cat-file -e "$PR_BASE^{commit}" 2>/dev/null; then
+                echo "run=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              range="$PR_BASE...HEAD" ;;
+            push)
+              # A new branch has an all-zero "before", and a force push can leave one that was never fetched.
+              if [[ "$BEFORE" =~ ^0*$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                echo "run=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              range="$BEFORE...$GITHUB_SHA" ;;
+            *)
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
+          changed=$(git diff --name-only "$range" -- apps/extractor/Dockerfile apps/extractor/pyproject.toml apps/extractor/uv.lock apps/extractor/.python-version .github/workflows/ci.yml)
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Neither the extractor's Dockerfile nor its dependencies changed; nothing to build."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up uv
+        if: steps.changes.outputs.run == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.3" # the UV_IMAGE version in apps/extractor/Dockerfile
+
+      # The wheels bundle other native libraries on arm64 than on amd64.
+      - name: Check licences (standard and OCR)
+        if: steps.changes.outputs.run == 'true'
+        working-directory: apps/extractor
+        run: |
+          uv sync --locked
+          uv run --no-sync python scripts/check_licenses.py
+          uv sync --locked --extra ocr
+          uv run --no-sync python scripts/check_licenses.py
+
+      - name: Set up Docker Buildx
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the standard image
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/extractor
+          build-args: FLAVOR=standard
+          tags: ghcr.io/sw-willie-wu/knotebook-extractor:ci
+          load: true
+          cache-from: type=gha,scope=extractor-standard-arm64
+          cache-to: type=gha,mode=max,scope=extractor-standard-arm64
+
+      - name: Build the OCR image
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/extractor
+          build-args: FLAVOR=ocr
+          tags: ghcr.io/sw-willie-wu/knotebook-extractor:ci-ocr
+          load: true
+          cache-from: type=gha,scope=extractor-ocr-arm64
+          cache-to: type=gha,mode=max,scope=extractor-ocr-arm64
+
+      - name: Build the OCR test image
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/extractor
+          target: test
+          build-args: FLAVOR=ocr
+          tags: knotebook-extractor-test:ci
+          load: true
+          cache-from: |
+            type=gha,scope=extractor-ocr-arm64
+            type=gha,scope=extractor-ocr-test-arm64
+          cache-to: type=gha,mode=max,scope=extractor-ocr-test-arm64
+
+      - name: Image sizes
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          for tag in ci ci-ocr; do
+            echo "$tag: $(docker image inspect --format '{{.Size}}' "ghcr.io/sw-willie-wu/knotebook-extractor:$tag") bytes"
+          done
+
+      - name: Run the OCR tests in the OCR test image
+        if: steps.changes.outputs.run == 'true'
+        run: docker run --rm --network none knotebook-extractor-test:ci pytest -q -m ocr
+
+      - name: Container tests (standard)
+        if: steps.changes.outputs.run == 'true'
+        env:
+          KNOTEBOOK_VERSION: ci
+        run: bash apps/extractor/scripts/container_test.sh standard
+
+      - name: Container tests (OCR)
+        if: steps.changes.outputs.run == 'true'
+        env:
+          KNOTEBOOK_VERSION: ci
+        run: bash apps/extractor/scripts/container_test.sh ocr
 
   # 每種觸發（PR、push、手動）都跑。playwright.config 是 workers: 1、沒開 fullyParallel，--shard 依測試檔切分。
   e2e:

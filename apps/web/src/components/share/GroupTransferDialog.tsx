@@ -1,4 +1,5 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useState, type RefObject } from "react";
+import "@/i18n/note-page-strings";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,16 +8,8 @@ import { folderErrorMessage, invalidateFolderRelated, isFolderNotFound } from "@
 import { useConfirmNoteStillPersonal, useCopyNote, useMoveNoteToGroup } from "@/api/note-move";
 import { usePublicLink } from "@/api/public-link";
 import { useShares } from "@/api/shares";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import type { GroupTransferPick, TransferTarget } from "./GroupTransfer";
 
@@ -39,44 +32,11 @@ import type { GroupTransferPick, TransferTarget } from "./GroupTransfer";
  *   close, so a resubmit can't make a second copy.
  * - Focus returns to `returnFocusRef`: Radix restores focus via `DialogTrigger`, which isn't used here, so it would fall to body.
  */
-interface DialogShellProps {
-  title: string;
-  description: string;
-  busy: boolean;
-  onClose: () => void;
-  returnFocusRef?: RefObject<HTMLElement | null>;
-  children?: ReactNode;
-  footer: ReactNode;
-}
-
-function DialogShell({ title, description, busy, onClose, returnFocusRef, children, footer }: DialogShellProps) {
-  return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent
-        dismissOnOutside={false}
-        closeDisabled={busy}
-        data-testid="group-transfer-dialog"
-        // Body controls (e.g. the keep-versions box) would otherwise take the first-tabbable default; confirm dialogs start on the safe button.
-        onOpenAutoFocus={(event) => {
-          const target = event.currentTarget instanceof HTMLElement ? event.currentTarget.querySelector<HTMLElement>("[data-kb-autofocus]") : null;
-          if (!target) return;
-          event.preventDefault();
-          target.focus();
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocusRef?.current?.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {children}
-        <DialogFooter>{footer}</DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+function focusReturn(ref?: RefObject<HTMLElement | null>) {
+  return (event: Event) => {
+    event.preventDefault();
+    ref?.current?.focus();
+  };
 }
 
 interface TransferDialogProps {
@@ -127,22 +87,19 @@ function MoveDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
   }
 
   return (
-    <DialogShell
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
       title={t("share.move.moveSubmit")}
       description={t("share.move.moveLead", { group: destination })}
-      busy={busy}
-      onClose={onClose}
-      returnFocusRef={returnFocusRef}
-      footer={
-        <>
-          <Button type="button" variant="outline" data-kb-autofocus="" disabled={busy} onClick={onClose}>
-            {t("share.move.cancel")}
-          </Button>
-          <Button type="button" variant="destructive" disabled={busy || !dataKnown} onClick={() => void submit()}>
-            {t("share.move.moveSubmit")}
-          </Button>
-        </>
-      }
+      cancelLabel={t("share.move.cancel")}
+      confirmLabel={t("share.move.moveSubmit")}
+      variant="destructive"
+      pending={busy}
+      confirmDisabled={!dataKnown}
+      dismissOnOutside={false}
+      onConfirm={() => void submit()}
+      onCloseAutoFocus={focusReturn(returnFocusRef)}
     >
       <ul className="list-disc space-y-1 pl-5 text-sm">
         {shares.length > 0 && <li>{t("share.move.moveRemovesPeople", { count: shares.length, names })}</li>}
@@ -158,7 +115,7 @@ function MoveDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
           {t("share.move.keepVersions")}
         </label>
       </div>
-    </DialogShell>
+    </ConfirmDialog>
   );
 }
 
@@ -237,22 +194,18 @@ function CopyDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
   }
 
   return (
-    <DialogShell
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
       title={submitLabel}
       description={lead}
-      busy={busy}
-      onClose={onClose}
-      returnFocusRef={returnFocusRef}
-      footer={
-        <>
-          <Button type="button" variant="outline" data-kb-autofocus="" disabled={busy} onClick={onClose}>
-            {t("share.move.cancel")}
-          </Button>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void submit()}>
-            {submitLabel}
-          </Button>
-        </>
-      }
+      cancelLabel={t("share.move.cancel")}
+      confirmLabel={submitLabel}
+      variant="outline"
+      pending={busy}
+      dismissOnOutside={false}
+      onConfirm={() => void submit()}
+      onCloseAutoFocus={focusReturn(returnFocusRef)}
     />
   );
 }

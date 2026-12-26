@@ -50,7 +50,7 @@ vi.mock("@/components/PublicNoteEditor", async () => {
     },
   };
 });
-vi.mock("@/present/lazy", () => ({ LazyPresentation: () => <div data-testid="presentation-stub" /> }));
+vi.mock("@/present/lazy", () => ({ LazyPresentation: () => <div data-testid="presentation-stub" />, preloadPresentation: () => {} }));
 const outlineProps = vi.hoisted(() => [] as Array<import("@/components/outline/NoteOutline").NoteOutlineProps>);
 vi.mock("@/components/outline/NoteOutline", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/components/outline/NoteOutline")>();

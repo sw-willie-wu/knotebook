@@ -5,6 +5,7 @@ import { resetNoteWidthsForTest } from "@/components/note-width";
 import { dismissAllToasts } from "@/components/ui/toast";
 // The admin / settings string bundles register lazily (each consumer imports its own); component tests register them up front, otherwise rendering a single child component would show raw keys.
 import "@/i18n/management-strings";
+import "@/i18n/note-page-strings";
 
 // The first render of a lazy chunk (settings blocks / site admin / sign-in flow pages) in a test does a real dynamic import;
 // under CI load it can exceed 1 s, which is Testing Library's default waitFor / findBy limit, so cases would fail intermittently on CI while passing locally.

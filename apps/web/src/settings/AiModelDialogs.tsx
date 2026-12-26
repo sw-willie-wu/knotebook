@@ -1,22 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { AdminAiModelDto, AdminAiProviderDto } from "@knotebook/shared";
-import { useCreateAiModel, useDeleteAiModel, usePatchAiModel } from "@/api/adminAi";
+import type { AdminAiModelDto, AdminAiProviderDto, ToolCheckResult } from "@knotebook/shared";
+import { useCheckAiModelTools, useCreateAiModel, useDeleteAiModel, usePatchAiModel } from "@/api/adminAi";
+import { ApiFail } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Pencil, Trash } from "@/components/ui/icons";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { MessageSquare, Pencil, Trash } from "@/components/ui/icons";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
@@ -228,27 +221,17 @@ function DeleteModelDialog({ model }: { model: AdminAiModelDto }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <RowIconButton label={t("settings.ai.delete")} tone="destructive" icon={<Trash className="h-4 w-4" />} />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("settings.ai.deleteModelTitle")}</DialogTitle>
-          <DialogDescription>{t("settings.ai.deleteModelDescription", { name: model.displayName })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={deleteModel.isPending}>
-            {t("settings.ai.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<RowIconButton label={t("settings.ai.delete")} tone="destructive" icon={<Trash className="h-4 w-4" />} />}
+      title={t("settings.ai.deleteModelTitle")}
+      description={t("settings.ai.deleteModelDescription", { name: model.displayName })}
+      confirmLabel={t("settings.ai.delete")}
+      variant="destructive"
+      confirmDisabled={deleteModel.isPending}
+      onConfirm={() => void handleConfirm()}
+    />
   );
 }
 
@@ -274,15 +257,102 @@ function ModelEnabledSwitch({ model, labelledBy }: { model: AdminAiModelDto; lab
   );
 }
 
+/** Keyed by model id in `ModelsTable`: the button and the lines it changes live in different cells. */
+interface ToolCheckRun {
+  pending: boolean;
+  error: string | null;
+}
+
+const TOOL_CHECK_RESULT_KEYS: Record<ToolCheckResult, string> = {
+  supported: "settings.ai.toolCheckSupported",
+  unsupported: "settings.ai.toolCheckUnsupported",
+  inconclusive: "settings.ai.toolCheckInconclusive",
+};
+
+function toolCheckErrorMessage(t: (key: string) => string, err: unknown): string {
+  if (err instanceof ApiFail && err.code === "upstream_error") return t("settings.ai.toolCheckFailed");
+  // The provider was changed to Anthropic after the list loaded.
+  if (err instanceof ApiFail && err.code === "invalid_body") return t("settings.ai.toolCheckAnthropic");
+  return errorMessage(t, err);
+}
+
+function ToolCheckButton({
+  model,
+  pending,
+  onStart,
+  onDone,
+}: {
+  model: AdminAiModelDto;
+  pending: boolean;
+  onStart: () => void;
+  onDone: (error: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const checkTools = useCheckAiModelTools();
+
+  async function handleCheck(): Promise<void> {
+    onStart();
+    try {
+      await checkTools.mutateAsync(model.id);
+      onDone(null);
+    } catch (err) {
+      onDone(toolCheckErrorMessage(t, err));
+    }
+  }
+
+  return (
+    <RowIconButton
+      label={t("settings.ai.toolCheckLabel", { name: model.displayName })}
+      icon={<MessageSquare className="h-4 w-4" />}
+      onClick={() => void handleCheck()}
+      // Two overlapping checks can finish out of order and leave the older result stored.
+      disabled={pending}
+    />
+  );
+}
+
+function toolCheckLines(
+  t: (key: string) => string,
+  language: string,
+  model: AdminAiModelDto,
+  run: ToolCheckRun | undefined,
+): ReactNode[] {
+  const check = model.toolCheck;
+  const result =
+    check === null ? null : (
+      <>
+        {t(TOOL_CHECK_RESULT_KEYS[check.result])} · <time dateTime={check.checkedAt}>{new Date(check.checkedAt).toLocaleString(language, { dateStyle: "short", timeStyle: "short" })}</time>
+      </>
+    );
+  // The same element in every state, so a screen reader announces the new result when a check ends.
+  const lines: ReactNode[] = [
+    <span role="status">{check === null ? t("settings.ai.toolCheckNone") : check.stale ? t("settings.ai.toolCheckStale") : result}</span>,
+  ];
+  if (check !== null && check.stale) lines.push(result);
+  else if (check !== null && check.result !== "supported") lines.push(t("settings.ai.toolCheckRetryHint"));
+  // Separate keys: a failure must mount a new alert rather than turn the checking line into one, or screen readers may not announce it.
+  if (run?.pending === true) lines.push(<span key="checking" role="status">{t("settings.ai.toolChecking")}</span>);
+  else if (run?.error != null) {
+    lines.push(
+      <span key="error" role="alert" className="text-destructive">
+        {run.error}
+      </span>,
+    );
+  }
+  return lines;
+}
+
 /**
  * Parent and nested tables share the 56px enable track at the far right; the action track sits left of it with buttons
- * right-aligned (2 buttons here, narrower than the parent's 3), so button right edges and switch centers line up.
+ * right-aligned, so button right edges and switch centers line up.
  */
 export function ModelsTable({ provider, models }: { provider: AdminAiProviderDto; models: AdminAiModelDto[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [runs, setRuns] = useState<Record<string, ToolCheckRun>>({});
+  const chat = provider.type === "openai_compatible";
   const columns: SettingsTableColumn[] = [
     { id: "name", header: t("settings.ai.tableName"), kind: "primary" },
-    { id: "actions", header: t("settings.ai.tableActions"), kind: "actions", buttons: 2 },
+    { id: "actions", header: t("settings.ai.tableActions"), kind: "actions", buttons: chat ? 3 : 2 },
     { id: "enabled", header: t("settings.ai.tableEnabled"), kind: "enabled" },
   ];
   const rows: SettingsTableRow[] = models.map((model) => ({
@@ -295,10 +365,21 @@ export function ModelsTable({ provider, models }: { provider: AdminAiProviderDto
           ★
         </span>
       ) : undefined,
-      subtitles: [model.modelId],
+      subtitles: [
+        model.modelId,
+        ...(chat ? toolCheckLines(t, i18n.language, model, runs[model.id]) : [t("settings.ai.toolCheckAnthropic")]),
+      ],
     },
     actions: (
       <>
+        {chat && (
+          <ToolCheckButton
+            model={model}
+            pending={runs[model.id]?.pending === true}
+            onStart={() => setRuns((prev) => ({ ...prev, [model.id]: { pending: true, error: null } }))}
+            onDone={(error) => setRuns((prev) => ({ ...prev, [model.id]: { pending: false, error } }))}
+          />
+        )}
         <EditModelDialog model={model} />
         <DeleteModelDialog model={model} />
       </>

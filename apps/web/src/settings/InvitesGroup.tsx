@@ -6,8 +6,7 @@ import { ApiFail } from "@/api/client";
 import { useAuthConfig } from "@/api/authConfig";
 import { ADMIN_INVITES_QUERY_KEY, useAdminInvites, useRevokeInvite } from "@/api/admin";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Trash } from "@/components/ui/icons";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { toast } from "@/components/ui/toast";
@@ -49,27 +48,17 @@ function RevokeInviteDialog({ invite }: { invite: AdminInviteDto }) {
         });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <RowIconButton label={label} tone="destructive" icon={<Trash className="h-4 w-4" aria-hidden="true" />} />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("admin.invites.revokeTitle")}</DialogTitle>
-          <DialogDescription>{t("admin.invites.revokeDescription")}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" disabled={revoke.isPending} onClick={() => void confirm()}>
-            {t("admin.invites.revokeConfirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<RowIconButton label={label} tone="destructive" icon={<Trash className="h-4 w-4" aria-hidden="true" />} />}
+      title={t("admin.invites.revokeTitle")}
+      description={t("admin.invites.revokeDescription")}
+      confirmLabel={t("admin.invites.revokeConfirm")}
+      variant="destructive"
+      confirmDisabled={revoke.isPending}
+      onConfirm={() => void confirm()}
+    />
   );
 }
 

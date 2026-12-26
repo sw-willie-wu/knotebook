@@ -18,6 +18,7 @@ import { SettingsGroup, SettingsPage } from "./SettingsLayout";
 import { errorMessage } from "./ai-error-message";
 import { CreateProviderDialog, EditProviderDialog, DeleteProviderDialog } from "./AiProviderDialogs";
 import { ModelsTable } from "./AiModelDialogs";
+import { AiChatSettingsGroup } from "./AiChatSettingsGroup";
 import { CreateActionDialog, ActionEnabledSwitch, ActionButtons } from "./AiActionDialogs";
 import "@/i18n/management-strings";
 
@@ -271,6 +272,8 @@ export function SettingsAiSection() {
           <SettingsTable label={t("settings.ai.actionsHeading")} columns={actionColumns} rows={actionRows} empty={t("settings.ai.actionEmpty")} />
         )}
       </SettingsGroup>
+
+      <AiChatSettingsGroup />
     </SettingsPage>
   );
 }

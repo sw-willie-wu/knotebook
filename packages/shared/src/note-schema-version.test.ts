@@ -7,7 +7,7 @@ import { NOTE_SCHEMA_VERSION } from "./note-schema-version.js";
 // Scope: only the headless schema's block / inline / style types, prop names and defaults; the web noteSchema's own set and PM-level attributes (blockContainer attrs, link mark attrs) are not in the digest.
 
 /** The recorded schema version and digest. If the schema changed: bump NOTE_SCHEMA_VERSION and replace this with the new { version, digest }. */
-const RECORDED = { version: 6, digest: "51b4fdc5" } as const;
+const RECORDED = { version: 7, digest: "5d4cc595" } as const;
 
 type PropSpec = { default?: unknown; values?: unknown };
 function propsOf(propSchema: unknown): string {
@@ -57,6 +57,9 @@ describe("NOTE_SCHEMA_VERSION and schema digest", () => {
   });
   it("the canonical form contains the math block and its tex prop", () => {
     expect(canonical(createHeadlessNoteSchema("http://localhost/"))).toContain('B:math:none:tex=""');
+  });
+  it("the canonical form contains the frame block and its html and height props", () => {
+    expect(canonical(createHeadlessNoteSchema("http://localhost/"))).toContain('B:frame:none:height=320,html=""');
   });
   it("the canonical form contains the two column types", () => {
     const text = canonical(createHeadlessNoteSchema("http://localhost/"));

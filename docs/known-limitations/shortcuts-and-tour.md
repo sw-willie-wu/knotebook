@@ -5,6 +5,7 @@ Keyboard shortcuts, the Help window and the guided feature tour. Part of [Known 
 ## Keyboard shortcuts
 
 - **On a keyboard where `/` needs Shift, Ctrl+/ may not open the Help window while the cursor is in a note.** A German layout, for example, types `/` with Shift+7, so Ctrl+/ reaches the editor as Ctrl+Shift+7, which the editor takes as "turn this paragraph into a numbered list": the paragraph with the cursor becomes a numbered list item and the window doesn't open. Outside the text of a note, and from **Help** in the user menu, it works as usual. This was seen in Chromium with the key sent the way such a layout sends it; it hasn't been tried on a real German keyboard.
+- **On a keyboard where `\` needs AltGr or Option, Ctrl+\ (⌘\ on a Mac) doesn't hide or show the sidebar.** The shortcut ignores key presses that include Alt, so those layouts can't use it; the button at the top right of the sidebar and the sidebar button in the page header still work.
 - **Whether ⌘/ and ⌘, reach Knotebook in Safari, Chrome and Firefox on a Mac hasn't been checked.** The shortcuts were tried only in Chromium on Linux (with Ctrl). If a browser keeps one of them for itself, it won't open the Help window or the settings there; the user menu items still work.
 
 ## Feature tour

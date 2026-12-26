@@ -26,7 +26,10 @@
     "favorites": "Favorites",
     "myNotes": "My notes",
     "shared": "Shared with me",
+    "chat": "Chat",
     "openDrawer": "Open sidebar",
+    "collapse": "Hide sidebar",
+    "dock": "Show sidebar",
     "openIndex": "Open the index of {{name}}",
     "drawerTitle": "Navigation",
     "searchLabel": "Search notes",
@@ -75,36 +78,10 @@
     "listLabel": "People you know"
   },
   "share": {
-    "button": "Share",
-    "title": "Share note",
-    "description": "Manage who can view or edit this note.",
     "peopleTitle": "People with access",
-    "noShares": "No one else has access yet.",
-    "roleLabel": "Role for {{email}}",
-    "remove": "Remove {{email}}",
-    "removeConfirm": "Remove {{email}} from this note? They will lose access to it.",
-    "removeSelfConfirm": "Remove yourself ({{email}}) from this note? You will lose access to this note and cannot add yourself back.",
-    "removeConfirmButton": "Remove",
-    "emailPlaceholder": "Email address",
-    "newRoleLabel": "Role for new share",
-    "add": "Add",
     "copyLink": "Copy link",
     "linkCopied": "Link copied to clipboard.",
     "copyFailed": "Couldn't copy automatically — select the link below and copy it yourself.",
-    "anonymous": {
-      "label": "Anonymous link",
-      "desc": "When on, the link doesn't include your username and can't be guessed."
-    },
-    "publicSlug": {
-      "saveLabel": "Save custom URL",
-      "label": "Custom public link",
-      "save": "Save",
-      "hint": "This address includes your username and can be guessed.",
-      "randomSlugFailed": "Couldn't generate a random address. Please try again."
-    },
-    "publicWidth": {
-      "label": "Public page width"
-    },
     "slugError": {
       "length": "Must be 1–100 characters long.",
       "charset": "Only letters, numbers, and hyphens are allowed.",
@@ -112,26 +89,7 @@
       "reserved": "This word is reserved and can't be used.",
       "uuid_like": "This looks like an internal ID and can't be used."
     },
-    "membersPanelTitle": "Who you invited",
-    "publicPanelTitle": "Public link",
-    "copyPublicLink": "Copy public link",
-    "state": {
-      "private": "Private — only you have access",
-      "members": "Shared with members you invited",
-      "public": "Public — anyone with the link can view",
-      "group": "Members of \"{{name}}\" have access"
-    },
     "access": {
-      "title": "Access",
-      "private": "Private",
-      "privateDesc": "Only you",
-      "members": "Members only",
-      "membersDesc": "People you invite by email",
-      "public": "Public link",
-      "publicDesc": "Anyone with the link can view (read-only)",
-      "publicUrlLabel": "Public link URL",
-      "regenerate": "Regenerate link",
-      "confirmCancel": "Keep members",
       "confirmHint_one": "This removes {{count}} member.",
       "confirmHint_other": "This removes all {{count}} members.",
       "confirmHintWithLink_one": "This removes {{count}} member and turns off the public link (including its custom public URL).",
@@ -141,49 +99,17 @@
     },
     "move": {
       "cancel": "Cancel",
-      "moveLead": "Move this note into \"{{group}}\"?",
       "moveRemovesPeople_one": "Per-person sharing with {{names}} is removed; if they aren't in the group, they lose access.",
       "moveRemovesPeople_other": "Per-person sharing with {{count}} people is removed: {{names}}. Anyone not in the group loses access.",
-      "moveClosesPublicLink": "Its public link will be turned off.",
-      "moveUrlChange": "Its address changes to /g/…; the old address forwards to the new one for a month.",
-      "moveSpaceFiles": "If other notes use this note's attachments, people without access after the move can't see them there. The notes, files and links it references don't move with it.",
-      "moveOwnership": "You will no longer own it — what you can do with it then depends on your role in the group.",
-      "moveClearsVersions": "Its version history and comments are cleared and don't come back.",
-      "keepVersions": "Bring its version history and comments along",
-      "keepVersionsHint": "The group's editors will see its earlier versions and who edited them. Everyone in the group will see its comments.",
       "moveSubmit": "Move into group",
-      "copyLead": "This creates a copy in \"{{group}}\"; the original stays as it is. AI edit history, version history and backlinks are not copied.",
       "copySubmit": "Copy into group",
       "copyHereSubmit": "Make a copy",
-      "copyPersonalSubmit": "Copy to my notes",
-      "copyLeadInPlace": "This creates a copy next to the original in \"{{group}}\"; the original stays as it is. AI edit history, version history and backlinks are not copied.",
-      "copyLeadPersonal": "This creates a copy in your own notes; the original stays as it is. AI edit history, version history and backlinks are not copied.",
-      "movedToGroup": "Moved into \"{{group}}\"",
-      "copiedToGroup": "Copied into \"{{group}}\"",
-      "copiedToPersonal": "Copied to your notes",
-      "copiedAtTopLevel": "Copy created at the top level (the original folder is gone)",
-      "openCopy": "Open copy",
-      "openCopyAlt": "You can also open the copy from the sidebar.",
-      "changedElsewhere": "This note was changed elsewhere, so nothing was moved."
-    },
-    "groupNote": {
-      "description": "Group members access this note according to their role's permissions. Public links are anonymous only.",
-      "access": "In \"{{name}}\", every member whose role can read has access."
-    },
-    "group": {
-      "manageLink": "Group settings"
+      "copyPersonalSubmit": "Copy to my notes"
     }
   },
   "note": {
     "backToList": "Back to notes",
-    "showInList": "Show in list: {{path}}",
-    "titleLabel": "Note title",
-    "sizeLimitBlocked": "Adding this would exceed the note's size limit ({{size}}). The content wasn't added.",
-    "overSizeLimit": "This note is over the size limit; editing may be slow. Delete content to shrink it.",
     "titlePlaceholder": "Untitled",
-    "readOnly": "Read-only",
-    "cornerToggle": "Note panels",
-    "cornerToggleUnread": "Note panels, unread comments",
     "menu": {
       "label": "More",
       "labelFor": "Note actions for {{title}}",
@@ -197,7 +123,8 @@
       "makeCopy": "Make a copy",
       "addFavorite": "Add to favorites",
       "removeFavorite": "Remove from favorites",
-      "delete": "Delete"
+      "delete": "Delete",
+      "chat": "Chat"
     },
     "favorite": {
       "label": "Favorite",
@@ -214,13 +141,6 @@
       "wide": "Wide",
       "full": "Full width"
     },
-    "lastEdited": "Last edited by {{who}} · {{when}}",
-    "lastEditedAt": "Last edited by {{who}} on {{when}}",
-    "lastEditedTitle": "Last edited by {{who}} on {{when}} — click to see what changed",
-    "lastEditedDeletedUser": "a deleted account",
-    "transferDataUrl": "Pasting embedded images isn't supported. Try dragging the image file instead.",
-    "transferSaveFirst": "This item can't be inserted directly here. Save it as a file first, then drag it in.",
-    "transferImagesDropped": "Some images couldn't be added. Save them as files and drag them in.",
     "wikilinkBroken": "This linked note no longer exists.",
     "outline": {
       "label": "Heading outline",
@@ -232,7 +152,6 @@
       "openAt": "Open heading outline: {{position}}"
     },
     "blockLink": {
-      "copy": "Copy link to block",
       "copyHeading": "Copy link to this section",
       "copied": "Block link copied",
       "copyFailed": "Couldn't copy the link."
@@ -243,8 +162,6 @@
       "failed": "Couldn't copy to the clipboard."
     },
     "wikilink": {
-      "createAndLink": "Create \"{{query}}\" and link",
-      "createFailed": "Couldn't create the note. Please try again.",
       "toolbar": {
         "label": "Note link",
         "editText": "Edit text",
@@ -260,55 +177,12 @@
     "linkInvalid": "This link is invalid or the note doesn't exist.",
     "backlinks": {
       "title_one": "Mentioned in {{count}} note",
-      "title_other": "Mentioned in {{count}} notes",
-      "empty": "No mentions yet"
-    },
-    "downgradedToViewer": "Your access changed to viewer. This note is now read-only.",
-    "restoredEditAccess": "Your edit access has been restored.",
-    "connection": {
-      "connecting": "Connecting…",
-      "connected": "Connected",
-      "reconnecting": "Reconnecting…",
-      "offlineEditing": "Editing offline — changes not synced yet",
-      "offlineUnsynced": "Not loaded — offline",
-      "offline": "Offline",
-      "kicked": "Access revoked",
-      "deleted": "Note deleted",
-      "outdated": "Reload required"
-    },
-    "presence": {
-      "label": "Also viewing this note",
-      "avatarCursor": "{{name}}, {{role}}, go to their cursor",
-      "avatarNoCursor": "{{name}}, {{role}}, no cursor right now",
-      "avatarNameCursor": "{{name}}, go to their cursor",
-      "avatarNameNoCursor": "{{name}}, no cursor right now",
-      "agentCursor": "{{handle}} ({{label}}), AI agent, go to its cursor",
-      "agentNoCursor": "{{handle}} ({{label}}), AI agent, no cursor right now",
-      "agent": "AI agent",
-      "tipRole": "{{name}} · {{role}}",
-      "tipAgent": "{{handle}} ({{label}}) · AI agent",
-      "hintCursor": "Click to go to their cursor",
-      "hintCursorAgent": "Click to go to its cursor",
-      "hintNoCursor": "No cursor right now",
-      "more": "{{count}} more, show everyone",
-      "menuTitle": "People on this note ({{count}})",
-      "rowNoCursor": "No cursor"
-    },
-    "outdated": {
-      "message": "Knotebook has been updated. Reload the page to keep editing. Changes in this tab that haven't synced won't be kept after reloading.",
-      "reload": "Reload"
+      "title_other": "Mentioned in {{count}} notes"
     },
     "filePanel": {
       "upload": {
         "tabLabel": "Upload",
         "inputLabel": "Choose an image file to upload"
-      },
-      "embed": {
-        "tabLabel": "Embed link",
-        "urlLabel": "Link to embed",
-        "urlPlaceholder": "Paste a link…",
-        "embedButton": "Embed",
-        "invalidUrl": "Enter a valid http:// or https:// link."
       }
     },
     "mermaid": {
@@ -317,9 +191,6 @@
       "editArea": "Edit diagram source",
       "error": "Diagram error",
       "sourceLabel": "Mermaid source",
-      "slashTitle": "Diagram",
-      "slashSubtext": "Flowcharts and diagrams with Mermaid",
-      "slashGroup": "Advanced",
       "showSource": "Show source",
       "escHint": "Press Esc or click elsewhere to finish",
       "rendering": "Rendering diagram…"
@@ -331,21 +202,6 @@
       "imageTitle": "Image",
       "diagramTitle": "Diagram",
       "hint": "Scroll or pinch to zoom and drag to move. Press + or - to zoom, 0 to fit, the arrow keys to move, and Esc to close."
-    },
-    "link": {
-      "slashTitle": "Link",
-      "slashSubtext": "Insert a link to a URL",
-      "dialogTitle": "Insert link",
-      "textLabel": "Display text",
-      "urlLabel": "URL",
-      "insert": "Insert",
-      "invalidUrl": "That URL is not valid."
-    },
-    "columns": {
-      "slashTitle": "{{n}} columns",
-      "slashSubtext": "Place blocks side by side",
-      "ungroup": "Ungroup columns",
-      "resize": "Resize columns"
     },
     "knowledge": {
       "slashTitle": "Knowledge info",
@@ -401,7 +257,7 @@
   },
   "shortcuts": {
     "title": "Help",
-    "description": "Feature tour, what is new in this version, and common keyboard shortcuts and typing triggers"
+    "description": "Feature tour, recent updates, feature guides, and common keyboard shortcuts and typing triggers"
   },
   "admin": {
     "nav": {
@@ -410,8 +266,10 @@
       "groups": "Groups",
       "storage": "Storage plans",
       "ai": "AI agents",
+      "plugins": "Plugins",
       "auth": "Sign-in",
       "knowledgeFields": "Knowledge fields",
+      "content": "Content",
       "limits": "Site limits"
     }
   },
@@ -430,7 +288,6 @@
   },
   "colors": {
     "custom": "Custom…",
-    "back": "Back",
     "hex_label": "Hex color",
     "hex_placeholder": "#ff6600",
     "hex_invalid": "Enter a color as #rgb or #rrggbb",
@@ -516,6 +373,7 @@
       "login": "Sign-in",
       "authorization": "Authorization",
       "groups": "Groups",
+      "aiActions": "My AI actions",
       "references": "References",
       "storage": "Storage",
       "about": "About"
@@ -524,29 +382,6 @@
   "ai": {
     "toolbar": {
       "trigger": "AI"
-    },
-    "box": {
-      "applyGuardFailed": "The original text changed since this result was generated, so it wasn't applied.",
-      "revertStale": "This change can no longer be reverted — the text may have changed since.",
-      "rebindNotice": "Some [[links]] in the result couldn't be linked automatically.",
-      "loadingPreview": "Loading preview…",
-      "previewCrash": "The preview couldn't be shown.",
-      "apply": "Apply",
-      "discard": "Discard",
-      "retry": "Retry",
-      "revert": "Revert",
-      "close": "Close",
-      "noChange": "No changes — the result is the same as the original text.",
-      "layoutRestored": "Side-by-side columns were restored from the original. Check them before applying.",
-      "layoutLost": "This result removes side-by-side columns or image or table sizes from the original.",
-      "label": "AI on selection",
-      "inputLabel": "Instruction for the selected text",
-      "placeholder": "Tell the AI what to do with the selection…",
-      "send": "Send",
-      "instructLabel": "Your instruction",
-      "streaming": "Generating…",
-      "cancel": "Cancel",
-      "stale": "The original text has changed since this was opened."
     }
   },
   "public": {
@@ -563,87 +398,8 @@
     "configRefused": "Presentation settings were unexpected, so playback stopped"
   },
   "versions": {
-    "bubble": "Version history",
-    "title": "Version history",
-    "close": "Close version history",
-    "resize": "Resize versions panel",
-    "currentLabel": "Current state",
-    "current": {
-      "noBase": "No base version",
-      "clean": "Based on {{label}} · no changes",
-      "dirty": "Based on {{label}} · unsaved changes"
-    },
-    "autoOff": "Automatic saving is off for this space",
     "siteOff": "Automatic saving is turned off for the whole site",
-    "takesEffectNote": "Notes that are open right now pick up the change after everyone has closed them.",
-    "autoBadge": "Auto-saved",
-    "filter": {
-      "label": "Filter versions",
-      "all": "All",
-      "manual": "Manual only",
-      "emptyManual": "No manually saved versions"
-    },
-    "from": "based on {{label}}",
-    "deletedUser": "Deleted user",
-    "deletedSuffix": "{{label}} (deleted)",
-    "deletedVersion": "a deleted version",
-    "rowMenu": "Actions for {{label}}",
-    "menu": {
-      "apply": "Apply",
-      "rename": "Edit version name",
-      "delete": "Delete",
-      "baseNotDeletable": "The base of the current content can't be deleted"
-    },
-    "applySeq": "Apply {{label}}",
-    "applyNone": "Apply",
-    "save": "Save current version",
-    "loadMore": "Load older versions",
-    "crash": "Version history couldn't be shown.",
-    "sheet": {
-      "back": "Back",
-      "backToList": "List",
-      "prev": "Older version",
-      "next": "Newer version"
-    },
-    "preview": {
-      "banner": "Previewing {{label}}",
-      "leftPicker": "Left side",
-      "rightPicker": "Right side",
-      "currentOption": "Current state",
-      "split": "Side by side",
-      "single": "Single column",
-      "onlyChanges": "Only changes",
-      "onlyChangesSplitHint": "Only changes works in single column",
-      "collapsed": "… {{count}} unchanged blocks …",
-      "nonTextChanged": "Changed · see before and after",
-      "before": "Before",
-      "after": "After",
-      "loading": "Loading version…",
-      "gone": "This version no longer exists. The list has been refreshed."
-    },
-    "dialog": {
-      "saveTitle": "Save current version",
-      "saveDescription": "Creates a new version from the current content.",
-      "nameLabel": "Version name (optional)",
-      "cancel": "Cancel",
-      "save": "Save",
-      "applyTitle": "Apply {{label}}",
-      "applyDescription": "There are unsaved changes. Applying {{label}} will overwrite them (including changes by others that haven't been saved as a version yet).",
-      "applyDiscard": "Apply without saving",
-      "applySaveFirst": "Save current version",
-      "renameTitle": "Edit name of {{label}}",
-      "renameAutoHint": "Naming an automatic version makes it a manual version, which is kept until you delete it.",
-      "deleteTitle": "Delete {{label}}?",
-      "deleteDescription": "This version will be removed from the history. The note's current content doesn't change.",
-      "delete": "Delete"
-    },
-    "toast": {
-      "saved": "Saved as {{label}}",
-      "upgraded": "Same content as {{label}} — it is now a manual version",
-      "applied": "Applied {{label}}",
-      "renamed": "Version name updated",
-      "deleted": "Deleted {{label}}"
-    }
+    "takesEffectNote": "Notes that are open right now pick up the change after everyone has closed them."
   },
   "storage": {
     "quotaDetail": "{{used}} of {{quota}} used. Ask a site admin for more space.",
@@ -710,22 +466,12 @@
     "previewDecodeFailed": "Couldn't display this note's content."
   },
   "tags": {
-    "label": "Tags",
-    "add": "Add a tag",
     "inputLabel": "Tag name",
-    "inputPlaceholder": "Type a tag…",
-    "create": "Create \"{{name}}\"",
-    "inSpace": "Tags",
-    "suggested": "Suggestions",
     "remove": "Remove tag {{name}}",
-    "more": "Show {{count}} more tags",
-    "showLess": "Show less",
     "dots": "Tags: {{names}}",
     "separator": ", ",
     "nameInvalid": "Tag names must be 1 to 40 characters.",
     "entry": {
-      "slashTitle": "Tag",
-      "slashSubtext": "Add a tag to this note",
       "menuItem": "Add tag"
     },
     "suggestions": {
@@ -895,6 +641,8 @@
     "tag_not_found": "That tag no longer exists.",
     "invalid_tags": "That tag is no longer available.",
     "merge_same_tag": "Pick a different tag to merge into.",
+    "ai_action_limit": "You've reached the limit of saved AI actions. Delete one before adding another.",
+    "ai_action_name_taken": "You already have a saved AI action with that name.",
     "invalid_knowledge": "A knowledge comment in that text is not valid, so nothing was changed.",
     "knowledge_key_invalid": "That option key is not valid. Use lowercase letters, digits and hyphens, and avoid reserved words.",
     "knowledge_key_taken": "Two options have the same key.",
@@ -906,9 +654,19 @@
     "reference_limit_reached": "This note already has {{maxNoteReferences}} references. Remove one before adding another.",
     "link_limit_reached": "This space already has {{maxSpaceLinks}} links. Remove one before adding another.",
     "invalid_url": "That link can't be added. Use an http or https address without a user name or password, up to {{linkUrlMax}} characters.",
+    "frame_too_large": "An HTML frame in that text is over the 128 KB limit for one frame, so nothing was changed.",
     "invalid_title": "Link titles can be at most {{linkTitleMax}} characters.",
     "reference_gone": "The reference this change added has already been removed, so there is nothing to revert.",
     "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",
+    "ocr_unavailable": "Scanned pages can't be recognised: OCR is turned off, or the extractor image has no OCR.",
+    "not_extracted": "No extracted text is available for this file.",
+    "ai_chat_unavailable": "Chat isn't available on this site right now. Contact the site admin.",
+    "chat_busy": "You still have a question being answered. Wait for it to finish, or stop it first.",
+    "conversation_full": "This conversation is already long. Start a new one.",
+    "conversation_limit": "You've reached the conversation limit. Delete an old conversation first.",
+    "chat_reference_limit": "This conversation's references are full. Remove one before adding another.",
+    "chat_reference_not_added": "Saved in your personal space's library, but not added to this conversation. Use “Pick from the space library” to add it.",
+    "limit_relation": "The idle limit for a step can't be longer than the time per question.",
     "fallback": "An unexpected error occurred."
   },
   "splitPane": {

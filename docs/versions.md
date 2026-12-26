@@ -42,7 +42,7 @@ When automatic versions are off for the note, a second line says **Automatic sav
 
 ## Previewing and comparing
 
-On a wide window, open the history with the round **Version history** button at the bottom right of the note; press it again to close the history. The list opens beside the note. If you can comment, the **Comments** bubble sits above it and opens the comments in the same place, so one press switches between the two. The button with an arrow below them hides both bubbles or shows them again (the page remembers it in this browser); while they are hidden, press it first.
+On a wide window, open the history with the round **Version history** button at the bottom right of the note; press it again to close the history. The list opens beside the note. The **Comments** and **References** bubbles above it, and **Chat** while [AI chat](./ai.md) is on, open their panels in the same place, so one press switches between them. The button with an arrow below them hides the bubbles or shows them again (the page remembers it in this browser); while they are hidden, press it first.
 
 Click a row to preview that version; its content isn't loaded until you do. The ↑ and ↓ keys move between rows and preview each one. While you preview, a bar under the page header shows the version and lets you choose:
 

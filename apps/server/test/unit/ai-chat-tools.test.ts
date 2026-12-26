@@ -1,0 +1,343 @@
+import { describe, expect, it } from "vitest";
+import { SITE_LIMITS, parseSiteNoteHref } from "@knotebook/shared";
+import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
+import { buildChatStrings, CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
+import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
+import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, LIST_NOTES_CUT, NOT_SENT_BUDGET, NOT_SENT_SPLIT, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
+import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
+import { recordedStrings, startReplay, writeRecorded, startFakeUpstream, type RecordedToolResult } from "./chat-upstream-fake.js";
+import type { SectionEntry } from "../../src/ai/chat/tools.js";
+
+const DEFAULTS = { searchLimit: SITE_LIMITS.aiChatSearchLimit.default, listNotesLimit: SITE_LIMITS.aiChatListNotesLimit.default, listChars: SITE_LIMITS.aiChatListChars.default };
+const MAXES = { searchLimit: SITE_LIMITS.aiChatSearchLimit.max, listNotesLimit: SITE_LIMITS.aiChatListNotesLimit.max, listChars: SITE_LIMITS.aiChatListChars.max };
+const OTHER_MCP_TOOLS = [
+  "read_note_image", "list_space_items", "read_comments", "list_folders", "list_notifications", "list_trash",
+  "create_note", "edit_note", "delete_note", "restore_note", "copy_note", "move_note_to_folder", "move_note_to_group",
+  "create_folder", "rename_folder", "move_folder", "delete_folder", "post_comment",
+  "add_note_reference", "add_link_reference", "remove_note_reference", "create_transfer_token", "open_notes_as_files",
+];
+
+describe("CHAT_TOOLS allow-list", () => {
+  it("is exactly the six read tools, the attachment one only with an extractor", () => {
+    expect([...CHAT_TOOL_NAMES]).toEqual(["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"]);
+    expect(buildChatTools(DEFAULTS, { hasExtractor: false }).map(t => t.name)).toEqual(CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment"));
+    expect(buildChatTools(DEFAULTS, { hasExtractor: true }).map(t => t.name)).toEqual([...CHAT_TOOL_NAMES]);
+  });
+
+  it.each([true, false])("every model-facing string names only allowed tools (extractor %s)", hasExtractor => {
+    const all = [
+      buildChatStrings({ hasExtractor }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor })),
+      sectionNote("n"), NOT_SENT_SPLIT, NOT_SENT_BUDGET, TRUNCATED_BUDGET, SEARCH_MORE(1), LIST_NOTES_CUT,
+      SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
+      ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
+    ].join("\n");
+    for (const name of OTHER_MCP_TOOLS) expect(all, name).not.toContain(name);
+    const mentioned = all.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
+    const PARAMETER_NAMES = new Set(["note_id", "section_id", "section_ids", "section_offset", "upload_id"]);
+    for (const m of new Set(mentioned)) if (!PARAMETER_NAMES.has(m) && (m.includes("note") || m.startsWith("read_") || m.startsWith("list_"))) expect(CHAT_TOOL_NAMES as readonly string[], m).toContain(m);
+  });
+});
+
+// Changed after the recording, so compared with these copies; every other model-facing string must still match the recording.
+const RECORDED_CANT_READ = "Say what you can't read: the content of library files and links in references can't be read. If you can't find something or can't read it, say so; do not guess.";
+const CANT_READ = "Say what you can't read: the content of links in references can't be read, and a file can be read only once the site has extracted its text. If you can't find something or can't read it, say so; do not guess.";
+const RECORDED_LANGUAGE = "Answer in the user's language.";
+const LANGUAGE = "Answer in the same language and script as the user's question unless they ask for another (a Traditional Chinese question gets a Traditional Chinese answer, not Simplified).";
+const UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+const LIST_NOTE_REFERENCES = {
+  name: "list_note_references",
+  description: "List the references a note cites: other notes (read them with read_note_outline), library files (read their extracted text with read_note_attachment, passing this note's id as `note_id` and the file's `itemId` as `space_item_id`) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.",
+  parameters: {
+    type: "object",
+    properties: {
+      note_id: { type: "string", pattern: UUID_PATTERN, description: "The note's id, as returned by search_notes, list_notes or the reference list." },
+      offset: { type: "integer", minimum: 0, description: "Where to resume, counted in references. Use `nextOffset` from the previous call." },
+    },
+    required: ["note_id"],
+    additionalProperties: false,
+  },
+};
+const RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION = "List the references a note cites: other notes (read them with read_note_outline), library files (only the name is known; their content can't be read here) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.";
+// All three ids are optional, so the converter writes no `required` list at all.
+const READ_NOTE_ATTACHMENT = {
+  name: "read_note_attachment",
+  description: "Read the text the site extracted from a file, one part (page, slide, sheet or section) at a time, up to 4000 characters per call. For a file attached in a note's body (the /api/uploads/<id> in a file block, or `attachment.uploadId` of a search_notes match), pass `note_id` and `upload_id`. For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`. For a library file in the reference list before the question, pass only `space_item_id`. Omit section_id to start at the first part, then follow `nextSectionId`; while `truncated` is true, pass `nextOffset` as `offset`.",
+  parameters: {
+    type: "object",
+    properties: {
+      note_id: { type: "string", pattern: UUID_PATTERN, description: "The id of the note the file is attached to or referenced from. Leave it out for a file in the reference list before the question." },
+      upload_id: { type: "string", pattern: "^(?:\\/api\\/uploads\\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", description: "The file's upload id; `/api/uploads/<id>` is accepted too." },
+      space_item_id: { type: "string", pattern: UUID_PATTERN, description: "A library file's `itemId`. Give this or `upload_id`, not both." },
+      section_id: { type: "string", pattern: "^(p|s|sh|sec)([1-9][0-9]{0,5})$", description: "The part's id, such as `p1`; for a search_notes match in a file, its `sectionId` unless it is `_refs`. Omit it to start at the first part." },
+      offset: { type: "integer", minimum: 0, description: "Where to resume in the part, in characters. Use `nextOffset` from the previous call." },
+    },
+    additionalProperties: false,
+  },
+};
+
+describe("model-facing strings are the recorded ones, verbatim", () => {
+  const rec = recordedStrings();
+
+  it("system prompt with an extractor = the recorded one, with the new can't-read line", () => {
+    expect(rec.system.split("\n").filter(line => line === RECORDED_CANT_READ)).toHaveLength(1);
+    expect(rec.system.split("\n").filter(line => line === RECORDED_LANGUAGE)).toHaveLength(1);
+    expect(buildChatStrings({ hasExtractor: true }).system).toBe(rec.system.replace(RECORDED_CANT_READ, CANT_READ).replace(RECORDED_LANGUAGE, LANGUAGE));
+    expect(buildChatStrings({ hasExtractor: true }).system.split("\n")).toContain(CANT_READ);
+    expect(buildChatStrings({ hasExtractor: true }).system.split("\n")).toContain(LANGUAGE);
+    expect(SOURCES).toBe("Sources: cite as [<section heading>](/notes/<note id>#b-<sectionId>), for example [Spring harvest](/notes/5b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c90#b-41fafadb6d); for the `_top` section write /notes/<note id>. Do not output images; external addresses are shown as plain text.");
+    expect(rec.system.split("\n")).toContain(READING);
+    const href = /for example \[[^\]]*\]\((\/notes\/[^)]+)\)/.exec(SOURCES)![1]!;
+    expect(parseSiteNoteHref(href, "https://example.test")).toEqual({ path: { kind: "ref", ref: "5b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c90" }, anchorBlockId: "41fafadb6d" });
+  });
+
+  it("without an extractor only the can't-read line differs", () => {
+    const a = buildChatStrings({ hasExtractor: true }).system.split("\n");
+    const b = buildChatStrings({ hasExtractor: false }).system.split("\n");
+    expect(b.filter((line, i) => line !== a[i])).toHaveLength(1);
+  });
+
+  it("the six tool definitions at the default settings: four = the recorded ones, the two changed since = their copies here", () => {
+    type Def = { name: string; description: string; parameters: Record<string, unknown> };
+    // Constraint keywords come from the MCP field schemas the chat validates with; the recording's tools were written by hand.
+    const CONSTRAINTS = ["pattern", "minLength", "maxLength"];
+    const bare = (p: Record<string, unknown>): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(p).filter(([kw]) => !CONSTRAINTS.includes(kw)).map(([kw, v]) => [kw, kw === "items" ? bare(v as Record<string, unknown>) : v]));
+    const strip = (t: Def): Def => ({
+      ...t,
+      parameters: { ...t.parameters, properties: Object.fromEntries(Object.entries(t.parameters.properties as Record<string, Record<string, unknown>>).map(([k, p]) => [k, bare(p)])) },
+    });
+    const built = buildChatTools(DEFAULTS, { hasExtractor: true });
+    const CHANGED = ["read_note_attachment", "list_note_references"];
+    expect(built.map(t => t.name)).toEqual(rec.tools.map(t => t.name));
+    expect(built.filter(t => !CHANGED.includes(t.name)).map(strip)).toEqual(rec.tools.filter(t => !CHANGED.includes(t.name)).map(strip));
+    expect(built.filter(t => !CHANGED.includes(t.name))).toHaveLength(4);
+    expect(built.find(t => t.name === "list_note_references")).toStrictEqual(LIST_NOTE_REFERENCES);
+    expect(built.find(t => t.name === "read_note_attachment")).toStrictEqual(READ_NOTE_ATTACHMENT);
+    expect(JSON.stringify(built)).not.toContain("$schema");
+    expect(JSON.stringify(built.find(t => t.name === "read_note_section")!.parameters)).not.toContain('"section_id"');
+  });
+
+  it("without an extractor list_note_references keeps the recorded description and read_note_attachment isn't offered", () => {
+    const built = buildChatTools(DEFAULTS, { hasExtractor: false });
+    expect(rec.tools.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
+    expect(built.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
+    expect(built.map(t => t.name)).not.toContain("read_note_attachment");
+  });
+
+  it("the file refusals", () => {
+    expect(ONE_FILE_MESSAGE).toBe("Give either `upload_id` or `space_item_id`, not both.");
+    expect(UPLOAD_NEEDS_NOTE_MESSAGE).toBe("`upload_id` needs `note_id`: the id of the note the file is attached to.");
+    expect(CONVERSATION_FILE_NOT_FOUND_MESSAGE).toBe("No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be in this conversation's references.");
+  });
+
+  const NOTE_ID_IN = (note: string) => /\(\/notes\/([0-9a-f-]{36})#/.exec(note)![1]!;
+
+  it("section results: the citation note once per result, the three `more` sentences and the key order are the recorded ones", () => {
+    const whole = JSON.parse(rec.toolResults.sections) as { sections: SectionEntry[]; lastEdited: unknown; note: string };
+    expect(sectionNote(NOTE_ID_IN(whole.note))).toBe(whole.note);
+    expect(sectionsResult({ noteId: NOTE_ID_IN(whole.note), sections: whole.sections, lastEdited: whole.lastEdited })).toBe(rec.toolResults.sections);
+    type Part = { sections: SectionEntry[]; notSent?: string[]; more: string; lastEdited: unknown; note: string };
+    const part = (key: RecordedToolResult) => JSON.parse(rec.toolResults[key]) as Part;
+    for (const key of ["sections_not_sent_split", "sections_not_sent_budget", "sections_truncated_budget", "sections_not_sent_truncated_budget"] as const) {
+      const p = part(key);
+      expect(sectionsResult({ noteId: NOTE_ID_IN(p.note), sections: p.sections, notSent: p.notSent, more: p.more, lastEdited: p.lastEdited }), key).toBe(rec.toolResults[key]);
+    }
+    expect(part("sections_not_sent_split").more).toBe(NOT_SENT_SPLIT);
+    expect(part("sections_not_sent_budget").more).toBe(NOT_SENT_BUDGET);
+    expect(part("sections_truncated_budget").more).toBe(TRUNCATED_BUDGET);
+    expect(Object.keys(part("sections_truncated_budget"))).toEqual(["sections", "more", "lastEdited", "note"]);
+    expect(part("sections_not_sent_truncated_budget").more).toBe(`${NOT_SENT_BUDGET} ${TRUNCATED_BUDGET}`);
+    const missing = JSON.parse(rec.toolResults.section_not_found) as { sections: Array<{ id: string; code: "section_not_found" }>; note: string };
+    expect(sectionsResult({ noteId: NOTE_ID_IN(missing.note), sections: missing.sections })).toBe(rec.toolResults.section_not_found);
+  });
+
+  it("toSectionEntry drops fingerprint and the MCP note", () => {
+    const entry = toSectionEntry({ section: { id: "ead59f51ba", level: 2, chars: 3, markdown: "abc", fingerprint: "fp" }, truncated: false, nextOffset: null, lastEdited: "x", note: "replace needs fingerprint" } as never);
+    expect(entry).toEqual({ id: "ead59f51ba", level: 2, chars: 3, markdown: "abc", truncated: false, nextOffset: null });
+  });
+
+  it.each([["defaults", DEFAULTS], ["range maxima", MAXES]] as const)("numbers in descriptions and schemas follow the settings (%s)", (_n, l) => {
+    const d = chatToolDescriptions(l, { hasExtractor: true });
+    expect(d.search_notes).toContain(`up to ${l.searchLimit} notes`);
+    expect(d.list_notes).toContain(`up to ${l.listNotesLimit} per call`);
+    const s = chatToolSchemas(l);
+    expect(s.search_notes.safeParse({ query: "a", limit: l.searchLimit }).success).toBe(true);
+    expect(s.search_notes.safeParse({ query: "a", limit: l.searchLimit + 1 }).success).toBe(false);
+    expect(s.list_notes.safeParse({ limit: l.listNotesLimit + 1 }).success).toBe(false);
+    const params = buildChatTools(l, { hasExtractor: true }).find(t => t.name === "search_notes")!.parameters as { properties: { limit: { maximum: number } } };
+    expect(params.properties.limit.maximum).toBe(l.searchLimit);
+  });
+
+  it("a schema failure reports zod's first issue, as recorded", () => {
+    const r = chatToolSchemas(DEFAULTS).search_notes.safeParse({ query: "a", limit: 11 });
+    expect(r.success).toBe(false);
+    expect(refusalContent("invalid_arguments", r.success ? "" : argumentsErrorMessage(r.error))).toBe(rec.toolResults.invalid_arguments_schema);
+  });
+});
+
+describe("arguments the schema doesn't know", () => {
+  it("are stripped, not rejected, and listed; known keys are still checked", () => {
+    const s = chatToolSchemas(DEFAULTS).read_note_outline;
+    const args = { note_id: "c062dac6-ff21-4028-ad98-369652da3897", section_offset: 0, limit: 10 };
+    expect(s.safeParse(args)).toMatchObject({ success: true, data: { note_id: args.note_id, section_offset: 0 } });
+    expect(ignoredArguments(s, args)).toEqual(["limit"]);
+    expect(s.safeParse({ ...args, section_offset: "x" }).success).toBe(false);
+    expect(ignoredArguments(s, { note_id: "x", a: 1, b: 1, c: 1, d: 1, e: 1, f: 1, ["k".repeat(60)]: 1 })).toHaveLength(5);
+    expect(ignoredArguments(s, { note_id: "x", ["k".repeat(60)]: 1 })[0]).toHaveLength(40);
+  });
+
+  it.each(["a-cap8-b8-01", "a-cap16-b5-01"])("model A's recorded outline call with an extra `limit` (%s) parses, with limit ignored", async label => {
+    const up = await startReplay(label);
+    const out = await streamChatStep({ baseUrl: up.baseUrl, body: buildChatRequestBody({ model: "m", messages: [] }), step: 1, signal: new AbortController().signal, onText: () => undefined, onToolCall: () => undefined, onActivity: () => undefined });
+    const call = out.calls.find(c => c.name === "read_note_outline")!;
+    const args = JSON.parse(call.argsText);
+    expect(chatToolSchemas(DEFAULTS).read_note_outline.safeParse(args).success).toBe(true);
+    expect(ignoredArguments(chatToolSchemas(DEFAULTS).read_note_outline, args)).toEqual(["limit"]);
+  });
+
+  it("the recorded outline result with an ignored argument is what the projection builds", () => {
+    const rec = JSON.parse(recordedStrings().toolResults.outline_ignored) as Record<string, unknown>;
+    const { ignoredArguments: ignored, ...rest } = rec;
+    const r = projectOutline({ ...rest, titleFingerprint: "fp", knowledgeFields: [] } as never, { note_id: (rest.note as { id: string }).id } as never, 8_000, ignored as string[]);
+    expect((r as { content: string }).content).toBe(recordedStrings().toolResults.outline_ignored);
+  });
+
+  it.each([["a-m-b5-02", 1], ["b-m-b5-02", 1], ["b-budget-exhausted", 2]] as const)("recorded multi-section calls (%s #%i) parse with the chat schema, nothing ignored", async (label, n) => {
+    const up = await startFakeUpstream((_b, res) => writeRecorded(res, label, n));
+    const out = await streamChatStep({ baseUrl: up.baseUrl, body: buildChatRequestBody({ model: "m", messages: [] }), step: 1, signal: new AbortController().signal, onText: () => undefined, onToolCall: () => undefined, onActivity: () => undefined });
+    const calls = out.calls.filter(c => c.name === "read_note_section");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) {
+      const args = JSON.parse(call.argsText);
+      expect(chatToolSchemas(DEFAULTS).read_note_section.safeParse(args).success).toBe(true);
+      expect(ignoredArguments(chatToolSchemas(DEFAULTS).read_note_section, args)).toEqual([]);
+    }
+  });
+});
+
+describe("section ids follow the MCP rule, with a message the model can act on", () => {
+  const schema = chatToolSchemas(DEFAULTS).read_note_section;
+  const NOTE = "c062dac6-ff21-4028-ad98-369652da3897";
+  const refusal = (args: unknown) => {
+    const r = schema.safeParse(args);
+    if (r.success) throw new Error("expected a schema failure");
+    return refusalContent("invalid_arguments", argumentsErrorMessage(r.error));
+  };
+  const expected = JSON.stringify({ code: "invalid_arguments", message: SECTION_ID_INVALID_MESSAGE });
+
+  it("the sentence", () => {
+    expect(SECTION_ID_INVALID_MESSAGE).toBe("Not a section id. Copy each id from read_note_outline exactly as given, in full.");
+  });
+
+  it("model A's recorded abbreviated id (a-resend #2) is refused with it", async () => {
+    const up = await startFakeUpstream((_b, res) => writeRecorded(res, "a-resend", 2));
+    const out = await streamChatStep({ baseUrl: up.baseUrl, body: buildChatRequestBody({ model: "m", messages: [] }), step: 1, signal: new AbortController().signal, onText: () => undefined, onToolCall: () => undefined, onActivity: () => undefined });
+    const args = JSON.parse(out.calls.find(c => c.name === "read_note_section")!.argsText) as { section_ids: string[] };
+    expect(args.section_ids).toEqual(["ead5..."]);
+    expect(refusal(args)).toBe(expected);
+  });
+
+  it.each([["empty", ""], ["65 characters", "a".repeat(65)], ["a NUL", "ab\u0000c"]])("%s is refused with it", (_n, id) => {
+    expect(refusal({ note_id: NOTE, section_ids: ["_top", id] })).toBe(expected);
+  });
+
+  it("a well-formed id that the note may not have still parses (the read answers section_not_found)", () => {
+    expect(schema.safeParse({ note_id: NOTE, section_ids: ["0123456789", "_top", "a".repeat(64)] }).success).toBe(true);
+  });
+
+  it("the other schema failures keep zod's message", () => {
+    expect(refusal({ note_id: NOTE, section_ids: Array.from({ length: 11 }, (_, i) => `s${i}`) })).toBe(JSON.stringify({ code: "invalid_arguments", message: "Array must contain at most 10 element(s)" }));
+  });
+});
+
+describe("fitting list results", () => {
+  const link = (i: number) => ({ referenceId: `r${i}`, kind: "link" as const, accessible: true as const, itemId: `i${i}`, url: `https://example.test/${"p".repeat(1_950)}${i}` });
+  const links = Array.from({ length: 200 }, (_, i) => link(i));
+  const structured = { noteId: "n", references: links, nextOffset: null };
+
+  it("200 links of 2,000 characters: each call sends only whole items ≤ 8,000 with the right nextOffset, and the running total stays ≤ 40,000", () => {
+    let offset = 0, total = 0, calls = 0;
+    while (total < 40_000) {
+      const r = projectReferences({ ...structured, references: links.slice(offset) }, { note_id: "n", offset }, Math.min(8_000, 40_000 - total));
+      if (r === "budget_exhausted") break;
+      const body = JSON.parse(r.content);
+      expect(r.content.length).toBeLessThanOrEqual(8_000);
+      expect(body.nextOffset).toBe(offset + body.references.length);
+      offset = body.nextOffset;
+      total += r.content.length;
+      calls += 1;
+    }
+    expect(total).toBeLessThanOrEqual(40_000);
+    expect(calls).toBeGreaterThan(1);
+  });
+
+  it("items that fill exactly max minus the continuation fields still fit with them", () => {
+    const build = (kept: unknown[], cut: boolean) => ({ items: kept, ...(cut ? { nextOffset: 9_999 } : {}) });
+    const item = "x";
+    const items = Array.from({ length: 100 }, () => item);
+    const withCut = (n: number) => JSON.stringify(build(items.slice(0, n), true)).length;
+    const max = withCut(37);
+    expect(fitWholeItems(build, items, max)).toEqual({ kept: 37 });
+  });
+
+  it("outline cut: truncated true and nextSectionOffset = section_offset + kept; knowledgeFields and titleFingerprint dropped", () => {
+    const sections = Array.from({ length: 100 }, (_, i) => ({ sectionId: `s${i}`, level: 2, heading: "h".repeat(150), chars: 10 }));
+    const r = projectOutline({ note: { id: "n", title: "t", owner: "o", role: "owner", tags: [] }, folder: null, totalChars: 1, sections, truncated: false, nextSectionOffset: null, lastEdited: "x", titleFingerprint: "fp", knowledgeFields: [{}] }, { note_id: "n", section_offset: 100 }, 8_000);
+    if (r === "budget_exhausted") throw new Error("unexpected");
+    const body = JSON.parse(r.content);
+    expect(body.truncated).toBe(true);
+    expect(body.nextSectionOffset).toBe(100 + body.sections.length);
+    expect(body).not.toHaveProperty("titleFingerprint");
+    expect(body).not.toHaveProperty("knowledgeFields");
+  });
+
+  it("search cut says how many were not sent; list_notes is cut only when the remaining budget is short, then nextCursor is null", () => {
+    const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, title: "t".repeat(700) }));
+    const s = projectSearch({ notes, truncated: false }, { query: "a" }, 3_000);
+    if (s === "budget_exhausted") throw new Error("unexpected");
+    expect(JSON.parse(s.content).note).toMatch(/^\d+ or more matching notes were not sent/);
+    const five = { notes: notes.slice(0, 5), nextCursor: "c" };
+    expect(JSON.parse((projectListNotes(five, {}, 8_000) as { content: string }).content).nextCursor).toBe("c");
+    const short = projectListNotes(five, {}, 2_000) as { content: string };
+    expect(JSON.parse(short.content)).toMatchObject({ nextCursor: null });
+    expect(short.content.length).toBeLessThanOrEqual(2_000);
+  });
+
+  it("a cut search says exactly how many were held back and marks the result truncated; a cut list_notes says it can't go on", () => {
+    const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, title: "t".repeat(700) }));
+    const body = JSON.parse((projectSearch({ notes, truncated: false }, { query: "a" }, 3_000) as { content: string }).content);
+    expect(body.notes.length).toBeGreaterThan(0);
+    expect(body).toMatchObject({ truncated: true, note: SEARCH_MORE(10 - body.notes.length) });
+    const short = JSON.parse((projectListNotes({ notes: notes.slice(0, 5), nextCursor: "c" }, {}, 2_000) as { content: string }).content);
+    expect(short).toMatchObject({ nextCursor: null, note: LIST_NOTES_CUT });
+  });
+
+  it("when not even one item fits the result is budget_exhausted, not an empty page to ask for again", () => {
+    expect(projectReferences({ noteId: "n", references: [link(0)], nextOffset: null }, { note_id: "n" }, 1_000)).toBe("budget_exhausted");
+    expect(projectSearch({ notes: [{ id: "n", title: "t".repeat(2_000) }], truncated: false }, { query: "a" }, 1_000)).toBe("budget_exhausted");
+    expect(projectReferences({ noteId: "n", references: [], nextOffset: null }, { note_id: "n" }, 10)).toBe("budget_exhausted");
+    expect(fitWholeItems((kept: string[]) => kept, ["xx", "yy"], 3)).toBe("none");
+  });
+
+  it("an uncut search keeps the tool's own fields and adds no note", () => {
+    const s = projectSearch({ notes: [{ id: "n" }], truncated: true, matchesTruncated: true }, { query: "a" }, 8_000) as { content: string };
+    expect(JSON.parse(s.content)).toEqual({ notes: [{ id: "n" }], truncated: true, matchesTruncated: true });
+  });
+
+  it("ignored arguments go last and count toward the size", () => {
+    const one = { noteId: "n", references: [link(0)], nextOffset: null };
+    const exact = JSON.stringify({ ...one, ignoredArguments: ["limit"] }).length;
+    const r = projectReferences(one, { note_id: "n" }, exact, ["limit"]) as { content: string };
+    expect(Object.keys(JSON.parse(r.content)).at(-1)).toBe("ignoredArguments");
+    expect(projectReferences(one, { note_id: "n" }, exact - 1, ["limit"])).toBe("budget_exhausted");
+  });
+
+  it("an attachment page is sent whole or not at all", () => {
+    const page = { attachment: { uploadId: "u" }, part: { id: "p1", text: "x".repeat(4_000) }, truncated: false, nextOffset: null, nextSectionId: null };
+    const whole = JSON.stringify(page);
+    expect(projectAttachment(page, { note_id: "n", upload_id: "u" }, whole.length)).toEqual({ content: whole });
+    expect(projectAttachment(page, { note_id: "n", upload_id: "u" }, whole.length - 1)).toBe("budget_exhausted");
+    expect(JSON.parse((projectAttachment(page, { note_id: "n", upload_id: "u" }, 8_000, ["ofset"]) as { content: string }).content).ignoredArguments).toEqual(["ofset"]);
+  });
+
+});

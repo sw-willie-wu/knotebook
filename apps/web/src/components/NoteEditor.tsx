@@ -32,6 +32,7 @@ import { createCodeBlockCaretExtension } from "@/collab/code-block-caret";
 import { createCellImageKeymapExtension } from "@/collab/cell-image/keymap";
 import { createMermaidFenceExtension } from "@/collab/mermaid-fence";
 import { createMathFenceExtension } from "@/collab/math-fence";
+import { createFrameFenceExtension } from "@/collab/frame-fence";
 import { createColumnEdgeKeymapExtension } from "@/collab/columns/edge-keymap";
 import { createNodeSelectionEnterExtension } from "@/collab/node-selection-enter";
 import { endBlockDrop } from "@/collab/columns/drag-source";
@@ -41,6 +42,7 @@ import { markOrKeep } from "@/collab/cell-image/paste-marking";
 import { cellImageDrop, computeCellAwareDropPosition, separateCellImageDropUndo } from "@/collab/cell-image/block-drop";
 import { createCellImageLeaveExtension } from "@/collab/cell-image/leave-cell";
 import { buildCollabEditorBase } from "@/collab/editor-options";
+import { createAiOverlayExtension } from "@/collab/ai-overlay";
 import { createKnowledgeDecorationExtension } from "@/collab/knowledge-decorations";
 import { createKnowledgeEnterExtension } from "@/collab/knowledge-enter";
 import { createRedoShortcutExtension } from "@/collab/redo-shortcut";
@@ -57,6 +59,7 @@ import { usePageUndoShortcut } from "@/collab/page-undo";
 import type { TagEntryOptions } from "@/components/tags/tag-entry";
 import { PHONE_SLASH_MENU_FLOATING_OPTIONS, buildSlashMenuItems, withoutSlashBadges } from "@/components/slash-menu";
 import { LinkDialog } from "@/components/LinkDialog";
+import { FrameRunContext } from "@/components/frame/context";
 import { linkAtSelection } from "@/components/editor/link-at-selection";
 import { toast } from "@/components/ui/toast";
 import { cardSurface } from "@/components/ui/card";
@@ -79,9 +82,11 @@ import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } fro
 import { CornerStack, useCornerStackBubbles } from "@/components/CornerStack";
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
 import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
+import { ChatLazyBoundary } from "@/components/chat/ChatLazyBoundary";
 import { ViewerCommentToolbar } from "@/components/comments/ViewerCommentToolbar";
 import { useComments } from "@/lib/comments-context";
 import { useReferences } from "@/lib/references-context";
+import { useChatPanel } from "@/lib/chat-panel-context";
 import { useVersions } from "@/lib/versions-context";
 import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { notifyEditorEditable, registerEditor } from "@/lib/tour-bridge";
@@ -119,6 +124,7 @@ import { useOutlineHeadings } from "@/components/outline/use-outline-headings";
 const VersionsPanel = preloadableLazy(() => import("@/components/versions/VersionsLazy").then((m) => m.VersionsPanel));
 const CommentsPanel = preloadableLazy(() => import("@/components/comments/CommentsLazy").then((m) => m.CommentsPanel));
 const ReferencesPanel = preloadableLazy(() => import("@/components/references/ReferencesLazy").then((m) => m.ReferencesPanel));
+const ChatNotePanel = preloadableLazy(() => import("@/components/chat/ChatLazy").then((m) => m.ChatNotePanel));
 
 export { collabUserColor };
 
@@ -220,6 +226,7 @@ export function buildNoteEditorOptions({
         createCellImageKeymapExtension(),
         createMermaidFenceExtension(),
         createMathFenceExtension(),
+        createFrameFenceExtension(),
         createColumnEdgeKeymapExtension({ editorRef }),
         createNodeSelectionEnterExtension({ editorRef }),
         createColumnsPasteExtension(),
@@ -229,6 +236,7 @@ export function buildNoteEditorOptions({
         createKnowledgeEnterExtension({ editorRef }),
         createRedoShortcutExtension({ editorRef }),
         createKnowledgeDecorationExtension(),
+        createAiOverlayExtension(),
         // Must be attached at build: plugins cannot be registered during the tour demo (`@/collab/tour-transaction-filter`).
         createTourTransactionFilterExtension(),
       ],
@@ -397,6 +405,8 @@ export interface NoteEditorProps {
   doc: Y.Doc;
   provider: HocuspocusProvider;
   editable: boolean;
+  /** This note, not the previous one, has had its first sync. */
+  synced?: boolean;
   user: { id: string; name: string };
   noteId: string;
   /** A plain `ReactNode`: a new node each render does not rebuild the editor. */
@@ -434,6 +444,7 @@ export function NoteEditor({
   doc,
   provider,
   editable,
+  synced = false,
   user,
   noteId,
   headerSlot,
@@ -460,15 +471,18 @@ export function NoteEditor({
   const { panelOpen: versionsPanelOpen, enabled: versionsEnabled } = useVersions();
   const { panelOpen: commentsPanelOpen, enabled: commentsEnabled } = useComments();
   const { panelOpen: referencesPanelOpen, enabled: referencesEnabled } = useReferences();
+  const chat = useChatPanel();
+  const { panelOpen: chatPanelOpen, enabled: chatEnabled } = chat;
   // The panels share the right-hand slot, its width setting and its floating rules; at most one is open.
-  const panelOpen = versionsPanelOpen || commentsPanelOpen || referencesPanelOpen;
+  const panelOpen = versionsPanelOpen || commentsPanelOpen || referencesPanelOpen || chatPanelOpen;
   useEffect(() => {
     if (!panelOpen) return;
     // A bubble switches to another panel: unloaded, the slot would stay empty while its chunk loads.
     if (versionsEnabled) VersionsPanel.preload();
     if (commentsEnabled) CommentsPanel.preload();
     if (referencesEnabled) ReferencesPanel.preload();
-  }, [panelOpen, versionsEnabled, commentsEnabled, referencesEnabled]);
+    if (chatEnabled) ChatNotePanel.preload();
+  }, [panelOpen, versionsEnabled, commentsEnabled, referencesEnabled, chatEnabled]);
   const cornerBubbles = useCornerStackBubbles().count;
   const panelWidth = useVersionsPanelWidth();
   // floating panel (640-1279: the versions panel floats over the note): top edge leaves room for the header (`floating-panel.ts`)
@@ -771,6 +785,8 @@ export function NoteEditor({
               <MediaZoomProvider>
                 {/* The drag handle menu's knowledge item exists only for someone who can edit. */}
                 <KnowledgeControllerContext.Provider value={editable ? knowledge : null}>
+                {/* Around the live editor only: the preview slot (version preview) and the panels keep the default, which never runs. */}
+                <FrameRunContext.Provider value="member">
                 <NoteEditorView
                   editor={editor}
                   editable={editable}
@@ -785,13 +801,15 @@ export function NoteEditor({
                   <SelectionAiController />
                   {!editable && <ViewerCommentToolbar />}
                 </NoteEditorView>
+                </FrameRunContext.Provider>
                 </KnowledgeControllerContext.Provider>
                 <HeadingAnchorButtons container={columnEl} />
                 <KnowledgeLayerLazy container={columnEl} entries={knowledgeEntries} editable={editable} noteId={noteId} controller={knowledge} editor={editor} />
                 <ImageZoomLayer container={columnEl} editable={editable} editor={editor} />
                 {editable && <CellImagePanel editor={editor} noteId={noteId} precheckCtx={readPrecheckCtx} />}
               </MediaZoomProvider>
-              <FilePreviewLayer container={columnEl} />
+              {/* `editable` flips on the first sync and the view is rebuilt: a jump made before that is undone when the old view's DOM goes. */}
+              <FilePreviewLayer container={columnEl} pendingFor={synced ? noteId : undefined} />
               {/* nothing to resize when read-only */}
               {editable && <ColumnDividers container={columnEl} editor={editor} />}
               {mobileToolbar && !footerInScroll && <MobileToolbarSpacer />}
@@ -839,6 +857,22 @@ export function NoteEditor({
             <ReferencesLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
               <ReferencesPanel width={panelWidth.width} onWidthChange={panelWidth.onChange} />
             </ReferencesLazyBoundary>
+          </div>
+        )}
+        {chatPanelOpen && (
+          <div data-chat-panel-slot="" className="contents">
+            <ChatLazyBoundary resetKey={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
+              <ChatNotePanel
+                noteId={noteId}
+                noteTitle={chat.noteTitle}
+                conversationId={chat.conversationId}
+                onSelect={chat.select}
+                onShowList={chat.showList}
+                onClose={chat.close}
+                width={panelWidth.width}
+                onWidthChange={panelWidth.onChange}
+              />
+            </ChatLazyBoundary>
           </div>
         )}
         {mobileToolbar && <MobileEditToolbar editor={editor} onCreateLink={openLinkDialog} />}

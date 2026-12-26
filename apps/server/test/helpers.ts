@@ -474,6 +474,8 @@ export async function buildCollabTestApp(
     reloginReverifyDelayMs?: number;
     lastActiveOptions?: CollabDeps["lastActiveOptions"];
     transferTestHooks?: AppDeps["transferTestHooks"];
+    /** Export temp dir; defaults to a fresh one per app (the dir is wiped at startup, so apps must not share the default). */
+    exportTmpDir?: string;
     /** Defaults to `false`; pass `{ level, stream }` to capture raw pino output. */
     logger?: BuildAppOptions["logger"];
     /**
@@ -493,6 +495,11 @@ export async function buildCollabTestApp(
     notificationHub?: Pick<NotificationHubDeps, "pingIntervalMs" | "shutdownDeadlineMs" | "viewing">;
     /** Omitted means the site has no push service. */
     push?: Partial<PushServiceDeps>;
+    /** Pass one to reach its degraded set from the test. */
+    ai?: AppDeps["ai"];
+    chatKeepAliveMs?: number;
+    chatExecutorTestHook?: AppDeps["chatExecutorTestHook"];
+    chatKeepAliveTestHook?: AppDeps["chatKeepAliveTestHook"];
   } = {}
 ): Promise<CollabTestCtx> {
   const editing = opts.editing ?? testEditingRuntime;
@@ -540,6 +547,7 @@ export async function buildCollabTestApp(
     shownLinks: opts.shownLinks,
     mcpTestHooks: opts.mcpTestHooks,
     transferTestHooks: opts.transferTestHooks,
+    exportTmpDir: opts.exportTmpDir ?? mkdtempSync(path.join(os.tmpdir(), "kn-export-")),
     groupTestHook: opts.groupTestHook,
     slugUpdateTestHook: opts.slugUpdateTestHook,
     noteCreateHooks: opts.noteCreateHooks,
@@ -550,9 +558,11 @@ export async function buildCollabTestApp(
     editingQueueWaitMs: opts.editingQueueWaitMs,
     presenceOptions: opts.presence,
     uploadsDir,
-    ai: createAiRuntime(),
+    ai: opts.ai ?? createAiRuntime(),
+    chatExecutorTestHook: opts.chatExecutorTestHook,
+    chatKeepAliveTestHook: opts.chatKeepAliveTestHook,
   };
-  const app = buildApp(deps, { logger: opts.logger ?? false });
+  const app = buildApp(deps, { logger: opts.logger ?? false, chatKeepAliveMs: opts.chatKeepAliveMs });
 
   await app.listen({ port: 0, host: "127.0.0.1" });
   const address = app.server.address();

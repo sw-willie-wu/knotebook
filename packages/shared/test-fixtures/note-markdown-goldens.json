@@ -174,6 +174,20 @@
       "markdown": "Euler\n\n```math\n\\frac{a_1}{b} \\le x^2\n\\sum_{i} w_i\n```\n"
     },
     {
+      "id": "G0-frame",
+      "roundTrip": "exact",
+      "note": "#695: the headless frame spec reads an HTML frame as a ```frame fence with its source verbatim as text (script, event attribute, closing code and pre tags, HTML entities, a run of four backticks), and the fence is longer than any backtick run in it. Writing it back restores the frame block; the height is not part of the fence, so it comes back as the default.",
+      "blocks": [
+        { "id": "g0f-p", "type": "paragraph", "content": "Frame" },
+        {
+          "id": "g0f-frame",
+          "type": "frame",
+          "props": { "html": "<div onclick=\"go()\">\n  <script>alert(1)</script>\n  ````\n  </code></pre>\n  &amp; &lt;b&gt;\n</div>" }
+        }
+      ],
+      "markdown": "Frame\n\n`````frame\n<div onclick=\"go()\">\n  <script>alert(1)</script>\n  ````\n  </code></pre>\n  &amp; &lt;b&gt;\n</div>\n`````\n"
+    },
+    {
       "id": "G0-merged",
       "roundTrip": "skip",
       "note": "pipe table 表達不了合併格，寫回本來就丟合併（現行行為）。",

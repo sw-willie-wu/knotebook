@@ -12,7 +12,7 @@ import { transferTokens } from "../db/schema.js";
 import { pgErrorSummary } from "../db/pg-errors.js";
 import { TRANSFER_WRITE_BODY_LIMIT } from "../http/body-limits.js";
 import { sendError, sendNoteTooLarge } from "../http/errors.js";
-import { NOTE_WRITE_TOO_COMPLEX_MESSAGE, parseErrorMessage, sendDocReadError, sendParserBusy } from "../http/parse-errors.js";
+import { FRAME_TOO_LARGE_MESSAGE, NOTE_WRITE_TOO_COMPLEX_MESSAGE, parseErrorMessage, sendDocReadError, sendParserBusy } from "../http/parse-errors.js";
 import { retryAfterSeconds, type FixedWindowLimiter } from "../http/rate-limit.js";
 import { loadKnowledgeFieldView } from "../knowledge/fields/queries.js";
 import type { EditingRuntime } from "../notes/editing/runtime.js";
@@ -32,8 +32,9 @@ import { deriveTransferKey, transferKeyId } from "../transfer/base-hash.js";
 import { insertBases, pruneBases } from "../transfer/bases.js";
 import { buildNoteFile } from "../transfer/note-file.js";
 import { sanitizeTitle } from "../transfer/paths.js";
-import { ExportSlot } from "../transfer/export-slot.js";
-import { EXPORT_BUSY_RETRY_AFTER_S, TRANSFER_EXPORT_MAX_NOTES, streamExport, type ExportTestHooks } from "../transfer/export-stream.js";
+import { ExportQueue, ExportQueueError, type ExportQueueRejection, type ExportTicket } from "../transfer/export-queue.js";
+import { EXPORT_BUSY_RETRY_AFTER_S, TRANSFER_EXPORT_MAX_NOTES, cleanExportDir, streamExport, type ExportTestHooks } from "../transfer/export-stream.js";
+import type { SiteLimits } from "../site-limits/store.js";
 import { inRangeIds, layoutOf, rangeGone, visibleNotes, visibleTree } from "../transfer/range.js";
 
 export const RANGE_GONE_MESSAGE = "The group or folder this transfer token covers is no longer visible to you.";
@@ -45,8 +46,19 @@ export function exportRateLimitedMessage(retryAfterMs: number): string {
   const minutes = Math.max(1, Math.ceil(retryAfterMs / 60_000));
   return `You've reached your hourly limit for full downloads; it counts per person, so a new token won't reset it. Download again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}, with a new token if this one has expired by then; until then, fetch the notes you need one by one with the note command, which doesn't count toward this limit.`;
 }
+// Wording is pinned by the model-facing MCP text ("another export is already running"), so it stays even though exports now queue.
 export const EXPORT_BUSY_MESSAGE = `Another export is already running. Try again in ${EXPORT_BUSY_RETRY_AFTER_S} seconds.`;
-export const TOO_MANY_NOTES_MESSAGE = `The range has more than ${TRANSFER_EXPORT_MAX_NOTES} notes. Ask for a token with a smaller range.`;
+export const EXPORT_USER_BUSY_MESSAGE = "You already have a download queued or running. Wait for it to finish, then try again.";
+export const EXPORT_WAIT_TIMEOUT_MESSAGE = `Another export is already running, and yours waited in line too long. Try again in ${EXPORT_BUSY_RETRY_AFTER_S} seconds.`;
+export const exportQueueMessage: Record<Exclude<ExportQueueRejection, "aborted">, string> = {
+  user_busy: EXPORT_USER_BUSY_MESSAGE,
+  queue_full: EXPORT_BUSY_MESSAGE,
+  wait_timeout: EXPORT_WAIT_TIMEOUT_MESSAGE,
+};
+export function tooManyNotesMessage(max: number): string {
+  return `The range has more than ${max} notes. Ask for a token with a smaller range.`;
+}
+export const TOO_MANY_NOTES_MESSAGE = tooManyNotesMessage(TRANSFER_EXPORT_MAX_NOTES);
 export const INVALID_UTF8_MESSAGE = "The file isn't valid UTF-8.";
 
 export interface WriteTestHooks {
@@ -60,6 +72,7 @@ export type TransferTestHooks = ExportTestHooks & WriteTestHooks;
 export function transferParseMessage(code: ErrorCode, detail?: ParseDetail, fence?: string, knowledge?: KnowledgeProblem): string {
   if (code === "unsupported_block") {
     if (detail === "knowledge_attr") return "The file has knowledge info this editor cannot store, so nothing was written. Knowledge info is set only by a <!-- knotebook:knowledge … --> comment on the lines right after a heading, as a download shows it.";
+    if (detail === "frame_too_large") return FRAME_TOO_LARGE_MESSAGE;
     if (detail === "event_attr") return "The file has HTML with an event attribute (such as onerror or onclick), which can't be stored in a note, so nothing was written.";
     if (detail === "editor_internal") return "The file has HTML the editor uses internally (such as an element with data-content-type), which can't be stored in a note, so nothing was written.";
     if (detail === "unsafe_url") return "The file has an image in a table cell with an address this editor won't store, so nothing was written. Use an http(s) address or an /api/uploads/ address.";
@@ -109,6 +122,9 @@ export interface TransferRouteDeps {
     tokenRead: FixedWindowLimiter;
   };
   writes: NoteWriteService;
+  siteLimits: SiteLimits;
+  /** Test only: where export temp files go. */
+  exportTmpDir?: string;
   testHooks?: TransferTestHooks;
 }
 
@@ -123,34 +139,59 @@ export function transferRoutes(deps: TransferRouteDeps) {
     const requireBulkWrite = auth.requireBulk("write");
     const key = deriveTransferKey(deps.config.appSecret);
     const fileDeps = { db: deps.db, collab: deps.collab, editing: deps.editing, key, keyId: transferKeyId(key) };
-    const slot = new ExportSlot();
+    const queue = new ExportQueue(() => ({
+      concurrency: deps.siteLimits.get("exportConcurrency"),
+      perUser: deps.siteLimits.get("exportPerUser"),
+      queueMax: deps.siteLimits.get("exportQueueMax"),
+      waitMs: deps.siteLimits.get("exportQueueWaitMs"),
+    }));
+    // A changed limit applies at once: a raised concurrency starts waiters now.
+    const offLimits = deps.siteLimits.onChange(() => queue.kick());
+    app.addHook("onClose", async () => offLimits());
+    await cleanExportDir(deps.exportTmpDir);
     const site = publicUrlIssuer(deps.config.publicUrl);
 
-    // Order is a contract: scope object gone → 403 (no limiter, no slot) → site-wide slot (busy → 429 Retry-After: 30, no charge) → charge transferExport synchronously (no await; short → release slot + 429)
-    // → names and range filter; > 3,000 notes → 413 before streaming → hijack. Every exit after taking the slot releases it.
+    // Order is a contract: scope object gone → 403 (no limiter, no slot) → queue (per-user cap, queue full or waited too long → 429 Retry-After: 30, no charge; client gone while waiting → leaves the queue)
+    // → scope object gone again (the wait can be long) → 403 → charge transferExport (short → 429) → names and range filter; over the per-package note cap → 413 before streaming → hijack
+    // → pack to a temp file (slot freed when packing ends) → send (person's count freed after). Every exit after taking the slot releases the ticket.
     // `exposeHeadRoute: false`: Fastify 5 adds HEAD for GET, and HEAD would run the full export, charge and take the slot.
     app.get("/api/transfer/export", { preHandler: requireBulkRead, exposeHeadRoute: false }, async (request: FastifyRequest, reply: FastifyReply) => {
       const userId = request.user!.id;
       const bt = request.bulkTransfer!;
-      const tree = await visibleTree(deps.db, userId);
-      if (await rangeGone(deps.db, userId, bt.range, tree)) return sendError(reply, 403, "forbidden", RANGE_GONE_MESSAGE);
-      const release = slot.tryAcquire();
-      if (release === null) {
+      if (await rangeGone(deps.db, userId, bt.range, await visibleTree(deps.db, userId))) return sendError(reply, 403, "forbidden", RANGE_GONE_MESSAGE);
+      // While queued nothing is written, so a disconnect is only seen on reply.raw's close (see routes/ai.ts).
+      const waitAbort = new AbortController();
+      const onWaitClose = () => waitAbort.abort();
+      reply.raw.once("close", onWaitClose);
+      let ticket: ExportTicket;
+      try {
+        ticket = await queue.acquire(userId, waitAbort.signal);
+      } catch (err) {
+        if (!(err instanceof ExportQueueError)) throw err;
+        if (err.reason === "aborted") {
+          reply.hijack();
+          return;
+        }
         reply.header("retry-after", String(EXPORT_BUSY_RETRY_AFTER_S));
-        return sendError(reply, 429, "too_many_requests", EXPORT_BUSY_MESSAGE);
-      }
-      if (!deps.limiters.transferExport.consume(userId)) {
-        release();
-        const waitMs = deps.limiters.transferExport.retryAfterMs(userId);
-        reply.header("retry-after", String(retryAfterSeconds(waitMs)));
-        return sendError(reply, 429, "too_many_requests", exportRateLimitedMessage(waitMs));
+        return sendError(reply, 429, "too_many_requests", exportQueueMessage[err.reason]);
+      } finally {
+        reply.raw.removeListener("close", onWaitClose);
       }
       let streaming = false;
       const started = Date.now();
       try {
+        // The tree read before queueing can be minutes old: look again now that the slot is ours.
+        const tree = await visibleTree(deps.db, userId);
+        if (await rangeGone(deps.db, userId, bt.range, tree)) return sendError(reply, 403, "forbidden", RANGE_GONE_MESSAGE);
+        if (!deps.limiters.transferExport.consume(userId)) {
+          const waitMs = deps.limiters.transferExport.retryAfterMs(userId);
+          reply.header("retry-after", String(retryAfterSeconds(waitMs)));
+          return sendError(reply, 429, "too_many_requests", exportRateLimitedMessage(waitMs));
+        }
         const exportedAt = new Date();
         const layout = layoutOf({ notes: await visibleNotes(deps.db, userId), ...tree }, bt.range);
-        if (layout.files.size > TRANSFER_EXPORT_MAX_NOTES) return sendError(reply, 413, "too_many_notes", TOO_MANY_NOTES_MESSAGE);
+        const maxNotes = deps.siteLimits.get("exportMaxNotes");
+        if (layout.files.size > maxNotes) return sendError(reply, 413, "too_many_notes", tooManyNotesMessage(maxNotes));
         streaming = true;
         reply.hijack();
         await streamExport({
@@ -167,7 +208,10 @@ export function transferRoutes(deps: TransferRouteDeps) {
           layout,
           site,
           exportedAt,
-          release,
+          endPacking: ticket.endPacking,
+          release: ticket.release,
+          idleMs: deps.siteLimits.get("exportIdleMs"),
+          ...(deps.exportTmpDir === undefined ? {} : { tmpDir: deps.exportTmpDir }),
           hooks: deps.testHooks,
         });
       } catch (err) {
@@ -176,14 +220,14 @@ export function transferRoutes(deps: TransferRouteDeps) {
         request.log.warn({ ...pgErrorSummary(err) }, "整包匯出串流前失敗");
         reply.raw.destroy();
         // Release before onExportEnd (same order as streamExport's finally); the release in finally is idempotent.
-        release();
+        ticket.release();
         deps.testHooks?.onExportEnd?.("aborted");
         request.log.info(
           { userId, tokenId: bt.parentTokenId, range: bt.range, notes: 0, skipped: 0, notMergeable: 0, bytes: 0, ms: Date.now() - started, outcome: "aborted" },
           "bulk transfer export",
         );
       } finally {
-        release();
+        ticket.release();
       }
     });
 

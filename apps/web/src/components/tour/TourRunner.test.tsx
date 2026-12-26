@@ -155,6 +155,8 @@ const RECTS: Record<TourTargetId, [number, number, number, number]> = {
   noteMenu: [970, 10, 30, 30],
   noteWidth: [935, 10, 30, 30],
   versions: [1200, 650, 40, 40],
+  comments: [1200, 598, 40, 40],
+  references: [1200, 546, 40, 40],
   userMenu: [10, 650, 200, 40],
   drawerButton: [5, 5, 32, 32],
   backToList: [8, 12, 32, 32],
@@ -394,7 +396,7 @@ const FULL_TITLES = [
   "Folders",
   "Search",
   "Share and more",
-  "Version history",
+  "Version history, comments and references",
   "Knowledge info",
   "Tags",
   "Link to another note",
@@ -459,7 +461,7 @@ describe("a full tour round (wide window)", () => {
       ["Search", padded(RECTS.search)],
       // union of the share button and the kebab menu
       ["Share and more", padded([900, 10, 100, 30])],
-      ["Version history", padded(RECTS.versions)],
+      ["Version history, comments and references", padded(RECTS.versions)],
       ["Knowledge info", padded(RECTS.knowledgeIcon)],
       // the kebab menu holds "Add tag"
       ["Tags", padded(RECTS.noteMenu)],
@@ -1115,7 +1117,7 @@ describe("phone (narrower than 640)", () => {
     ["Search", padded(RECTS.phoneSearch), "/"],
     // union of the share button and the kebab menu
     ["Share and more", padded([900, 10, 100, 30]), SAMPLE_PATH],
-    ["Version history", padded(RECTS.noteMenu), SAMPLE_PATH],
+    ["Version history, comments and references", padded(RECTS.noteMenu), SAMPLE_PATH],
     ["Knowledge info", padded(RECTS.knowledgeIcon), SAMPLE_PATH],
     ["Tags", padded(RECTS.noteMenu), SAMPLE_PATH],
     ["Link to another note", padded(RECTS.wikilink), SAMPLE_PATH],
@@ -1325,7 +1327,7 @@ describe("crossing 640 and 1280 during the tour", () => {
     stubTier("docked");
     await startTour();
     await findCard("Sidebar sections");
-    for (const title of ["New note", "Folders", "Search", "Share and more", "Version history"]) await next(title);
+    for (const title of ["New note", "Folders", "Search", "Share and more", "Version history, comments and references"]) await next(title);
     await waitFor(() => expect(hole()).toEqual(padded(RECTS.versions)));
     setTier("overlay");
     await new Promise((r) => setTimeout(r, 50));
@@ -1341,7 +1343,7 @@ describe("crossing 640 and 1280 during the tour", () => {
     stubTier("overlay");
     await startTour();
     await findCard("Sidebar sections");
-    for (const title of ["New note", "Folders", "Search", "Share and more", "Version history", "Knowledge info", "Tags", "Link to another note"]) await next(title);
+    for (const title of ["New note", "Folders", "Search", "Share and more", "Version history, comments and references", "Knowledge info", "Tags", "Link to another note"]) await next(title);
     expect(progress()).toBe("9 / 12");
     setTier("phone");
     await waitFor(() => expect(progress()).toBe("9 / 11"));

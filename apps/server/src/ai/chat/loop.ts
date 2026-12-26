@@ -1,0 +1,259 @@
+import type { ChatEndCode, ChatFailedReason, ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
+import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamResponseTooLargeError, type ChatStepCall, type ChatStepResult, type ChatToolDef, type ChatWireMessage } from "../upstream.js";
+import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
+
+export interface ChatLoopLimits {
+  maxSteps: number;
+  timeoutMs: number;
+  idleMs: number;
+  stepTextChars: number;
+  maxToolCalls: number;
+  toolResultChars: number;
+  responseBytes: number;
+}
+/** `calls` includes the call being run. */
+export interface ChatToolBudget {
+  chars: number;
+  calls: number;
+}
+export type ChatToolOutcome =
+  | { kind: "ok"; content: string; display: ChatToolDisplay; sourceNoteId?: string; calls?: number }
+  | { kind: "refused"; content: string; display: ChatToolDisplay; calls?: number }
+  | { kind: "budget_exhausted" };
+export interface ChatToolExecutor {
+  has(name: string): boolean;
+  run(name: string, args: unknown, budget: ChatToolBudget, signal: AbortSignal): Promise<ChatToolOutcome>;
+}
+export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay };
+export interface ChatLoopInput {
+  upstream: { baseUrl: string; apiKey?: string; model: string; hasStoredKey: boolean };
+  system: string;
+  history: readonly ChatWireMessage[];
+  user: string;
+  preloadedToolChars: number;
+  tools: readonly ChatToolDef[];
+  executor: ChatToolExecutor;
+  limits: ChatLoopLimits;
+  signal: AbortSignal;
+  chargeStep(): boolean;
+  emit(e: ChatLoopEvent): void;
+}
+/** `upstreamFailure.error` is the raw error: a fetch error can carry user:pass@ from the base URL, and an UpstreamError's upstreamBody can echo the request, which holds note text. Log only fetchErrorSummary(error), safeTarget, the status and bodyLength, never the error or its body. */
+export interface ChatLoopResult {
+  status: ChatMessageStatus;
+  code?: ChatEndCode;
+  answer: string;
+  sourceNoteIds: string[];
+  steps: number;
+  toolCalls: number;
+  toolCounts: Record<string, number>;
+  toolChars: number;
+  upstreamFailure?: { requestChars: number; status?: number; bodyLength?: number; error: unknown };
+  /** Log only through errorSummaryFields (lib/redact-db-error.ts): an error's message can carry query parameters. */
+  internalError?: unknown;
+}
+
+export function closingStepMessages(messages: readonly ChatWireMessage[]): ChatWireMessage[] {
+  return [...messages, { role: "user", content: CLOSING_MESSAGE }];
+}
+
+export function assistantToolCallMessage(r: ChatStepResult): ChatWireMessage {
+  return {
+    role: "assistant",
+    content: null,
+    ...(r.reasoning ? { [r.reasoning.field]: r.reasoning.text } : {}),
+    tool_calls: r.calls.map(call => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.argsText } })),
+  };
+}
+
+const failed = (reason: ChatFailedReason): ChatToolDisplay => ({ kind: "failed", reason });
+
+type CallResult = { content: string; chars: number; sourceNoteId?: string; display: ChatToolDisplay };
+
+export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult> {
+  const { limits } = input;
+  // Stored settings can disagree after a range change; the smaller one wins.
+  const idleMs = Math.min(limits.idleMs, limits.timeoutMs);
+  const abort = new AbortController();
+  let stopCode: ChatEndCode | null = null;
+  const stop = (code: ChatEndCode): void => {
+    if (stopCode === null) stopCode = code;
+    abort.abort();
+  };
+  const onClient = (): void => stop("aborted");
+  if (input.signal.aborted) onClient();
+  else input.signal.addEventListener("abort", onClient, { once: true });
+  const deadline = setTimeout(() => stop("time_limit"), limits.timeoutMs);
+  let idle: NodeJS.Timeout | undefined;
+  const kick = (): void => {
+    clearTimeout(idle);
+    idle = setTimeout(() => stop("idle_timeout"), idleMs);
+  };
+
+  const messages: ChatWireMessage[] = [{ role: "system", content: input.system }, ...input.history, { role: "user", content: input.user }];
+  const sources: string[] = [];
+  const toolCounts: Record<string, number> = {};
+  // The executor knows every chat tool; a name this question wasn't offered (for example the attachment tool without an extractor) must still be refused.
+  const offered = new Set(input.tools.map(t => t.name));
+  let toolChars = input.preloadedToolChars;
+  let calls = 0;
+  let steps = 0;
+  let closingAfter: "budget" | "empty" | null = null;
+  let resendUsed = false;
+  let stepText = "";
+  let stepSawCall = false;
+  let streamed = 0;
+  let requestChars = 0;
+  let inStep = false;
+  // Deltas are sent from inside the model request, so a throw there would otherwise be taken for an upstream failure.
+  let emitFailed = false;
+  const emit = (e: ChatLoopEvent): void => {
+    try {
+      input.emit(e);
+    } catch (err) {
+      emitFailed = true;
+      throw err;
+    }
+  };
+  const done = (status: ChatMessageStatus, code: ChatEndCode | undefined, answer: string, extra: Partial<ChatLoopResult> = {}): ChatLoopResult => ({
+    status,
+    ...(code ? { code } : {}),
+    answer,
+    sourceNoteIds: sources,
+    steps,
+    toolCalls: calls,
+    toolCounts,
+    toolChars,
+    ...extra,
+  });
+
+  try {
+    while (stopCode === null) {
+      steps += 1;
+      if (steps > 1 && !input.chargeStep()) return done("error", "too_many_requests", "");
+      const closing = closingAfter !== null || steps >= limits.maxSteps;
+      const afterEmpty = closingAfter === "empty";
+      const body = buildChatRequestBody({
+        model: input.upstream.model,
+        messages: closing ? closingStepMessages(messages) : messages,
+        tools: closing ? undefined : input.tools,
+      });
+      requestChars = body.length;
+      stepText = "";
+      stepSawCall = false;
+      streamed = 0;
+      const stepNo = steps;
+      kick();
+      inStep = true;
+      const out = await streamChatStep({
+        baseUrl: input.upstream.baseUrl,
+        apiKey: input.upstream.apiKey,
+        body,
+        step: stepNo,
+        signal: abort.signal,
+        maxBytes: limits.responseBytes,
+        onActivity: kick,
+        onToolCall: () => {
+          stepSawCall = true;
+        },
+        onText: t => {
+          const room = limits.stepTextChars - stepText.length;
+          if (t.length > room) {
+            stepText += t.slice(0, room);
+            stop("answer_limit");
+            return;
+          }
+          stepText += t;
+          // While the step has only whitespace it may still turn out to be an empty step, which sends no events.
+          if (streamed === 0 && t.trim() === "") return;
+          emit({ type: "delta", step: stepNo, text: stepText.slice(streamed) });
+          streamed = stepText.length;
+        },
+      });
+      inStep = false;
+      clearTimeout(idle);
+      if (stopCode !== null) break;
+
+      if (out.calls.length === 0) {
+        if (out.finishReason === "length") return done("stopped", "upstream_length", out.text);
+        if (out.text.trim() === "") {
+          if (closing) return done("error", "empty_answer", "");
+          // Not echoed: an assistant message with content null and no tool_calls isn't valid in the chat completions format.
+          // Models sometimes return one empty step and then carry on when asked the same request again; the request is rebuilt from unchanged messages, so it is the same bytes.
+          if (!resendUsed && steps + 1 < limits.maxSteps && calls < limits.maxToolCalls) {
+            resendUsed = true;
+            continue;
+          }
+          closingAfter = "empty";
+          continue;
+        }
+        return done("complete", undefined, out.text);
+      }
+      if (closing) return afterEmpty ? done("error", "empty_answer", "") : done("stopped", "step_limit", out.text);
+
+      messages.push(assistantToolCallMessage(out));
+      let exhausted = false;
+      for (const call of out.calls) {
+        if (stopCode !== null) break;
+        const r = await runOne(call, exhausted);
+        // A result that arrives after a stop is dropped: not sent, not counted, not a source.
+        if (stopCode !== null) break;
+        if (r === "exhausted") {
+          exhausted = true;
+          emit({ type: "tool", step: stepNo, display: failed("budget_exhausted") });
+          messages.push({ role: "tool", tool_call_id: call.id, content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE) });
+          continue;
+        }
+        toolChars += r.chars;
+        if (r.sourceNoteId !== undefined && !sources.includes(r.sourceNoteId)) sources.push(r.sourceNoteId);
+        emit({ type: "tool", step: stepNo, display: r.display });
+        messages.push({ role: "tool", tool_call_id: call.id, content: r.content });
+      }
+      if (exhausted) closingAfter = "budget";
+    }
+  } catch (err) {
+    if (stopCode === null) {
+      // Only the model request is upstream; anything else that throws (the executor, a closed client) is ours.
+      if (emitFailed || !inStep) return done("error", "internal", "", { internalError: err });
+      // The reader refuses the read that went over before handing on its lines, so only text within the cap was streamed.
+      // Once a tool call has started, the text before it was a preamble, not an answer cut short.
+      if (err instanceof UpstreamResponseTooLargeError && !stepSawCall && stepText.trim() !== "") return done("stopped", "upstream_length", stepText);
+      const status = err instanceof UpstreamError ? err.status : undefined;
+      const code: ChatEndCode = (status === 401 || status === 403) && !input.upstream.hasStoredKey ? "provider_unavailable" : "upstream_error";
+      return done("error", code, "", {
+        upstreamFailure: { requestChars, status, bodyLength: err instanceof UpstreamError ? (err.upstreamBody ?? "").length : undefined, error: err },
+      });
+    }
+  } finally {
+    clearTimeout(deadline);
+    clearTimeout(idle);
+    input.signal.removeEventListener("abort", onClient);
+  }
+  const code = stopCode as ChatEndCode;
+  if (code === "answer_limit") return done("stopped", code, stepText);
+  // A step that had started calling tools has no answer text worth keeping.
+  return done("stopped", code, stepSawCall || stepText.trim() === "" ? "" : stepText);
+
+  async function runOne(call: ChatStepCall, exhausted: boolean): Promise<CallResult | "exhausted"> {
+    calls += 1;
+    const known = offered.has(call.name) && input.executor.has(call.name);
+    const key = known ? call.name : "unknown";
+    toolCounts[key] = (toolCounts[key] ?? 0) + 1;
+    const refused = (reason: ChatFailedReason, message: string): CallResult => ({ content: refusalContent(reason, message), chars: 0, display: failed(reason) });
+    if (exhausted || calls > limits.maxToolCalls) return "exhausted";
+    if (!known) return refused("unknown_tool", unknownToolMessage(call.name));
+    let args: unknown;
+    try {
+      args = JSON.parse(call.argsText);
+    } catch {
+      return refused("invalid_arguments", INVALID_JSON_MESSAGE);
+    }
+    const remaining = limits.toolResultChars - toolChars;
+    // The signal only asks a running tool to stop; the loop still waits for it, so the total time can't end a question before the executor returns.
+    const outcome = await input.executor.run(call.name, args, { chars: remaining, calls: limits.maxToolCalls - calls + 1 }, abort.signal);
+    if (outcome.kind !== "budget_exhausted" && outcome.calls !== undefined && outcome.calls > 1) calls += outcome.calls - 1;
+    if (outcome.kind === "refused") return { content: outcome.content, chars: 0, display: outcome.display };
+    if (outcome.kind === "budget_exhausted" || outcome.content.length > remaining) return "exhausted";
+    return { content: outcome.content, chars: outcome.content.length, sourceNoteId: outcome.sourceNoteId, display: outcome.display };
+  }
+}

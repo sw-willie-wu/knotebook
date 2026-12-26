@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { AdminAiActionDto, AdminAiModelDto } from "@knotebook/shared";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Select } from "@/components/ui/select";
 import { useCreateAiAction, useDeleteAiAction, usePatchAiAction } from "@/api/adminAi";
 import { Button } from "@/components/ui/button";
@@ -8,25 +9,12 @@ import { Pencil, Trash } from "@/components/ui/icons";
 import { ArrowDown, ArrowUp } from "@/components/ui/icons-extra";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { errorMessage } from "./ai-error-message";
+import { SETTINGS_TEXTAREA_CLASS } from "./textarea-class";
 import "@/i18n/management-strings";
-
-const TEXTAREA_CLASS =
-  "flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm pointer-coarse:text-base shadow-sm transition-colors " +
-  "placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring " +
-  "disabled:cursor-not-allowed disabled:opacity-50";
 
 /**
  * Empty value is `settings.ai.modelAuto` (automatic, preferring the default model). Don't shorten that label to "default
@@ -138,7 +126,7 @@ export function CreateActionDialog({ models, nextSortOrder }: { models: AdminAiM
               rows={3}
               value={systemPrompt}
               onChange={(event) => setSystemPrompt(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
           </div>
 
@@ -152,7 +140,7 @@ export function CreateActionDialog({ models, nextSortOrder }: { models: AdminAiM
               rows={3}
               value={userTemplate}
               onChange={(event) => setUserTemplate(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
             <p className="text-xs text-muted-foreground">
               {t("settings.ai.actionUserTemplateHint", { placeholder: "{{text}}" })}
@@ -277,7 +265,7 @@ function EditActionDialog({ action, models }: { action: AdminAiActionDto; models
               rows={3}
               value={systemPrompt}
               onChange={(event) => setSystemPrompt(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
           </div>
 
@@ -291,7 +279,7 @@ function EditActionDialog({ action, models }: { action: AdminAiActionDto; models
               rows={3}
               value={userTemplate}
               onChange={(event) => setUserTemplate(event.target.value)}
-              className={TEXTAREA_CLASS}
+              className={SETTINGS_TEXTAREA_CLASS}
             />
             <p data-testid="ai-action-edit-template-hint" className="text-xs text-muted-foreground">
               {isInstruct
@@ -359,27 +347,17 @@ function DeleteActionDialog({ action }: { action: AdminAiActionDto }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <RowIconButton label={t("settings.ai.delete")} tone="destructive" icon={<Trash className="h-4 w-4" />} />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("settings.ai.deleteActionTitle")}</DialogTitle>
-          <DialogDescription>{t("settings.ai.deleteActionDescription", { name: action.name })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={deleteAction.isPending}>
-            {t("settings.ai.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={<RowIconButton label={t("settings.ai.delete")} tone="destructive" icon={<Trash className="h-4 w-4" />} />}
+      title={t("settings.ai.deleteActionTitle")}
+      description={t("settings.ai.deleteActionDescription", { name: action.name })}
+      confirmLabel={t("settings.ai.delete")}
+      variant="destructive"
+      confirmDisabled={deleteAction.isPending}
+      onConfirm={() => void handleConfirm()}
+    />
   );
 }
 

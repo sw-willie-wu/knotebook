@@ -73,6 +73,17 @@ export const REFERENCESLAZY_RE = /^ReferencesLazy-[A-Za-z0-9_-]+\.js$/;
 // A references.* key that lives only in references.en.json: in entry or NotePage means references-strings is statically imported there, and it
 // must stay reachable from the ReferencesLazy chunk or the panel would render raw keys.
 export const REFERENCES_I18N_MARKER = 'removeOnlyHint';
+// Presence only catches the chat page and its sidebar panel both going static or a rename; CHAT_I18N_MARKER and CHAT_KEY_RE catch a single static import.
+export const CHATLAZY_RE = /^ChatLazy-[A-Za-z0-9_-]+\.js$/;
+// A chat.copy.* key that lives only in chat.en.json (lazy chat strings): in entry or NotePage means chat-strings is statically imported there,
+// and it must stay reachable from the ChatLazy chunk or the chat UI would render raw keys. The key survives minification as an object property.
+export const CHAT_I18N_MARKER = 'pasteRulesHint';
+// Any t("chat.<group>.<key>") call: only chat components use keys under the top-level chat namespace, so this also catches a static
+// import of a component that reaches neither ChatMessage nor chat-strings (the sidebar panel), which CHAT_I18N_MARKER misses.
+export const CHAT_KEY_RE = /["'`]chat\.[A-Za-z]+\.[A-Za-z]/;
+// A markdown-it core rule name, kept as a string by minification. Only the chat's answer parser imports markdown-it: in entry or
+// NotePage means a static import of it there, and it must stay reachable from the ChatLazy chunk or answers would not load it.
+export const MARKDOWN_IT_MARKER = 'strip_references';
 // A spaceLibrary.* key that lives only in space-library.en.json: in entry or NotePage means space-library-strings is statically imported there.
 export const SPACE_LIBRARY_I18N_MARKER = 'referrersLoading';
 // Presence only catches the whole group merging back or a rename; NOTIFICATIONS_I18N_MARKER catches a static import of the list or its strings.
@@ -95,6 +106,9 @@ export const UPLOAD_RUNNER_MARKER = "Couldn't confirm who is signed in";
 // (unlike i18n copy it is stable; only BodySearchResults.tsx may use it).
 export const BODYSEARCHLAZY_RE = /^BodySearchLazy-[A-Za-z0-9_-]+\.js$/;
 export const BODY_SEARCH_MARKER = 'body-match';
+// A searchResults.* key that lives only in search-results.en.json: in entry means search-results-strings is statically imported there, and it
+// must stay reachable from the BodySearchLazy chunk or the attachment and reference rows would render raw keys.
+export const SEARCH_RESULTS_I18N_MARKER = 'attachmentSheetNumber';
 // The marker is a string literal in the error class of avatars/encode.ts (class names get minified). It must appear only in
 // encode-<hash>.js; in any other JS it means encode.ts was merged into that chunk.
 export const AVATAR_IMAGE_MARKER = 'AvatarImageError';
@@ -144,6 +158,13 @@ export const KATEX_CSS_MARKERS = ['.katex-display', 'KaTeX_Main'];
 export const MATH_I18N_MARKER = 'sourceFallback';
 // The key as it looks inside the bundled JSON object (key, colon, string value). A bare key also appears in code that only calls t("note.math.sourceFallback"), e.g. the presentation, which says nothing about the pack. Relies on the minifier wrapping the value in double quotes; a value containing `"` may make it switch quotes and turn the check red.
 export const MATH_I18N_PACK_SHAPE = `${MATH_I18N_MARKER}:"`;
+// A note.frame.* key that lives only in frame.en.json (the HTML frame block's lazy string pack); in entry means frame-strings is statically imported.
+export const FRAME_I18N_MARKER = 'frameTitleNoRun';
+// Same shape rule as MATH_I18N_PACK_SHAPE: only the bundled JSON object holds the key followed by a colon and a quoted value.
+export const FRAME_I18N_PACK_SHAPE = `${FRAME_I18N_MARKER}:"`;
+// A versions.menu.* key that lives only in note-page.en.json (strings for UI reachable only through NotePage or the transfer dialog); in entry means note-page-strings is statically imported.
+export const NOTE_PAGE_I18N_MARKER = 'baseNotDeletable';
+export const NOTE_PAGE_I18N_PACK_SHAPE = `${NOTE_PAGE_I18N_MARKER}:"`;
 // Lazy chunks that must not reach KaTeX through static imports: KaTeX loads only when a formula is drawn.
 export const KATEX_FREE_CLOSURE_RES = [NOTEPAGE_RE, /^PublicNotePage-[A-Za-z0-9_-]+\.js$/, PRESENTATION_RE];
 const STATIC_IMPORT_RE = /(?:\bfrom\s*|\bimport\s*)["']\.\/([^"']+\.js)["']/g;
@@ -451,6 +472,62 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     );
   }
 
+  const chatChunks = names.filter(name => CHATLAZY_RE.test(name));
+  if (chatChunks.length === 0) {
+    throw new Error(
+      `找不到 AI 對話的 lazy chunk（ChatLazy-<hash>.js）——最可能的原因是對話頁或側欄對話面板被 ` +
+        `\`lazy(() => import("@/components/chat/ChatLazy"))\` 以外的地方靜態 import、整組併回 entry；` +
+        `若是 rollup 改了 chunk 命名慣例，請更新本檢查的 pattern，不要刪檢查`
+    );
+  }
+  for (const name of [entryName, ...notePageChunks]) {
+    if (readFileSync(join(assetsDir, name), 'utf8').includes(CHAT_I18N_MARKER)) {
+      throw new Error(
+        `${name} 含 AI 對話字串包的鍵名 ${CHAT_I18N_MARKER}——\`@/i18n/chat-strings\`（或 import 它的對話模組）被靜態 import；` +
+          `對話介面與字串包只能經 ChatLazy 載入`
+      );
+    }
+  }
+  for (const name of [entryName, ...notePageChunks]) {
+    const hit = readFileSync(join(assetsDir, name), 'utf8').match(CHAT_KEY_RE);
+    if (hit) {
+      throw new Error(
+        `${name} 含 AI 對話介面的字串鍵（${hit[0]}…）——對話元件被靜態 import；對話介面只能經 ChatLazy 載入`
+      );
+    }
+  }
+  const chatReach = chatChunks.flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]);
+  if (!chatReach.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(CHAT_I18N_MARKER))) {
+    throw new Error(
+      `AI 對話的 chunk [${chatChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${CHAT_I18N_MARKER}——對話字串包沒跟著對話介面載入` +
+        `（或鍵改名了，請同步更新 CHAT_I18N_MARKER）`
+    );
+  }
+  const eagerReach = new Set([entryName, ...notePageChunks].flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]));
+  for (const name of eagerReach) {
+    if (readFileSync(join(assetsDir, name), 'utf8').includes(MARKDOWN_IT_MARKER)) {
+      throw new Error(
+        `${name} 含 markdown-it 的規則名 ${MARKDOWN_IT_MARKER}——AI 對話回答的 Markdown 解析器（\`components/chat/answer-markdown.ts\`）被靜態 import；` +
+          `markdown-it 只能經 ChatLazy 載入`
+      );
+    }
+  }
+  if (!chatReach.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(MARKDOWN_IT_MARKER))) {
+    throw new Error(
+      `AI 對話的 chunk [${chatChunks.join(', ')}] 與它靜態 import 的 chunk 都不含 markdown-it 的規則名 ${MARKDOWN_IT_MARKER}——回答的 Markdown 解析器沒跟著對話介面載入` +
+        `（或 markdown-it 改了規則名，請同步更新 MARKDOWN_IT_MARKER）`
+    );
+  }
+  const chatReferencesHit = chatReach.find(
+    name => REFERENCESLAZY_RE.test(name) || readFileSync(join(assetsDir, name), 'utf8').includes(REFERENCES_I18N_MARKER)
+  );
+  if (chatReferencesHit) {
+    throw new Error(
+      `AI 對話的 chunk [${chatChunks.join(', ')}] 靜態 import 到參考資料面板的東西（${chatReferencesHit}）——對話頁只能經 ` +
+        `\`lazy(() => import("@/components/references/ReferencesLazy"))\` 載入參考資料面板，不得靜態 import 它或它的字串包`
+    );
+  }
+
   for (const name of [entryName, ...notePageChunks]) {
     if (readFileSync(join(assetsDir, name), 'utf8').includes(SPACE_LIBRARY_I18N_MARKER)) {
       throw new Error(
@@ -538,6 +615,19 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     throw new Error(
       `entry chunk ${entryName} 含內文搜尋區的 marker ${BODY_SEARCH_MARKER}——BodySearchResults（或 import 它的模組）` +
         `被首包靜態 import；內文搜尋區只能經 BodySearchLazy 載入（#93 PR2）`
+    );
+  }
+  if (readFileSync(join(assetsDir, entryName), 'utf8').includes(SEARCH_RESULTS_I18N_MARKER)) {
+    throw new Error(
+      `entry chunk ${entryName} 含搜尋結果字串包的鍵名 ${SEARCH_RESULTS_I18N_MARKER}——\`@/i18n/search-results-strings\`（或 import 它的模組）被首包靜態 import；` +
+        `搜尋結果字串包只能經 BodySearchLazy 載入`
+    );
+  }
+  const bodySearchReach = bodySearchChunks.flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]);
+  if (!bodySearchReach.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(SEARCH_RESULTS_I18N_MARKER))) {
+    throw new Error(
+      `內文搜尋區的 chunk [${bodySearchChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${SEARCH_RESULTS_I18N_MARKER}——搜尋結果字串包沒跟著內文搜尋載入` +
+        `（或鍵改名了，請同步更新 SEARCH_RESULTS_I18N_MARKER）`
     );
   }
 
@@ -671,7 +761,25 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     throw new Error(`沒有任何 lazy chunk 含數學式字串包的鍵值 ${MATH_I18N_PACK_SHAPE}——math.*.json 的內容沒進包（或鍵改名了，請同步更新 MATH_I18N_MARKER）`);
   }
 
-  return { entryName, entryBytes, notePageChunks, mermaidChunks, shikiChunks, adminSectionsChunks, versionsChunks, presentationChunks, trashChunks, selectChunks, folderChunks, shortcutsChunks, tourChunks, managementChunks, bodySearchChunks, commentsChunks, referencesChunks, notificationsChunks, uploadsChunks, avatarEncodeChunks, groupDialogChunks, katexChunks };
+  if (entrySource.includes(FRAME_I18N_MARKER)) {
+    throw new Error(
+      `entry chunk ${entryName} 含 HTML 區塊字串包的鍵名 ${FRAME_I18N_MARKER}——\`@/i18n/frame-strings\`（或 import 它的 HTML 區塊模組）被首包靜態 import；HTML 區塊字串只能經 lazy chunk 載入（#695）`
+    );
+  }
+  if (!jsNames.some(n => n !== entryName && readFileSync(join(assetsDir, n), 'utf8').includes(FRAME_I18N_PACK_SHAPE))) {
+    throw new Error(`沒有任何 lazy chunk 含 HTML 區塊字串包的鍵值 ${FRAME_I18N_PACK_SHAPE}——frame.*.json 的內容沒進包（或鍵改名了，請同步更新 FRAME_I18N_MARKER）`);
+  }
+
+  if (entrySource.includes(NOTE_PAGE_I18N_MARKER)) {
+    throw new Error(
+      `entry chunk ${entryName} 含筆記頁字串包的鍵名 ${NOTE_PAGE_I18N_MARKER}——\`@/i18n/note-page-strings\`（或 import 它的筆記頁模組）被首包靜態 import；這些字串只能經 lazy chunk 載入`
+    );
+  }
+  if (!jsNames.some(n => n !== entryName && readFileSync(join(assetsDir, n), 'utf8').includes(NOTE_PAGE_I18N_PACK_SHAPE))) {
+    throw new Error(`沒有任何 lazy chunk 含筆記頁字串包的鍵值 ${NOTE_PAGE_I18N_PACK_SHAPE}——note-page.*.json 的內容沒進包（或鍵改名了，請同步更新 NOTE_PAGE_I18N_MARKER）`);
+  }
+
+  return { entryName, entryBytes, notePageChunks, mermaidChunks, shikiChunks, adminSectionsChunks, versionsChunks, presentationChunks, trashChunks, selectChunks, folderChunks, shortcutsChunks, tourChunks, managementChunks, bodySearchChunks, commentsChunks, referencesChunks, chatChunks, notificationsChunks, uploadsChunks, avatarEncodeChunks, groupDialogChunks, katexChunks };
 }
 
 // Separate from checkBundleSize: its fixtures stand in for NotePage with a bare chunk.
@@ -724,15 +832,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         `${result.shortcutsChunks.join(', ')}（entry 不含 ${SHORTCUTS_I18N_MARKER}）、` +
         `${result.tourChunks.join(', ')}（entry 不含 ${TOUR_I18N_MARKER}）、` +
         `${result.managementChunks.join(', ')}（entry 不含 ${MANAGEMENT_I18N_MARKERS.join('、')}）、` +
-        `${result.bodySearchChunks.join(', ')}（entry 不含 ${BODY_SEARCH_MARKER}）、` +
+        `${result.bodySearchChunks.join(', ')}（entry 不含 ${BODY_SEARCH_MARKER}、${SEARCH_RESULTS_I18N_MARKER}）、` +
         `${result.commentsChunks.join(', ')}（entry 與 NotePage 不含 ${COMMENTS_I18N_MARKER}）、` +
         `${result.referencesChunks.join(', ')}（entry 與 NotePage 不含 ${REFERENCES_I18N_MARKER}）、` +
+        `${result.chatChunks.join(', ')}（entry 與 NotePage 不含 ${CHAT_I18N_MARKER}、chat.* 字串鍵與 ${MARKDOWN_IT_MARKER}；不靜態 import 參考資料面板）、` +
         `${result.notificationsChunks.join(', ')}（entry 與 NotePage 不含 ${NOTIFICATIONS_I18N_MARKER}）、` +
         `${result.uploadsChunks.join(', ')}（entry 與 NotePage 不含 ${UPLOAD_LIST_I18N_MARKER}；entry 不含 ${JSON.stringify(UPLOAD_RUNNER_MARKER)}）、` +
         `NotePage 帶著 ${NOTEPAGE_STRING_MARKERS.join('、')}（entry 不含）、` +
         GROUP_LAZY_DIALOGS.map(d => `${result.groupDialogChunks[d.name].join(', ')}（entry 不含 ${d.marker}）、`).join('') +
         `${result.avatarEncodeChunks.join(', ')}（${AVATAR_IMAGE_MARKER} 只在這個 chunk，entry 與其他 chunk 都不含）、` +
-        `${result.katexChunks.join(', ')}（${KATEX_MARKER} 只在這個 chunk，沒有 chunk 靜態 import 它；entry 不含 ${MATH_I18N_MARKER}）`
+        `${result.katexChunks.join(', ')}（${KATEX_MARKER} 只在這個 chunk，沒有 chunk 靜態 import 它；entry 不含 ${MATH_I18N_MARKER}）；` +
+        `entry 不含 ${FRAME_I18N_MARKER}`
     );
   } catch (err) {
     console.error(String(err instanceof Error ? err.message : err));

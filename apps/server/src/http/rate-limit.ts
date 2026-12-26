@@ -8,6 +8,8 @@ export const COLLAB_TOKEN_LIMIT = { limit: 60, windowMs: 60_000 } as const;
 export const SLUG_PATCH_LIMIT = { limit: 10, windowMs: 600_000 } as const;
 export const UPLOAD_LIMIT = { limit: SITE_LIMITS.rateUpload.default, windowMs: 600_000 } as const;
 export const AI_LIMIT = { limit: SITE_LIMITS.rateAi.default, windowMs: 60_000 } as const;
+// One unit per model step, not per question, and separate from AI_LIMIT.
+export const AI_CHAT_LIMIT = { limit: SITE_LIMITS.rateAiChat.default, windowMs: 600_000 } as const;
 // Key = request.ip (no user yet). Login and callback each get their own limiter instance (#16): a shared one would charge two units per sign-in and halve the quota.
 export const OIDC_LIMIT = { limit: 30, windowMs: 60_000 } as const;
 export const REGISTER_LIMIT = { limit: 10, windowMs: 3_600_000 } as const;
@@ -156,7 +158,7 @@ export const CONTENT_READ_LIMIT = { limit: SITE_LIMITS.rateContentRead.default, 
 // Shared by MCP search_notes and GET /api/search. Not shared with CONTENT_READ_LIMIT: search cost grows with the visible text, and sharing would let paged AI reads and sidebar typing starve each other.
 export const SEARCH_LIMIT = { limit: SITE_LIMITS.rateSearch.default, windowMs: 60_000 } as const;
 
-// Charged after the site-wide export slot is taken (transfer/export-slot.ts, which also caps the site at 1 concurrent export).
+// Charged once the export queue (transfer/export-queue.ts) has granted a packing slot, so a request that is refused or gives up while waiting is not charged.
 export const TRANSFER_EXPORT_LIMIT = { limit: SITE_LIMITS.rateTransferExport.default, windowMs: 3_600_000 } as const;
 
 // One unit, charged inside the queue, only for regions to apply, a rename-only change or a create; zero regions, identical resends and deduped creates charge tokenRead instead.
@@ -178,6 +180,10 @@ export const FAVORITE_LIMIT = { limit: 600, windowMs: 60_000 } as const;
 // Adding or removing a tag on a note (the tag-list GETs aren't charged). Not shared with `edit`: tags are metadata, and a bulk tagging session would eat the AI-edit quota.
 // Charged only after authorization; 400s and 404s before it don't count. Fixed, not site-adjustable.
 export const TAG_LIMIT = { limit: 600, windowMs: 60_000 } as const;
+
+// Writes to saved AI actions (GET isn't charged), after body validation. Not shared with `ai`: managing saved actions must not eat the quota for running them.
+// 120 because moving the last of 20 actions to the top one step at a time is 19 requests. Fixed, not site-adjustable.
+export const PERSONAL_AI_ACTION_LIMIT = { limit: 120, windowMs: 60_000 } as const;
 
 // Posting or editing a comment (web, REST and MCP `post_comment`). Not shared with `edit`: comments are not note content.
 // Charged after authorization and schema validation, so 404s and schema 400s don't count, but a body refused inside the transaction (empty, over

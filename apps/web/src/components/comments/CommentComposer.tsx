@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { X } from "@/components/ui/icons";
 import { toast } from "@/components/ui/toast";
 import type { CommentDraftAnchor, SentCommentDraft } from "@/lib/comments-context";
+import { isTouch } from "@/lib/layout-tiers";
 import { cn } from "@/lib/utils";
 import { authorName } from "./comment-format";
 import { MentionList, buildMentionOptions, mentionOptionId, type MentionOption } from "./MentionList";
@@ -95,6 +96,7 @@ export function CommentComposer({ noteId, draftAnchor, onClearAnchor, replyTo, e
   useEffect(() => {
     if (draftAnchor !== null && editing === null && box !== null && (takeAnchorFocus?.() ?? true)) box.focus({ preventScroll: true });
   }, [draftAnchor, editing, box, takeAnchorFocus]);
+  const sendingRef = useRef(false);
   const post = usePostComment(noteId);
   const edit = useEditComment();
   const pending = post.isPending || edit.isPending;
@@ -116,6 +118,9 @@ export function CommentComposer({ noteId, draftAnchor, onClearAnchor, replyTo, e
     [token, debouncedHandle, candidates.data, candidates.isPlaceholderData],
   );
   const expanded = options.length > 0 && !blurred && token !== null && token.start !== escapedAt;
+  // The list is not up yet but is about to be: Enter is then meant to pick, so it must not send the half-typed handle.
+  const mentionPending =
+    token !== null && token.start !== escapedAt && !blurred && !expanded && (debouncedHandle !== token.handle || candidates.isPlaceholderData || candidates.isFetching);
   const activeIndex = Math.min(active, Math.max(options.length - 1, 0));
 
   // Handles in the text that resolve to nobody who can read the note. The span being typed is left out by position, and the
@@ -148,9 +153,11 @@ export function CommentComposer({ noteId, draftAnchor, onClearAnchor, replyTo, e
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (!canSend) return;
+    // `pending` only turns true after a render, so two keydowns in one tick would both pass `canSend`.
+    if (!canSend || sendingRef.current) return;
+    sendingRef.current = true;
     if (editing !== null) {
-      edit.mutate({ commentId: editing.id, body: text }, { onSuccess: (saved) => onDone(saved), onError: fail });
+      edit.mutate({ commentId: editing.id, body: text }, { onSuccess: (saved) => onDone(saved), onError: fail, onSettled: () => (sendingRef.current = false) });
       return;
     }
     const sent = { noteId, text, replyTo, anchor: draftAnchor };
@@ -164,6 +171,7 @@ export function CommentComposer({ noteId, draftAnchor, onClearAnchor, replyTo, e
       })
       .then(
         (saved) => {
+          sendingRef.current = false;
           onSendEnd?.(sent, true);
           // Text typed while the post was on its way stays, and so do its reply and passage.
           if (!mountedRef.current || textRef.current !== sent.text) return;
@@ -173,6 +181,7 @@ export function CommentComposer({ noteId, draftAnchor, onClearAnchor, replyTo, e
           onDone(saved);
         },
         (err: unknown) => {
+          sendingRef.current = false;
           onSendEnd?.(sent, false);
           fail(err);
         },
@@ -205,6 +214,12 @@ export function CommentComposer({ noteId, draftAnchor, onClearAnchor, replyTo, e
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       submit();
+      return;
+    }
+    // A touch keyboard has no Shift+Enter, so there Enter has to stay a new line; Send is the button.
+    if (!expanded && event.key === "Enter" && !event.shiftKey && !event.altKey && !isTouch()) {
+      event.preventDefault();
+      if (!mentionPending) submit();
       return;
     }
     if (!expanded) return;

@@ -5,9 +5,9 @@ import type { IdentityDto, ProviderIconDto } from "@knotebook/shared";
 import { useIdentities, useStartLink, useUnlinkIdentity } from "@/api/account";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Trash } from "@/components/ui/icons";
 import { RowIconButton } from "@/components/ui/row-icon-button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { authErrorMessage } from "./auth-error-message";
@@ -51,8 +51,10 @@ function UnlinkButton({ identity, names, hintId }: { identity: IdentityDto; name
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
         <RowIconButton
           label={t("settings.account.signInMethods.unlink")}
           tone="destructive"
@@ -61,23 +63,17 @@ function UnlinkButton({ identity, names, hintId }: { identity: IdentityDto; name
           softDisabledReason={t("settings.account.signInMethods.lastMethodHint")}
           aria-describedby={identity.unlinkable ? undefined : hintId}
         />
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("settings.account.signInMethods.unlinkTitle")}</DialogTitle>
-          <DialogDescription>{t("settings.account.signInMethods.unlinkDescription")}</DialogDescription>
-        </DialogHeader>
-        <p className="text-sm font-medium">{names}</p>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">{t("settings.account.signInMethods.cancel")}</Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={unlink.isPending}>
-            {t("settings.account.signInMethods.unlink")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      }
+      title={t("settings.account.signInMethods.unlinkTitle")}
+      description={t("settings.account.signInMethods.unlinkDescription")}
+      cancelLabel={t("settings.account.signInMethods.cancel")}
+      confirmLabel={t("settings.account.signInMethods.unlink")}
+      variant="destructive"
+      confirmDisabled={unlink.isPending}
+      onConfirm={() => void handleConfirm()}
+    >
+      <p className="text-sm font-medium">{names}</p>
+    </ConfirmDialog>
   );
 }
 

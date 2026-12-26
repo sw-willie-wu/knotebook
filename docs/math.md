@@ -10,10 +10,21 @@ light/dark theme.
 **Insert one** with the slash menu: type `/math` (`/formula`, `/數學` and `/公式` also find it) and pick
 **Math** (**數學式** in Traditional Chinese). You get an empty block; click it to type the source.
 
-**Type a fence.** In an empty paragraph, type ```` ```math ```` and press `Enter` or `Space`. The paragraph
-turns into a formula block with its source open for typing, the same way typing ```` ```mermaid ```` makes a
-[diagram](./diagrams.md). `Esc` closes the source and puts the caret back in the note. A fence in another
-language, such as ```` ```latex ````, makes the usual code block.
+**Type a fence.** In an empty paragraph, type ```` ```math ```` and press `Enter` or `Space`, or type `$$`
+on its own and press `Enter` or `Space`. The paragraph turns into a formula block with its source open for
+typing, the same way typing ```` ```mermaid ```` makes a [diagram](./diagrams.md). `Esc` closes the source and
+puts the caret back in the note, where one undo gives back the fence or the `$$` you typed.
+
+**Type the whole formula.** On a line of its own, type the formula between `$$`, such as `$$x^2$$`, and press
+`Enter`. The line turns into that formula, drawn, and the caret moves to a new empty line below it, also when
+there is text further down (if the line has blocks nested under it, the caret goes into the first of those
+instead); the source doesn't open, so click the formula to change it. One undo gives back the line you typed. `Space` doesn't do this, so the formula
+can have spaces in it, but not straight after the opening `$$`: `$$` and a space opens an empty formula. The line
+is read the same way as a pasted one ([What becomes a formula](#what-becomes-a-formula)), so typing `$$x^2$$` and
+pasting it give the same formula. A line with formatted text or a line break in it stays text.
+
+`$$` or a whole formula typed after other text, in a heading, a list item, a table cell or a code block does
+nothing special, and a fence in another language, such as ```` ```latex ````, makes the usual code block.
 
 **Edit** by clicking the formula — it turns into a plain text area with the source. Press `Escape`, or click
 somewhere else, to draw it again. `Enter` inserts a newline.
@@ -37,8 +48,24 @@ page and in presentation mode, so what follows it stays within reach.
 
 ## What becomes a formula
 
-A fenced ```` ```math ```` block turns into a formula block, in the editor and everywhere text enters a note:
-when you **paste** it, **import** a file or **send** it over the API or MCP, or when an **AI edit** writes it.
+These turn into formula blocks, in the editor and everywhere text enters a note:
+
+- a fenced ```` ```math ```` block, when you **paste** it, **import** a file or **send** it over the API or MCP,
+  or when an **AI edit** writes it;
+- a paragraph that is only `$$…$$` — on one line, or as `$$`, the lines of the formula, and `$$` on lines of
+  their own, with no blank line in between — standing alone between blank lines. Indented up to three spaces
+  under a list item (`- item`, a blank line, then `  $$x$$`), it becomes a formula inside that item. Typed in the
+  editor, a one-line `$$…$$` paragraph becomes a formula when you press `Enter` at its end.
+
+Spaces and tabs before a formula of one line are not kept: `  $$x$$` outside a list, a `$$` paragraph whose one
+formula line is indented, or a ```` ```math ```` fence whose only line starts with spaces, gives a formula with
+the source `x`. A formula of more lines keeps the spaces in front of its lines, except that when its fence or its
+`$$` lines are indented (in a list item: indented past the item's text), each line loses up to that indentation.
+The text area keeps what you type, so a one-line formula saved there with spaces in front loses them the next
+time that part of the note is written from Markdown (an AI edit, the API or MCP, a file sent back).
+
+Pasted HTML is read per paragraph: a `<p>` that holds only `$$…$$` becomes a formula unless it merges into
+text that is already in the note. A formula split over several `<p>` elements is not recognised.
 
 These stay as they are:
 
@@ -47,8 +74,16 @@ These stay as they are:
   without regard to case, as for every code block language: ```` ```Math ```` and ```` ```MATH ```` make a
   formula block too, ```` ```LaTeX ```` is a LaTeX code block, and ```` ```mathx ```` stays a plain code block.
   A ```` ```tex ```` block is not colored either: `tex` is not one of the code block languages (nor a name for LaTeX).
-- Inline `$…$`, a paragraph that is only `$x^2$`, amounts such as `$5`,
+- `$$` inside a sentence (`so $$x$$ here`), inline `$…$`, a paragraph that is only `$x^2$`, amounts such as `$5`,
   `\(…\)` and `\[…\]`. Knotebook has no inline math.
+- `$$` inside a code fence, `$$` that starts a quote, a list item or a table cell, and, in Markdown text that is
+  pasted, imported or sent over the API or MCP, `$$` indented four or more spaces or with a tab, which includes a
+  `$$` paragraph under a nested list item. Typed in the editor, spaces before the `$$` don't keep it as text.
+- An empty `$$$$`, and a formula that contains a blank line or another `$$`.
+
+When you paste text into a paragraph that already has text, a `$$` paragraph at the very start or the very end
+of what you paste stays text, because it merges with the text around the caret. Everything else pasted is
+converted.
 
 ## Copying and exporting
 
@@ -58,8 +93,9 @@ have it too. It appears with the other buttons, when you point at the formula, a
 shown, faintly.
 
 Exporting a note, and reading it over MCP or the API, gives each formula as a ```` ```math ```` fenced block with
-the LaTeX source, and writing that back keeps the formula (see [AI editing](./ai-editing.md#markdown-round-trip)).
-Copying and pasting a formula inside Knotebook keeps it a formula block.
+the LaTeX source, and writing that back keeps the formula. A `$$` paragraph you write comes back as a ```` ```math ```` fence: same formula, different form
+(see [AI editing](./ai-editing.md#markdown-round-trip)). Copying and pasting a formula inside Knotebook keeps it
+a formula block.
 
 ## Presentations and search
 

@@ -48,9 +48,15 @@ result carries \`owner\` and \`role\` so you can tell whose content you are read
 Only list_trash lists notes in the trash.
 ${FOLDERS_AND_REFERENCES}`;
 
-/** One line per form; the read-only one names only read tools. "poll": nothing is pushed to an agent, it has to call again. */
-const COMMENTS_WRITE = "Comments: read_comments, post_comment; poll list_notifications for mentions.";
-const COMMENTS_READ_ONLY = "Comments: read_comments; poll list_notifications for mentions.";
+/**
+ * One line per form; the read-only one names only read tools. "poll": nothing is pushed to a session, it has to call again; an agent's
+ * credential is told on its next tool call instead (`unread-notice.ts`), and still learns nothing while idle.
+ */
+const MENTIONS_POLL = "poll list_notifications for mentions.";
+const MENTIONS_NOTICE = "list_notifications when a result has unreadNotifications.";
+/** The no-collab form has no comment tools, so it has these as a sentence of its own. */
+const NO_READ_MENTIONS_POLL = "Poll list_notifications for mentions.";
+const NO_READ_MENTIONS_NOTICE = "Mentions and answers: list_notifications when a result has unreadNotifications.";
 
 /**
  * Qualifiers in the last sentence: "changes a note's content or references" excludes `create_note`
@@ -64,11 +70,12 @@ const COMMENTS_READ_ONLY = "Comments: read_comments; poll list_notifications for
  * note, people's changes counted too). Changes people make in the web app aren't writes of this
  * credential and aren't listed for undo. Copy writes content and references into a new note without a
  * record, which `COPY_NOTE_DESCRIPTION` states. The no-collab forms leave this out: the edits list and
- * revert routes are registered only with collab.
+ * revert routes are registered only with collab. "With notes:write" is the short form of a separate scope sentence, which no longer
+ * fits beside the unread-notice line of a token.
  */
 const WRITE_INSTRUCTIONS =
-  "Writing needs the notes:write scope. edit_note changes one note (six ops; all but append " +
-  "need `if_match`, the fingerprint of what you replace) and create_note makes a new one. " +
+  "With notes:write, edit_note edits a note (six ops; all but append " +
+  "need `if_match`, the fingerprint of what you replace) and create_note makes one. " +
   "A successful write that changes a note's content or references is recorded, and can usually be undone.";
 
 /** Read-write form goes after WRITE; the read-only form goes before READ_ONLY and must not mention write-back. */
@@ -88,14 +95,17 @@ const NO_READ_BASE = `Knotebook notes over MCP. Reading a note section by sectio
 Headings and titles are cut at 200 characters as written in JSON. Notes you can see include ones shared with you and your groups' notes: each
 result carries \`owner\` and \`role\` so you can tell whose content you are reading.
 Only list_trash lists notes in the trash.
-${FOLDERS_AND_REFERENCES} Poll list_notifications for mentions.`;
+${FOLDERS_AND_REFERENCES}`;
 const NO_READ_WRITE = "Writing needs the notes:write scope. create_note makes a new note without content.";
 
-/** `canRead` is whether the collab-backed read tools are registered. */
-export function mcpInstructions(canWrite: boolean, openNotesAsFiles: boolean, canRead: boolean): string {
-  if (!canRead) return `${NO_READ_BASE} ${canWrite ? NO_READ_WRITE : READ_ONLY_INSTRUCTIONS}`;
+/** `canRead` is whether the collab-backed read tools are registered; `unreadNotice`, whether tool results carry the unread notice (an agent's credential). */
+export function mcpInstructions(canWrite: boolean, openNotesAsFiles: boolean, canRead: boolean, unreadNotice = false): string {
+  if (!canRead) {
+    return `${NO_READ_BASE} ${unreadNotice ? NO_READ_MENTIONS_NOTICE : NO_READ_MENTIONS_POLL} ${canWrite ? NO_READ_WRITE : READ_ONLY_INSTRUCTIONS}`;
+  }
   const tail = canWrite
     ? openNotesAsFiles ? `${WRITE_INSTRUCTIONS} ${FILES_HINT_WRITE}` : WRITE_INSTRUCTIONS
     : openNotesAsFiles ? `${FILES_HINT_READ_ONLY} ${READ_ONLY_INSTRUCTIONS}` : READ_ONLY_INSTRUCTIONS;
-  return `${BASE_INSTRUCTIONS} ${canWrite ? COMMENTS_WRITE : COMMENTS_READ_ONLY} ${tail}`;
+  const comments = `Comments: ${canWrite ? "read_comments, post_comment" : "read_comments"}; ${unreadNotice ? MENTIONS_NOTICE : MENTIONS_POLL}`;
+  return `${BASE_INSTRUCTIONS} ${comments} ${tail}`;
 }

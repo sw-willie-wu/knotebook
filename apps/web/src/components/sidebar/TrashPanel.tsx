@@ -357,6 +357,7 @@ export function TrashPanel() {
       case "newPersonalNote":
       case "newGroup":
       case "newFolder":
+      case "newChat":
         return null;
       default: {
         const exhaustive: never = action;

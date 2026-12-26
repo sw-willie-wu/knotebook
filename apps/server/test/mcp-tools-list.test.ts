@@ -16,7 +16,7 @@ import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { SESSION_COOKIE, type TokenScope } from "@knotebook/shared";
 import { CREATE_KNOWLEDGE_SENTENCE, EDIT_TAG_SENTENCE, READ_SECTION_KNOWLEDGE_SENTENCE, WRITE_KNOWLEDGE_SENTENCE } from "../src/mcp/knowledge-strings.js";
 import { COPY_GROUP_ID_DESCRIBE, COPY_GROUP_ID_DESCRIBE_NO_MOVE, COPY_NOTE_DESCRIPTION, COPY_NOTE_DESCRIPTION_NO_MOVE } from "../src/mcp/tools/copy-note.js";
-import { buildCollabTestApp, buildTestApp } from "./helpers.js";
+import { buildCollabTestApp, buildTestApp, testConfig } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf } from "./group-helpers.js";
 import { INITIALIZE, mcpPost, rpc } from "./mcp-helpers.js";
@@ -643,5 +643,42 @@ describe("#241: every tool rejects unknown keys (wire level; the structure side 
     const bare = (await mcpPost(ctx.app, rpc("tools/call", { name: "list_notes" }), { token })).json().result;
     expect(bare.isError).toBe(true);
     expect(bare.content[0].text).toContain("Required");
+  });
+});
+
+// A configured site adds read_note_attachment right after read_note_image, outside the collab gate; nothing else changes.
+describe("tools/list with the extractor configured", () => {
+  const extractor = { url: new URL("http://127.0.0.1:9"), secret: "s".repeat(40) };
+  const withAttachment = (names: string[]) => names.flatMap(n => (n === "read_note_image" ? [n, "read_note_attachment"] : [n]));
+
+  it("read-write-move-delete credential: twenty-nine tools in the unconfigured order plus read_note_attachment; read-only: fourteen", async () => {
+    const ctx = await buildCollabTestApp({ config: { ...testConfig, extractor } });
+    const owner = await ctx.createUser({ email: `o-${randomUUID()}@example.com`, password: PASSWORD });
+    const { token } = await seedTokenForUser(ctx.db, owner.id, RWMD);
+    expect(await toolNames(ctx.app, token, { sort: false })).toEqual(withAttachment(RWMD_TOOLS_IN_ORDER));
+    const { token: ro } = await seedTokenForUser(ctx.db, owner.id, "notes:read");
+    expect(await toolNames(ctx.app, ro)).toEqual([...DB_ONLY_TOOLS, "read_note_attachment", ...LIVE_DOC_TOOLS, ...TOKEN_ONLY_TOOLS, ...BULK_TOOLS].sort());
+    const session = await mcpPost(ctx.app, rpc("tools/list"), { cookie: await sessionCookie(owner.id) });
+    expect((session.json().result.tools as { name: string }[]).map(t => t.name)).toContain("read_note_attachment");
+  });
+
+  it("without collab it is the only addition: read-write credential has the DB-only tools plus read_note_attachment", async () => {
+    const { app, db } = await buildTestApp({ config: { ...testConfig, extractor } });
+    const userId = await seedUser(db);
+    const { token } = await seedTokenForUser(db, userId, "notes:read notes:write");
+    expect(await toolNames(app, token)).toEqual(
+      ["copy_note", "create_note", ...FOLDER_WRITE_TOOLS, ...REFERENCE_WRITE_TOOLS, ...DB_ONLY_TOOLS, "read_note_attachment", ...TOKEN_ONLY_TOOLS].sort()
+    );
+  });
+
+  it("read_note_attachment goes through runTool() and has no annotations", async () => {
+    const seen: string[] = [];
+    const ctx = await buildCollabTestApp({ config: { ...testConfig, extractor }, mcpTestHooks: { beforeTool: name => void seen.push(name) } });
+    const owner = await ctx.createUser({ email: `o-${randomUUID()}@example.com`, password: PASSWORD });
+    const { token } = await seedTokenForUser(ctx.db, owner.id, "notes:read");
+    await mcpPost(ctx.app, rpc("tools/call", { name: "read_note_attachment", arguments: { note_id: randomUUID(), upload_id: randomUUID() } }), { token });
+    expect(seen).toEqual(["read_note_attachment"]);
+    const tools = (await mcpPost(ctx.app, rpc("tools/list"), { token })).json().result.tools as { name: string }[];
+    expect("annotations" in tools.find(t => t.name === "read_note_attachment")!).toBe(false);
   });
 });

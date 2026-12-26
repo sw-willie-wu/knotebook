@@ -1,0 +1,20 @@
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":"I need respond now","reasoning_content":"I need respond now"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" using","reasoning_content":" using"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"reasoning":" only tool","reasoning_content":" only tool"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":" — note content not"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":" read; no sections"}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{"content":" read."}}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"model":"recorded-model-b","choices":[{"index":0,"delta":{}}],"usage":{"completion_tokens":0,"prompt_tokens":0,"total_tokens":0,"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

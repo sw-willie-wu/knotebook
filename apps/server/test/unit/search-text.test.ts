@@ -1,4 +1,5 @@
 /** #93: full-text index extractor. Pure functions, no DB. */
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { YDOC_FRAGMENT, sectionize } from "@knotebook/shared";
@@ -7,7 +8,9 @@ import {
   SEARCH_INDEX_NOTE_MAX,
   SEARCH_INDEX_SECTIONS_MAX,
   extractSearchSections,
+  remapSearchExtractUploads,
   searchContentHash,
+  type SearchExtract,
 } from "../../src/notes/search-text.js";
 import { frag, searchDoc, type Blk } from "../search-doc.js";
 import { EditingRuntime } from "../../src/notes/editing/runtime.js";
@@ -25,10 +28,14 @@ async function editorDoc(blocks: Array<Record<string, unknown>>): Promise<Y.Doc>
   }
   return doc;
 }
-// golden values captured by running the code before topLevelBlocks was changed
-// Hash of the same rows under the previous extractor version: the rows of a document without math did not change, only the version in the hash did.
+const GOLDEN_HASH = "ff6b1d9b711fe01ab9892de446c22fde24890316b8dd40b7af1dc29f4bfe97aa";
+// Captured by running the code before topLevelBlocks was changed, under extractor versions 2 and 3, in the hash format from before upload ids were hashed,
+// and under version 4 in the current format: matching them proves the rows of this document have not changed since.
 const GOLDEN_HASH_V2 = "01dbcb87f9d4075de27636b598be9980503470e31176ba28a45069a7cad984d6";
-const GOLDEN_HASH = "5a0c067f57ee59e2fdfa470667c22796c45198e12075de3cfefd9fccd2e7d23d";
+const GOLDEN_HASH_V3 = "5a0c067f57ee59e2fdfa470667c22796c45198e12075de3cfefd9fccd2e7d23d";
+const GOLDEN_HASH_V4 = "f33e66a7a6663bc8e6de35a58222139463b3ece7c3652d000d75c81115d370c2";
+const hashWithoutUploads = (version: number, ex: SearchExtract): string =>
+  createHash("sha256").update(JSON.stringify([version, ex.capped, ex.rows.map(r => [r.sectionId, r.ord, r.heading, r.body])])).digest("hex");
 const colRow = (id: string, cols: Array<Array<Record<string, unknown>>>) => ({
   id,
   type: "columnList",
@@ -50,7 +57,9 @@ describe("columns (top-level unit expansion)", () => {
     ]);
     const ex = extractSearchSections(frag(doc));
     expect(ex.contentHash).toBe(GOLDEN_HASH);
-    expect(searchContentHash(2, ex.rows, ex.capped)).toBe(GOLDEN_HASH_V2);
+    expect(searchContentHash(4, ex.rows, ex.capped, ex.uploadIds)).toBe(GOLDEN_HASH_V4);
+    expect(hashWithoutUploads(3, ex)).toBe(GOLDEN_HASH_V3);
+    expect(hashWithoutUploads(2, ex)).toBe(GOLDEN_HASH_V2);
   });
 
   it("both column texts of a row go into _top's body; a heading inside a column is in the body too, not a separate section", async () => {
@@ -137,8 +146,8 @@ describe("traversal rules", () => {
     expect(bodyOf([{ id: "p", inline: ["see ", { wikilink: "Roadmap", label: "" }, " now"] }], "_top")).toBe("see Roadmap now");
     expect(bodyOf([{ id: "p", inline: ["x", { wikilink: 42 }] }], "_top")).toBe("x");
   });
-  it("SEARCH_EXTRACTOR_VERSION is 3 (math blocks are indexed, so the startup backfill rebuilds existing indexes)", () => {
-    expect(SEARCH_EXTRACTOR_VERSION).toBe(3);
+  it("SEARCH_EXTRACTOR_VERSION is 5 (frame blocks are indexed and the linked upload ids are hashed, so the startup backfill rebuilds existing indexes)", () => {
+    expect(SEARCH_EXTRACTOR_VERSION).toBe(5);
   });
   it("wikilink children (XmlText) are not expanded: only snapshotTitle is output", () => {
     const doc = searchDoc([{ id: "p", inline: ["a", { wikilink: "T" }, "b"] }]);
@@ -163,6 +172,18 @@ describe("traversal rules", () => {
   it("a math block with an empty or non-string tex adds nothing", () => {
     expect(bodyOf([{ id: "p", text: "a" }, { id: "t", type: "math", attrs: { tex: "" } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
     expect(bodyOf([{ id: "p", text: "a" }, { id: "t", type: "math", attrs: { tex: 5 } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
+  });
+  it("frame html is indexed", () => {
+    const b: Blk[] = [
+      { id: "p", text: "before" },
+      { id: "f", type: "frame", attrs: { html: "<p>FRAMEX</p>", height: 300 } },
+      { id: "q", text: "after" },
+    ];
+    expect(bodyOf(b, "_top")).toBe("before\n<p>FRAMEX</p>\nafter");
+  });
+  it("non-string frame html indexes as empty", () => {
+    expect(bodyOf([{ id: "p", text: "a" }, { id: "f", type: "frame", attrs: { html: 5 } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
+    expect(bodyOf([{ id: "p", text: "a" }, { id: "f", type: "frame", attrs: { html: "" } }, { id: "q", text: "b" }], "_top")).toBe("a\nb");
   });
   it("a mermaid code property goes into the body; codeBlock text goes in; an image's caption/url do not", () => {
     const b: Blk[] = [
@@ -302,8 +323,8 @@ describe("hashing", () => {
   it("changing the extractor version -> different; the extractorVersion column equals the constant", () => {
     const ex = extractSearchSections(frag(searchDoc(b)));
     expect(ex.extractorVersion).toBe(SEARCH_EXTRACTOR_VERSION);
-    expect(searchContentHash(SEARCH_EXTRACTOR_VERSION, ex.rows, ex.capped)).toBe(ex.contentHash);
-    expect(searchContentHash(SEARCH_EXTRACTOR_VERSION + 1, ex.rows, ex.capped)).not.toBe(ex.contentHash);
+    expect(searchContentHash(SEARCH_EXTRACTOR_VERSION, ex.rows, ex.capped, ex.uploadIds)).toBe(ex.contentHash);
+    expect(searchContentHash(SEARCH_EXTRACTOR_VERSION + 1, ex.rows, ex.capped, ex.uploadIds)).not.toBe(ex.contentHash);
   });
   it("same rows, only capped differs -> different hash (2000 -> 2001 sections; empty note -> one with an empty-id container)", () => {
     const heads = (n: number): Blk[] => Array.from({ length: n }, (_, i) => ({ id: `h${i}`, type: "heading", text: `h${i}` }));
@@ -318,4 +339,75 @@ describe("hashing", () => {
     expect([empty.capped, badId.capped]).toEqual([false, true]);
     expect(badId.contentHash).not.toBe(empty.contentHash);
   }, { timeout: 120_000 });
+});
+
+describe("upload ids", () => {
+  const U1 = "1a1a1a1a-1111-4111-8111-111111111111";
+  const U2 = "2b2b2b2b-2222-4222-8222-222222222222";
+  const U3 = "3c3c3c3c-3333-4333-8333-333333333333";
+  const U4 = "4d4d4d4d-4444-4444-8444-444444444444";
+  const N0 = "0e0e0e0e-0000-4000-8000-000000000000";
+  const file = (id: string, url: unknown): Blk => ({ id, type: "file", attrs: { url } });
+  const extractOf = (b: Blk[]) => extractSearchSections(frag(searchDoc(b)));
+
+  it("uploadIds collects exact /api/uploads/<uuid> urls, lowercased, deduped and sorted", () => {
+    const doc = searchDoc([
+      { id: "p", text: "text" },
+      file("a", `/api/uploads/${U2}`),
+      file("b", `/api/uploads/${U1.toUpperCase()}`),
+      file("c", `/api/uploads/${U2}`),
+      file("d", `/api/uploads/${U3}?x`),
+      file("e", `https://host/api/uploads/${U4}`),
+      file("f", 42),
+    ]);
+    const nested = new Y.XmlElement("image");
+    nested.setAttribute("url", `/api/uploads/${U4}`);
+    ((frag(doc).get(0) as Y.XmlElement).get(0) as Y.XmlElement).insert(0, [nested]);
+    expect(extractSearchSections(frag(doc)).uploadIds).toEqual([U1, U2, U4]);
+  });
+
+  it("uploadIds are collected even when the note is not indexed", () => {
+    const ex = extractOf([{ id: "", text: "x" }, file("f", `/api/uploads/${U1}`)]);
+    expect(ex.rows).toEqual([]);
+    expect(ex.capped).toBe(true);
+    expect(ex.uploadIds).toEqual([U1]);
+  });
+
+  it("uploadIds are collected past the note text cap", () => {
+    const ex = extractOf([
+      { id: "p", text: "a".repeat(SEARCH_INDEX_NOTE_MAX) },
+      { id: "h", type: "heading", text: "after the cap" },
+      file("f", `/api/uploads/${U1}`),
+    ]);
+    expect(ex.rows.map(r => r.sectionId)).toEqual(["_top"]);
+    expect(ex.capped).toBe(true);
+    expect(ex.uploadIds).toEqual([U1]);
+  });
+
+  it("an upload url inside a frame's html is searchable text but not a linked upload", () => {
+    const html = `<img src="/api/uploads/${U1}">`;
+    const ex = extractOf([{ id: "p", text: "a" }, { id: "f", type: "frame", attrs: { html } }]);
+    expect(ex.rows.map(r => r.body)).toEqual([`a\n${html}`]);
+    expect(ex.uploadIds).toEqual([]);
+    expect(extractOf([{ id: "f", type: "frame", attrs: { html: `/api/uploads/${U1}` } }]).uploadIds).toEqual([]);
+  });
+
+  it("hash changes when only uploadIds change", () => {
+    const plain = extractOf([{ id: "p", text: "same" }]);
+    const withFile = extractOf([{ id: "p", text: "same" }, file("f", `/api/uploads/${U1}`)]);
+    expect(withFile.rows).toEqual(plain.rows);
+    expect(withFile.capped).toBe(plain.capped);
+    expect(withFile.contentHash).not.toBe(plain.contentHash);
+  });
+
+  it("remapSearchExtractUploads maps known ids, keeps foreign ones, re-sorts and rehashes", () => {
+    const blocks = (a: string, b: string): Blk[] => [{ id: "p", text: "body" }, file("f", `/api/uploads/${a}`), file("g", `/api/uploads/${b}`)];
+    const before = extractOf(blocks(U1, U2));
+    const snapshot = structuredClone(before);
+    const after = remapSearchExtractUploads(before, new Map([[U2, N0]]));
+    expect(after.uploadIds).toEqual([N0, U1]);
+    expect(after.contentHash).toBe(extractOf(blocks(U1, N0)).contentHash);
+    expect(after.rows).toEqual(before.rows);
+    expect(before).toEqual(snapshot);
+  });
 });

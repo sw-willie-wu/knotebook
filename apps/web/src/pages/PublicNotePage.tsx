@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Presentation } from "@/components/ui/icons";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
 import { exitOwnedFullscreen } from "@/present/fullscreen";
-import { LazyPresentation } from "@/present/lazy";
+import { LazyPresentation, preloadPresentation } from "@/present/lazy";
 import { PresentationErrorBoundary, PresentationShell, type PresentationShellStatus } from "@/present/PresentationShell";
 import { exitFullscreenIfLeftPresentation, isPresentingSearch, searchWithoutPresent } from "@/present/present-url";
 import { usePresentEntry } from "@/present/usePresentEntry";
@@ -158,7 +158,7 @@ export default function PublicNotePage() {
             point of the link: the way from a shared page to the product. */}
         <header className="flex items-center gap-3 border-b border-border px-5 py-3">
           <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{data.title}</h1>
-          <Button type="button" variant="ghost" size="sm" className={cn("shrink-0", HEADER_ICON_HIT)} onClick={presentHere}>
+          <Button type="button" variant="ghost" size="sm" className={cn("shrink-0", HEADER_ICON_HIT)} onClick={presentHere} onPointerEnter={preloadPresentation} onFocus={preloadPresentation}>
             <Presentation className="h-4 w-4" />
             <span className="max-sm:sr-only">{t("note.menu.present")}</span>
           </Button>

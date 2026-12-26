@@ -10,18 +10,25 @@ import {
   type AdminAiActionDto,
   type AdminAiModelDto,
   type AdminAiProviderDto,
+  type AiChatSettingsDto,
+  type ToolCheckResult,
 } from "@knotebook/shared";
 import { sendError } from "../http/errors.js";
 import type { Db } from "../db/index.js";
 import type { AppConfig } from "../config.js";
-import { aiActions, aiModels, aiProviders } from "../db/schema.js";
+import { aiActions, aiModels, aiProviders, siteSettings } from "../db/schema.js";
 import { AiKeyDecryptError, decryptApiKey, encryptApiKey, type EncryptedApiKey } from "../ai/crypto.js";
-import type { AiRuntime } from "../ai/runtime.js";
+import type { AiProviderRow, AiRuntime } from "../ai/runtime.js";
+import { runToolCheck, ToolCheckFailed, toolCheckFingerprint, toolCheckState } from "../ai/chat/tool-check.js";
+import { readErrorBody } from "../ai/upstream.js";
 import { isForeignKeyViolation, isUniqueViolation } from "../db/pg-errors.js";
 import { UUID_RE } from "../notes/service.js";
 import { safeTarget } from "../lib/safe-target.js";
 import { redactDbError } from "../lib/redact-db-error.js";
 import { fetchErrorSummary, urlHasCredentials } from "../lib/fetch-error-summary.js";
+import { sendInvalidBody } from "../auth/admin-provider-input.js";
+import { NOTIFICATION_RETENTION_RANGE_MESSAGE, SITE_SETTINGS_MISSING_MESSAGE, updateAiChatSettingsInTx } from "../auth/tx/admin-site-settings.js";
+import { TxAbort } from "../http/tx-abort.js";
 
 export interface AdminAiRouteDeps {
   db: Db;
@@ -31,6 +38,20 @@ export interface AdminAiRouteDeps {
 
 
 const providerTypeEnum = z.enum(["openai_compatible", "anthropic"]);
+
+// The same range and message as notification retention.
+const chatSettingsPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    retentionDays: z
+      .number()
+      .int()
+      .refine(n => n >= 1 && n <= 3650, NOTIFICATION_RETENTION_RANGE_MESSAGE)
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .refine(b => b.enabled !== undefined || b.retentionDays !== undefined, "Give at least one setting to change.");
 
 // No credentials in the base URL (user:pass@host, and also user@host): Node fetch rejects them anyway and baseUrl is plaintext (DB, GET, logs); use the
 // API key field. Checked via URL username/password, not string matching.
@@ -72,7 +93,7 @@ const patchProviderSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
-// `hasKey` is computed in SQL so the ciphertext never enters Node memory (stronger than omitting it at serialization). No response may contain api_key_encrypted/ct/iv/tag/keyId.
+// `hasKey` is computed in SQL so the provider list never loads the ciphertext into Node memory (stronger than omitting it at serialization). The model list does load it, only to compute the check fingerprint: it isn't decrypted and never enters a response. No response may contain api_key_encrypted/ct/iv/tag/keyId.
 const providerListColumns = {
   id: aiProviders.id,
   name: aiProviders.name,
@@ -127,7 +148,10 @@ const patchModelSchema = z.object({
 
 type AiModelRow = typeof aiModels.$inferSelect;
 
-function toModelDto(row: AiModelRow): AdminAiModelDto {
+const MODEL_NOT_FOUND_MESSAGE = "No AI model with that id.";
+const KEY_UNREADABLE_MESSAGE = "This provider's API key can't be read. Enter the API key again in the admin settings.";
+
+function toModelDto(row: AiModelRow, provider: AiProviderRow | undefined): AdminAiModelDto {
   return {
     id: row.id,
     providerId: row.providerId,
@@ -137,7 +161,13 @@ function toModelDto(row: AiModelRow): AdminAiModelDto {
     isDefault: row.isDefault,
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
+    toolCheck: toolCheckState(row, provider),
   };
+}
+
+async function providerRow(db: Db, id: string): Promise<AiProviderRow | undefined> {
+  const [row] = await db.select().from(aiProviders).where(eq(aiProviders.id, id)).limit(1);
+  return row;
 }
 
 
@@ -323,12 +353,12 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       if (!UUID_RE.test(rawId)) return sendError(reply, 404, "not_found", "No AI provider with that id.");
       const id = rawId.toLowerCase();
 
-      // The one place that selects the ciphertext: the test needs the plaintext key. It never appears in a response.
+      // Selects the ciphertext because the test needs the plaintext key. It never appears in a response.
       const [row] = await deps.db.select().from(aiProviders).where(eq(aiProviders.id, id)).limit(1);
       if (!row) return sendError(reply, 404, "not_found", "No AI provider with that id.");
 
       if (deps.runtime.degraded.has(id)) {
-        return sendError(reply, 503, "provider_unavailable", "This provider's API key can't be read. Enter the API key again in the admin settings.");
+        return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
       }
 
       let apiKey: string | undefined;
@@ -338,7 +368,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
         } catch (err) {
           if (!(err instanceof AiKeyDecryptError)) throw err;
           deps.runtime.degraded.add(id);
-          return sendError(reply, 503, "provider_unavailable", "This provider's API key can't be read. Enter the API key again in the admin settings.");
+          return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
         }
       }
 
@@ -354,8 +384,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000), redirect: "manual" });
         if (!res.ok) {
           // Logged only (may hold key fragments), cut to 2 KiB so a hostile upstream can't flood the log.
-          const bodyText = await res.text();
-          const truncatedBody = bodyText.length > 2048 ? `${bodyText.slice(0, 2048)}...(truncated)` : bodyText;
+          const truncatedBody = await readErrorBody(res);
           request.log.warn({ providerId: id, status: res.status, body: truncatedBody }, "AI provider 測試連線失敗（上游非 2xx）");
           return sendError(reply, 502, "upstream_error", "The AI provider returned an error.");
         }
@@ -372,8 +401,12 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
 
 
     app.get("/api/admin/ai/models", { preHandler: app.requireAdmin }, async () => {
-      const rows = await deps.db.select().from(aiModels).orderBy(asc(aiModels.createdAt), asc(aiModels.id));
-      return { models: rows.map(toModelDto) };
+      const [rows, providers] = await Promise.all([
+        deps.db.select().from(aiModels).orderBy(asc(aiModels.createdAt), asc(aiModels.id)),
+        deps.db.select().from(aiProviders),
+      ]);
+      const providerById = new Map(providers.map(p => [p.id, p]));
+      return { models: rows.map(row => toModelDto(row, providerById.get(row.providerId))) };
     });
 
     app.post("/api/admin/ai/models", { preHandler: app.requireAdmin }, async (request, reply) => {
@@ -393,7 +426,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
             .returning();
           return inserted;
         });
-        return reply.code(201).send(toModelDto(row));
+        return reply.code(201).send(toModelDto(row, await providerRow(deps.db, row.providerId)));
       } catch (err) {
         if (isUniqueViolation(err)) return sendError(reply, 409, "model_taken", "This provider already has that model.");
         if (isForeignKeyViolation(err)) return sendError(reply, 400, "invalid_body", "The given provider doesn't exist.");
@@ -403,7 +436,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
 
     app.patch("/api/admin/ai/models/:id", { preHandler: app.requireAdmin }, async (request, reply) => {
       const { id: rawId } = request.params as { id: string };
-      if (!UUID_RE.test(rawId)) return sendError(reply, 404, "not_found", "No AI model with that id.");
+      if (!UUID_RE.test(rawId)) return sendError(reply, 404, "not_found", MODEL_NOT_FOUND_MESSAGE);
       const id = rawId.toLowerCase();
 
       const parsed = patchModelSchema.safeParse(request.body);
@@ -432,8 +465,8 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
           }
           return updated;
         });
-        if (!row) return sendError(reply, 404, "not_found", "No AI model with that id.");
-        return reply.send(toModelDto(row));
+        if (!row) return sendError(reply, 404, "not_found", MODEL_NOT_FOUND_MESSAGE);
+        return reply.send(toModelDto(row, await providerRow(deps.db, row.providerId)));
       } catch (err) {
         if (isUniqueViolation(err)) return sendError(reply, 409, "model_taken", "This provider already has that model.");
         if (isForeignKeyViolation(err)) return sendError(reply, 400, "invalid_body", "The given provider doesn't exist.");
@@ -443,12 +476,55 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
 
     app.delete("/api/admin/ai/models/:id", { preHandler: app.requireAdmin }, async (request, reply) => {
       const { id: rawId } = request.params as { id: string };
-      if (!UUID_RE.test(rawId)) return sendError(reply, 404, "not_found", "No AI model with that id.");
+      if (!UUID_RE.test(rawId)) return sendError(reply, 404, "not_found", MODEL_NOT_FOUND_MESSAGE);
       const id = rawId.toLowerCase();
 
       const [deleted] = await deps.db.delete(aiModels).where(eq(aiModels.id, id)).returning({ id: aiModels.id });
-      if (!deleted) return sendError(reply, 404, "not_found", "No AI model with that id.");
+      if (!deleted) return sendError(reply, 404, "not_found", MODEL_NOT_FOUND_MESSAGE);
       return reply.code(204).send();
+    });
+
+    app.post("/api/admin/ai/models/:id/tool-check", { preHandler: app.requireAdmin }, async (request, reply) => {
+      const { id: rawId } = request.params as { id: string };
+      if (!UUID_RE.test(rawId)) return sendError(reply, 404, "not_found", MODEL_NOT_FOUND_MESSAGE);
+      const id = rawId.toLowerCase();
+      const [row] = await deps.db
+        .select({ model: aiModels, provider: aiProviders })
+        .from(aiModels)
+        .innerJoin(aiProviders, eq(aiProviders.id, aiModels.providerId))
+        .where(eq(aiModels.id, id))
+        .limit(1);
+      if (!row) return sendError(reply, 404, "not_found", MODEL_NOT_FOUND_MESSAGE);
+      if (row.provider.type !== "openai_compatible") return sendError(reply, 400, "invalid_body", "Chat works only with OpenAI-compatible providers.");
+      if (deps.runtime.degraded.has(row.provider.id)) return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
+      let apiKey: string | undefined;
+      if (row.provider.apiKeyEncrypted !== null) {
+        try {
+          apiKey = decryptApiKey(deps.config.appSecret, row.provider.apiKeyEncrypted, row.provider.id);
+        } catch (err) {
+          if (!(err instanceof AiKeyDecryptError)) throw err;
+          deps.runtime.degraded.add(row.provider.id);
+          return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
+        }
+      }
+      let result: ToolCheckResult;
+      try {
+        result = await runToolCheck({
+          baseUrl: row.provider.baseUrl, apiKey, model: row.model.modelId,
+          onRefused: (step, body) => request.log.warn({ providerId: row.provider.id, aiModelId: id, step, status: 400, body }, "AI chat capability check: the provider refused the request"),
+        });
+      } catch (err) {
+        if (!(err instanceof ToolCheckFailed)) throw err;
+        request.log.warn(
+          { providerId: row.provider.id, aiModelId: id, status: err.status, body: err.upstreamBody, target: safeTarget(row.provider.baseUrl), urlHasCredentials: urlHasCredentials(row.provider.baseUrl), ...fetchErrorSummary(err.cause) },
+          "AI chat capability check failed"
+        );
+        return sendError(reply, 502, "upstream_error", err.status === 401 || err.status === 403 ? "The AI provider rejected the API key." : "The AI provider returned an error, or couldn't be reached.");
+      }
+      const checkedAt = new Date();
+      // The fingerprint of the row the check used: an edit made while it ran makes this result stale at once.
+      await deps.db.update(aiModels).set({ toolCheck: result, toolCheckAt: checkedAt, toolCheckFingerprint: toolCheckFingerprint(row.provider, row.model) }).where(eq(aiModels.id, id));
+      return reply.send({ result, checkedAt: checkedAt.toISOString() });
     });
 
 
@@ -536,6 +612,36 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       const [deleted] = await deps.db.delete(aiActions).where(eq(aiActions.id, id)).returning({ id: aiActions.id });
       if (!deleted) return sendError(reply, 404, "not_found", "No AI action with that id.");
       return reply.code(204).send();
+    });
+
+    app.get("/api/admin/ai/chat/settings", { preHandler: app.requireAdmin }, async (request, reply) => {
+      const [row] = await deps.db
+        .select({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays })
+        .from(siteSettings)
+        .where(eq(siteSettings.singleton, true))
+        .limit(1);
+      if (!row) {
+        request.log.error({ table: "site_settings" }, SITE_SETTINGS_MISSING_MESSAGE);
+        return sendError(reply, 500, "internal", "Internal server error.");
+      }
+      return reply.send(row satisfies AiChatSettingsDto);
+    });
+
+    app.patch("/api/admin/ai/chat/settings", { preHandler: app.requireAdmin }, async (request, reply) => {
+      const parsed = chatSettingsPatchSchema.safeParse(request.body);
+      if (!parsed.success) return sendInvalidBody(reply, parsed.error);
+      const input = parsed.data;
+      let result: AiChatSettingsDto;
+      try {
+        result = await deps.db.transaction(tx => updateAiChatSettingsInTx(tx, input));
+      } catch (err) {
+        if (err instanceof TxAbort) {
+          if (err.status === 500) request.log.error({ table: "site_settings" }, err.message);
+          return sendError(reply, err.status, err.errCode, err.message);
+        }
+        throw err;
+      }
+      return reply.send(result);
     });
   };
 }

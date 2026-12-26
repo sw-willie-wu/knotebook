@@ -11,8 +11,7 @@ import { useTrash } from "@/api/trash";
 import { isTerminal } from "@/collab/connection";
 import { useNotePageControls } from "@/lib/note-page-controls";
 import { showTrashedToast } from "@/lib/trash-undo";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import { folderDeleteBody, folderDeleteFacts } from "./folder-delete";
 import { indexFolders } from "./folder-index";
@@ -95,36 +94,22 @@ export function FolderDeleteDialog({
   const title = facts.shared ? t("folderDialogs.removeTitle", { name: folder.name }) : t("folderDialogs.deleteTitle", { name: folder.name });
 
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next && busy) return;
-        onOpenChange(next);
+      onOpenChange={onOpenChange}
+      title={title}
+      description={body}
+      confirmLabel={facts.shared ? t("folderDialogs.remove") : t("folderDialogs.delete")}
+      variant="destructive"
+      pending={busy}
+      dismissOnOutside={false}
+      onConfirm={() => void handleConfirm()}
+      onCloseAutoFocus={(event) => {
+        const target = returnFocusRef?.current;
+        if (!target?.isConnected) return;
+        event.preventDefault();
+        target.focus();
       }}
-    >
-      <DialogContent
-        dismissOnOutside={false}
-        closeDisabled={busy}
-        onCloseAutoFocus={(event) => {
-          const target = returnFocusRef?.current;
-          if (!target?.isConnected) return;
-          event.preventDefault();
-          target.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{body}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
-            {t("home.cancel")}
-          </Button>
-          <Button type="button" variant="destructive" disabled={busy} onClick={() => void handleConfirm()}>
-            {facts.shared ? t("folderDialogs.remove") : t("folderDialogs.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    />
   );
 }

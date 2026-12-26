@@ -274,7 +274,7 @@ test.describe("selection AI (ai-stub /echo)", () => {
       const box = selectionAiBox(page);
       await expect(box).toBeVisible();
       await box.getByRole("button", { name: "Rewrite", exact: true }).click();
-      await expect(box.getByTestId("selection-ai-preview")).toContainText("Rewritten rule", { timeout: 15_000 });
+      await expect(page.getByTestId("selection-ai-preview")).toContainText("Rewritten rule", { timeout: 15_000 });
       await box.getByRole("button", { name: "Apply", exact: true }).click();
       await expect(box).toBeHidden();
 

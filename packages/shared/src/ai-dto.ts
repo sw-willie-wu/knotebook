@@ -13,6 +13,12 @@ export interface AiActionDto {
   kind: AiActionKind;
 }
 
+export interface PersonalAiActionDto {
+  id: string;
+  name: string;
+  instruction: string;
+}
+
 export interface AdminAiProviderDto {
   id: string;
   name: string;
@@ -24,6 +30,8 @@ export interface AdminAiProviderDto {
   createdAt: string;
 }
 
+export type ToolCheckResult = "supported" | "unsupported" | "inconclusive";
+
 export interface AdminAiModelDto {
   id: string;
   providerId: string;
@@ -33,6 +41,7 @@ export interface AdminAiModelDto {
   isDefault: boolean;
   enabled: boolean;
   createdAt: string;
+  toolCheck: { result: ToolCheckResult; checkedAt: string; stale: boolean } | null;
 }
 
 export interface AdminAiActionDto {
@@ -47,3 +56,42 @@ export interface AdminAiActionDto {
   builtin: boolean;
   kind: AiActionKind;
 }
+
+export type ChatMessageStatus = "complete" | "stopped" | "error";
+export type ChatEndCode =
+  | "step_limit"
+  | "time_limit"
+  | "idle_timeout"
+  | "answer_limit"
+  | "upstream_length"
+  | "aborted"
+  | "upstream_error"
+  | "empty_answer"
+  | "provider_unavailable"
+  | "too_many_requests"
+  | "save_failed"
+  | "internal";
+export type ChatFailedReason = "not_found" | "too_many_requests" | "invalid_arguments" | "budget_exhausted" | "unknown_tool" | "internal" | "section_not_found";
+export type ChatToolDisplay =
+  | { kind: "conversation_references"; notes: number; files: number; links: number; inaccessible: number; more: boolean }
+  | { kind: "search"; query: string; count: number }
+  | { kind: "list"; count: number }
+  | { kind: "outline" | "section"; noteId: string; title: string }
+  | { kind: "sections"; noteId: string; title: string; count: number }
+  | { kind: "references"; noteId: string; title: string; notes: number; files: number; links: number; inaccessible: number; more: boolean }
+  | { kind: "attachment"; noteId: string; title: string; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
+  | { kind: "reference_file"; noteId: string | null; title: string | null; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
+  | { kind: "failed"; reason: ChatFailedReason };
+
+export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", end: "end" } as const;
+export interface ChatConversationEvent { id: string; title: string | null; userMessageId: string }
+export interface ChatDeltaEvent { step: number; text: string }
+export interface ChatToolEvent { step: number; display: ChatToolDisplay }
+/** `messageId` is null only with `save_failed`, when no answer was stored. */
+export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode }
+export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number }
+export interface ChatConversationSummaryDto { id: string; title: string | null; updatedAt: string }
+/** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number }
+export interface ChatConversationDto { id: string; title: string | null; messages: ChatMessageDto[] }
+export interface AiChatSettingsDto { enabled: boolean; retentionDays: number | null }

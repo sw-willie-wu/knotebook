@@ -58,7 +58,7 @@ export const ERROR_CODES = [
   "too_many_blocks",
   // The generic 413 for a body over `bodyLimit` (app.ts clientErrorCode); uploads send `file_too_large` themselves.
   "content_too_large",
-  // Over 3,000 notes (TRANSFER_EXPORT_MAX_NOTES); sent before streaming starts.
+  // Over the notes-per-download limit (3,000 by default, `exportMaxNotes`); sent before streaming starts.
   "too_many_notes",
   "not_mergeable",
   "base_unavailable",
@@ -139,6 +139,8 @@ export const ERROR_CODES = [
   "tag_limit_reached",
   "tag_name_taken",
   "merge_same_tag",
+  "ai_action_limit",
+  "ai_action_name_taken",
   "invalid_knowledge",
   "knowledge_key_invalid",
   "knowledge_key_taken",
@@ -154,5 +156,17 @@ export const ERROR_CODES = [
   // Reverting an agent's reference change: `reference_gone` for an add whose reference row is already removed, `cannot_restore` for a removal whose target can't be added back.
   "reference_gone",
   "cannot_restore",
+  // Recognising scanned pages again needs the OCR mode on and an extractor image that reports OCR.
+  "ocr_unavailable",
+  // An attachment whose text is not (yet) available to read: still queued, failed, or of a type the extractor refuses.
+  "not_extracted",
+  "ai_chat_unavailable",
+  "chat_busy",
+  "conversation_full",
+  "conversation_limit",
+  "chat_reference_limit",
+  // Made by the web app, never sent by the server: a library item was created but adding it to the conversation failed.
+  "chat_reference_not_added",
+  "limit_relation",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

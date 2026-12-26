@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import "@/i18n/note-page-strings";
 import { NavigationType, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { canEditNoteTags, canonicalNotePath, type NoteDto, type Role } from "@knotebook/shared";
@@ -19,7 +20,7 @@ import {
   useRealNavigationType,
   withCanonicalizedFrom,
 } from "@/lib/real-location";
-import { NotePageControlsContext, type NotePageControls, type OpenEditsState } from "@/lib/note-page-controls";
+import { NotePageControlsContext, readOpenChat, type NotePageControls, type OpenEditsState, type OpenReferencesState } from "@/lib/note-page-controls";
 import { useRegisterNotePage } from "@/lib/note-page-bridge";
 import { useAppShellInert } from "@/lib/app-shell-inert";
 import { isOverlayOpen, useVersionsController, VersionsProvider } from "@/lib/versions-context";
@@ -27,11 +28,15 @@ import { CommentsProvider, useCommentsController } from "@/lib/comments-context"
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
 import { ReferencesProvider, useReferencesController } from "@/lib/references-context";
 import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
+import { useChatStatus } from "@/api/ai-chat-status";
+import { useChatHolder } from "@/lib/chat-holder";
+import { ChatPanelProvider, useChatPanelController } from "@/lib/chat-panel-context";
+import { ChatLazyBoundary } from "@/components/chat/ChatLazyBoundary";
 import { createLinkSync, type LinkSync } from "@/collab/link-sync";
 import type { CursorScroller } from "@/collab/cursor-scroll";
 import { useCollab } from "@/collab/useCollab";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
-import { useMemberBlockAnchor } from "@/hooks/useBlockAnchor";
+import { memberAnchorReady, useMemberBlockAnchor } from "@/hooks/useBlockAnchor";
 import { AiEditsDialog } from "@/components/AiEditsDialog";
 import { createPortal } from "react-dom";
 import { SidebarDrawerButton } from "@/components/AppShell";
@@ -78,6 +83,7 @@ const VersionsDialogs = lazy(() => import("@/components/versions/VersionsLazy").
 const VersionsSheet = preloadableLazy(() => import("@/components/versions/VersionsLazy").then((m) => m.VersionsSheet));
 const CommentsSheet = preloadableLazy(() => import("@/components/comments/CommentsLazy").then((m) => m.CommentsSheet));
 const ReferencesSheet = lazy(() => import("@/components/references/ReferencesLazy").then((m) => ({ default: m.ReferencesSheet })));
+const ChatNoteSheet = lazy(() => import("@/components/chat/ChatLazy").then((m) => ({ default: m.ChatNoteSheet })));
 
 const COMMENT_PARAM = "comment";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -394,16 +400,18 @@ export default function NotePage() {
   // ones, so those reach them through refs.
   const closeCommentsRef = useRef<() => void>(() => {});
   const closeReferencesRef = useRef<() => void>(() => {});
-  const closeCommentsAndReferences = useCallback(() => {
+  const closeChatRef = useRef<() => void>(() => {});
+  const closeOtherPanels = useCallback(() => {
     closeCommentsRef.current();
     closeReferencesRef.current();
+    closeChatRef.current();
   }, []);
   const versions = useVersionsController({
     noteId: noteId ?? null,
     enabled: versionsEnabled,
     // After a successful apply the whole note query group is invalidated (id key, legacy ref key, path resolve layer): exactly onDocUpdate.
     onApplied: onDocUpdate,
-    onOpen: closeCommentsAndReferences,
+    onOpen: closeOtherPanels,
   });
   // Anyone who can read the note, viewers included; not after the connection ended or while the tab is outdated.
   const commentsEnabled = note !== undefined && !stopsReconnect(state) && effectiveRole(state, note) !== "none";
@@ -414,6 +422,7 @@ export default function NotePage() {
     onOpen: () => {
       versions.close();
       closeReferencesRef.current();
+      closeChatRef.current();
     },
   });
   closeCommentsRef.current = comments.close;
@@ -423,9 +432,58 @@ export default function NotePage() {
     onOpen: () => {
       versions.close();
       comments.close();
+      closeChatRef.current();
     },
   });
   closeReferencesRef.current = references.close;
+  const chatUserId = useChatHolder().userId;
+  // The shell's chat status query, never fetched on mount (also not after a failure): the shell keeps it current, and opening a note must not add a request.
+  const chatStatus = useChatStatus(chatUserId, { refetchOnMount: false, retryOnMount: false });
+  const chatStatusKnown = chatStatus.data !== undefined || chatStatus.isError;
+  // While a status is being read (the first load, or the next account's after a switch) the last answer stands, so an open panel
+  // doesn't close just because the new account's status isn't back yet.
+  const lastChatOnRef = useRef(false);
+  if (chatStatusKnown) lastChatOnRef.current = chatStatus.data?.enabled === true;
+  const chatOn = lastChatOnRef.current;
+  const chat = useChatPanelController({
+    noteId: noteId ?? null,
+    noteTitle: note?.title ?? "",
+    enabled: chatOn && commentsEnabled,
+    userId: chatUserId,
+    onOpen: () => {
+      versions.close();
+      comments.close();
+      references.close();
+    },
+  });
+  closeChatRef.current = chat.close;
+  const openReferencesRequested = (location.state as Partial<OpenReferencesState> | null)?.openReferences === true;
+  const referencesEnabled = references.enabled;
+  const openReferencesPanel = references.open;
+  // Only this key is dropped: the convergence effect may already have put its own marker in the same state.
+  useEffect(() => {
+    if (!openReferencesRequested || !referencesEnabled) return;
+    openReferencesPanel();
+    const { openReferences: _requested, ...rest } = location.state as Record<string, unknown>;
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: Object.keys(rest).length === 0 ? null : rest },
+    );
+  }, [openReferencesRequested, referencesEnabled, openReferencesPanel, location.state, location.pathname, location.search, location.hash, navigate]);
+  // A link from a conversation names it: open it beside this note once, then drop the key so Back/Forward or a reload doesn't reopen it.
+  // Waits for the chat status and the note, since dropping the key earlier would lose the request.
+  const openChatRequested = readOpenChat(location.state);
+  const noteLoaded = note !== undefined;
+  const { enabled: chatEnabled, open: openChatPanel } = chat;
+  useEffect(() => {
+    if (openChatRequested === null || !chatStatusKnown || !noteLoaded) return;
+    if (!phone && chatEnabled) openChatPanel(openChatRequested);
+    const { openChat: _requested, ...rest } = location.state as Record<string, unknown>;
+    void navigate(
+      { pathname: location.pathname, search: location.search, hash: location.hash },
+      { replace: true, state: Object.keys(rest).length === 0 ? null : rest },
+    );
+  }, [openChatRequested, chatStatusKnown, noteLoaded, phone, chatEnabled, openChatPanel, location.state, location.pathname, location.search, location.hash, navigate]);
   const sheetOpen = versions.mode === "sheet" || comments.mode === "sheet";
   const bothPanels = versions.enabled && comments.enabled;
   useEffect(() => {
@@ -577,8 +635,8 @@ export default function NotePage() {
 
   // Only set once noteId is resolved. A sidebar delete of this note must share `leavingRef` (or it toasts "deleted" a second time); AI edit history opens this page's dialog without navigating.
   const controls = useMemo<NotePageControls | null>(
-    () => (noteId ? { noteId, state, leavingRef, openEdits } : null),
-    [noteId, state, openEdits],
+    () => (noteId ? { noteId, state, leavingRef, openEdits, openReferences: openReferencesPanel } : null),
+    [noteId, state, openEdits, openReferencesPanel],
   );
   // The sidebar lives outside the page (AppShellLayout): register this page's controls and anchor API with it; the shell is inert while presenting.
   useRegisterNotePage(controls, blockAnchor);
@@ -784,12 +842,14 @@ export default function NotePage() {
         widthItems={(control) => <NoteWidthMenuItems noteId={note.id} {...control} />}
         onOpenComments={comments.enabled ? () => comments.open() : undefined}
         onOpenReferences={references.enabled ? () => references.open() : undefined}
+        onOpenChat={chat.enabled ? () => chat.open() : undefined}
       />
     );
     body = (
       <VersionsProvider value={versions}>
       <CommentsProvider value={comments}>
       <ReferencesProvider value={references}>
+      <ChatPanelProvider value={chat}>
         <div className="flex min-h-0 flex-1 flex-col">
           <div
             className="flex min-h-0 flex-1"
@@ -800,6 +860,7 @@ export default function NotePage() {
               doc={doc}
               provider={provider}
               editable={editable}
+              synced={memberAnchorReady({ syncedFor, noteId })}
               mobileToolbar={phone && editable && editingFocus}
               fabClearance={phone && !(editable && editingFocus)}
               user={{ id: user.id, name: user.displayName }}
@@ -917,9 +978,15 @@ export default function NotePage() {
                 <ReferencesSheet returnFocusRef={noteMenuTriggerRef} />
               </ReferencesLazyBoundary>
             )}
+            {chat.mode === "sheet" && (
+              <ChatLazyBoundary resetKey={noteId!} errorClassName={VERSIONS_ERROR_FRAME.floating}>
+                <ChatNoteSheet noteId={noteId!} noteTitle={note.title} onClose={chat.close} returnFocusRef={noteMenuTriggerRef} />
+              </ChatLazyBoundary>
+            )}
           </div>
           {phone && !(editable && editingFocus) && <NoteBrowseBar note={note} />}
         </div>
+      </ChatPanelProvider>
       </ReferencesProvider>
       </CommentsProvider>
       </VersionsProvider>

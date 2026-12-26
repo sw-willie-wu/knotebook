@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { VERSION_DAYS_MAX, type NotificationSettingsDto, type TrashSettingsDto, type VersionSettingsDto } from "@knotebook/shared";
+import { VERSION_DAYS_MAX, type AiChatSettingsDto, type ContentSettingsDto, type FrameScriptsPolicy, type NotificationSettingsDto, type TrashSettingsDto, type VersionSettingsDto } from "@knotebook/shared";
 import type { Tx } from "../../db/tx.js";
 import { authProviders, siteSettings } from "../../db/schema.js";
 import { TxAbort } from "../../http/tx-abort.js";
@@ -110,6 +110,16 @@ export async function updateTrashSettingsInTx(tx: Tx, input: { retentionDays: nu
   return { retentionDays: input.retentionDays };
 }
 
+/** The route validates the value (CHECK `site_settings_frame_scripts_chk` is the backstop). */
+export async function updateFrameScriptsInTx(tx: Tx, input: { frameScripts: FrameScriptsPolicy }): Promise<ContentSettingsDto> {
+  await lockSiteSettingsInTx(tx);
+  await tx
+    .update(siteSettings)
+    .set({ frameScripts: input.frameScripts, updatedAt: sql`now()` })
+    .where(eq(siteSettings.singleton, true));
+  return { frameScripts: input.frameScripts };
+}
+
 export const NOTIFICATION_RETENTION_RANGE_MESSAGE = "Retention days must be a whole number from 1 to 3650, or null to never delete automatically.";
 
 /** The route validates the range (CHECK `site_settings_notification_retention_chk` is the backstop); `null` means never expire; only later cleanup rounds are affected. */
@@ -120,4 +130,19 @@ export async function updateNotificationSettingsInTx(tx: Tx, input: { retentionD
     .set({ notificationRetentionDays: input.retentionDays, updatedAt: sql`now()` })
     .where(eq(siteSettings.singleton, true));
   return { retentionDays: input.retentionDays };
+}
+
+/** The route validates the range (CHECK `site_settings_ai_chat_retention_chk` is the backstop); `null` keeps conversations forever; only later cleanup rounds are affected. */
+export async function updateAiChatSettingsInTx(tx: Tx, input: { enabled?: boolean; retentionDays?: number | null }): Promise<AiChatSettingsDto> {
+  await lockSiteSettingsInTx(tx);
+  const [row] = await tx
+    .update(siteSettings)
+    .set({
+      ...(input.enabled !== undefined ? { aiChatEnabled: input.enabled } : {}),
+      ...(input.retentionDays !== undefined ? { aiChatRetentionDays: input.retentionDays } : {}),
+      updatedAt: sql`now()`,
+    })
+    .where(eq(siteSettings.singleton, true))
+    .returning({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays });
+  return row!;
 }

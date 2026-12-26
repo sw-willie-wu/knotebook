@@ -15,7 +15,7 @@ function renderHome() {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
-        <SidebarDrawerContext.Provider value={{ setOpen: () => {} }}>
+        <SidebarDrawerContext.Provider value={{ setOpen: () => {}, dock: () => {} }}>
           <HomePage />
         </SidebarDrawerContext.Provider>
       </MemoryRouter>

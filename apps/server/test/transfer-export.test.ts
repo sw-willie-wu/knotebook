@@ -5,14 +5,8 @@ import { eq, sql } from "drizzle-orm";
 import { ERROR_CODES } from "@knotebook/shared";
 import { groupMembers, noteReferences, notes, transferBases, users } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
-import { EXPORT_BUSY_MESSAGE, RANGE_GONE_MESSAGE, TOO_MANY_NOTES_MESSAGE, exportRateLimitedMessage } from "../src/routes/transfer.js";
-import {
-  EXPORT_BUSY_RETRY_AFTER_S,
-  MANIFEST_REFERENCES_BUDGET,
-  TRANSFER_EXPORT_MAX_NOTES,
-  type ExportOutcome,
-  type ExportTestHooks,
-} from "../src/transfer/export-stream.js";
+import { RANGE_GONE_MESSAGE, TOO_MANY_NOTES_MESSAGE, exportRateLimitedMessage } from "../src/routes/transfer.js";
+import { MANIFEST_REFERENCES_BUDGET, TRANSFER_EXPORT_MAX_NOTES, type ExportOutcome, type ExportTestHooks } from "../src/transfer/export-stream.js";
 import { presenceClientId } from "../src/notes/editing/presence.js";
 import { TRANSFER_WRITE_BODY_LIMIT } from "../src/http/body-limits.js";
 import { buildCollabTestApp, testConfig } from "./helpers.js";
@@ -22,7 +16,7 @@ import { seedFolder, seedManyNotesInFolder, seedPlacement, setNoteFolder } from 
 import { seedSpaceItem } from "./storage-helpers.js";
 import { readTarGz, type TarEntry } from "./tar-read.js";
 import type { BulkRange } from "../src/auth/transfer-token.js";
-import { basesOf, callTool, exportRaw, gate, issueBulkDirect, parseNoteFile, seedBlocks, seedMd } from "./bulk-transfer-helpers.js";
+import { basesOf, callTool, exportRaw, exportRawWhenFree, gate, issueBulkDirect, parseNoteFile, seedBlocks, seedMd } from "./bulk-transfer-helpers.js";
 
 type Ctx = Awaited<ReturnType<typeof buildCollabTestApp>>;
 const PASSWORD = "correct horse battery staple";
@@ -188,7 +182,7 @@ describe("archive shape", () => {
     await seedPlacement(ctx.db.$client, u.id, sh.id, sf.id);
     const g = await seedGroup(ctx.db, "G", [{ userId: u.id, role: "member" }]);
     const gn = await seedNote(ctx.db, { groupId: g.id }, { title: "gn" });
-    const filesFor = async (range: BulkRange) => filesOf(readTarGz((await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id, range))).body)).map(e => e.path);
+    const filesFor = async (range: BulkRange) => filesOf(readTarGz((await exportRawWhenFree(ctx.baseUrl, await tokenFor(ctx, u.id, range))).body)).map(e => e.path);
     expect(await filesFor({ kind: "personal" })).toEqual(["My notes/P1/P2/inP2.md", "My notes/top.md"]);
     expect(await filesFor({ kind: "shared" })).toEqual(["Shared with me/SF/sh.md"]);
     expect(await filesFor({ kind: "group", groupId: g.id })).toEqual(["Groups/G/gn.md"]);
@@ -208,9 +202,9 @@ describe("archive shape", () => {
     await setNoteFolder(ctx.db.$client, n1.id, f1.id);
     const n2 = await seedNote(ctx.db, { ownerId: u.id }, { title: "two" });
     await setNoteFolder(ctx.db.$client, n2.id, f2.id);
-    const all = filesOf(readTarGz((await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id))).body)).map(e => e.path);
+    const all = filesOf(readTarGz((await exportRawWhenFree(ctx.baseUrl, await tokenFor(ctx, u.id))).body)).map(e => e.path);
     expect(all).toEqual(["My notes/a_b (2)/two.md", "My notes/a_b/one.md"]);
-    const sub = readTarGz((await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id, { kind: "folder", folderId: f2.id }))).body);
+    const sub = readTarGz((await exportRawWhenFree(ctx.baseUrl, await tokenFor(ctx, u.id, { kind: "folder", folderId: f2.id }))).body);
     expect(filesOf(sub).map(e => e.path)).toEqual(["My notes/a_b (2)/two.md"]);
     expect(sub.filter(e => e.type === "dir").map(e => e.path)).toEqual(["My notes", "My notes/a_b (2)"]);
   });
@@ -228,7 +222,7 @@ describe("archive shape", () => {
   });
 });
 
-describe("413, one per site, bucket", () => {
+describe("413, bucket", () => {
   it("413: 3 001 notes in scope -> 413 JSON too_many_notes + TOO_MANY_NOTES_MESSAGE, not hijacked; afterwards a small-scope token on the same app is 200 at once (slot released)", async () => {
     const ctx = await buildCollabTestApp();
     const { u, b } = await userWithBulk(ctx);
@@ -242,62 +236,19 @@ describe("413, one per site, bucket", () => {
     expect(ok.status).toBe(200);
   }, 120_000);
 
-  it("one per site: A stopped at beforeBatch(0); B -> 429 + Retry-After 30; after releasing A, B -> 200", async () => {
-    const g = gate();
-    let first = true;
-    const hooks: ExportTestHooks = {
-      beforeBatch: async () => {
-        if (first) {
-          first = false;
-          await g.wait;
-        }
-      },
-    };
-    const ctx = await buildCollabTestApp({ transferTestHooks: hooks });
-    const A = await userWithBulk(ctx);
-    await seedNote(ctx.db, { ownerId: A.u.id });
-    const B = await userWithBulk(ctx);
-    await seedNote(ctx.db, { ownerId: B.u.id });
-    const pa = exportRaw(ctx.baseUrl, A.b.token);
-    await vi.waitFor(() => expect(first).toBe(false));
-    const rb = await exportRaw(ctx.baseUrl, B.b.token);
-    expect(rb.status).toBe(429);
-    expect(rb.headers["retry-after"]).toBe(String(EXPORT_BUSY_RETRY_AFTER_S));
-    expect(JSON.parse(rb.body.toString("utf8")).error).toEqual({ code: "too_many_requests", message: EXPORT_BUSY_MESSAGE });
-    g.open();
-    expect((await pa).status).toBe(200);
-    expect((await exportRaw(ctx.baseUrl, B.b.token)).status).toBe(200);
-  });
-
   it("transferExport limit 1 -> second request 429 + Retry-After >= 1 + message gives minutes (window just opened: 60 minutes)", async () => {
-    const ctx = await buildCollabTestApp({ limiters: { transferExport: new FixedWindowLimiter({ limit: 1, windowMs: 3_600_000 }) } });
+    const ends: ExportOutcome[] = [];
+    const ctx = await buildCollabTestApp({
+      transferTestHooks: { onExportEnd: o => void ends.push(o) },
+      limiters: { transferExport: new FixedWindowLimiter({ limit: 1, windowMs: 3_600_000 }) },
+    });
     const { b } = await userWithBulk(ctx);
     expect((await exportRaw(ctx.baseUrl, b.token)).status).toBe(200);
+    await vi.waitFor(() => expect(ends).toEqual(["done"]));
     const r = await exportRaw(ctx.baseUrl, b.token);
     expect(r.status).toBe(429);
     expect(String(r.headers["retry-after"])).toMatch(/^[1-9]\d*$/);
     expect(JSON.parse(r.body.toString("utf8"))).toEqual({ error: { code: "too_many_requests", message: exportRateLimitedMessage(3_600_000) } });
-  });
-
-  it("busy does not charge the bucket: limit 2; while A is stopped B sends 3 requests, all 429 (Retry-After 30); after release B -> 200", async () => {
-    const g = gate();
-    let first = true;
-    const hooks: ExportTestHooks = { beforeBatch: async () => { if (first) { first = false; await g.wait; } } };
-    const ctx = await buildCollabTestApp({ transferTestHooks: hooks, limiters: { transferExport: new FixedWindowLimiter({ limit: 2, windowMs: 3_600_000 }) } });
-    const A = await userWithBulk(ctx);
-    await seedNote(ctx.db, { ownerId: A.u.id });
-    const B = await userWithBulk(ctx);
-    const pa = exportRaw(ctx.baseUrl, A.b.token);
-    await vi.waitFor(() => expect(first).toBe(false));
-    for (let i = 0; i < 3; i++) {
-      const r = await exportRaw(ctx.baseUrl, B.b.token);
-      expect(r.status, `#${i}`).toBe(429);
-      expect(r.headers["retry-after"]).toBe("30");
-    }
-    g.open();
-    expect((await pa).status).toBe(200);
-    expect((await exportRaw(ctx.baseUrl, B.b.token)).status).toBe(200);
-    expect((await exportRaw(ctx.baseUrl, B.b.token)).status).toBe(200);
   });
 
   it("range object no longer visible (group token, left the group) -> 403 RANGE_GONE, bucket not charged; while another user's export holds the slot it is still 403, not 429 (gone is decided before taking the slot)", async () => {
@@ -332,7 +283,7 @@ describe("413, one per site, bucket", () => {
     expect((await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id))).status).toBe(200);
   });
 
-  it("stream body throws before writeHead -> disconnect, slot still released; one info line is still logged (same key set as the whole-archive line, outcome aborted), onExportEnd(aborted)", async () => {
+  it("stream body throws before writeHead (after packing) -> disconnect, slot still released; one info line is still logged (same key set as the whole-archive line, outcome aborted), onExportEnd(aborted)", async () => {
     let boom = true;
     let called = false;
     const chunks: string[] = [];
@@ -361,7 +312,7 @@ describe("413, one per site, bucket", () => {
     const infos = chunks.map(c => JSON.parse(c) as Record<string, unknown>).filter(o => o.msg === "bulk transfer export");
     expect(infos).toHaveLength(1);
     expect(Object.keys(infos[0]!).sort()).toEqual(["bytes", "hostname", "level", "ms", "msg", "notMergeable", "notes", "outcome", "pid", "range", "reqId", "skipped", "time", "tokenId", "userId"]);
-    expect(infos[0]).toMatchObject({ outcome: "aborted", notes: 0, skipped: 0, notMergeable: 0, bytes: 0, range: { kind: "all" } });
+    expect(infos[0]).toMatchObject({ outcome: "aborted", notes: 0, skipped: 0, notMergeable: 0, range: { kind: "all" } });
     expect(chunks.join("")).not.toContain("boom before writeHead");
     const v = await seedUser(ctx.db);
     expect((await exportRaw(ctx.baseUrl, await tokenFor(ctx, v.id))).status).toBe(200);
@@ -441,11 +392,10 @@ describe("changes midway, checkpoints, abort, bases", () => {
     onB1 = async () => {
       await ctx.db.execute(sql`delete from transfer_tokens where id = ${b.id}`);
     };
-    const r = await exportRaw(ctx.baseUrl, b.token);
+    const r = await exportRaw(ctx.baseUrl, b.token).catch(() => null);
     expect(called1).toBe(true);
-    expect(r.status).toBe(200);
-    expect(r.complete).toBe(false);
-    expect(() => readTarGz(r.body)).toThrow();
+    // The archive is packed before anything is sent, so an abort cuts the connection before any response.
+    expect(r === null || !r.complete).toBe(true);
     await vi.waitFor(() => expect(ends).toEqual(["aborted"]));
     onB1 = null;
     expect((await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id))).complete).toBe(true);
@@ -462,14 +412,13 @@ describe("changes midway, checkpoints, abort, bases", () => {
       await ctx.db.update(users).set({ disabledAt: new Date() }).where(eq(users.id, u.id));
       ctx.gate.invalidate(u.id);
     };
-    const r = await exportRaw(ctx.baseUrl, b.token);
+    const r = await exportRaw(ctx.baseUrl, b.token).catch(() => null);
     expect(called1).toBe(true);
-    expect(r.complete).toBe(false);
-    expect(() => readTarGz(r.body)).toThrow();
+    expect(r === null || !r.complete).toBe(true);
     await vi.waitFor(() => expect(ends).toEqual(["aborted"]));
   });
 
-  it("client disconnect (timing-independent): stopped after the first note; client destroys; server observes close, then releases -> client_closed, afterNote count < total notes; slot released", async () => {
+  it("client disconnect (timing-independent): packing stopped after the first note; client destroys; server observes close, then releases -> client_closed, afterNote count < total notes; slot released", async () => {
     const g = gate();
     let after = 0;
     let closed = false;
@@ -488,16 +437,11 @@ describe("changes midway, checkpoints, abort, bases", () => {
     });
     const { u, b } = await userWithBulk(ctx);
     await manyOwned(ctx, u.id, 5);
-    await new Promise<void>((resolve, reject) => {
-      const req = http.get(`${ctx.baseUrl}/api/transfer/export`, { headers: { authorization: `Bearer ${b.token}` } }, res => {
-        res.once("data", () => {
-          req.destroy();
-          resolve();
-        });
-      });
-      req.on("error", () => {});
-      setTimeout(() => reject(new Error("no first chunk")), 10_000);
-    });
+    const req = http.get(`${ctx.baseUrl}/api/transfer/export`, { headers: { authorization: `Bearer ${b.token}` } }, res => res.resume());
+    req.on("error", () => {});
+    // Packing is stopped after the first note; nothing has been sent yet, so the client drops the connection mid-pack.
+    await vi.waitFor(() => expect(after).toBe(1), { timeout: 10_000 });
+    req.destroy();
     await vi.waitFor(() => expect(closed).toBe(true), { timeout: 5_000 });
     g.open();
     await vi.waitFor(() => expect(ends).toEqual(["client_closed"]), { timeout: 5_000 });
@@ -518,6 +462,8 @@ describe("changes midway, checkpoints, abort, bases", () => {
     const done = await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id));
     expect(done.complete).toBe(true);
     expect((await basesOf(ctx.db, { userId: u.id })).length).toBe(filesOf(readTarGz(done.body)).length);
+    // onExportEnd fires after the last byte is sent, so wait for the first export's outcome before clearing it.
+    await vi.waitFor(() => expect(ends).toEqual(["done"]));
     await ctx.db.execute(sql`delete from transfer_bases`);
     after = 0;
     ends.length = 0;
@@ -527,8 +473,8 @@ describe("changes midway, checkpoints, abort, bases", () => {
       await pool.query(`create trigger wb1_e13_trg before insert on transfer_bases for each row execute function wb1_e13_fail()`);
     };
     try {
-      const r = await exportRaw(ctx.baseUrl, b.token);
-      expect(r.complete).toBe(false);
+      const r = await exportRaw(ctx.baseUrl, b.token).catch(() => null);
+      expect(r === null || !r.complete).toBe(true);
       await vi.waitFor(() => expect(ends).toEqual(["aborted"]));
       expect(after).toBe(100);
     } finally {
@@ -609,7 +555,7 @@ describe("not mergeable, headers, presence, live", () => {
 });
 
 describe("disconnect under backpressure (real HTTP, client pause)", () => {
-  it("8 notes x 2 MiB base64: client does not read -> server stalls (afterNote does not grow for >= 2 s and stays <= N-2); destroy -> client_closed within 5 s, slot released", async () => {
+  it("8 notes x 2 MiB base64: client does not read -> packing still completes (afterNote reaches N), the send stalls and does not end; the slot is already free (concurrency 1: another person gets 200); destroy -> client_closed within 5 s", async () => {
     const N = 8;
     let after = 0;
     let closed = false;
@@ -617,6 +563,7 @@ describe("disconnect under backpressure (real HTTP, client pause)", () => {
     const ctx = await buildCollabTestApp({
       transferTestHooks: { afterNote: async () => void after++, onClientClose: () => void (closed = true), onExportEnd: o => void ends.push(o) },
     });
+    await ctx.siteLimits.update((await seedUser(ctx.db)).id, { exportConcurrency: 1 });
     const { u, b } = await userWithBulk(ctx);
     for (let i = 0; i < N; i++) {
       const n = await seedNote(ctx.db, { ownerId: u.id }, { title: `big${i}` });
@@ -631,24 +578,15 @@ describe("disconnect under backpressure (real HTTP, client pause)", () => {
       req.on("error", () => {});
       setTimeout(() => reject(new Error("no response")), 30_000);
     });
-    let last = -1;
-    let since = Date.now();
-    const t0 = Date.now();
-    while (Date.now() - t0 < 60_000) {
-      await new Promise(r => setTimeout(r, 100));
-      if (after !== last) {
-        last = after;
-        since = Date.now();
-      } else if (Date.now() - since >= 2_000) break;
-    }
-    expect(Date.now() - since, "前提：afterNote 連續 ≥ 2 s 沒增加").toBeGreaterThanOrEqual(2_000);
-    expect(after, "前提：卡在中途（≤ N−2）").toBeLessThanOrEqual(N - 2);
-    expect(ends, "前提：還沒結束").toEqual([]);
+    await vi.waitFor(() => expect(after, "packing does not depend on the client").toBe(N), { timeout: 120_000 });
+    await new Promise(r => setTimeout(r, 1_500));
+    expect(ends, "precondition: the export has not ended yet (the send is stuck)").toEqual([]);
+    const v = await seedUser(ctx.db);
+    await seedNote(ctx.db, { ownerId: v.id });
+    expect((await exportRaw(ctx.baseUrl, await tokenFor(ctx, v.id))).status, "the packing place was freed").toBe(200);
     req.destroy();
     await vi.waitFor(() => expect(closed).toBe(true), { timeout: 5_000 });
-    await vi.waitFor(() => expect(ends).toEqual(["client_closed"]), { timeout: 5_000 });
-    const v = await seedUser(ctx.db);
-    expect((await exportRaw(ctx.baseUrl, await tokenFor(ctx, v.id))).status).toBe(200);
+    await vi.waitFor(() => expect(ends.filter(o => o === "client_closed")).toEqual(["client_closed"]), { timeout: 5_000 });
   }, 180_000);
 });
 
@@ -694,8 +632,8 @@ describe("log does not leak content", () => {
       await pool.query(`create trigger wb1_e21_trg before insert on transfer_bases for each row execute function wb1_e21_fail()`);
     };
     try {
-      const ab = await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id));
-      expect(ab.complete).toBe(false);
+      const ab = await exportRawWhenFree(ctx.baseUrl, await tokenFor(ctx, u.id)).catch(() => null);
+      expect(ab === null || !ab.complete).toBe(true);
     } finally {
       await pool.query("drop trigger if exists wb1_e21_trg on transfer_bases");
       await pool.query("drop function if exists wb1_e21_fail()");
@@ -725,7 +663,7 @@ describe("references in the manifest are capped in bytes", () => {
       await ctx.db.insert(noteReferences).values({ noteId: note.id, targetItemId: await seedSpaceItem(ctx.db, space, { url }) });
     }
     const manifestNotes = async () => {
-      const m = manifestOf(readTarGz((await exportRaw(ctx.baseUrl, await tokenFor(ctx, u.id))).body));
+      const m = manifestOf(readTarGz((await exportRawWhenFree(ctx.baseUrl, await tokenFor(ctx, u.id))).body));
       return new Map((m.notes as Array<{ id: string; references: unknown[]; referencesTruncated?: true }>).map(n => [n.id, n]));
     };
 

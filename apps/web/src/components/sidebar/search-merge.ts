@@ -6,6 +6,13 @@ export interface MergedRow {
   matches: NoteSearchMatchDto[];
 }
 
+// Attachment parts and references repeat section ids across files, so a key built from `sectionId` alone would collide.
+export function matchKey(match: NoteSearchMatchDto): string {
+  if (match.attachment !== undefined) return `a:${match.attachment.uploadId}:${match.sectionId}`;
+  if (match.reference !== undefined) return `r:${match.reference.itemId}:${match.sectionId}`;
+  return `s:${match.sectionId}`;
+}
+
 /** Links and titles come from the `NoteDto` in the list (hits are cross-checked: a hit not in the list is dropped, so a renamed, moved or trashed old result can't link to an old path). A `matchedOn: "title"` hit has no snippet and forms no row of its own. */
 export function mergeSearchRows(titleNotes: NoteDto[], hits: NoteSearchHitDto[], notes: NoteDto[]): MergedRow[] {
   const byId = new Map(notes.map((n) => [n.id, n]));
@@ -15,9 +22,10 @@ export function mergeSearchRows(titleNotes: NoteDto[], hits: NoteSearchHitDto[],
     if (h.matchedOn === "title") continue;
     const listNote = byId.get(h.note.id);
     if (!listNote) continue;
+    const matches = h.matches;
     const existing = rows.get(listNote.id);
-    if (existing) existing.matches = h.matches;
-    else rows.set(listNote.id, { note: listNote, titleHit: false, matches: h.matches });
+    if (existing) existing.matches = matches;
+    else rows.set(listNote.id, { note: listNote, titleHit: false, matches });
   }
   return Array.from(rows.values());
 }

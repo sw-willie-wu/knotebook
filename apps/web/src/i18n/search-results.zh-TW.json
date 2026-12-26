@@ -1,0 +1,16 @@
+{
+  "searchResults": {
+    "attachmentPage": "在附件「{{name}}」第 {{number}} 頁",
+    "attachmentSlide": "在附件「{{name}}」第 {{number}} 張投影片",
+    "attachmentSheet": "在附件「{{name}}」工作表「{{label}}」",
+    "attachmentSheetNumber": "在附件「{{name}}」第 {{number}} 個工作表",
+    "attachmentSection": "在附件「{{name}}」第 {{number}} 段",
+    "machineRecognized": "機器辨識",
+    "reference": "參考資料「{{name}}」",
+    "referenceTextPage": "在參考資料「{{name}}」第 {{number}} 頁",
+    "referenceTextSlide": "在參考資料「{{name}}」第 {{number}} 張投影片",
+    "referenceTextSheet": "在參考資料「{{name}}」工作表「{{label}}」",
+    "referenceTextSheetNumber": "在參考資料「{{name}}」第 {{number}} 個工作表",
+    "referenceTextSection": "在參考資料「{{name}}」第 {{number}} 段"
+  }
+}

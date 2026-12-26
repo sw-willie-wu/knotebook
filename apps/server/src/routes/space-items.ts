@@ -15,6 +15,7 @@ import type { UserGate } from "../auth/session.js";
 import { createTransferAuth } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
 import { isRetryableTxError } from "../db/pg-errors.js";
+import type { ExtractionService } from "../extraction/sweep.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError } from "../http/errors.js";
@@ -22,7 +23,7 @@ import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { TxAbort } from "../http/tx-abort.js";
 import { noNul } from "../notes/schemas.js";
 import { resolveNoteAccess, UUID_RE } from "../notes/service.js";
-import { canDeleteSpaceItem, canReadSpaceItem, canReadSpaceItemViaNote, libraryAccess, loadSpaceItem, type ItemReadResult } from "../references/access.js";
+import { canDeleteSpaceItem, canReadReferencedSpaceItem, canReadSpaceItem, libraryAccess, loadSpaceItem, type ItemReadResult } from "../references/access.js";
 import { parseLinkInput } from "../references/link-input.js";
 import {
   INVALID_CURSOR_MESSAGE,
@@ -57,6 +58,7 @@ export interface SpaceItemsRouteDeps {
   storageLockTimeoutMs: number;
   limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
+  extraction?: Pick<ExtractionService, "kick">;
 }
 
 const PAGE_SIZE_DEFAULT = 50;
@@ -209,6 +211,7 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
           if (sent !== null) return sent;
           throw err;
         }
+        deps.extraction?.kick();
         const item = await readSpaceItem(deps.db, userId, id);
         if (item === null || item.kind !== "file") return sendError(reply, 404, "not_found", SPACE_ITEM_NOT_FOUND_MESSAGE);
         const result: SpaceLibraryFileUploadResultDto = { item };
@@ -296,7 +299,7 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
       if (transfer !== undefined) {
         if (!tokenFileQuerySchema.safeParse(request.query ?? {}).success) return sendError(reply, 400, "invalid_body", INVALID_QUERY);
         // Not canReadSpaceItem: library membership must not keep a token working once its note stops referencing the file.
-        access = await canReadSpaceItemViaNote(deps.db, userId, item.id, transfer.noteId);
+        access = await canReadReferencedSpaceItem(deps.db, userId, item.id, transfer.noteId);
       } else {
         const query = fileQuerySchema.safeParse(request.query ?? {});
         if (!query.success) return sendError(reply, 400, "invalid_body", INVALID_QUERY);

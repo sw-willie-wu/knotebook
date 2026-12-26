@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { INSTRUCT_ACTION_ID, REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActionDto } from "@knotebook/shared";
+import { INSTRUCT_ACTION_ID, REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActionDto, type PersonalAiActionDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { createTestEditor, renderAiHost, selectInBlock, stubAiFetch, type AiCall, type AnyEditor } from "@/test/ai-host";
 import { P, row } from "@/test/columns-fixtures";
@@ -29,13 +29,14 @@ const box = () => screen.queryByTestId("selection-ai-box");
 const editorHasFocus = () => !!editor.domElement && editor.domElement.contains(document.activeElement);
 
 /** Host mounted like NoteEditor really does: `SelectionAiController` (which renders the toolbar and the box) is a child of `NoteEditorView`. */
-async function mount(opts: { actions?: AiActionDto[]; editable?: boolean; doc?: unknown[] } = {}) {
+async function mount(opts: { actions?: AiActionDto[]; editable?: boolean; doc?: unknown[]; personalActions?: PersonalAiActionDto[] | "error"; sessionUserId?: string | null } = {}) {
   editor = createTestEditor(opts.doc ?? DOC);
   const actions = opts.actions ?? [REWRITE, SUMMARIZE, INSTRUCT];
-  const ai = stubAiFetch({ actions });
+  const ai = stubAiFetch({ actions, personalActions: opts.personalActions });
   const host = renderAiHost({
     editor,
     editable: opts.editable,
+    sessionUserId: opts.sessionUserId,
     children: (
       <>
         <SelectionAiController />
@@ -343,5 +344,211 @@ describe("SelectionAiBox (#263)", () => {
     expect(session.state.phase).toBe("idle");
     await waitFor(() => expect(box()).not.toBeInTheDocument());
     expect(editorHasFocus()).toBe(true);
+  });
+});
+
+describe("SelectionAiBox saved actions row (#697)", () => {
+  const WEEKLY: PersonalAiActionDto = { id: "00000000-0000-4000-8000-000000000001", name: "Weekly report", instruction: "  rewrite as a weekly report  " };
+  const TIDY: PersonalAiActionDto = { id: "00000000-0000-4000-8000-000000000002", name: "Tidy up", instruction: "fix the typos" };
+  const LONG_NAME = "Translate into formal Japanese keeping every technical term in English";
+  const myActions = () => within(screen.getByTestId("selection-ai-box")).queryByRole("group", { name: "My actions" });
+  const settle = async () => {
+    await nextMacrotask();
+    await nextMacrotask();
+  };
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("the My actions row is hidden and not fetched without Instruct", async () => {
+    const { ai } = await mount({ actions: [REWRITE, SUMMARIZE], personalActions: [WEEKLY] });
+    await openViaToolbar();
+    await settle();
+    expect(myActions()).toBeNull();
+    expect(ai.personalListRequests).toHaveLength(0);
+  });
+
+  it("the row is not fetched in a read-only note", async () => {
+    const { ai } = await mount({ editable: false, personalActions: [WEEKLY] });
+    await settle();
+    expect(ai.personalListRequests).toHaveLength(0);
+  });
+
+  it("the row is not fetched when nobody is signed in", async () => {
+    const { ai } = await mount({ sessionUserId: null, personalActions: [WEEKLY] });
+    await openViaToolbar();
+    await settle();
+    expect(myActions()).toBeNull();
+    expect(ai.personalListRequests).toHaveLength(0);
+  });
+
+  it("the row shows after the site actions when Instruct is available", async () => {
+    const { ai } = await mount({ personalActions: [WEEKLY, TIDY] });
+    const region = await openViaToolbar();
+    const group = await within(region).findByRole("group", { name: "My actions" });
+    expect(ai.personalListRequests).toHaveLength(1);
+    const names = within(group).getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual(["Weekly report", "Tidy up"]);
+    const closeButton = within(region).getByRole("button", { name: "Close" });
+    expect(closeButton.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(region).getByRole("button", { name: "Rewrite" }).compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("the row is hidden when the saved list is empty or fails to load", async () => {
+    await mount({ personalActions: [] });
+    await openViaToolbar();
+    await settle();
+    expect(myActions()).toBeNull();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+    await mount({ personalActions: "error" });
+    await openViaToolbar();
+    await settle();
+    expect(myActions()).toBeNull();
+  });
+
+  it("a failed refetch hides a row that was showing instead of keeping the cached list", async () => {
+    const { host } = await mount({ personalActions: [WEEKLY] });
+    const region = await openViaToolbar();
+    await within(region).findByRole("group", { name: "My actions" });
+    stubAiFetch({ actions: [REWRITE, SUMMARIZE, INSTRUCT], personalActions: "error" });
+    await act(async () => {
+      await host.queryClient.invalidateQueries({ queryKey: ["personal-ai-actions"] });
+    });
+    await waitFor(() => expect(myActions()).toBeNull());
+  });
+
+  it("a different account does not see the previous account's cached list", async () => {
+    const { host } = await mount({ personalActions: [WEEKLY], sessionUserId: "alice" });
+    await openViaToolbar();
+    await waitFor(() => expect(myActions()).not.toBeNull());
+    expect(host.queryClient.getQueryData(["personal-ai-actions", "alice"])).toEqual([WEEKLY]);
+    expect(host.queryClient.getQueryData(["personal-ai-actions", "bob"])).toBeUndefined();
+    expect(host.queryClient.getQueryData(["personal-ai-actions"])).toBeUndefined();
+  });
+
+  it("opening the box does not wait for the saved list", async () => {
+    editor = createTestEditor(DOC);
+    stubAiFetch({ actions: [REWRITE, SUMMARIZE, INSTRUCT] });
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/ai/personal-actions" ? new Promise<Response>(() => {}) : base(input, init),
+    );
+    renderAiHost({ editor, children: (<><SelectionAiController /><Probe /></>) });
+    await waitFor(() => expect(session.actions).toHaveLength(3));
+    const region = await openViaToolbar();
+    expect(within(region).getByRole("textbox")).toBeInTheDocument();
+    expect(document.activeElement).toBe(within(region).getByRole("textbox"));
+    expect(myActions()).toBeNull();
+  });
+
+  it("a chip's accessible name and title are the full name, even for a long one", async () => {
+    await mount({ personalActions: [{ ...WEEKLY, name: LONG_NAME }] });
+    const region = await openViaToolbar();
+    const chip = await within(region).findByRole("button", { name: LONG_NAME });
+    expect(chip).toHaveAttribute("title", LONG_NAME);
+    expect(chip).toHaveTextContent(LONG_NAME);
+    expect(chip.className).toContain("max-w-[12rem]");
+    expect(chip.querySelector("span.truncate")?.textContent).toBe(LONG_NAME);
+  });
+
+  it("a list cached by the settings page is not offered without Instruct", async () => {
+    const { host } = await mount({ actions: [REWRITE, SUMMARIZE] });
+    act(() => {
+      host.queryClient.setQueryData(["personal-ai-actions", "alice"], [WEEKLY]);
+    });
+    await openViaToolbar();
+    await settle();
+    expect(myActions()).toBeNull();
+    expect(session.personalActions).toEqual([]);
+  });
+
+  it("a hostile name renders as text", async () => {
+    const name = "<img src=x onerror=alert(1)>";
+    await mount({ personalActions: [{ ...WEEKLY, name }] });
+    const region = await openViaToolbar();
+    const chip = await within(region).findByRole("button", { name });
+    expect(chip.textContent).toBe(name);
+    expect(region.querySelector("img")).toBeNull();
+  });
+
+  it("pressing a chip sends exactly action_id, note_id, text and instruction", async () => {
+    const { ai } = await mount({ personalActions: [WEEKLY] });
+    const region = await openViaToolbar("p1", 0, 16);
+    fireEvent.click(await within(region).findByRole("button", { name: "Weekly report" }));
+    expect(ai.calls).toHaveLength(1);
+    const body = ai.calls[0]!.body;
+    expect(Object.keys(body).sort()).toEqual(["action_id", "instruction", "note_id", "text"]);
+    expect(body.action_id).toBe(INSTRUCT_ACTION_ID);
+    expect(body.instruction).toBe("rewrite as a weekly report");
+    expect(JSON.stringify(body)).not.toContain("Weekly report");
+  });
+
+  it("a partial highlight also sends focus, as for a typed instruction", async () => {
+    const { ai } = await mount({ personalActions: [WEEKLY] });
+    const region = await openViaToolbar("p1", 6, 10);
+    fireEvent.click(await within(region).findByRole("button", { name: "Weekly report" }));
+    expect(ai.calls[0]!.body.focus).toBe("beta");
+    expect(Object.keys(ai.calls[0]!.body).sort()).toEqual(["action_id", "focus", "instruction", "note_id", "text"]);
+  });
+
+  it("an instruction longer than the limit is cut like a typed one", async () => {
+    const { ai } = await mount({ personalActions: [{ ...WEEKLY, instruction: "x".repeat(600) }] });
+    const region = await openViaToolbar();
+    fireEvent.click(await within(region).findByRole("button", { name: "Weekly report" }));
+    expect(ai.calls[0]!.body.instruction).toBe("x".repeat(500));
+  });
+
+  it("the streaming header shows the saved name, and a typed instruction still shows the generic label", async () => {
+    const { ai } = await mount({ personalActions: [WEEKLY] });
+    let region = await openViaToolbar();
+    fireEvent.click(await within(region).findByRole("button", { name: "Weekly report" }));
+    expect(within(region).getByText("Weekly report")).toBeInTheDocument();
+    expect(within(region).queryByText("Your instruction")).not.toBeInTheDocument();
+    fireEvent.click(within(region).getByRole("button", { name: "Cancel" }));
+    expect(ai.calls[0]!.signal.aborted).toBe(true);
+    region = await openViaToolbar();
+    fireEvent.change(within(region).getByRole("textbox"), { target: { value: "typed" } });
+    fireEvent.keyDown(within(region).getByRole("textbox"), { key: "Enter" });
+    expect(within(region).getByText("Your instruction")).toBeInTheDocument();
+  });
+
+  it("a chip behaves like submitting: focus moves to Cancel, Cancel aborts, and the result is a preview", async () => {
+    const { ai } = await mount({ personalActions: [WEEKLY] });
+    const region = await openViaToolbar();
+    const chip = await within(region).findByRole("button", { name: "Weekly report" });
+    expect(chip).toHaveAttribute("type", "button");
+    expect(chip).not.toHaveAttribute("tabindex", "-1");
+    act(() => chip.focus());
+    fireEvent.click(chip);
+    expect(document.activeElement).toBe(await within(region).findByRole("button", { name: "Cancel" }));
+    await finish(ai.calls[0]!, "REWRITTEN");
+    expect(session.state.phase).toBe("done");
+    expect(await within(screen.getByTestId("selection-ai-box")).findByRole("button", { name: "Apply" })).toBeInTheDocument();
+  });
+
+  it("Esc on a chip closes the box like Esc anywhere else in it", async () => {
+    await mount({ personalActions: [WEEKLY] });
+    const region = await openViaToolbar();
+    const chip = await within(region).findByRole("button", { name: "Weekly report" });
+    act(() => chip.focus());
+    expect(fireEvent.keyDown(chip, { key: "Escape" })).toBe(false);
+    expect(session.state.phase).toBe("idle");
+  });
+
+  it("the row is not shown while the original text has changed", async () => {
+    await mount({ personalActions: [WEEKLY] });
+    const region = await openViaToolbar("p2", 0, 6);
+    await within(region).findByRole("group", { name: "My actions" });
+    act(() => {
+      editor.removeBlocks(["p2"]);
+    });
+    await within(region).findByText("The original text has changed since this was opened.");
+    expect(myActions()).toBeNull();
   });
 });

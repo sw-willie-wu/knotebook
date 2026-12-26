@@ -15,6 +15,7 @@ import { consumeTransferToken } from "../auth/consume-transfer-token.js";
 import type { UserGate } from "../auth/session.js";
 import { createTransferAuth, TRANSFER_OTHER_NOTE_MESSAGE } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
+import type { ExtractionService } from "../extraction/sweep.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError } from "../http/errors.js";
@@ -60,6 +61,7 @@ export interface ReferencesRouteDeps {
   gate: UserGate;
   limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
+  extraction?: Pick<ExtractionService, "kick">;
 }
 
 const MAX_TARGETS_PER_REQUEST = 50;
@@ -264,6 +266,7 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
         if (sent !== null) return sent;
         throw err;
       }
+      deps.extraction?.kick();
       const item = await readSpaceItem(deps.db, userId, id);
       if (item === null || item.kind !== "file") return sendError(reply, 404, "not_found", SPACE_ITEM_NOT_FOUND_MESSAGE);
       const result: SpaceFileUploadResultDto = { item, reference: { id: referenceId } };

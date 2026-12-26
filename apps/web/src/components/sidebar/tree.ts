@@ -128,8 +128,8 @@ export function buildTabNodes(
   sortOf: (folderId: string) => FolderSort = folderSortOf,
   favorites: readonly FavoriteDto[] = [],
 ): SidebarNode[] {
-  // Trash and favorites aren't grouped by space; intercept first, or they'd fall into the last branch (everything else is a group tab) and list all groups.
-  if (tab === "trash") return [];
+  // Trash, chat and favorites aren't grouped by space; intercept first, or they'd fall into the last branch (everything else is a group tab) and list all groups.
+  if (tab === "trash" || tab === "chat") return [];
   if (tab === "recent") return recentNotes(notes).map(noteNode);
   if (tab === "favorites") return favoriteNotes(notes, favorites).map(noteNode);
   const parts = partitionNotes(notes, groups);

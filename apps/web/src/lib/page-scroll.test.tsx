@@ -131,6 +131,35 @@ describe("page-scroll: on phone the document scrolls instead of the inner contai
     view.unmount();
     expect(document.documentElement.style.getPropertyValue(STICKY_TOP_VAR)).toBe("");
   });
+
+  it("useStickyTopVar: while the header has no box (the page behind the phone list or search layer) the last height stays, so a jump made as the page shows again still clears the header", () => {
+    let hidden = false;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return hidden ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, 0, 390, Number(this.getAttribute("data-height") ?? 0));
+    });
+    const resized: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const view = render(<Header enabled height={77} />);
+    expect(document.documentElement.style.getPropertyValue(STICKY_TOP_VAR)).toBe("77px");
+    hidden = true;
+    resized.forEach((callback) => callback());
+    expect(document.documentElement.style.getPropertyValue(STICKY_TOP_VAR)).toBe("77px");
+    hidden = false;
+    view.rerender(<Header enabled height={90} />);
+    resized.forEach((callback) => callback());
+    expect(document.documentElement.style.getPropertyValue(STICKY_TOP_VAR)).toBe("90px");
+    view.unmount();
+    expect(document.documentElement.style.getPropertyValue(STICKY_TOP_VAR)).toBe("");
+  });
 });
 
 describe("useStickyTopInset: re-renders when the header height changes", () => {

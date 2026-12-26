@@ -25,7 +25,7 @@ import {
 } from "../src/mcp/tools/create-transfer-token.js";
 import { buildTestApp, freshLimiters } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
-import { cookieOf, seedGroup, seedNote, seedShare, seedUser } from "./group-helpers.js";
+import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
 import { MULTIPART, PNG_BYTES, expireToken, fileBody, issueDirect, ownerWithPat, upload } from "./transfer-helpers.js";
 import { giveUserQuota, pngOf, seedAttachment, seedSpaceItem } from "./storage-helpers.js";
@@ -85,8 +85,8 @@ describe("tools/list", () => {
       expect(prop.$ref).toBeUndefined();
       expect(prop.type).toBe("string");
       expect(prop.description).toBe(
-        "Only with `space_file_download`, which requires it: the id of a file from the note's space library that the note " +
-          "references, as listed by list_note_references."
+        "Only with `space_file_download`, which requires it: the `itemId` of a file the note references, as listed by " +
+          "list_note_references."
       );
     });
   }
@@ -111,8 +111,8 @@ describe("tools/list", () => {
   it("descriptions tell attachments and a referenced library file apart, and no longer say download fetches any file uploaded to the note", async () => {
     const downloads =
       "`download` fetches the note's attachments (files uploaded to it; their ids appear as `/api/uploads/<id>` in its markdown); `space_file_download` " +
-      "fetches one file from its space's library that the note references, given as `space_item_id` (list_note_references " +
-      "has the ids).";
+      "fetches one file the note references, given as `space_item_id`: a file list_note_references lists as `accessible`, from the " +
+      "library of the note's space or of another space whose library you are a member of.";
     for (const d of [CREATE_TRANSFER_TOKEN_DESCRIPTION_RW, CREATE_TRANSFER_TOKEN_DESCRIPTION_RO]) {
       expect(d).toContain(downloads);
       expect(d.toLowerCase()).not.toContain("any file uploaded to that note");
@@ -127,7 +127,7 @@ describe("tools/list", () => {
     );
     expect(CREATE_TRANSFER_TOKEN_DESCRIPTION_RW).not.toContain("`upload` needs edit access and is good for one file.");
     expect(DOWNLOAD_NEXT).toContain(
-      "This token fetches the note's attachments, any number of times until `expiresAt`; for a file from its space's library " +
+      "This token fetches the note's attachments, any number of times until `expiresAt`; for a file from a space's library " +
         "that the note references, ask for a `space_file_download` token instead."
     );
     expect(DOWNLOAD_NEXT).toContain("A 403 means this token can't fetch that file: it isn't an attachment of this note, or you can no longer read this one.");
@@ -467,11 +467,12 @@ describe("space_file_download", () => {
     expect(p.next).toBe(SPACE_FILE_DOWNLOAD_NEXT);
     expect(SPACE_FILE_DOWNLOAD_NEXT).toBe(
       "Run the `curl` as given: this token fetches only that one file, any number of times until `expiresAt`, while the " +
-        "note still references it and both are in the same space. A 401 means the token can't be used (for example it " +
-        "expired, the credential was revoked, or the file or the note was deleted permanently) — ask for a new one if you still need the " +
-        "file. A 403 means it can't fetch that file now: the address names another file, the note no longer references it, " +
-        "the note and the file are no longer in the same space, or you can no longer read the note. A 404 means the file " +
-        "was just deleted. A 429 means too many requests: wait a moment and retry with the same token."
+        "note still references it, you can read the note, and the file is in the note's space or you are a member of its " +
+        "library. A 401 means the token can't be used (for example it expired, the credential was revoked, or the file or the " +
+        "note was deleted permanently) — ask for a new one if you still need the file. A 403 means it can't fetch that file " +
+        "now: the address names another file, the note no longer references it, you can no longer read the note, or the note " +
+        "and the file aren't in the same space and you aren't a member of the file's library. A 404 means the file was just " +
+        "deleted. A 429 means too many requests: wait a moment and retry with the same token."
     );
     for (const code of ["401", "403", "404", "429"]) expect(SPACE_FILE_DOWNLOAD_NEXT).toContain(`A ${code} `);
     expect((await db.select({ spaceItemId: transferTokens.spaceItemId }).from(transferTokens))).toEqual([{ spaceItemId: s.file }]);
@@ -490,35 +491,61 @@ describe("space_file_download", () => {
     expect(res.rawPayload.equals(s.bytes)).toBe(true);
   });
 
-  it("issuing for an item the note doesn't reference, or a different-space item (also after the note moves), is not_found with the same message", async () => {
+  it("issuing for an item the note doesn't reference, a link, a missing id, or another space's file whose library you aren't in, is not_found with the same message", async () => {
     const { app, db, uploadsDir } = await buildTestApp({ config });
     const s = await spaceScene(db, uploadsDir);
-    // alice is a library member of both spaces below, which must not be enough.
+    const bob = await seedUser(db);
+    // alice is a library member of G, which must not be enough without a reference.
     const unreferenced = await seedSpaceItem(db, { kind: "group", id: s.g.id }, { size: 8 });
-    const otherSpace = await seedSpaceItem(db, { kind: "user", id: s.alice.id }, { size: 8 });
+    const bobsFile = await seedSpaceItem(db, { kind: "user", id: bob.id }, { size: 8 });
     const link = await seedSpaceItem(db, { kind: "group", id: s.g.id }, { url: "https://a.example/" });
     await db.insert(noteReferences).values([
-      { noteId: s.noteId, targetItemId: otherSpace },
+      { noteId: s.noteId, targetItemId: bobsFile },
       { noteId: s.noteId, targetItemId: link },
     ]);
-    for (const itemId of [unreferenced, otherSpace, link, randomUUID()]) {
+    for (const itemId of [unreferenced, bobsFile, link, randomUUID()]) {
       const r = await call(app, s.pat, { note_id: s.noteId, purpose: "space_file_download", space_item_id: itemId });
       expect(r.structuredContent, itemId).toEqual({ code: "not_found", message: SPACE_FILE_NOT_REFERENCED_MESSAGE });
     }
-    expect(SPACE_FILE_NOT_REFERENCED_MESSAGE).toBe("This note has no reference to a file with that id in its own space's library.");
-    // The reference row survives a move, so "doesn't reference" alone would be false here.
-    await db.update(notes).set({ groupId: null, ownerId: s.alice.id }).where(eq(notes.id, s.noteId));
-    expect((await db.select().from(noteReferences).where(eq(noteReferences.targetItemId, s.file)))).toHaveLength(1);
-    expect((await call(app, s.pat, { note_id: s.noteId, purpose: "space_file_download", space_item_id: s.file })).structuredContent).toEqual({
-      code: "not_found",
-      message: SPACE_FILE_NOT_REFERENCED_MESSAGE,
-    });
+    expect(SPACE_FILE_NOT_REFERENCED_MESSAGE).toBe("This note has no reference to a file with that id that you can read.");
     const stranger = await ownerWithPat(db);
     expect((await call(app, s.pat, { note_id: stranger.noteId, purpose: "space_file_download", space_item_id: s.file })).structuredContent).toEqual({
       code: "not_found",
       message: NOTE_NOT_FOUND_MESSAGE,
     });
     expect(await db.select().from(transferTokens)).toHaveLength(0);
+  });
+
+  it("a file of another space's library: issued to a library member of that space, as the web serves it, and refused once she isn't one", async () => {
+    const { app, db, uploadsDir } = await buildTestApp({ config });
+    const s = await spaceScene(db, uploadsDir);
+    const own = await seedSpaceItem(db, { kind: "user", id: s.alice.id }, { size: 16 });
+    const ownBytes = pngOf(16);
+    await writeFile(uploadFilePath(uploadsDir, own), ownBytes);
+    await db.insert(noteReferences).values({ noteId: s.noteId, targetItemId: own });
+    const issuedOwn = await call(app, s.pat, { note_id: s.noteId, purpose: "space_file_download", space_item_id: own });
+    expect(issuedOwn.isError).toBeUndefined();
+    const ownRes = await fetchWith(app, issuedOwn.structuredContent as Payload);
+    expect(ownRes.statusCode).toBe(200);
+    expect(ownRes.rawPayload.equals(ownBytes)).toBe(true);
+
+    // The note moves out of G; the reference row stays, and alice is still a library member of G.
+    await db.update(notes).set({ groupId: null, ownerId: s.alice.id }).where(eq(notes.id, s.noteId));
+    const issued = await call(app, s.pat, { note_id: s.noteId, purpose: "space_file_download", space_item_id: s.file });
+    expect(issued.isError).toBeUndefined();
+    const res = await fetchWith(app, issued.structuredContent as Payload);
+    expect(res.statusCode).toBe(200);
+    expect(res.rawPayload.equals(s.bytes)).toBe(true);
+    const web = await app.inject({ method: "GET", url: `/api/space-items/${s.file}/file?note=${s.noteId}`, cookies: await cookieOf(s.alice.id) });
+    expect(web.statusCode).toBe(200);
+
+    // A role that can read G's notes but isn't a library role: the web refuses the file through this note, and so does the tool.
+    await setMemberRole(db, s.g.id, s.alice.id, await seedRole(db, s.g.id, "reader", { canRead: true }));
+    expect((await app.inject({ method: "GET", url: `/api/space-items/${s.file}/file?note=${s.noteId}`, cookies: await cookieOf(s.alice.id) })).statusCode).toBe(403);
+    expect((await call(app, s.pat, { note_id: s.noteId, purpose: "space_file_download", space_item_id: s.file })).structuredContent).toEqual({
+      code: "not_found",
+      message: SPACE_FILE_NOT_REFERENCED_MESSAGE,
+    });
   });
 
   it("space_item_id with another purpose, or missing with space_file_download, is invalid_body before anything is charged", async () => {
@@ -537,7 +564,7 @@ describe("space_file_download", () => {
       message: SPACE_ITEM_ID_REQUIRED_MESSAGE,
     });
     expect(SPACE_ITEM_ID_REQUIRED_MESSAGE).toBe(
-      "`space_file_download` needs `space_item_id`: the id of a file from the note's space library that the note references, as listed by list_note_references."
+      "`space_file_download` needs `space_item_id`: the `itemId` of a file the note references, as listed by list_note_references."
     );
     expect(SPACE_ITEM_ID_UNEXPECTED_MESSAGE).toBe("`space_item_id` is only taken with `space_file_download`.");
     expect(await db.select().from(transferTokens)).toHaveLength(0);

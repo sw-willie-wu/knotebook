@@ -7,7 +7,7 @@ import { TRANSFER_INVALID_MESSAGE, TRANSFER_PAT_MESSAGE, TRANSFER_PURPOSE_MESSAG
 import { TRANSFER_TOKENS_SPACE_ITEM_FK } from "../src/auth/transfer-token.js";
 import type { Db } from "../src/db/index.js";
 import { pgErrorSummary } from "../src/db/pg-errors.js";
-import { noteReferences, notes, spaceItems } from "../src/db/schema.js";
+import { groupMembers, noteReferences, notes, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { uploadFilePath } from "../src/uploads/service.js";
 import { seedTokenForUser } from "./editing-helpers.js";
@@ -80,7 +80,7 @@ describe("GET /api/space-items/:id/file with a space_file_download token", () =>
     expect(limited.json()).toEqual({ error: { code: "too_many_requests", message: "Too many requests. Wait a moment and try again." } });
   });
 
-  it("each use rechecks: reference removed → 403; note moved to another space → 403; note unreadable → 403; item deleted → 401 (row cascaded)", async () => {
+  it("each use rechecks: reference removed → 403; note moved to another space → 200 while a library member there, else 403; note unreadable → 403; item deleted → 401 (row cascaded)", async () => {
     const { app, db, uploadsDir } = await buildTestApp();
     const s = await scene(db, uploadsDir);
     const expectStatus = async (status: number, body?: unknown) => {
@@ -97,8 +97,12 @@ describe("GET /api/space-items/:id/file with a space_file_download token", () =>
     await db.insert(noteReferences).values({ noteId: s.note.id, targetItemId: s.file });
     await expectStatus(200);
 
+    // Moved to her personal space: she is still a library member of G, so the web serves the file through the note, and so does the token.
     await db.update(notes).set({ groupId: null, ownerId: s.alice.id }).where(eq(notes.id, s.note.id));
+    await expectStatus(200);
+    await setMemberRole(db, s.g.id, s.alice.id, await seedRole(db, s.g.id, "reader", { canRead: true }));
     await expectStatus(403, NO_ACCESS);
+    await setMemberRole(db, s.g.id, s.alice.id, s.g.memberRoleId);
     await db.update(notes).set({ groupId: s.g.id, ownerId: null }).where(eq(notes.id, s.note.id));
     await expectStatus(200);
 
@@ -110,6 +114,26 @@ describe("GET /api/space-items/:id/file with a space_file_download token", () =>
     await db.delete(spaceItems).where(eq(spaceItems.id, s.file));
     await expectStatus(401, { error: { code: "unauthorized", message: TRANSFER_INVALID_MESSAGE } });
     expect(await tokenRow(db, s.issued.id)).toBeUndefined();
+  });
+
+  it("a token for a note in another space than the file stops working once the user leaves the file's group, as the web stops serving it", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const s = await scene(db, uploadsDir);
+    const personal = await seedNote(db, { ownerId: s.alice.id });
+    await db.insert(noteReferences).values({ noteId: personal.id, targetItemId: s.file, addedBy: s.alice.id });
+    const issued = await issueDirect(db, s.pat.tokenId, personal.id, "space_file_download", s.file);
+    const web = async () => app.inject({ method: "GET", url: `/api/space-items/${s.file}/file?note=${personal.id}`, cookies: await cookieOf(s.alice.id) });
+
+    const ok = await getFile(app, s.file, issued.token);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.rawPayload.equals(s.bytes)).toBe(true);
+    expect((await web()).statusCode).toBe(200);
+
+    await db.delete(groupMembers).where(and(eq(groupMembers.groupId, s.g.id), eq(groupMembers.userId, s.alice.id)));
+    const res = await getFile(app, s.file, issued.token);
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual(NO_ACCESS);
+    expect((await web()).statusCode).toBe(403);
   });
 
   it("attachment token on the space-file route and space-file token on the attachment route are both 403", async () => {

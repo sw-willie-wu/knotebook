@@ -5,6 +5,7 @@ import i18n from "@/i18n";
 import { PHONE_EDIT_TOOLBAR_CLEARANCE_PX } from "@/components/ai/SelectionAiController";
 import { H, P, mountEditor, row, shape, type AnyEditor } from "@/test/columns-fixtures";
 import { tableWithImages } from "@/test/cell-image-fixtures";
+import { consumeFrameEdit, peekFrameEdit } from "@/components/frame/auto-edit";
 import { cellImagePanelState, closeCellImagePanel } from "@/collab/cell-image/panel-store";
 
 /**
@@ -97,6 +98,7 @@ describe("buildSlashMenuItems", () => {
       "Table",
       "note.mermaid.slashTitle",
       "note.math.slashTitle",
+      "note.frame.slashTitle",
       "note.link.slashTitle",
       ...COLUMN_TITLES,
       "Image",
@@ -115,7 +117,7 @@ describe("buildSlashMenuItems", () => {
       (key, options) => (key === "note.mermaid.slashGroup" ? "不存在的分組" : translate(key, options)),
       noopInsertLink,
     ).map((i) => i.title);
-    expect(titles).toEqual([...DEFAULT_ITEMS.map((item) => item.title), "note.mermaid.slashTitle", "note.math.slashTitle", "note.link.slashTitle", ...COLUMN_TITLES]);
+    expect(titles).toEqual([...DEFAULT_ITEMS.map((item) => item.title), "note.mermaid.slashTitle", "note.math.slashTitle", "note.frame.slashTitle", "note.link.slashTitle", ...COLUMN_TITLES]);
   });
 
   it("mermaid item has English and Chinese aliases (found by typing either)", () => {
@@ -133,12 +135,12 @@ describe("buildSlashMenuItems", () => {
     expect(block).not.toHaveProperty("props");
   });
 
-  it("math item sits between the mermaid and link items", () => {
+  it("math item sits between the mermaid and frame items", () => {
     const titles = buildSlashMenuItems(editor, translate, noopInsertLink).map((item) => item.title);
     const math = titles.indexOf("note.math.slashTitle");
     expect(math).toBeGreaterThan(-1);
     expect(titles[math - 1]).toBe("note.mermaid.slashTitle");
-    expect(titles[math + 1]).toBe("note.link.slashTitle");
+    expect(titles[math + 1]).toBe("note.frame.slashTitle");
   });
 
   it("math item has English and Chinese aliases (found by typing either)", () => {
@@ -215,6 +217,92 @@ describe("buildSlashMenuItems", () => {
     const items = buildSlashMenuItems(editor, translate, noopInsertLink);
     const link = items.find((i) => i.title === "note.link.slashTitle");
     expect(link?.aliases).toEqual(expect.arrayContaining(["link", "url", "連結"]));
+  });
+});
+
+describe("frame item /frame", () => {
+  const FRAME_TITLE = "note.frame.slashTitle";
+  const frameItem = (target: AnyEditor = editor) => buildSlashMenuItems(target, translate, noopInsertLink).find((item) => item.title === FRAME_TITLE);
+
+  it("order is mermaid, math, frame, link", () => {
+    const titles = buildSlashMenuItems(editor, translate, noopInsertLink).map((item) => item.title);
+    const at = titles.indexOf(FRAME_TITLE);
+    expect(titles.slice(at - 2, at + 2)).toEqual(["note.mermaid.slashTitle", "note.math.slashTitle", FRAME_TITLE, "note.link.slashTitle"]);
+  });
+
+  it("aliases", () => {
+    expect(frameItem()?.aliases).toEqual(["frame", "html", "iframe", "embed", "animation", "動畫"]);
+  });
+
+  it("shares the group of the diagram, math and link items", () => {
+    const items = buildSlashMenuItems(editor, translate, noopInsertLink);
+    const group = (title: string) => items.find((i) => i.title === title)?.group;
+    expect(group(FRAME_TITLE)).toBe(group("note.math.slashTitle"));
+    expect(group(FRAME_TITLE)).toBe(group("note.link.slashTitle"));
+  });
+
+  it("uses the code icon", () => {
+    const { container } = render(<>{frameItem()?.icon}</>);
+    expect(container.querySelector('svg[data-icon="code"]')).not.toBeNull();
+  });
+
+  it("a typed query finds it by alias in both languages and not for an unrelated query", () => {
+    const items = buildSlashMenuItems(editor, translate, noopInsertLink);
+    for (const query of ["frame", "html", "iframe", "embed", "animation", "動畫"]) {
+      expect(filterSuggestionItems(items, query).map((i) => i.title)).toContain(FRAME_TITLE);
+    }
+    expect(filterSuggestionItems(items, "formula").map((i) => i.title)).not.toContain(FRAME_TITLE);
+  });
+
+  it("title and description in zh-TW and en", async () => {
+    await i18n.changeLanguage("zh-TW");
+    const zh = buildSlashMenuItems(editor, i18n.t.bind(i18n), noopInsertLink).find((i) => i.aliases?.includes("iframe"));
+    expect([zh?.title, zh?.subtext]).toEqual(["HTML 區塊", "在筆記裡顯示 HTML、CSS 和 SVG"]);
+    await i18n.changeLanguage("en");
+    const en = buildSlashMenuItems(editor, i18n.t.bind(i18n), noopInsertLink).find((i) => i.aliases?.includes("iframe"));
+    expect([en?.title, en?.subtext]).toEqual(["HTML frame", "Show HTML, CSS and SVG in the note"]);
+  });
+
+  it("insert calls insertOrUpdate with type frame and no props", () => {
+    insertMock.mockReturnValue({ id: "new-block" });
+    frameItem()?.onItemClick();
+    expect(insertMock).toHaveBeenCalledWith(editor, { type: "frame" });
+    const [, block] = insertMock.mock.calls[0] as [unknown, Record<string, unknown>];
+    expect(block).not.toHaveProperty("props");
+  });
+
+  it("asks the inserted block to open its source editor", () => {
+    insertMock.mockReturnValue({ id: "new-block" });
+    frameItem()?.onItemClick();
+    expect(peekFrameEdit("new-block")).toBe(true);
+    consumeFrameEdit("new-block");
+  });
+
+  it("asks the block under the caret before inserting: an empty line becomes the frame in place and mounts during the insert", () => {
+    insertMock.mockImplementation(() => {
+      expect(peekFrameEdit("p0")).toBe(true);
+      return { id: "new-block" };
+    });
+    frameItem()?.onItemClick();
+    expect(insertMock).toHaveBeenCalledOnce();
+    consumeFrameEdit("p0");
+    consumeFrameEdit("new-block");
+  });
+
+  it("hidden in table cells", () => {
+    const inCell = mount([P("top", "p0"), tableWithImages([["c1"]], "tbl")], "p0");
+    let pos = -1;
+    inCell.prosemirrorState.doc.descendants((node, p) => {
+      if (node.type.name === "tableParagraph") pos = p + 1;
+    });
+    inCell._tiptapEditor.commands.setTextSelection(pos);
+    expect(frameItem(inCell)).toBeUndefined();
+    expect(frameItem(mount())).toBeDefined();
+  });
+
+  it("allowed inside a column", () => {
+    const inColumn = mount([row([[P("a", "a1")], [P("b", "b1")]], "r")], "b1");
+    expect(frameItem(inColumn)).toBeDefined();
   });
 });
 
@@ -483,7 +571,7 @@ describe("image item in a table cell", () => {
   it("with the caret outside a cell, block items stay listed", () => {
     editor.setTextCursorPosition("p0", "end");
     const titles = buildSlashMenuItems(editor, translate, noopInsertLink).map((item) => item.title);
-    expect(titles).toEqual(expect.arrayContaining(["Paragraph", "Table", "Image", "note.mermaid.slashTitle", "note.math.slashTitle", "note.link.slashTitle"]));
+    expect(titles).toEqual(expect.arrayContaining(["Paragraph", "Table", "Image", "note.mermaid.slashTitle", "note.math.slashTitle", "note.frame.slashTitle", "note.link.slashTitle"]));
   });
 
   it("CP6 with the caret in a top-level paragraph, Image keeps the built-in action and no panel opens", () => {

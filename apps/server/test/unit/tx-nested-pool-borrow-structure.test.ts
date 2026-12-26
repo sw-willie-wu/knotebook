@@ -115,7 +115,7 @@ const ARG_BANNED: Array<[string, RegExp]> = [
   ["閉包 function", /\bfunction\b/],
   ...HELPERS,
 ];
-const ROUTE_FILES = ["routes/notes.ts", "routes/note-content.ts", "routes/note-sharing.ts", "routes/groups.ts", "notes/links.ts", "routes/oidc.ts", "routes/oidc-pending.ts", "routes/admin-auth.ts", "routes/account.ts", "notes/search-index.ts", "knowledge/index-write.ts", "notes/search-query.ts", "mcp/tools/create-transfer-token.ts", "mcp/tools/open-notes-as-files.ts", "routes/uploads.ts", "collab/versions.ts", "routes/admin-versions.ts", "notes/copy-note.ts", "notes/move-note.ts", "routes/admin-password-reset.ts", "routes/password-reset.ts", "trash/service.ts", "routes/admin-trash.ts", "routes/admin-notifications.ts", "trash/purge.ts", "folders/service.ts", "notes/editing/write-service.ts", "site-limits/store.ts", "routes/avatars.ts", "avatars/oidc-job.ts", "routes/tags.ts", "routes/comments.ts", "mcp/tools/post-comment.ts", "knowledge/index-query.ts", "routes/knowledge-fields.ts", "references/service.ts", "routes/references.ts", "routes/space-items.ts"];
+const ROUTE_FILES = ["routes/notes.ts", "routes/note-content.ts", "routes/note-sharing.ts", "routes/groups.ts", "notes/links.ts", "routes/oidc.ts", "routes/oidc-pending.ts", "routes/admin-auth.ts", "routes/account.ts", "notes/search-index.ts", "knowledge/index-write.ts", "notes/search-query.ts", "mcp/tools/create-transfer-token.ts", "mcp/tools/open-notes-as-files.ts", "routes/uploads.ts", "collab/versions.ts", "routes/admin-versions.ts", "routes/admin-content.ts", "notes/copy-note.ts", "notes/move-note.ts", "routes/admin-password-reset.ts", "routes/password-reset.ts", "trash/service.ts", "routes/admin-trash.ts", "routes/admin-notifications.ts", "trash/purge.ts", "folders/service.ts", "notes/editing/write-service.ts", "site-limits/store.ts", "routes/avatars.ts", "avatars/oidc-job.ts", "routes/tags.ts", "routes/comments.ts", "mcp/tools/post-comment.ts", "knowledge/index-query.ts", "routes/knowledge-fields.ts", "references/service.ts", "routes/references.ts", "routes/space-items.ts", "extraction/sweep.ts", "routes/admin-extraction.ts", "notes/attachment-index.ts", "routes/personal-ai-actions.ts", "routes/ai-chat.ts"];
 
 describe("transaction structure guard (#175)", () => {
   const files = walk(SRC);
@@ -209,6 +209,7 @@ describe("transaction structure guard (#175)", () => {
       { f: "routes/uploads.ts", all: 1, inTx: 1 }, // quota-checked upload (insertUploadInTx)
       { f: "collab/versions.ts", all: 1, inTx: 1 }, // version history: cut a version (cutVersionInTx)
       { f: "routes/admin-versions.ts", all: 1, inTx: 1 }, // version history: site prune settings (updateVersionSettingsInTx)
+      { f: "routes/admin-content.ts", all: 1, inTx: 1 }, // content settings: frame script policy (updateFrameScriptsInTx)
       { f: "notes/copy-note.ts", all: 1, inTx: 1 }, // copy
       { f: "notes/move-note.ts", all: 1, inTx: 1 }, // move
       { f: "routes/admin-password-reset.ts", all: 2, inTx: 2 }, // create, cancel
@@ -230,6 +231,11 @@ describe("transaction structure guard (#175)", () => {
       { f: "references/service.ts", all: 4, inTx: 4 }, // note references: add (addReferencesInTx), remove (removeReferenceInTx), add link (addLinkReferenceInTx), revert an agent change (revertReferenceEventInTx)
       { f: "routes/references.ts", all: 1, inTx: 1 }, // upload a file into the note's space library and reference it (insertNoteSpaceFileInTx)
       { f: "routes/space-items.ts", all: 4, inTx: 4 }, // library page: add a link (addLibraryLinkInTx), upload (insertLibraryFileInTx), rename a link (renameLinkInTx), delete an item (deleteSpaceItemInTx)
+      { f: "extraction/sweep.ts", all: 3, inTx: 3 }, // attachment extraction: claim the next file (claimNextInTx), store the result and release a claim after a failed store (writeExtractionResultInTx)
+      { f: "routes/admin-extraction.ts", all: 1, inTx: 1 }, // recognise scanned pages again (queueRerecognizeInTx)
+      { f: "notes/attachment-index.ts", all: 1, inTx: 1 }, // attachment index sync of one note (syncNoteAttachmentIndexInTx)
+      { f: "routes/personal-ai-actions.ts", all: 2, inTx: 2 }, // saved AI actions: create (createPersonalAiActionInTx), reorder (reorderPersonalAiActionsInTx)
+      { f: "routes/ai-chat.ts", all: 4, inTx: 4 }, // chat: user message (insertUserMessageInTx), assistant message (insertAssistantMessageInTx), create conversation (createAiConversationInTx), add references (addConversationNoteReferencesInTx)
     ]);
   });
 
@@ -262,7 +268,7 @@ describe("transaction structure guard (#175)", () => {
       "notes/editing/apply.ts": 1,
       "notes/editing/revert.ts": 1,
       "notes/tx/write-slug.ts": 1, // savepoint inside writeSlugInTx (nested tx.transaction)
-      "routes/admin-ai.ts": 2,
+      "routes/admin-ai.ts": 3, // model create, model patch, chat settings (updateAiChatSettingsInTx)
       "routes/admin-users.ts": 2, // demote (demoteSiteAdminInTx) + disable (disableUserInTx)
       "routes/auth.ts": 2, // profile transaction for changing the handle + change password (changePasswordInTx: the tv bump and the session-row swap share one transaction)
       "routes/oauth.ts": 1,

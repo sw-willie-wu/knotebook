@@ -14,7 +14,8 @@
  */
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { runTool } from "./tool-result.js";
+import { runTool, type RunToolCtx } from "./tool-result.js";
+import { unreadNoticeFor, withUnreadField } from "./unread-notice.js";
 import type { McpToolCtx } from "./context.js";
 import { LIST_NOTES_DESCRIPTION, listNotes, listNotesInput, listNotesOutput } from "./tools/list-notes.js";
 import {
@@ -69,6 +70,12 @@ import {
   readNoteImageInput,
   readNoteImageOutput,
 } from "./tools/read-note-image.js";
+import {
+  READ_NOTE_ATTACHMENT_DESCRIPTION,
+  readNoteAttachment,
+  readNoteAttachmentInput,
+  readNoteAttachmentOutput,
+} from "./tools/read-note-attachment.js";
 import { LIST_TRASH_DESCRIPTION, listTrash, listTrashInput, listTrashOutput } from "./tools/list-trash.js";
 import { DELETE_NOTE_DESCRIPTION, deleteNoteInput, deleteNoteOutput, deleteNoteTool } from "./tools/delete-note.js";
 import { RESTORE_NOTE_DESCRIPTION, restoreNoteInput, restoreNoteOutput, restoreNoteTool } from "./tools/restore-note.js";
@@ -121,46 +128,57 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
   const canMove = canMoveNotes(ctx);
   const canDelete = canDeleteNotes(ctx);
   const canRead = hasCollabReadTools(ctx);
+  // A session's notifications are the person's, shown by the web app's bell, so only an agent's credential gets the notice.
+  const run: RunToolCtx = ctx.authKind === "token" ? { log: ctx.log, hooks: ctx.hooks, unreadNotice: () => unreadNoticeFor(ctx) } : ctx;
+  // Every output schema declares the notice's field, so the SDK's and clients' checks accept a result that carries it.
+  const register: McpServer["registerTool"] =
+    ctx.authKind === "token"
+      ? ((name, config, cb) => server.registerTool(name, { ...config, outputSchema: withUnreadField(config.outputSchema) }, cb)) as McpServer["registerTool"]
+      : server.registerTool.bind(server);
 
-  server.registerTool(
+  register(
     "list_notes",
     { description: LIST_NOTES_DESCRIPTION, inputSchema: z.object(listNotesInput).strict(), outputSchema: listNotesOutput },
-    async args => runTool("list_notes", ctx, () => listNotes(args, ctx))
+    async args => runTool("list_notes", run, () => listNotes(args, ctx))
   );
 
-  server.registerTool(
+  register(
     "search_notes",
-    { description: searchNotesDescription(canRead), inputSchema: z.object(searchNotesInput).strict(), outputSchema: searchNotesOutputFor(canRead) },
-    async args => runTool("search_notes", ctx, () => searchNotes(args, ctx))
+    {
+      description: searchNotesDescription(canRead, ctx.attachmentText !== null),
+      inputSchema: z.object(searchNotesInput).strict(),
+      outputSchema: searchNotesOutputFor(canRead, ctx.attachmentText !== null),
+    },
+    async args => runTool("search_notes", run, () => searchNotes(args, ctx))
   );
 
   // A block, not an early return: an early return would silently gate any later tool that doesn't need collab.
   if (canRead) {
-    server.registerTool(
+    register(
       "read_note_outline",
       {
         description: READ_NOTE_OUTLINE_DESCRIPTION,
         inputSchema: z.object(readNoteOutlineInput).strict(),
         outputSchema: readNoteOutlineOutput,
       },
-      async args => runTool("read_note_outline", ctx, () => readNoteOutline(args, ctx))
+      async args => runTool("read_note_outline", run, () => readNoteOutline(args, ctx))
     );
 
-    server.registerTool(
+    register(
       "read_note_section",
       {
         description: READ_NOTE_SECTION_DESCRIPTION,
         inputSchema: z.object(readNoteSectionInput).strict(),
         outputSchema: readNoteSectionOutput,
       },
-      async args => runTool("read_note_section", ctx, () => readNoteSection(args, ctx))
+      async args => runTool("read_note_section", run, () => readNoteSection(args, ctx))
     );
 
     if (canWrite) {
-      server.registerTool(
+      register(
         "edit_note",
         { description: EDIT_NOTE_DESCRIPTION, inputSchema: z.object(editNoteInput).strict(), outputSchema: editNoteOutput },
-        async args => runTool("edit_note", ctx, () => editNote(args, ctx))
+        async args => runTool("edit_note", run, () => editNote(args, ctx))
       );
     }
   }
@@ -171,16 +189,16 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
   // `.strict()` everywhere: a raw shape silently drops unknown keys, so an old `groupId` would
   // create a personal note and a misspelled `ifMatch` would skip the fingerprint check. A bare `.strict()` ZodObject keeps `inputSchema.properties` intact.
   if (canWrite) {
-    server.registerTool(
+    register(
       "create_note",
       { description: CREATE_NOTE_DESCRIPTION, inputSchema: z.object(createNoteInput).strict(), outputSchema: createNoteOutput },
-      async args => runTool("create_note", ctx, () => createNote(args, ctx))
+      async args => runTool("create_note", run, () => createNote(args, ctx))
     );
   }
 
   // Both annotations equal the SDK defaults; written out so clients needn't depend on them.
   if (canMove) {
-    server.registerTool(
+    register(
       "move_note_to_group",
       {
         description: MOVE_NOTE_TO_GROUP_DESCRIPTION,
@@ -188,13 +206,13 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: moveNoteToGroupOutput,
         annotations: { destructiveHint: true, idempotentHint: false },
       },
-      async args => runTool("move_note_to_group", ctx, () => moveNoteToGroupTool(args, ctx))
+      async args => runTool("move_note_to_group", run, () => moveNoteToGroupTool(args, ctx))
     );
   }
 
   // Outside the collab gate (REST copy is unconditional; `loadNoteDoc` reads `note_states` without collab). Under canWrite; with `group_id` the handler also checks notes:move at run time. `idempotentHint` omitted: every call creates a new note.
   if (canWrite) {
-    server.registerTool(
+    register(
       "copy_note",
       {
         description: canMove ? COPY_NOTE_DESCRIPTION : COPY_NOTE_DESCRIPTION_NO_MOVE,
@@ -202,48 +220,48 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: copyNoteOutput,
         annotations: { destructiveHint: false },
       },
-      async args => runTool("copy_note", ctx, () => copyNoteTool(args, ctx))
+      async args => runTool("copy_note", run, () => copyNoteTool(args, ctx))
     );
   }
 
   // Token path only: a session has no parent credential to bind.
   if (ctx.authKind === "token") {
     if (canWrite) {
-      server.registerTool(
+      register(
         "create_transfer_token",
         { description: CREATE_TRANSFER_TOKEN_DESCRIPTION_RW, inputSchema: z.object(createTransferTokenInputRw).strict(), outputSchema: createTransferTokenOutput },
-        async args => runTool("create_transfer_token", ctx, () => createTransferToken(args, ctx))
+        async args => runTool("create_transfer_token", run, () => createTransferToken(args, ctx))
       );
     } else {
-      server.registerTool(
+      register(
         "create_transfer_token",
         { description: CREATE_TRANSFER_TOKEN_DESCRIPTION_RO, inputSchema: z.object(createTransferTokenInputRo).strict(), outputSchema: createTransferTokenOutput },
-        async args => runTool("create_transfer_token", ctx, () => createTransferToken(args, ctx))
+        async args => runTool("create_transfer_token", run, () => createTransferToken(args, ctx))
       );
     }
   }
 
   if (hasOpenNotesAsFiles(ctx)) {
-    server.registerTool(
+    register(
       "open_notes_as_files",
       {
         description: canWrite ? OPEN_NOTES_AS_FILES_DESCRIPTION_RW : OPEN_NOTES_AS_FILES_DESCRIPTION_RO,
         inputSchema: z.object(openNotesAsFilesInput).strict(),
         outputSchema: canWrite ? openNotesAsFilesOutputRw : openNotesAsFilesOutputRo,
       },
-      async args => runTool("open_notes_as_files", ctx, () => openNotesAsFiles(args, ctx))
+      async args => runTool("open_notes_as_files", run, () => openNotesAsFiles(args, ctx))
     );
   }
 
-  server.registerTool(
+  register(
     "list_trash",
     { description: LIST_TRASH_DESCRIPTION, inputSchema: z.object(listTrashInput).strict(), outputSchema: listTrashOutput },
-    async args => runTool("list_trash", ctx, () => listTrash(args, ctx))
+    async args => runTool("list_trash", run, () => listTrash(args, ctx))
   );
 
   // `idempotentHint` omitted: a second call returns not_found. MCP has no permanent delete or empty-trash.
   if (canDelete) {
-    server.registerTool(
+    register(
       "delete_note",
       {
         description: DELETE_NOTE_DESCRIPTION,
@@ -251,10 +269,10 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: deleteNoteOutput,
         annotations: { destructiveHint: true },
       },
-      async args => runTool("delete_note", ctx, () => deleteNoteTool(args, ctx))
+      async args => runTool("delete_note", run, () => deleteNoteTool(args, ctx))
     );
 
-    server.registerTool(
+    register(
       "restore_note",
       {
         description: RESTORE_NOTE_DESCRIPTION,
@@ -262,12 +280,12 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: restoreNoteOutput,
         annotations: { destructiveHint: false },
       },
-      async args => runTool("restore_note", ctx, () => restoreNoteTool(args, ctx))
+      async args => runTool("restore_note", run, () => restoreNoteTool(args, ctx))
     );
   }
 
   // The only read tool with annotations.
-  server.registerTool(
+  register(
     "list_folders",
     {
       description: LIST_FOLDERS_DESCRIPTION,
@@ -275,11 +293,11 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
       outputSchema: listFoldersOutput,
       annotations: { readOnlyHint: true },
     },
-    async args => runTool("list_folders", ctx, () => listFolders(args, ctx))
+    async args => runTool("list_folders", run, () => listFolders(args, ctx))
   );
 
   if (canWrite) {
-    server.registerTool(
+    register(
       "create_folder",
       {
         description: CREATE_FOLDER_DESCRIPTION,
@@ -287,9 +305,9 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: folderReplyOutput,
         annotations: { destructiveHint: false },
       },
-      async args => runTool("create_folder", ctx, () => createFolderTool(args, ctx))
+      async args => runTool("create_folder", run, () => createFolderTool(args, ctx))
     );
-    server.registerTool(
+    register(
       "rename_folder",
       {
         description: RENAME_FOLDER_DESCRIPTION,
@@ -297,9 +315,9 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: folderReplyOutput,
         annotations: { destructiveHint: false, idempotentHint: true },
       },
-      async args => runTool("rename_folder", ctx, () => renameFolderTool(args, ctx))
+      async args => runTool("rename_folder", run, () => renameFolderTool(args, ctx))
     );
-    server.registerTool(
+    register(
       "move_folder",
       {
         description: MOVE_FOLDER_DESCRIPTION,
@@ -307,10 +325,10 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: folderReplyOutput,
         annotations: { destructiveHint: false, idempotentHint: true },
       },
-      async args => runTool("move_folder", ctx, () => moveFolderTool(args, ctx))
+      async args => runTool("move_folder", run, () => moveFolderTool(args, ctx))
     );
     // Under canWrite, not canMove: placement needs only notes:write.
-    server.registerTool(
+    register(
       "move_note_to_folder",
       {
         description: MOVE_NOTE_TO_FOLDER_DESCRIPTION,
@@ -318,13 +336,13 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: moveNoteToFolderOutput,
         annotations: { destructiveHint: false, idempotentHint: true },
       },
-      async args => runTool("move_note_to_folder", ctx, () => moveNoteToFolderTool(args, ctx))
+      async args => runTool("move_note_to_folder", run, () => moveNoteToFolderTool(args, ctx))
     );
   }
 
   // `idempotentHint` omitted: a second call returns not_found. delete_folder trashes its subtree's notes, hence notes:delete.
   if (canDelete) {
-    server.registerTool(
+    register(
       "delete_folder",
       {
         description: DELETE_FOLDER_DESCRIPTION,
@@ -332,29 +350,42 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: deleteFolderOutput,
         annotations: { destructiveHint: true },
       },
-      async args => runTool("delete_folder", ctx, () => deleteFolderTool(args, ctx))
+      async args => runTool("delete_folder", run, () => deleteFolderTool(args, ctx))
     );
   }
 
-  server.registerTool(
+  register(
     "read_note_image",
     {
       description: ctx.authKind === "token" ? READ_NOTE_IMAGE_DESCRIPTION_TOKEN : READ_NOTE_IMAGE_DESCRIPTION_SESSION,
       inputSchema: z.object(readNoteImageInput).strict(),
       outputSchema: readNoteImageOutput,
     },
-    async args => runTool("read_note_image", ctx, () => readNoteImage(args, ctx))
+    async args => runTool("read_note_image", run, () => readNoteImage(args, ctx))
   );
+
+  // Outside the collab gate: it reads only the DB.
+  if (ctx.attachmentText) {
+    register(
+      "read_note_attachment",
+      {
+        description: READ_NOTE_ATTACHMENT_DESCRIPTION,
+        inputSchema: z.object(readNoteAttachmentInput).strict(),
+        outputSchema: readNoteAttachmentOutput,
+      },
+      async args => runTool("read_note_attachment", run, () => readNoteAttachment(args, ctx))
+    );
+  }
 
   // Inside the gate: both read the live doc, for an anchor's current section.
   if (canRead) {
-    server.registerTool(
+    register(
       "read_comments",
       { description: READ_COMMENTS_DESCRIPTION, inputSchema: z.object(readCommentsInput).strict(), outputSchema: readCommentsOutput },
-      async args => runTool("read_comments", ctx, () => readComments(args, ctx))
+      async args => runTool("read_comments", run, () => readComments(args, ctx))
     );
     if (canWrite) {
-      server.registerTool(
+      register(
         "post_comment",
         {
           description: POST_COMMENT_DESCRIPTION,
@@ -362,37 +393,37 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
           outputSchema: postCommentOutput,
           annotations: { destructiveHint: false },
         },
-        async args => runTool("post_comment", ctx, () => postCommentTool(args, ctx))
+        async args => runTool("post_comment", run, () => postCommentTool(args, ctx))
       );
     }
   }
 
-  server.registerTool(
+  register(
     "list_notifications",
     { description: listNotificationsDescription(canRead), inputSchema: z.object(listNotificationsInput).strict(), outputSchema: listNotificationsOutput },
-    async args => runTool("list_notifications", ctx, () => listNotificationsTool(args, ctx))
+    async args => runTool("list_notifications", run, () => listNotificationsTool(args, ctx))
   );
 
-  server.registerTool(
+  register(
     "list_note_references",
     {
-      description: listNoteReferencesDescription(ctx.authKind === "token", canRead),
+      description: listNoteReferencesDescription(ctx.authKind === "token", canRead, ctx.attachmentText !== null),
       inputSchema: z.object(listNoteReferencesInput).strict(),
       outputSchema: listNoteReferencesOutput,
     },
-    async args => runTool("list_note_references", ctx, () => listNoteReferencesTool(args, ctx))
+    async args => runTool("list_note_references", run, () => listNoteReferencesTool(args, ctx))
   );
 
-  server.registerTool(
+  register(
     "list_space_items",
     { description: LIST_SPACE_ITEMS_DESCRIPTION, inputSchema: z.object(listSpaceItemsInput).strict(), outputSchema: listSpaceItemsOutput },
-    async args => runTool("list_space_items", ctx, () => listSpaceItemsTool(args, ctx))
+    async args => runTool("list_space_items", run, () => listSpaceItemsTool(args, ctx))
   );
 
   // Outside the gate: they write only the DB. Removing a reference deletes no data, hence destructiveHint false for all three.
   // Both adds answer a repeat with the same reference and change nothing, hence idempotent; a second remove answers not_found.
   if (canWrite) {
-    server.registerTool(
+    register(
       "add_note_reference",
       {
         description: addNoteReferenceDescription(ctx.authKind === "token", canRead),
@@ -400,9 +431,9 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: addNoteReferenceOutput,
         annotations: { destructiveHint: false, idempotentHint: true },
       },
-      async args => runTool("add_note_reference", ctx, () => addNoteReferenceTool(args, ctx))
+      async args => runTool("add_note_reference", run, () => addNoteReferenceTool(args, ctx))
     );
-    server.registerTool(
+    register(
       "add_link_reference",
       {
         description: addLinkReferenceDescription(canRead),
@@ -410,9 +441,9 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: addLinkReferenceOutput,
         annotations: { destructiveHint: false, idempotentHint: true },
       },
-      async args => runTool("add_link_reference", ctx, () => addLinkReferenceTool(args, ctx))
+      async args => runTool("add_link_reference", run, () => addLinkReferenceTool(args, ctx))
     );
-    server.registerTool(
+    register(
       "remove_note_reference",
       {
         description: removeNoteReferenceDescription(canRead),
@@ -420,7 +451,7 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
         outputSchema: removeNoteReferenceOutput,
         annotations: { destructiveHint: false },
       },
-      async args => runTool("remove_note_reference", ctx, () => removeNoteReferenceTool(args, ctx))
+      async args => runTool("remove_note_reference", run, () => removeNoteReferenceTool(args, ctx))
     );
   }
 }

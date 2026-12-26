@@ -7,12 +7,13 @@ import { firstFoldedHit, lowerSearchTerms } from "@/lib/search-match";
 // Matching uses foldedIndexOf, like the snippet highlight.
 const GROUP = ".bn-editor > .bn-block-group";
 const OUTER_SELF = ":scope > .bn-block > .bn-block-content";
-// React node views (math, mermaid) put a `.react-renderer` wrapper between `.bn-block` and `.bn-block-content`; headings and the rest
+// React node views (math, mermaid, frame) put a `.react-renderer` wrapper between `.bn-block` and `.bn-block-content`; headings and the rest
 // don't. This accepts both shapes for one content type.
 const selfOf = (type: string) =>
   [":scope > .bn-block > .bn-block-content", ":scope > .bn-block > .react-renderer > .bn-block-content"].map((s) => `${s}[data-content-type="${type}"]`).join(", ");
 const MATH_SELF = selfOf("math");
 const MERMAID_SELF = selfOf("mermaid");
+const FRAME_SELF = selfOf("frame");
 
 function headingLevel(unit: HTMLElement): number | null {
   const content = unit.matches(".bn-block-outer") ? unit.querySelector<HTMLElement>(`${OUTER_SELF}[data-content-type="heading"]`) : null;
@@ -21,12 +22,14 @@ function headingLevel(unit: HTMLElement): number | null {
   return Number.isFinite(level) ? level : 1;
 }
 
-// Table cells are `<td><p>` without .bn-inline-content; math and mermaid are matched on data-tex / data-code, which is what the server indexes.
+// Table cells are `<td><p>` without .bn-inline-content; math, mermaid and frame are matched on data-tex / data-code / data-html, which is what the server indexes.
 function ownText(outer: HTMLElement): string {
   const math = outer.querySelector<HTMLElement>(MATH_SELF);
   if (math) return math.getAttribute("data-tex") ?? "";
   const mermaid = outer.querySelector<HTMLElement>(MERMAID_SELF);
   if (mermaid) return mermaid.getAttribute("data-code") ?? "";
+  const frame = outer.querySelector<HTMLElement>(FRAME_SELF);
+  if (frame) return frame.getAttribute("data-html") ?? "";
   const content = outer.querySelector<HTMLElement>(OUTER_SELF);
   if (!content) return "";
   return Array.from(content.querySelectorAll<HTMLElement>(".bn-inline-content, pre, td, th"))
@@ -95,11 +98,11 @@ export function findMatchBlock(root: HTMLElement, sectionId: string, findText: s
   return null;
 }
 
-// A math or mermaid block's React node view is mounted first as an empty `.react-renderer` shell; its `.bn-block-content`
-// (with data-tex / data-code) arrives on a later React commit, so until then its source can't be matched.
-const NODE_VIEW_SHELL = ":scope > .bn-block > .react-renderer:is(.node-math, .node-mermaid)";
+// A math, mermaid or frame block's React node view is mounted first as an empty `.react-renderer` shell; its `.bn-block-content`
+// (with data-tex / data-code / data-html) arrives on a later React commit, so until then its source can't be matched.
+const NODE_VIEW_SHELL = ":scope > .bn-block > .react-renderer:is(.node-math, .node-mermaid, .node-frame)";
 
-/** True while a math or mermaid block in the section hasn't rendered its content yet. */
+/** True while a math, mermaid or frame block in the section hasn't rendered its content yet. */
 export function sectionNodeViewPending(root: HTMLElement, sectionId: string): boolean {
   const units = sectionUnits(root, sectionId);
   if (units === null) return false;

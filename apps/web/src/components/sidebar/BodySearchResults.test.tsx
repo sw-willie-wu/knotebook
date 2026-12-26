@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigationType } from "react-router";
-import { canonicalNotePath, type NoteDto, type NoteSearchHitDto, type NoteSearchMatchDto } from "@knotebook/shared";
+import { canonicalNotePath, type NoteDto, type NoteSearchHitDto, type NoteSearchMatchDto, type NoteSearchReferenceDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import type { BodySearchState } from "@/api/search";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
@@ -10,6 +10,10 @@ import { ActiveNoteProvider, useActiveNote } from "@/lib/active-note";
 import { OWNER_PERMS } from "@/test/fixtures";
 import { folderDto } from "@/test/folder-fixtures";
 import { indexFolders } from "./folder-index";
+import { onSearchMarkClear } from "@/hooks/search-mark";
+import { takePendingFileTarget, setPendingFileTarget } from "@/components/file-preview/pending-target";
+import { SidebarDrawerContext } from "@/lib/sidebar-drawer";
+import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";
 import { BodySearchView } from "./BodySearchResults";
 
 function note(id: string, title: string, over: Partial<NoteDto> = {}): NoteDto {
@@ -34,12 +38,14 @@ function readyState(hits: NoteSearchHitDto[], over: Partial<Extract<BodySearchSt
 }
 
 let lastLocation: { pathname: string; hash: string; state: unknown } = { pathname: "", hash: "", state: null };
+let lastKey = "";
 let lastNavType = "";
 function LocationProbe() {
   const loc = useLocation();
   const navType = useNavigationType();
   useEffect(() => {
     lastLocation = { pathname: loc.pathname, hash: loc.hash, state: loc.state };
+    lastKey = loc.key;
     lastNavType = navType;
   });
   return null;
@@ -56,6 +62,7 @@ interface ViewOpts {
   anchors?: BlockAnchorApi;
   wrap?: (n: ReactNode) => ReactNode;
   onStatus?: (s: { count: number; more: boolean } | null) => void;
+  entry?: { pathname: string; hash?: string; state?: unknown };
 }
 function renderView(state: BodySearchState, opts: ViewOpts = {}) {
   const view = (
@@ -70,7 +77,7 @@ function renderView(state: BodySearchState, opts: ViewOpts = {}) {
   );
   const anchors = opts.anchors ?? { currentNoteId: null, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
   return render(
-    <MemoryRouter initialEntries={["/start"]}>
+    <MemoryRouter initialEntries={[opts.entry ?? "/start"]}>
       <ActiveNoteProvider>
         <BlockAnchorContext.Provider value={anchors}>
           <LocationProbe />
@@ -418,5 +425,298 @@ describe("BodySearchView click", () => {
       expect(anchors.requestAnchor).toHaveBeenCalledWith(e.id, "needle");
       same.unmount();
     }
+  });
+});
+
+const attachment = (over: Partial<NonNullable<NoteSearchMatchDto["attachment"]>> = {}): NoteSearchMatchDto => ({
+  sectionId: "p1", heading: "", snippet: "scanned needle text", attachment: { uploadId: "up1", name: "report.pdf", kind: "page", number: 2, ...over },
+});
+const reference = (itemId: string, name: string): NoteSearchMatchDto => ({ sectionId: "_refs", heading: "", snippet: name, reference: { itemId, name } });
+const referencePart = (itemId: string, name: string, number: number): NoteSearchMatchDto => ({
+  sectionId: `p${number}`, heading: "", snippet: "needle in the file", reference: { itemId, name, kind: "page", number },
+});
+const origins = () => Array.from(screen.getByTestId("sidebar-search-results").querySelectorAll("[data-match-origin]")).map((el) => el.textContent);
+const clickLink = (i = 0) => fireEvent.click(within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match")[i]!);
+const anchorsFor = (currentNoteId: string | null) => ({ currentNoteId, requestAnchor: vi.fn(), scrollToTop: vi.fn() });
+const referenceText = (over: Partial<NoteSearchReferenceDto> = {}): NoteSearchMatchDto => ({
+  sectionId: `p${over.number ?? 2}`, heading: over.label ?? "", snippet: "scanned needle text",
+  reference: { itemId: "i1", name: "minutes.pdf", kind: "page", number: 2, ...over },
+});
+
+describe("attachment and reference matches", () => {
+  beforeEach(() => {
+    lastLocation = { pathname: "", hash: "", state: null };
+    lastNavType = "";
+    activeId = null;
+    setPendingFileTarget(null);
+  });
+
+  const kinds: [string, NoteSearchMatchDto, string, string][] = [
+    ["page", attachment(), "In attachment “report.pdf”, page 2", "在附件「report.pdf」第 2 頁"],
+    ["slide", attachment({ kind: "slide", name: "deck.pptx", number: 3 }), "In attachment “deck.pptx”, slide 3", "在附件「deck.pptx」第 3 張投影片"],
+    ["sheet with label", attachment({ kind: "sheet", name: "b.xlsx", number: 1, label: "Budget" }), "In attachment “b.xlsx”, sheet “Budget”", "在附件「b.xlsx」工作表「Budget」"],
+    ["sheet without label", attachment({ kind: "sheet", name: "b.xlsx", number: 4 }), "In attachment “b.xlsx”, sheet 4", "在附件「b.xlsx」第 4 個工作表"],
+    ["section", attachment({ kind: "section", name: "n.docx", number: 12 }), "In attachment “n.docx”, section 12", "在附件「n.docx」第 12 段"],
+  ];
+
+  const textKinds: [string, NoteSearchMatchDto, string, string][] = [
+    ["page", referenceText(), "In referenced file “minutes.pdf”, page 2", "在參考資料「minutes.pdf」第 2 頁"],
+    ["slide", referenceText({ kind: "slide", name: "deck.pptx", number: 3 }), "In referenced file “deck.pptx”, slide 3", "在參考資料「deck.pptx」第 3 張投影片"],
+    ["sheet with label", referenceText({ kind: "sheet", name: "b.xlsx", number: 1, label: "Budget" }), "In referenced file “b.xlsx”, sheet “Budget”", "在參考資料「b.xlsx」工作表「Budget」"],
+    ["sheet without label", referenceText({ kind: "sheet", name: "b.xlsx", number: 4 }), "In referenced file “b.xlsx”, sheet 4", "在參考資料「b.xlsx」第 4 個工作表"],
+    ["section", referenceText({ kind: "section", name: "n.docx", number: 12 }), "In referenced file “n.docx”, section 12", "在參考資料「n.docx」第 12 段"],
+  ];
+
+  it.each(["en", "zh-TW"] as const)("an attachment match shows the file and its part for each kind (%s)", async (lng) => {
+    await i18n.changeLanguage(lng);
+    for (const [, match, en, zh] of kinds) {
+      const r = renderView(readyState([hit(N2, [match])]));
+      expect(origins()).toEqual([lng === "en" ? en : zh]);
+      const snippet = within(screen.getByTestId("sidebar-search-results")).getByTestId("body-match").querySelector(":scope > div:last-child")!;
+      expect(snippet.textContent).toBe("scanned needle text");
+      expect(snippet.querySelector("mark")).toHaveTextContent("needle");
+      r.unmount();
+    }
+  });
+
+  it("machine-recognised text is marked, other text is not", async () => {
+    await i18n.changeLanguage("zh-TW");
+    renderView(readyState([hit(N2, [attachment({ machineRecognized: true }), attachment({ uploadId: "up2" })])]));
+    const rows = within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match");
+    expect(rows[0]!.querySelector("[data-machine-recognized]")).toHaveTextContent("機器辨識");
+    expect(rows[0]!.textContent).toContain("第 2 頁 · 機器辨識");
+    expect(rows[1]!.querySelector("[data-machine-recognized]")).toBeNull();
+  });
+
+  it.each(["en", "zh-TW"] as const)("a referenced file text match shows the file, its part and the snippet for each kind (%s)", async (lng) => {
+    await i18n.changeLanguage(lng);
+    for (const [, match, en, zh] of textKinds) {
+      const r = renderView(readyState([hit(N2, [match])]));
+      expect(origins()).toEqual([lng === "en" ? en : zh]);
+      const snippet = within(screen.getByTestId("sidebar-search-results")).getByTestId("body-match").querySelector(":scope > div:last-child")!;
+      expect(snippet.textContent).toBe("scanned needle text");
+      expect(snippet.querySelector("mark")).toHaveTextContent("needle");
+      r.unmount();
+    }
+  });
+
+  it("machine-recognised referenced file text is marked, other text is not; a file name match still has no snippet", async () => {
+    await i18n.changeLanguage("en");
+    renderView(readyState([hit(N2, [referenceText({ machineRecognized: true }), referenceText({ number: 3 }), reference("i2", "needle.txt")])]));
+    const rows = within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match");
+    expect(rows[0]!.textContent).toContain("page 2 · Machine-recognised");
+    expect(rows[1]!.querySelector("[data-machine-recognized]")).toBeNull();
+    expect(rows[2]!.querySelectorAll(":scope > div")).toHaveLength(3);
+  });
+
+  it("a reference match shows the file name with the keyword marked and no snippet line", async () => {
+    await i18n.changeLanguage("en");
+    renderView(readyState([hit(N2, [reference("i1", "needle-budget.txt")])]));
+    const row = within(screen.getByTestId("sidebar-search-results")).getByTestId("body-match");
+    expect(origins()).toEqual(["Referenced file “needle-budget.txt”"]);
+    expect(row.querySelector("[data-match-origin] mark")).toHaveTextContent("needle");
+    expect(row.querySelectorAll(":scope > div")).toHaveLength(3);
+  });
+
+  it("two attachments with the same part, two references and a part of a referenced file render as five rows", async () => {
+    await i18n.changeLanguage("en");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onStatus = vi.fn();
+    renderView(
+      readyState([hit(N2, [attachment(), attachment({ uploadId: "up2", name: "other.pdf" }), reference("i1", "a.txt"), reference("i2", "b.txt"), referenceText({ itemId: "i1", number: 5 })])]),
+      { onStatus },
+    );
+    expect(within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match")).toHaveLength(5);
+    expect(origins()).toEqual([
+      "In attachment “report.pdf”, page 2",
+      "In attachment “other.pdf”, page 2",
+      "Referenced file “a.txt”",
+      "Referenced file “b.txt”",
+      "In referenced file “minutes.pdf”, page 5",
+    ]);
+    expect(onStatus).toHaveBeenLastCalledWith({ count: 5, more: false });
+    expect(errors.mock.calls.filter((c) => String(c[0]).includes("key"))).toEqual([]);
+    errors.mockRestore();
+  });
+
+  it("an attachment match links to the note without an anchor", () => {
+    renderView(readyState([hit(N2, [attachment(), reference("i1", "a.txt")])]));
+    for (const link of within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match")) expect(link.getAttribute("href")).toBe(canonicalNotePath(N2));
+  });
+
+  it("clicking an attachment match of another note navigates without find state and sets the target", () => {
+    const setOpen = vi.fn();
+    renderView(readyState([hit(N2, [attachment()])]), {
+      anchors: anchorsFor(null),
+      entry: { pathname: "/start", state: { kbFind: "old" } },
+      wrap: (n) => <SidebarDrawerContext.Provider value={{ setOpen, dock: () => {} }}>{n}</SidebarDrawerContext.Provider>,
+    });
+    clickLink();
+    expect(setOpen).toHaveBeenCalledWith(false);
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastLocation.hash).toBe("");
+    expect(lastLocation.state).toBeNull();
+    expect(activeId).toBe(N2.id);
+    expect(takePendingFileTarget(N2.id, "upload")).toEqual({ noteId: N2.id, file: { upload: "up1" }, kind: "page", number: 2 });
+  });
+
+  it("an attachment match of the open note replaces the entry without scrolling to the top", () => {
+    const anchors = anchorsFor(N2.id);
+    renderView(readyState([hit(N2, [attachment()])]), { anchors, entry: { pathname: "/start", hash: "#b-h1", state: { kbFind: "old", keep: 1 } } });
+    const keyBefore = lastKey;
+    clickLink();
+    expect(lastNavType).toBe("REPLACE");
+    expect(lastKey).not.toBe(keyBefore);
+    expect(lastLocation.pathname).toBe("/start");
+    expect(lastLocation.hash).toBe("");
+    expect(lastLocation.state).toEqual({ keep: 1 });
+    expect(anchors.scrollToTop).not.toHaveBeenCalled();
+    expect(anchors.requestAnchor).not.toHaveBeenCalled();
+    expect(takePendingFileTarget(N2.id, "upload")).toMatchObject({ file: { upload: "up1" }, number: 2 });
+  });
+
+  it("a modified click on an attachment match sets no target and keeps the default", () => {
+    renderView(readyState([hit(N2, [attachment()])]), { anchors: anchorsFor(null) });
+    expect(fireEvent.click(within(screen.getByTestId("sidebar-search-results")).getByTestId("body-match"), { ctrlKey: true })).toBe(true);
+    expect(takePendingFileTarget(N2.id, "upload")).toBeNull();
+    expect(lastLocation.pathname).toBe("/start");
+  });
+
+  it("clicking an attachment or reference match clears the search mark", () => {
+    const cleared = vi.fn();
+    const off = onSearchMarkClear(cleared);
+    renderView(readyState([hit(N2, [attachment(), reference("i1", "a.txt")])]), { anchors: anchorsFor(null) });
+    clickLink(0);
+    expect(cleared).toHaveBeenCalledTimes(1);
+    clickLink(1);
+    expect(cleared).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it("a reference match of another note navigates with openReferences state", () => {
+    renderView(readyState([hit(N2, [reference("i1", "a.txt")])]), { anchors: anchorsFor(null) });
+    clickLink();
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastLocation.state).toEqual({ openReferences: true });
+    expect(activeId).toBe(N2.id);
+  });
+
+  it("two parts of one referenced file are two rows that name their pages, link to the note without the part's id and set a library target", async () => {
+    await i18n.changeLanguage("en");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderView(readyState([hit(N2, [m("p1", "", "needle in the note"), referencePart("i1", "a.pdf", 1), referencePart("i1", "a.pdf", 2)])]), { anchors: anchorsFor(null) });
+    const links = within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match");
+    expect(links).toHaveLength(3);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([`${canonicalNotePath(N2)}#b-p1`, canonicalNotePath(N2), canonicalNotePath(N2)]);
+    expect(origins()).toEqual(["In referenced file “a.pdf”, page 1", "In referenced file “a.pdf”, page 2"]);
+    expect(errors.mock.calls.filter((c) => String(c[0]).includes("key"))).toEqual([]);
+    errors.mockRestore();
+    clickLink(1);
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastLocation.hash).toBe("");
+    expect(lastLocation.state).toEqual({ openReferences: true });
+    expect(takePendingFileTarget(N2.id, "item")).toEqual({ noteId: N2.id, file: { item: "i1" }, kind: "page", number: 1 });
+  });
+
+  it("clicking a referenced file text match of another note navigates with openReferences and sets a library target", () => {
+    renderView(readyState([hit(N2, [referenceText()])]), { anchors: anchorsFor(null) });
+    clickLink();
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastLocation.state).toEqual({ openReferences: true });
+    expect(takePendingFileTarget(N2.id, "upload")).toBeNull();
+    expect(takePendingFileTarget(N2.id, "item")).toEqual({ noteId: N2.id, file: { item: "i1" }, kind: "page", number: 2 });
+  });
+
+  it("a referenced file text match of the open note opens References with the target already set", () => {
+    let seen: unknown = "unset";
+    const openReferences = vi.fn(() => { seen = takePendingFileTarget(N2.id, "item"); });
+    const controls: NotePageControls = { noteId: N2.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits: () => {}, openReferences };
+    renderView(readyState([hit(N2, [referenceText()])]), {
+      anchors: anchorsFor(N2.id),
+      entry: { pathname: "/start", state: { kbFind: "old" } },
+      wrap: (n) => <NotePageControlsContext.Provider value={controls}>{n}</NotePageControlsContext.Provider>,
+    });
+    clickLink();
+    expect(openReferences).toHaveBeenCalledTimes(1);
+    expect(seen).toMatchObject({ file: { item: "i1" }, number: 2 });
+    expect(lastNavType).toBe("REPLACE");
+  });
+
+  it("a referenced file text match of a note other than the open one navigates there, closes the drawer, clears the search mark and marks the note active", () => {
+    const openReferences = vi.fn();
+    const setOpen = vi.fn();
+    const cleared = vi.fn();
+    const off = onSearchMarkClear(cleared);
+    const controls: NotePageControls = { noteId: N1.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits: () => {}, openReferences };
+    renderView(readyState([hit(N2, [referenceText()])]), {
+      anchors: anchorsFor(N1.id),
+      wrap: (n) => (
+        <SidebarDrawerContext.Provider value={{ setOpen, dock: () => {} }}>
+          <NotePageControlsContext.Provider value={controls}>{n}</NotePageControlsContext.Provider>
+        </SidebarDrawerContext.Provider>
+      ),
+    });
+    clickLink();
+    off();
+    expect(openReferences).not.toHaveBeenCalled();
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastLocation.state).toEqual({ openReferences: true });
+    expect(setOpen).toHaveBeenCalledWith(false);
+    expect(cleared).toHaveBeenCalledTimes(1);
+    expect(activeId).toBe(N2.id);
+    expect(takePendingFileTarget(N2.id, "item")).toEqual({ noteId: N2.id, file: { item: "i1" }, kind: "page", number: 2 });
+  });
+
+  it("a modified click on a referenced file text match sets no target; a file name match clears any target", () => {
+    renderView(readyState([hit(N2, [referenceText(), reference("i2", "a.txt")])]), { anchors: anchorsFor(null) });
+    expect(fireEvent.click(within(screen.getByTestId("sidebar-search-results")).getAllByTestId("body-match")[0]!, { ctrlKey: true })).toBe(true);
+    expect(takePendingFileTarget(N2.id, "item")).toBeNull();
+    setPendingFileTarget({ noteId: N2.id, file: { item: "i1" }, kind: "page", number: 2 });
+    clickLink(1);
+    expect(takePendingFileTarget(N2.id, "item")).toBeNull();
+  });
+
+  it("a text match in a library file stored without a name gets a row named as served and a click that sets its target", async () => {
+    await i18n.changeLanguage("en");
+    const served = "0b4c3a1e-5d6f-4a7b-9c8d-1e2f3a4b5c6d.pdf";
+    renderView(readyState([hit(N2, [referenceText({ itemId: "0b4c3a1e-5d6f-4a7b-9c8d-1e2f3a4b5c6d", name: served })])]), { anchors: anchorsFor(null) });
+    expect(origins()).toEqual([`In referenced file “${served}”, page 2`]);
+    clickLink();
+    expect(takePendingFileTarget(N2.id, "item")).toEqual({ noteId: N2.id, file: { item: "0b4c3a1e-5d6f-4a7b-9c8d-1e2f3a4b5c6d" }, kind: "page", number: 2 });
+  });
+
+  it("a reference match of the open note calls openReferences and replaces the entry", () => {
+    const openReferences = vi.fn();
+    const controls: NotePageControls = { noteId: N2.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits: () => {}, openReferences };
+    renderView(readyState([hit(N2, [reference("i1", "a.txt")])]), {
+      anchors: anchorsFor(N2.id),
+      entry: { pathname: "/start", state: { kbFind: "old" } },
+      wrap: (n) => <NotePageControlsContext.Provider value={controls}>{n}</NotePageControlsContext.Provider>,
+    });
+    const keyBefore = lastKey;
+    clickLink();
+    expect(openReferences).toHaveBeenCalledTimes(1);
+    expect(lastNavType).toBe("REPLACE");
+    expect(lastKey).not.toBe(keyBefore);
+    expect(lastLocation.pathname).toBe("/start");
+    expect(lastLocation.state).toBeNull();
+  });
+
+  it("any other result click clears a waiting target", () => {
+    const rows = [hit(N2, [attachment(), m("h1", "Intro", "needle"), reference("i1", "a.txt")])];
+    for (const index of [1, 2]) {
+      const r = renderView(readyState(rows), { anchors: anchorsFor(null) });
+      clickLink(0);
+      expect(takePendingFileTarget(N2.id, "upload")).not.toBeNull();
+      setPendingFileTarget({ noteId: N2.id, file: { upload: "up1" }, kind: "page", number: 2 });
+      clickLink(index);
+      expect(takePendingFileTarget(N2.id, "upload")).toBeNull();
+      r.unmount();
+    }
+    const r = renderView(readyState([hit(N1, [m("h1", "Intro", "needle")])], {}), { titleNotes: [N2], anchors: anchorsFor(null) });
+    setPendingFileTarget({ noteId: N2.id, file: { upload: "up1" }, kind: "page", number: 2 });
+    fireEvent.click(within(screen.getByTestId("sidebar-search-results")).getAllByRole("link")[0]!);
+    expect(takePendingFileTarget(N2.id, "upload")).toBeNull();
+    r.unmount();
   });
 });

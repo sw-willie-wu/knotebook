@@ -113,7 +113,7 @@ vi.mock("@/present/lazy", async () => {
     if (stub.mode === "fail") return <Failing />;
     return <StubOverlay {...props} />;
   }
-  return { LazyPresentation };
+  return { LazyPresentation, preloadPresentation: () => {} };
 });
 
 const { default: NotePage } = await import("./NotePage");

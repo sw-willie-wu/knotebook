@@ -368,6 +368,15 @@ describe("HeadingOutline geometry", () => {
     }
   });
 
+  it("keeps wheel scrolling inside the rail and the open panel list", () => {
+    const many: OutlineHeading[] = Array.from({ length: 30 }, (_, i) => ({ id: `h${i + 1}`, level: 2, text: `Heading ${i + 1}` }));
+    setup({ headings: many, maxHeight: 100 });
+    expect(rail()).toHaveClass("overscroll-y-contain");
+    mouseEnter(wrapper());
+    advance(OUTLINE_OPEN_DELAY_MS);
+    expect(item("h1").closest(".overflow-y-auto")).toHaveClass("overflow-y-auto", "overscroll-y-contain");
+  });
+
   it("does not scroll the rail when every line fits", () => {
     setup();
     expect(rail()).not.toHaveClass("overflow-y-auto");
@@ -447,7 +456,7 @@ describe("HeadingOutline wheel forwarding", () => {
     }
   });
 
-  it("over the panel, leaves the wheel to the list while it can scroll that way and forwards at its ends", () => {
+  it("over the panel, leaves every wheel to a list that overflows, also past its ends, and forwards when the list fits", () => {
     const onForwardWheel = vi.fn();
     setup({ onForwardWheel });
     mouseEnter(wrapper());
@@ -459,14 +468,12 @@ describe("HeadingOutline wheel forwarding", () => {
     expect(fireEvent.wheel(target, { deltaY: 100 })).toBe(true);
     expect(onForwardWheel).not.toHaveBeenCalled();
     fireEvent.wheel(target, { deltaY: -100 });
-    expect(onForwardWheel).toHaveBeenLastCalledWith(-100, 0);
+    expect(onForwardWheel).not.toHaveBeenCalled();
 
     scrollMetrics(list, { top: 200, client: 100, height: 300 });
-    onForwardWheel.mockClear();
+    fireEvent.wheel(target, { deltaY: 100 });
     fireEvent.wheel(target, { deltaY: -100 });
     expect(onForwardWheel).not.toHaveBeenCalled();
-    fireEvent.wheel(target, { deltaY: 100 });
-    expect(onForwardWheel).toHaveBeenLastCalledWith(100, 0);
 
     // A list that fits never scrolls: every wheel goes to the note.
     scrollMetrics(list, { top: 0, client: 100, height: 100 });

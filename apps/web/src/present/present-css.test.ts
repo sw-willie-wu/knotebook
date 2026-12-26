@@ -72,6 +72,10 @@ describe("present.css", () => {
     expect(rule(".kn-present .reveal .slides section[data-kn-slide-id]:not([data-prevent-swipe])")).toContain("touch-action: pinch-zoom;");
   });
 
+  it("overflowing slides allow vertical pan and pinch only (horizontal swipes are handled by swipe.ts)", () => {
+    expect(rule(".kn-present .reveal .slides section[data-kn-slide-id][data-prevent-swipe]")).toContain("touch-action: pan-y pinch-zoom;");
+  });
+
   it("columns: a stacked row is display:block !important with row gap 24px !important (overrides the canonical inline style)", () => {
     expect(rule(".kn-present .kn-slide-body [data-kb-columns][data-stacked] {")).toContain("display: block !important;");
     expect(rule(".kn-present .kn-slide-body [data-kb-columns] {")).toContain("gap: 24px !important;");

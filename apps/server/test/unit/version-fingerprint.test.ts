@@ -367,7 +367,7 @@ describe("attribute values equal to the schema default count as absent", () => {
 
   it("the default-value table is derived from the shared schema (not hand-written): the set of types, the values of heading/paragraph/codeBlock/mermaid/math/wikilink; style is not in the table", () => {
     expect(Object.keys(DEFAULT_PROPS_BY_TYPE).sort()).toEqual([
-      "audio", "bulletListItem", "checkListItem", "codeBlock", "column", "file", "heading", "image", "inlineImage", "math", "mermaid", "numberedListItem", "paragraph",
+      "audio", "bulletListItem", "checkListItem", "codeBlock", "column", "file", "frame", "heading", "image", "inlineImage", "math", "mermaid", "numberedListItem", "paragraph",
       "quote", "table", "toggleListItem", "video", "wikilink",
     ]);
     expect(DEFAULT_PROPS_BY_TYPE.heading).toEqual({
@@ -380,6 +380,7 @@ describe("attribute values equal to the schema default count as absent", () => {
     expect(DEFAULT_PROPS_BY_TYPE.codeBlock).toEqual({ language: "text" });
     expect(DEFAULT_PROPS_BY_TYPE.mermaid).toEqual({ code: "" });
     expect(DEFAULT_PROPS_BY_TYPE.math).toEqual({ tex: "" });
+    expect(DEFAULT_PROPS_BY_TYPE.frame).toEqual({ html: "", height: 320 });
     expect(DEFAULT_PROPS_BY_TYPE.column).toEqual({ width: 1 });
     expect(DEFAULT_PROPS_BY_TYPE.wikilink).toEqual({ targetNoteId: "", snapshotTitle: "", label: "", anchorBlockId: "" });
   });

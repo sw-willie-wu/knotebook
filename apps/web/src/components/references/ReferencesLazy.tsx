@@ -4,3 +4,6 @@
  */
 export { ReferencesPanel } from "./ReferencesPanel";
 export { ReferencesSheet } from "./ReferencesSheet";
+export { ReferencesContent } from "./ReferencesContent";
+export { ReferencesPanelShell } from "./ReferencesPanelShell";
+export { ReferencesSheetShell } from "./ReferencesSheetShell";

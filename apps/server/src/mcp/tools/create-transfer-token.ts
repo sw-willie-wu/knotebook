@@ -6,7 +6,7 @@
  * either upload → `requireWriteScope` (charges `tokenWrite`) → `resolveNoteAccess` (none → the
  * same not_found string; either upload + viewer → forbidden) → either download → charge
  * `contentRead` (no presence: signing isn't reading) → space_file_download → the item must be a
- * file that passes `canReadSpaceItemViaNote` (else one not_found string) → either upload →
+ * file that passes `canReadReferencedSpaceItem` (else one not_found string) → either upload →
  * storage-full pre-check (full → storage_quota_exceeded, nothing signed) → space_file_upload →
  * reference-limit pre-check (lock-free; the upload checks again) → transaction (only those
  * three statements) → cleanup outside it. Token path only: a
@@ -39,7 +39,7 @@ import { users } from "../../db/schema.js";
 import { redactDbError } from "../../lib/redact-db-error.js";
 import { NOTE_ID, noNul } from "../../notes/schemas.js";
 import { resolveNoteAccess, UUID_RE } from "../../notes/service.js";
-import { canReadSpaceItemViaNote, loadSpaceItem } from "../../references/access.js";
+import { canReadReferencedSpaceItem, loadSpaceItem } from "../../references/access.js";
 import { REFERENCE_LIMIT_MESSAGE } from "../../references/messages.js";
 import { countNoteReferences } from "../../references/queries.js";
 import { spaceOfNote } from "../../storage/space.js";
@@ -51,8 +51,8 @@ import type { McpToolCtx } from "../context.js";
 
 const DOWNLOAD_PURPOSES_SENTENCE =
   "`download` fetches the note's attachments (files uploaded to it; their ids appear as `/api/uploads/<id>` in its markdown); `space_file_download` " +
-  "fetches one file from its space's library that the note references, given as `space_item_id` (list_note_references " +
-  "has the ids).";
+  "fetches one file the note references, given as `space_item_id`: a file list_note_references lists as `accessible`, from the " +
+  "library of the note's space or of another space whose library you are a member of.";
 
 export const CREATE_TRANSFER_TOKEN_DESCRIPTION_RW =
   "Get a short-lived token that lets a shell command upload a file to a note or download a file from it — your MCP " +
@@ -74,8 +74,8 @@ export const CREATE_TRANSFER_TOKEN_DESCRIPTION_RO =
 const NOTE_ID_DESCRIBE = "The note's id, as returned by list_notes or search_notes.";
 const DOWNLOAD_PURPOSES_DESCRIBE = "`download` fetches its attachments; `space_file_download` fetches the one library file named by `space_item_id`.";
 const SPACE_ITEM_ID_DESCRIBE =
-  "Only with `space_file_download`, which requires it: the id of a file from the note's space library that the note " +
-  "references, as listed by list_note_references.";
+  "Only with `space_file_download`, which requires it: the `itemId` of a file the note references, as listed by " +
+  "list_note_references.";
 
 /** Its own instance, not `NOTE_ID`: a schema object shared by two fields is published as a `$ref` to the first. Same shape as `NOTE_ID`. */
 const SPACE_ITEM_ID = z.string().regex(UUID_RE).refine(noNul).transform(s => s.toLowerCase());
@@ -160,7 +160,7 @@ export const SPACE_FILE_UPLOAD_NEXT =
 
 export const DOWNLOAD_NEXT =
   "Replace `<upload_id>` with the id from `/api/uploads/<id>` in the note's markdown. This token fetches the note's " +
-  "attachments, any number of times until `expiresAt`; for a file from its space's library that the note references, " +
+  "attachments, any number of times until `expiresAt`; for a file from a space's library that the note references, " +
   "ask for a `space_file_download` token instead. A 401 means the token can't be used — ask for a new one. A 403 " +
   "means this token can't fetch that file: it isn't an attachment of this note, or you can no longer read this one. A 404 " +
   "means there is no file with that id. A 429 means too many requests: wait a moment and retry with the same token.";
@@ -168,16 +168,16 @@ export const DOWNLOAD_NEXT =
 /** Every status the token path of `GET /api/space-items/:id/file` can answer for the address as given (no query, so never its 400). A 404 needs the file deleted between the token check and the lookup; otherwise its deletion cascades the token row away (401). */
 export const SPACE_FILE_DOWNLOAD_NEXT =
   "Run the `curl` as given: this token fetches only that one file, any number of times until `expiresAt`, while the " +
-  "note still references it and both are in the same space. A 401 means the token can't be used (for example it " +
-  "expired, the credential was revoked, or the file or the note was deleted permanently) — ask for a new one if you still need the " +
-  "file. A 403 means it can't fetch that file now: the address names another file, the note no longer references it, " +
-  "the note and the file are no longer in the same space, or you can no longer read the note. A 404 means the file " +
-  "was just deleted. A 429 means too many requests: wait a moment and retry with the same token.";
+  "note still references it, you can read the note, and the file is in the note's space or you are a member of its " +
+  "library. A 401 means the token can't be used (for example it expired, the credential was revoked, or the file or the " +
+  "note was deleted permanently) — ask for a new one if you still need the file. A 403 means it can't fetch that file " +
+  "now: the address names another file, the note no longer references it, you can no longer read the note, or the note " +
+  "and the file aren't in the same space and you aren't a member of the file's library. A 404 means the file was just " +
+  "deleted. A 429 means too many requests: wait a moment and retry with the same token.";
 
-export const SPACE_FILE_NOT_REFERENCED_MESSAGE = "This note has no reference to a file with that id in its own space's library.";
+export const SPACE_FILE_NOT_REFERENCED_MESSAGE = "This note has no reference to a file with that id that you can read.";
 export const SPACE_ITEM_ID_REQUIRED_MESSAGE =
-  "`space_file_download` needs `space_item_id`: the id of a file from the note's space library that the note references, " +
-  "as listed by list_note_references.";
+  "`space_file_download` needs `space_item_id`: the `itemId` of a file the note references, as listed by list_note_references.";
 export const SPACE_ITEM_ID_UNEXPECTED_MESSAGE = "`space_item_id` is only taken with `space_file_download`.";
 
 export const VIEWER_UPLOAD_MESSAGE = "You can read this note but not edit it, so you can't upload files to it.";
@@ -227,8 +227,7 @@ export async function createTransferToken(args: CreateTransferTokenArgs, ctx: Mc
 
   if (spaceFile) {
     const item = await loadSpaceItem(ctx.db, args.space_item_id!);
-    // Not canReadSpaceItem: the token is bound to this note, so library membership alone must not get one issued.
-    if (item?.kind !== "file" || (await canReadSpaceItemViaNote(ctx.db, ctx.userId, item.id, args.note_id)) !== "ok") {
+    if (item?.kind !== "file" || (await canReadReferencedSpaceItem(ctx.db, ctx.userId, item.id, args.note_id)) !== "ok") {
       return toolError("not_found", SPACE_FILE_NOT_REFERENCED_MESSAGE);
     }
   }

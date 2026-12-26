@@ -6,6 +6,7 @@ Thanks for your interest in Knotebook. This page covers how to get the code runn
 
 - Bugs and feature requests go in the [issue tracker](https://github.com/sw-willie-wu/knotebook/issues). Planning lives in [GitHub Milestones](https://github.com/sw-willie-wu/knotebook/milestones).
 - For a larger change, it helps to open an issue or comment on an existing one before you start, so the approach can be discussed first.
+- Design discussion belongs in the issue or the pull request description. Don't add design specs or plans to the repository, under `docs/` or anywhere else.
 - Issues and pull requests in English are welcome. Code comments in the source, user-facing docs and the CHANGELOG are in English (see [Code comments](#code-comments)). Comments and test names in the test files are still mostly in Traditional Chinese; you don't need to read them to contribute, and asking about one in an issue or pull request is fine.
 
 ## Prerequisites
@@ -13,6 +14,7 @@ Thanks for your interest in Knotebook. This page covers how to get the code runn
 - **Node.js 24 or later** (`engines` in `package.json`; the exact version CI uses is in `.nvmrc`).
 - **pnpm**, at the version pinned by `packageManager` in `package.json`. Get it through Corepack, as CI does: run `corepack enable` once, and `pnpm` then uses the pinned version in this repository. Newer Node.js releases no longer bundle Corepack; if the `corepack` command isn't found, install it first with `npm i -g corepack@latest` (CI runs that too).
 - **Docker**, for the server integration tests (Testcontainers starts PostgreSQL), the end-to-end tests (Docker Compose), and for running a local database.
+- **uv**, only to work on the optional attachment text extractor in `apps/extractor` (Python 3.12; CI uses uv 0.12.3, see [The attachment text extractor](#the-attachment-text-extractor)).
 
 Install the dependencies and build every package once from the repository root:
 
@@ -101,8 +103,11 @@ CI (`.github/workflows/ci.yml`) runs all of the following on every pull request,
 | Server unit tests | `pnpm --filter @knotebook/server test:unit` |
 | Server integration tests (needs Docker) | `pnpm --filter @knotebook/server test:integration` |
 | End-to-end tests (needs Docker) | see below |
+| The attachment text extractor (only when it changed) | see [The attachment text extractor](#the-attachment-text-extractor) |
 
 `pnpm test` runs the shared, web and server suites together, server integration tests included.
+
+The bundle-size check caps the web app's entry chunk (`MAX_ENTRY_BYTES` in `scripts/check-bundle-size.mjs`). If your change goes over it, first load the new code lazily (a lazy component or a dynamic `import()`, and strings in a lazy string pack). Only if the code has to be in the entry chunk may you raise the cap, in the same pull request, and its description must say why the code can't be lazy.
 
 ### Running one test file, or in watch mode
 
@@ -133,6 +138,35 @@ pnpm --filter @knotebook/e2e stack:down
 
 On Linux, `--with-deps` installs the browser's system libraries with the package manager and asks for `sudo`; leave it out if they are already installed. The stack is rebuilt from your working tree on `stack:up`, so rerun it after changing application code.
 
+Spec files in `e2e/tests/` start with a number: give a new file the next free one (check `ls e2e/tests`) rather than one already in use. Every test runs in CI, so don't make one return early or skip there; a test that does passes without checking anything. If something can only be tested outside the Compose stack, test it in the server integration tests instead.
+
+### The attachment text extractor
+
+`apps/extractor` is a Python project managed with uv, separate from the pnpm workspace. CI's `extractor` job runs these when the extractor, a `docker-compose*.yml` file or the workflow changed:
+
+```sh
+cd apps/extractor
+export ORT_DISABLE_TELEMETRY=1   # markitdown loads onnxruntime, which otherwise records telemetry
+uv sync --locked
+uv run --no-sync ruff check
+uv run --no-sync pytest -m "not ocr"
+uv run --no-sync python scripts/check_licenses.py            # standard image's packages
+uv sync --locked --extra ocr
+uv run --no-sync python scripts/check_licenses.py            # OCR image's packages
+```
+
+The OCR tests run inside the OCR test image, and the container tests run the `extractor` service of `docker-compose.yml` from images you built, under the tags the script's header lists:
+
+```sh
+docker build --build-arg FLAVOR=standard -t ghcr.io/sw-willie-wu/knotebook-extractor:dev apps/extractor
+docker build --build-arg FLAVOR=ocr -t ghcr.io/sw-willie-wu/knotebook-extractor:dev-ocr apps/extractor
+docker build --target test --build-arg FLAVOR=ocr -t knotebook-extractor-test:dev apps/extractor
+docker run --rm --network none knotebook-extractor-test:dev pytest -q -m ocr
+KNOTEBOOK_VERSION=dev bash apps/extractor/scripts/container_test.sh standard   # and: ... ocr
+```
+
+`scripts/check_licenses.py` applies the same rule as `pnpm check-licenses` to the Python packages, and also fails on a native library bundled inside a wheel that isn't listed, with its license, in its `BUNDLED_LIBRARIES`. A change to the extractor's dependencies updates that list and the extractor section of [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The HTTP interface between the server and the extractor is in [Writing your own extractor](docs/extractor-interface.md); a change to it updates the examples in `apps/extractor/contract/v1/examples/`, which the tests of both sides read.
+
 ## Conventions
 
 ### Branches and pull requests
@@ -152,7 +186,7 @@ docs: describe the \< escape for literal HTML in Markdown (#379)
 test: cover literal HTML through bulk files, MCP and REST (#379)
 ```
 
-Types in use include `feat`, `fix`, `docs`, `test`, `style`, `refactor`, `perf`, `chore` and `ci`. The scopes used most are `web`, `server`, `e2e`, `release`, `shared`, `editor` and `collab`. The subject is lowercase and in the imperative, and ends with the issue number in parentheses when there is one. Use the body to explain why, when that isn't obvious.
+Types in use include `feat`, `fix`, `docs`, `test`, `style`, `refactor`, `perf`, `chore` and `ci`. The scopes used most are `web`, `server`, `e2e`, `release`, `shared`, `editor` and `collab`. The subject is lowercase and in the imperative, and ends with the issue number in parentheses when there is one. Use the body to explain why, when that isn't obvious. Commit messages and pull request descriptions refer to public things only, as code comments do (see [Code comments](#code-comments)).
 
 ### Code comments
 
@@ -167,11 +201,11 @@ Types in use include `feat`, `fix`, `docs`, `test`, `style`, `refactor`, `perf`,
   - on an exported function, a contract for callers that the name and types can't express.
 - Don't describe what a function or file does step by step, repeat names, or narrate history ("used to…"). If a comment only makes up for an unclear name, rename instead.
 - Keep each comment short, but don't drop facts: when you shorten one, every condition, exception and number it states should survive.
-- Refer to public things only: a GitHub issue number (`#123`) is fine; personal details, internal document or item numbers, and links to private notes are not.
+- Refer to public things only, in comments as well as in commit messages and pull request descriptions: a GitHub issue or pull request number (`#123`) is fine; personal details, internal document or item numbers, and links to private notes are not.
 
 ### CHANGELOG
 
-[`CHANGELOG.md`](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). A pull request that changes anything users, self-hosters or API clients can notice adds its entry under `## [Unreleased]` (replacing `_Nothing yet._` if that's all there is), in the right subsection: `Upgrade notes`, `Added`, `Changed`, `Fixed`, `Removed` or `Security`. Releases move that section under a version heading, and older minor series move to [`docs/changelog/`](docs/changelog/) (see [docs/releasing.md](docs/releasing.md)). The existing entries share a style:
+[`CHANGELOG.md`](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). A pull request that changes anything users, self-hosters or API clients can notice adds its entry under `## [Unreleased]` (replacing `_Nothing yet._` if that's all there is), in the right subsection: `Upgrade notes`, `Added`, `Changed`, `Fixed`, `Removed` or `Security`. Releases move that section under a version heading, and older minor series move to [`docs/changelog/`](docs/changelog/) (see [docs/releasing.md](docs/releasing.md)). If a release is cut while your pull request is open, check after rebasing or merging `main` that your entry is still under `## [Unreleased]` and not under the new version. The existing entries share a style:
 
 - each entry starts with **one bold sentence** saying what changed, from the point of view of the person using it, followed by the details;
 - it describes behaviour, not code: what used to happen, what happens now, and any limits, in plain language;
@@ -179,7 +213,7 @@ Types in use include `feat`, `fix`, `docs`, `test`, `style`, `refactor`, `perf`,
 - API and MCP changes name the endpoints, fields and tools exactly (`GET /api/storage`, `byKind`, `open_notes_as_files`);
 - anything that needs action on upgrade, such as a migration, a changed environment variable or a breaking change for API clients, goes under `Upgrade notes`, and migrations also get a section in [Upgrading and rolling back](docs/self-hosting.md#upgrading-and-rolling-back).
 
-User-facing documentation in `docs/` is updated in the same pull request as the behaviour it describes. A feature worth showing in the Help window's What's new list is added to `apps/web/src/components/shortcuts/release-highlights.ts` (see [Updating "New in this version"](docs/feature-tour.md#updating-new-in-this-version)).
+User-facing documentation in `docs/` is updated in the same pull request as the behaviour it describes. That includes the known limitations in `docs/known-limitations/`: add, change or remove the entries your change affects, and keep each entry's bold sentence listed in [`docs/known-limitations.md`](docs/known-limitations.md). The Help window's What's new list is filled in by the release pull request from the CHANGELOG, and a change to a feature that has a short guide in the Help window's Features section updates that guide too (see [Updating What's new and the Features guides](docs/feature-tour.md#updating-whats-new-and-the-features-guides)).
 
 ### Database changes
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { EMPTY_YDOC_UPDATE_B64, type NoteDto, type TrashPreviewDto } from "@knotebook/shared";
 import i18n from "@/i18n";
@@ -9,6 +9,8 @@ import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import * as toastModule from "@/components/ui/toast";
 import { OWNER_PERMS } from "@/test/fixtures";
 import { trashItem } from "@/test/trash-fixtures";
+import { stubLayoutTier } from "@/test/layout-tier";
+import { writeSidebarCollapsed } from "./sidebar-collapsed";
 import { InTrashCard } from "./InTrashCard";
 
 vi.mock("@/components/TrashPreviewEditor", () => ({
@@ -102,10 +104,11 @@ function renderCard(props: { showGoToTrash?: boolean } = {}) {
   const onRestored = vi.fn();
   const onPurged = vi.fn();
   const onNotFound = vi.fn();
+  const setOpen = vi.fn();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <SidebarDrawerContext.Provider value={{ setOpen: vi.fn() }}>
+      <SidebarDrawerContext.Provider value={{ setOpen, dock: () => {} }}>
         <SidebarTabProvider>
           <InTrashCard
             noteId={NOTE_ID}
@@ -120,7 +123,7 @@ function renderCard(props: { showGoToTrash?: boolean } = {}) {
       <Toaster />
     </QueryClientProvider>,
   );
-  return { onRestored, onPurged, onNotFound, queryClient };
+  return { onRestored, onPurged, onNotFound, queryClient, setOpen };
 }
 
 /** Radix Toast Root (`<li>`): the variant class is on it. */
@@ -139,6 +142,7 @@ describe("InTrashCard", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    writeSidebarCollapsed(false);
   });
 
   it("while loading, renders only one heading named 'This note is in the trash'", () => {
@@ -161,6 +165,24 @@ describe("InTrashCard", () => {
     expect(restoreButton()).toBeEnabled();
     expect(purgeButton()).toBeEnabled();
     expect(screen.getByRole("button", { name: "Go to trash" })).toBeEnabled();
+  });
+
+  it("Go to trash opens the drawer on the trash tab at 1280 px while the sidebar is collapsed, and not while it is docked", async () => {
+    stubServer();
+    stubLayoutTier("docked");
+    const docked = renderCard();
+    await screen.findByTestId("mock-trash-preview-editor");
+    fireEvent.click(screen.getByRole("button", { name: "Go to trash" }));
+    expect(screen.getByTestId("tab-probe")).toHaveTextContent("trash");
+    expect(docked.setOpen).not.toHaveBeenCalled();
+    cleanup();
+
+    writeSidebarCollapsed(true);
+    const collapsed = renderCard();
+    await screen.findByTestId("mock-trash-preview-editor");
+    fireEvent.click(screen.getByRole("button", { name: "Go to trash" }));
+    expect(screen.getByTestId("tab-probe")).toHaveTextContent("trash");
+    expect(collapsed.setOpen).toHaveBeenCalledWith(true);
   });
 
   it("hides Go to trash button when showGoToTrash is false", async () => {

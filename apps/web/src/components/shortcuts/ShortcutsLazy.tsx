@@ -25,6 +25,8 @@ import { isMacPlatform } from "@/lib/platform";
 import { useTour } from "@/lib/tour-context";
 import { findUserMenuReturnTarget } from "@/lib/tour-find";
 import type { ShortcutsStartPage } from "@/lib/shortcuts-dialog";
+import { CHANGELOG_URL, RELEASES_URL, docsPageUrl } from "@/settings/about-links";
+import { FEATURE_TOPICS, type FeatureTopicId } from "./features";
 import { RELEASE_HIGHLIGHTS, visibleHighlightItems } from "./release-highlights";
 import { visibleShortcuts, type KeyToken, type ShortcutCategory, type ShortcutEntry, type ShortcutKeys } from "./shortcut-list";
 
@@ -167,7 +169,9 @@ function EntryKeys({ entry, mac, t }: { entry: ShortcutEntry; mac: boolean; t: T
 
 type Layer = "items" | "content";
 
-type HelpPage = "tour" | "whatsNew" | ShortcutCategory;
+type HelpPage = "tour" | "whatsNew" | ShortcutCategory | `feature:${FeatureTopicId}`;
+
+const LINK_CLASS = "text-brand-on-soft underline-offset-4 hover:underline";
 
 /** Same `md` breakpoint as ManagementShell; only narrow viewports move focus. */
 function isNarrowViewport(): boolean {
@@ -205,11 +209,19 @@ export function ShortcutsContent({
   const tt: TFn = (key) => t(key);
 
   // The selected page falls back to the first if it disappears (e.g. the site disables AI while open).
-  const pages: HelpPage[] = [...(tour ? (["tour"] as const) : []), "whatsNew", ...groups.map((g) => g.category)];
+  const pages: HelpPage[] = [
+    ...(tour ? (["tour"] as const) : []),
+    "whatsNew",
+    ...FEATURE_TOPICS.map((topic) => `feature:${topic.id}` as const),
+    ...groups.map((g) => g.category),
+  ];
   const [selected, setSelected] = useState<HelpPage>(startPage);
   const activePage: HelpPage = pages.includes(selected) ? selected : pages[0]!;
   const activeGroup = groups.find((g) => g.category === activePage);
-  const highlights = visibleHighlightItems(RELEASE_HIGHLIGHTS.items, user?.isAdmin === true);
+  const activeTopic = FEATURE_TOPICS.find((topic) => `feature:${topic.id}` === activePage);
+  const releases = RELEASE_HIGHLIGHTS.map((release) => ({ version: release.version, items: visibleHighlightItems(release.items, user?.isAdmin === true) })).filter(
+    (release) => release.items.length > 0,
+  );
   // Initially "content": 640-767px screens see content right away; phones (< 640px) start on the category list.
   const [layer, setLayer] = useState<Layer>(() => (isPhone() ? "items" : "content"));
   const phone = useIsPhone();
@@ -220,6 +232,7 @@ export function ShortcutsContent({
   const contentId = `${uid}-content`;
   const headingId = `${uid}-heading`;
   const shortcutsLabelId = `${uid}-shortcuts-label`;
+  const featuresLabelId = `${uid}-features-label`;
 
   function startTour(): void {
     if (!tour) return;
@@ -239,6 +252,14 @@ export function ShortcutsContent({
     },
     className: cn(managementNavItemClass(page === activePage), "w-full text-left max-sm:w-auto"),
   });
+  /** The clicked link unmounts with its page on a wide screen, so focus is moved to the content on every width. */
+  function openTopic(topic: FeatureTopicId): void {
+    setSelected(`feature:${topic}`);
+    setLayer("content");
+    seqRef.current += 1;
+    setFocusRequest({ target: "content", seq: seqRef.current });
+  }
+
   const navChevron = <ChevronRight aria-hidden="true" className="ml-auto h-4 w-4 shrink-0 sm:hidden" />;
 
   function switchTo(target: Layer): void {
@@ -309,6 +330,18 @@ export function ShortcutsContent({
             <span className="min-w-0 truncate">{pageLabel("whatsNew")}</span>
             {navChevron}
           </button>
+          <div role="separator" className="my-2 h-px bg-border" />
+          <div role="group" aria-labelledby={featuresLabelId} className="flex flex-col gap-1 max-sm:gap-0">
+            <p id={featuresLabelId} className="px-3 pb-1 text-xs font-medium text-muted-foreground max-sm:px-0">
+              {t("helpGuide.nav.features")}
+            </p>
+            {FEATURE_TOPICS.map((topic) => (
+              <button key={topic.id} type="button" data-help-feature={topic.id} {...navButtonProps(`feature:${topic.id}`)}>
+                <span className="min-w-0 truncate">{t(`helpGuide.features.topics.${topic.id}.name`)}</span>
+                {navChevron}
+              </button>
+            ))}
+          </div>
           <div role="separator" className="my-2 h-px bg-border" />
           <div role="group" aria-labelledby={shortcutsLabelId} className="flex flex-col gap-1 max-sm:gap-0">
             <p id={shortcutsLabelId} className="px-3 pb-1 text-xs font-medium text-muted-foreground max-sm:px-0">
@@ -383,7 +416,7 @@ export function ShortcutsContent({
           )}
           {activePage === "whatsNew" && (
             <section data-help-page-content="whatsNew">
-              {highlights.length === 0 ? (
+              {releases.length === 0 ? (
                 <>
                   <h3 id={headingId} className="sr-only">
                     {pageLabel("whatsNew")}
@@ -393,18 +426,64 @@ export function ShortcutsContent({
               ) : (
                 <>
                   <h3 id={headingId} className={cn("mb-1 text-base font-semibold max-sm:text-lg", managementHeadingUpPhone)}>
-                    {t("helpGuide.whatsNew.heading", { version: RELEASE_HIGHLIGHTS.version })}
+                    {pageLabel("whatsNew")}
                   </h3>
-                  <ul className="divide-y divide-border">
-                    {highlights.map((item) => (
-                      <li key={item.id} data-highlight-id={item.id} className="py-2.5">
-                        <p className="text-sm font-medium max-sm:text-base">{t(`helpGuide.whatsNew.items.${item.id}.title`)}</p>
-                        <p className="text-sm text-muted-foreground">{t(`helpGuide.whatsNew.items.${item.id}.desc`, { mod: mac ? "⌘" : "Ctrl+" })}</p>
-                      </li>
-                    ))}
-                  </ul>
+                  {releases.map((release) => (
+                    <div key={release.version} data-release-version={release.version} className="mt-4">
+                      <h4 className="text-sm font-semibold text-muted-foreground">{t("helpGuide.whatsNew.heading", { version: release.version })}</h4>
+                      <ul className="divide-y divide-border">
+                        {release.items.map((item) => (
+                          <li key={item.id} data-highlight-id={item.id} className="py-2.5">
+                            <p className="text-sm font-medium max-sm:text-base">{t(`helpGuide.whatsNew.items.${item.id}.title`)}</p>
+                            <p className="text-sm text-muted-foreground">{t(`helpGuide.whatsNew.items.${item.id}.desc`, { mod: mac ? "⌘" : "Ctrl+" })}</p>
+                            {(item.topic !== undefined || item.guide !== undefined) && (
+                              <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                                {item.topic !== undefined && (
+                                  <button type="button" data-highlight-topic={item.topic} className={LINK_CLASS} onClick={() => openTopic(item.topic!)}>
+                                    {t("helpGuide.whatsNew.seeTopic", { name: t(`helpGuide.features.topics.${item.topic}.name`) })}
+                                  </button>
+                                )}
+                                {item.guide !== undefined && (
+                                  <a href={docsPageUrl(item.guide)} target="_blank" rel="noreferrer" className={LINK_CLASS}>
+                                    {t("helpGuide.fullGuide")}
+                                  </a>
+                                )}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                  <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                    <span>{t("helpGuide.whatsNew.older")}</span>
+                    <a href={CHANGELOG_URL} target="_blank" rel="noreferrer" className={LINK_CLASS}>
+                      {t("helpGuide.whatsNew.changelog")}
+                    </a>
+                    <a href={RELEASES_URL} target="_blank" rel="noreferrer" className={LINK_CLASS}>
+                      {t("helpGuide.whatsNew.releases")}
+                    </a>
+                  </p>
                 </>
               )}
+            </section>
+          )}
+          {activeTopic && (
+            <section data-feature-topic={activeTopic.id}>
+              <h3 id={headingId} className={cn("mb-3 text-base font-semibold max-sm:text-lg", managementHeadingUpPhone)}>
+                {t(`helpGuide.features.topics.${activeTopic.id}.name`)}
+              </h3>
+              <ul className="list-disc space-y-2 pl-5 text-sm marker:text-muted-foreground max-sm:text-base">
+                {activeTopic.lines.map((line) => (
+                  <li key={line}>{t(`helpGuide.features.topics.${activeTopic.id}.lines.${line}`, { mod: mac ? "⌘" : "Ctrl+" })}</li>
+                ))}
+              </ul>
+              <p className="mt-4 text-sm">
+                <a href={docsPageUrl(activeTopic.guide)} target="_blank" rel="noreferrer" className={LINK_CLASS}>
+                  {t("helpGuide.fullGuide")}
+                  <span className="sr-only">{`: ${t(`helpGuide.features.topics.${activeTopic.id}.name`)}`}</span>
+                </a>
+              </p>
             </section>
           )}
           {activeGroup && (

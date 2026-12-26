@@ -54,7 +54,7 @@ function Probe() {
 
 describe("constants", () => {
   it("tab bar order", () => {
-    expect(SIDEBAR_TABS).toEqual(["recent", "favorites", "myNotes", "workspace", "shared", "trash"]);
+    expect(SIDEBAR_TABS).toEqual(["recent", "favorites", "myNotes", "workspace", "shared", "chat", "trash"]);
   });
 
   it("the default tab is still My Notes (Favorites is second, not the default)", () => {
@@ -159,6 +159,116 @@ describe("SidebarTabProvider", () => {
   });
 });
 
+describe("chat tab", () => {
+  const WITHOUT_CHAT = ["recent", "favorites", "myNotes", "workspace", "shared", "trash"];
+
+  function TabsProbe() {
+    const { tab, tabs } = useSidebarTabState();
+    return (
+      <>
+        <span data-testid="tab">{tab}</span>
+        <span data-testid="tabs">{tabs.join(",")}</span>
+      </>
+    );
+  }
+
+  function renderWith(chatEnabled: boolean | undefined) {
+    let actions: SidebarTabActions | null = null;
+    const Grab = () => {
+      actions = useSidebarTabActions();
+      return null;
+    };
+    const ui = (enabled: boolean | undefined) => (
+      <SidebarTabProvider chatEnabled={enabled}>
+        <Grab />
+        <TabsProbe />
+      </SidebarTabProvider>
+    );
+    const view = render(ui(chatEnabled));
+    return { getActions: () => actions as SidebarTabActions | null, rerender: (enabled: boolean | undefined) => view.rerender(ui(enabled)) };
+  }
+
+  it.each([
+    [undefined, WITHOUT_CHAT],
+    [false, WITHOUT_CHAT],
+    [true, SIDEBAR_TABS],
+  ] as const)("chatEnabled %s -> the tab bar lists %j", (chatEnabled, expected) => {
+    renderWith(chatEnabled);
+    expect(screen.getByTestId("tabs")).toHaveTextContent(expected.join(","));
+    expect(screen.getByTestId("tab")).toHaveTextContent("myNotes");
+  });
+
+  it("a remembered chat tab stays while the status is unknown and when chat is on", () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    const { rerender } = renderWith(undefined);
+    expect(screen.getByTestId("tab")).toHaveTextContent("chat");
+    rerender(true);
+    expect(screen.getByTestId("tab")).toHaveTextContent("chat");
+  });
+
+  it("a remembered chat tab shows the default tab while chat is off, keeps chat in storage, and comes back when chat is on", () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    const { rerender } = renderWith(false);
+    expect(screen.getByTestId("tab")).toHaveTextContent(DEFAULT_SIDEBAR_TAB);
+    expect(localStorage.getItem("sidebar.tab")).toBe("chat");
+    rerender(true);
+    expect(screen.getByTestId("tab")).toHaveTextContent("chat");
+  });
+
+  it.each([undefined, false] as const)("showTab(chat) with chatEnabled %s changes nothing", (chatEnabled) => {
+    const { getActions } = renderWith(chatEnabled);
+    act(() => getActions()?.showTab("chat"));
+    expect(screen.getByTestId("tab")).toHaveTextContent("myNotes");
+    expect(localStorage.getItem("sidebar.tab")).toBeNull();
+  });
+
+  it("showTab(chat) with chat on switches and writes to storage", () => {
+    const { getActions } = renderWith(true);
+    act(() => getActions()?.showTab("chat"));
+    expect(screen.getByTestId("tab")).toHaveTextContent("chat");
+    expect(localStorage.getItem("sidebar.tab")).toBe("chat");
+  });
+
+  it("getTab reports the tab being shown, not the remembered chat, while chat is off", () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    const { getActions } = renderWith(false);
+    expect(getActions()?.getTab()).toBe(DEFAULT_SIDEBAR_TAB);
+  });
+
+  it("switching tab while chat is off saves that tab in place of the remembered chat", () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    const { getActions } = renderWith(false);
+    act(() => getActions()?.showTab("myNotes"));
+    expect(localStorage.getItem("sidebar.tab")).toBe("myNotes");
+    act(() => getActions()?.showTab("shared"));
+    expect(screen.getByTestId("tab")).toHaveTextContent("shared");
+    expect(localStorage.getItem("sidebar.tab")).toBe("shared");
+  });
+
+  it("chat coming back on while its fallback tab is shown ends an active selection, as a tab switch does", () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    let actions: SidebarTabActions | null = null;
+    let selectionActive = false;
+    const Grab = () => {
+      actions = useSidebarTabActions();
+      selectionActive = useSidebarTabState().selection.active;
+      return null;
+    };
+    const ui = (enabled: boolean) => (
+      <SidebarTabProvider chatEnabled={enabled}>
+        <Grab />
+        <TabsProbe />
+      </SidebarTabProvider>
+    );
+    const view = render(ui(false));
+    act(() => (actions as SidebarTabActions | null)?.updateSelection({ type: "start" }));
+    expect(selectionActive).toBe(true);
+    view.rerender(ui(true));
+    expect(screen.getByTestId("tab")).toHaveTextContent("chat");
+    expect(selectionActive).toBe(false);
+  });
+});
+
 describe("without a provider", () => {
   it("actions are the same object across two renders, showTab does not throw; state is the default", () => {
     const { result, rerender } = renderHook(() => useSidebarTabActions());
@@ -221,7 +331,7 @@ describe("actions are stable", () => {
 });
 
 function withDrawer(spy: (open: boolean) => void, children: ReactNode) {
-  return <SidebarDrawerContext.Provider value={{ setOpen: spy }}>{children}</SidebarDrawerContext.Provider>;
+  return <SidebarDrawerContext.Provider value={{ setOpen: spy, dock: () => {} }}>{children}</SidebarDrawerContext.Provider>;
 }
 
 describe("showTab opens the drawer on a narrow screen", () => {

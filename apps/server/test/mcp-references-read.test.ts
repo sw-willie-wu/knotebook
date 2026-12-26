@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { describe, expect, it } from "vitest";
@@ -6,11 +7,12 @@ import { SESSION_COOKIE } from "@knotebook/shared";
 import type { Db } from "../src/db/index.js";
 import { noteReferences, notes, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
+import { uploadFilePath } from "../src/uploads/service.js";
 import { buildCollabTestApp, buildTestApp, freshLimiters } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
-import { seedSpaceItem } from "./storage-helpers.js";
+import { pngOf, seedSpaceItem } from "./storage-helpers.js";
 
 const NOTE_NOT_FOUND = "No note with that id. It may not exist, it may not be shared with you, or it may belong to a group you aren't in.";
 const NOT_MEMBER = "You aren't a member of this note's space library, so you can't list it.";
@@ -165,8 +167,9 @@ describe("list_note_references", () => {
   });
 
   it("a listed file's itemId gets a space_file_download token for the note", async () => {
-    const { app, db } = await buildTestApp();
+    const { app, db, uploadsDir } = await buildTestApp();
     const s = await referencesScene(db);
+    await writeFile(uploadFilePath(uploadsDir, s.file), pngOf(64));
     const auth = { token: (await seedTokenForUser(db, s.alice.id, "notes:read")).token };
     const file = (await ok<RefPage>(app, auth, "list_note_references", { note_id: s.main.id })).references.find(r => r.kind === "file")!;
     const issued = await ok<{ purpose: string; url: string }>(app, auth, "create_transfer_token", {
@@ -175,25 +178,49 @@ describe("list_note_references", () => {
     expect(issued.purpose).toBe("space_file_download");
     expect(issued.url.endsWith(`/api/space-items/${s.file}/file`)).toBe(true);
 
-    // What the description promises for a file from another space: still listed for a library member, but not_found.
+    // After a move a library member of the old space still gets one, as the web still opens the file for her.
     await db.update(notes).set({ groupId: s.h.id }).where(eq(notes.id, s.main.id));
     const moved = (await ok<RefPage>(app, auth, "list_note_references", { note_id: s.main.id })).references.find(r => r.kind === "file")!;
     expect(moved.accessible).toBe(true);
-    const refused = await call(app, auth, "create_transfer_token", { note_id: s.main.id, purpose: "space_file_download", space_item_id: moved.itemId });
-    expect(refused.isError).toBe(true);
-    expect(refused.structuredContent.code).toBe("not_found");
+    const again = await ok<{ url: string; token: string }>(app, auth, "create_transfer_token", {
+      note_id: s.main.id, purpose: "space_file_download", space_item_id: moved.itemId,
+    });
+    const res = await app.inject({ method: "GET", url: new URL(again.url).pathname, headers: { authorization: `Bearer ${again.token}` } });
+    expect(res.statusCode).toBe(200);
   });
 
-  it("a copy in another space keeps the file reference, listed for a library member, but create_transfer_token answers not_found", async () => {
+  it("after a move, someone who reads the note but isn't a library member of the file's space gets not_found, as the list shows", async () => {
     const { app, db } = await buildTestApp();
     const s = await referencesScene(db);
+    await db.update(notes).set({ groupId: s.h.id }).where(eq(notes.id, s.main.id));
+    const auth = { token: (await seedTokenForUser(db, s.bob.id, "notes:read")).token };
+    const file = (await ok<RefPage>(app, auth, "list_note_references", { note_id: s.main.id })).references.find(r => r.referenceId === s.refs.file)!;
+    expect(file).toEqual({ referenceId: s.refs.file, kind: "file", accessible: false });
+    const refused = await call(app, auth, "create_transfer_token", { note_id: s.main.id, purpose: "space_file_download", space_item_id: s.file });
+    expect(refused.structuredContent).toEqual({ code: "not_found", message: "This note has no reference to a file with that id that you can read." });
+    const web = await app.inject({ method: "GET", url: `/api/space-items/${s.file}/file?note=${s.main.id}`, cookies: await cookieOf(s.bob.id) });
+    expect(web.statusCode).toBe(403);
+  });
+
+  it("a copy in another space keeps the file reference: a library member of the file's space gets a token for it, a non-member gets not_found", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const s = await referencesScene(db);
+    await writeFile(uploadFilePath(uploadsDir, s.file), pngOf(64));
     const auth = { token: (await seedTokenForUser(db, s.alice.id, "notes:read notes:write")).token };
     const copy = (await ok<{ note: { id: string } }>(app, auth, "copy_note", { note_id: s.main.id })).note.id;
     const file = (await ok<RefPage>(app, auth, "list_note_references", { note_id: copy })).references.find(r => r.kind === "file")!;
     expect(file).toMatchObject({ accessible: true, itemId: s.file });
-    const refused = await call(app, auth, "create_transfer_token", { note_id: copy, purpose: "space_file_download", space_item_id: s.file });
-    expect(refused.isError).toBe(true);
-    expect(refused.structuredContent.code).toBe("not_found");
+    const issued = await ok<{ url: string; token: string }>(app, auth, "create_transfer_token", { note_id: copy, purpose: "space_file_download", space_item_id: s.file });
+    const res = await app.inject({ method: "GET", url: new URL(issued.url).pathname, headers: { authorization: `Bearer ${issued.token}` } });
+    expect(res.statusCode).toBe(200);
+
+    // bob reads G's notes but isn't a library member, so his own copy lists the file as inaccessible and gets no token.
+    const bobAuth = { token: (await seedTokenForUser(db, s.bob.id, "notes:read notes:write")).token };
+    const bobCopy = (await ok<{ note: { id: string } }>(app, bobAuth, "copy_note", { note_id: s.main.id })).note.id;
+    const bobFile = (await ok<RefPage>(app, bobAuth, "list_note_references", { note_id: bobCopy })).references.find(r => r.kind === "file")!;
+    expect(bobFile.accessible).toBe(false);
+    const refused = await call(app, bobAuth, "create_transfer_token", { note_id: bobCopy, purpose: "space_file_download", space_item_id: s.file });
+    expect(refused.structuredContent).toEqual({ code: "not_found", message: "This note has no reference to a file with that id that you can read." });
   });
 });
 
@@ -292,9 +319,8 @@ const LNR_HEAD_2 = "Each has a `referenceId` and a `kind` (`note`, `file` or `li
 const LNR_READ = "Read a referenced note with read_note_outline and read_note_section, passing its `noteId`.";
 const LNR_TOKEN_FILE =
   "To download a referenced file, call create_transfer_token with purpose `space_file_download`, this note's id as `note_id` " +
-  "and the file's `itemId` as `space_item_id`; that works only for a file from this note's own space's library.";
-const LNR_TOKEN_OTHER_SPACE =
-  "For a file from another space's library (after the note was moved or copied from another space), create_transfer_token answers not_found.";
+  "and the file's `itemId` as `space_item_id`; that works for every file listed as accessible, including one from another " +
+  "space's library (after the note was moved or copied from another space) when you are a member of that library.";
 const LNR_SESSION_FILE = "No tool on this connection returns the contents of a referenced file.";
 const LNR_LINK = "For a link, only its `url` and `title` are stored, not the page itself.";
 const LNR_PAGING = "When the list is too long for one reply, `nextOffset` is a number: pass it back as `offset` for the rest; it is null on the last page.";
@@ -313,7 +339,8 @@ describe("descriptions", () => {
     const token = await descriptionOf(ctx.app, { token: (await seedTokenForUser(ctx.db, owner.id, "notes:read")).token }, "list_note_references");
     const sessionText = await descriptionOf(ctx.app, await session(owner.id), "list_note_references");
 
-    expect(token).toBe([LNR_HEAD_1, LNR_HEAD_2, LNR_READ, LNR_TOKEN_FILE, LNR_TOKEN_OTHER_SPACE, LNR_LINK, LNR_PAGING].join(" "));
+    expect(token).toBe([LNR_HEAD_1, LNR_HEAD_2, LNR_READ, LNR_TOKEN_FILE, LNR_LINK, LNR_PAGING].join(" "));
+    expect(token).not.toContain("not_found");
     expect(token).toContain("`space_file_download`");
     expect(sessionText).toBe([LNR_HEAD_1, LNR_HEAD_2, LNR_READ, LNR_SESSION_FILE, LNR_LINK, LNR_PAGING].join(" "));
     expect(sessionText).not.toContain("create_transfer_token");
@@ -325,8 +352,7 @@ describe("descriptions", () => {
     ["what it lists", LNR_HEAD_1],
     ["inaccessible entries", LNR_HEAD_2],
     ["reading a referenced note", LNR_READ],
-    ["downloading a file", LNR_TOKEN_FILE],
-    ["a file from another space", LNR_TOKEN_OTHER_SPACE],
+    ["downloading a file, also from another space", LNR_TOKEN_FILE],
     ["links are addresses", LNR_LINK],
     ["paging by offset", LNR_PAGING],
   ] as const) {
@@ -341,7 +367,7 @@ describe("descriptions", () => {
     const { app, db } = await buildTestApp();
     const user = await seedUser(db);
     const text = await descriptionOf(app, { token: (await seedTokenForUser(db, user.id, "notes:read")).token }, "list_note_references");
-    expect(text).toBe([LNR_HEAD_1, LNR_HEAD_2, LNR_TOKEN_FILE, LNR_TOKEN_OTHER_SPACE, LNR_LINK, LNR_PAGING].join(" "));
+    expect(text).toBe([LNR_HEAD_1, LNR_HEAD_2, LNR_TOKEN_FILE, LNR_LINK, LNR_PAGING].join(" "));
     expect(text).not.toContain("read_note_outline");
   });
 

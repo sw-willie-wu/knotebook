@@ -152,6 +152,10 @@ describe("unclosed code fence", () => {
     expect(b.lines).toEqual(["A", "", "\\`\\`\\`", "", "B"]);
     expect(trailingOpenFenceLine(b.lines)).toBeNull();
   });
+  it("#703: the opening line of an unclosed indented fence is still found; a closed one is not reported", () => {
+    expect(trailingOpenFenceLine(["A", "", "   ```", "   x", "", " y", "z"])).toBe(2);
+    expect(trailingOpenFenceLine(["A", "", "  ~~~", "  x", "  ~~~", "", "B"])).toBeNull();
+  });
   it("base has a text paragraph that is just ``` (the exporter before #386 did not escape) -> resending the original file is ok (zero regions), changing only B is ok (the opening line falls in an unchanged segment)", async () => {
     const b = await legacyFenceBase();
     expect(b.lines).toEqual(["A", "", "```", "", "B"]);

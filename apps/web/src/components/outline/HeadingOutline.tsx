@@ -31,15 +31,14 @@ export interface HeadingOutlineProps {
   /**
    * A wheel over the outline that should scroll the note: the outline sits outside the note's scroll container,
    * so the browser would not scroll it. Called over the rail and the panel's header always, and over the panel's
-   * list only when the list cannot scroll further that way. Gets the event's raw `deltaY` and `deltaMode`.
+   * list only when the list does not overflow. Gets the event's raw `deltaY` and `deltaMode`.
    */
   onForwardWheel?: (deltaY: number, deltaMode: number) => void;
 }
 
-/** The list can still scroll in the direction of `deltaY`. */
-function canScrollToward(el: HTMLElement, deltaY: number): boolean {
-  if (deltaY > 0) return el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-  return el.scrollTop > 0;
+/** The list overflows, so it owns every wheel over it, including the ones past its ends. */
+function isScrollable(el: HTMLElement): boolean {
+  return el.scrollHeight > el.clientHeight + 1;
 }
 
 /**
@@ -109,16 +108,16 @@ export function HeadingOutline({ headings, activeId, placement, top = OUTLINE_TO
 
   const forwardWheel = useRef(onForwardWheel);
   forwardWheel.current = onForwardWheel;
-  // Passive: nothing here cancels the browser's own scrolling. A wheel over a panel list that can still scroll
-  // stays with the list; anywhere else (the rail, the panel's header with its buttons) the browser has nothing
-  // of ours to scroll, so the note gets it.
+  // Passive: nothing here cancels the browser's own scrolling. A wheel over a panel list that overflows
+  // stays with the list, also past its ends; anywhere else (the rail, the panel's header with its
+  // buttons) the browser has nothing of ours to scroll, so the note gets it.
   useEffect(() => {
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
     const onWheel = (e: WheelEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.deltaY === 0) return;
       const list = panelRef.current?.querySelector<HTMLElement>("ol");
-      if (list?.contains(e.target as Node) && canScrollToward(list, e.deltaY)) return;
+      if (list?.contains(e.target as Node) && isScrollable(list)) return;
       forwardWheel.current?.(e.deltaY, e.deltaMode);
     };
     wrapper.addEventListener("wheel", onWheel, { passive: true });
@@ -220,7 +219,7 @@ export function HeadingOutline({ headings, activeId, placement, top = OUTLINE_TO
           className={cn(
             // A note with one or two headings would leave an 8-16px target; keep a minimum hit height, lines from the top.
             "pointer-events-auto absolute flex min-h-6 flex-col items-end justify-start rounded-sm pointer-coarse:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-            scrolling && "overflow-y-auto",
+            scrolling && "overflow-y-auto overscroll-y-contain",
           )}
           style={{ top: 0, left: placement.railLeft, width: OUTLINE_RAIL_WIDTH, maxHeight }}
         >
@@ -307,7 +306,7 @@ export function HeadingOutline({ headings, activeId, placement, top = OUTLINE_TO
             activeId={activeId}
             onSelect={select}
             focusActiveOnMount={focusOnOpen}
-            className="min-h-0 flex-1 overflow-y-auto"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
           />
         </nav>
       )}

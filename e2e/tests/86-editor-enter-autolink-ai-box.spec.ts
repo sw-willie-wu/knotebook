@@ -358,7 +358,7 @@ test("an AI result without the row markup keeps the row and its column widths af
   await page.getByRole("button", { name: "AI", exact: true }).click();
   const box = page.getByTestId("selection-ai-box");
   await box.getByRole("button", { name: "Rewrite", exact: true }).click();
-  await expect(box.getByTestId("selection-ai-preview")).toContainText("Rewritten a", { timeout: 15_000 });
+  await expect(page.getByTestId("selection-ai-preview")).toContainText("Rewritten a", { timeout: 15_000 });
   await expect(box.getByTestId("selection-ai-layout")).toHaveText("Side-by-side columns were restored from the original. Check them before applying.");
   const apply = box.getByRole("button", { name: "Apply", exact: true });
   await expect(apply).toBeEnabled();

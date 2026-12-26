@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { agentLabelOfCaller } from "../../auth/agent-label.js";
 import { AGENT_READ_LAG_SECONDS, commentBodiesByIds, decodeCursor, encodeCursor, type CommentCursor } from "../../comments/queries.js";
-import { scanAgentNotifications } from "../../notifications/queries.js";
+import { advanceAgentReadPoint, scanAgentNotifications } from "../../notifications/queries.js";
 import {
   BAD_SINCE_MESSAGE,
   COMMENT_LIMIT_DESCRIBE,
@@ -18,6 +18,7 @@ import {
   commentAuthorSchema,
   renderCommentBody,
 } from "../comment-output.js";
+import { errorLogFields } from "../../lib/redact-db-error.js";
 import { MCP_TEXT_MAX, truncateCodeUnits, truncateText } from "../limits.js";
 import { READ_RATE_LIMITED_MESSAGE } from "../note-read.js";
 import { toolError, toolResult } from "../tool-result.js";
@@ -36,7 +37,10 @@ export function listNotificationsDescription(canReadComments: boolean): string {
     `Pass \`nextSince\` back as \`since\` to get only newer ones; notifications from the last ${AGENT_READ_LAG_SECONDS} seconds wait for a later call. ` +
     "Notifications on notes you can no longer see are skipped, so a page can be short, even empty, while `truncated` is true. " +
     `The comment's text is cut at ${NOTIFICATION_BODY_MAX} characters, with \`bodyTruncated\`` +
-    (canReadComments ? "; read_comments with `comment_id` returns all of it." : ".")
+    (canReadComments ? "; read_comments with `comment_id` returns all of it. " : ". ") +
+    "With an agent's credential, while notifications newer than the furthest one listed or skipped here wait, every tool's result has " +
+    "`unreadNotifications`, counting them and giving the `since` to pass (after a partial page, the rest and a new `since`); " +
+    "it is gone once they are all listed or skipped, and listing older ones again doesn't bring it back."
   );
 }
 
@@ -81,6 +85,15 @@ export async function listNotificationsTool(args: { since?: string; limit?: numb
   const label = await agentLabelOfCaller(ctx);
   // The token row is gone (revoked mid-request): it must not fall through to the person's rows.
   if (ctx.tokenId !== null && label === null) return toolResult(echo);
+  const markRead = async (cursor: CommentCursor): Promise<void> => {
+    if (label === null) return;
+    try {
+      await advanceAgentReadPoint(ctx.db, { userId: ctx.userId, agentLabel: label, cursor });
+    } catch (err) {
+      // The page is already read; failing here would only make the agent list it again.
+      ctx.log.warn({ ...errorLogFields(err) }, "list_notifications 記不下已讀位置");
+    }
+  };
 
   const scan = await scanAgentNotifications(ctx.db, { userId: ctx.userId, agentLabel: label, after, max: NOTIFICATION_SCAN_MAX });
   const readable = scan.rows.filter(r => r.noteTitle !== null);
@@ -113,9 +126,11 @@ export async function listNotificationsTool(args: { since?: string; limit?: numb
 
   const kept = countWithinWireBudget(items.map(wireCost), BASE_COST);
   if (kept < items.length) {
+    await markRead(itemCursors[kept - 1]!);
     return toolResult({ notifications: items.slice(0, kept), nextSince: encodeCursor(itemCursors[kept - 1]!), truncated: true, pageCutShort: true as const });
   }
   const lastScanned = scan.rows[consumed - 1];
   if (lastScanned === undefined) return toolResult(echo);
+  await markRead(lastScanned.cursor);
   return toolResult({ notifications: items, nextSince: encodeCursor(lastScanned.cursor), truncated: consumed < scan.rows.length || scan.hasMore });
 }

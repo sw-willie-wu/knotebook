@@ -16,19 +16,24 @@
   Accepted values: a comma-separated list of trusted proxy addresses — IPs, CIDR ranges, or the names `loopback`, `linklocal`, `uniquelocal` (e.g. `TRUST_PROXY=172.16.0.0/12`); a hop count (`1` for a single proxy); or `true`. A value that doesn't parse fails startup rather than every request. **The list form is the only one that is safe when clients can also reach the app directly** — a hop count and `true` both believe the header whoever sends it, so anyone who can bypass your proxy can forge their address either way.
 
   **Your proxy has to cooperate, in two ways.** It must send `X-Forwarded-For` — nginx does not do this by default (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), and it is the only header Knotebook reads for the client address: `X-Real-IP` and RFC 7239 `Forwarded` are ignored, so a proxy that sends only those leaves you with the shared-bucket problem above even with `TRUST_PROXY` set. It should also pass the original `Host` through (`proxy_set_header Host $host;` — Caddy and Traefik already do): image uploads check the browser's `Origin` against the request host, so a proxy that rewrites `Host` to the upstream name and puts the real one in `X-Forwarded-Host` will make uploads fail with 403 unless `TRUST_PROXY` is set.
+- **Give the reverse proxy a read timeout over 60 seconds** if you use the chat capability check in **Site admin → AI agents** ([AI quick actions](./ai.md)). The check sends nothing back until it finishes, which takes up to 60 seconds plus a database write. A proxy whose read timeout is 60 seconds can cut it off: on nginx that is the default for `proxy_read_timeout`. The page then shows "Something went wrong. Please try again.", while the server may still store the result, which shows when the page is loaded again. Raise it, for example `proxy_read_timeout 90s;` in nginx. Bulk downloads need a long read timeout too (see [Uploads](#uploads)).
+- **Reverse proxy: AI chat.** Chat answers arrive as an event stream on `POST /api/ai/chat/questions`, so the proxy must not buffer that response: Knotebook sends `X-Accel-Buffering: no`, which nginx honours unless it is set to ignore that header; turn response buffering off for that path on a proxy that ignores the header, or the answer's text arrives only when the proxy sends on what it has buffered. While a question is running the server writes a comment line whenever it has sent nothing for 15 seconds, so the proxy's default read timeout (60 seconds on nginx) is enough for chat even when the model thinks for longer before it writes. A proxy that cuts the stream anyway ends the question as stopped (see [AI chat](#ai-chat)).
 
 ## Single-instance warning
 
 Only run a single `app` container. `docker compose up --scale app=N` is **not supported** and must not be used.
 
-In-memory state (login rate limiting, the collab-token/slug-change rate limiters, the password-hashing concurrency limiter, the per-IP rate limiter on the OIDC login/callback endpoints, and the list of connected notification-bell sockets) is already per-process, so scaling out would already produce inconsistent behavior across instances. On top of that, real-time collaboration state (Yjs/Hocuspocus) **now actually lives in server memory**: each note's live document and the set of connected clients are held in-process, with no cross-instance sync. Running multiple `app` instances behind a load balancer would let different clients editing the same note land on different instances, and their edits would **silently diverge** rather than merge or error. There is no clustering/coordination layer, so treat `app` as a single point of deployment, not a horizontally scaled service.
+In-memory state (login rate limiting, the collab-token/slug-change rate limiters, the password-hashing concurrency limiter, the per-IP rate limiter on the OIDC login/callback endpoints, the list of connected notification-bell sockets, and the AI chat rate limit, the one-question-at-a-time rule and the list of running questions that signing out, a password change or reset, or a disabled account stops) is already per-process, so scaling out would already produce inconsistent behavior across instances. On top of that, real-time collaboration state (Yjs/Hocuspocus) **now actually lives in server memory**: each note's live document and the set of connected clients are held in-process, with no cross-instance sync. Running multiple `app` instances behind a load balancer would let different clients editing the same note land on different instances, and their edits would **silently diverge** rather than merge or error. There is no clustering/coordination layer, so treat `app` as a single point of deployment, not a horizontally scaled service.
 
 ## Compose services and volumes
 
-`docker-compose.yml` (repo root) defines two services:
+`docker-compose.yml` (repo root) defines three services, two of which start by default:
 
 - **`app`** — runs the prebuilt Docker image `ghcr.io/sw-willie-wu/knotebook`, or one built from `docker/Dockerfile` (see [The app image](#the-app-image)), reads its configuration from `.env` (`env_file: .env`), and by default publishes only on `127.0.0.1:3000` (see topology (a) above to expose it on the LAN instead). It waits for `db` to be healthy before starting — unless the bundled database is turned off (see [Using your own PostgreSQL](#using-your-own-postgresql)) — and has its own `/healthz`-based healthcheck. Inside it, the name `host.docker.internal` points at the machine running Docker. Uploaded files are persisted to the `uploads` named volume, mounted at `/app/uploads` — if you customize the compose file and drop that mount, uploaded files vanish on the next container rebuild.
 - **`db`** — the bundled PostgreSQL, `pgvector/pgvector:pg17`, with data persisted to the `db_data` named volume. It is started by default; to use a PostgreSQL server of your own instead, see [Using your own PostgreSQL](#using-your-own-postgresql). `POSTGRES_PASSWORD` can be overridden via `.env`, but Postgres only applies it while initializing a brand-new (empty) data directory — see the env var reference below.
+- **`extractor`** — optional, and started only with `COMPOSE_PROFILES=extractor`: reads the text of attachments and library files. See [Attachment text extraction (optional)](#attachment-text-extraction-optional).
+
+It also defines a second network, `extractor`, which is internal (no route out). `app` is on it and on the default network even when the extractor is off, so a `docker-compose.override.yml` can't give `app` a `network_mode`.
 
 `docker compose down -v` discards *all* named volumes, not just `db` — it takes the `uploads` volume with it too, so every uploaded file is gone, and so is the original of every profile picture — and, with the bundled database, every note as well.
 
@@ -184,15 +189,18 @@ Reference: `.env.example` (repo root) is the canonical source — copy it to `.e
 | `NOTE_MAX_BYTES` | no | The largest a note may grow to, in bytes of its stored state (a whole number from 1 to 1073741824, default 5242880 = 5 MiB). A change that would make a note larger than this, and larger than it was, is refused; notes already larger still open and read. Can also be set in Site admin → Site limits; when this variable is set, it wins and that field is locked on the page. See [Note size](#note-size). |
 | `BUNDLED_DB` (docker-compose.yml, not read by the server) | no | `1` (the default) starts the bundled `db` service; `0` leaves it out, for when `DATABASE_URL` points at your own PostgreSQL. Only `0` or `1`. See [Using your own PostgreSQL](#using-your-own-postgresql). |
 | `KNOTEBOOK_VERSION` (docker-compose.yml, not read by the server) | no | Which tag of `ghcr.io/sw-willie-wu/knotebook` the `app` service runs, written without a leading `v` (`0.11.1`, `0.11` or `latest`). Unset, a release's `docker-compose.yml` runs that release and the repository's runs `latest`. See [The app image](#the-app-image). |
+| `EXTRACTOR_URL` / `EXTRACTOR_SECRET` | no (set both or neither) | Where `app` reaches the optional extractor (`http://extractor:8080` with `docker-compose.yml`), and the secret both of them share (at least 32 visible ASCII characters, for example `openssl rand -hex 32`). `docker-compose.yml` also passes `EXTRACTOR_SECRET` to the extractor. Unset, nothing is extracted. See [Attachment text extraction (optional)](#attachment-text-extraction-optional). |
+| `COMPOSE_PROFILES` (read by Docker Compose, not by the server) | no | `extractor` starts the optional `extractor` service. |
+| `EXTRACTOR_IMAGE_SUFFIX` (docker-compose.yml, not read by the server) | no | `-ocr` runs the extractor's OCR image instead of the standard one. |
 | `POSTGRES_PASSWORD` (docker-compose.yml, not `.env.example`) | no | Overrides the `db` service's Postgres password (default `knotebook`). Only applied by Postgres while initializing a brand-new (empty) data directory — see [Known limitations](./known-limitations.md) for how to change it after the `db` volume already exists. |
 
-Besides these five, the other limits that a site admin can adjust (upload size, request rates, how long a web sign-in lasts, API tokens per person) have no environment variable: they are set only in the browser, in Site admin → Site limits (the sign-in period and API tokens per person in Site admin → Sign-in → Session and tokens). See [Site limits](#site-limits).
+Besides these five, the other limits that a site admin can adjust (upload size, request rates, how long a web sign-in lasts, API tokens per person, the attachment text extraction limits, the AI chat limits) have no environment variable: they are set only in the browser, in Site admin → Site limits (the sign-in period and API tokens per person in Site admin → Sign-in → Session and tokens, the extraction limits in Site admin → Plugins). See [Site limits](#site-limits).
 
 ## Site limits
 
-A site admin can adjust 18 limits in the browser, in **Site admin → Site limits** (16 of them) and **Site admin → Sign-in → Session and tokens** (2). A change takes effect right away, without restarting the server; nothing is cut or revoked because of it. Each row shows its default, its range and where its value comes from: the default, a value an admin saved, or — for the number of parse workers and the longest wait for a worker — an automatic value (a setting an environment variable sets shows as locked). Each section has one **Save** button that sends only the rows that changed, and a row's **Restore default** (for the two automatic settings, **Back to auto**) removes the saved value. The page also lists the 50 most recent changes: when, who (the account's email, or a note that the account no longer exists), which setting, and the old and new values.
+A site admin can adjust 45 limits in the browser, in **Site admin → Site limits** (39 of them, the 16 in the three **AI chat** groups and the AI chat rate limit among them), **Site admin → Sign-in → Session and tokens** (2) and **Site admin → Plugins** (the 4 attachment text extraction limits, shown once the extractor is set up). A change takes effect right away, without restarting the server; nothing is cut or revoked because of it. Each row shows its default, its range and where its value comes from: the default, a value an admin saved, or — for the number of parse workers and the longest wait for a worker — an automatic value (a setting an environment variable sets shows as locked). Each section has one **Save** button that sends only the rows that changed, and a row's **Restore default** (for the two automatic settings, **Back to auto**) removes the saved value. The page also lists the 50 most recent changes: when, who (the account's email, or a note that the account no longer exists), which setting, and the old and new values.
 
-Apart from the number of parse workers, the memory per worker, the sign-in period and the audio and video size limit, a limit can only be lowered: the largest value the page takes is the default (45 seconds for the longest wait for a worker). Values are whole numbers in the unit the page shows (MiB, seconds, hours, or a count).
+Apart from the number of parse workers, the memory per worker, the sign-in period, the audio and video size limit and five of the bulk-download settings (simultaneous packings, downloads per person, queue size and longest queue wait, which depend on your machine and have only a very large upper bound to catch typos, and the idle limit while sending, which can be raised to 600 seconds), three of the extraction limits (pages, text and time per file), the AI chat rate limit, and the AI chat limits other than text per step, notes per list, messages per conversation and references per conversation (see [Site limits for AI chat](#site-limits-for-ai-chat)), a limit can only be lowered: the largest value the page takes is the default (45 seconds for the longest wait for a worker). Values are whole numbers in the unit the page shows (MiB, seconds, hours, or a count).
 
 | Setting | Default | Range on the page | Applies | Where |
 |---|---|---|---|---|
@@ -212,12 +220,42 @@ Apart from the number of parse workers, the memory per worker, the sign-in perio
 | AI actions | 30 per minute | 3–30 | the next request | Site limits |
 | Bulk downloads | 10 per hour | 1–10 | the next request | Site limits |
 | Bulk write-backs | 30 per minute | 3–30 | the next request | Site limits |
+| AI chat | 120 steps per 10 minutes | 32–600 | the next step | Site limits |
+| Simultaneous packings | 1 | 1–1000 | right away: a raised value starts waiting downloads now | Site limits |
+| Notes per download | 3000 | 100–3000 | the next download | Site limits |
+| Downloads per person | 1 | 1–1000 | the next request | Site limits |
+| Download queue size | 20 | 1–100000 | the next request | Site limits |
+| Longest queue wait | 45 seconds | 10 seconds–24 hours | downloads that start waiting afterwards | Site limits |
+| Idle limit while sending | 60 seconds | 10–600 seconds | downloads that start packing afterwards | Site limits |
+| Steps per question | 16 | 2–32 | the next question | Site limits |
+| Time per question | 240 seconds | 30–600 seconds, and at least the idle limit per step | the next question | Site limits |
+| Idle limit per step | 60 seconds | 30–300 seconds, and at most the time per question | the next question | Site limits |
+| Question length | 4,000 characters | 1,000–8,000 | the next question | Site limits |
+| Text per step | 40,000 characters | 4,000–40,000 | the next question | Site limits |
+| Response size per step | 16 MiB | 4–64 MiB | the next question | Site limits |
+| History sent with a question | 12,000 characters | 8,000–200,000 | the next question | Site limits |
+| Reads per question | 24 | 2–120 | the next question | Site limits |
+| Characters read per question | 40,000 characters | 16,000–200,000 | the next question | Site limits |
+| Characters per list | 8,000 characters | 8,000–200,000 | the next question | Site limits |
+| Characters of the reference list | 8,000 characters | 4,000–200,000 | the next question | Site limits |
+| Notes per search | 10 | 1–50 | the next question | Site limits |
+| Notes per list | 5 | 1–5 | the next question | Site limits |
+| Conversations per person | 200 | 10–500 | the next new conversation and the next list | Site limits |
+| Messages per conversation | 200 | 20–200 | the next question | Site limits |
+| References per conversation | 200 | 10–200 | the next references added | Site limits |
 | Web sign-in lasts | 7 days | 1 hour–30 days | sign-ins from then on | Sign-in |
 | Active API tokens per person | 20 | 1–20 | the next token or app authorization | Sign-in |
+| Largest file to extract | 10 MiB | 1–10 MiB | the next file to be extracted | Plugins |
+| Most pages per file | 1000 | 10–5000 | the next file to be extracted | Plugins |
+| Most extracted text per file | 1,048,576 characters | 65,536–4,194,304 | the next file to be extracted | Plugins |
+| Extraction time limit | 600 seconds | 10–3600 seconds | the next file to be extracted | Plugins |
 
-- **Something already under way keeps the value it started with:** an upload that is already being received, a write already being checked (including a retry of it), a job already running (its time limit and its worker's memory), and how long a job already waiting for a worker may wait. The rate limits keep counting the window that is already open; lowering one to or below what someone has already used makes them wait for the rest of that window.
+The bulk-download settings cost resources, so choose them for your machine. **Simultaneous packings**: packing is CPU work, so keep it at or below the number of CPU cores. **Downloads per person**: each download keeps a temporary file in the server's temporary directory (`knotebook-exports` under the system temp directory) until it is sent, so that directory's disk needs room for about (people downloading at once) × (this value) × (the largest archive); in practice the value can't exceed the hourly download limit. The defaults of the queue settings were measured only on a fast development machine, not on a small server; see [Known limitations](./known-limitations/bulk-transfer.md).
+
+- **Something already under way keeps the value it started with:** an upload that is already being received, a write already being checked (including a retry of it), a job already running (its time limit and its worker's memory), how long a job already waiting for a worker may wait, and the AI chat limits of a question that has started (the AI chat rate limit counts each step as it is taken, so a change applies from the next step). The rate limits keep counting the window that is already open; lowering one to or below what someone has already used makes them wait for the rest of that window.
 - **Web sign-in lasts** changes only people who sign in afterwards (a changed or newly added password, and a password reset, also start a new sign-in); everyone already signed in keeps the end time they were given. **Active API tokens per person** does not revoke any token: someone who holds more than the new number just can't create another until they are below it.
 - **Lowering the parse time limit or the memory per worker can make content that used to be accepted fail.** The page's lowest parse time limit is 4 seconds (its highest is the default, 10: only `PARSE_TIMEOUT_MS` can raise it further), and its lowest memory per worker is 512 MiB (the 2 GiB row of the table in [Parse workers](#parse-workers)). Both can make content that used to be accepted fail, and the page says so next to them: densely formatted content (for example text broken up by many line breaks) written over MCP or the API can be refused, large notes may no longer be readable (reading and bulk downloads may take three times the time limit), and with less memory workers are also replaced more often. The environment variables keep their wider ranges (`PARSE_TIMEOUT_MS` from 100, `PARSE_WORKER_MEMORY_MB` from 128); a server that sets one outside the page's range uses that value as it is and the page shows it as outside the range it can set.
+- **The idle limit per step can't be longer than the time per question.** Saving a pair that breaks this, counting the values already saved, is refused with `409 limit_relation`, and nothing in that save is applied. If the stored values ever disagree anyway, a question uses the shorter of the two as its idle limit.
 - **Environment variables win.** `NOTE_MAX_BYTES`, `PARSE_WORKERS`, `PARSE_WORKER_MEMORY_MB`, `PARSE_TIMEOUT_MS` and `PARSE_QUEUE_WAIT_MS` each name the same setting as the page's row. While one is set, its row is locked and shows the value in force, and trying to change it through the API answers `409 limit_locked_by_env`. A value an admin saved earlier is kept but not applied; to manage that setting on the page, remove the variable from `.env` and restart the server.
 - **One server instance.** The page's values are kept in memory and read from the database when the server starts. A change made on one server is not passed on to another (see [Single-instance warning](#single-instance-warning)).
 - When the note size limit changes, the server logs how many notes are now over it, as it does when it starts (see [Note size](#note-size)).
@@ -417,9 +455,9 @@ When **Allow password sign-in** is off and no sign-in service creates accounts, 
 A note can hold images (PNG, JPEG, GIF, WebP, SVG), audio, video, PDFs, Office and OpenDocument files and text files as attachments. The server decides a file's type from its content, never from the type the client declares; the name only picks among text types and the older Word, Excel and PowerPoint formats, and lets SVG markup count as an SVG image only under a `.svg` name. Files live in the `uploads` volume (`/app/uploads`) and count toward the storage plan of the space the note is in (see [Storage quotas](#storage-quotas)). Files added to a space's library, from a note's references or directly (`POST /api/spaces/…/items/files`), are stored the same way and count toward that space.
 
 - **Two size limits**, both in **Site admin → Site limits**. **Upload size limit** (10 MiB by default, 1 to 10 MiB) applies to images, PDFs, Office and OpenDocument files and text files. **Audio and video size limit** applies to audio and video: 100 MiB by default, at least 10 MiB, and up to 1 TiB, so you decide. 100 MiB to 1 GiB is a reasonable range; above that, read the next three points first. A change applies to the next upload; one already being received keeps the limit it started with.
-- **Disk use.** Each file counts against its space's storage limit and also fills the `uploads` volume. A file being received is first written next to the others as `<id>.tmp` and renamed when it is complete, so the volume needs room for the largest permitted file for every upload running at once, on top of what is stored. A restart in the middle of an upload leaves its `.tmp` file; the server deletes the ones older than one hour when it starts. Copying a note that has attachments adds a copy of each file.
+- **Disk use.** Each file counts against its space's storage limit and also fills the `uploads` volume. A file being received is first written next to the others as `<id>.tmp` and renamed when it is complete, so the volume needs room for the largest permitted file for every upload running at once, on top of what is stored. A restart in the middle of an upload leaves its `.tmp` file; the server deletes the ones older than one hour when it starts. A file left behind with no database record is removed by a sweep every 6 hours once it is a day old, so the `uploads` volume must always belong to the database it is used with ([details](./known-limitations/uploads.md)). Copying a note that has attachments adds a copy of each file.
 - **Reverse proxy: body size.** The proxy must pass request bodies at least as large as the audio and video limit plus a little for the multipart framing (64 KiB is enough). nginx's `client_max_body_size` defaults to 1 MiB and answers `413` before the request reaches Knotebook; set it a little above the media limit (for example `client_max_body_size 1100m;` for 1000 MiB) on the server or location that proxies `/api/notes/` and `/api/spaces/`.
-- **Reverse proxy: timeouts and buffering.** A large file takes a long time to send, so the proxy's request-body and read timeouts must outlast the slowest upload you want to allow (nginx: `client_body_timeout`, `proxy_read_timeout`, `proxy_send_timeout`). A proxy that buffers request bodies (nginx does by default, `proxy_request_buffering on`) receives the whole file, and needs disk for it, before Knotebook sees the first byte, so a refusal Knotebook would make early — a file that is too large, of an unsupported type, or that doesn't fit in the space's remaining storage — only happens after the whole upload has been transferred. Turn buffering off (`proxy_request_buffering off;` in nginx) if you want those refusals to arrive early.
+- **Reverse proxy: timeouts and buffering.** A large file takes a long time to send, so the proxy's request-body and read timeouts must outlast the slowest upload you want to allow (nginx: `client_body_timeout`, `proxy_read_timeout`, `proxy_send_timeout`). A proxy that buffers request bodies (nginx does by default, `proxy_request_buffering on`) receives the whole file, and needs disk for it, before Knotebook sees the first byte, so a refusal Knotebook would make early — a file that is too large, of an unsupported type, or that doesn't fit in the space's remaining storage — only happens after the whole upload has been transferred. Turn buffering off (`proxy_request_buffering off;` in nginx) if you want those refusals to arrive early. A bulk download sends nothing until it has waited in line and been packed, so the proxy's read timeout (`proxy_read_timeout` in nginx, 60 seconds by default) must be at least the longest queue wait (45 seconds by default, see [Site limits](#site-limits)) plus the longest packing time (a full 3000-note download can take over a minute); if it is shorter, the proxy cuts the request and the person gets the proxy's 504 page instead of Knotebook's `429`.
 - **A refusal may look like a network error.** When Knotebook refuses a file before it has read all of it, it closes the connection rather than read the rest. A browser that is still sending often reports that as a network error and never shows the reason.
 - **An interrupted upload starts again from the beginning.** Closing or reloading the tab, logging out, or a dropped connection stops it; there is no resuming.
 
@@ -443,21 +481,223 @@ Mention and reply notifications (see [Comments](comments.md#notifications)) are 
 
 **Browser notifications** (see [Browser notifications](browser-notifications.md)) need the server to make outbound HTTPS requests to the browsers' push services: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com` and `*.notify.windows.com`. They work only when `PUBLIC_URL` is `https:` or a loopback address (`localhost`, `127.0.0.1`, `[::1]`); otherwise they are off and `GET /api/push/settings` reports `available: false`.
 
+## AI chat
+
+A site admin can turn on a read-only chat that answers questions from the notes the person asking can read (see [AI quick actions](./ai.md); the routes are in [the API reference](api.md)). It is off by default. Turn it on with the **Turn on AI chat** switch in the **AI chat** group of **Site admin → AI agents**, or with `PATCH /api/admin/ai/chat/settings` and the body `{"enabled": true}`; people then get a **Chat** tab in the sidebar. Chat uses only an `openai_compatible` provider, with a model whose chat support check in **Site admin → AI agents** is **supported** and current; when there is none, a question is refused with `503 ai_chat_unavailable`. It needs nothing else from the deployment, apart from what the reverse proxy must do with its stream (see [Deployment prerequisites](#deployment-prerequisites)).
+
+- **Conversations are deleted after a retention period.** A conversation, with its messages and references, is deleted 90 days after its last message by default (one that never had a question, 90 days after it was created); adding references doesn't count. Set 1 to 3650 days, or keep conversations until people delete them, in the same group (**Keep conversations for (days)** and **Keep forever**) or with `PATCH /api/admin/ai/chat/settings` (`retentionDays`, `null` for forever). The server deletes the ones that are due once an hour, the first time 5 minutes after it starts, at most 20,000 per pass (oldest first), whether chat is on or off, and logs `AI chat cleanup: deleted expired conversations` with the number deleted (`purged`); with `null` it deletes nothing. A new value applies from the next pass. A conversation that is being answered is never due, because a question sets the conversation's last activity to when it starts.
+- **One question at a time per person.** A person's second question, in any conversation or tab, is refused with `409 chat_busy` while the first is being answered. This, like the AI chat rate limit, is kept in the server's memory (see [Single-instance warning](#single-instance-warning)).
+- **Turning chat off** stops new questions, new conversations and new references at once; a question already being answered finishes and its answer is stored. It deletes no conversations, and they still expire after the retention period. While it is off the web app has no **Chat** tab and a conversation's address shows only **AI chat isn't turned on for this site.**, so people see their conversations again once chat is back on; over the API they can still list, read and delete them.
+- **The model's context.** The defaults are chosen for a model with a 64k-token context and notes in Chinese. If the model's context is smaller, or you raise the steps, characters read or history sent per question, check that it still fits; when it doesn't, the question ends with a model service error, or the service cuts the start and the answer gets worse. What counts is the context length the model service is configured with, not the model's advertised maximum; it is a setting of the model server, not something Knotebook sends. The chat's instructions and tool definitions alone take about 6,000 to 8,000 characters, and one question can read up to 40,000 characters by default (**Characters read per question**). Set at least 32k tokens, and 64k for the default limits with notes in Chinese; a long answer needs room on top of what was read (**Text per step**, 40,000 characters by default), and when there isn't enough the service may cut the answer short. The chat support check doesn't test the context size.
+
+### Site limits for AI chat
+
+Sixteen limits in the three **AI chat** groups of **Site admin → Site limits**, and **AI chat** under **Rate limits**, apply to chat (defaults and ranges in [Site limits](#site-limits)). A question reads the limits it uses when it starts and keeps those values to its end; the rate limit counts each step as it is taken, and **Conversations per person** and **References per conversation** apply from the next request.
+
+- **AI chat** (rate limit): model steps per person, 120 per 10 minutes by default. More lets one person ask more questions in a row, and the cost and load fall on the model service; fewer makes people wait sooner, and a question that runs out partway ends with `too_many_requests` and no answer. Its lowest value, 32, is the highest number of steps per question, so a question that starts with none of the person's steps for the window used can always run to its end.
+- **Steps per question**: how many times the model can go back and forth on one question. A model that reads one item per step reads as many items as it has steps; a model that reads many items in one step reaches the reads per question or the time first. More makes a question slower, and because every step sends the whole question so far again, the model service processes more in total. The last step is offered no tools, so the model has to answer from what it read; if it still asks for a tool, the question ends as `step_limit`.
+- **Time per question**: the longest one question can run, at least the idle limit per step. Longer holds the connection and the person's one question for longer; shorter leaves questions that read a lot without an answer. If time runs out while the answer is being written, the part written so far is kept; a read that is running when it runs out finishes first.
+- **Idle limit per step**: how long the model may send nothing before the question stops; every data line it sends counts, its reasoning included; comment lines that some services send while the model thinks don't. Longer lets models that start slowly or think for a long time without sending anything get through, but a stuck connection takes longer to end; shorter can stop a step with a large input before the model sends anything. Saving it longer than the time per question is refused.
+- **Question length**: the most characters in one question (UTF-16 code units, after trimming). Longer lets people paste more into a question, but more is sent to the model and less of the earlier conversation fits. It can't go above 8,000, the lowest history sent with a question, so the latest question always fits.
+- **Text per step**: the most characters the model writes in one step; past it the question stops as `answer_limit` with the text so far. It can only be lowered, because the database keeps at most 40,000 characters of an answer.
+- **Response size per step**: the most data the model service can send in one step, reasoning and formatting included, not only the visible text. More lets models that reason at length or write long drafts finish, but a running question holds more memory on the server and the reasoning sent back to the model fills its context sooner; less stops long answers partway.
+- **History sent with a question**: how many characters of the conversation's earlier questions and answers go with each new question; more keeps more context, and the model's context must hold it.
+- **Reads per question**: each call of a read tool counts once, and a call that reads several sections counts once per section. More reads more but takes longer. Reads of outlines, sections, reference lists and attachments also count against the person's **Note content reads**, and searches against their **Searches**, the same limits that MCP and the web app's References panel, library pages and search use.
+- **Characters read per question**: the total characters of read results sent to the model in one question, the conversation's reference list included. More reads more notes but is slower, and the model's context must hold it. When it runs out, the model is asked to answer from what it has read.
+- **Characters per list**: the most characters of one search, note list, outline, reference list or multi-section read; the model is told how to read the rest. More lists more at once but uses up the characters read per question faster; above the characters read per question it has no effect. It can only be raised.
+- **Characters of the reference list**: the most characters of the list of a conversation's references that the model gets at the start of each question, about 47 notes with titles of about 20 characters at the default. More lists more, but takes more of the characters read per question before any reading starts, and anything above the characters read per question minus 8,000 has no effect; less lists fewer, and the model is told how many were left out.
+- **Notes per search**: the most notes one search returns to the model. More can be cut to fit and uses more of the characters read per question; fewer can leave out the note a question needs, because a search has no next page.
+- **Notes per list**: the most notes one note list returns, at most 5, because a cut list can't be continued; lower needs more calls.
+- **Conversations per person**: the most conversations one person can keep. Lowering it deletes none: someone over it can't create another until they are below it, and their list shows only the newest.
+- **Messages per conversation**: each question and each answer count as one, and a question is refused when the conversation can't take both. It can only be lowered, because a conversation loads all at once; lowering it deletes no messages.
+- **References per conversation**: the most references one conversation can have, notes, files and links together. It can only be lowered, as for a note's references; lowering it removes none, but a conversation at or over it takes no more.
+
 ## Knowledge fields
 
 Which knowledge info fields headings carry is a site setting: site admins turn the built-in fields on and off, edit the options of **Basis** and add custom fields in **Site admin → Knowledge fields** (or with `GET` and `PUT /api/admin/knowledge-fields`, see [the API reference](api.md)). Every space, personal and group alike, uses the site's settings. With nothing saved, all five built-in fields are on, **Basis** has **Tested**, **Documentation** and **Inferred**, and there are no custom fields; only differences from that are stored, in the `knowledge_field_defs` and `knowledge_field_overrides` tables. Up to 20 custom fields can be on and 100 can exist; they can't be deleted, so their keys are never reused. Turning a field off hides it and keeps its values in the notes. The values of custom fields are stored in the notes, with the rest of the knowledge info, and copied into the knowledge index's `custom` column. What each setting does is in [Knowledge info](./knowledge.md#choosing-the-fields).
 
 ## Content Security Policy
 
-Knotebook serves its HTML with a Content-Security-Policy header (plus `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`). It is not configurable — there is no environment variable for it. Three consequences for a self-hosted deployment:
+Knotebook serves its HTML with a Content-Security-Policy header (plus `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`). It is not configurable — there is no environment variable for it. Four consequences for a self-hosted deployment:
 
 - **Scripts, stylesheets and fonts must come from Knotebook itself** (fonts may also be `data:` URLs). A reverse proxy that rewrites the page to inject an analytics snippet or a support widget (nginx `sub_filter`, Cloudflare "Rocket Loader"/apps, and similar) will have that script refused by the browser. The page still works; the injected part silently does not.
 - **The app's own assets cannot be moved to a separate CDN.** `/assets/*` (the JavaScript and CSS bundles) must be served from the same origin as the app. Uploaded images and other media are *not* restricted this way — `img-src`/`media-src` allow any host, so serving those from elsewhere is fine.
 - **Knotebook cannot be embedded in an iframe** (`frame-ancestors 'none'`), so it cannot be placed inside an intranet portal page.
+- **`frame-src` lists `/frame-host` and the four upload paths, each with its origin written out.** The browser shows an iframe only at one of those addresses: the page that hosts [HTML frames](html-frames.md) (`/frame-host`), and the paths the PDF preview loads (`/api/uploads/`, `/api/public/notes/`, `/api/trash/`, `/api/space-items/`). The origin is spelled out because `'self'` can't carry a path, and it comes from `PUBLIC_URL` and from the host and protocol of the request itself. Behind a reverse proxy with `TRUST_PROXY` set, those are read from `X-Forwarded-Host` and `X-Forwarded-Proto`, so have the proxy set them itself rather than pass on what the client sent, and keep `PUBLIC_URL` equal to the address people open. A host name is needed: a policy can't name an IPv6 address.
+
+**HTML frames and `/frame-host`.** `/frame-host` is a fixed page that Knotebook serves with its own `Content-Security-Policy`, which is what refuses the scripts in a frame that has not been run, and the ordinary web requests of any frame, running or not (what it doesn't stop is listed under [What a running frame can do](html-frames.md#what-a-running-frame-can-do)). **Do not change, replace or add a `Content-Security-Policy` header for `/frame-host`**, also when your proxy overrides the policy elsewhere as described below. A reverse proxy that replaces or adds a `Content-Security-Policy` header for the whole site must leave the `/frame-host` response's own header unchanged, or frames will not load. If the policy is not in force, the page notices and the frame shows **This frame couldn't be loaded.** instead of its source; that check is a safeguard, not a guarantee, and a proxy that replaced the policy would no longer hold a running frame to it.
 
 Images, audio and video that a note embeds by URL are deliberately *not* restricted, over both `http:` and `https:` — see [External images embedded by URL](known-limitations/uploads.md) for what that means for a reader's IP address.
 
 If one of the restrictions above blocks something you need, the escape hatch is your own reverse proxy: override or remove the `Content-Security-Policy` response header there (nginx: `proxy_hide_header Content-Security-Policy;` plus your own `add_header`). Removing it gives up the protection for every user of that instance.
+
+## Attachment text extraction (optional)
+
+The extractor is an optional service that reads the text of attachments in notes and of files in space libraries, so that the server can store and search it. It runs as a second container, `extractor`, next to `app`, from its own image, and only when you turn it on. Without it, nothing changes.
+
+Once the text is stored, search finds a note by the words inside its attachments, and the MCP tool `read_note_attachment` reads it (see [Search and the MCP tools](#search-and-the-mcp-tools)). Files in space libraries are extracted and stored the same way; search finds a note by the text of a library file it references in its own space, and `read_note_attachment` reads that text with `space_item_id`. **Site admin → Plugins → Attachment text extraction** shows whether the extractor is connected and how far it has got.
+
+What it does:
+
+- **Which files.** Attachments uploaded to notes and files in a space's library, whether or not a note references them, of a type the running image reads (see [Images and file types](#images-and-file-types)). Attachments of notes in the trash are not extracted.
+- **When.** A few seconds after an upload, and otherwise every 30 seconds while the extractor is connected. Files are done one at a time, attachments and library files together, newest upload first. When you first turn the extractor on, every attachment and library file already on the site is waiting, so working through them can take a long time.
+- **Search.** A background run every 15 seconds copies the stored text of the files a note shows as image, audio, video or file blocks into the search index, so a file is searchable once its text has been extracted and the next run has happened. The text of the library files a note references in its own space is read at search time instead, with no copy in the index, so it is searchable as soon as it has been extracted. Details, and what isn't covered, are under [Search and the MCP tools](#search-and-the-mcp-tools).
+- **Where the text goes.** Into the database: for attachments, in the tables `attachment_extractions` and `attachment_segments`; for library files, in `space_item_extractions` and `space_item_segments` (each `_segments` table has one row per page, slide, sheet or section). It is deleted with its file and doesn't count toward storage quotas. Copying a note copies the text of its attachments with them; library files aren't copied (the copy references the same files), so their text stays with those files.
+- **Progress.** The Plugins page counts the attachments and library files that are **Not yet extracted**, **Extracted**, **Partly extracted** (cut short by one of the limits below, or with a page OCR failed on or a part over 100,000 characters cut), **Failed** and **Unsupported format**. **Unsupported format** counts files the extractor refused when they were sent to it; `app` sends only types the running extractor says it reads, so with the bundled images this count normally stays at 0. Attachments and library files of types the extractor doesn't read at all, such as `.doc`, `.odt` or images, appear in no count. A file that failed is not tried again on its own; see [What extracts a file again](#what-extracts-a-file-again).
+
+### Turning it on
+
+1. In `.env`, add:
+
+   ```sh
+   COMPOSE_PROFILES=extractor
+   EXTRACTOR_URL=http://extractor:8080
+   ```
+
+   and generate the secret into it:
+
+   ```sh
+   echo "EXTRACTOR_SECRET=$(openssl rand -hex 32)" >> .env
+   ```
+
+   `COMPOSE_PROFILES=extractor` makes `docker compose` start the `extractor` service, which is in the `extractor` profile of `docker-compose.yml`. `EXTRACTOR_URL` tells `app` where it is. The one `EXTRACTOR_SECRET` line serves both: `app` reads it from `.env`, and `docker-compose.yml` passes it to the extractor. It must be at least 32 visible ASCII characters with no spaces; `openssl rand -hex 32` gives 64.
+2. For the OCR image, also add `EXTRACTOR_IMAGE_SUFFIX=-ocr` (see [Images and file types](#images-and-file-types)).
+3. With a release's files, run `docker compose pull extractor` and `docker compose up -d`; `pull extractor` downloads only the extractor image, where a bare `docker compose pull` would download the `app` and `db` images again too. With a clone, run `docker compose up -d --build` instead, which builds the extractor from `apps/extractor` (see [Images and file types](#images-and-file-types)); `docker compose pull` fails there for any release that has no published extractor image yet.
+4. Check it (see [Checking that it works](#checking-that-it-works)).
+
+To turn it off, run `docker compose rm --stop --force extractor` while the lines are still there, then remove them and run `docker compose up -d`. The text extracted so far stays in the database. While `EXTRACTOR_URL` is not set, search doesn't look at it and `read_note_attachment` isn't offered; when you turn the extractor on again the stored text is used at once, without extracting the files again. There is no setting or command to delete it: an attachment's text is deleted only with the attachment's row, when its note is permanently deleted (removing the attachment from the note doesn't delete it), and a library file's text only when the file is deleted from its library or its group is deleted (removing a note's reference to it doesn't delete it).
+
+`app` reads only `EXTRACTOR_URL` and `EXTRACTOR_SECRET`, both or neither: with only one of them set, a URL that isn't `http(s)://host[:port]` (no path, query, fragment or user name), or a secret that is too short or has spaces or non-ASCII characters, the server doesn't start and says why. With the profile on and `EXTRACTOR_SECRET` unset, the extractor exits at once with `knotebook-extractor: EXTRACTOR_SECRET is not set` in its log, and Docker restarts it over and over.
+
+### Images and file types
+
+Two images are published with each release that includes the extractor, for linux/amd64 and linux/arm64, both as `ghcr.io/sw-willie-wu/knotebook-extractor`:
+
+| Image | Tag | Size (amd64) | Reads |
+|---|---|---|---|
+| Standard | the same tags as `app`: the version (`X.Y.Z`), `X.Y` and `latest` | about 350 MiB | text layers of PDFs; Word (`.docx`), PowerPoint (`.pptx`) and Excel (`.xlsx`); text files stored as UTF-8 (`.txt`, `.md`, `.csv`, source code and the other text types Knotebook accepts) |
+| OCR | the same with `-ocr` added (`X.Y.Z-ocr`, `X.Y-ocr`, `latest-ocr`) | about 570 MiB | the same, and recognises the text of PDF pages that have none (scanned pages) |
+
+The tag follows `KNOTEBOOK_VERSION`, so `app` and the extractor run the same release; when the extractor reports a different release, `app` logs a warning. Not read by either image: images, audio and video, the older Word, Excel and PowerPoint formats (`.doc`, `.xls`, `.ppt`), OpenDocument files, text files that aren't UTF-8, and password-protected PDFs (these fail as `encrypted`).
+
+With a clone and `docker compose up -d --build`, the extractor is built from `apps/extractor` as the standard image, even under the `-ocr` tag. An image built this way reports its release as `0.0.0-dev`, so `app` logs that the extractor's release differs from its own; the warning is harmless. To build the OCR image from source, add this to `docker-compose.override.yml`:
+
+```yaml
+services:
+  extractor:
+    build:
+      args:
+        FLAVOR: ocr
+```
+
+**Recognise scanned pages (OCR)** on the Plugins page turns OCR on or off for the next files (it is on by default, and does nothing with the standard image). OCR reads only the pages of a PDF that have no text at all: a scanned page with a page number in its text layer is taken as text. OCR starts only after the text layer of every page has been read, so when time runs out the text layers come first.
+
+### Search and the MCP tools
+
+While `EXTRACTOR_URL` is set, the sidebar's search, `GET /api/search` and MCP `search_notes` also look in the extracted text of a note's attachments and of the library files a note references in its own space, and a match there counts as a match in the note's body. In the sidebar an attachment match names the file and its page, slide, sheet or section, and clicking it opens the note at the file's block; a match in a referenced file's text names the file and its part and opens the note's References panel at the file (on a computer, a PDF at that page), and a match in a referenced file's name opens the note with its References panel (see [Search](./known-limitations/search.md)). MCP clients get a `read_note_attachment` tool that reads one page, slide, sheet or section of either kind of file at a time.
+
+- **Which files.** Those uploaded to the note that its content shows as an image, audio, video or file block, with a result of **Extracted** or **Partly extracted**. A file linked only by a text link isn't searched. Pages a file's extractor couldn't read, such as scanned pages without OCR, have no text to find.
+- **Which library files.** Every file the note references that is in the note's own space (your library for a personal note, the group's for a group note), once its text has been extracted, completely or partly. A file referenced from a note of another space, after a move or a copy, is searched only through the notes of its own space that reference it.
+- **How soon.** After extraction, a run every 15 seconds adds the text to the index. When a file's result is replaced (a new extractor version, **Recognise scanned pages again**), its old text leaves the search at once and the new text is found on the next run. A file removed from a note leaves the search when the note's change is indexed. A referenced library file is read at search time, so its text is found as soon as it is extracted and stops being found as soon as the reference is removed or the file is deleted.
+- **How much.** At most 10,000 parts and 4,194,304 characters of attachment text per note are searchable, taking the files in the order they were uploaded. The limit is for attachments; a referenced library file has no limit per note, only the limits on its own extraction, such as **Most pages per file** and **Most extracted text per file**.
+- **Without the extractor.** Nothing in attachments is searched, but on every site a note is also found by the name of a library file it references in its own space.
+
+What search doesn't cover, and the cost on a large site, is in [Known limitations](./known-limitations/search.md).
+
+### Site limits for extraction
+
+Four limits on the Plugins page apply to extraction. They are site limits like those in [Site limits](#site-limits): changes to them appear in the list of recent changes on the Site limits page, and they can also be set through `/api/admin/limits`. The Plugins page shows them once `EXTRACTOR_URL` is set.
+
+| Setting | Default | Range on the page |
+|---|---|---|
+| Largest file to extract | 10 MiB | 1–10 MiB |
+| Most pages per file | 1000 | 10–5000 |
+| Most extracted text per file | 1,048,576 characters (UTF-16 code units) | 65,536–4,194,304 |
+| Extraction time limit | 600 seconds | 10–3600 seconds |
+
+The largest file can only be lowered (attachments and library files are at most 10 MiB anyway); the other three can be raised. A change applies from the next file to be extracted, and the file being extracted keeps the values it started with. A file larger than the limit fails as `too_large`. The page limit counts PDF pages and PowerPoint slides; Word sections, sheets and text files aren't limited by it. The extractor stops at the page limit, the text limit or the time limit, keeps what it has and marks the file **Partly extracted** (a Word, PowerPoint, Excel or text file with no text at all by the time limit fails as `timeout`; a PDF fails as `timeout` only when opening it has already used 90 % of the time limit; once its first page has started, it ends as **Partly extracted** or `worker_killed`). It starts no new page, slide, sheet or section once 90 % of the time limit has passed, and in a PDF no new page when less time is left than one and a half times its slowest page so far. If the time limit still runs out during a page, the worker is stopped and the file fails as `worker_killed`, losing the text of its earlier pages (text stored for it from before is kept).
+
+### What extracts a file again
+
+**Nothing changes files already extracted except these two:**
+
+- **Recognise scanned pages again** on the Plugins page queues every attachment and library file that still has pages without text (with OCR on and the OCR image running; otherwise the button is off). Each file is extracted again from the start, with the current limits. The new result replaces the old one only if every part that had text before still has text; otherwise the old text is kept. Files whose pages OCR can't read, or that can no longer be read at all, stay in the count, and each press tries them again.
+- **An extractor that reports a different `extractor_version`** (a number in its health answer, not the release) extracts every file again. Switching between the standard and OCR images of the same release doesn't.
+
+Raising a limit, turning OCR on, or switching to the OCR image does not extract files again by itself. Neither does a file that failed: it stays failed until one of the two above applies to it.
+
+### Checking that it works
+
+- **The Plugins page** shows the extractor's state: **Connected** (with the image, standard or OCR), **Can't reach the extractor** (no answer, an error, or it was busy), **Secret doesn't match** (`EXTRACTOR_SECRET` differs between the two), **Incompatible version** (`app` doesn't understand its health answer, or it rejected a request from `app` as malformed; the latter lasts until the extractor reports a different name, release, version or image), **Not checked yet** or **Not set up**. `app` asks every 60 seconds while connected, and otherwise again after 15 seconds, doubling up to 5 minutes.
+- **`docker compose ps`** shows `extractor` as `healthy` once it answers its own health check.
+- **The isolation**: this should fail with a timeout or a network error, because the extractor has no route to the internet:
+
+  ```sh
+  docker compose exec extractor python -c "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5)"
+  ```
+
+- **The logs.** `app` logs `extractor connected`, or `extractor not available` with the state, and an `extraction: file handled` line for each file it finishes or gives back without a result (`uploadId` for an attachment or `itemId` for a library file, `outcome`, `ms`, and `errorCode` when it failed or was given back, for example because the extractor was busy). The extractor writes one line per request to its log (`docker compose logs extractor`): the time, the method, the route (`health`, `extract`, `render` or `other`), the status, the time taken and an error code, or `-` when there was none:
+
+  ```text
+  2026-12-24 08:15:02,113 POST extract 200 5321ms -
+  ```
+
+  At start it logs `listening on 0.0.0.0:8080 (ready in …s)`. On some virtual machines its log also has one `[W:onnxruntime:…]` warning about `GetPciBusId` per file; it is harmless.
+
+### One file at a time
+
+The extractor works on one request at a time. Another request that arrives meanwhile is answered `503` (busy) at once; a file `app` sent then isn't counted as tried, and `app` tries again after its next health check. Health checks are answered while a file is being extracted. Each file is extracted in a fresh worker process, started ahead of time so that it is ready when the file arrives; it is stopped when the file is done or the time limit runs out.
+
+A file that `app` sent but got no usable answer for (the extractor stopped, an error, a time-out after the time limit plus 10 seconds) counts as one try; after three it is marked **Failed** (`sidecar_error`). `app` waits for the time limit plus 60 seconds before it takes a file it was working on when it stopped as abandoned and tries it again.
+
+### Resources
+
+`docker-compose.yml` gives the extractor 1 CPU, 2 GiB of memory and 256 processes and threads (`deploy.resources.limits`), a read-only file system with a 256 MiB `/tmp` in memory, and no Linux capabilities. Its log is rotated like `app`'s (5 files of 50 MB).
+
+- **Memory.** Each worker process may use at most `EXTRACTOR_TASK_MEMORY_MB` of address space (1536 MiB by default); a file that needs more fails as `worker_killed`, except during OCR, where only that page fails. The 2 GiB covers that, the worker started ahead of time (about 74 MiB), the server (about 23 MiB) and the `/tmp` space, which counts as memory. **If you raise `EXTRACTOR_TASK_MEMORY_MB`, raise `memory` by the same amount**, or the container runs out of memory before the worker reaches its own limit. `docker-compose.yml` doesn't pass `EXTRACTOR_TASK_MEMORY_MB` to the container, so set it, and the raised `memory` limit, in `docker-compose.override.yml`:
+
+  ```yaml
+  services:
+    extractor:
+      environment:
+        EXTRACTOR_TASK_MEMORY_MB: "2048"
+      deploy:
+        resources:
+          limits:
+            memory: 2560m
+  ```
+
+- **Swap.** No swap limit is set, so Docker's default applies: the container may also use as much swap as its memory limit (2 GiB more). Compose's `memswap_limit` sets it; this setup hasn't been tested with it.
+- **CPU.** OCR uses as many threads as the container's CPU limit (rounded up; one without a limit). With `cpus: "2"` in an override, OCR pages took about 60 % of the time they took with 1 CPU (see below).
+- **Don't change the thread and memory settings inside the image.** The image sets `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1` and `MALLOC_ARENA_MAX=2`. Without them, the libraries size their thread pools and memory arenas from the host's CPU count instead of the container's, and the address space they reserve counts against `EXTRACTOR_TASK_MEMORY_MB`: the imports alone then reserve over 1 GB of it. It also sets `ORT_DISABLE_TELEMETRY=1`, which keeps onnxruntime from writing telemetry.
+
+How long it takes, measured on one desktop development machine with Docker under WSL 2 and synthetic 200 dpi pages; treat these only as rough figures:
+
+| | 1 CPU | 2 CPUs |
+|---|---|---|
+| OCR of a full page of English text | about 7–9 s (median 7.6) | about 4.5–5 s |
+| OCR of a full page of Traditional Chinese text | about 9–10 s (median 9.7) | about 5.5–6.5 s (median 5.7) |
+| Scanned pages done within the default 600 seconds | about 50–75 | about 80–120 |
+
+Pages with less text are faster. For long scans, raise the time limit (up to an hour) or give the container more CPUs. Reading text layers and Office files is much faster, but large tables are slow: a Word file with a 25,000-row table failed as `worker_killed` at the defaults.
+
+### Network
+
+The extractor is only on the `extractor` network, which `docker-compose.yml` makes `internal`: it has no route to the internet or to other Docker networks, and `app` reaches it over that network by its service name. It publishes no port. Three things it does not prevent:
+
+- **The extractor can reach `app`**, which is on the same network: `app`'s port 3000 answers it as it answers anyone, so its API still needs a signed-in session or a token.
+- **The Docker host can reach the extractor**, at its address on that network.
+- **The extractor can reach the Docker host's own address on that network**, and so any service on the host that listens on all interfaces (`0.0.0.0`), including ports other containers publish that way. If the host runs something that shouldn't be reachable from there, have it listen on specific addresses, or block the network's bridge interface in the host's firewall.
+
+### Upgrading to a release with the extractor
+
+- **The first start rebuilds the whole search index in the background, on every deployment, extractor or not.** Each note's search rows are written again, so on a site with many notes expect heavy writes to the database and its write-ahead log for a while; search keeps working note by note, and the `app` log shows `全文索引回填開始` and `全文索引回填完成`. Stopping the server partway is safe: the next start carries on. Notes that have attachments are marked once as well, and the attachment sync clears the mark (for a note without extracted text, it only clears it).
+- **Every deployment gets a second network**, even with the extractor off: `app` is now on `default` and `extractor`. A `docker-compose.override.yml` that sets `network_mode` on `app` (for example `host`) now fails: Compose reports that `network_mode` and `networks` are `mutually exclusive`.
+- **There is no extractor image for older releases.** With `KNOTEBOOK_VERSION` set to a release from before the extractor and the profile on, pulling the extractor fails because that tag doesn't exist. Turn the profile off, or set `KNOTEBOOK_VERSION` to a release that has it.
+- **From migration 0065 on, library files are extracted too.** On a site with the extractor, the files already in space libraries are waiting after that upgrade, together with any attachments not yet extracted, newest upload first, so the first pass can take a while. The search index is not rebuilt for this: a referenced library file is found by its text as soon as it has been extracted. Restart your MCP clients to get the new `reference` fields of `search_notes` and the `space_item_id` argument of `read_note_attachment`.
+- **Docker Compose**: the setup has been tested with Compose 2.29.7 and later. It relies on profiles and on `deploy.resources.limits` (including `pids`); with an older Compose, check with `docker compose --profile extractor config` that the limits are there.
+
+The rest of this setup, and what isn't handled, is in [Known limitations](./known-limitations/attachment-text-extraction.md). To write a service of your own that `app` can use in its place, see [Writing your own extractor](./extractor-interface.md).
 
 ## Upgrading and rolling back
 
@@ -625,7 +865,30 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 
 **Images in table cells (no migration).** Nothing in the database changes at the upgrade: an image in a cell is stored in the note like any other content. Open tabs ask to be reloaded (see **Upgrading to v0.20** below), and rolling back deletes the images from the cells (item 5 below).
 
-**References and space libraries (migrations 0055 to 0058).** The migrations add three tables, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; they change no existing value. **Rolling back:** the previous version can't delete a group whose library still has files or links (in either mode it answers that the group isn't empty), and its storage quotas don't count library files; delete those groups' library items before rolling back, or delete the groups after upgrading again.
+**Browser notifications (migration 0054).** The migration only adds two tables, `push_subscriptions` (one row for each browser that turned browser notifications on, deleted with the sign-in session it was turned on in) and `push_vapid_keys` (the server's push key pair), and the column `users.push_agent_notifications` (`false` for everyone); it changes no existing value. **Rolling back:** the previous version doesn't read them, so it sends no browser notifications; the tables and the column stay. The service worker that browsers registered for notifications stays registered, but it doesn't handle page requests, so the previous version's pages load as usual.
+
+**References and space libraries (migrations 0055 to 0059).** Migrations 0055 to 0058 add three tables, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 only adds an index on `note_ai_edits.revert_of`. They change no existing value. **Rolling back:** the previous version can't delete a group whose library still has files or links (in either mode it answers that the group isn't empty), and its storage quotas don't count library files; delete those groups' library items before rolling back, or delete the groups after upgrading again. The tables, the column, the wider checks and the indexes stay, and transfer tokens made for the two new purposes (`space_file_download`, `space_file_upload`) don't work there.
+
+**Unread notice for MCP assistants (migration 0060).** The migration only adds the table `agent_notification_reads` (for each person and agent name, the furthest notification `list_notifications` has returned; deleted with the person) and the partial index `notifications_agent_idx` on `notifications`; it changes no existing value. **Rolling back:** the previous version doesn't read the table, so tool results carry no unread notice; the table and the index stay. Restart MCP clients after either step, since the tools' output schemas (the optional `unreadNotifications`), the description of `list_notifications` and the instructions a connection is given differ.
+
+**Attachment text extraction (migration 0061).** The migration only adds the tables `attachment_extractions` (one row for each attachment the extractor has taken up: its state, counts and the extractor version it was done with) and `attachment_segments` (the text, one row per page, slide, sheet or section), both deleted with their attachment, and the column `site_settings.attachment_ocr_mode` (`sidecar` by default, which **Recognise scanned pages (OCR)** on the Plugins page turns on and off); it changes no existing value. Nothing else changes until you turn the extractor on (see [Attachment text extraction (optional)](#attachment-text-extraction-optional)); the new `docker-compose.yml` adds the internal `extractor` network for every deployment, which an override that sets `network_mode` on `app` conflicts with. **Rolling back:** the previous version doesn't read the tables or the column, which stay; its `docker-compose.yml` has no `extractor` service, so remove `COMPOSE_PROFILES=extractor`, `EXTRACTOR_URL` and `EXTRACTOR_SECRET` from `.env` and run `docker compose rm --stop --force extractor` first. Attachments uploaded while it runs have no row, and are extracted after you upgrade again; text extracted before is kept, but a note copied in the meantime gets none for its attachments until they are extracted.
+
+**Saved AI actions (migration 0063).** The migration only adds the table `personal_ai_actions` (each person's saved AI actions, deleted with the person); it changes no existing value. **Rolling back:** the previous version doesn't read the table, and it stays in place unused.
+
+**HTML frames (migration 0064).** The migration only adds the column `frame_scripts` to `site_settings` and a check that allows `off`, `members` and `everyone` only; it changes no existing value, and the existing row gets `members`, so signed-in members can press **Run** on a frame after the upgrade (see [Who can run scripts](html-frames.md#who-can-run-scripts)). To turn that off, choose **Never run** under **Site admin → Content**. **Rolling back:** the previous version doesn't read the column; the column and the check stay.
+
+**Text of library files (migration 0065).** The migration only adds the tables `space_item_extractions` (one row for each library file the extractor has taken up: its state, counts and the extractor version it was done with) and `space_item_segments` (the text, one row per page, slide, sheet or section, with a trigram index on it), both deleted with their file; it changes no existing value. On one development machine the index took about 0.9 bytes for each byte of ordinary text, and about 4.6 for hexadecimal strings; like the text, it doesn't count toward storage quotas. On a site with the extractor, the library files already there are extracted after the upgrade, together with any attachments still waiting, newest upload first. **Rolling back:** the previous version doesn't read the tables, which stay; deleting a library file or a group there still deletes the file's rows, through their foreign keys. Library files uploaded while it runs have no row, and are extracted after you upgrade again.
+
+**AI chat (migrations 0066 and 0067).** Migration 0066 only adds the columns `tool_check`, `tool_check_at` and `tool_check_fingerprint` to `ai_models`, for the chat support check, with a check that allows only `supported`, `unsupported` and `inconclusive`; every model starts as not checked. Migration 0067 only adds the tables `ai_conversations`, `ai_messages` and `ai_conversation_references` (deleted with the person who made them; a reference also goes when its note is deleted for good or its library item is deleted) and two columns on `site_settings`: `ai_chat_enabled` (`false`, so chat stays off) and `ai_chat_retention_days` (90), with a check that allows 1 to 3650 or null. They change no existing value. **Rolling back:** the previous version doesn't read them, and the tables, columns and checks stay; conversations are not deleted after their retention period until you upgrade again.
+
+**Upgrading to v0.21 (references and space libraries, browser notifications).**
+
+1. **Back up the database first.** Migrations 0054–0059 run automatically when the new server starts, and change no existing value. 0054 adds two tables and a column for browser notifications (see **Browser notifications** above). 0055–0058 add three tables for references and libraries, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 adds an index on `note_ai_edits` (see **References and space libraries** above).
+2. **Reverse proxy.** Files can now also be uploaded into a space's library under `/api/spaces/`, with the same size limits as attachments; if your proxy sets the request body size or timeouts per location, give `/api/spaces/` the same settings as `/api/notes/` (see **Uploads** above).
+3. **Browser notifications** need `PUBLIC_URL` to be `https:` or a loopback address, and the server to reach the browsers' push services over HTTPS (see **Notifications** above). Otherwise they stay off, and the bell works as before.
+4. **Scripts that read the AI edit history:** `GET /api/notes/:id/edits` now also lists the changes to a note's references made over MCP or with a `space_file_upload` transfer token, with the `op` `add_note_reference`, `add_link_reference`, `remove_note_reference` or `space_file_upload` (and `revert` for one reverted with a token), a `sectionId` of `null` and a `target`; reverting one can also answer `409 reference_gone` or `409 cannot_restore` (see [AI editing](ai-editing.md#reference-changes)). The storage endpoints add `spaceFileBytes`, the bytes of the space's library files, and a group's `byMember` counts attachments only (see the [API contract summary](api.md)).
+5. **Restart your MCP clients:** there are five new tools, `list_note_references`, `list_space_items`, `add_note_reference`, `add_link_reference` and `remove_note_reference`; `create_transfer_token` has two new purposes, `space_file_download` and `space_file_upload`; and the descriptions of `edit_note`, `copy_note` and `create_transfer_token`, and the instructions a connection is given, changed.
+6. **Rolling back** to v0.20.0: no browser notifications are sent, a group whose library has files or links can't be deleted, and library files don't count toward storage; see **Browser notifications** and **References and space libraries** above.
 
 **Upgrading to v0.20 (math formulas, images in table cells, share notifications).**
 

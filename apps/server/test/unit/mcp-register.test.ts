@@ -1,6 +1,6 @@
 /**
  * #240/#241: look at what is **actually registered**, not at exports.
- * Calls the real `registerMcpTools` with a fake `registerTool` that only collects `(name, config)`, over twelve ctx shapes
+ * Calls the real `registerMcpTools` with a fake `registerTool` that only collects `(name, config)`, over twelve ctx shapes, each with and without the extractor configured
  * (all combinations of authKind x scope x canRead: read-write-move-delete, read-write-delete, read-write-move, read-write, read-only token, session, each with and without collab+editing;
  * #239 added read-write-move, #181 added the two shapes containing notes:delete):
  * (1) every inputSchema is a strict ZodObject (and `catchall` must be ZodNever, otherwise `unknownKeys` has no effect);
@@ -77,8 +77,15 @@ const CASES: Array<[string, Partial<McpToolCtx>, string[]]> = [
   ["session, no collab", { authKind: "session", tokenScope: null }, SESSION_NO_COLLAB],
 ];
 
+// With the extractor configured, read_note_attachment follows read_note_image, in every shape (it is outside the collab gate).
+const CONFIGURED_CASES: Array<[string, Partial<McpToolCtx>, string[]]> = CASES.map(([label, ctx, names]) => [
+  `${label}, extractor configured`,
+  { ...ctx, attachmentText: { formats: () => [] } },
+  names.flatMap(n => (n === "read_note_image" ? [n, "read_note_attachment"] : [n])),
+]);
+
 describe("#240/#241: inputSchema as actually registered", () => {
-  for (const [label, ctx, names] of CASES) {
+  for (const [label, ctx, names] of [...CASES.map(([l, c, n]): [string, Partial<McpToolCtx>, string[]] => [l, { ...c, attachmentText: null }, n]), ...CONFIGURED_CASES]) {
     it(`${label}: every one is a strict ZodObject, note_id comes from the same source as NOTE_ID, names verbatim`, () => {
       const got = collect(ctx);
       for (const g of got) {

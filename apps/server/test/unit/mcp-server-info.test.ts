@@ -247,6 +247,27 @@ describe("comments: one line in each form", () => {
   });
 });
 
+// A token's tool results carry the unread notice, so its forms point at that field instead of asking it to poll.
+describe("comments: the unread-notice line of an agent's credential", () => {
+  it.each(SIX_SHAPES)("%s: names list_notifications, doesn't say poll, stays within 1000 and free of the forbidden words", (_label, canWrite, files, canRead) => {
+    const text = mcpInstructions(canWrite, files, canRead, true);
+    expect(text).toContain("list_notifications");
+    expect(text).toContain("list_notifications when a result has unreadNotifications.");
+    expect(text).not.toMatch(/poll/i);
+    expect(text.length).toBeLessThanOrEqual(1000);
+    expect(text).not.toMatch(/without reading|has not read|cannot .*overwrite|must .*read|requires .*read|only after reading/i);
+  });
+
+  it.each([true, false])("the full forms keep the comment tools in the same line (files sentence %s)", files => {
+    expect(mcpInstructions(true, files, true, true)).toContain("Comments: read_comments, post_comment; list_notifications when a result has unreadNotifications.");
+    expect(mcpInstructions(false, files, true, true)).toContain("Comments: read_comments; list_notifications when a result has unreadNotifications.");
+  });
+
+  it.each([true, false])("a session's no-collab form still says to poll (canWrite %s)", canWrite => {
+    expect(mcpInstructions(canWrite, false, false)).toContain("Poll list_notifications for mentions.");
+  });
+});
+
 // Without collab the read/edit/comment tools don't exist, so these two forms are checked against the same text rules as the others.
 const NO_READ_FORMS = [
   ["read-write, no collab", true],
@@ -297,7 +318,7 @@ describe("instructions name only tools that are registered for the same credenti
 
   it.each(SHAPES)("%s", (_label, shape) => {
     const ctx = shape as Partial<McpToolCtx>;
-    const text = mcpInstructions(canWriteNotes(ctx as McpToolCtx), hasOpenNotesAsFiles(ctx as McpToolCtx), hasCollabReadTools(ctx as McpToolCtx));
+    const text = mcpInstructions(canWriteNotes(ctx as McpToolCtx), hasOpenNotesAsFiles(ctx as McpToolCtx), hasCollabReadTools(ctx as McpToolCtx), ctx.authKind === "token");
     const have = new Set(registered(ctx));
     const named = KNOWN.filter(name => new RegExp(`\\b${name}\\b`).test(text));
     expect(named.filter(name => !have.has(name))).toEqual([]);

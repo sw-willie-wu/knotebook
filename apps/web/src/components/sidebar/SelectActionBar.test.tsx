@@ -896,7 +896,7 @@ describe("SelectActionBar", () => {
   describe("the currently open note", () => {
     function controlsFor(state: CollabState) {
       const leavingRef = { current: false };
-      const controls: NotePageControls = { noteId: "p2", state, leavingRef, openEdits: () => {} };
+      const controls: NotePageControls = { noteId: "p2", state, leavingRef, openEdits: () => {}, openReferences: () => {} };
       return { controls, leavingRef };
     }
 
@@ -1551,7 +1551,7 @@ describe("SelectActionBar (folders)", () => {
   it("delete with a folder: A + p3 -> summary confirm -> DELETE folder first then note -> toast + Undo (three ids); with the open p2 inside A: leavingRef is set when sending A, navigates home, one toast", async () => {
     const server = stubServer(MY);
     const leavingRef = { current: false };
-    const controls: NotePageControls = { noteId: "p2", state: { phase: "connected", role: "owner" }, leavingRef, openEdits: () => {} };
+    const controls: NotePageControls = { noteId: "p2", state: { phase: "connected", role: "owner" }, leavingRef, openEdits: () => {}, openReferences: () => {} };
     const leavingAt: Record<string, boolean> = {};
     server.onRequest((key) => {
       leavingAt[key] = leavingRef.current;
@@ -1590,7 +1590,7 @@ describe("SelectActionBar (folders)", () => {
     const s2 = sharedNote({ id: "s2", title: "s2" });
     const server = stubServer({ notes: [s1, s2], groups: [FG], folders: [SF] });
     const leavingRef = { current: false };
-    const controls: NotePageControls = { noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef, openEdits: () => {} };
+    const controls: NotePageControls = { noteId: "s1", state: { phase: "connected", role: "editor" }, leavingRef, openEdits: () => {}, openReferences: () => {} };
     const leavingAt: Record<string, boolean> = {};
     server.onRequest((key) => {
       leavingAt[key] = leavingRef.current;

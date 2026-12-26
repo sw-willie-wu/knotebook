@@ -5,6 +5,7 @@ import * as Y from "yjs";
 import {
   MAX_LINK_TARGETS,
   YDOC_FRAGMENT,
+  carryFrameHeights,
   extractLinkTargets,
   keptIdRenames,
   knowledgeMemberIdsIn,
@@ -282,7 +283,7 @@ export async function editOnFork(
     switch (op) {
       case "replace_all": {
         beforeBlocks = isEmptyDoc ? [] : top;
-        const inserted = edits.replace(top.map(b => b.id), withKnowledge(beforeBlocks), top);
+        const inserted = edits.replace(top.map(b => b.id), carryFrameHeights(beforeBlocks as AnyPartialBlock[], withKnowledge(beforeBlocks)), top);
         afterIds = inserted.map(b => b.id);
         // On an empty doc the only old block is the paragraph the mount normalized, never part of the note.
         if (!isEmptyDoc) keep(beforeBlocks, inserted);
@@ -293,7 +294,7 @@ export async function editOnFork(
         if (sectionIds.length === 0) afterIds = ed.insertBlocks(withKnowledge([]), top[0]!.id, "before").map(b => b.id);
         else {
           beforeBlocks = pickBlocks(topLevelBlocksById(ed), sectionIds);
-          const inserted = edits.replace(sectionIds, withKnowledge(beforeBlocks), beforeBlocks);
+          const inserted = edits.replace(sectionIds, carryFrameHeights(beforeBlocks as AnyPartialBlock[], withKnowledge(beforeBlocks)), beforeBlocks);
           afterIds = inserted.map(b => b.id);
           keep(beforeBlocks, inserted);
         }

@@ -47,7 +47,7 @@ function renderWith(element: ReactNode, entry = "/notes/my-note#/old") {
   const setOpen = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <SidebarDrawerContext.Provider value={{ setOpen }}>
+      <SidebarDrawerContext.Provider value={{ setOpen, dock: () => {} }}>
         <MemoryRouter initialEntries={[{ pathname: entry.split("#")[0], hash: entry.includes("#") ? `#${entry.split("#")[1]}` : "", state: { openEdits: false } }]}>
           <Probe />
           <Routes>
@@ -105,7 +105,7 @@ describe("more menu - Presentation mode", () => {
   it("sidebar, the open note: same as the header (flag), the drawer is closed first", async () => {
     const leavingRef = { current: false };
     const { setOpen } = renderWith(
-      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef, openEdits: () => {} }}>
+      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef, openEdits: () => {}, openReferences: () => {} }}>
         <SidebarNoteMenu note={NOTE} />
       </NotePageControlsContext.Provider>,
     );
@@ -116,7 +116,7 @@ describe("more menu - Presentation mode", () => {
 
   it("sidebar, another note (viewer): that note's canonical + ?present, push, no flag; the drawer is closed first", async () => {
     const { setOpen } = renderWith(
-      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef: { current: false }, openEdits: () => {} }}>
+      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef: { current: false }, openEdits: () => {}, openReferences: () => {} }}>
         <SidebarNoteMenu note={OTHER} />
       </NotePageControlsContext.Provider>,
     );

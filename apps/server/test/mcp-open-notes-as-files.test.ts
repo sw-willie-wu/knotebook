@@ -200,7 +200,7 @@ describe("registration (either-or by canWrite)", () => {
     const u = await seedUser(ctx.db);
     const cookie = (await cookieOf(u.id))[SESSION_COOKIE]!;
     expect((await toolList(ctx.app, { cookie })).map(t => t.name)).not.toContain(TOOL);
-    const OUT_RO = ["access", "expiresAt", "export", "next", "note", "revoke", "token"];
+    const OUT_RO = ["access", "expiresAt", "export", "next", "note", "revoke", "token", "unreadNotifications"];
     for (const [scope, desc, out] of [
       [RO, OPEN_NOTES_AS_FILES_DESCRIPTION_RO, OUT_RO],
       [RW, OPEN_NOTES_AS_FILES_DESCRIPTION_RW, [...OUT_RO, "write"].sort()],

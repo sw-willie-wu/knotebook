@@ -38,6 +38,11 @@ export const pdfBytes = (): Uint8Array =>
     ].join("\n"),
   );
 
+/** The e2e extractor stub answers a PDF with the segments written on this line after its `%%EOF`, numbered in order. */
+export function pdfWithStubPages(pages: ReadonlyArray<{ text: string; source: "text_layer" | "ocr" }>): Buffer {
+  return Buffer.concat([Buffer.from(pdfBytes()), Buffer.from(`KNOTEBOOK-E2E-SEGMENTS ${JSON.stringify(pages)}\n`, "utf8")]);
+}
+
 let crcTable: Uint32Array | undefined;
 function crc32(data: Uint8Array): number {
   if (crcTable === undefined) {

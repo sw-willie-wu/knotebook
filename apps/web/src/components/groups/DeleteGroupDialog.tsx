@@ -8,17 +8,9 @@ import { useFolders } from "@/api/folders";
 import { groupMembersKey, useDeleteGroup, useGroupMembers } from "@/api/groups";
 import { useNotes } from "@/api/notes";
 import { useTrash } from "@/api/trash";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DialogDescription } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 
@@ -135,76 +127,69 @@ export function DeleteGroupDialog({
   ];
 
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent dismissOnOutside={false} onCloseAutoFocus={returnFocus}>
-        <DialogHeader>
-          <DialogTitle>{t("groups.delete.title")}</DialogTitle>
-        </DialogHeader>
-
-        <div role="radiogroup" aria-label={t("groups.delete.modeLabel")} className="space-y-1">
-          {modes.map((option) => (
-            <label
-              key={option.value}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/60"
-            >
-              <input
-                type="radio"
-                name="delete-group-mode"
-                checked={mode === option.value}
-                onChange={() => switchMode(option.value)}
-              />
-              {option.label}
-            </label>
-          ))}
-        </div>
-
-        {mode === "transfer" ? (
-          <div className="space-y-2">
-            <Select
-              variant="field"
-              aria-label={t("groups.delete.transferToLabel")}
-              className="w-full"
-              disabled={membersQuery.isPending || deleteGroup.isPending}
-              value={selected?.userId ?? ""}
-              onValueChange={setPickedAdmin}
-              options={admins.map((m) => ({ value: m.userId, label: `${m.displayName} (${m.email})` }))}
+    <ConfirmDialog
+      open
+      onOpenChange={onOpenChange}
+      title={t("groups.delete.title")}
+      confirmLabel={t("groups.delete.confirm")}
+      variant="destructive"
+      confirmDisabled={blocked}
+      dismissOnOutside={false}
+      onConfirm={() => void handleConfirm()}
+      onCloseAutoFocus={returnFocus}
+    >
+      <div role="radiogroup" aria-label={t("groups.delete.modeLabel")} className="space-y-1">
+        {modes.map((option) => (
+          <label
+            key={option.value}
+            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/60"
+          >
+            <input
+              type="radio"
+              name="delete-group-mode"
+              checked={mode === option.value}
+              onChange={() => switchMode(option.value)}
             />
-            {adminsFailed && (
-              <p role="alert" className="text-sm text-destructive">
-                {t("groups.delete.adminsUnavailable")}
-              </p>
-            )}
-            <DialogDescription>{describe("transfer")}</DialogDescription>
-            {trashCount !== 0 && <p className="text-sm text-muted-foreground">{t("groups.delete.transferTrashNote", { name })}</p>}
-            {hasGroupFolders && <p className="text-sm text-muted-foreground">{t("groups.delete.transferFoldersNote", { name })}</p>}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <DialogDescription>{describe("delete")}</DialogDescription>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="delete-group-acknowledge"
-                checked={acknowledged}
-                onCheckedChange={(value) => setAcknowledged(value === true)}
-              />
-              <label htmlFor="delete-group-acknowledge" className="cursor-pointer text-sm">
-                {t("groups.delete.acknowledge")}
-              </label>
-            </div>
-          </div>
-        )}
+            {option.label}
+          </label>
+        ))}
+      </div>
 
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" onClick={() => void handleConfirm()} disabled={blocked}>
-            {t("groups.delete.confirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      {mode === "transfer" ? (
+        <div className="space-y-2">
+          <Select
+            variant="field"
+            aria-label={t("groups.delete.transferToLabel")}
+            className="w-full"
+            disabled={membersQuery.isPending || deleteGroup.isPending}
+            value={selected?.userId ?? ""}
+            onValueChange={setPickedAdmin}
+            options={admins.map((m) => ({ value: m.userId, label: `${m.displayName} (${m.email})` }))}
+          />
+          {adminsFailed && (
+            <p role="alert" className="text-sm text-destructive">
+              {t("groups.delete.adminsUnavailable")}
+            </p>
+          )}
+          <DialogDescription>{describe("transfer")}</DialogDescription>
+          {trashCount !== 0 && <p className="text-sm text-muted-foreground">{t("groups.delete.transferTrashNote", { name })}</p>}
+          {hasGroupFolders && <p className="text-sm text-muted-foreground">{t("groups.delete.transferFoldersNote", { name })}</p>}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <DialogDescription>{describe("delete")}</DialogDescription>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="delete-group-acknowledge"
+              checked={acknowledged}
+              onCheckedChange={(value) => setAcknowledged(value === true)}
+            />
+            <label htmlFor="delete-group-acknowledge" className="cursor-pointer text-sm">
+              {t("groups.delete.acknowledge")}
+            </label>
+          </div>
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }

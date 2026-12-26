@@ -26,6 +26,7 @@ import { trashRoutes } from "./routes/trash.js";
 import { foldersRoutes } from "./routes/folders.js";
 import { favoritesRoutes } from "./routes/favorites.js";
 import { tagsRoutes } from "./routes/tags.js";
+import { personalAiActionsRoutes } from "./routes/personal-ai-actions.js";
 import { commentsRoutes } from "./routes/comments.js";
 import { groupsRoutes } from "./routes/groups.js";
 import { searchRoutes } from "./routes/search.js";
@@ -42,8 +43,10 @@ import { adminStorageRoutes } from "./routes/admin-storage.js";
 import { storageRoutes } from "./routes/storage.js";
 import { adminAiRoutes } from "./routes/admin-ai.js";
 import { adminAuthRoutes } from "./routes/admin-auth.js";
+import { adminContentRoutes } from "./routes/admin-content.js";
 import { adminVersionsRoutes } from "./routes/admin-versions.js";
 import { adminLimitsRoutes } from "./routes/admin-limits.js";
+import { adminExtractionRoutes } from "./routes/admin-extraction.js";
 import { adminTrashRoutes } from "./routes/admin-trash.js";
 import { adminNotificationsRoutes } from "./routes/admin-notifications.js";
 import { notificationsRoutes } from "./routes/notifications.js";
@@ -63,7 +66,9 @@ import { publicRoutes, redactPublicTokens } from "./routes/public.js";
 import { oidcRoutes } from "./routes/oidc.js";
 import { oidcPendingRoutes } from "./routes/oidc-pending.js";
 import { oidcLinkRoutes } from "./routes/oidc-link.js";
-import { mcpRoutes } from "./routes/mcp.js";
+import { mcpRoutes, type McpRouteDeps } from "./routes/mcp.js";
+import { aiChatRoutes } from "./routes/ai-chat.js";
+import { createRunningChatQuestions, withChatStop } from "./ai/chat/running.js";
 import type { McpTestHooks } from "./mcp/hooks.js";
 import { apiTokensRoutes } from "./routes/api-tokens.js";
 import { drainWithCap } from "./http/drain.js";
@@ -75,6 +80,7 @@ import { oauthRoutes } from "./routes/oauth.js";
 import { oauthMetadataRoutes } from "./routes/oauth-metadata.js";
 import { oauthApiRoutes } from "./routes/oauth-api.js";
 import { registerSpaFallback } from "./http/spa.js";
+import { frameHostRoutes } from "./http/frame-host.js";
 import { lowercaseUuidParams } from "./http/uuid-params.js";
 import { assertUploadsDirWritable, sweepUploadTemps, UPLOAD_TEMP_MAX_AGE_MS } from "./uploads/service.js";
 import type { AiRuntime } from "./ai/runtime.js";
@@ -89,6 +95,8 @@ import { NoteWriteService } from "./notes/editing/write-service.js";
 import type { ShownLinkTexts } from "./notes/editing/shown-link-texts.js";
 import { createLinkConversion, errorSummary, NOOP_LINK_CONVERSION, type LinkConversion } from "./notes/link-conversion.js";
 import { NOTIFICATION_PURGE_FIRST_DELAY_MS, NOTIFICATION_PURGE_INTERVAL_MS, createNotificationPurger } from "./notifications/retention.js";
+import { AI_CHAT_PURGE_FIRST_DELAY_MS, AI_CHAT_PURGE_INTERVAL_MS, createAiChatPurger } from "./ai/chat/retention.js";
+import { ORPHAN_SWEEP_FIRST_DELAY_MS, ORPHAN_SWEEP_INTERVAL_MS, createOrphanSweeper } from "./uploads/orphan-sweep.js";
 import { TRASH_PURGE_FIRST_DELAY_MS, TRASH_PURGE_INTERVAL_MS, createTrashPurger } from "./trash/purge.js";
 import type { NoteCreateHooks } from "./notes/create.js";
 import type { GroupTestHook } from "./groups/test-hook.js";
@@ -100,6 +108,11 @@ import type { KnowledgeIndexHooks } from "./knowledge/tx/index-write.js";
 import { DEFAULT_STORAGE_LOCK_TIMEOUT_MS } from "./storage/tx/quota.js";
 import type { SiteLimits } from "./site-limits/store.js";
 import { errorLogFields } from "./lib/redact-db-error.js";
+import type { ExtractorClient } from "./extraction/client.js";
+import type { Timers } from "./extraction/health.js";
+import { createExtractionService, type ExtractionService } from "./extraction/sweep.js";
+import type { ExtractionTxHooks } from "./extraction/tx/write-result.js";
+import { MCP_SERVER_VERSION } from "./mcp/server-info.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -107,6 +120,8 @@ declare module "fastify" {
     requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void>;
     /** No-op when there is no collab server. */
     linkConversion: LinkConversion;
+    /** Inert when no extractor is configured. */
+    extraction: ExtractionService;
     /** Accepts a Bearer token or a cookie session; see `auth/bearer.ts`. */
     authenticateTokenOrSession(
       required: RequiredScope,
@@ -153,12 +168,18 @@ export interface AppDeps {
   shownLinks?: ShownLinkTexts;
   mcpTestHooks?: McpTestHooks;
   transferTestHooks?: TransferTestHooks;
+  /** Export temp-file directory; defaults to `EXPORT_TMP_DIR` (wiped at startup, so don't share it between instances). */
+  exportTmpDir?: string;
   /** Milliseconds; defaults to `NoteWriteQueue`'s 10 s. */
   editingQueueWaitMs?: number;
   presence?: PresenceRegistry;
   presenceOptions?: PresenceOptions;
   linkSyncTestHooks?: WriteNoteLinksHooks;
   slugUpdateTestHook?: (candidate: string) => void | Promise<void>;
+  /** Test-only: runs before each chat tool call, outside the executor's own catch. */
+  chatExecutorTestHook?: (name: string) => void | Promise<void>;
+  /** Test-only. */
+  chatKeepAliveTestHook?: (e: "write" | "stop") => void;
   slugPatchTestHook?: SlugPatchTestHook;
   noteCreateHooks?: NoteCreateHooks;
   groupTestHook?: GroupTestHook;
@@ -176,8 +197,20 @@ export interface AppDeps {
   trashPurgeFirstDelayMs?: number;
   trashPurgeIntervalMs?: number;
   startNotificationPurge?: boolean;
+  startOrphanSweep?: boolean;
+  orphanSweepFirstDelayMs?: number;
+  orphanSweepIntervalMs?: number;
+  /** Starts the extractor health check and schedule on listen; ignored when no extractor is configured. Tests call `runRound` directly. */
+  startExtraction?: boolean;
+  extractionClient?: ExtractorClient;
+  extractionTimers?: Timers;
+  extractionTxHooks?: ExtractionTxHooks;
+  extractionKickDebounceMs?: number;
   notificationPurgeFirstDelayMs?: number;
   notificationPurgeIntervalMs?: number;
+  startAiChatPurge?: boolean;
+  aiChatPurgeFirstDelayMs?: number;
+  aiChatPurgeIntervalMs?: number;
   /** Delay before re-verifying the older session's collab connections after the same account signs in again. */
   reloginReverifyDelayMs?: number;
   versionAutoScanIntervalMs?: number;
@@ -196,6 +229,8 @@ export interface BuildAppOptions {
   webDist?: string;
   /** Milliseconds; test-only, because fake timers with real SSE I/O are unreliable in CI. */
   aiIdleTimeoutMs?: number;
+  /** Milliseconds; test-only, for the same reason. */
+  chatKeepAliveMs?: number;
 }
 
 const CHANGE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -327,7 +362,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     done(null, body);
   });
 
-  // On every response, not only HTML (CSP is in http/spa.ts), so JSON and assets can't be MIME-sniffed.
+  // On every response, not only HTML (CSP is in http/spa.ts and http/frame-host.ts), so JSON and assets can't be MIME-sniffed.
   app.addHook("onSend", async (_request, reply) => {
     reply.header("x-content-type-options", "nosniff");
   });
@@ -487,6 +522,59 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     });
   }
 
+  if (deps.startAiChatPurge) {
+    const purger = createAiChatPurger({ db: deps.db, log: app.log });
+    const run = (): void => {
+      void purger.runOnce().catch(err => app.log.warn({ err: errorSummary(err) }, "AI chat cleanup background job failed"));
+    };
+    const first = setTimeout(run, deps.aiChatPurgeFirstDelayMs ?? AI_CHAT_PURGE_FIRST_DELAY_MS);
+    first.unref();
+    const every = setInterval(run, deps.aiChatPurgeIntervalMs ?? AI_CHAT_PURGE_INTERVAL_MS);
+    every.unref();
+    app.addHook("onClose", async () => {
+      clearTimeout(first);
+      clearInterval(every);
+      await Promise.race([purger.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
+  if (deps.startOrphanSweep) {
+    const sweeper = createOrphanSweeper({ db: deps.db, log: app.log, uploadsDir: deps.uploadsDir });
+    const run = (): void => {
+      void sweeper.runOnce().catch(err => app.log.warn({ err: errorSummary(err) }, "Orphan file sweep background job failed"));
+    };
+    const first = setTimeout(run, deps.orphanSweepFirstDelayMs ?? ORPHAN_SWEEP_FIRST_DELAY_MS);
+    first.unref();
+    const every = setInterval(run, deps.orphanSweepIntervalMs ?? ORPHAN_SWEEP_INTERVAL_MS);
+    every.unref();
+    app.addHook("onClose", async () => {
+      clearTimeout(first);
+      clearInterval(every);
+      await Promise.race([sweeper.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
+  const extraction = createExtractionService({
+    db: deps.db,
+    siteLimits: deps.siteLimits,
+    uploadsDir: deps.uploadsDir,
+    log: app.log,
+    extractor: deps.config.extractor,
+    serverRelease: MCP_SERVER_VERSION,
+    client: deps.extractionClient,
+    timers: deps.extractionTimers,
+    txHooks: deps.extractionTxHooks,
+    kickDebounceMs: deps.extractionKickDebounceMs,
+  });
+  app.decorate("extraction", extraction);
+  if (extraction.configured) {
+    // After listen, so the first health check never delays startup.
+    if (deps.startExtraction) app.addHook("onListen", async () => extraction.start());
+    app.addHook("onClose", async () => {
+      await Promise.race([extraction.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
   // Before any route registration: route plugins call app.authenticateTokenOrSession.
   app.decorate(
     "authenticateTokenOrSession",
@@ -504,7 +592,8 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // preHandlers, so auth and handlers see lowercase ids.
   app.addHook("preValidation", lowercaseUuidParams);
 
-  const collabHooks: CollabHooks = deps.notifications === undefined ? deps.collabHooks : withNotificationReverify(deps.collabHooks, deps.notifications);
+  const runningChat = createRunningChatQuestions(app.log);
+  const collabHooks: CollabHooks = withChatStop(deps.notifications === undefined ? deps.collabHooks : withNotificationReverify(deps.collabHooks, deps.notifications), runningChat);
   // Fastify's close does not end upgraded sockets, but the HTTP server's close waits for them, so they have to be closed first.
   if (deps.notifications !== undefined) {
     const hub = deps.notifications;
@@ -610,10 +699,11 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(foldersRoutes({ db: deps.db, collabHooks, storageLockTimeoutMs, groupTestHook: deps.groupTestHook, limiters: { folder: limiters.folder }, notifications: deps.notifications }));
   void app.register(favoritesRoutes({ db: deps.db, limiters: { favorite: limiters.favorite }, groupTestHook: deps.groupTestHook }));
   void app.register(tagsRoutes({ db: deps.db, limiters: { tag: limiters.tag }, groupTestHook: deps.groupTestHook }));
+  void app.register(personalAiActionsRoutes({ db: deps.db, limiters: { personalAiAction: limiters.personalAiAction }, storageLockTimeoutMs }));
   void app.register(commentsRoutes({ db: deps.db, collab: deps.collab, notifications: deps.notifications, limiters: { comment: limiters.comment, commentRead: limiters.commentRead, userSuggest: limiters.userSuggest }, groupTestHook: deps.groupTestHook }));
   void app.register(groupsRoutes({ db: deps.db, collabHooks, groupTestHook: deps.groupTestHook, uploadsDir: deps.uploadsDir, storageLockTimeoutMs, versions }));
   void app.register(usersRoutes({ db: deps.db, limiters: { userSuggest: limiters.userSuggest } }));
-  void app.register(searchRoutes({ db: deps.db, limiters: { search: limiters.search } }));
+  void app.register(searchRoutes({ db: deps.db, includeAttachments: deps.config.extractor !== null, limiters: { search: limiters.search } }));
   void app.register(knowledgeRoutes({ db: deps.db, limiters: { search: limiters.search } }));
   void app.register(knowledgeFieldsRoutes({ db: deps.db }));
   void app.register(knowledgeMembersRoutes({ db: deps.db }));
@@ -626,11 +716,13 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // Same registry as the login routes, so provider edits invalidate cached runtimes.
   void app.register(adminAuthRoutes({ db: deps.db, config: deps.config, registry: oidcRegistry }));
   void app.register(adminVersionsRoutes({ db: deps.db }));
+  void app.register(adminContentRoutes({ db: deps.db }));
   void app.register(adminTrashRoutes({ db: deps.db }));
   void app.register(adminNotificationsRoutes({ db: deps.db }));
   void app.register(notificationsRoutes({ db: deps.db }));
   void app.register(pushRoutes({ db: deps.db, push: deps.push }));
   void app.register(adminLimitsRoutes({ db: deps.db, siteLimits: deps.siteLimits }));
+  void app.register(adminExtractionRoutes({ db: deps.db, siteLimits: deps.siteLimits, extraction }));
   // Only with KNOTEBOOK_E2E_TEST_HOOKS=1 and a loopback PUBLIC_URL (config.ts).
   if (deps.config.testHooks) void app.register(testHookRoutes({ versions, push: deps.push }));
   // Same oneTimeLink* instances as passwordResetRoutes, so invite and reset attempts share one budget.
@@ -682,6 +774,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       groupTestHook: deps.groupTestHook,
       storageLockTimeoutMs,
       notifications: deps.notifications,
+      extraction,
     })
   );
   void app.register(
@@ -694,6 +787,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       // Same bearerMiss instance as the other transfer routes, so misses count against one budget.
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss },
       groupTestHook: deps.groupTestHook,
+      extraction,
     })
   );
   void app.register(
@@ -706,30 +800,46 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       // bearerMiss and tokenRead are the same instances the uploads routes use, so one user has one budget.
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
       groupTestHook: deps.groupTestHook,
+      extraction,
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));
+  // One object for MCP and chat, so both read through the same limiter instances, write service and presence.
+  const mcpDeps: McpRouteDeps = {
+    db: deps.db,
+    config: deps.config,
+    collab: deps.collab,
+    notifications: deps.notifications,
+    editing,
+    // Only MCP's own limiters; upload, folder and comment are the same instances as the REST routes'.
+    limiters: { contentRead: limiters.contentRead, edit: limiters.edit, tokenWrite: limiters.tokenWrite, search: limiters.search, upload: limiters.upload, folder: limiters.folder, comment: limiters.comment },
+    presence,
+    writes,
+    testHooks: deps.mcpTestHooks,
+    groupTestHook: deps.groupTestHook,
+    collabHooks,
+    uploadsDir: deps.uploadsDir,
+    storageLockTimeoutMs,
+    versions,
+    slugUpdateTestHook: deps.slugUpdateTestHook,
+    noteCreateHooks: deps.noteCreateHooks,
+    searchIndexHooks: deps.searchIndexHooks,
+    knowledgeIndexHooks: deps.knowledgeIndexHooks,
+  };
+  void app.register(mcpRoutes(mcpDeps));
   void app.register(
-    mcpRoutes({
+    aiChatRoutes({
       db: deps.db,
       config: deps.config,
-      collab: deps.collab,
-      notifications: deps.notifications,
-      editing,
-      // Only MCP's own limiters; upload, folder and comment are the same instances as the REST routes'.
-      limiters: { contentRead: limiters.contentRead, edit: limiters.edit, tokenWrite: limiters.tokenWrite, search: limiters.search, upload: limiters.upload, folder: limiters.folder, comment: limiters.comment },
-      presence,
-      writes,
-      testHooks: deps.mcpTestHooks,
-      groupTestHook: deps.groupTestHook,
-      collabHooks,
-      uploadsDir: deps.uploadsDir,
-      storageLockTimeoutMs,
-      versions,
-      slugUpdateTestHook: deps.slugUpdateTestHook,
-      noteCreateHooks: deps.noteCreateHooks,
-      searchIndexHooks: deps.searchIndexHooks,
-      knowledgeIndexHooks: deps.knowledgeIndexHooks,
+      runtime: deps.ai,
+      siteLimits: deps.siteLimits,
+      mcp: mcpDeps,
+      publicOrigin: publicUrlIssuer(deps.config.publicUrl),
+      limiters: { aiChat: limiters.aiChat, edit: limiters.edit },
+      running: runningChat,
+      keepAliveMs: options.chatKeepAliveMs,
+      chatExecutorTestHook: deps.chatExecutorTestHook,
+      chatKeepAliveTestHook: deps.chatKeepAliveTestHook,
     })
   );
 
@@ -744,6 +854,8 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
         editing,
         limiters: { bearerMiss: limiters.bearerMiss, contentRead: limiters.contentRead, transferExport: limiters.transferExport, transferWrite: limiters.transferWrite, tokenRead: limiters.tokenRead },
         writes,
+        siteLimits: deps.siteLimits,
+        ...(deps.exportTmpDir === undefined ? {} : { exportTmpDir: deps.exportTmpDir }),
         testHooks: deps.transferTestHooks,
       })
     );
@@ -765,7 +877,9 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // WebSocket upgrades bypass Fastify routing, so neither route order nor the SPA fallback affects them.
   deps.collab?.attach(app);
 
-  registerSpaFallback(app, options.webDist);
+  void app.register(frameHostRoutes({ db: deps.db }));
+
+  registerSpaFallback(app, options.webDist, deps.config.publicUrl);
 
   // Keep fastify's own 4xx status (e.g. invalid JSON → 400) rather than turning it into 500; only ≥500 is logged.
   app.setErrorHandler<FastifyError>((error, request, reply) => {

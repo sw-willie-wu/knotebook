@@ -421,6 +421,62 @@
       "when": 1797096580641,
       "tag": "0059_ai-edit-revert-of-index",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797495291149,
+      "tag": "0060_agent-notification-reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798014639817,
+      "tag": "0061_attachment-extractions",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798058119184,
+      "tag": "0062_attachment-search",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798102444227,
+      "tag": "0063_personal-ai-actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798108367408,
+      "tag": "0064_frame-scripts",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798128536830,
+      "tag": "0065_reference-extraction",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798153828184,
+      "tag": "0066_ai-model-tool-check",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798172178983,
+      "tag": "0067_ai-chat",
+      "breakpoints": true
     }
   ]
 }

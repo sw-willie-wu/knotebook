@@ -119,7 +119,7 @@ test("KaTeX is downloaded only once a formula is drawn: a note without math fetc
   await expect(drawn(block)).toBeVisible({ timeout: 20_000 });
 });
 
-test("/math inserts an empty formula -> source typed -> KaTeX draws it; Edit reopens the source", async ({ page }) => {
+test("/math inserts an empty formula -> source typed -> KaTeX draws it; Edit reopens the source [sc:mathBlock]", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math slash ${Date.now()}`);
 
@@ -163,7 +163,7 @@ test("/latex does not offer the math item (LaTeX source is a ```latex code block
   await expect(mathItem).toBeVisible();
 });
 
-test("typing ```math then Enter or Space makes a formula with its source open; Esc draws it; ```latex stays a code block", async ({ page }) => {
+test("typing ```math then Enter or Space makes a formula with its source open; Esc draws it; ```latex stays a code block [sc:mathBlock]", async ({ page }) => {
   await loginAs(page, ADMIN.email, ADMIN.password);
   await createNote(page, `E2E math typed ${Date.now()}`);
   const editor = editorLocator(page);
@@ -193,6 +193,63 @@ test("typing ```math then Enter or Space makes a formula with its source open; E
   await expect(codeBlocks(page).locator("select")).toHaveValue("latex");
   await expect(mathBlocks(page)).toHaveCount(2);
   await expect(sourceBox(page)).toHaveCount(0);
+});
+
+// #689; the undo half is in `07-undo.spec.ts`.
+test("typing $$x^2$$ then Enter draws the formula without opening its source, and typing goes on below it; $$ inside a sentence stays text", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E math typed formula ${Date.now()}`);
+  const editor = editorLocator(page);
+  const paragraphs = editor.locator('[data-content-type="paragraph"]');
+  await editor.click();
+  await waitForEditorSelection(page);
+
+  await editor.pressSequentially("$$x^2$$");
+  await page.keyboard.press("Enter");
+  await expect(mathBlocks(page)).toHaveCount(1);
+  await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", "x^2");
+  await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  await expect(sourceBox(page)).toHaveCount(0);
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.type("after");
+  const blockTypes = () => editor.locator("[data-content-type]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-content-type")));
+  await expect.poll(blockTypes).toEqual(["math", "paragraph"]);
+  await expect(paragraphs.first()).toHaveText("after");
+
+  await page.keyboard.press("Enter");
+  await editor.pressSequentially("a $$y$$");
+  await page.keyboard.press("Enter");
+  await expect.poll(blockTypes).toEqual(["math", "paragraph", "paragraph", "paragraph"]);
+  await expect(paragraphs.nth(1)).toHaveText("a $$y$$");
+});
+
+test("typing $$x^2$$ then Enter above existing text gives a new line for what is typed next; one Ctrl+Z after that typing gives the formula line back with the caret at its end", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E math typed formula above text ${Date.now()}`);
+  const editor = editorLocator(page);
+  const blocks = () =>
+    editor.locator("[data-content-type]").evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("data-content-type")}:${node.getAttribute("data-tex") ?? node.textContent}`));
+  await editor.click();
+  await waitForEditorSelection(page);
+  await editor.pressSequentially("first");
+  await page.keyboard.press("Enter");
+  await editor.pressSequentially("second");
+  await clickEndOfParagraph(page, editor.getByText("first"));
+
+  await page.keyboard.press("Enter");
+  await editor.pressSequentially("$$x^2$$");
+  await page.keyboard.press("Enter");
+  await expect(sourceBox(page)).toHaveCount(0);
+  await page.keyboard.type("Q");
+  await expect.poll(blocks).toEqual(["paragraph:first", "math:x^2", "paragraph:Q", "paragraph:second"]);
+
+  await page.keyboard.press("Control+z");
+  await expect.poll(blocks).toEqual(["paragraph:first", "math:x^2", "paragraph:", "paragraph:second"]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(blocks).toEqual(["paragraph:first", "paragraph:$$x^2$$", "paragraph:second"]);
+  await page.keyboard.type("!");
+  await expect.poll(blocks).toEqual(["paragraph:first", "paragraph:$$x^2$$!", "paragraph:second"]);
 });
 
 test("pasting a ```math fence makes a formula; a ```latex fence stays a coloured code block; both survive a reload and read back as Markdown", async ({ page }) => {
@@ -229,6 +286,66 @@ test("pasting a ```math fence makes a formula; a ```latex fence stays a coloured
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
   await shot(page, "math-editor-desktop-dark.png");
+});
+
+test("#338 pasting $$ text: only the standalone $$ paragraph becomes a formula; indented, inline-code and escaped $$ stay text", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await createNote(page, `E2E math dollars paste ${Date.now()}`);
+  // Plain text only, so the paste takes the markdown route (string rule, then BlockNote's parse, then the block scan).
+  await pasteText(page, ["intro", "", "    $$x_9$$", "", "`$$y_9$$`", "", String.raw`\$\$z_9\$\$`, "", "$$a_1$$", "", "outro", ""].join("\n"));
+
+  await expect(mathBlocks(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", "a_1");
+  await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  const editor = editorLocator(page);
+  await expect(editor).toContainText("$$x_9$$");
+  await expect(editor).toContainText("$$y_9$$");
+  await expect(editor).toContainText("z_9");
+});
+
+// #681 review: a `$$` paragraph on a list item's continuation line is written as a fence with the same indentation, so it stays under the item.
+// Checked on both routes: the server's parse (a note created over the API) and the editor's (pasted text).
+test("#338 a $$ paragraph under a list item becomes a formula inside that item, over the API and when pasted", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  const listWithFormula = (tex: string) => ["intro", "", "1. Compute the mean:", "", `   $$${tex}$$`, "", "   more text", "", "2. Next step", ""].join("\n");
+  const editor = editorLocator(page);
+  // A block's children sit in the group next to its content, so this only matches a formula nested under the first list item.
+  const firstItem = editor.locator('.bn-block:has(> [data-content-type="numberedListItem"])').first();
+  const expectFormulaInFirstItem = async (tex: string) => {
+    await expect(mathBlocks(page)).toHaveCount(1, { timeout: 15_000 });
+    await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", tex);
+    await expect(editor.locator('[data-content-type="numberedListItem"]')).toHaveCount(2);
+    await expect(firstItem.locator('> .bn-block-group [data-content-type="math"]')).toHaveCount(1);
+    await expect(firstItem.locator('> .bn-block-group [data-content-type="paragraph"]')).toHaveText("more text");
+    await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  };
+
+  const note = await createNoteViaApi(page, `E2E math dollars list api ${Date.now()}`, listWithFormula("\\mu_1 = x_1"));
+  await openNote(page, note);
+  await expectFormulaInFirstItem("\\mu_1 = x_1");
+
+  await createNote(page, `E2E math dollars list paste ${Date.now()}`);
+  await pasteText(page, listWithFormula("\\mu_2 = x_2"));
+  await expectFormulaInFirstItem("\\mu_2 = x_2");
+});
+
+// Checked on both routes, like the list case above. `data-tex` is compared as a whole string, spaces included.
+test("#338 an indented $$ paragraph outside a list becomes a formula without the indentation in its source, over the API and when pasted", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  const indented = (tex: string) => ["intro", "", `  $$${tex}$$`, "", "outro", ""].join("\n");
+  const expectFormula = async (tex: string) => {
+    await expect(mathBlocks(page)).toHaveCount(1, { timeout: 15_000 });
+    await expect(mathBlocks(page).first()).toHaveAttribute("data-tex", tex);
+    await expect(drawn(mathBlocks(page).first())).toBeVisible({ timeout: 20_000 });
+  };
+
+  const note = await createNoteViaApi(page, `E2E math dollars indented api ${Date.now()}`, indented("x_3"));
+  await openNote(page, note);
+  await expectFormula("x_3");
+
+  await createNote(page, `E2E math dollars indented paste ${Date.now()}`);
+  await pasteText(page, indented("x_4"));
+  await expectFormula("x_4");
 });
 
 test("a syntax error shows KaTeX's red source with the message on hover; \\href draws no link", async ({ page }) => {

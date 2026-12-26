@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 export const PHONE_QUERY = "not all and (min-width: 40rem)";
 export const OVERLAY_QUERY = "not all and (min-width: 80rem)";
 export const NO_HOVER_QUERY = "(hover: none)";
+export const COARSE_POINTER_QUERY = "(pointer: coarse)";
 /** Heading outline only: below Tailwind `md` it uses the bubble + bottom sheet instead of the rail; not a layout tier. */
 export const OUTLINE_COMPACT_QUERY = "not all and (min-width: 48rem)";
 
@@ -30,6 +31,11 @@ export function isOutlineCompact(): boolean {
 
 export function isNoHover(): boolean {
   return matches(NO_HOVER_QUERY);
+}
+
+/** Touch screen as the main input: no hover, or a coarse pointer. */
+export function isTouch(): boolean {
+  return matches(NO_HOVER_QUERY) || matches(COARSE_POINTER_QUERY);
 }
 
 function subscribeTo(query: string) {

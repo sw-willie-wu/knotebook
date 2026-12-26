@@ -5,6 +5,12 @@ import { YDOC_FRAGMENT } from "@knotebook/shared";
 
 const UPLOAD_URL_RE = /^\/api\/uploads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
+// Also the search index's rule for which uploads a note links (#664), so the copy rewrites exactly the ids search tracks.
+export function uploadIdOfUrl(url: unknown): string | null {
+  const m = typeof url === "string" ? UPLOAD_URL_RE.exec(url) : null;
+  return m ? m[1]!.toLowerCase() : null;
+}
+
 export interface CopyDoc {
   doc: Y.Doc;
   uploadNodes: Map<string, Y.XmlElement[]>;
@@ -20,12 +26,8 @@ export function cloneForCopy(src: Y.Doc): CopyDoc {
   while (stack.length > 0) {
     const node = stack.pop();
     if (node instanceof Y.XmlElement) {
-      const url: unknown = node.getAttribute("url");
-      const m = typeof url === "string" ? UPLOAD_URL_RE.exec(url) : null;
-      if (m) {
-        const id = m[1]!.toLowerCase();
-        uploadNodes.set(id, [...(uploadNodes.get(id) ?? []), node]);
-      }
+      const id = uploadIdOfUrl(node.getAttribute("url"));
+      if (id !== null) uploadNodes.set(id, [...(uploadNodes.get(id) ?? []), node]);
       for (const child of node.toArray()) stack.push(child);
     } else if (node instanceof Y.XmlFragment) {
       for (const child of node.toArray()) stack.push(child);

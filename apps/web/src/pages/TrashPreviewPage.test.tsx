@@ -62,7 +62,7 @@ function renderPage(entry = `/trash/${NOTE_ID}`) {
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[entry]}>
         <ActiveNoteProvider>
-          <SidebarDrawerContext.Provider value={{ setOpen: vi.fn() }}>
+          <SidebarDrawerContext.Provider value={{ setOpen: vi.fn(), dock: () => {} }}>
             <SidebarTabProvider>
               <Routes>
                 <Route path="/trash/:id" element={<TrashPreviewPage />} />

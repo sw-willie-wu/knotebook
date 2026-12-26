@@ -38,6 +38,7 @@ describe("loadConfig", () => {
       // #397: site limits set via env and machine info (effective parse-worker values come from SiteLimits, not config)
       limitEnv: {},
       machine: expect.objectContaining({ cpus: expect.any(Number) }),
+      extractor: null,
     });
   });
   it("#175 pool fuses: both env overrides apply; empty string counts as unset; non-positive-integer -> throw", () => {
@@ -389,8 +390,8 @@ describe("KNOTEBOOK_E2E_TEST_HOOKS (#272)", () => {
     expect(destroyAt, "關機要呼叫 collab.destroy()").toBeGreaterThan(-1);
     expect(stopAt, "stopScan 要在 collab.destroy() 之前").toBeLessThan(destroyAt);
     // The wait for the scan to stop is capped at 2 s so a stuck scan can't use up docker stop's grace period, which collab needs to flush to disk;
-    // it runs in parallel with the link-conversion stop and shares the same 2 s grace.
-    expect(handler).toMatch(/Promise\.race\(\[Promise\.all\(\[collab\.versions\.stopScan\(\), app\.linkConversion\.stop\(\)\]\), stopGrace\(\)\]\)/);
+    // it runs in parallel with the link-conversion and attachment index sync stops and shares the same 2 s grace.
+    expect(handler).toMatch(/Promise\.race\(\[Promise\.all\(\[collab\.versions\.stopScan\(\), app\.linkConversion\.stop\(\), attachmentIndexSync\.stop\(\)\]\), stopGrace\(\)\]\)/);
   });
 
   it("structure guard: the app.ts onClose wait for the scan to stop is also capped by SCAN_STOP_GRACE_MS (shared with the index.ts shutdown cap)", () => {

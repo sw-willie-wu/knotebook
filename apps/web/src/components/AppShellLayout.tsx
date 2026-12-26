@@ -1,7 +1,7 @@
 import { lazy, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
-import { SidebarLazyBoundary } from "@/components/sidebar/SidebarLazyBoundary";
 import { AppShell } from "@/components/AppShell";
+import { SidebarLazyBoundary } from "@/components/sidebar/SidebarLazyBoundary";
 import { BlockAnchorContext, NO_BLOCK_ANCHOR, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import { AppShellInertContext } from "@/lib/app-shell-inert";
 import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";

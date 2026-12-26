@@ -650,6 +650,7 @@ export function NoteList({ onCreateNote, createNotePending = false }: NoteListPr
           </Button>
         );
       case "emptyTrash":
+      case "newChat":
         return null;
       default: {
         // exhaustiveness check
@@ -722,7 +723,7 @@ export function NoteList({ onCreateNote, createNotePending = false }: NoteListPr
             listDropScoped && DROP_SCOPE_CLASS,
           )}
         >
-          {selection.active && viewNodes !== null && viewNodes.length > 0 && tab !== "trash" ? (
+          {selection.active && viewNodes !== null && viewNodes.length > 0 && tab !== "trash" && tab !== "chat" ? (
             <SidebarLazyBoundary chunk="select" fallback={<SidebarNodeList nodes={viewNodes} ctx={ctx} />} errorClassName="p-2">
               <SelectableTree nodes={viewNodes} tab={tab} location={location} filtered={filterActive} />
             </SidebarLazyBoundary>

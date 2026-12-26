@@ -5,6 +5,7 @@
  */
 
 import { isOverlay, isPhone, useIsOverlay, useIsPhone } from "@/lib/layout-tiers";
+import { isSidebarCollapsed, useSidebarCollapsed } from "@/components/sidebar-collapsed";
 import { TOUR_TARGET_ATTR, type TourTargetId } from "@/lib/tour-targets";
 
 /**
@@ -42,14 +43,15 @@ export type TourLayout = "wide" | "floating" | "phone";
 
 export function tourLayout(): TourLayout {
   if (isPhone()) return "phone";
-  return isOverlay() ? "floating" : "wide";
+  return isOverlay() || isSidebarCollapsed() ? "floating" : "wide";
 }
 
 export function useTourLayout(): TourLayout {
   const phone = useIsPhone();
   const overlay = useIsOverlay();
+  const collapsed = useSidebarCollapsed();
   if (phone) return "phone";
-  return overlay ? "floating" : "wide";
+  return overlay || collapsed ? "floating" : "wide";
 }
 
 /** Floating: the user menu is in the closed drawer, so fall back to the drawer button; phone: the avatar in the list's top bar (the tour ends on the list). */

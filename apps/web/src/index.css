@@ -1295,3 +1295,10 @@ input[name="share-access"] {
   --tag-bg: #9b9a97;
   --tag-fg: #2a2928;
 }
+
+/* In-note AI preview overlay (decoration only, collab/ai-overlay.ts): anchored blocks dimmed, the diff sits right below them. */
+.kb-ai-overlay-target { opacity: 0.45; }
+/* The border sits outside the block column (-1px) so the preview's text column is as wide as the block's it replaces, and BlockNote's
+   nested-group indent (24px) must not apply to the preview's root group. */
+.kb-ai-overlay-host { margin: 0.25rem -1px 3.5rem; /* room for the floating action row (SelectionAiBox) below the preview */ border-radius: 0.5rem; border: 1px solid var(--border); background: var(--popover); }
+.kb-ai-overlay-host .bn-editor > .bn-block-group { margin-left: 0; }

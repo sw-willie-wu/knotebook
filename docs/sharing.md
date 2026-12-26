@@ -127,6 +127,7 @@ Turning on **Public link** generates an unguessable token (`base64url(randomByte
 - requires no login, and never redirects to one;
 - is **read-only** — there is no anonymous editing, and the page ships none of the editing machinery;
 - shows the note's title and content, including images uploaded to that note (served through a public image endpoint that the token authorizes — see the `/api/public/...` rows in the [API contract summary](./api.md));
+- shows an [HTML frame](./html-frames.md) as a static frame with a **Show source** button. **Run** appears on a public page only when a site admin has set **Scripts in HTML frames** to **Visitors of public pages can run them too**, and then for anyone who opens the page, signed in or not;
 - shows **no** backlinks, no AI actions, and no timestamp (the note record's timestamp only tracks title/slug changes, not content edits, so showing it would mislead);
 - shows no [knowledge info](./knowledge.md): the server takes it off the headings before it sends the note, so the page and its presentation have no status icons and no struck-through headings;
 - follows a link to another note, opening that note's public page, only when that note has a public link with **Anonymous link** turned off. Links to notes that are private, members-only or public only through an anonymous link show as plain text, except a link to a place that this page also has, which scrolls there (see [Known limitations](./known-limitations.md));

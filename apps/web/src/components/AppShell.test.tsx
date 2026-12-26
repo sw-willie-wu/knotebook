@@ -730,7 +730,7 @@ describe("AppShell - #115 sidebar drawer", () => {
     const openEdits = vi.fn();
     renderShell(<SidebarDrawerButton />, (shell) => (
       <NotePageControlsContext.Provider
-        value={{ noteId: NOTE.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits }}
+        value={{ noteId: NOTE.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits, openReferences: () => {} }}
       >
         {shell}
       </NotePageControlsContext.Provider>

@@ -12,7 +12,7 @@ import { RenameTagDialog } from "@/components/tags/RenameTagDialog";
 import { TagDot } from "@/components/tags/TagDot";
 import { isTagGone, refreshAfterTagGone } from "@/components/tags/tag-gone";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -134,43 +134,37 @@ function MergeDialog({ tag, others, space, open, onOpenChange, returnFocusRef }:
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent dismissOnOutside={false} onCloseAutoFocus={returnFocus(returnFocusRef)}>
-        <DialogHeader>
-          <DialogTitle>{t("tags.manage.mergeTitle", { name: tag.name })}</DialogTitle>
-          <DialogDescription>{t("tags.manage.mergeDescription", { name: tag.name })}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-1">
-          <p id={labelId} className="text-sm font-medium">
-            {t("tags.manage.mergeInto")}
-          </p>
-          <Select
-            variant="field"
-            aria-labelledby={labelId}
-            className="w-full"
-            value={into}
-            placeholder={t("tags.manage.mergePlaceholder")}
-            onValueChange={setInto}
-            options={others.map((other) => ({ value: other.id, label: other.name }))}
-          />
-        </div>
-        {error !== null && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="brandDeep" disabled={into === "" || merge.isPending} onClick={() => void handleConfirm()}>
-            {t("tags.manage.mergeConfirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("tags.manage.mergeTitle", { name: tag.name })}
+      description={t("tags.manage.mergeDescription", { name: tag.name })}
+      confirmLabel={t("tags.manage.mergeConfirm")}
+      confirmDisabled={into === "" || merge.isPending}
+      dismissOnOutside={false}
+      onConfirm={() => void handleConfirm()}
+      onCloseAutoFocus={returnFocus(returnFocusRef)}
+    >
+      <div className="space-y-1">
+        <p id={labelId} className="text-sm font-medium">
+          {t("tags.manage.mergeInto")}
+        </p>
+        <Select
+          variant="field"
+          aria-labelledby={labelId}
+          className="w-full"
+          value={into}
+          placeholder={t("tags.manage.mergePlaceholder")}
+          onValueChange={setInto}
+          options={others.map((other) => ({ value: other.id, label: other.name }))}
+        />
+      </div>
+      {error !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </ConfirmDialog>
   );
 }
 
@@ -190,24 +184,17 @@ function DeleteDialog({ tag, space, open, onOpenChange, returnFocusRef }: { tag:
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent onCloseAutoFocus={returnFocus(returnFocusRef)}>
-        <DialogHeader>
-          <DialogTitle>{t("tags.manage.deleteTitle", { name: tag.name })}</DialogTitle>
-          <DialogDescription>{t("tags.manage.deleteDescription", { count: tag.noteCount })}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              {t("home.cancel")}
-            </Button>
-          </DialogClose>
-          <Button type="button" variant="destructive" disabled={del.isPending} onClick={() => void handleConfirm()}>
-            {t("tags.manage.delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t("tags.manage.deleteTitle", { name: tag.name })}
+      description={t("tags.manage.deleteDescription", { count: tag.noteCount })}
+      confirmLabel={t("tags.manage.delete")}
+      variant="destructive"
+      confirmDisabled={del.isPending}
+      onConfirm={() => void handleConfirm()}
+      onCloseAutoFocus={returnFocus(returnFocusRef)}
+    />
   );
 }
 

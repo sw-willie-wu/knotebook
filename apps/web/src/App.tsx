@@ -29,6 +29,7 @@ import HomePage from "./pages/HomePage";
 import { AppShellLayout } from "./components/AppShellLayout";
 import { NOTE_ROUTE_PATTERNS, TRASH_PREVIEW_ROUTE } from "./lib/phone-list";
 import { KNOWLEDGE_INDEX_ROUTE_PATTERNS } from "./lib/knowledge-index-path";
+import { CHAT_ROUTE } from "./lib/chat-path";
 import { SettingsModal } from "./settings/SettingsModal";
 import { GroupModal, GroupSubpathRedirect, LegacyGroupRedirect } from "./components/groups/GroupModal";
 import { AdminModal } from "./components/admin/AdminModal";
@@ -37,6 +38,7 @@ import { AdminModal } from "./components/admin/AdminModal";
 const NotePage = lazy(() => import("./pages/NotePage"));
 const TrashPreviewPage = lazy(() => import("./pages/TrashPreviewPage"));
 const KnowledgeIndexPage = lazy(() => import("./pages/KnowledgeIndexPage"));
+const ChatPage = lazy(() => import("./components/chat/ChatLazy").then(m => ({ default: m.ChatPage })));
 
 // Rarely used pages are lazy (#201). LoginPage and HomePage stay in the entry bundle (first screens), and so do
 // the modal shells (SettingsModal/GroupModal/AdminModal): the modal frame must appear at once, only content waits.
@@ -63,6 +65,9 @@ const PersonalTagsSection = lazy(() =>
 );
 const PersonalReferencesSection = lazy(() =>
   import("./settings/SpaceLibrarySection").then(m => ({ default: m.PersonalReferencesSection })),
+);
+const PersonalAiActionsSection = lazy(() =>
+  import("./settings/PersonalAiActionsSection").then(m => ({ default: m.PersonalAiActionsSection })),
 );
 const SettingsGroupsOverview = lazy(() =>
   import("./settings/SettingsGroupsOverview").then(m => ({ default: m.SettingsGroupsOverview })),
@@ -93,7 +98,9 @@ const AdminGroupsSection = lazy(() => import("./components/admin/AdminSections")
 const AdminLoginSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminLoginSection })));
 const AdminStorageSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminStorageSection })));
 const AdminAiSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminAiSection })));
+const AdminPluginsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminPluginsSection })));
 const AdminKnowledgeFieldsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminKnowledgeFieldsSection })));
+const AdminContentSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminContentSection })));
 const AdminLimitsSection = lazy(() => import("./components/admin/AdminSections").then(m => ({ default: m.AdminLimitsSection })));
 
 // `key={chunk}`: sibling routes share element type and position, so React would reuse one boundary and carry its
@@ -121,6 +128,18 @@ function KnowledgeIndexRoute() {
       <Suspense fallback={<LazyRouteLoading />}>
         <KnowledgeIndexPage />
         <ChunkLoadBeacon chunk="knowledge-index" />
+      </Suspense>
+    </LazyRouteErrorBoundary>
+  );
+}
+
+function ChatRoute() {
+  const { id } = useParams();
+  return (
+    <LazyRouteErrorBoundary key="chat" resetKey={id} chunk="chat">
+      <Suspense fallback={<LazyRouteLoading />}>
+        <ChatPage />
+        <ChunkLoadBeacon chunk="chat" />
       </Suspense>
     </LazyRouteErrorBoundary>
   );
@@ -288,6 +307,7 @@ export function AppRoutes() {
               {KNOWLEDGE_INDEX_ROUTE_PATTERNS.map((path) => (
                 <Route key={path} path={path} element={<KnowledgeIndexRoute />} />
               ))}
+              <Route path={CHAT_ROUTE} element={<ChatRoute />} />
               <Route path="/*" element={<HomePage />} />
             </Route>
           </Route>
@@ -306,6 +326,7 @@ export function AppRoutes() {
               {/* Personal storage usage. */}
               <Route path="/settings/storage" element={<SettingsStorageUsageSection />} />
               <Route path="/settings/tags" element={<PersonalTagsSection />} />
+              <Route path="/settings/ai-actions" element={<PersonalAiActionsSection />} />
               <Route path="/settings/references" element={<PersonalReferencesSection />} />
               {/* Read-only, any logged-in user. */}
               <Route path="/settings/groups" element={<SettingsGroupsOverview />} />
@@ -333,7 +354,9 @@ export function AppRoutes() {
                 <Route path="/admin/login" element={<AdminLoginSection />} />
                 <Route path="/admin/storage" element={<AdminStorageSection />} />
                 <Route path="/admin/ai" element={<AdminAiSection />} />
+                <Route path="/admin/plugins" element={<AdminPluginsSection />} />
                 <Route path="/admin/knowledge-fields" element={<AdminKnowledgeFieldsSection />} />
+                <Route path="/admin/content" element={<AdminContentSection />} />
                 <Route path="/admin/limits" element={<AdminLimitsSection />} />
               </Route>
               <Route path="/admin/*" element={<Navigate to="/admin/users" replace />} />

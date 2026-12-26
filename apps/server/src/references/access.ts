@@ -70,7 +70,7 @@ export async function canDeleteSpaceItem(
   return (await deleteRightForSpace(db, userId, spaceOfNote(item)))(item.createdBy);
 }
 
-async function readViaNote(db: DbOrTx, userId: string, item: SpaceItemRow, noteId: string): Promise<ItemReadResult> {
+async function readViaNote(db: DbOrTx, userId: string, item: SpaceItemRow, noteId: string, otherSpaceOk = false): Promise<ItemReadResult> {
   if (!UUID_RE.test(noteId)) return "forbidden";
   const [note] = await db
     .select({ ownerId: notes.ownerId, groupId: notes.groupId, trashedAt: notes.deletedAt })
@@ -78,7 +78,7 @@ async function readViaNote(db: DbOrTx, userId: string, item: SpaceItemRow, noteI
     .where(eq(notes.id, noteId))
     .limit(1);
   if (note === undefined) return "forbidden";
-  if (spaceLockKey(spaceOfNote(note)) !== spaceLockKey(spaceOfNote(item))) return "forbidden";
+  if (!otherSpaceOk && spaceLockKey(spaceOfNote(note)) !== spaceLockKey(spaceOfNote(item))) return "forbidden";
   const [ref] = await db
     .select({ id: noteReferences.id })
     .from(noteReferences)
@@ -96,10 +96,14 @@ export async function loadSpaceItem(db: DbOrTx, itemId: string): Promise<SpaceIt
   return (await db.select().from(spaceItems).where(eq(spaceItems.id, itemId)).limit(1))[0];
 }
 
-/** Only the via-note rule, never library membership: transfer tokens are bound to a note and must stop working when the note stops referencing the item, even for a member. */
-export async function canReadSpaceItemViaNote(db: DbOrTx, userId: string, itemId: string, noteId: string): Promise<ItemReadResult> {
+/**
+ * `canReadSpaceItem` with `via`, except that a library member also needs the note to reference the item and to be readable: transfer
+ * tokens are bound to a note and must stop working when the note stops referencing the item, even for a member.
+ */
+export async function canReadReferencedSpaceItem(db: DbOrTx, userId: string, itemId: string, noteId: string): Promise<ItemReadResult> {
   const item = await loadSpaceItem(db, itemId);
-  return item === undefined ? "not_found" : readViaNote(db, userId, item, noteId);
+  if (item === undefined) return "not_found";
+  return readViaNote(db, userId, item, noteId, await isLibraryMember(db, userId, spaceOfNote(item)));
 }
 
 export async function canReadSpaceItem(db: DbOrTx, userId: string, itemId: string, via: ItemReadVia): Promise<ItemReadResult> {

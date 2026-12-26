@@ -52,6 +52,9 @@ services:
     # docs/self-hosting.md「Using your own PostgreSQL」。
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # extractor is the optional extractor service's network. It exists with the service off too, and being internal
+    # it gives app no route out: outbound traffic still leaves through default.
+    networks: [default, extractor]
     # BUNDLED_DB=0（不起內建 db，見下方 db 的 scale）時 compose 不等這個依賴：scale 為 0 的依賴
     # 不等是 Docker Compose v2.3.0 起的有意行為（`shouldWaitForDependency` 的 `GetScale() == 0`
     # 分支，commit 09e0fa94；v2.27 實測同），所以 BUNDLED_DB 需要 Compose v2.3.0 以上。這裡不必寫
@@ -101,6 +104,48 @@ services:
       start_period: 60s
     restart: unless-stopped
 
+  # Optional: extracts the text of attachments (#664). It starts only with COMPOSE_PROFILES=extractor, and app uses it
+  # only when EXTRACTOR_URL is set. app does not depend_on it, because compose would then require it with the profile off.
+  extractor:
+    profiles: ["extractor"]
+    image: ghcr.io/sw-willie-wu/knotebook-extractor:${KNOTEBOOK_VERSION:-latest}${EXTRACTOR_IMAGE_SUFFIX:-}
+    build:
+      context: apps/extractor
+      args:
+        FLAVOR: standard
+    # Not env_file: .env, which would hand it DATABASE_URL and APP_SECRET.
+    environment:
+      EXTRACTOR_SECRET: ${EXTRACTOR_SECRET:-}
+    # No ports, because it opens a thread per connection with no cap: only containers on the extractor network, and the
+    # Docker host itself, can connect to it.
+    networks: [extractor]
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # No init: true. With Python as PID 1, its end takes the worker processes with it; under an init they would live on.
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          # EXTRACTOR_TASK_MEMORY_MB (1536) + the standby worker + the server + the /tmp tmpfs, so the per-file limit
+          # trips before the container's OOM killer. Raise this by as much as EXTRACTOR_TASK_MEMORY_MB.
+          memory: 2g
+          # Threads count as pids. Set here, not as pids_limit: compose refuses that next to deploy limits.
+          pids: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: "5"
+    restart: unless-stopped
+
 volumes:
   db_data:
   uploads:
+
+networks:
+  extractor:
+    # internal: no route to the internet or to other networks. The Docker host's own address on this network, and
+    # anything listening on all of the host's interfaces, stays reachable from the extractor.
+    internal: true

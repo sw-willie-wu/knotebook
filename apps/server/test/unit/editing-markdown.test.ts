@@ -93,6 +93,155 @@ describe("parseMarkdownForNote", () => {
       expect(r.blocks[0]!.props).toMatchObject({ tex });
     });
   });
+  it("a standalone $$ paragraph becomes a math block with its underscores intact; an inline $$ stays text", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "前文\n\n$$\\frac{a_1}{b_1}$$\n\n後文", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["paragraph", "math", "paragraph"]);
+      expect(r.blocks[1]!.props).toMatchObject({ tex: "\\frac{a_1}{b_1}" });
+      const inline = parseMarkdownForNote(ed, "答案是 $$x$$ 喔", notes, ORIGIN);
+      if ("error" in inline) throw new Error(inline.error);
+      expect(inline.blocks.map(b => b.type)).toEqual(["paragraph"]);
+      expect(JSON.stringify(inline.blocks[0]!.content)).toContain("$$x$$");
+    });
+  });
+  it("a $$ line that looks like a code fence is not turned into a math fence (the rest of the note stays blocks)", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "$$```$$\n\nafter\n\nmore", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["paragraph", "paragraph", "paragraph"]);
+    });
+  });
+  it("a multi-line $$ block keeps its inner lines; dollar amounts and a standalone $...$ stay paragraphs", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "$$\nR_1 = \\sum_{i} w_i\n  + x_2\n$$", notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      expect(r.blocks.map(b => b.type)).toEqual(["math"]);
+      expect(r.blocks[0]!.props).toMatchObject({ tex: "R_1 = \\sum_{i} w_i\n  + x_2" });
+      const money = parseMarkdownForNote(ed, "$5\n\n$x$", notes, ORIGIN);
+      if ("error" in money) throw new Error(money.error);
+      expect(money.blocks.map(b => b.type)).toEqual(["paragraph", "paragraph"]);
+      expect(JSON.stringify(money.blocks.map(b => b.content))).toContain("$5");
+      expect(JSON.stringify(money.blocks.map(b => b.content))).toContain("$x$");
+    });
+  });
+  describe("a $$ paragraph on a list item's continuation line stays in the item", () => {
+    type Node = { type: string; props?: Record<string, unknown>; content?: unknown; children?: Node[] };
+    const textOf = (b: Node): unknown => (b.type === "math" ? b.props?.tex : Array.isArray(b.content) ? (b.content as { text?: string }[]).map(c => c.text ?? "").join("") : b.content);
+    /** One line per block, children indented under their parent, so a formula that left its list item shows as a change of depth. */
+    const tree = (blocks: Node[], depth = 0): string[] => blocks.flatMap(b => [`${"  ".repeat(depth)}${b.type} ${JSON.stringify(textOf(b))}`, ...tree(b.children ?? [], depth + 1)]);
+    const parse = (ed: EditorSession["editor"], markdown: string): string[] => {
+      const r = parseMarkdownForNote(ed, markdown, notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      return tree(r.blocks as Node[]);
+    };
+    it("the formula is a child of the item, and the numbered list is not split", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "1. Compute the mean:\n\n   $$\\mu = \\frac{1}{n}\\sum_i x_i$$\n\n2. Next step")).toEqual([
+          'numberedListItem "Compute the mean:"',
+          '  math "\\\\mu = \\\\frac{1}{n}\\\\sum_i x_i"',
+          'numberedListItem "Next step"',
+        ]);
+      });
+    });
+    it("a paragraph after the formula stays in the item", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "- item\n\n  $$x$$\n\n  more\n\nafter")).toEqual(['bulletListItem "item"', '  math "x"', '  paragraph "more"', 'paragraph "after"']);
+      });
+    });
+    it("the multi-line form does not carry the item's indentation into the formula", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "- item\n\n  $$\n  a_1 \\\\\n    b_1\n  $$\n\n  more")).toEqual(['bulletListItem "item"', '  math "a_1 \\\\\\\\\\n  b_1"', '  paragraph "more"']);
+      });
+    });
+    it("a multi-line body indented less than its $$ lines stays whole and in the item", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "- item\n\n  $$\nx\n y\n  $$\n\n  more\n\nafter")).toEqual(['bulletListItem "item"', '  math "x\\n y"', '  paragraph "more"', 'paragraph "after"']);
+      });
+    });
+    it("under a code fence opened on the list marker line, the paragraph after the list is not swallowed into code", async () => {
+      await withSession(ed => {
+        const blocks = parse(ed, "- ```\n\n  $$x$$\n\n  ```\n\nafter");
+        expect(blocks[blocks.length - 1]).toBe('paragraph "after"');
+        expect(blocks.filter(line => line.includes("after"))).toHaveLength(1);
+      });
+    });
+    it("outside a list, an indented formula is still one math block between its neighbours, without the indentation in its tex; a tab-indented one stays text", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n  $$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+        expect(parse(ed, "before\n\n   $$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+        expect(parse(ed, "before\n\n\t$$x_1$$\n\nafter")).toEqual(['paragraph "before"', 'paragraph "\\t$$x_1$$"', 'paragraph "after"']);
+      });
+    });
+    it("outside a list, a one-line ```math fence loses the spaces before its formula, written indented or not", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n```math\n  x_1\n```\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+        expect(parse(ed, "before\n\n  ```math\n  x_1\n  ```\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+      });
+    });
+    it("outside a list, the three-line form with one indented body line gives the same tex as the one-line form", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n$$\n  x_1\n$$\n\nafter")).toEqual(['paragraph "before"', 'math "x_1"', 'paragraph "after"']);
+      });
+    });
+    it("outside a list, an indented formula of more than one line loses the indentation of its $$ lines, as in a list item", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n  $$\n  a_1 \\\\\n  b_1\n  $$\n\nafter")).toEqual(['paragraph "before"', 'math "a_1 \\\\\\\\\\nb_1"', 'paragraph "after"']);
+      });
+    });
+  });
+  describe("#703: a fence indented outside a list loses up to its own indentation on every line", () => {
+    type Node = { type: string; props?: Record<string, unknown>; content?: unknown; children?: Node[] };
+    const sourceOf = (b: Node): unknown => {
+      if (b.type === "math") return b.props?.tex;
+      if (b.type === "mermaid") return b.props?.code;
+      if (b.type === "frame") return b.props?.html;
+      return Array.isArray(b.content) ? (b.content as { text?: string }[]).map(c => c.text ?? "").join("") : b.content;
+    };
+    const tree = (blocks: Node[], depth = 0): [string, unknown][] => blocks.flatMap(b => [[`${"  ".repeat(depth)}${b.type}`, sourceOf(b)] as [string, unknown], ...tree(b.children ?? [], depth + 1)]);
+    const parse = (ed: EditorSession["editor"], markdown: string) => {
+      const r = parseMarkdownForNote(ed, markdown, notes, ORIGIN);
+      if ("error" in r) throw new Error(r.error);
+      return tree(r.blocks as Node[]);
+    };
+    it("code, math, mermaid and frame fences", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n  ```js\n  if (x) {\n    y();\n  }\n  ```\n\nafter")).toEqual([["paragraph", "before"], ["codeBlock", "if (x) {\n  y();\n}"], ["paragraph", "after"]]);
+        expect(parse(ed, "   ```math\n   a_1 \\\\\n   b_1\n   ```")).toEqual([["math", "a_1 \\\\\nb_1"]]);
+        expect(parse(ed, " ```mermaid\n graph TD\n   A-->B\n ```")).toEqual([["mermaid", "graph TD\n  A-->B"]]);
+        expect(parse(ed, "  ~~~frame\n  <pre>\n    x\n  </pre>\n  ~~~")).toEqual([["frame", "<pre>\n  x\n</pre>"]]);
+      });
+    });
+    it("a line indented less than the fence loses only what it has", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "   ```\n a\n  b\nc\n   ```")).toEqual([["codeBlock", "a\nb\nc"]]);
+      });
+    });
+    it("a formula between indented $$ lines loses at most their indentation and keeps its lines' relative indentation", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "before\n\n   $$\n a\n     b\n   $$\n\nafter")).toEqual([["paragraph", "before"], ["math", "a\n    b"], ["paragraph", "after"]]);
+        expect(parse(ed, "before\n\n  $$\nx\n  y\n  $$\n\nafter")).toEqual([["paragraph", "before"], ["math", "x\n  y"], ["paragraph", "after"]]);
+      });
+    });
+    it("an unindented fence keeps every space of its content", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "```js\n  a\n    b\n```\n\n```mermaid\n  graph TD\n```\n\n```frame\n  <pre> x</pre>\n```")).toEqual([
+          ["codeBlock", "  a\n    b"],
+          ["mermaid", "  graph TD"],
+          ["frame", "  <pre> x</pre>"],
+        ]);
+      });
+    });
+    it("a fence at a list item's content column is unchanged", async () => {
+      await withSession(ed => {
+        expect(parse(ed, "- item\n\n  ```js\n  a\n    b\n  ```\n\n  ```mermaid\n    graph TD\n  ```")).toEqual([
+          ["bulletListItem", "item"],
+          ["  codeBlock", "a\n  b"],
+          ["  mermaid", "  graph TD"],
+        ]);
+      });
+    });
+  });
   it("empty / whitespace-only -> empty_content; > MAX_BLOCKS -> too_many_blocks", async () => {
     await withSession(ed => {
       expect(parseMarkdownForNote(ed, "   \n  \n", notes, ORIGIN)).toEqual({ error: "empty_content" });
@@ -619,5 +768,54 @@ describe("code block fence language normalization (#590)", () => {
     expect(out).toContain("```csharp\nclass A {}\n```");
     expect(out).toContain("```docker\nFROM node:24\n```");
     expect(out).toContain("```mermaid\ngraph TD\n  A-->B\n```");
+  });
+});
+
+describe("frame blocks", () => {
+  const CAP = 131_072;
+  const fence = (source: string) => "```frame\n" + source + "\n```";
+  const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  it("frame fence with script and onclick inside is restored, not rejected", async () => {
+    await withSession(ed => {
+      const source = '<button onclick="go()">x</button><script>alert(1)</script>';
+      const r = parseMarkdownForNote(ed, fence(source), notes, ORIGIN);
+      if ("error" in r) throw new Error(JSON.stringify(r));
+      expect(r.blocks).toMatchObject([{ type: "frame", props: { html: source } }]);
+      expect(r.blocks[0]!.props).not.toHaveProperty("height");
+    });
+  });
+  it("over-cap frame fence is rejected with frame_too_large", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "before\n\n" + fence("a".repeat(CAP + 1)), notes, ORIGIN);
+      expect(r).toEqual({ error: "unsupported_block", detail: "frame_too_large" });
+    });
+  });
+  it("at-cap frame fence is accepted", async () => {
+    await withSession(ed => {
+      const source = "a".repeat(CAP);
+      const r = parseMarkdownForNote(ed, fence(source), notes, ORIGIN);
+      if ("error" in r) throw new Error(JSON.stringify(r));
+      expect(r.blocks).toMatchObject([{ type: "frame", props: { html: source } }]);
+      expect(r.blocks[0]!.props).not.toHaveProperty("height");
+    });
+  });
+  it("editor-internal frame div over the cap is rejected with frame_too_large", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, `<div data-content-type="frame" data-html="${attr("b".repeat(CAP + 1))}"></div>`, notes, ORIGIN);
+      expect(r).toEqual({ error: "unsupported_block", detail: "frame_too_large" });
+    });
+  });
+  it("empty frame code block is not rejected", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "```frame\n```", notes, ORIGIN);
+      if ("error" in r) throw new Error(JSON.stringify(r));
+      expect(r.blocks).toMatchObject([{ type: "frame", props: { html: "" } }]);
+    });
+  });
+  it("a frame nested in a list item over the cap is rejected too", async () => {
+    await withSession(ed => {
+      const r = parseMarkdownForNote(ed, "- item\n\n  " + fence("c".repeat(CAP + 1)).replace(/\n/g, "\n  "), notes, ORIGIN);
+      expect(r).toEqual({ error: "unsupported_block", detail: "frame_too_large" });
+    });
   });
 });

@@ -1,10 +1,10 @@
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { formatBytes, isSafeLinkUrl, linkHostLabel, type NoteReferenceDto } from "@knotebook/shared";
-import { spaceItemFileUrl } from "@/api/space-items";
 import { PREVIEW_LINK_ATTR } from "@/components/file-preview/file-preview-target";
 import { X } from "@/components/ui/icons";
 import { ExternalLink } from "@/components/ui/icons-extra";
+import type { ReferencesOwner } from "./owner";
 
 const ICON_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
   + " group-data-touch/refs:h-11 group-data-touch/refs:w-11";
@@ -13,13 +13,13 @@ const OPEN_BUTTON = "flex h-[26px] w-[26px] shrink-0 items-center justify-center
 
 export function ReferenceRow({
   reference,
-  noteId,
+  owner,
   canEdit,
   onRemove,
   removeDisabled,
 }: {
   reference: NoteReferenceDto;
-  noteId: string;
+  owner: Pick<ReferencesOwner, "fileHref" | "noteLinkState">;
   canEdit: boolean;
   onRemove: (refId: string) => void;
   removeDisabled: boolean;
@@ -42,7 +42,7 @@ export function ReferenceRow({
   } else if (reference.kind === "note") {
     main = reference.title;
     open = (
-      <Link to={reference.path} aria-label={t("references.open")} title={t("references.open")} className={OPEN_BUTTON}>
+      <Link to={reference.path} state={owner.noteLinkState} aria-label={t("references.open")} title={t("references.open")} className={OPEN_BUTTON}>
         <ExternalLink aria-hidden="true" className="h-[15px] w-[15px]" />
       </Link>
     );
@@ -52,7 +52,7 @@ export function ReferenceRow({
     sub = formatBytes(reference.size);
     open = (
       <a
-        href={spaceItemFileUrl(reference.itemId, noteId)}
+        href={owner.fileHref(reference.itemId)}
         {...{ [PREVIEW_LINK_ATTR]: "" }}
         data-file-preview-name={name}
         target="_blank"

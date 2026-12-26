@@ -62,6 +62,20 @@ describe("restoreFenceBlocks", () => {
     const out = restoreFenceBlocks([fence("math", tex, "m1")]);
     expect(out[0]).toEqual({ id: "m1", type: "math", props: { tex } });
   });
+  it("a math fence of one line loses the spaces and tabs before its formula, at the top level and under a list item; more lines and a diagram keep theirs", () => {
+    const out = restoreFenceBlocks([
+      fence("math", "  x_1", "m1"),
+      { id: "li", type: "bulletListItem", content: [], children: [fence("math", "\tx_2", "m2")] },
+      fence("math", "  a\n  b", "m3"),
+      fence("mermaid", "  graph TD", "g1"),
+    ]);
+    expect(out).toEqual([
+      { id: "m1", type: "math", props: { tex: "x_1" } },
+      { id: "li", type: "bulletListItem", content: [], children: [{ id: "m2", type: "math", props: { tex: "x_2" } }] },
+      { id: "m3", type: "math", props: { tex: "  a\n  b" } },
+      { id: "g1", type: "mermaid", props: { code: "  graph TD" } },
+    ]);
+  });
   it("a non-string id is not carried onto a math block", () => {
     expect(restoreFenceBlocks([fence("math", "x", 7)])[0]).toEqual({ type: "math", props: { tex: "x" } });
   });
@@ -95,6 +109,19 @@ describe("restoreFenceBlocks", () => {
     expect((out[0] as { children: Array<{ type: string }> }).children[0]!.type).toBe("math");
     const col0 = (out[1] as { children: Array<{ children: unknown[] }> }).children[0]!;
     expect(col0.children[0]).toEqual({ type: "math", props: { tex: "b" } });
+  });
+  it("restores a frame fence keeping the id, inside children too", () => {
+    const src = "<p onclick=\"x()\">hi</p><script>1</script>";
+    const out = restoreFenceBlocks([
+      fence("frame", src, "f1"),
+      { type: "paragraph", content: [], children: [fence("FRAME", "<b>x</b>", "f2")] },
+    ]);
+    expect(out[0]).toEqual({ id: "f1", type: "frame", props: { html: src } });
+    expect((out[1] as { children: unknown[] }).children[0]).toEqual({ id: "f2", type: "frame", props: { html: "<b>x</b>" } });
+  });
+  it("an over-cap frame fence stays a code block", () => {
+    const input = [fence("frame", "a".repeat(131_073), "f3")];
+    expect(restoreFenceBlocks(input)).toEqual(input);
   });
 });
 
