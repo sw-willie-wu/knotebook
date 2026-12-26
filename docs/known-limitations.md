@@ -725,6 +725,8 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Only a Markdown link or a path standing on its own makes a link to a note in an AI chat answer.](./known-limitations/ai.md)
 - [A link in an AI chat answer can point to any note you can read, and its text can say something else.](./known-limitations/ai.md)
 - [Copying an AI chat answer can break a link written in a less common Markdown form.](./known-limitations/ai.md)
+- [An AI chat answer with unusual Markdown can show as plain text, or part of it as written.](./known-limitations/ai.md)
+- [An AI chat answer's formatting is simpler than a note's.](./known-limitations/ai.md)
 - [The lines that say what chat read while it worked aren't stored.](./known-limitations/ai.md)
 - [After another tab signs in as someone else, this tab's chat data can be filed under the previous account.](./known-limitations/ai.md)
 - [With the sidebar at its narrowest, the seven tab buttons are each about 26 px wide.](./known-limitations/ai.md)
