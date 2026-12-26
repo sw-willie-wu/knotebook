@@ -42,7 +42,7 @@ These are the limitations to know before you deploy Knotebook or trust it with y
 
 ## Accounts and sign-in
 
-- **Deleting an account is permanent, and a few things go with it or don't follow the notes.** An admin deletes a disabled account after transferring or deleting each of its notes; deleted notes skip the trash, public links of transferred notes are switched off, and the person's comments elsewhere, favorites and share rows are removed. See [Deleting an account is permanent](./known-limitations/accounts-and-sign-in.md) and [Deleting an account](./self-hosting.md#deleting-an-account).
+- **Deleting an account is permanent, and a few things go with it or don't follow the notes.** An admin deletes a disabled account after transferring or deleting each of its notes; deleted notes skip the trash, public links of transferred notes are switched off, and the person's favorites and share rows are removed, while their comments, AI edits and reference changes stay, shown as written by a deleted account. See [Deleting an account is permanent](./known-limitations/accounts-and-sign-in.md) and [Deleting an account](./self-hosting.md#deleting-an-account).
 
 - **There is no email and no self-service "forgot password".** An admin creates a one-time reset link in **Site admin → Users** and passes it on. A reset signs out the person's other browsers but not their API tokens or connected apps. See [Resetting a password](./self-hosting.md#resetting-a-password) and [Resetting someone else's password takes an admin and a link they send themselves](./known-limitations/accounts-and-sign-in.md).
 

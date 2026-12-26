@@ -252,6 +252,26 @@ describe("read_comments", () => {
     expect(first.comment.id).toBe(p1.comments[0]!.id);
   });
 
+  it("a comment whose author's account was deleted reads with an empty handle, keeps its agent label, and can still be answered", async () => {
+    const s = await scene();
+    const bobAgent = await agentToken(s.ctx, s.bob.id, "claude");
+    const plain = await ok<{ comment: Comment }>(s.app, await sessionOf(s.bob.id), "post_comment", { note_id: s.noteId, body: "from bob" });
+    const byAgent = await ok<{ comment: Comment }>(s.app, bobAgent, "post_comment", { note_id: s.noteId, body: "from bob's agent" });
+    await s.ctx.db.$client.query(`update note_comments set author_id = null`);
+    await age(s.ctx);
+
+    const page = await ok<CommentPage>(s.app, s.aliceAgent, "read_comments", { note_id: s.noteId });
+    expect(page.comments.map(c => [c.id, c.author])).toEqual([
+      [plain.comment.id, { handle: "", agentLabel: null }],
+      [byAgent.comment.id, { handle: "", agentLabel: "claude" }],
+    ]);
+    const one = await ok<CommentPage>(s.app, s.aliceAgent, "read_comments", { note_id: s.noteId, comment_id: plain.comment.id });
+    expect(one.comments[0]!.author).toEqual({ handle: "", agentLabel: null });
+
+    const reply = await ok<{ comment: Comment }>(s.app, s.aliceAgent, "post_comment", { note_id: s.noteId, body: "answer", reply_to: plain.comment.id });
+    expect(reply.comment.replyToId).toBe(plain.comment.id);
+  });
+
   it("shows no agent presence on the note, unlike read_note_outline with the same token", async () => {
     const s = await scene();
     const { token, tokenId } = await seedTokenForUser(s.ctx.db, s.alice.id, "notes:read", "reader");

@@ -50,7 +50,7 @@ async function listReferenceEdits(db: Db, noteId: string, viewerId: string): Pro
       handle: users.handle, tokenName: apiTokens.name, tokenLabel: apiTokens.agentLabel,
     })
     .from(noteReferenceEvents)
-    .innerJoin(users, eq(users.id, noteReferenceEvents.userId))
+    .leftJoin(users, eq(users.id, noteReferenceEvents.userId))
     .leftJoin(apiTokens, eq(apiTokens.id, noteReferenceEvents.tokenId))
     .where(and(eq(noteReferenceEvents.noteId, noteId), inArray(noteReferenceEvents.source, AGENT_REFERENCE_SOURCES)))
     .orderBy(desc(noteReferenceEvents.createdAt), desc(noteReferenceEvents.id))
@@ -58,14 +58,14 @@ async function listReferenceEdits(db: Db, noteId: string, viewerId: string): Pro
   if (rows.length === 0) return [];
   const targets = rows.map(r => ({ kind: r.targetKind as ReferenceKind, id: r.targetId }));
   const lookup = await loadReferenceTargetLookup(db, viewerId, noteId, targets);
-  const avatars = await readAvatarRefs(db, rows.map(r => r.userId));
+  const avatars = await readAvatarRefs(db, rows.flatMap(r => (r.userId === null ? [] : [r.userId])));
   return rows.map((r, i) => {
     const target = targets[i]!;
     const revertable = referenceEventRevertable(r, r.action === "remove" ? restoreFactsFromLookup(target, lookup) : null).ok;
     const agentLabel = r.tokenId !== null && r.tokenName !== null ? agentLabelOf({ agentLabel: r.tokenLabel, name: r.tokenName }) : r.agentLabelSnapshot;
     const dto: NoteEditDto = {
       id: r.id, op: REFERENCE_OPS[r.action as ReferenceEventAction], sectionId: null, heading: "", target: referenceTargetView(target, lookup),
-      byHandle: r.handle, agentLabel, avatar: avatars.get(r.userId) ?? null, createdAt: r.createdAt.toISOString(),
+      byHandle: r.handle ?? "", agentLabel, avatar: r.userId === null ? null : (avatars.get(r.userId) ?? null), createdAt: r.createdAt.toISOString(),
       revertedAt: r.revertedAt?.toISOString() ?? null, revertOf: r.revertOf, revertable,
     };
     return { createdAt: r.createdAt, id: r.id, dto };
@@ -83,9 +83,9 @@ export async function listEdits(deps: { db: Db; collab?: CollabServer }, noteId:
     // `editRevertable` needs only the ids of `before_blocks`, so extract them as text[] in SQL. Every op needs them: a rewrite that keeps ids is detected as already reverted by its before ids being back at top level (#551).
     beforeBlockIds: sql<string[]>`coalesce((select array_agg(b->>'id') from jsonb_array_elements(${noteAiEdits.beforeBlocks}) as b), '{}'::text[])`,
   })
-    .from(noteAiEdits).innerJoin(users, eq(users.id, noteAiEdits.userId)).leftJoin(apiTokens, eq(apiTokens.id, noteAiEdits.tokenId))
+    .from(noteAiEdits).leftJoin(users, eq(users.id, noteAiEdits.userId)).leftJoin(apiTokens, eq(apiTokens.id, noteAiEdits.tokenId))
     .where(eq(noteAiEdits.noteId, noteId)).orderBy(desc(noteAiEdits.createdAt), desc(noteAiEdits.id));
-  const avatars = await readAvatarRefs(deps.db, rows.map(e => e.userId));
+  const avatars = await readAvatarRefs(deps.db, rows.flatMap(e => (e.userId === null ? [] : [e.userId])));
   const { doc } = await loadNoteDoc(deps, noteId);
   const fragment = doc.getXmlFragment(YDOC_FRAGMENT);
   const topIds = topLevelIds(fragment);
@@ -100,7 +100,7 @@ export async function listEdits(deps: { db: Db; collab?: CollabServer }, noteId:
     const heading = probe === undefined ? "" : sections.find(s => s.blockIds.includes(probe))?.heading ?? "";
     // Pure-predicate `agentLabelOf`, not the route's `currentAgentLabel`: a per-row lookup would be N+1 (up to 100 rows).
     const agentLabel = e.tokenId !== null && e.tokenName !== null ? agentLabelOf({ agentLabel: e.tokenLabel, name: e.tokenName }) : e.agentLabelSnapshot;
-    const dto: NoteEditDto = { id: e.id, op: e.op as NoteEditDto["op"], sectionId: e.sectionId, heading, byHandle: e.handle, agentLabel, avatar: avatars.get(e.userId) ?? null, createdAt: e.createdAt.toISOString(), revertedAt: e.revertedAt?.toISOString() ?? null, revertOf: e.revertOf, revertable };
+    const dto: NoteEditDto = { id: e.id, op: e.op as NoteEditDto["op"], sectionId: e.sectionId, heading, byHandle: e.handle ?? "", agentLabel, avatar: e.userId === null ? null : (avatars.get(e.userId) ?? null), createdAt: e.createdAt.toISOString(), revertedAt: e.revertedAt?.toISOString() ?? null, revertOf: e.revertOf, revertable };
     return { createdAt: e.createdAt, id: e.id, dto };
   });
   return mergeNewestFirst(contentEdits, await listReferenceEdits(deps.db, noteId, viewerId)).map(x => x.dto);
