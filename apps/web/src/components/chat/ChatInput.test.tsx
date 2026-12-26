@@ -78,7 +78,7 @@ function setup(status: Partial<ChatStatusDto> = {}) {
   const holder = createChatHolder(USER);
   holder.store = store;
   holder.abortRunning = () => store.abortRunning();
-  const full: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, ...status };
+  const full: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3, ...status };
   function Harness() {
     const inputRef = useRef<HTMLTextAreaElement>(null);
     return <ChatInput conversationId={CID} status={full} inputRef={inputRef} />;
@@ -293,7 +293,7 @@ describe("ChatInput", () => {
     const { store, queryClient } = setup();
     queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: null });
     act(() => store.ask(OTHER, "\u202E\u202C"));
-    const why = "You still have a question being answered. Wait for it to finish, or stop it first.";
+    const why = "This conversation is still being answered. Wait for it to finish, or stop it first.";
     expect(screen.getByText(why)).toBeInTheDocument();
     expect(box()).toHaveAccessibleDescription(why);
   });
@@ -311,7 +311,7 @@ describe("ChatInput", () => {
   });
 
   it.each([
-    [409, "chat_busy", undefined, "You still have a question being answered. Wait for it to finish, or stop it first."],
+    [409, "chat_busy", undefined, "This conversation is still being answered. Wait for it to finish, or stop it first."],
     [409, "conversation_full", undefined, "This conversation is already long. Start a new one."],
     [400, "invalid_body", undefined, "The request was malformed."],
     [404, "not_found", undefined, "We couldn't find what you were looking for."],
@@ -397,7 +397,7 @@ describe("ChatInput's + menu", () => {
     holder.store = store;
     function Harness() {
       const inputRef = useRef<HTMLTextAreaElement>(null);
-      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
+      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
     }
     const ui = (shown: boolean) => (
       <QueryClientProvider client={queryClient}>

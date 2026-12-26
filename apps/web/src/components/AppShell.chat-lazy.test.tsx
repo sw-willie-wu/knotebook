@@ -22,7 +22,7 @@ const USER: UserDto = {
   autoVersions: true,
   avatar: null,
 };
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 

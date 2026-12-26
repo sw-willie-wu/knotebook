@@ -55,7 +55,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   calls = [];
   override = () => undefined;
-  status = { enabled: true, available: true, questionMaxChars: 4000 };
+  status = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
   titles = { [C1]: "First", [C2]: "Second", [C3]: null };
   references = { [C1]: [noteRef(NOTE)], [C2]: [noteRef(NOTE)], [C3]: [noteRef(NOTE)] };
   vi.stubGlobal(
@@ -437,7 +437,7 @@ describe("ChatNotePanel: a conversation that is not there", () => {
 
 describe("ChatNotePanel: status", () => {
   it("without the note editing service shows only that sentence and asks for no list, content or references", async () => {
-    status = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000 };
+    status = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
     setup({ initial: C1 });
     expect(await screen.findByText(/runs without the note editing service/)).toBeInTheDocument();
     await act(async () => {});

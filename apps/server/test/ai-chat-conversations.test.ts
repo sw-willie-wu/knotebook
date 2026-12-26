@@ -268,22 +268,27 @@ describe("reading a conversation", () => {
 });
 
 describe("deleting a conversation", () => {
-  it("cascades to messages and references, keeps notes, and waits while that conversation is answered", async () => {
+  it("cascades to messages and references, keeps notes, and waits while that conversation is answered; the person's other conversations can be deleted", async () => {
     const s = await chatApp();
     const alice = await seedUser(s.ctx.db);
     const note = await seedNote(s.ctx.db, { ownerId: alice.id });
     const busy = await s.create(alice);
+    const busy2 = await s.create(alice);
     const other = await s.create(alice);
     await addRefs(s, alice, busy, [note.id]);
     await addRefs(s, alice, other, [note.id]);
     await insertMessages(s, other, [{ role: "user", text: "q" }, { role: "assistant", text: "a", sourceNoteIds: [note.id] }]);
 
-    const hold = s.holdNext();
+    const hold = s.holdEach();
     const question = s.ask(alice, busy, "keep going");
-    await until("the held question", hold.started);
-    const refused = await s.call(alice, "DELETE", `/api/ai/chat/conversations/${busy}`);
-    expect(refused.statusCode).toBe(409);
-    expect(refused.json().error.code).toBe("chat_busy");
+    await until("the first held question", () => hold.started() === 1);
+    const question2 = s.ask(alice, busy2, "and this one");
+    await until("the second held question", () => hold.started() === 2);
+    for (const id of [busy, busy2]) {
+      const refused = await s.call(alice, "DELETE", `/api/ai/chat/conversations/${id}`);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered. Wait for it to finish." });
+    }
     const bob = await seedUser(s.ctx.db);
     const theirs = await s.call(bob, "DELETE", `/api/ai/chat/conversations/${busy}`);
     expect(theirs.statusCode).toBe(404);
@@ -295,11 +300,15 @@ describe("deleting a conversation", () => {
     expect(await s.ctx.db.select({ id: notes.id }).from(notes).where(eq(notes.id, note.id))).toHaveLength(1);
     expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${other}`)).statusCode).toBe(404);
 
-    hold.finish();
+    hold.finish(0);
     expect((await question).events.at(-1)!.data).toMatchObject({ status: "complete" });
     expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${busy}`)).statusCode).toBe(204);
     expect(await s.ctx.db.select().from(aiMessages).where(eq(aiMessages.conversationId, busy))).toEqual([]);
     expect(await s.ctx.db.select({ id: notes.id }).from(notes).where(eq(notes.id, note.id))).toHaveLength(1);
+    expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${busy2}`)).statusCode).toBe(409);
+    hold.finish(1);
+    expect((await question2).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${busy2}`)).statusCode).toBe(204);
   });
 });
 
@@ -470,24 +479,30 @@ describe("deleting several conversations", () => {
     expect((await del(s, alice, [a])).json()).toEqual({ deleted: [], skipped: [{ id: a, reason: "not_found" }] });
   });
 
-  it("skips the conversation being answered with chat_busy and deletes the others; the answer is still stored", async () => {
+  it("skips only the conversations being answered with chat_busy and deletes the others; the answers are still stored", async () => {
     const s = await chatApp();
     const alice = await seedUser(s.ctx.db);
-    const busy = await s.create(alice);
-    const other = await s.create(alice);
-    const hold = s.holdNext();
+    const [busy, busy2, other, other2] = [await s.create(alice), await s.create(alice), await s.create(alice), await s.create(alice)] as [string, string, string, string];
+    const hold = s.holdEach();
     const question = s.ask(alice, busy, "keep going");
-    await until("the held question", hold.started);
-    const res = await del(s, alice, [other, busy]);
-    expect(res.json()).toEqual({ deleted: [other], skipped: [{ id: busy, reason: "chat_busy" }] });
+    await until("the first held question", () => hold.started() === 1);
+    const question2 = s.ask(alice, busy2, "and this one");
+    await until("the second held question", () => hold.started() === 2);
+    const res = await del(s, alice, [other, busy, busy2, other2]);
+    expect(res.json()).toEqual({ deleted: [other, other2], skipped: [{ id: busy, reason: "chat_busy" }, { id: busy2, reason: "chat_busy" }] });
     expect(await exists(s, busy)).toBe(true);
+    expect(await exists(s, busy2)).toBe(true);
     expect(await exists(s, other)).toBe(false);
+    expect(await exists(s, other2)).toBe(false);
     expect((await del(s, alice, [busy])).json()).toEqual({ deleted: [], skipped: [{ id: busy, reason: "chat_busy" }] });
     expect(await exists(s, busy)).toBe(true);
-    hold.finish();
+    hold.finish(0);
     expect((await question).events.at(-1)!.data).toMatchObject({ status: "complete" });
     expect((await s.ctx.db.select({ n: count() }).from(aiMessages).where(eq(aiMessages.conversationId, busy)))[0]!.n).toBe(2);
-    expect((await del(s, alice, [busy])).json()).toEqual({ deleted: [busy], skipped: [] });
+    expect((await del(s, alice, [busy, busy2])).json()).toEqual({ deleted: [busy], skipped: [{ id: busy2, reason: "chat_busy" }] });
+    hold.finish(1);
+    expect((await question2).events.at(-1)!.data).toMatchObject({ status: "complete" });
+    expect((await del(s, alice, [busy2])).json()).toEqual({ deleted: [busy2], skipped: [] });
   });
 
   it("is a static route: it never reads 'delete' as an id, and the single routes still resolve", async () => {
@@ -549,6 +564,12 @@ describe("deleting several conversations", () => {
     return pending!;
   };
 
+  /** At one conversation answering at a time, another conversation still takes a question. */
+  const expectNothingHeld = async (s: Scene, alice: SeededUser) => {
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 1 });
+    expect((await s.ask(alice, await s.create(alice), "another")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+  };
+
   it("a question can't start in a conversation while the batch delete is waiting on its row", async () => {
     const s = await chatApp();
     const alice = await seedUser(s.ctx.db);
@@ -556,6 +577,7 @@ describe("deleting several conversations", () => {
     const batch = await askWhileDeleteWaits(s, alice, conv, () => del(s, alice, [conv]));
     expect(batch.json()).toEqual({ deleted: [conv], skipped: [] });
     expect((await snapshot(s)).messages).toBe(0);
+    await expectNothingHeld(s, alice);
   });
 
   it("the same holds for the single delete", async () => {
@@ -565,6 +587,7 @@ describe("deleting several conversations", () => {
     const single = await askWhileDeleteWaits(s, alice, conv, () => s.call(alice, "DELETE", `/api/ai/chat/conversations/${conv}`));
     expect(single.statusCode).toBe(204);
     expect((await snapshot(s)).messages).toBe(0);
+    await expectNothingHeld(s, alice);
   });
 
   it("keeps working while chat is off, like the single delete", async () => {
