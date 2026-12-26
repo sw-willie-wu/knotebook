@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { cn } from "@/lib/utils";
 import { ChatSegments } from "./ChatText";
 import type { AnswerTree, MdBlock, MdInline } from "./answer-tree";
 
@@ -97,7 +98,7 @@ function Table({ block, shared }: { block: Extract<MdBlock, { k: "table" }>; sha
   );
 }
 
-function renderBlock(block: MdBlock, key: number, shared: Shared, tight: boolean, inList: boolean): ReactNode {
+function renderBlock(block: MdBlock, key: number, shared: Shared, inList: boolean): ReactNode {
   switch (block.k) {
     case "p":
       return <p key={key}>{renderInlines(block.children, shared)}</p>;
@@ -121,22 +122,22 @@ function renderBlock(block: MdBlock, key: number, shared: Shared, tight: boolean
     case "quote":
       return (
         <blockquote key={key} className="space-y-[1lh] border-s-2 border-border ps-3 text-muted-foreground">
-          {renderBlocks(block.children, shared, false, false)}
+          {renderBlocks(block.children, shared, false)}
         </blockquote>
       );
     case "list": {
       const items = block.items.map((item, i) => (
         <li key={i} className={block.tight ? undefined : "space-y-[1lh]"}>
-          {renderBlocks(item, shared, block.tight, true)}
+          {renderBlocks(item, shared, true)}
         </li>
       ));
-      const spacing = tight ? "" : " space-y-[1lh]";
+      const gaps = !block.tight && "space-y-[1lh]";
       return block.ordered ? (
-        <ol key={key} className={`list-decimal ps-5${spacing}`} start={listStart(block.start)}>
+        <ol key={key} className={cn("list-decimal ps-5", gaps)} start={listStart(block.start)}>
           {items}
         </ol>
       ) : (
-        <ul key={key} className={`${inList ? "list-[circle]" : "list-disc"} ps-5${spacing}`}>
+        <ul key={key} className={cn("ps-5", inList ? "list-[circle]" : "list-disc", gaps)}>
           {items}
         </ul>
       );
@@ -154,8 +155,8 @@ function renderBlock(block: MdBlock, key: number, shared: Shared, tight: boolean
   }
 }
 
-function renderBlocks(blocks: MdBlock[], shared: Shared, tight: boolean, inList: boolean): ReactNode {
-  return blocks.map((b, i) => renderBlock(b, i, shared, tight, inList));
+function renderBlocks(blocks: MdBlock[], shared: Shared, inList: boolean): ReactNode {
+  return blocks.map((b, i) => renderBlock(b, i, shared, inList));
 }
 
 interface TopBlockProps extends Shared {
@@ -166,7 +167,7 @@ interface TopBlockProps extends Shared {
 // `src` stands for `block`: equal source text parses to an equal block, so only a changed block renders again.
 const TopBlock = memo(
   function TopBlock({ block, siteOrigin, onNavigate, noteTitles }: TopBlockProps) {
-    return <div dir="auto">{renderBlock(block, 0, { siteOrigin, onNavigate, noteTitles }, false, false)}</div>;
+    return <div dir="auto">{renderBlock(block, 0, { siteOrigin, onNavigate, noteTitles }, false)}</div>;
   },
   (a, b) => a.src === b.src && a.siteOrigin === b.siteOrigin && a.onNavigate === b.onNavigate && a.noteTitles === b.noteTitles,
 );

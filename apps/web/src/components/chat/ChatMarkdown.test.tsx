@@ -121,6 +121,42 @@ describe("ChatMarkdown", () => {
     expect(box.querySelectorAll("ol > li")).toHaveLength(3);
   });
 
+  describe("gaps between list items", () => {
+    const list = (tight: boolean, items: MdBlock[][], ordered = false): MdBlock => ({ k: "list", ordered, start: null, tight, items });
+    const GAP = "space-y-[1lh]";
+
+    it("has none in a tight top-level list, and the items hold bare paragraphs with no blank line between them", () => {
+      const box = show(tree(list(true, [[p(t("a"))], [p(t("b"))]])));
+      const ul = box.querySelector("ul")!;
+      expect(ul.className).not.toContain(GAP);
+      expect([...ul.children].map((li) => li.className)).toEqual(["", ""]);
+      expect([...ul.querySelectorAll("li > p")].map((el) => el.className)).toEqual(["", ""]);
+      expect(ul.textContent).toBe("ab");
+    });
+
+    it("has a gap in a loose top-level list, bullet or numbered", () => {
+      const box = show(tree(list(false, [[p(t("a"))], [p(t("b"))]]), list(false, [[p(t("c"))]], true)));
+      expect(box.querySelector("ul")!.className).toContain(GAP);
+      expect(box.querySelector("ol")!.className).toContain(GAP);
+      expect(box.querySelector("li")!.className).toContain(GAP);
+    });
+
+    it("follows the list's own flag for a tight list inside a loose one", () => {
+      const box = show(tree(list(false, [[p(t("a")), list(true, [[p(t("b"))], [p(t("c"))]])]])));
+      const [outer, inner] = box.querySelectorAll("ul");
+      expect(outer!.className).toContain(GAP);
+      expect(inner!.className).not.toContain(GAP);
+      expect(inner!.querySelector("li")!.className).not.toContain(GAP);
+    });
+
+    it("follows the list's own flag for a loose list inside a tight one", () => {
+      const box = show(tree(list(true, [[p(t("a")), list(false, [[p(t("b"))], [p(t("c"))]])]])));
+      const [outer, inner] = box.querySelectorAll("ul");
+      expect(outer!.className).not.toContain(GAP);
+      expect(inner!.className).toContain(GAP);
+    });
+  });
+
   it("starts an ordered list only from a number", () => {
     const hostile = { k: "list", ordered: true, start: "7", tight: true, items: [[p(t("a"))]] } as unknown as MdBlock;
     const box = show(tree(hostile));
