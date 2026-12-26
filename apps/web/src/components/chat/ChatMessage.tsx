@@ -10,9 +10,11 @@ import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { copyText } from "@/lib/clipboard";
 import { sameNoteId } from "@/lib/note-id";
 import type { OpenChatState } from "@/lib/note-page-controls";
+import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatText } from "./ChatText";
 import { copyChatText } from "./chat-text";
 import { endSentence } from "./end-text";
+import { useAnswerTree } from "./use-answer-tree";
 
 export const ChatQuestion = memo(function ChatQuestion({ text }: { text: string }) {
   return (
@@ -76,12 +78,19 @@ function sourceTitle(title: string, t: TFunction): string {
   return title.replace(/[\s\p{Cf}]/gu, "") === "" ? t("note.titlePlaceholder") : title;
 }
 
+const NO_TITLES: ReadonlyMap<string, string> = new Map();
+
 export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, streaming, steps, linkState }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const { onNavigate, onSourceClick } = useNoteLinks(linkState);
   const hasText = text.trim() !== "";
-  const noteTitles = useMemo(() => new Map(sources.map((s) => [s.noteId.toLowerCase(), sourceTitle(s.title, t)])), [sources, t]);
+  const tree = useAnswerTree(text, streaming);
+  // While an answer streams, the caller passes a new empty list on every delta: a shared empty map keeps the blocks' memo working.
+  const noteTitles = useMemo(
+    () => (sources.length === 0 ? NO_TITLES : new Map(sources.map((s) => [s.noteId.toLowerCase(), sourceTitle(s.title, t)]))),
+    [sources, t],
+  );
   const sentence = status !== null && status !== "complete" ? endSentence(code, text, t) : null;
   const statusWord = status === "stopped" ? t("chat.answer.stopped") : status === "error" && sentence === null ? t("chat.answer.error") : null;
 
@@ -98,7 +107,14 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
     <div className="space-y-2">
       {steps}
       {hasText && <p className="text-xs text-muted-foreground">{t("chat.answer.label")}</p>}
-      {text !== "" && <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} noteTitles={noteTitles} />}
+      {text !== "" &&
+        (tree === null ? (
+          <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} noteTitles={noteTitles} />
+        ) : (
+          <div className="text-sm leading-relaxed">
+            <ChatMarkdown tree={tree} onNavigate={onNavigate} noteTitles={noteTitles} />
+          </div>
+        ))}
       {(statusWord !== null || sentence !== null) && (
         <p className="text-sm text-muted-foreground">
           {statusWord !== null && <span className="font-medium">{statusWord}</span>}

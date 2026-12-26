@@ -13,7 +13,7 @@ const UUID_LENGTH = 36;
 const ANCHOR_MAX = 64;
 
 // `[[X]](url)` first, so the outer brackets of a doubled label are not shown; X and a plain label hold no brackets.
-const MARKDOWN_LINK_RE = /\[\[([^[\]\n]*)\]\]\(([^()\s]*)\)|\[([^[\]\n]*)\]\(([^()\s]*)\)/g;
+export const MARKDOWN_LINK_RE = /\[\[([^[\]\n]*)\]\]\(([^()\s]*)\)|\[([^[\]\n]*)\]\(([^()\s]*)\)/g;
 
 // A bare path counts only after one of these, so `https://host/notes/…`, `?next=/notes/…` and `a=/notes/…` stay text.
 const BARE_PREV_CHARS = new Set(["(", "[", "{", "<", '"', "'", "*", "【", "（", "〔", "「", "『", "《", "〈", "，", "、", "：", "；"]);
@@ -23,9 +23,9 @@ const ANCHOR_CHAR_RE = /[A-Za-z0-9_-]/;
 const BLOCKED_NEXT_RE = /[A-Za-z0-9_\-/?#\u2010-\u2012\u2212]/;
 const WHITESPACE_RE = /\s/;
 
-function bareStartAllowed(text: string, i: number): boolean {
-  if (i === 0) return true;
-  const prev = text[i - 1]!;
+function bareStartAllowed(text: string, i: number, before: string | undefined): boolean {
+  const prev = i === 0 ? before : text[i - 1];
+  if (prev === undefined) return true;
   return WHITESPACE_RE.test(prev) || BARE_PREV_CHARS.has(prev);
 }
 
@@ -42,8 +42,8 @@ function siteNoteHref(url: string, siteOrigin: string): string | null {
   return wikilinkHref(parsed.path.ref.toLowerCase(), parsed.anchorBlockId);
 }
 
-function bareLinkAt(text: string, i: number, siteOrigin: string): { end: number; href: string } | null {
-  if (!text.startsWith(NOTES_PREFIX, i) || !bareStartAllowed(text, i)) return null;
+function bareLinkAt(text: string, i: number, siteOrigin: string, before: string | undefined): { end: number; href: string } | null {
+  if (!text.startsWith(NOTES_PREFIX, i) || !bareStartAllowed(text, i, before)) return null;
   const uuidEnd = i + NOTES_PREFIX.length + UUID_LENGTH;
   const uuid = text.slice(i + NOTES_PREFIX.length, uuidEnd);
   if (!UUID_RE.test(uuid)) return null;
@@ -78,11 +78,11 @@ function pushText(out: SourcedSegment[], text: string): void {
   }
 }
 
-function segmentBare(text: string, from: number, to: number, siteOrigin: string, out: SourcedSegment[]): void {
+function segmentBare(text: string, from: number, to: number, siteOrigin: string, before: string | undefined, out: SourcedSegment[]): void {
   let textStart = from;
   let i = text.indexOf(NOTES_PREFIX, from);
   while (i !== -1 && i < to) {
-    const hit = bareLinkAt(text, i, siteOrigin);
+    const hit = bareLinkAt(text, i, siteOrigin, before);
     if (hit === null) {
       i = text.indexOf(NOTES_PREFIX, i + 1);
       continue;
@@ -96,7 +96,7 @@ function segmentBare(text: string, from: number, to: number, siteOrigin: string,
   pushText(out, text.slice(textStart, to));
 }
 
-function segmentWithSource(text: string, siteOrigin: string): SourcedSegment[] {
+function segmentWithSource(text: string, siteOrigin: string, before?: string): SourcedSegment[] {
   const out: SourcedSegment[] = [];
   let from = 0;
   for (const m of text.matchAll(MARKDOWN_LINK_RE)) {
@@ -104,11 +104,11 @@ function segmentWithSource(text: string, siteOrigin: string): SourcedSegment[] {
     const href = siteNoteHref(m[2] ?? m[4] ?? "", siteOrigin);
     // A label with no visible character would be a link with nothing to click; the bare-path rule then shows the path instead.
     if (href === null || label.replace(/[\s\p{Cf}]/gu, "") === "") continue;
-    segmentBare(text, from, m.index, siteOrigin, out);
+    segmentBare(text, from, m.index, siteOrigin, before, out);
     out.push({ segment: { kind: "link", text: label, href, bare: false }, source: m[0] });
     from = m.index + m[0].length;
   }
-  segmentBare(text, from, text.length, siteOrigin, out);
+  segmentBare(text, from, text.length, siteOrigin, before, out);
   return out;
 }
 
@@ -117,9 +117,13 @@ export function linkNoteId(href: string): string {
   return href.slice(NOTES_PREFIX.length, NOTES_PREFIX.length + UUID_LENGTH);
 }
 
-/** Only `/notes/<uuid>` and `/notes/<uuid>#b-<id>` become links; everything else, images and HTML included, stays text. */
-export function segmentChatText(text: string, siteOrigin: string): ChatTextSegment[] {
-  return segmentWithSource(text, siteOrigin).map((s) => s.segment);
+/**
+ * Only `/notes/<uuid>` and `/notes/<uuid>#b-<id>` become links; everything else, images and HTML included, stays text.
+ * `before` is the character just before `text` in the whole answer, for the bare-path rule at its start; `undefined`
+ * counts as the start of a line.
+ */
+export function segmentChatText(text: string, siteOrigin: string, before?: string): ChatTextSegment[] {
+  return segmentWithSource(text, siteOrigin, before).map((s) => s.segment);
 }
 
 /** The text as the model wrote it, except that a bare path shown as a link becomes a Markdown link, so it is still one after pasting. */

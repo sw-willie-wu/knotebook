@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { HOSTILE_INPUTS } from "./chat-hostile-inputs";
 import { ChatText } from "./ChatText";
 
 const ORIGIN = "https://kb.example";
@@ -33,26 +34,8 @@ function show(text: string, onNavigate?: (href: string) => void, noteTitles?: Re
   );
 }
 
-const INPUTS: Array<[string, string]> = [
-  ["an image in its own paragraph", "Here:\n\n![chart](https://evil.example/a.png)\n\nDone."],
-  ["an image inside a sentence", "The chart ![c](https://evil.example/b.png) shows it."],
-  ["an img tag", '<img src="https://evil.example/c.png" onerror="alert(1)">'],
-  ["video and audio tags", '<video src="https://evil.example/v.mp4"></video><audio src="https://evil.example/a.mp3"><source src="https://evil.example/s.mp3"></audio>'],
-  ["an image in a table", "| a | b |\n|---|---|\n| 1 | ![t](https://evil.example/t.png) |"],
-  ["a javascript: link", "[click](javascript:alert) and javascript:alert(1)"],
-  [
-    "inline HTML",
-    '<iframe src="https://evil.example/"></iframe><object data="https://evil.example/o"></object><embed src="https://evil.example/e"><link rel="stylesheet" href="https://evil.example/s.css"><div style="background:url(https://evil.example/bg.png)">x</div><svg><image href="https://evil.example/i.png"/></svg><script>alert(1)</script>',
-  ],
-  ["a 5,000-character line", "x".repeat(5000)],
-  ["a code fence", '```html\n<img src="https://evil.example/f.png">\n```'],
-  ["a reference-style image", "![logo][r]\n\n[r]: https://evil.example/r.png"],
-  ["external links", "[site](https://evil.example/) <https://evil.example/x> https://evil.example/notes/" + L],
-  ["a protocol-relative link", "[x](//evil.example/notes/" + L + ")"],
-];
-
 describe("ChatText", () => {
-  it.each(INPUTS)("%s creates nothing that loads a resource, no style and no link off this site", (_name, text) => {
+  it.each(HOSTILE_INPUTS)("%s creates nothing that loads a resource, no style and no link off this site", (_name, text) => {
     show(text);
     const box = screen.getByTestId("box");
     expect(box.querySelectorAll(RESOURCE_ELEMENTS)).toHaveLength(0);

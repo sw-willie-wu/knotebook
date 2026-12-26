@@ -81,6 +81,9 @@ export const CHAT_I18N_MARKER = 'pasteRulesHint';
 // Any t("chat.<group>.<key>") call: only chat components use keys under the top-level chat namespace, so this also catches a static
 // import of a component that reaches neither ChatMessage nor chat-strings (the sidebar panel), which CHAT_I18N_MARKER misses.
 export const CHAT_KEY_RE = /["'`]chat\.[A-Za-z]+\.[A-Za-z]/;
+// A markdown-it core rule name, kept as a string by minification. Only the chat's answer parser imports markdown-it: in entry or
+// NotePage means a static import of it there, and it must stay reachable from the ChatLazy chunk or answers would not load it.
+export const MARKDOWN_IT_MARKER = 'strip_references';
 // A spaceLibrary.* key that lives only in space-library.en.json: in entry or NotePage means space-library-strings is statically imported there.
 export const SPACE_LIBRARY_I18N_MARKER = 'referrersLoading';
 // Presence only catches the whole group merging back or a rename; NOTIFICATIONS_I18N_MARKER catches a static import of the list or its strings.
@@ -500,6 +503,21 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
         `（或鍵改名了，請同步更新 CHAT_I18N_MARKER）`
     );
   }
+  const eagerReach = new Set([entryName, ...notePageChunks].flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]));
+  for (const name of eagerReach) {
+    if (readFileSync(join(assetsDir, name), 'utf8').includes(MARKDOWN_IT_MARKER)) {
+      throw new Error(
+        `${name} 含 markdown-it 的規則名 ${MARKDOWN_IT_MARKER}——AI 對話回答的 Markdown 解析器（\`components/chat/answer-markdown.ts\`）被靜態 import；` +
+          `markdown-it 只能經 ChatLazy 載入`
+      );
+    }
+  }
+  if (!chatReach.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(MARKDOWN_IT_MARKER))) {
+    throw new Error(
+      `AI 對話的 chunk [${chatChunks.join(', ')}] 與它靜態 import 的 chunk 都不含 markdown-it 的規則名 ${MARKDOWN_IT_MARKER}——回答的 Markdown 解析器沒跟著對話介面載入` +
+        `（或 markdown-it 改了規則名，請同步更新 MARKDOWN_IT_MARKER）`
+    );
+  }
   const chatReferencesHit = chatReach.find(
     name => REFERENCESLAZY_RE.test(name) || readFileSync(join(assetsDir, name), 'utf8').includes(REFERENCES_I18N_MARKER)
   );
@@ -817,7 +835,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         `${result.bodySearchChunks.join(', ')}（entry 不含 ${BODY_SEARCH_MARKER}、${SEARCH_RESULTS_I18N_MARKER}）、` +
         `${result.commentsChunks.join(', ')}（entry 與 NotePage 不含 ${COMMENTS_I18N_MARKER}）、` +
         `${result.referencesChunks.join(', ')}（entry 與 NotePage 不含 ${REFERENCES_I18N_MARKER}）、` +
-        `${result.chatChunks.join(', ')}（entry 與 NotePage 不含 ${CHAT_I18N_MARKER} 與 chat.* 字串鍵；不靜態 import 參考資料面板）、` +
+        `${result.chatChunks.join(', ')}（entry 與 NotePage 不含 ${CHAT_I18N_MARKER}、chat.* 字串鍵與 ${MARKDOWN_IT_MARKER}；不靜態 import 參考資料面板）、` +
         `${result.notificationsChunks.join(', ')}（entry 與 NotePage 不含 ${NOTIFICATIONS_I18N_MARKER}）、` +
         `${result.uploadsChunks.join(', ')}（entry 與 NotePage 不含 ${UPLOAD_LIST_I18N_MARKER}；entry 不含 ${JSON.stringify(UPLOAD_RUNNER_MARKER)}）、` +
         `NotePage 帶著 ${NOTEPAGE_STRING_MARKERS.join('、')}（entry 不含）、` +

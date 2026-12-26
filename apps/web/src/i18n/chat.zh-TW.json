@@ -90,7 +90,8 @@
       "unavailableSources_other": "另有 {{count}} 篇目前無法存取的筆記",
       "done": "回答完成",
       "stopped": "已停止",
-      "error": "錯誤"
+      "error": "錯誤",
+      "table": "表格"
     },
     "copy": {
       "button": "複製",

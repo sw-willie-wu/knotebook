@@ -26,6 +26,13 @@ section, what the optional attachment text extractor images contain.
 - **License:** BSD 3-Clause License (BSD-3-Clause).
 - **Full license text:** the `LICENSE` file inside the installed package (`node_modules/diff/LICENSE`).
 
+## entities (`entities`)
+
+- **Package:** [`entities`](https://www.npmjs.com/package/entities) — bundled into the web app's build output through `markdown-it`, which formats AI chat answers.
+- **Copyright:** Copyright (c) Felix Böhm.
+- **License:** BSD 2-Clause License (BSD-2-Clause).
+- **Full license text:** the `LICENSE` file inside the installed `entities` package.
+
 ## BlockNote (`@blocknote/core`, modified)
 
 - **Package:** [`@blocknote/core`](https://www.npmjs.com/package/@blocknote/core) 0.52.1 — bundled into the web app's build output (the note editor) and shipped in the container image. Its source code is at https://github.com/TypeCellOS/BlockNote (`packages/core`). `@blocknote/react` and `@blocknote/mantine` 0.52.1, which the web app also bundles, are under the same license and are not modified.

@@ -99,7 +99,8 @@
       "unavailableSources_other": "{{count}} more notes you can't open now",
       "done": "Answer complete",
       "stopped": "Stopped",
-      "error": "Error"
+      "error": "Error",
+      "table": "Table"
     },
     "copy": {
       "button": "Copy",

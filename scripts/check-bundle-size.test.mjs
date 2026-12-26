@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { AUTHORIZE_I18N_MARKER, AUTH_PAGES_I18N_MARKER, AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, SEARCH_RESULTS_I18N_MARKER, COMMENTS_I18N_MARKER, REFERENCES_I18N_MARKER, CHAT_I18N_MARKER, CHAT_KEY_RE, SPACE_LIBRARY_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, AI_EDITS_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, FRAME_I18N_MARKER, FRAME_I18N_PACK_SHAPE, NOTE_PAGE_I18N_MARKER, NOTE_PAGE_I18N_PACK_SHAPE, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
+import { AUTHORIZE_I18N_MARKER, AUTH_PAGES_I18N_MARKER, AVATAR_ENCODE_RE, GROUP_LAZY_DIALOGS, AVATAR_IMAGE_MARKER, BODY_SEARCH_MARKER, SEARCH_RESULTS_I18N_MARKER, COMMENTS_I18N_MARKER, REFERENCES_I18N_MARKER, CHAT_I18N_MARKER, CHAT_KEY_RE, MARKDOWN_IT_MARKER, SPACE_LIBRARY_I18N_MARKER, COMMENT_TOOLBAR_I18N_MARKER, UPLOAD_PRECHECK_I18N_MARKER, UPLOAD_BLOCK_I18N_MARKER, AI_EDITS_I18N_MARKER, NOTEPAGE_STRING_MARKERS, checkNotePageStringPacks, NOTIFICATIONS_I18N_MARKER, PUSH_I18N_MARKER, UPLOAD_LIST_I18N_MARKER, UPLOAD_RUNNER_MARKER, FOLDER_I18N_MARKER, GROUPS_ADMIN_I18N_MARKER, HELP_I18N_MARKER, KNOWLEDGE_INDEX_I18N_MARKER, MANAGEMENT_I18N_MARKERS, MAX_ENTRY_BYTES, MOBILE_TOOLBAR_I18N_MARKER, SELECT_I18N_MARKER, SHORTCUTS_I18N_MARKER, TOUR_I18N_MARKER, VERSIONS_MARKERS, KATEX_CSS_MARKERS, KATEX_MARKER, KATEX_RE, MATH_I18N_PACK_SHAPE, MATH_I18N_MARKER, FRAME_I18N_MARKER, FRAME_I18N_PACK_SHAPE, NOTE_PAGE_I18N_MARKER, NOTE_PAGE_I18N_PACK_SHAPE, checkBundleSize, checkServiceWorker } from './check-bundle-size.mjs';
 
 // pins the default cap of 750 KiB (reason in the constant's comment in check-bundle-size.mjs; the next two cases pass 700 * 1024 explicitly to test the judgement itself, independent of the default).
 test('default entry size cap is 750 KiB', () => {
@@ -25,8 +26,8 @@ const BODY_SEARCH_PACK = { 'BodySearchLazy-Bbb000.js': `const b={${SEARCH_RESULT
 // Fake chunk for the references panel, carrying its string pack's marker (ReferencesLazy-<hash>.js in a real build).
 const REFERENCES_PACK = { 'ReferencesLazy-Rrr000.js': `const r={${REFERENCES_I18N_MARKER}:"x"}` };
 
-// Fake chunk for the chat page, carrying its string pack's marker (ChatLazy-<hash>.js in a real build).
-const CHAT_PACK = { 'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x"}` };
+// Fake chunk for the chat page, carrying its string pack's marker and markdown-it's (ChatLazy-<hash>.js in a real build).
+const CHAT_PACK = { 'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x"};r.push("${MARKDOWN_IT_MARKER}")` };
 
 // Fake chunk for the notification list, carrying its string pack's marker (NotificationsLazy-<hash>.js in a real build).
 const NOTIFICATIONS_PACK = { 'NotificationsLazy-Nnn000.js': `const n={${NOTIFICATIONS_I18N_MARKER}:"x"}` };
@@ -1412,7 +1413,7 @@ test('chat string pack reachable only through a chunk the chat chunk imports (sh
     ...shared,
     'ChatLazy-Ccc000.js': 'import{a}from"./chat-strings-Qqq000.js";import{b}from"./search-Sss000.js";import{c}from"./VersionsLazyBoundary-Bbb000.js";',
     'chat-strings-Qqq000.js': `const c={${CHAT_I18N_MARKER}:"x"}`,
-    'search-Sss000.js': 'export const f=1',
+    'search-Sss000.js': `export const f=1;r.push("${MARKDOWN_IT_MARKER}")`,
     'VersionsLazyBoundary-Bbb000.js': 'export const g=1',
   });
   try {
@@ -1430,18 +1431,77 @@ test('chat string pack reachable only through a chunk the chat chunk imports (sh
 
 test('chat chunk carrying the references pack marker, or statically importing the references chunk -> throws', () => {
   const shared = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
-  let fixture = fakeAssets({ ...shared, 'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x",${REFERENCES_I18N_MARKER}:"y"}` });
+  let fixture = fakeAssets({ ...shared, 'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x",${REFERENCES_I18N_MARKER}:"y"};r.push("${MARKDOWN_IT_MARKER}")` });
   try {
     assert.throws(() => checkBundleSize(fixture.assets), /ChatLazy-Ccc000\.js[\s\S]*ReferencesLazy/);
   } finally {
     fixture.cleanup();
   }
-  fixture = fakeAssets({ ...shared, 'ChatLazy-Ccc000.js': `import{r}from"./ReferencesLazy-Rrr000.js";const c={${CHAT_I18N_MARKER}:"x"}` });
+  fixture = fakeAssets({ ...shared, 'ChatLazy-Ccc000.js': `import{r}from"./ReferencesLazy-Rrr000.js";const c={${CHAT_I18N_MARKER}:"x"};r.push("${MARKDOWN_IT_MARKER}")` });
   try {
     assert.throws(() => checkBundleSize(fixture.assets), /ChatLazy-Ccc000\.js[\s\S]*ReferencesLazy-Rrr000\.js/);
   } finally {
     fixture.cleanup();
   }
+});
+
+test('markdown-it in entry or NotePage -> throws', () => {
+  for (const at of ['index-Abc123.js', 'NotePage-Def456.js']) {
+    const { assets, cleanup } = fakeAssets({ ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x', [at]: `r.push("${MARKDOWN_IT_MARKER}")` });
+    try {
+      assert.throws(() => checkBundleSize(assets), (err) => err.message.startsWith(at) && err.message.includes(MARKDOWN_IT_MARKER));
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('markdown-it in a chunk that NotePage and the chat chunk both import statically -> throws', () => {
+  const { assets, cleanup } = fakeAssets({
+    ...MARKER_BASE, 'VersionsLazy-Vvv000.js': 'x',
+    'NotePage-Def456.js': 'import{p}from"./answer-markdown-Mmm000.js";',
+    'ChatLazy-Ccc000.js': `import{p}from"./answer-markdown-Mmm000.js";const c={${CHAT_I18N_MARKER}:"x"}`,
+    'answer-markdown-Mmm000.js': `r.push("${MARKDOWN_IT_MARKER}")`,
+  });
+  try {
+    assert.throws(() => checkBundleSize(assets), (err) => err.message.startsWith('answer-markdown-Mmm000.js') && err.message.includes(MARKDOWN_IT_MARKER));
+  } finally {
+    cleanup();
+  }
+});
+
+test('markdown-it not reachable from the chat chunk through static imports -> throws, even when a chunk it loads lazily has it', () => {
+  const shared = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
+  for (const files of [
+    { 'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x"}` },
+    { 'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x"};const l=()=>import("./markdown-it-Mmm000.js")`, 'markdown-it-Mmm000.js': `r.push("${MARKDOWN_IT_MARKER}")` },
+  ]) {
+    const { assets, cleanup } = fakeAssets({ ...shared, ...files });
+    try {
+      assert.throws(() => checkBundleSize(assets), (err) => err.message.includes('ChatLazy-Ccc000.js') && err.message.includes(MARKDOWN_IT_MARKER));
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('markdown-it in its own chunk that the chat chunk imports statically -> passes', () => {
+  const { assets, cleanup } = fakeAssets({
+    ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
+    'ChatLazy-Ccc000.js': `import{m}from"./markdown-it-Mmm000.js";const c={${CHAT_I18N_MARKER}:"x"}`,
+    'markdown-it-Mmm000.js': `r.push("${MARKDOWN_IT_MARKER}")`,
+  });
+  try {
+    assert.doesNotThrow(() => checkBundleSize(assets));
+  } finally {
+    cleanup();
+  }
+});
+
+test('MARKDOWN_IT_MARKER is a string in the markdown-it the web app imports', () => {
+  const resolved = createRequire(new URL('../apps/web/package.json', import.meta.url)).resolve('markdown-it');
+  const dist = readFileSync(join(resolved, '..', 'markdown-it.mjs'), 'utf8');
+  assert.match(dist, new RegExp(`["']${MARKDOWN_IT_MARKER}["']`));
 });
 
 test('CHAT_I18N_MARKER is a chat.copy.* key in chat.en.json, not in the main en.json', () => {
@@ -1469,7 +1529,7 @@ test('CHAT_KEY_RE does not match the entry-side chat tab label or chat error cod
 test('chat chunk that only dynamically imports the references chunk (with its mapDeps entry) -> passes', () => {
   const { assets, cleanup } = fakeAssets({
     ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
-    'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x"};const l=()=>import("./ReferencesLazy-Rrr000.js");const m=["assets/ReferencesLazy-Rrr000.js"]`,
+    'ChatLazy-Ccc000.js': `const c={${CHAT_I18N_MARKER}:"x"};r.push("${MARKDOWN_IT_MARKER}");const l=()=>import("./ReferencesLazy-Rrr000.js");const m=["assets/ReferencesLazy-Rrr000.js"]`,
   });
   try {
     assert.doesNotThrow(() => checkBundleSize(assets));
