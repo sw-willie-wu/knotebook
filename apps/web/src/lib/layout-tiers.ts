@@ -47,6 +47,23 @@ function subscribeTo(query: string) {
   };
 }
 
+export function isCoarsePointer(): boolean {
+  return matches(COARSE_POINTER_QUERY);
+}
+
+const subscribeCoarsePointer = subscribeTo(COARSE_POINTER_QUERY);
+
+/** Window resizes plus a pointer-type change, for snapshots that read the window size as well as a query. */
+export function subscribeViewport(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("resize", onChange);
+  const unsubscribePointer = subscribeCoarsePointer(onChange);
+  return () => {
+    window.removeEventListener("resize", onChange);
+    unsubscribePointer();
+  };
+}
+
 const subscribePhone = subscribeTo(PHONE_QUERY);
 const subscribeOverlay = subscribeTo(OVERLAY_QUERY);
 const subscribeOutlineCompact = subscribeTo(OUTLINE_COMPACT_QUERY);

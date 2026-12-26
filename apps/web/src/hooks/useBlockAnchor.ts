@@ -269,6 +269,8 @@ export interface MemberBlockAnchorOptions {
   collab: { synced: boolean; syncedFor: string | null };
   root: HTMLElement | null;
   presenting: boolean;
+  /** The URL's hash and find state belong to the routed note: a view of another note must not scroll to them. */
+  ignoreLocation?: boolean;
 }
 
 export function useMemberBlockAnchor(opts: MemberBlockAnchorOptions): BlockAnchorApi {
@@ -276,7 +278,7 @@ export function useMemberBlockAnchor(opts: MemberBlockAnchorOptions): BlockAncho
     noteKey: opts.noteId,
     ready: memberAnchorReady({ syncedFor: opts.collab.syncedFor, noteId: opts.noteId }),
     root: opts.root,
-    ignoreInitialAnchor: opts.presenting,
+    ignoreInitialAnchor: opts.presenting || opts.ignoreLocation === true,
     currentNoteId: opts.noteId ?? null,
   });
 }

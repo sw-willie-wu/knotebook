@@ -1,15 +1,15 @@
-/**
- * #579 first slice: the secondary (right-hand) note pane is encoded in the URL as `?pane=<noteId>` so it survives reload and can be shared.
- * Only the note id is stored; the primary pane keeps its own route. Pure helpers, no router imports.
- */
+import { matchRoutes } from "react-router";
+import { NOTE_ROUTE_PATTERNS } from "@/lib/phone-list";
+
 export const SPLIT_PANE_PARAM = "pane";
 
 /** Note ids are uuids; anything else is ignored so a hand-edited URL cannot make the pane fetch arbitrary paths. */
 const NOTE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Lower-cased: the collab server keys documents by this exact string, so another casing would open a second copy of the note. */
 export function readPaneNoteId(search: string): string | null {
   const value = new URLSearchParams(search).get(SPLIT_PANE_PARAM);
-  return value !== null && NOTE_ID_RE.test(value) ? value : null;
+  return value !== null && NOTE_ID_RE.test(value) ? value.toLowerCase() : null;
 }
 
 /** Returns a `?...` string with the pane set; other params are preserved. */
@@ -27,7 +27,17 @@ export function withoutPane(search: string): string {
   return rest === "" ? "" : `?${rest}`;
 }
 
-/** Alt+click on a note link opens it in the secondary pane (plain, Ctrl/Cmd and Shift clicks keep their usual meaning). */
-export function isOpenInPaneClick(event: { button: number; altKey: boolean; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): boolean {
-  return event.button === 0 && event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
+/** The prefixes are defensive only: a `ref` can't contain `/`, so content alone tells the three route forms apart. */
+export function noteParamsKey(params: { ref?: string; handle?: string; groupId?: string; slug?: string }): string {
+  if (params.groupId !== undefined && params.slug !== undefined) return `g:${params.groupId}/${params.slug}`;
+  if (params.handle !== undefined && params.slug !== undefined) return `n:${params.handle}/${params.slug}`;
+  return `ref:${params.ref ?? ""}`;
+}
+
+const NOTE_ROUTES = NOTE_ROUTE_PATTERNS.map((path) => ({ path }));
+
+/** Null off note routes. `matchRoutes` decodes the params as `<Routes>` does for the note page, so the key equals the page's. */
+export function noteRouteParamsKey(pathname: string): string | null {
+  const match = matchRoutes(NOTE_ROUTES, pathname)?.[0];
+  return match ? noteParamsKey(match.params) : null;
 }

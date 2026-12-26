@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOpenInPaneClick, readPaneNoteId, withoutPane, withPaneNoteId } from "./split-pane";
+import { noteParamsKey, noteRouteParamsKey, readPaneNoteId, withoutPane, withPaneNoteId } from "./split-pane";
 
 const ID = "123e4567-e89b-42d3-a456-426614174000";
 
@@ -15,11 +15,23 @@ describe("split-pane URL helpers", () => {
     expect(withoutPane(`?q=a&pane=${ID}`)).toBe("?q=a");
     expect(withoutPane(`?pane=${ID}`)).toBe("");
   });
-  it("only a plain alt+left-click opens in the pane", () => {
-    const base = { button: 0, altKey: true, metaKey: false, ctrlKey: false, shiftKey: false };
-    expect(isOpenInPaneClick(base)).toBe(true);
-    expect(isOpenInPaneClick({ ...base, altKey: false })).toBe(false);
-    expect(isOpenInPaneClick({ ...base, ctrlKey: true })).toBe(false);
-    expect(isOpenInPaneClick({ ...base, button: 1 })).toBe(false);
+  it("reads an upper-case id as lower case", () => {
+    expect(readPaneNoteId(`?pane=${ID.toUpperCase()}`)).toBe(ID);
+  });
+});
+
+describe("note route params key", () => {
+  it("names the three route forms as the note page does", () => {
+    expect(noteParamsKey({ groupId: "g1", slug: "plan" })).toBe("g:g1/plan");
+    expect(noteParamsKey({ handle: "alice", slug: "plan" })).toBe("n:alice/plan");
+    expect(noteParamsKey({ ref: "legacy" })).toBe("ref:legacy");
+  });
+  it("reads the key from a pathname, decoded, and is null off note routes", () => {
+    expect(noteRouteParamsKey("/g/g1/plan")).toBe("g:g1/plan");
+    expect(noteRouteParamsKey("/n/alice/%E7%AD%86%E8%A8%98")).toBe("n:alice/筆記");
+    expect(noteRouteParamsKey(`/notes/${ID}`)).toBe(`ref:${ID}`);
+    expect(noteRouteParamsKey("/")).toBeNull();
+    expect(noteRouteParamsKey("/chat")).toBeNull();
+    expect(noteRouteParamsKey("/n/alice/plan/extra")).toBeNull();
   });
 });

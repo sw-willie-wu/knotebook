@@ -10,6 +10,8 @@ export type SplitSide = "first" | "second";
 /** Deleting from the sidebar ⋮ must share the view's `leavingRef` / collab state (see the NoteMenu.tsx header). */
 export interface NotePageControls {
   side: SplitSide;
+  /** First view only: the route params this `noteId` was resolved for (`noteParamsKey`); a registration for older params doesn't describe the current URL. */
+  paramsKey?: string;
   noteId: string;
   state: CollabState;
   leavingRef: RefObject<boolean>;

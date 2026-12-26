@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import * as Y from "yjs";
 import i18n from "@/i18n";
 import { VersionsProvider, useVersions, useVersionsController } from "@/lib/versions-context";
@@ -8,7 +9,8 @@ import { CommentsProvider, NOOP_COMMENTS } from "@/lib/comments-context";
 import { ReferencesProvider, NOOP_REFERENCES } from "@/lib/references-context";
 import { ChatPanelProvider, NOOP_CHAT_PANEL } from "@/lib/chat-panel-context";
 import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
-import { SplitPanelHostContext, useSplitPanelHostState } from "@/lib/split-panel-host";
+import { SplitPanelHostContext } from "@/lib/split-panel-host";
+import { useSplitPanelHostState } from "@/lib/split-panel-host-state";
 import { stubLayoutTier, type LayoutTier } from "@/test/layout-tier";
 import { vid } from "@/test/version-fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
@@ -95,7 +97,8 @@ interface HarnessProps {
 function Harness({ doc, mode, mainWidth, hosted, allPanels, onKeyDown }: HarnessProps) {
   const versions = useVersionsController({ noteId: NOTE, enabled: true });
   const stored = useVersionsPanelWidth();
-  const host = useSplitPanelHostState({ stored, mainWidth, panelMin: VERSIONS_PANEL_WIDTH_MIN, widthVar: VERSIONS_PANEL_WIDTH_CSS_VAR });
+  const [hostElement, setHostElement] = useState<HTMLElement | null>(null);
+  const host = useSplitPanelHostState({ stored, mainWidth, panelMin: VERSIONS_PANEL_WIDTH_MIN, widthVar: VERSIONS_PANEL_WIDTH_CSS_VAR, element: hostElement });
   const open = allPanels ? { enabled: true, panelOpen: true } : {};
   return (
     <VersionsProvider value={versions}>
@@ -105,7 +108,7 @@ function Harness({ doc, mode, mainWidth, hosted, allPanels, onKeyDown }: Harness
             <SplitPanelHostContext.Provider value={hosted ? host.value : null}>
               <PanelPlacementContext.Provider value={mode}>
                 <OpenButton />
-                <div data-testid="host" ref={host.ref} style={host.style} />
+                <div data-testid="host" ref={setHostElement} style={host.style} />
                 <div data-testid="wrapper" onKeyDown={onKeyDown}>
                   <NoteEditor
                     doc={doc}

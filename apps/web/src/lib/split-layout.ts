@@ -1,8 +1,10 @@
-/** Narrowest viewport that offers the compare view; below it the pane parameter is dropped. */
-export const SPLIT_MIN_VIEWPORT_WIDTH = 640;
-/** A coarse primary pointer under this height is a phone held sideways. */
-export const SPLIT_PHONE_LANDSCAPE_MAX_HEIGHT = 500;
-/** Narrowest width at which a note's header still fits; provisional until measured against the real second header. */
+// The offer rule lives apart so the entry bundle doesn't carry the layout code.
+export { isCompareOffered, SPLIT_MIN_VIEWPORT_WIDTH, SPLIT_PHONE_LANDSCAPE_MAX_HEIGHT } from "./split-offer";
+
+/**
+ * Narrowest note whose header fits without overflow in the drawer layout (sidebar button, two presence slots, the close button),
+ * rounded up to 16 px. The header's text labels are visually hidden at this width, so it holds in every language.
+ */
 export const SPLIT_NOTE_MIN_WIDTH = 400;
 /** Shortest height of one stacked note. */
 export const SPLIT_NOTE_MIN_HEIGHT = 240;
@@ -35,10 +37,4 @@ export function pickLayout(input: SplitLayoutInput): SplitLayout {
   if (notesAreaWidth(input) >= 2 * SPLIT_NOTE_MIN_WIDTH + SPLIT_DIVIDER) return "row";
   if (input.mainHeight >= 2 * SPLIT_NOTE_MIN_HEIGHT + SPLIT_DIVIDER) return "stacked";
   return "first-only";
-}
-
-/** Whether the compare view may be shown at all; the pointer type plus height rule keeps tablets and short desktop windows in. */
-export function isCompareOffered(viewport: { width: number; height: number; coarsePointer: boolean }): boolean {
-  if (viewport.width < SPLIT_MIN_VIEWPORT_WIDTH) return false;
-  return !(viewport.coarsePointer && viewport.height < SPLIT_PHONE_LANDSCAPE_MAX_HEIGHT);
 }

@@ -73,6 +73,8 @@ export interface NoteMenuProps {
   onOpenReferences?: () => void;
   /** As `onOpenComments`; given only while chat is available for this note. */
   onOpenChat?: () => void;
+  /** False for the second note of the compare view: presenting in place belongs to the routed note, so it presents as the single note. */
+  presentInPlace?: boolean;
 }
 
 /**
@@ -99,14 +101,14 @@ interface NoteMenuCoreProps {
   onOpenChat?: () => void;
 }
 
-export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat }: NoteMenuProps) {
-  const { presentHere } = usePresentEntry();
+export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, presentInPlace = true }: NoteMenuProps) {
+  const { presentHere, presentNote } = usePresentEntry();
   return (
     <NoteMenuCore
       note={note}
       trigger="header"
       onOpenEdits={onOpenEdits}
-      onPresent={presentHere}
+      onPresent={presentInPlace ? presentHere : () => presentNote(canonicalNotePath(note))}
       page={{ state, leavingRef, leave: onLeave }}
       triggerRef={triggerRef}
       widthItems={widthItems}

@@ -669,9 +669,7 @@
     "limit_relation": "每步閒置時限不能比每題總時間長。",
     "fallback": "發生未預期的錯誤。"
   },
-  "splitPane": {
-    "label": "第二筆記窗格",
-    "close": "關閉分割窗格",
-    "loadError": "無法載入這篇筆記。"
+  "split": {
+    "firstLabel": "第一篇筆記"
   }
 }
