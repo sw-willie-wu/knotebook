@@ -212,6 +212,43 @@ async function dividerValue(page: Page): Promise<DividerValue> {
   return { now: Number(now), min: Number(min), max: Number(max), content: Number(min) + Number(max) };
 }
 
+/** The note's own scrolling area, found from its text, not from how the page finds it to sync. */
+async function scrollState(page: Page, side: Side): Promise<{ top: number; range: number; share: number }> {
+  return editorIn(page, side).evaluate((el) => {
+    for (let box = el.parentElement; box !== null; box = box.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(box).overflowY)) {
+        const range = box.scrollHeight - box.clientHeight;
+        return { top: box.scrollTop, range, share: range > 0 ? box.scrollTop / range : 0 };
+      }
+    }
+    throw new Error("the note has no scrolling area");
+  });
+}
+
+async function scrollToShare(page: Page, side: Side, share: number): Promise<void> {
+  await editorIn(page, side).evaluate((el, to) => {
+    for (let box = el.parentElement; box !== null; box = box.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(box).overflowY)) {
+        box.scrollTop = to * (box.scrollHeight - box.clientHeight);
+        return;
+      }
+    }
+    throw new Error("the note has no scrolling area");
+  }, share);
+}
+
+/** Scroll events are sent once a frame: after a few, any reaction to the last scroll has happened. */
+async function afterFrames(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let left = 4;
+        const step = () => (--left === 0 ? resolve() : requestAnimationFrame(step));
+        requestAnimationFrame(step);
+      }),
+  );
+}
+
 const storedRatio = (page: Page, key: "split.ratio" | "split.ratioStacked"): Promise<string | null> => page.evaluate((k) => window.localStorage.getItem(k), key);
 
 function countCollabSockets(page: Page): () => number {
@@ -847,6 +884,72 @@ test.describe("keyboard, swap and divider", () => {
     await expect(sep).toHaveAttribute("aria-valuenow", String(Math.round(start.content / 2)));
     expect(await storedRatio(page, "split.ratioStacked")).toBeNull();
   });
+
+  for (const [layout, viewport] of [
+    ["row", WIDE],
+    ["stacked", STACKED],
+  ] as const) {
+    test(`${layout}: Sync scrolling moves the other note to the same share of its length from either note, stays on across a swap, and is off again once the second note is closed and reopened`, async ({ browser }) => {
+      const owner = await newUser(browser, "alice", { viewport });
+      const s = stamp();
+      const lines = (word: string, n: number) => Array.from({ length: n }, (_, i) => `${word} line ${i + 1}`).join("\n\n");
+      const a = await createNoteFor(owner, `${s} alpha`, lines("alpha", 90));
+      const b = await createNoteFor(owner, `${s} bravo`, lines("bravo", 35));
+      const { page } = owner;
+      await openCompare(page, a, b);
+      await expect(layoutRoot(page)).toHaveAttribute("data-split-layout", layout);
+      await expect(editorIn(page, "first")).toContainText("alpha line 90");
+      await expect(editorIn(page, "second")).toContainText("bravo line 35");
+      const sync = page.getByRole("button", { name: "Sync scrolling", exact: true });
+      await expect(sync).toHaveAttribute("aria-pressed", "false");
+      // Clearly different lengths, so following by pixels instead of by share would show.
+      const first = await scrollState(page, "first");
+      const second = await scrollState(page, "second");
+      expect(second.range, "the second note scrolls").toBeGreaterThan(0);
+      expect(first.range, "the first note is the longer one").toBeGreaterThan(2 * second.range);
+
+      await scrollToShare(page, "second", 0.4);
+      await afterFrames(page);
+      expect((await scrollState(page, "first")).top, "off: the first note stays").toBe(0);
+      await scrollToShare(page, "second", 0);
+
+      await sync.click();
+      await expect(sync).toHaveAttribute("aria-pressed", "true");
+      await scrollToShare(page, "first", 0.5);
+      await expect.poll(async () => (await scrollState(page, "second")).share).toBeCloseTo(0.5, 1);
+      const firstTop = (await scrollState(page, "first")).top;
+      await afterFrames(page);
+      expect((await scrollState(page, "first")).top, "the second note's move doesn't scroll the first back").toBe(firstTop);
+
+      await scrollToShare(page, "second", 0.2);
+      await expect.poll(async () => (await scrollState(page, "first")).share).toBeCloseTo(0.2, 1);
+
+      await expect(swapButton(page)).not.toHaveAttribute("aria-disabled", "true");
+      await swapButton(page).click();
+      await expect(titleIn(page, "first")).toHaveValue(b.title, { timeout: 15_000 });
+      await expect(titleIn(page, "second")).toHaveValue(a.title, { timeout: 15_000 });
+      await expect(editorIn(page, "second")).toContainText("alpha line 90");
+      await expect(editorIn(page, "first")).toContainText("bravo line 35");
+      await expect(sync).toHaveAttribute("aria-pressed", "true");
+      await scrollToShare(page, "second", 0.7);
+      await expect.poll(async () => (await scrollState(page, "first")).share).toBeCloseTo(0.7, 1);
+
+      await sideOf(page, "second").getByRole("button", { name: "Close this note", exact: true }).click();
+      await expect.poll(() => paneOf(page)).toBeNull();
+      // The address changes before the page renders it: Back right away could return before the second note ever closed.
+      await expect(sideOf(page, "second")).toHaveCount(0);
+      await page.goBack();
+      await expect(titleIn(page, "second")).toHaveValue(a.title, { timeout: 15_000 });
+      await expect(sync).toHaveAttribute("aria-pressed", "false");
+      await expect(editorIn(page, "second")).toContainText("alpha line 90");
+      expect((await scrollState(page, "second")).range, "the reopened second note scrolls").toBeGreaterThan(0);
+      const before = (await scrollState(page, "second")).top;
+      await scrollToShare(page, "first", 0);
+      await scrollToShare(page, "first", 0.9);
+      await afterFrames(page);
+      expect((await scrollState(page, "second")).top, "off after reopening: the second note stays").toBe(before);
+    });
+  }
 });
 
 test.describe("small windows", () => {

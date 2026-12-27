@@ -28,6 +28,11 @@ describe("splitPanelShownWidth", () => {
   it("never goes below the panel's own minimum", () => {
     expect(splitPanelShownWidth(320, 300, 240)).toBe(240);
   });
+
+  it("leaves room for the first note's whole header beside the widest panel in the narrowest window", () => {
+    // A 640 px window: the compare view's root is 616 px wide.
+    expect(616 - SPLIT_PANEL_GAP - splitPanelShownWidth(560, 616, 240)).toBeGreaterThanOrEqual(288);
+  });
 });
 
 describe("useSplitPanelHostState", () => {
