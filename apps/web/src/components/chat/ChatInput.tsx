@@ -83,7 +83,8 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   const { t } = useTranslation();
   const { store, snapshot } = useChatStore();
   const stopRef = useRef<HTMLButtonElement>(null);
-  const running = snapshot.running;
+  const runningId = conversationId in snapshot.runningById ? conversationId : (snapshot.runningIds[0] ?? null);
+  const running = runningId === null ? null : (snapshot.runningById[runningId] ?? null);
   // The server answers one question per person at a time, so any running question blocks this input; but Stop stops the
   // running one, so it is offered only where that question is.
   const mine = running !== null && running.conversationId === conversationId;
@@ -170,7 +171,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
         onSubmit={send}
         canSend={canSend}
         disabled={running !== null}
-        running={mine ? { onStop: () => store.stop(), stopRef, label: t("chat.input.stop") } : null}
+        running={mine ? { onStop: () => store.stop(conversationId), stopRef, label: t("chat.input.stop") } : null}
         overBy={over ? length - status.questionMaxChars : null}
         hint={hint}
         error={error ? sendErrorText(error, t) : null}

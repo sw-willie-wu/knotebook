@@ -551,6 +551,6 @@ describe("ChatNotePanel: layout and running questions", () => {
     v.rerenderNote(OTHER_NOTE);
     v.unmount();
     expect(v.signals[0]!.aborted).toBe(false);
-    expect(v.store.getSnapshot().running?.conversationId).toBe(C1);
+    expect(v.store.getSnapshot().runningIds).toEqual([C1]);
   });
 });

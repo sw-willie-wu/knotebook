@@ -131,14 +131,14 @@ describe("createAndOpenConversation", () => {
     stubServer();
     expect(await start({ question: "What changed?" })).toEqual({ ok: true, id: C1, opened: true });
     expect(steps).toEqual([`POST ${LIST}`, `setDraft ${C1} What changed?`, `ask ${C1} What changed?`, `navigate /chat/${C1}`]);
-    expect(store.getSnapshot().running?.conversationId).toBe(C1);
+    expect(store.getSnapshot().runningIds).toEqual([C1]);
   });
 
   it("with a draft only sets it and asks nothing", async () => {
     stubServer();
     await start({ draft: "half a question" });
     expect(store.getSnapshot().drafts[C1]).toBe("half a question");
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
     expect(steps).not.toContainEqual(expect.stringMatching(/^ask /));
   });
 
@@ -294,7 +294,7 @@ describe("createAndOpenConversation", () => {
     created.resolve(json({ id: C1 }, 201));
     await first;
     expect(store.getSnapshot().drafts).toEqual({});
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
   });
 
   it("an empty start while a start with a question is pending is refused too, and does not share its result", async () => {
@@ -349,7 +349,7 @@ describe("createAndOpenConversation", () => {
     created.resolve(json({ id: C1 }, 201));
     expect(await result).toEqual({ ok: true, id: C1, opened: false });
     expect(store.getSnapshot().drafts[C1]).toBe("What changed?");
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -363,7 +363,7 @@ describe("createAndOpenConversation", () => {
     created.resolve(json({ id: C1 }, 201));
     expect(await result).toEqual({ ok: true, id: C1, opened: false });
     expect(store.getSnapshot().drafts[C1]).toBe("What changed?");
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -375,7 +375,7 @@ describe("createAndOpenConversation", () => {
     queryClient.setQueryData(SESSION_QUERY_KEY, null);
     created.resolve(json({ id: C1 }, 201));
     await result;
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -383,7 +383,7 @@ describe("createAndOpenConversation", () => {
     queryClient.setQueryData(SESSION_QUERY_KEY, { id: "alice" } as UserDto);
     stubServer();
     await start({ question: "What changed?" });
-    expect(store.getSnapshot().running?.conversationId).toBe(C1);
+    expect(store.getSnapshot().runningIds).toEqual([C1]);
     expect(navigate).toHaveBeenCalledOnce();
   });
 

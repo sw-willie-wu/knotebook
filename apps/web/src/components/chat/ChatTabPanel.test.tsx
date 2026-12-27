@@ -175,6 +175,29 @@ describe("ChatTabPanel list", () => {
     expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
   });
 
+  it("marks every row whose question is being answered, and a stop clears only its own (#738)", async () => {
+    stubFetch(() => json({ conversations: [summary(C1, "First"), summary(C2, "Second"), summary(C3, "Third")] }));
+    const holder = createChatHolder("alice");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+    holder.store = store;
+    holder.abortRunning = () => store.abortRunning();
+    render(tree(holder, queryClient, ON, "/"));
+    await screen.findByRole("link", { name: /First/ });
+    act(() => {
+      store.ask(C1, "What changed?");
+      store.ask(C3, "And here?");
+    });
+    expect(screen.getByRole("link", { name: /First.*Answering…/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Third.*Answering…/ })).toBeInTheDocument();
+    expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(row(C3).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
+    act(() => store.stop(C1));
+    expect(row(C1).querySelector("[data-chat-running]")).toBeNull();
+    expect(row(C3).querySelector("[data-chat-running]")).not.toBeNull();
+  });
+
   it("shows the relative time in Traditional Chinese", async () => {
     await i18n.changeLanguage("zh-TW");
     stubFetch(() => json({ conversations: [summary(C1, "First", ago(3 * HOUR + 60_000))] }));
@@ -717,6 +740,10 @@ describe("ChatTabPanel select mode", () => {
     expect(screen.getByRole("checkbox", { name: /First.*Answering…/ })).toBe(box(C1));
     expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
     expect(screen.getByRole("checkbox", { name: /Second/ }).closest("li")!.textContent).not.toContain("Answering…");
+    expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
+    act(() => store.ask(C3, "And here?"));
+    expect(screen.getByRole("checkbox", { name: /Third.*Answering…/ })).toBe(box(C3));
+    expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
     expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
   });
 

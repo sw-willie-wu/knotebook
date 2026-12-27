@@ -43,7 +43,9 @@ export interface ChatSendError {
 }
 
 export interface ChatStoreSnapshot {
-  running: ChatRun | null;
+  runningById: Readonly<Record<string, ChatRun>>;
+  /** In the order asked; a new array only when a conversation starts or stops running, so its readers don't re-render per streamed piece. */
+  runningIds: readonly string[];
   /** Runs this tab has seen, per conversation, oldest first; matched to stored messages by `userMessageId`. */
   runs: Readonly<Record<string, readonly ChatRun[]>>;
   drafts: Readonly<Record<string, string>>;
@@ -59,7 +61,7 @@ export interface ChatStore {
   getSnapshot(): ChatStoreSnapshot;
   setDraft(conversationId: string, text: string): void;
   ask(conversationId: string, question: string): void;
-  stop(): void;
+  stop(conversationId: string): void;
   forgetConversation(conversationId: string): void;
   abortRunning(): void;
   /** Counts one mounted view of the conversation until the returned function is called. */
@@ -73,11 +75,13 @@ export function showsUnread(snapshot: ChatStoreSnapshot, conversationId: string,
   return unread && !(conversationId in snapshot.onScreen) && !(conversationId in snapshot.markingRead);
 }
 
-// The server keeps the person busy after a stop until the read in flight comes back and the answer is saved, so the stored
-// message (and a free slot for the next question) can lag the stop by a few seconds.
+// The server keeps a stopped conversation busy, and counts it against the person's limit, until the read in flight comes back
+// and the answer is saved, so the stored message (and a free slot for the next question) can lag the stop by a few seconds.
 const STOP_REFETCH_ATTEMPTS = 5;
 const BUSY_SEND_ATTEMPTS = 5;
 const RETRY_INTERVAL_MS = 1000;
+// Longer than the server can take to free a stopped conversation's slot; past it, a refusal at the limit is a real one.
+const LIMIT_RETRY_AFTER_STOP_MS = 10_000;
 
 const STOPPED: ChatRunEnd = { status: "stopped", code: "aborted", messageId: null };
 
@@ -129,11 +133,12 @@ export function createChatStore(o: {
   const fetchOne = o.fetchConversation ?? fetchConversation;
   const sleep = o.sleep ?? defaultSleep;
 
-  let snapshot: ChatStoreSnapshot = { running: null, runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} };
+  let snapshot: ChatStoreSnapshot = { runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} };
   const listeners = new Set<() => void>();
   const live = new Map<AbortController, string>();
-  let current: { ref: RunRef; controller: AbortController } | null = null;
-  let lastStopped: string | null = null;
+  const current = new Map<string, { ref: RunRef; controller: AbortController }>();
+  /** When each conversation was stopped, until a question in it is accepted. */
+  const stoppedAt = new Map<string, number>();
   const views = new Map<string, number>();
   const reads = new Map<string, Map<string, ReadState>>();
   const marking = new Map<string, number>();
@@ -146,6 +151,18 @@ export function createChatStore(o: {
 
   function invalidate(queryKey: readonly unknown[]): void {
     void queryClient.invalidateQueries({ queryKey });
+  }
+
+  function runningWithout(run: ChatRun): Pick<ChatStoreSnapshot, "runningById" | "runningIds"> {
+    const { runningById, runningIds } = snapshot;
+    if (runningById[run.conversationId] !== run) return { runningById, runningIds };
+    return { runningById: without(runningById, run.conversationId), runningIds: runningIds.filter((id) => id !== run.conversationId) };
+  }
+
+  function stoppedRecently(): boolean {
+    const now = Date.now();
+    for (const at of stoppedAt.values()) if (now - at < LIMIT_RETRY_AFTER_STOP_MS) return true;
+    return false;
   }
 
   function isOnScreen(conversationId: string): boolean {
@@ -226,8 +243,13 @@ export function createChatStore(o: {
     const list = snapshot.runs[old.conversationId];
     const i = list ? list.indexOf(old) : -1;
     const runs = list && i >= 0 ? { ...snapshot.runs, [old.conversationId]: list.map((r, k) => (k === i ? next : r)) } : snapshot.runs;
-    const running = snapshot.running === old ? (next.phase === "done" ? null : next) : snapshot.running;
-    commit({ ...snapshot, runs, running });
+    const running =
+      snapshot.runningById[old.conversationId] !== old
+        ? {}
+        : next.phase === "done"
+          ? runningWithout(old)
+          : { runningById: { ...snapshot.runningById, [old.conversationId]: next } };
+    commit({ ...snapshot, runs, ...running });
   }
 
   function patchStep(ref: RunRef, step: number, change: (s: ChatRunStep) => ChatRunStep): void {
@@ -312,7 +334,7 @@ export function createChatStore(o: {
   }
 
   function finishStopped(ref: RunRef, refetch: boolean): void {
-    lastStopped = ref.run.conversationId;
+    stoppedAt.set(ref.run.conversationId, Date.now());
     ref.endedOnScreen = isOnScreen(ref.run.conversationId);
     update(ref, { end: STOPPED, phase: "done" });
     if (refetch) void refetchStored(ref, STOP_REFETCH_ATTEMPTS);
@@ -321,11 +343,11 @@ export function createChatStore(o: {
   /** Stopped before the server took the question: it may or may not have stored it, so the content is reread instead of keeping a run that would show it twice. */
   function withdraw(ref: RunRef): void {
     const { conversationId } = ref.run;
-    lastStopped = conversationId;
+    stoppedAt.set(conversationId, Date.now());
     const rest = (snapshot.runs[conversationId] ?? []).filter((r) => r !== ref.run);
     commit({
       ...snapshot,
-      running: snapshot.running === ref.run ? null : snapshot.running,
+      ...runningWithout(ref.run),
       runs: rest.length > 0 ? { ...snapshot.runs, [conversationId]: rest } : without(snapshot.runs, conversationId),
     });
     const shown = queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(userId, conversationId));
@@ -356,7 +378,6 @@ export function createChatStore(o: {
       case "end": {
         const { status, code, messageId } = event.data;
         const end: ChatRunEnd = code === undefined ? { status, messageId } : { status, code, messageId };
-        lastStopped = null;
         const { conversationId } = ref.run;
         ref.endedOnScreen = isOnScreen(conversationId);
         update(ref, { end, phase: "done" });
@@ -385,7 +406,7 @@ export function createChatStore(o: {
     const drafts = status === 404 ? without(snapshot.drafts, conversationId) : snapshot.drafts;
     commit({
       ...snapshot,
-      running: snapshot.running === ref.run ? null : snapshot.running,
+      ...runningWithout(ref.run),
       runs,
       drafts,
       sendError: { ...snapshot.sendError, [conversationId]: error },
@@ -403,12 +424,12 @@ export function createChatStore(o: {
     const controller = new AbortController();
     const { signal } = controller;
     live.set(controller, conversationId);
-    current = { ref, controller };
+    current.set(conversationId, { ref, controller });
     let accepted = false;
     const accept = () => {
       if (accepted) return;
       accepted = true;
-      lastStopped = null;
+      stoppedAt.delete(conversationId);
       clearDraft(conversationId);
       update(ref, { phase: "streaming" });
     };
@@ -442,8 +463,10 @@ export function createChatStore(o: {
             if (ref.run.phase !== "done") finishStopped(ref, true);
             return;
           }
-          const busy = err instanceof ApiFail && err.status === 409 && err.code === "chat_busy";
-          if (busy && lastStopped === conversationId && attempt < BUSY_SEND_ATTEMPTS) {
+          const refused = err instanceof ApiFail && err.status === 409 ? err.code : null;
+          const retry =
+            (refused === "chat_busy" && stoppedAt.has(conversationId)) || (refused === "chat_answering_limit" && stoppedRecently());
+          if (retry && attempt < BUSY_SEND_ATTEMPTS) {
             await wait(RETRY_INTERVAL_MS, signal);
             if (signal.aborted) return;
             continue;
@@ -454,16 +477,16 @@ export function createChatStore(o: {
       }
     } finally {
       live.delete(controller);
-      if (current?.controller === controller) current = null;
+      if (current.get(conversationId)?.controller === controller) current.delete(conversationId);
     }
   }
 
   function abortRunning(): void {
-    const running = current;
+    const running = [...current.values()];
     for (const controller of [...live.keys()]) controller.abort();
     live.clear();
-    current = null;
-    if (running && running.ref.run.phase !== "done") finishStopped(running.ref, false);
+    current.clear();
+    for (const { ref } of running) if (ref.run.phase !== "done") finishStopped(ref, false);
   }
 
   return {
@@ -479,7 +502,7 @@ export function createChatStore(o: {
       commit({ ...snapshot, drafts: { ...snapshot.drafts, [conversationId]: text }, sendError: without(snapshot.sendError, conversationId) });
     },
     ask(conversationId, question) {
-      if (snapshot.running !== null) {
+      if (conversationId in snapshot.runningById) {
         commit({ ...snapshot, sendError: { ...snapshot.sendError, [conversationId]: { code: "chat_busy" } } });
         return;
       }
@@ -489,14 +512,15 @@ export function createChatStore(o: {
       const run: ChatRun = { conversationId, question, userMessageId: null, steps: [], phase: "sending", end: null, stored: null };
       commit({
         ...snapshot,
-        running: run,
+        runningById: { ...snapshot.runningById, [conversationId]: run },
+        runningIds: [...snapshot.runningIds, conversationId],
         runs: { ...snapshot.runs, [conversationId]: [...(snapshot.runs[conversationId] ?? []), run] },
         sendError: without(snapshot.sendError, conversationId),
       });
       void execute({ run });
     },
-    stop() {
-      const running = current;
+    stop(conversationId) {
+      const running = current.get(conversationId);
       if (!running || running.ref.run.phase === "done") return;
       running.controller.abort();
       if (running.ref.run.phase === "sending") withdraw(running.ref);
@@ -508,12 +532,12 @@ export function createChatStore(o: {
         controller.abort();
         live.delete(controller);
       }
-      const running = current;
-      if (running && running.ref.run.conversationId === conversationId) {
-        current = null;
+      const running = current.get(conversationId);
+      if (running) {
+        current.delete(conversationId);
         if (running.ref.run.phase !== "done") update(running.ref, { end: STOPPED, phase: "done" });
       }
-      if (lastStopped === conversationId) lastStopped = null;
+      stoppedAt.delete(conversationId);
       reads.delete(conversationId);
       commit({
         ...snapshot,

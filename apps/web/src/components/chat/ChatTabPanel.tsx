@@ -28,7 +28,7 @@ import { singleLineTitle } from "./relative-title";
 import { createAndOpenConversation } from "./start-conversation";
 import { chatErrorText, useDeleteConversation, useOpenConversationId } from "./use-delete-conversation";
 import { useShowsUnread } from "./use-mark-read";
-import { useRunningConversationId } from "./use-running-conversation";
+import { useRunningConversationIds } from "./use-running-conversation";
 
 const MESSAGE_CLASS = "p-2 text-sm text-muted-foreground";
 
@@ -143,7 +143,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
   const list = useConversationsQuery(userId, { enabled: readable });
   const { deleteConversation, isPending: deletePending } = useDeleteConversation();
   const openId = useOpenConversationId();
-  const runningId = useRunningConversationId();
+  const runningIds = useRunningConversationIds();
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   usePhoneListScroll(listRef, headerRef);
@@ -281,7 +281,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
               key={conversation.id}
               conversation={conversation}
               checked={selection.keys.has(conversationSelectionKey(conversation.id))}
-              running={conversation.id === runningId}
+              running={runningIds.includes(conversation.id)}
               onToggle={toggleRow}
             />
           ))}
@@ -295,7 +295,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
             key={conversation.id}
             conversation={conversation}
             open={conversation.id === openId}
-            running={conversation.id === runningId}
+            running={runningIds.includes(conversation.id)}
             onDelete={(id, trigger) => {
               openerRef.current = trigger;
               submittedRef.current = false;

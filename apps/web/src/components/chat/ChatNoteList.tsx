@@ -13,7 +13,7 @@ import { useCreateNoteConversationMutation, useNoteConversationsQuery } from "./
 import { singleLineTitle } from "./relative-title";
 import { chatErrorText } from "./use-delete-conversation";
 import { useShowsUnread } from "./use-mark-read";
-import { useRunningConversationId } from "./use-running-conversation";
+import { useRunningConversationIds } from "./use-running-conversation";
 
 const MESSAGE_CLASS = "px-2 py-2 text-sm text-muted-foreground";
 
@@ -66,7 +66,7 @@ export function ChatNoteList({
   const queryClient = useQueryClient();
   const list = useNoteConversationsQuery(userId, noteId, { enabled: holder.userId !== null });
   const create = useCreateNoteConversationMutation(userId, noteId);
-  const runningId = useRunningConversationId();
+  const runningIds = useRunningConversationIds();
   // `isPending` reaches the button a render later, so a quick second click would send a second POST.
   const busyRef = useRef(false);
   // An answer for a list that went away (closed, another note or person) must not navigate or open anything; the conversation stays in that note's list.
@@ -114,7 +114,7 @@ export function ChatNoteList({
     return (
       <ul className="space-y-0.5">
         {list.data.map((conversation) => (
-          <NoteConversationRow key={conversation.id} conversation={conversation} running={conversation.id === runningId} onPick={onPick} />
+          <NoteConversationRow key={conversation.id} conversation={conversation} running={runningIds.includes(conversation.id)} onPick={onPick} />
         ))}
       </ul>
     );

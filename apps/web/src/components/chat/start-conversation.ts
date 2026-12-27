@@ -73,7 +73,7 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
   const userId = holder.userId;
   if (userId === null) return unexpected();
   const store = getChatStore(holder, queryClient);
-  if (o.question !== undefined && store.getSnapshot().running !== null) return busy();
+  if (o.question !== undefined && store.getSnapshot().runningIds.length > 0) return busy();
 
   const targets = o.targets ?? [];
   const [first] = targets;
