@@ -16,6 +16,8 @@ import { ADMIN, MAIN_EDITOR_SELECTOR, clickEndOfParagraph, randomEmail, reEscape
 // 2 × 400 + 12 px, where an open panel and its 12 px gap come out of that area; stacked from a height of 2 × 240 + 12 px.
 const STACKED_NOTE_MIN_HEIGHT = 240;
 const NOTE_DRAG_MIN = 240;
+// What a capped panel leaves for the notes: the first note's header, with its sidebar button, fits in it.
+const NOTES_BESIDE_CAPPED_PANEL = 288;
 // Pinned sidebar: side by side even with a 320 px panel open.
 const ROOMY = { width: 1800, height: 900 };
 // Pinned sidebar: side by side, stacked once a 320 px panel opens.
@@ -31,7 +33,7 @@ const PANEL_WIDTH_KEY = "versions.panelWidth";
 const CORNER_COLLAPSED_KEY = "cornerStack.collapsed";
 
 type Side = "first" | "second";
-type PanelKind = "comments" | "references" | "versions";
+type PanelKind = "comments" | "references" | "versions" | "chat";
 interface User {
   page: Page;
   context: BrowserContext;
@@ -230,6 +232,8 @@ async function recordLayouts(page: Page): Promise<void> {
   await layoutRoot(page).evaluate((root) => {
     const seen: (string | null)[] = [];
     (window as unknown as { __layouts: (string | null)[] }).__layouts = seen;
+    // A replaced root would leave this observer with nothing to record.
+    (window as unknown as { __layoutRoot: Element }).__layoutRoot = root;
     new MutationObserver(() => seen.push(root.getAttribute("data-split-layout"))).observe(root, { attributes: true, attributeFilter: ["data-split-layout"] });
   });
 }
@@ -378,6 +382,7 @@ test.describe("one panel for two notes", () => {
     await expect(page.getByTestId("composer-anchor")).toHaveCount(1);
     await expect(comments.getByTestId("composer-anchor")).toContainText(passage);
     await expect(layoutRoot(page)).toHaveAttribute("data-split-layout", "stacked");
+    expect(await layoutRoot(page).evaluate((root) => root === (window as unknown as { __layoutRoot: Element }).__layoutRoot), "same layout root across the swap").toBe(true);
     expect((await recordedLayouts(page)).filter((layout) => layout !== "stacked"), "other layouts while swapping").toEqual([]);
   });
 
@@ -543,6 +548,7 @@ test.describe("panel width", () => {
     }, PANEL_WIDTH_KEY);
     await openCompare(page, a, b);
     await expect(sidebarOf(page)).toBeVisible();
+    await expect.poll(async () => Math.round((await boxOf(sidebarOf(page))).width)).toBe(320);
     await expect(layoutRoot(page)).toHaveAttribute("data-split-layout", "row");
 
     const comments = await openPanel(page, "first", "comments");
@@ -555,7 +561,7 @@ test.describe("panel width", () => {
     }
   });
 
-  test("at 640×800 a 560 px panel shows narrower so 240 px of notes remain, and the stored width is still 560 after closing it", async ({ browser }) => {
+  test("at 640×800 a 560 px panel shows narrower so 288 px of notes remain with the first note's ✕ inside, and the stored width is still 560 after closing it", async ({ browser }) => {
     const owner = await newUser(browser, "alice", { viewport: NARROWEST });
     const s = stamp();
     const a = await createNoteFor(owner, `${s} alpha`, "alpha body");
@@ -568,7 +574,10 @@ test.describe("panel width", () => {
 
     const comments = await openPanel(page, "first", "comments");
     await expectInHost(page, "comments");
-    await expect.poll(async () => Math.round((await notesAreaBox(page)).width)).toBe(NOTE_DRAG_MIN);
+    await expect.poll(async () => Math.round((await notesAreaBox(page)).width)).toBe(NOTES_BESIDE_CAPPED_PANEL);
+    const part = await boxOf(sideOf(page, "first"));
+    const close = await boxOf(sideOf(page, "first").getByRole("button", { name: "Close this note", exact: true }));
+    expect(close.x + close.width, "the first note's ✕ is inside its note").toBeLessThanOrEqual(part.x + part.width);
     const shown = (await boxOf(comments)).width;
     expect(shown, "the panel's shown width").toBeLessThan(560);
     expect(shown).toBeGreaterThan(0);
@@ -640,8 +649,8 @@ test.describe("a note at the stacked minimum height", () => {
     const area = await scrollAreaOf(editorIn(page, "first"));
     // Kept with the test's output: what these look like is what docs/known-limitations/compare-view.md describes.
     const expectInsideArea = async (name: string, popover: Locator) => {
-      await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
       const box = await boxOf(popover);
+      await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
       expect(box.y, `${name} top ${box.y}, scrolling area ${JSON.stringify(area)}`).toBeGreaterThanOrEqual(area.top - 1);
       expect(box.y + box.height, `${name} bottom ${box.y + box.height}, scrolling area ${JSON.stringify(area)}`).toBeLessThanOrEqual(area.bottom + 1);
     };
@@ -654,7 +663,6 @@ test.describe("a note at the stacked minimum height", () => {
     await expectInsideArea("slash-menu", menu);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
-    await page.keyboard.press("Backspace");
 
     await page.keyboard.type("[[");
     await expect(menu).toBeVisible();
@@ -674,5 +682,94 @@ test.describe("a note at the stacked minimum height", () => {
     const linkToolbar = page.locator(".bn-link-toolbar");
     await expect(linkToolbar).toBeVisible();
     await expectInsideArea("link-toolbar", linkToolbar);
+  });
+});
+
+// Chat is a site-wide switch, and the corner stacks counted above have no chat button: it is on only around these tests.
+test.describe("chat beside two notes", () => {
+  const provider = `E2E compare chat provider ${Date.now().toString(36)}`;
+  let chatWasOn = false;
+
+  test.beforeAll(async () => {
+    const settings = await admin.get("/api/admin/ai/chat/settings");
+    expect(settings.status(), await settings.text()).toBe(200);
+    chatWasOn = ((await settings.json()) as { enabled: boolean }).enabled;
+    const created = await admin.post("/api/admin/ai/providers", { data: { name: provider, type: "openai_compatible", baseUrl: "http://ai-stub:9500/chat" } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const { id: providerId } = (await created.json()) as { id: string };
+    const model = await admin.post("/api/admin/ai/models", {
+      data: { providerId, modelId: "e2e-compare-chat-model", displayName: `${provider} model`, isDefault: false, enabled: true },
+    });
+    expect(model.ok(), await model.text()).toBe(true);
+    const { id: modelId } = (await model.json()) as { id: string };
+    const check = await admin.post(`/api/admin/ai/models/${modelId}/tool-check`, { timeout: 30_000 });
+    expect(check.status(), await check.text()).toBe(200);
+    expect(((await check.json()) as { result: string }).result).toBe("supported");
+    const on = await admin.patch("/api/admin/ai/chat/settings", { data: { enabled: true } });
+    expect(on.status(), await on.text()).toBe(200);
+  });
+
+  test.afterAll(async () => {
+    const restored = await admin.patch("/api/admin/ai/chat/settings", { data: { enabled: chatWasOn } });
+    expect(restored.status(), await restored.text()).toBe(200);
+    const listed = await admin.get("/api/admin/ai/providers");
+    expect(listed.status()).toBe(200);
+    const { providers } = (await listed.json()) as { providers: Array<{ id: string; name: string }> };
+    for (const made of providers.filter((p) => p.name === provider)) {
+      const disabled = await admin.patch(`/api/admin/ai/providers/${made.id}`, { data: { enabled: false } });
+      expect(disabled.status(), await disabled.text()).toBe(200);
+    }
+  });
+
+  test("a conversation open beside the second note goes with it on a swap, and to the first place when the first note is closed", async ({ browser }) => {
+    const owner = await newUser(browser, "alice", { viewport: WIDE });
+    const s = stamp();
+    const a = await createNoteFor(owner, `${s} alpha`, "alpha body");
+    const b = await createNoteFor(owner, `${s} bravo`, "bravo body");
+    const { page } = owner;
+    await openCompare(page, a, b);
+
+    const chat = await openPanel(page, "second", "chat");
+    await chat.getByRole("button", { name: "New chat", exact: true }).click();
+    await expect(page.getByTestId("chat-panel-notice")).toHaveText(`Added ‹${b.title}› to this conversation's references.`);
+    const question = `hello ${s}`;
+    const input = chat.getByRole("textbox", { name: "Ask a question…", exact: true });
+    await input.fill(question);
+    await input.press("Enter");
+    const heading = chat.getByRole("heading", { level: 2 });
+    await expect(heading).toHaveText(question, { timeout: 20_000 });
+    // The stub model's answer to a question with no keyword in it.
+    await expect(chat).toContainText("E2E rewritten text", { timeout: 20_000 });
+    await expect(ownerLine(chat)).toHaveText(`For ${b.title}`);
+    await expectOwnerEdge(page, "second");
+
+    await expect(swapButton(page)).not.toHaveAttribute("aria-disabled", "true");
+    await swapButton(page).click();
+    await expect(titleIn(page, "first")).toHaveValue(b.title, { timeout: 15_000 });
+    await expect(titleIn(page, "second")).toHaveValue(a.title, { timeout: 15_000 });
+    await expect(chat).toHaveCount(1, { timeout: 15_000 });
+    await expectInHost(page, "chat");
+    await expect(ownerLine(chat)).toHaveText(`For ${b.title}`);
+    await expect(heading).toHaveText(question);
+    await expect(chat).toContainText("E2E rewritten text");
+    await expectOwnerEdge(page, "first");
+
+    await expect(swapButton(page)).not.toHaveAttribute("aria-disabled", "true");
+    await swapButton(page).click();
+    await expect(titleIn(page, "first")).toHaveValue(a.title, { timeout: 15_000 });
+    await expect(titleIn(page, "second")).toHaveValue(b.title, { timeout: 15_000 });
+    await expect(chat).toHaveCount(1, { timeout: 15_000 });
+    await expect(ownerLine(chat)).toHaveText(`For ${b.title}`);
+    await expectOwnerEdge(page, "second");
+
+    await sideOf(page, "first").getByRole("button", { name: "Close this note", exact: true }).click();
+    await expect(titleIn(page, "first")).toHaveValue(b.title, { timeout: 15_000 });
+    await expect.poll(() => pathnameOf(page)).toBe(b.path);
+    expect(paneOf(page)).toBeNull();
+    await expect(chat).toHaveCount(1, { timeout: 15_000 });
+    await expect(sideOf(page, "first").getByTestId("chat-panel")).toHaveCount(1);
+    await expect(heading).toHaveText(question);
+    await expect(chat).toContainText("E2E rewritten text");
+    await expect(ownerLine(chat)).toHaveCount(0);
   });
 });

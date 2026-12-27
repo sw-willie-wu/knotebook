@@ -44,6 +44,8 @@ describe("split copy literals", () => {
     expect(zh("split.secondLabel")).toBe("第二篇筆記");
     expect(en("split.swap")).toBe("Swap");
     expect(zh("split.swap")).toBe("對調");
+    expect(en("split.syncScroll")).toBe("Sync scrolling");
+    expect(zh("split.syncScroll")).toBe("同步捲動");
     expect(en("split.resize")).toBe("Resize the two notes");
     expect(zh("split.resize")).toBe("調整兩篇的大小");
     expect(en("split.pickTitle")).toBe("Compare with…");

@@ -2,7 +2,8 @@
 
 A note can put blocks next to each other in a row of two to four columns — an image beside the text
 that describes it, two lists to compare, a short table next to a paragraph. A column holds ordinary
-blocks, so anything you can write in a note can go in a column.
+blocks, so anything you can write in a note can go in a column. To look at two notes next to each
+other, use the [compare view](./compare-view.md) instead.
 
 ## Using columns
 
