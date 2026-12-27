@@ -73,7 +73,6 @@ export function useChatReferencesOwner(conversationId: string): ReferencesOwner 
     }),
     [references.data, references.isError],
   );
-  const categoryNotes = useMemo(() => ({ file: t("chat.references.filesNote"), link: t("chat.references.linksNote") }), [t]);
 
   return {
     key: conversationId,
@@ -114,6 +113,5 @@ export function useChatReferencesOwner(conversationId: string): ReferencesOwner 
     pendingFor: null,
     pickNotesLabel: t("chat.references.pickNotes"),
     noteLinkState: { openChat: conversationId } satisfies OpenChatState,
-    categoryNotes,
   };
 }

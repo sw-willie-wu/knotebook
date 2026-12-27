@@ -12,6 +12,7 @@ export function PickerDialog({
   busy = false,
   onClose,
   onCloseAutoFocus,
+  toolbar,
   footer,
   children,
 }: {
@@ -23,6 +24,7 @@ export function PickerDialog({
   busy?: boolean;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
+  toolbar?: ReactNode;
   footer: ReactNode;
   children: ReactNode;
 }) {
@@ -33,6 +35,7 @@ export function PickerDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="sr-only">{title}</DialogDescription>
         </DialogHeader>
+        {toolbar}
         <Input type="search" autoFocus value={query} onChange={(e) => onQuery(e.target.value)} placeholder={searchLabel} aria-label={searchLabel} maxLength={searchMaxLength} />
         {children}
         <DialogFooter className="gap-2 sm:gap-0">{footer}</DialogFooter>

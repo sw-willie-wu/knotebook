@@ -12,6 +12,7 @@ import { SESSION_QUERY_KEY, useSession, type UseSessionResult } from "@/auth/use
 import { RESET_TOKEN_KEY } from "@/auth/oneTimeTokenStorage";
 import { useOneTimeLinkToken } from "@/auth/useOneTimeLinkToken";
 import "@/i18n/auth-pages-strings";
+import "@/i18n/account-strings";
 
 type InspectState =
   | { kind: "ok"; email: string; expiresAt: string }

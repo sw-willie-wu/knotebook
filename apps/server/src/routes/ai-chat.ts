@@ -7,6 +7,8 @@ import {
   canonicalNotePath,
   SITE_LIMITS,
   type ChatConversationDto,
+  type ChatConversationRenameDto,
+  type ChatConversationsDeleteResultDto,
   type ChatConversationSummaryDto,
   type ChatEndCode,
   type ChatMessageDto,
@@ -25,6 +27,7 @@ import { buildChatHistory, buildStep0Block, step0UserMessage, type StoredTurn } 
 import { createChatToolExecutor } from "../ai/chat/executor.js";
 import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
 import { chatQuestionLimits } from "../ai/chat/limits.js";
+import { normalizeConversationTitle, TITLE_MAX } from "../ai/chat/title.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
 import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { buildChatStrings } from "../ai/chat/strings.js";
@@ -68,7 +71,6 @@ const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.
 
 const NO_ROUTE_MESSAGE = "No endpoint matches this method and path.";
 const AI_UNAVAILABLE_MESSAGE = "This AI service is unavailable right now. Contact the site admin.";
-const TITLE_MAX = 200;
 const CONVERSATION_NOT_FOUND_MESSAGE = "No conversation with that id.";
 const TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Wait a moment and try again.";
 const SERVER_BUSY_MESSAGE = "The server is busy. Try again in a moment.";
@@ -80,6 +82,9 @@ const CONVERSATION_REFERENCE_NOTE_FK = "ai_conversation_references_target_note_i
 
 const listQuery = z.object({ note: z.string().optional() }).strict();
 const createBody = z.object({ note_id: z.string().uuid().optional() }).strict();
+const renameBody = z.object({ title: z.string() }).strict();
+const deleteBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(SITE_LIMITS.aiChatConversationsPerUser.max) }).strict();
+const INVALID_TITLE_MESSAGE = `A title must be 1 to ${TITLE_MAX} characters after trimming, on one line, with no NUL or unpaired surrogate.`;
 const referencesBody = z
   .object({
     targets: z
@@ -134,6 +139,8 @@ async function conversationReferences(db: Db, userId: string, conversationId: st
 export function aiChatRoutes(deps: AiChatRouteDeps) {
   // In-process: one question per person across tabs; the seq of ai_messages relies on it, and DELETE checks it.
   const answering = new Map<string, string>();
+  // `${userId}:${id}` of conversations a delete has accepted and not finished: a question for one is refused, so it can't start between the check and the delete.
+  const deleting = new Set<string>();
   return async function register(app: FastifyInstance): Promise<void> {
     // Reading sections needs both; without editing, readNoteSection would throw only after authorizeNoteRead charged contentRead.
     const canRead = deps.mcp.collab !== undefined && deps.mcp.editing !== undefined;
@@ -197,6 +204,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       }
 
       if (answering.has(userId)) return sendError(reply, 409, "chat_busy", "Another of your questions is still being answered. Wait for it to finish.");
+      if (deleting.has(`${userId}:${conversationId}`)) return sendError(reply, 404, "not_found", CONVERSATION_NOT_FOUND_MESSAGE);
       answering.set(userId, conversationId);
       const clientGone = new AbortController();
       // Taken with the slot, so a revocation while the question is stored stops it before its first step.
@@ -462,6 +470,50 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       return { id: conversation.id, title: conversation.title, messages } satisfies ChatConversationDto;
     });
 
+    app.post("/api/ai/chat/conversations/delete", { preHandler: app.authenticate }, async (request, reply) => {
+      const parsed = deleteBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      const userId = request.user!.id;
+      if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
+      const ids = [...new Set(parsed.data.ids.map(id => id.toLowerCase()))];
+      // Decided with no await in between: a question either set `answering` before this point and is skipped, or sees `deleting` and is refused.
+      const busy = new Set(ids.filter(id => answering.get(userId) === id));
+      const candidates = ids.filter(id => !busy.has(id));
+      const keys = candidates.map(id => `${userId}:${id}`);
+      for (const key of keys) deleting.add(key);
+      let removed: Set<string>;
+      try {
+        const rows = await deps.db.delete(aiConversations).where(and(eq(aiConversations.userId, userId), inArray(aiConversations.id, candidates))).returning({ id: aiConversations.id });
+        removed = new Set(rows.map(r => r.id));
+      } finally {
+        for (const key of keys) deleting.delete(key);
+      }
+      return {
+        deleted: ids.filter(id => removed.has(id)),
+        skipped: ids.flatMap(id => (removed.has(id) ? [] : [{ id, reason: busy.has(id) ? ("chat_busy" as const) : ("not_found" as const) }])),
+      } satisfies ChatConversationsDeleteResultDto;
+    });
+
+    app.patch("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {
+      const id = idParam((request.params as { id: string }).id);
+      if (id === null) return notFound(reply);
+      const parsed = renameBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      const title = normalizeConversationTitle(parsed.data.title);
+      if (title === null) return sendError(reply, 400, "invalid_body", INVALID_TITLE_MESSAGE);
+      if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
+      const userId = request.user!.id;
+      if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
+      // No updated_at: renaming isn't activity, and retention and the list order go by it.
+      const [renamed] = await deps.db
+        .update(aiConversations)
+        .set({ title })
+        .where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id)))
+        .returning({ id: aiConversations.id, title: aiConversations.title });
+      if (renamed === undefined) return notFound(reply);
+      return { id: renamed.id, title: renamed.title! } satisfies ChatConversationRenameDto;
+    });
+
     app.delete("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {
       const id = idParam((request.params as { id: string }).id);
       if (id === null) return notFound(reply);
@@ -469,7 +521,14 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
       // The map is keyed by the asker, so another user's question never shows here.
       if (answering.get(userId) === id) return sendError(reply, 409, "chat_busy", BUSY_MESSAGE);
-      const deleted = await deps.db.delete(aiConversations).where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id))).returning({ id: aiConversations.id });
+      const key = `${userId}:${id}`;
+      deleting.add(key);
+      let deleted: Array<{ id: string }>;
+      try {
+        deleted = await deps.db.delete(aiConversations).where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id))).returning({ id: aiConversations.id });
+      } finally {
+        deleting.delete(key);
+      }
       if (deleted.length === 0) return notFound(reply);
       return reply.code(204).send();
     });

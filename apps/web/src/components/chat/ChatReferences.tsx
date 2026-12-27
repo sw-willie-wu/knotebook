@@ -1,5 +1,6 @@
 import { lazy, useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router";
 import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
 import { VERSIONS_ERROR_FRAME } from "@/components/versions/VersionsLazyBoundary";
 import { PHONE_QUERY, isPhone } from "@/lib/layout-tiers";
@@ -10,8 +11,16 @@ const ReferencesPanelShell = lazy(() => import("@/components/references/Referenc
 const ReferencesSheetShell = lazy(() => import("@/components/references/ReferencesLazy").then((m) => ({ default: m.ReferencesSheetShell })));
 const ReferencesContent = lazy(() => import("@/components/references/ReferencesLazy").then((m) => ({ default: m.ReferencesContent })));
 
+function wantsReferencesOpen(state: unknown): boolean {
+  return typeof state === "object" && state !== null && "openReferences" in state && state.openReferences === true;
+}
+
 export function useChatReferencesController(conversationId: string): ReferencesContextValue {
-  const [mode, setMode] = useState<ReferencesMode | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [requested] = useState(() => wantsReferencesOpen(location.state));
+  // The request is for a panel beside the conversation; a phone's full-page sheet would cover what was just opened.
+  const [mode, setMode] = useState<ReferencesMode | null>(() => (requested && !isPhone() ? "panel" : null));
   const [forConversation, setForConversation] = useState(conversationId);
 
   // As on a note: the panel stays open for the next conversation, the full-page sheet closes.
@@ -19,6 +28,16 @@ export function useChatReferencesController(conversationId: string): ReferencesC
     setForConversation(conversationId);
     if (mode === "sheet") setMode(null);
   }
+
+  // Cleared once read, or a reload or Back would open the panel again.
+  useEffect(() => {
+    if (!requested) return;
+    // Only this key is dropped; anything else in the state stays.
+    const { openReferences: _requested, ...rest } = location.state as Record<string, unknown>;
+    void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: Object.keys(rest).length === 0 ? null : rest });
+    // Runs once, for the state the page arrived with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (mode === null) return;

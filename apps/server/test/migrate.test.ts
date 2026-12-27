@@ -10,12 +10,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { agentNotificationReads, aiConversationReferences, aiConversations, aiMessages, aiModels, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, spaceItemExtractions, spaceItemSegments, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { agentNotificationReads, aiConversationReferences, aiConversations, aiMessages, aiModels, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteComments, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, spaceItemExtractions, spaceItemSegments, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0067_snapshot.json";
+const SNAPSHOT_FILE = "meta/0068_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -5478,5 +5478,129 @@ describe("ai-chat migration", () => {
     await pool.query(`delete from users where id = $1`, [reader]);
     for (const id of [lostNote, lostItem, remaining]) expect(await rowsOf(id), id).toEqual([0, 0, 0]);
     expect(await noteExists(kept)).toBe(true);
+  });
+});
+
+describe("0068_anonymous-history", () => {
+  const TAG = "0068_anonymous-history";
+  const PREV_TAG = "0067_ai-chat";
+  const HISTORY = [
+    ["note_ai_edits", noteAiEdits, "note_ai_edits_user_id_users_id_fk", "user_id"],
+    ["note_reference_events", noteReferenceEvents, "note_reference_events_user_id_users_id_fk", "user_id"],
+    ["note_comments", noteComments, "note_comments_author_id_users_id_fk", "author_id"],
+  ] as const;
+
+  // A new FK into users needs a decision on what deleting an account does to that row: add it here with that decision.
+  it("every foreign key into users, with what deleting the account does to the row", async () => {
+    const { pool } = await freshDb();
+    const { rows } = await pool.query(
+      `select c.conrelid::regclass::text as tbl, a.attname as col, c.confdeltype
+         from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+        where c.contype = 'f' and c.confrelid = 'public.users'::regclass
+        order by c.conrelid::regclass::text collate "C", a.attname::text collate "C"`,
+    );
+    expect(rows).toEqual([
+      { tbl: "agent_notification_reads", col: "user_id", confdeltype: "c" },
+      { tbl: "ai_conversations", col: "user_id", confdeltype: "c" },
+      { tbl: "api_tokens", col: "user_id", confdeltype: "c" },
+      { tbl: "comment_notified", col: "user_id", confdeltype: "c" },
+      { tbl: "folders", col: "created_by", confdeltype: "n" },
+      { tbl: "folders", col: "owner_id", confdeltype: "c" },
+      { tbl: "group_members", col: "user_id", confdeltype: "c" },
+      { tbl: "groups", col: "created_by", confdeltype: "n" },
+      { tbl: "handle_renames", col: "user_id", confdeltype: "c" },
+      { tbl: "note_ai_edits", col: "user_id", confdeltype: "n" },
+      { tbl: "note_comment_mentions", col: "user_id", confdeltype: "c" },
+      { tbl: "note_comment_reads", col: "user_id", confdeltype: "c" },
+      { tbl: "note_comments", col: "author_id", confdeltype: "n" },
+      { tbl: "note_favorites", col: "user_id", confdeltype: "c" },
+      { tbl: "note_reference_events", col: "user_id", confdeltype: "n" },
+      { tbl: "note_references", col: "added_by", confdeltype: "n" },
+      { tbl: "note_shares", col: "user_id", confdeltype: "c" },
+      { tbl: "notes", col: "deleted_by", confdeltype: "n" },
+      { tbl: "notes", col: "last_edited_by", confdeltype: "n" },
+      { tbl: "notes", col: "owner_id", confdeltype: "r" },
+      { tbl: "notification_seen", col: "user_id", confdeltype: "c" },
+      { tbl: "notifications", col: "actor_id", confdeltype: "c" },
+      { tbl: "notifications", col: "user_id", confdeltype: "c" },
+      { tbl: "oauth_codes", col: "user_id", confdeltype: "c" },
+      { tbl: "one_time_links", col: "created_by_id", confdeltype: "n" },
+      { tbl: "one_time_links", col: "target_user_id", confdeltype: "c" },
+      { tbl: "one_time_links", col: "used_by_id", confdeltype: "n" },
+      { tbl: "personal_ai_actions", col: "user_id", confdeltype: "c" },
+      { tbl: "push_subscriptions", col: "user_id", confdeltype: "c" },
+      { tbl: "sessions", col: "user_id", confdeltype: "c" },
+      { tbl: "site_limit_changes", col: "actor_user_id", confdeltype: "n" },
+      { tbl: "space_items", col: "created_by", confdeltype: "n" },
+      { tbl: "space_items", col: "owner_id", confdeltype: "r" },
+      { tbl: "tags", col: "created_by", confdeltype: "n" },
+      { tbl: "tags", col: "owner_id", confdeltype: "c" },
+      { tbl: "transfer_bases", col: "user_id", confdeltype: "c" },
+      { tbl: "transfer_creates", col: "user_id", confdeltype: "c" },
+      { tbl: "uploads", col: "charged_to_id", confdeltype: "n" },
+      { tbl: "uploads", col: "uploader_id", confdeltype: "n" },
+      { tbl: "user_avatars", col: "user_id", confdeltype: "c" },
+      { tbl: "user_identities", col: "user_id", confdeltype: "c" },
+    ]);
+    for (const [table, , , column] of HISTORY) {
+      const { rows: [col] } = await pool.query(
+        `select is_nullable from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name = $2`,
+        [table, column],
+      );
+      expect(col, `${table}.${column}`).toEqual({ is_nullable: "YES" });
+    }
+  });
+
+  it("schema.ts and the latest snapshot agree: the three author columns are nullable and SET NULL", () => {
+    for (const [table, decl, fkName, column] of HISTORY) {
+      const snap = snapshotLatest.tables[`public.${table}`]!;
+      expect(snap.foreignKeys![fkName]!.onDelete, fkName).toBe("set null");
+      expect(snap.columns![column]!.notNull, `${table}.${column}`).toBe(false);
+      const cfg = getTableConfig(decl);
+      expect(cfg.foreignKeys.find(f => f.getName() === fkName)!.onDelete, fkName).toBe("set null");
+      expect(cfg.columns.find(c => c.name === column)!.notNull, `${table}.${column}`).toBe(false);
+    }
+  });
+
+  it("on a populated database, the rows keep their author until the account is deleted, then survive without one", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const addUser = async (name: string): Promise<string> =>
+      (await pool.query(`insert into users (email, handle, display_name) values ($1, $2, $2) returning id`, [`${name}-${randomUUID()}@example.com`, name])).rows[0].id;
+    const alice = await addUser("alice");
+    const bob = await addUser("bob");
+    const carol = await addUser("carol");
+    const note = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    const target = (await pool.query(`insert into notes (owner_id) values ($1) returning id`, [alice])).rows[0].id as string;
+    const comment = (await pool.query(`insert into note_comments (note_id, author_id, body) values ($1, $2, 'hello') returning id`, [note, bob])).rows[0].id as string;
+    const edit = (await pool.query(`insert into note_ai_edits (note_id, user_id, agent_label, op) values ($1, $2, 'claude', 'replace_all') returning id`, [note, bob])).rows[0].id as string;
+    const revert = (await pool.query(`insert into note_ai_edits (note_id, user_id, op, revert_of) values ($1, $2, 'revert', $3) returning id`, [note, carol, edit])).rows[0].id as string;
+    const event = (await pool.query(
+      `insert into note_reference_events (note_id, user_id, action, source, target_kind, target_id) values ($1, $2, 'remove', 'web', 'note', $3) returning id`,
+      [note, bob, target],
+    )).rows[0].id as string;
+    const state = async () => ({
+      comment: (await pool.query(`select author_id, body from note_comments where id = $1`, [comment])).rows,
+      edit: (await pool.query(`select user_id, agent_label from note_ai_edits where id = $1`, [edit])).rows,
+      revert: (await pool.query(`select user_id, revert_of from note_ai_edits where id = $1`, [revert])).rows,
+      event: (await pool.query(`select user_id, target_id from note_reference_events where id = $1`, [event])).rows,
+    });
+
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(await state()).toEqual({
+      comment: [{ author_id: bob, body: "hello" }],
+      edit: [{ user_id: bob, agent_label: "claude" }],
+      revert: [{ user_id: carol, revert_of: edit }],
+      event: [{ user_id: bob, target_id: target }],
+    });
+
+    await pool.query(`delete from users where id = $1`, [bob]);
+    expect(await state()).toEqual({
+      comment: [{ author_id: null, body: "hello" }],
+      edit: [{ user_id: null, agent_label: "claude" }],
+      revert: [{ user_id: carol, revert_of: edit }],
+      event: [{ user_id: null, target_id: target }],
+    });
   });
 });

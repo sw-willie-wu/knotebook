@@ -1,3 +1,4 @@
+import "@/i18n/trash-strings";
 // Deliberate: TrashPreviewPage must not rely on NoteEditor being loaded for BlockNote styles.
 import "@blocknote/mantine/style.css";
 import { useMemo, useState } from "react";

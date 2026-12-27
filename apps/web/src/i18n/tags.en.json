@@ -30,7 +30,31 @@
       "deleteTitle": "Delete tag \"{{name}}\"?",
       "deleteDescription_one": "It is removed from {{count}} note, and from notes in the trash too. The notes themselves aren't changed.",
       "deleteDescription_other": "It is removed from {{count}} notes, and from notes in the trash too. The notes themselves aren't changed."
-    }
+    },
+    "colors": {
+      "blue": "Blue",
+      "green": "Green",
+      "orange": "Orange",
+      "purple": "Purple",
+      "pink": "Pink",
+      "red": "Red",
+      "yellow": "Yellow",
+      "brown": "Brown",
+      "gray": "Gray"
+    },
+    "suggestions": {
+      "todo": "To do",
+      "reference": "Reference",
+      "meeting": "Meeting notes",
+      "decision": "Decision",
+      "idea": "Idea",
+      "draft": "Draft",
+      "important": "Important",
+      "archive": "Archive"
+    },
+    "inputLabel": "Tag name",
+    "nameInvalid": "Tag names must be 1 to 40 characters.",
+    "remove": "Remove tag {{name}}"
   },
   "tagSearch": {
     "removeToken": "Remove tag filter {{name}}",

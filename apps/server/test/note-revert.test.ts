@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import * as Y from "yjs";
-import { SESSION_COOKIE, YDOC_FRAGMENT, topLevelBlocks } from "@knotebook/shared";
+import { SESSION_COOKIE, YDOC_FRAGMENT, topLevelBlocks, type NoteEditDto } from "@knotebook/shared";
 import { apiTokens, noteAiEdits } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { EditingTestHooks } from "../src/notes/editing/apply.js";
@@ -390,7 +390,7 @@ describe("revert", () => {
     expect(after[1].agentLabel).toBe("mcp"); // Bearer row: token deleted -> falls back to the snapshot
     // The handle can't be hardcoded as `"a"` (that is the email local part, not the handle): `ctx.createUser` passes no handle, so the
     // column takes the DB default `'user-' || substr(gen_random_uuid()::text, 1, 8)`, different every time, so read the real value. Not `expect.any(String)` either: this cell guards that the signature points at this
-    // editor; if DTO assembly drops `innerJoin(users)`, `byHandle` would be an empty string, which a real-value comparison catches and `expect.any(String)` would miss.
+    // editor; if DTO assembly drops the join to `users`, `byHandle` would be an empty string, which a real-value comparison catches and `expect.any(String)` would miss.
     // `bearer(s.token)` can't be used here: `s.token` was deleted a few lines up, so the lookup would miss and return 401.
     const ownerHandle = (await s.ctx.app.inject({ method: "GET", url: `/api/notes/${s.note.id}`, headers: bearer(t2) })).json().ownerHandle;
     expect(after[0].byHandle).toBe(ownerHandle);
@@ -473,5 +473,40 @@ describe("revert", () => {
     expect((await get(s.token, "00000000-0000-4000-8000-000000000000")).statusCode).toBe(404);
     expect((await get(s.token)).statusCode).toBe(200);
     expect((await get(s.token)).statusCode).toBe(429);
+  });
+});
+
+describe("an AI edit whose author's account was deleted", () => {
+  it("is listed with an empty handle and no avatar and can be reverted; the revert row stays listed when its author is gone as well", async () => {
+    const s = await setup();
+    const listAll = async () =>
+      (await s.ctx.app.inject({ method: "GET", url: `/api/notes/${s.note.id}/edits`, headers: bearer(s.token) })).json().edits as NoteEditDto[];
+    const a = (await s.content()).outline[1];
+    expect((await s.post({ op: "replace_section", section_id: a.sectionId, markdown: "# A\n\nAI 版", if_match: a.fingerprint })).statusCode).toBe(201);
+    expect((await s.post({ op: "append", markdown: "尾巴" })).statusCode).toBe(201);
+    // The deletion flow empties `user_id` (ON DELETE SET NULL); set directly so this doesn't depend on that flow.
+    await s.ctx.db.update(noteAiEdits).set({ userId: null }).where(eq(noteAiEdits.noteId, s.note.id));
+
+    let edits = await listAll();
+    expect(edits.map(e => [e.op, e.byHandle, e.avatar, e.agentLabel, e.revertable])).toEqual([
+      ["append", "", null, "mcp", true],
+      ["replace_section", "", null, "mcp", true],
+    ]);
+
+    const rv = await s.revert(edits[0]!.id);
+    expect(rv.statusCode, rv.body).toBe(201);
+    const ownerHandle = (await s.ctx.app.inject({ method: "GET", url: `/api/notes/${s.note.id}`, headers: bearer(s.token) })).json().ownerHandle as string;
+    edits = await listAll();
+    expect(edits.map(e => [e.op, e.byHandle])).toEqual([["revert", ownerHandle], ["append", ""], ["replace_section", ""]]);
+    expect(edits[1]!.revertedAt).not.toBeNull();
+
+    await s.ctx.db.update(noteAiEdits).set({ userId: null }).where(eq(noteAiEdits.id, edits[0]!.id));
+    edits = await listAll();
+    expect(edits.map(e => [e.op, e.byHandle, e.revertOf])).toEqual([["revert", "", edits[1]!.id], ["append", "", null], ["replace_section", "", null]]);
+
+    expect((await s.revert(edits[2]!.id)).statusCode).toBe(201);
+    await waitFor("provider 收到還原", 3_000, () => docText(s.client.doc).includes("第一段"));
+    expect(docText(s.client.doc)).not.toContain("AI 版");
+    expect((await s.ctx.db.select().from(noteAiEdits).where(eq(noteAiEdits.noteId, s.note.id))).map(r => r.op).sort()).toEqual(["append", "replace_section", "revert", "revert"]);
   });
 });

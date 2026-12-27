@@ -145,9 +145,9 @@ describe("SidebarTabList", () => {
     }
   });
 
-  it("header actions: all six tabs declare select; the favorites tab has select only (no add)", () => {
+  it("header actions: every tab, chat included, declares select; the favorites tab has select only (no add)", () => {
     expect(tabSpec("favorites").actions).toEqual(["selectMode"]);
-    for (const id of TAB_IDS) expect(tabSpec(id).actions).toContain("selectMode");
+    for (const id of [...TAB_IDS, "chat"] as const) expect(tabSpec(id).actions).toContain("selectMode");
   });
 
   it("header actions: only My notes and Groups carry the tag filter, ahead of select", () => {
@@ -224,8 +224,8 @@ describe("SidebarTabList", () => {
     expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[0]]);
   });
 
-  it("header actions: the chat tab has only the new-chat action", () => {
-    expect(tabSpec("chat").actions).toEqual(["newChat"]);
+  it("header actions: the chat tab has select, then new chat", () => {
+    expect(tabSpec("chat").actions).toEqual(["selectMode", "newChat"]);
     expect(tabSpec("chat").labelKey).toBe("sidebar.chat");
   });
 

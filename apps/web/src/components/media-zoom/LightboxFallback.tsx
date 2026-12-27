@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useEffect, useRef, type JSX, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";

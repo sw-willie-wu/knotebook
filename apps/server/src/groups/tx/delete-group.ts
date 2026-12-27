@@ -10,7 +10,7 @@
  */
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";
-import { folders, groupMembers, groupRoles, groups, noteReferenceEvents, noteReferences, notes, spaceItems, uploads } from "../../db/schema.js";
+import { folders, groupMembers, groupRoles, groups, notes, spaceItems, uploads } from "../../db/schema.js";
 import { normalizeFolderNameLoose } from "../../folders/names.js";
 import { lockFolderSpacesInTx } from "../../folders/tx/lock.js";
 import { createSystemTopFolderInTx } from "../../folders/tx/system-top.js";
@@ -21,7 +21,7 @@ import { recordRedirectsInTx } from "../../notes/tx/redirects.js";
 import { resetNoteVersionsInTx } from "../../notes/tx/versions.js";
 import { writeSlugInTx } from "../../notes/tx/write-slug.js";
 import { moveGroupTagsToPersonalInTx } from "../../tags/tx/space-change.js";
-import { findSpaceLinkInTx } from "../../space-items/tx/links.js";
+import { mergeAndMoveSpaceItemsInTx } from "../../space-items/tx/transfer.js";
 import { sumSpaceFileBytesSql, sumUploadSizeSql } from "../../storage/space.js";
 import { assertSpaceRoomInTx, lockSpaceInTx } from "../../storage/tx/quota.js";
 import { GROUP_NOT_FOUND_MESSAGE, NOT_ADMIN_MESSAGE, lockGroup } from "../queries.js";
@@ -37,31 +37,6 @@ export interface TransferGroupInput {
 
 async function lockGroupItemsInTx(tx: Tx, groupId: string): Promise<void> {
   await tx.select({ id: spaceItems.id }).from(spaceItems).where(eq(spaceItems.groupId, groupId)).orderBy(asc(spaceItems.id)).for("update");
-}
-
-/** The caller holds the group row FOR UPDATE and the recipient's space lock; the recipient's links are only read through `findSpaceLinkInTx`, a transfer never creates one. */
-async function mergeAndMoveSpaceItemsInTx(tx: Tx, groupId: string, recipientId: string): Promise<void> {
-  const groupLinks = await tx
-    .select({ id: spaceItems.id, url: spaceItems.url })
-    .from(spaceItems)
-    .where(and(eq(spaceItems.groupId, groupId), eq(spaceItems.kind, "link")))
-    .orderBy(asc(spaceItems.id));
-  for (const g of groupLinks) {
-    const r = await findSpaceLinkInTx(tx, { kind: "user", id: recipientId }, g.url!);
-    if (!r) continue;
-    // A note holding both keeps the earlier row; equal timestamps fall back to id so exactly one survives.
-    await tx.execute(sql`
-      delete from ${noteReferences} x using ${noteReferences} y
-      where x.note_id = y.note_id
-        and ((x.target_item_id = ${g.id} and y.target_item_id = ${r.id}) or (x.target_item_id = ${r.id} and y.target_item_id = ${g.id}))
-        and (x.added_at, x.id) > (y.added_at, y.id)`);
-    await tx.update(noteReferences).set({ targetItemId: r.id }).where(eq(noteReferences.targetItemId, g.id));
-    // Reference rows before event rows, the order a revert and a note purge (`deleteNotesInTx`) lock them in; the reverse can deadlock
-    // with a revert or a purge of a note already moved out of this group, neither of which takes the group lock.
-    await tx.update(noteReferenceEvents).set({ targetId: r.id }).where(and(eq(noteReferenceEvents.targetId, g.id), eq(noteReferenceEvents.targetKind, "link")));
-    await tx.delete(spaceItems).where(eq(spaceItems.id, g.id));
-  }
-  await tx.update(spaceItems).set({ ownerId: recipientId, groupId: null }).where(eq(spaceItems.groupId, groupId));
 }
 
 export interface GroupDeletionResult {
@@ -119,7 +94,7 @@ export async function transferGroupInTx(tx: Tx, input: TransferGroupInput, hook?
   await assertSpaceRoomInTx(tx, recipient, incoming, spaceOpts);
   // `assertSpaceRoomInTx` only locks when something is incoming.
   if (!(incoming > 0)) await lockSpaceInTx(tx, recipient, spaceOpts);
-  await mergeAndMoveSpaceItemsInTx(tx, input.groupId, recipient.id);
+  await mergeAndMoveSpaceItemsInTx(tx, { groupId: input.groupId }, recipient.id);
 
   // By group predicate, before group_id changes; the group's tag rows are removed with the group below.
   await moveGroupTagsToPersonalInTx(tx, { groupId: input.groupId, ownerId: input.transferTo, createdBy: input.by });

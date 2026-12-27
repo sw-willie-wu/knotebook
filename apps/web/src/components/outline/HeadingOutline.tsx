@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Pin, X } from "@/components/ui/icons";

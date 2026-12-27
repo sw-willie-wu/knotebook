@@ -240,16 +240,6 @@ export function ChevronsRight(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Adapted from lucide `arrow-up` (ISC). */
-export function ArrowUp(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg data-icon="arrow-up" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <path d="m5 12 7-7 7 7" />
-      <path d="M12 19V5" />
-    </svg>
-  );
-}
-
 /** Adapted from lucide `arrow-down` (ISC). */
 export function ArrowDown(props: SVGProps<SVGSVGElement>) {
   return (

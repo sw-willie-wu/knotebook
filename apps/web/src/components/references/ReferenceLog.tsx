@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { ReferenceEventDto } from "@knotebook/shared";
 import { useReferenceEvents } from "@/api/references";
 import { Avatar } from "@/components/Avatar";
+import { actorName } from "@/components/comments/comment-format";
 import { Button } from "@/components/ui/button";
 import { useReferences } from "@/lib/references-context";
 import i18n from "@/i18n";
@@ -16,10 +17,10 @@ function targetText(t: (key: string) => string, event: ReferenceEventDto): strin
 
 function EventRow({ event }: { event: ReferenceEventDto }) {
   const { t } = useTranslation();
-  const who = event.agentLabel === null ? event.byHandle : `${event.byHandle} (${event.agentLabel})`;
+  const who = actorName(event.byHandle, event.agentLabel, t("references.log.deletedAccount"));
   return (
     <li data-testid={`reference-event-${event.id}`} className="flex items-start gap-2 rounded-md border border-border p-2">
-      <Avatar name={event.byHandle} avatar={event.avatar} size={24} />
+      <Avatar name={event.byHandle || who} avatar={event.avatar} size={24} />
       <div className="min-w-0 flex-1 space-y-0.5">
         {/* handle and agent name are external strings: bidi-isolate */}
         <p dir="ltr" className="truncate text-sm [unicode-bidi:isolate]" data-testid="reference-event-who">

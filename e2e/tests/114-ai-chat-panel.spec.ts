@@ -44,6 +44,18 @@ const panelHeading = (page: Page) => chatPanel(page).getByRole("heading", { leve
 const panelInput = (page: Page) => chatPanel(page).getByRole("textbox", { name: "Ask a question…", exact: true });
 const referencesPanel = (page: Page) => page.getByRole("complementary", { name: "References", exact: true });
 
+// The conversation page's top bar: the title field, then the one ⋮ button whose menu holds References (N) and Delete conversation.
+const chatMore = (page: Page) =>
+  page
+    .locator("header")
+    .filter({ has: page.getByRole("textbox", { name: "Conversation title", exact: true }) })
+    .getByRole("button", { name: "More", exact: true });
+
+async function chooseFromChatMenu(page: Page, name: string): Promise<void> {
+  await chatMore(page).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 async function referenceCount(page: Page, id: string): Promise<number> {
   const res = await page.request.get(`/api/ai/chat/conversations/${id}/references`);
   expect(res.status(), await res.text()).toBe(200);
@@ -172,8 +184,7 @@ test("Chat in a note's corner lists the note's conversations; New chat starts on
   await panel.getByRole("button", { name: "Open as page", exact: true }).click();
   await page.waitForURL((url) => /^\/chat\/[0-9a-f-]{36}$/.test(url.pathname));
   conversation = new URL(page.url()).pathname.split("/")[2]!;
-  const toggle = page.getByRole("button", { name: "References (1)", exact: true });
-  await toggle.click();
+  await chooseFromChatMenu(page, "References (1)");
   await expect(referencesPanel(page).getByText(A_TITLE, { exact: true })).toBeVisible();
   expect(await referenceCount(page, conversation)).toBe(1);
 });

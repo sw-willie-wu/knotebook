@@ -9,6 +9,8 @@ import { stubLayoutTier } from "@/test/layout-tier";
 import { REF_GROUP, REF_NOTE, json } from "@/test/reference-fixtures";
 import { __resetCollapseStateForTests } from "./collapse-state";
 import { ReferencesPanel } from "./ReferencesPanel";
+import { LibraryPickerDialog } from "./ReferencePickers";
+import { useAddReferences } from "@/api/references";
 
 const fileItem = (id: string, fileName: string) => ({ id, kind: "file" as const, fileName, mime: "application/pdf", size: 2048, createdAt: "2026-01-01T00:00:00Z", createdByHandle: "alice", canDelete: true });
 const linkItem = (id: string, url: string, title: string | null) => ({ id, kind: "link" as const, url, title, createdAt: "2026-01-01T00:00:00Z", createdByHandle: "alice", canDelete: true });
@@ -296,5 +298,64 @@ describe("reference pickers", () => {
     expect(itemRequests).toBe(2);
     fireEvent.click(await within(dialog).findByRole("button", { name: "載入更多" }));
     await waitFor(() => expect(itemRequests).toBe(3));
+  });
+});
+
+describe("library picker with a kind switch", () => {
+  function renderPicker(props: { kindSwitch?: boolean; post?: () => Promise<Response> } = {}) {
+    const fetchMock = stub({ references: [], candidates: [], files: [fileItem("f1", "plan.pdf")], links: [linkItem("l1", "https://example.com/", "Example")], post: props.post });
+    const owner = { useAdd: () => useAddReferences(REF_NOTE) };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <LibraryPickerDialog kind="file" space={{ kind: "group", groupId: REF_GROUP }} owner={owner} addedItemIds={new Set()} onClose={() => {}} kindSwitch={props.kindSwitch} />
+      </QueryClientProvider>,
+    );
+    return fetchMock;
+  }
+
+  it("shows no switch unless asked for", async () => {
+    renderPicker();
+    await screen.findByText("plan.pdf");
+    expect(screen.queryByRole("button", { name: "外部連結" })).toBeNull();
+  });
+
+  it("switching lists the other kind, retitles the dialog and drops the picks", async () => {
+    const fetchMock = renderPicker({ kindSwitch: true });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("plan.pdf");
+    expect(within(dialog).getByRole("button", { name: "檔案" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "zzz" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /plan\.pdf/ }));
+    expect(within(dialog).getByRole("button", { name: "加入（1）" })).toBeEnabled();
+
+    const linkSwitch = within(dialog).getByRole("button", { name: "外部連結" });
+    linkSwitch.focus();
+    fireEvent.click(linkSwitch);
+    await within(dialog).findByText("Example");
+    expect(screen.getByRole("dialog", { name: "從空間資料庫選取連結" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("searchbox")).toHaveValue("");
+    expect(linkSwitch).toHaveFocus();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("kind=link") && String(u).includes("q="))).toBe(false);
+    expect(within(dialog).queryByText("plan.pdf")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "外部連結" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByRole("button", { name: "加入（0）" })).toBeDisabled();
+    expect(within(dialog).getByRole("checkbox", { name: /Example/ })).not.toBeChecked();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("kind=link"))).toBe(true);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "檔案" }));
+    await within(dialog).findByText("plan.pdf");
+    expect(within(dialog).getByRole("checkbox", { name: /plan\.pdf/ })).not.toBeChecked();
+  });
+
+  it("switching clears a shown error", async () => {
+    renderPicker({ kindSwitch: true, post: () => json({ error: { code: "not_found", message: "Not found" } }, 404) });
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText("plan.pdf");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /plan\.pdf/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "加入（1）" }));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "外部連結" }));
+    await within(dialog).findByText("Example");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 });

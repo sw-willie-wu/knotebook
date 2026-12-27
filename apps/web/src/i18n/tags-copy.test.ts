@@ -62,6 +62,9 @@ describe("tags lazy bundle", () => {
       "src/components/sidebar/TagSearchController.tsx",
       "src/components/sidebar/TagResultsExtras.tsx",
       "src/components/sidebar/TagHashList.tsx",
+      "src/components/tags/TagCombobox.tsx",
+      "src/components/tags/TagPill.tsx",
+      "src/lib/tag-suggestions.ts",
     ]) {
       expect(readFileSync(`${process.cwd()}/${path}`, "utf8"), path).toMatch(/import\s+["']@\/i18n\/tags-strings["']/);
     }

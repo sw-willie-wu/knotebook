@@ -1,3 +1,4 @@
+import "@/i18n/account-strings";
 import { useTranslation } from "react-i18next";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { formatBytes, type StorageUsageDto } from "@knotebook/shared";
