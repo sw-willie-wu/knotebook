@@ -72,7 +72,7 @@ The body is the file, as stored.
 
 - `X-Knotebook-Mime` is the type the server stored for the file, which can carry parameters (`text/plain; charset=utf-8`). Compare it without them.
 - `ocr` is `auto` (recognise pages that have no text, if you can) or `off`.
-- The server doesn't send a file larger than the site's **Largest file to extract** limit: it marks it **Failed** (`too_large`) itself.
+- The server doesn't send a file larger than the site's **Largest file to extract** limit: it marks it **Failed** (`too_large`) itself. That limit is at most 16 MiB (16 777 216 bytes).
 - `max_pages`, `max_chars` and `timeout_ms` are the site's limits (see [Site limits for extraction](./self-hosting.md#site-limits-for-extraction)). `max_chars` counts UTF-16 code units over all the text you return; the server doesn't cut text that goes over it. `timeout_ms` is how long you may take. The bundled extractor applies `max_pages` to PDF pages and PowerPoint slides only, not to Word sections, sheets or text files.
 - The server waits for `timeout_ms` plus 10 seconds, then gives up. Stop in time and return what you have, with `truncated.reason` `time`.
 
