@@ -81,10 +81,12 @@ function ConversationRow({
 const SelectableConversationRow = memo(function SelectableConversationRow({
   conversation,
   checked,
+  running,
   onToggle,
 }: {
   conversation: ChatConversationSummaryDto;
   checked: boolean;
+  running: boolean;
   onToggle: (key: string, shiftKey: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -110,7 +112,11 @@ const SelectableConversationRow = memo(function SelectableConversationRow({
           <span className="block truncate" dir="auto">
             {title}
           </span>
-          <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">{relativeTime(conversation.updatedAt, i18n.language)}</span>
+          <span className="mt-0.5 flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
+            {running && <span data-chat-running="" aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse" />}
+            <span className="truncate">{relativeTime(conversation.updatedAt, i18n.language)}</span>
+            {running && <span className="sr-only">{t("chat.sidebar.answering")}</span>}
+          </span>
         </span>
       </label>
     </li>
@@ -267,6 +273,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
               key={conversation.id}
               conversation={conversation}
               checked={selection.keys.has(conversationSelectionKey(conversation.id))}
+              running={conversation.id === runningId}
               onToggle={toggleRow}
             />
           ))}

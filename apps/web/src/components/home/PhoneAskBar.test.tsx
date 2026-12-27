@@ -541,6 +541,8 @@ describe("PhoneAskBar: a tap before the chat code has loaded", () => {
     // Outside act, so the code is in but React hasn't rendered the box yet when the tap comes.
     chunk.resolve(loaded);
     for (let i = 0; i < 10; i++) await Promise.resolve();
+    // The box's file input: absent, so the box really hasn't rendered yet.
+    expect(document.querySelector('input[type="file"]')).toBeNull();
     const focused = focusAtEndOfTap(pill());
     // Not the hidden hand-off field, which has the same name.
     expect(focused?.closest("[data-phone-ask]")).not.toBeNull();
