@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatConversationDto, ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import "@/i18n/chat-strings";
+import { SplitViewContext } from "@/components/split/split-view-context";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { NoteNavigationContext } from "@/lib/note-navigation-context";
 import { useConversationsQuery, type ChatStreamEvent, type streamChatQuestion } from "./chat-api";
 import { ConversationView } from "./ConversationView";
 import { createChatStore } from "./store";
@@ -91,7 +93,9 @@ function Row() {
 
 type Placement = "page" | "panel";
 
-function setup(o: { views?: Placement[]; listCached?: boolean; row?: boolean; queryClient?: QueryClient; strict?: boolean } = {}) {
+function setup(
+  o: { views?: Placement[]; listCached?: boolean; row?: boolean; queryClient?: QueryClient; strict?: boolean; secondShown?: boolean; side?: "first" | "second" } = {},
+) {
   const queryClient = o.queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (o.listCached ?? true) {
     queryClient.setQueryData(chatKeys.conversations(USER), [{ id: CID, title: "Q", updatedAt: "2026-01-01T00:00:00.000Z", unread: listUnread }]);
@@ -108,15 +112,27 @@ function setup(o: { views?: Placement[]; listCached?: boolean; row?: boolean; qu
   const holder = createChatHolder(USER);
   holder.store = store;
   holder.abortRunning = () => store.abortRunning();
+  // Set: the views are a panel in the compare view (the second note's unless `side` says), with the second note shown or hidden for lack of room.
+  let secondShown = o.secondShown;
+  const inSecond = (node: ReactNode) =>
+    secondShown === undefined ? (
+      node
+    ) : (
+      <SplitViewContext.Provider value={{ secondShown, activeSide: "first" }}>
+        <NoteNavigationContext.Provider value={o.side ?? "second"}>{node}</NoteNavigationContext.Provider>
+      </SplitViewContext.Provider>
+    );
   const ui = (views: Placement[]) => (
     <MemoryRouter initialEntries={[`/chat/${CID}`]}>
       <QueryClientProvider client={queryClient}>
         <ChatHolderContext.Provider value={holder}>
-          {views.map((placement) => (
-            <div key={placement}>
-              <ConversationView conversationId={CID} placement={placement} status={STATUS} />
-            </div>
-          ))}
+          {inSecond(
+            views.map((placement) => (
+              <div key={placement}>
+                <ConversationView conversationId={CID} placement={placement} status={STATUS} />
+              </div>
+            )),
+          )}
           {(o.row ?? true) && <Row />}
         </ChatHolderContext.Provider>
       </QueryClientProvider>
@@ -124,13 +140,21 @@ function setup(o: { views?: Placement[]; listCached?: boolean; row?: boolean; qu
   );
   const wrap = (views: Placement[]) => (o.strict ? <StrictMode>{ui(views)}</StrictMode> : ui(views));
   const view = render(wrap(o.views ?? ["page"]));
-  const show = (views: Placement[]) => view.rerender(wrap(views));
+  let shownViews = o.views ?? ["page"];
+  const show = (views: Placement[]) => {
+    shownViews = views;
+    view.rerender(wrap(views));
+  };
+  const showSecond = (shown: boolean) => {
+    secondShown = shown;
+    view.rerender(wrap(shownViews));
+  };
   const emit = async (...events: ChatStreamEvent[]) => {
     await act(async () => {
       for (const e of events) calls[calls.length - 1]!.emit(e);
     });
   };
-  return { store, queryClient, show, emit, calls };
+  return { store, queryClient, show, showSecond, emit, calls };
 }
 
 async function setVisibility(next: DocumentVisibilityState) {
@@ -393,5 +417,40 @@ describe("marking read: an answer asked here", () => {
     expect(reads).toEqual([]);
     await setVisibility("visible");
     await waitFor(() => expect(reads).toEqual([A1]));
+  });
+});
+
+describe("marking read: the second note of the compare view hidden for lack of room", () => {
+  it("its chat panel isn't on screen: nothing is sent and the row shows unread until the note shows again", async () => {
+    const v = setup({ views: ["panel"], secondShown: false });
+    await screen.findByText("First answer");
+    await quiet();
+    expect(reads).toEqual([]);
+    expect(v.store.getSnapshot().onScreen).toEqual({});
+    expect(row()).toBe("unread");
+    v.showSecond(true);
+    await waitFor(() => expect(reads).toEqual([A1]));
+  });
+
+  it("the first note's chat panel still counts as on screen", async () => {
+    setup({ views: ["panel"], secondShown: false, side: "first" });
+    await waitFor(() => expect(reads).toEqual([A1]));
+    expect(row()).toBe("read");
+  });
+
+  it("an answer asked there that ends while the note is hidden isn't marked read", async () => {
+    server = { id: CID, title: "Q", messages: [] };
+    listUnread = false;
+    const v = setup({ views: ["panel"], secondShown: true });
+    await ask("Why?");
+    await v.emit({ type: "conversation", data: { id: CID, title: "Why?", userMessageId: U1 } });
+    v.showSecond(false);
+    server = { ...server, messages: [message(U1, "user", "Why?"), message(A1, "assistant", "Because")] };
+    listUnread = true;
+    await v.emit({ type: "end", data: { status: "complete", messageId: A1 } });
+    await screen.findByText("Because");
+    await waitFor(() => expect(row()).toBe("unread"));
+    await quiet();
+    expect(reads).toEqual([]);
   });
 });
