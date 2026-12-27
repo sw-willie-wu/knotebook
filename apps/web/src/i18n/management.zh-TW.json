@@ -956,7 +956,8 @@
           "save": "儲存",
           "saving": "上傳中…",
           "unreadable": "無法讀取這張圖。支援 PNG、JPEG、WebP。",
-          "uploadFailed": "上傳失敗，請再試一次。"
+          "uploadFailed": "上傳失敗，請再試一次。",
+          "refusedTooLarge": "圖片太大，無法上傳到這裡，請換一張較小的。"
         }
       },
       "displayName": {

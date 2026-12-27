@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { formatBytes, type AvatarCandidateDto, type AvatarCropUpload } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { AVATARS_QUERY_KEY } from "@/api/avatars";
-import { AUTH_CONFIG_QUERY_KEY } from "@/api/authConfig";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import * as encode from "@/avatars/encode";
 import { configureFiller, enqueueFill, resetFiller } from "@/avatars/display-filler";
@@ -17,8 +16,6 @@ vi.mock("@/avatars/encode", () => ({
   renderDisplay: vi.fn(),
 }));
 
-// Not the avatar limit, so a message that used the site's upload limit would show.
-const SITE_UPLOAD_LIMIT = 1_048_576;
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 function candidate(over: Partial<AvatarCandidateDto> = {}): AvatarCandidateDto {
@@ -82,7 +79,6 @@ function setup(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const call = { method: (init?.method ?? "GET").toUpperCase(), url: String(input), body: init?.body };
-      if (call.url === "/api/auth/config") return json(200, { providers: [], maxUploadBytes: SITE_UPLOAD_LIMIT });
       calls.push(call);
       return respond(call);
     }),
@@ -94,7 +90,6 @@ function setup(
   URL.revokeObjectURL = revokeObjectURL;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(AVATARS_QUERY_KEY, { candidates: [], auto: false, refreshable: [] });
-  queryClient.setQueryData(AUTH_CONFIG_QUERY_KEY, { providers: [], maxUploadBytes: SITE_UPLOAD_LIMIT });
   const onOpenChange = vi.fn();
   const onSaved = vi.fn();
   const tree = (open: boolean, current = source) => (
@@ -579,9 +574,9 @@ describe("AvatarCropDialog", () => {
     const failure = (status: number, code: string, extra: Record<string, unknown> = {}) => () =>
       json(status, { error: { code, message: "SERVER WORDING THAT MUST NOT BE USED" }, ...extra });
 
-    it("413: names the fixed 10 MB limit, not the site's upload limit; doesn't rely on message", async () => {
+    it("413: says the image is too large, without naming a limit; doesn't rely on message", async () => {
       const { dialog, onOpenChange } = await saveWith(failure(413, "anything_at_all"));
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent("The image is larger than the 10 MB limit.");
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("The image is too large to upload here. Choose a smaller one.");
       expect(onOpenChange).not.toHaveBeenCalled();
       expect(saveButton(dialog)).toBeEnabled();
     });
@@ -696,7 +691,7 @@ describe("AvatarCropDialog", () => {
       const dialog = await screen.findByRole("dialog", { name: "調整頭貼" });
       await loadImage(dialog);
       fireEvent.click(within(dialog).getByRole("button", { name: "儲存" }));
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent("圖片超過 10 MB 上限。");
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("圖片太大，無法上傳到這裡，請換一張較小的。");
       expect(ctx.calls.length).toBeGreaterThan(0);
     });
   });

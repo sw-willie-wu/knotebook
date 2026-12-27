@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { formatBytes, MAX_AVATAR_ORIGINAL_BYTES, type AvatarCandidateDto, type AvatarCropUpload } from "@knotebook/shared";
+import type { AvatarCandidateDto, AvatarCropUpload } from "@knotebook/shared";
 import { AVATARS_QUERY_KEY, fetchAvatarOriginal, useUpdateAvatarDisplay, useUploadAvatar } from "@/api/avatars";
 import { ApiFail } from "@/api/client";
 import { dropQueuedFill, registerCropOpen } from "@/avatars/display-filler";
@@ -118,7 +118,8 @@ export function AvatarCropDialog({ open, source, onOpenChange, onSaved }: Avatar
         case "too_many_requests":
           return { title: t(`errors.${err.code}`) };
       }
-      if (err.status === 413) return { title: t("settings.account.avatar.tooLarge", { size: formatBytes(MAX_AVATAR_ORIGINAL_BYTES) }) };
+      // The size was checked before the dialog opened, so this is usually a proxy's own, lower limit.
+      if (err.status === 413) return { title: t("settings.account.avatar.crop.refusedTooLarge") };
       if (err.status === 415) return unreadable;
       return generic;
     }
