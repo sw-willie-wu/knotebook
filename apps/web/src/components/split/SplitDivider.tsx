@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { holdNoteConnection } from "@/collab/note-connection";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
 import { Button } from "@/components/ui/button";
+import { Link } from "@/components/ui/icons";
 import { ArrowLeftRight } from "@/components/ui/icons-extra";
 import "@/i18n/split-strings";
 import { useOpenNotePages } from "@/lib/note-page-bridge";
@@ -13,6 +14,7 @@ import { noteRouteParamsKey, withPaneNoteId } from "@/lib/split-pane";
 import { clampSplitRatio, readSplitRatio, SPLIT_NOTE_MIN_SIZE, writeSplitRatio, type SplitOrientation } from "@/lib/split-ratio";
 import { cn } from "@/lib/utils";
 import { swapPanel } from "./split-view-panels";
+import { useSyncScroll } from "./use-sync-scroll";
 
 export const SPLIT_DIVIDER_STEP = 16;
 /** Covers the first note's re-resolve after a swap; the arriving editors normally end the hold at once. */
@@ -65,6 +67,10 @@ function useSwap(secondId: string | undefined): (() => void) | null {
 export function SplitDivider({ ratio, secondId, shown }: { ratio: SplitRatio; secondId: string | undefined; shown: boolean }) {
   const { t } = useTranslation();
   const swap = useSwap(secondId);
+  // Not stored: it starts off each time the compare view opens.
+  const [syncScroll, setSyncScroll] = useState(false);
+  const self = useRef<HTMLDivElement>(null);
+  useSyncScroll(self, syncScroll && shown);
   const stacked = ratio.orientation === "stacked";
   const content = Math.max(0, ratio.axisSize - SPLIT_DIVIDER);
   const min = SPLIT_NOTE_MIN_SIZE[ratio.orientation];
@@ -101,6 +107,7 @@ export function SplitDivider({ ratio, secondId, shown }: { ratio: SplitRatio; se
   };
   return (
     <div
+      ref={self}
       className={cn("relative shrink-0", stacked ? "h-3" : "w-3", !shown && "hidden")}
       onDoubleClickCapture={(event) => {
         if (event.target instanceof Element && event.target.closest('[role="separator"]')) resetting.current = true;
@@ -125,6 +132,18 @@ export function SplitDivider({ ratio, secondId, shown }: { ratio: SplitRatio; se
           onClick={() => swap?.()}
         >
           <ArrowLeftRight className={cn("h-4 w-4", stacked && "rotate-90")} />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="bg-card aria-pressed:bg-brand-soft-strong aria-pressed:hover:bg-brand-deep"
+          aria-label={t("split.syncScroll")}
+          title={t("split.syncScroll")}
+          aria-pressed={syncScroll}
+          onClick={() => setSyncScroll((on) => !on)}
+        >
+          <Link aria-hidden="true" className="h-4 w-4" />
         </Button>
       </div>
     </div>

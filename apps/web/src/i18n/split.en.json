@@ -3,6 +3,7 @@
     "close": "Close this note",
     "secondLabel": "Second note",
     "swap": "Swap",
+    "syncScroll": "Sync scrolling",
     "resize": "Resize the two notes",
     "pickTitle": "Compare with…",
     "pickEmpty": "No other notes to compare with.",
