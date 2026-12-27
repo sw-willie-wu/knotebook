@@ -115,6 +115,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.sidebar.newChat": "新對話",
     "chat.sidebar.untitled": "新對話",
     "chat.sidebar.empty": "還沒有對話。按上方的新對話，或在筆記旁的對話按鈕開一條。",
+    "chat.sidebar.unread": "有新回答",
     "chat.page.notFound": "找不到這條對話",
     "chat.page.off": "這個站台沒有開啟 AI 對話",
     "chat.page.referencesToggle": "參考資料（{{count}}）",
@@ -178,6 +179,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.panel.backToList": "回到清單",
   };
   const EN: Record<string, string> = {
+    "chat.sidebar.unread": "New answer",
     "chat.page.empty":
       "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I don't change any note.",
     "chat.reason.no_model": "AI isn't set up on this site. Ask the site admin.",

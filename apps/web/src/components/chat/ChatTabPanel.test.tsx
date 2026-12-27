@@ -259,6 +259,165 @@ describe("ChatTabPanel list", () => {
   });
 });
 
+describe("ChatTabPanel unread answers (#739)", () => {
+  let visibility: DocumentVisibilityState;
+  const unread = (id: string, title: string) => ({ ...summary(id, title), unread: true });
+  const dot = (id: string, kind: "running" | "unread") => row(id).querySelector(`[data-chat-${kind}]`);
+  const title = (id: string) => row(id).querySelector(".truncate") as HTMLElement;
+
+  function expectUnread(id: string): void {
+    const solid = dot(id, "unread");
+    expect(solid).not.toBeNull();
+    expect(solid).toHaveClass("size-2", "rounded-full", "bg-brand");
+    expect(solid).not.toHaveClass("motion-safe:animate-pulse");
+    expect(solid).toHaveAttribute("aria-hidden", "true");
+    expect(dot(id, "running")).toBeNull();
+    expect(title(id)).toHaveClass("font-semibold");
+    expect(within(row(id)).getByText("New answer")).toHaveClass("sr-only");
+  }
+
+  function expectRead(id: string): void {
+    expect(dot(id, "unread")).toBeNull();
+    expect(title(id)).not.toHaveClass("font-semibold");
+    expect(row(id).textContent).not.toContain("New answer");
+  }
+
+  function renderWithStore(path = "/") {
+    const holder = createChatHolder("alice");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+    holder.store = store;
+    holder.abortRunning = () => store.abortRunning();
+    render(tree(holder, queryClient, ON, path));
+    return store;
+  }
+
+  beforeEach(() => {
+    visibility = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+
+  it("an unread row has a solid dot, a bold title and says New answer after the time; a read row has none of them", async () => {
+    stubFetch(() => json({ conversations: [unread(C1, "First"), summary(C2, "Second")] }));
+    renderWithStore();
+    expect(await screen.findByRole("link", { name: /^First.*1 hour ago.*New answer$/ })).toBeInTheDocument();
+    expectUnread(C1);
+    expectRead(C2);
+    expect(dot(C2, "running")).toBeNull();
+  });
+
+  it("a row being answered has only the pulsing dot and says Answering…", async () => {
+    stubFetch(() => json({ conversations: [summary(C1, "First")] }));
+    const store = renderWithStore();
+    await screen.findByRole("link", { name: /First/ });
+    act(() => store.ask(C1, "What changed?"));
+    expect(dot(C1, "running")).toHaveClass("size-1.5", "motion-safe:animate-pulse");
+    expect(within(row(C1)).getByText("Answering…")).toHaveClass("sr-only");
+    expectRead(C1);
+  });
+
+  it("a row both answered and unread has the pulsing dot only, a bold title, and both sentences", async () => {
+    stubFetch(() => json({ conversations: [unread(C1, "First")] }));
+    const store = renderWithStore();
+    await screen.findByRole("link", { name: /First/ });
+    act(() => store.ask(C1, "What changed?"));
+    expect(dot(C1, "running")).not.toBeNull();
+    expect(dot(C1, "unread")).toBeNull();
+    expect(title(C1)).toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: /^First.*Answering….*New answer$/ })).toBeInTheDocument();
+  });
+
+  it("the open row is never drawn unread: its conversation's view counts it on screen", async () => {
+    stubFetch(() => json({ conversations: [unread(C1, "First"), unread(C2, "Second")] }));
+    const store = renderWithStore(`/chat/${C1}`);
+    act(() => void store.showOnScreen(C1));
+    expect(await screen.findByRole("link", { name: /First/ })).toHaveAttribute("aria-current", "page");
+    expectRead(C1);
+    expectUnread(C2);
+  });
+
+  it("a conversation on screen elsewhere (the panel beside a note) isn't drawn unread while the tab is visible, and is again once it leaves", async () => {
+    visibility = "hidden";
+    stubFetch(() => json({ conversations: [unread(C1, "First")] }));
+    const store = renderWithStore();
+    await screen.findByRole("link", { name: /First/ });
+    let leave: () => void = () => undefined;
+    act(() => {
+      leave = store.showOnScreen(C1);
+    });
+    expectUnread(C1);
+    act(() => {
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expectRead(C1);
+    act(() => leave());
+    expectUnread(C1);
+  });
+
+  it("shows the sentence in Traditional Chinese", async () => {
+    await i18n.changeLanguage("zh-TW");
+    stubFetch(() => json({ conversations: [unread(C1, "First")] }));
+    renderWithStore();
+    expect(await screen.findByRole("link", { name: /^First.*有新回答$/ })).toBeInTheDocument();
+  });
+
+  describe("in select mode", () => {
+    const box = (id: string) => row(id).querySelector('input[type="checkbox"]') as HTMLInputElement;
+
+    async function enterSelect(): Promise<void> {
+      await screen.findByRole("link", { name: /Second/ });
+      fireEvent.click(within(document.querySelector("[data-sidebar-header]") as HTMLElement).getByRole("button", { name: "Select" }));
+      await waitFor(() => expect(box(C1)).not.toBeNull());
+    }
+
+    it("an unread row keeps the solid dot and bold title; its checkbox is named by the title, the time and then New answer", async () => {
+      mockWidePointer(true);
+      stubFetch(() => json({ conversations: [unread(C1, "First"), summary(C2, "Second")] }));
+      renderWithStore();
+      await enterSelect();
+      expectUnread(C1);
+      expectRead(C2);
+      expect(screen.getByRole("checkbox", { name: /^First.*1 hour ago.*New answer$/ })).toBe(box(C1));
+      expect(screen.getByRole("checkbox", { name: /^Second.*1 hour ago$/ })).toBe(box(C2));
+    });
+
+    it("a conversation on screen isn't drawn unread there either", async () => {
+      mockWidePointer(true);
+      stubFetch(() => json({ conversations: [unread(C1, "First"), unread(C2, "Second")] }));
+      const store = renderWithStore();
+      await enterSelect();
+      act(() => void store.showOnScreen(C1));
+      expectRead(C1);
+      expectUnread(C2);
+    });
+
+    it("deleting unread rows sends no read request", async () => {
+      mockWidePointer(true);
+      let reads = 0;
+      stubFetch((call) => {
+        if (call.method === "POST" && call.url === `${LIST}/delete`) return json({ deleted: (call.body as { ids: string[] }).ids, skipped: [] });
+        return json({ conversations: reads++ === 0 ? [unread(C1, "First"), unread(C2, "Second")] : [unread(C2, "Second")] });
+      });
+      renderWithStore();
+      await enterSelect();
+      fireEvent.click(box(C1));
+      fireEvent.click(within(document.querySelector("[data-sidebar-header]") as HTMLElement).getByRole("button", { name: "Delete" }));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+      expect(await screen.findByText("Deleted 1 conversation.")).toBeInTheDocument();
+      await waitFor(() => expect(row(C1)).toBeNull());
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(calls.filter((c) => c.url.endsWith("/read"))).toEqual([]);
+    });
+  });
+});
+
 describe("ChatTabPanel New chat", () => {
   it("creates a conversation, reads the list again and opens the new one", async () => {
     let created = false;
