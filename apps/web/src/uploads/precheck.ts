@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
   formatBytes,
+  MAX_SVG_UPLOAD_BYTES,
   uploadCategoryOfName,
   uploadLimitClass,
   type AuthConfigDto,
@@ -33,7 +34,8 @@ export function precheckUpload(file: File, ctx: PrecheckCtx): PrecheckResult {
   if (category === null) return { ok: false, reason: "unsupported" };
   // The server refuses empty uploads.
   if (file.size === 0) return { ok: false, reason: "empty" };
-  const limitBytes = uploadLimitClass(category) === "media" ? ctx.maxMediaUploadBytes : ctx.maxUploadBytes;
+  const siteLimitBytes = uploadLimitClass(category) === "media" ? ctx.maxMediaUploadBytes : ctx.maxUploadBytes;
+  const limitBytes = /\.svg$/i.test(file.name) ? Math.min(siteLimitBytes ?? Infinity, MAX_SVG_UPLOAD_BYTES) : siteLimitBytes;
   if (limitBytes !== undefined && file.size > limitBytes) return { ok: false, reason: "tooLarge", limitBytes };
   if (typeof ctx.roomBytes === "number" && file.size > ctx.roomBytes) {
     return { ok: false, reason: "noRoom", roomBytes: ctx.roomBytes };

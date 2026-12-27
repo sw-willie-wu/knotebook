@@ -14,6 +14,9 @@ export function uploadLimitClass(c: UploadCategory): "media" | "document" {
   return c === "audio" || c === "video" ? "media" : "document";
 }
 
+/** Fixed, whatever the site's limit: an SVG is parsed whole, in memory, to be validated. */
+export const MAX_SVG_UPLOAD_BYTES = 10_485_760;
+
 export interface UploadTypeInfo {
   category: UploadCategory;
   kind: UploadKind;

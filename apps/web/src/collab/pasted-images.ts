@@ -49,8 +49,9 @@ function decodeDataUrl(src: string, mime: string, index: number): File | null {
   }
   const ext = UPLOAD_TYPES[mime]?.exts[0];
   const file = new File([bytes], ext ? `pasted-image-${index}.${ext}` : `pasted-image-${index}`, { type: mime });
-  // Limits and room aren't known synchronously: the upload's own check refuses an oversized file in its block.
-  return precheckUpload(file, { roomBytes: undefined }).ok ? file : null;
+  const checked = precheckUpload(file, { roomBytes: undefined });
+  // A file over a limit still gets its block, where the upload's own check names the limit.
+  return checked.ok || checked.reason === "tooLarge" ? file : null;
 }
 
 export interface PreparedImages {

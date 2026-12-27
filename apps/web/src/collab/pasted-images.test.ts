@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_SVG_UPLOAD_BYTES } from "@knotebook/shared";
 import { createImagesDroppedNotice, createPastedImages, prepareImagesInHtml, withoutLocalImages } from "./pasted-images";
 
 const BASE = "http://localhost/notes/1";
@@ -62,6 +63,13 @@ describe("prepareImagesInHtml", () => {
     expect(result.files).toEqual([]);
     expect(result.dropped).toBe(4);
     expect(result.html).not.toContain("<img");
+  });
+
+  it("a data: SVG over the fixed SVG limit stays, so its block can name the limit", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg"><!--${"a".repeat(MAX_SVG_UPLOAD_BYTES)}--></svg>`;
+    const result = prepareImagesInHtml(`<img src="data:image/svg+xml;base64,${btoa(svg)}">`, BASE, decode);
+    expect(result.files.map((file) => file.name)).toEqual(["pasted-image-1.svg"]);
+    expect(result.dropped).toBe(0);
   });
 
   it("a data: tracking pixel is removed without counting", () => {

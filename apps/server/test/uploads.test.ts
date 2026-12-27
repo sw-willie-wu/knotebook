@@ -3,11 +3,12 @@ import http from "node:http";
 import type { Socket } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { describe, it, expect, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { SESSION_COOKIE } from "@knotebook/shared";
+import { MAX_SVG_UPLOAD_BYTES, SESSION_COOKIE } from "@knotebook/shared";
 import { buildTestApp, freshLimiters, signTestSession } from "./helpers.js";
-import { notes, noteShares, uploads, users } from "../src/db/schema.js";
+import { notes, noteShares, spaceItems, uploads, users } from "../src/db/schema.js";
 import type { Db } from "../src/db/index.js";
 import type { GroupTestHook } from "../src/groups/test-hook.js";
 import { DRAIN_CAP_BYTES } from "../src/http/drain.js";
@@ -15,6 +16,7 @@ import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { docx, mp4, pdf } from "./helpers/upload-fixtures.js";
 import { expectRangeServing } from "./helpers/upload-serving.js";
 import { cookieOf } from "./group-helpers.js";
+import { giveUserQuota } from "./storage-helpers.js";
 import { issueDirect, ownerWithPat } from "./transfer-helpers.js";
 import { UPLOAD_CSP } from "../src/uploads/service.js";
 
@@ -1300,6 +1302,120 @@ describe("POST /api/notes/:id/uploads: streamed body", () => {
     const { app } = await buildTestApp();
     expect(app.server.requestTimeout).toBe(0);
   });
+});
+
+describe("the fixed size limit for SVG files (#733)", () => {
+  const SVG_MESSAGE = "SVG files can be at most 10 MiB.";
+  const GENERAL_MESSAGE = "The file is over the size limit.";
+
+  /** A valid SVG document of exactly `size` bytes. */
+  function svgOf(size: number): Buffer {
+    const open = '<svg xmlns="http://www.w3.org/2000/svg"><!--';
+    const close = "--></svg>";
+    return Buffer.concat([Buffer.from(open), Buffer.alloc(size - open.length - close.length, 0x61), Buffer.from(close)]);
+  }
+
+  async function setup() {
+    const built = await buildTestApp();
+    const owner = await insertUser(built.db);
+    const note = await createNote(built.db, owner.id);
+    return { ...built, owner, note, cookie: await cookieFor(owner.id) };
+  }
+
+  async function expectNothingStored({ app, db, uploadsDir, cookie }: Awaited<ReturnType<typeof setup>>): Promise<void> {
+    expect(readdirSync(uploadsDir)).toEqual([]);
+    expect(await db.select().from(uploads)).toEqual([]);
+    expect(await db.select().from(spaceItems)).toEqual([]);
+    const usage = await app.inject({ method: "GET", url: "/api/storage", cookies: { [SESSION_COOKIE]: cookie } });
+    expect(usage.json()).toMatchObject({ usedBytes: 0 });
+  }
+
+  it.each([
+    ["a note's attachments", (noteId: string) => `/api/notes/${noteId}/uploads`],
+    ["a note's reference files", (noteId: string) => `/api/notes/${noteId}/references/files`],
+    ["a space's library", () => "/api/spaces/me/items/files"],
+  ])("%s: at the default site limit, one byte over 10 MiB -> 413 naming the SVG limit, whatever type the client declares; nothing stored or counted", async (_label, urlOf) => {
+    const s = await setup();
+    const res = await s.app.inject({
+      method: "POST",
+      url: urlOf(s.note.id),
+      payload: singleFileBody(svgOf(MAX_SVG_UPLOAD_BYTES + 1), { filename: "big.svg", contentType: "image/png" }),
+      headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}` },
+      cookies: { [SESSION_COOKIE]: s.cookie },
+    });
+    expect(res.statusCode, res.body).toBe(413);
+    expect(res.json()).toEqual({ error: { code: "file_too_large", message: SVG_MESSAGE } });
+    expect(res.headers.connection).toBe("close");
+    await expectNothingStored(s);
+  }, 20_000);
+
+  it("the refusal comes as soon as the limit is passed, while the rest of the file is still to come", async () => {
+    const s = await setup();
+    const body = singleFileBody(svgOf(12 * MIB), { filename: "big.svg", contentType: "image/svg+xml" });
+    const sent = 11 * MIB;
+    const CHUNK = 64 * 1024;
+    let at = 0;
+    // Never ends: a server that waits for the whole file never answers.
+    const payload = new Readable({
+      read() {
+        if (at >= sent) return;
+        this.push(body.subarray(at, at + CHUNK));
+        at += CHUNK;
+      },
+    });
+    try {
+      const res = await s.app.inject({
+        method: "POST",
+        url: `/api/notes/${s.note.id}/uploads`,
+        payload,
+        headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}` },
+        cookies: { [SESSION_COOKIE]: s.cookie },
+      });
+      expect(res.statusCode, res.body).toBe(413);
+      expect(res.json().error.message).toBe(SVG_MESSAGE);
+    } finally {
+      payload.destroy();
+    }
+    await expectNothingStored(s);
+  }, 20_000);
+
+  it("a valid SVG of exactly 10 MiB -> 201", async () => {
+    const { app, note, cookie, db } = await setup();
+    const res = await postUpload(app, note.id, singleFileBody(svgOf(MAX_SVG_UPLOAD_BYTES), { filename: "a.svg", contentType: "image/svg+xml" }), { cookie });
+    expect(res.statusCode, res.body).toBe(201);
+    const [row] = await db.select().from(uploads);
+    expect(row).toMatchObject({ mime: "image/svg+xml", size: MAX_SVG_UPLOAD_BYTES });
+  }, 20_000);
+
+  it("a lower site limit wins, with the general message", async () => {
+    const s = await setup();
+    await withDocumentLimit(s, 1);
+    const over = await postUpload(s.app, s.note.id, singleFileBody(svgOf(1.5 * MIB), { filename: "a.svg", contentType: "image/svg+xml" }), { cookie: s.cookie });
+    expect(over.statusCode).toBe(413);
+    expect(over.json()).toEqual({ error: { code: "file_too_large", message: GENERAL_MESSAGE } });
+    await expectNothingStored(s);
+  }, 20_000);
+
+  it("less room in the space than the SVG limit -> 409 while the file streams in, not 413", async () => {
+    const s = await setup();
+    await giveUserQuota(s.db, s.owner.id, 1_000);
+    const res = await postUpload(s.app, s.note.id, singleFileBody(svgOf(2_000), { filename: "a.svg", contentType: "image/svg+xml" }), { cookie: s.cookie });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("storage_quota_exceeded");
+    // Only a refusal while streaming closes the connection; the check at the end of the upload also answers 409.
+    expect(res.headers.connection).toBe("close");
+    await expectNothingStored(s);
+  });
+
+  it("the content decides: over 10 MiB, a PNG named .svg and SVG markup named .txt are stored", async () => {
+    const { app, note, cookie } = await setup();
+    const png = await postUpload(app, note.id, singleFileBody(padded(PNG_BYTES, MAX_SVG_UPLOAD_BYTES + 1), { filename: "x.svg", contentType: "image/svg+xml" }), { cookie });
+    expect(png.statusCode, png.body).toBe(201);
+    expect(png.json()).toMatchObject({ mime: "image/png" });
+    const text = await postUpload(app, note.id, singleFileBody(svgOf(MAX_SVG_UPLOAD_BYTES + 1), { filename: "x.txt", contentType: "image/svg+xml" }), { cookie });
+    expect(text.statusCode, text.body).toBe(201);
+    expect(text.json()).toMatchObject({ mime: "text/plain; charset=utf-8" });
+  }, 20_000);
 });
 
 describe("POST /api/notes/:id/uploads: access lost while the file was being received", () => {

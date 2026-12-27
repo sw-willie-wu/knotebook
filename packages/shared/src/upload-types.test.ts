@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_SVG_UPLOAD_BYTES,
   sanitizeUploadFileName,
   textMimeForExtension,
   uploadCategoryOfName,
@@ -29,6 +30,10 @@ describe("uploadServedName", () => {
   ])("%s as %s", (stored, mime, want) => {
     expect(uploadServedName(stored, mime, "u1")).toBe(want);
   });
+});
+
+it("the fixed SVG limit is 10 MiB", () => {
+  expect(MAX_SVG_UPLOAD_BYTES).toBe(10_485_760);
 });
 
 describe("uploadServedName with an unlisted mime", () => {

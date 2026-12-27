@@ -71,8 +71,25 @@ describe("precheckUpload", () => {
     });
   });
 
-  it("missing limits skip the size check", () => {
+  it("missing limits skip the size check, except the fixed one for SVG", () => {
     expect(precheckUpload(fileOfSize("a.mp4", 900 * MIB), { roomBytes: undefined }).ok).toBe(true);
+    expect(precheckUpload(fileOfSize("a.png", 900 * MIB), { roomBytes: undefined }).ok).toBe(true);
+    expect(precheckUpload(fileOfSize("a.svg", 10 * MIB), { roomBytes: undefined })).toEqual({ ok: true, category: "image" });
+    expect(precheckUpload(fileOfSize("a.svg", 10 * MIB + 1), { roomBytes: undefined })).toEqual({ ok: false, reason: "tooLarge", limitBytes: 10_485_760 });
+  });
+
+  it("an .svg name can be at most 10 MiB under a higher site limit; other images follow the site limit", () => {
+    const ctx = { ...CTX, maxUploadBytes: 50 * MIB };
+    for (const name of ["a.svg", "A.SVG"]) {
+      expect(precheckUpload(fileOfSize(name, 10 * MIB), ctx), name).toEqual({ ok: true, category: "image" });
+      expect(precheckUpload(fileOfSize(name, 10 * MIB + 1), ctx), name).toEqual({ ok: false, reason: "tooLarge", limitBytes: 10_485_760 });
+    }
+    expect(precheckUpload(fileOfSize("a.png", 50 * MIB), ctx).ok).toBe(true);
+    expect(precheckUpload(fileOfSize("a.svg.png", 50 * MIB), ctx).ok).toBe(true);
+  });
+
+  it("a site limit below 10 MiB also holds for .svg names", () => {
+    expect(precheckUpload(fileOfSize("a.svg", MIB + 1), { ...CTX, maxUploadBytes: MIB })).toEqual({ ok: false, reason: "tooLarge", limitBytes: MIB });
   });
 });
 
