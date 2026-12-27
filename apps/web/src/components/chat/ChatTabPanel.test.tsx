@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import type { ChatConversationSummaryDto, ChatStatusDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys, useChatStatus } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder, useChatHolder, type ChatHolder } from "@/lib/chat-holder";
+import { SidebarTabProvider, useSidebarTabActions } from "@/lib/sidebar-tab";
+import { mockWidePointer } from "@/test/wide-pointer";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { createChatStore, type ChatStore } from "./store";
 import { ChatTabPanel } from "./ChatTabPanel";
@@ -40,6 +42,7 @@ const deferred = <T,>() => {
 interface Call {
   method: string;
   url: string;
+  body?: unknown;
 }
 type Handler = (call: Call) => Response | Promise<Response>;
 
@@ -50,7 +53,7 @@ function stubFetch(handler: Handler): void {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const call = { method: (init?.method ?? "GET").toUpperCase(), url: String(input) };
+      const call = { method: (init?.method ?? "GET").toUpperCase(), url: String(input), body: init?.body === undefined ? undefined : JSON.parse(String(init.body)) };
       calls.push(call);
       return handler(call);
     }),
@@ -74,18 +77,20 @@ function tree(holder: ChatHolder, queryClient: QueryClient, status: ChatStatusDt
     <QueryClientProvider client={queryClient}>
       <ChatHolderContext.Provider value={holder}>
         <MemoryRouter initialEntries={[path]}>
-          <Routes>
-            <Route
-              path="*"
-              element={
-                <>
-                  <ChatTabPanel status={status} />
-                  <LocationProbe />
-                  {extra}
-                </>
-              }
-            />
-          </Routes>
+          <SidebarTabProvider chatEnabled>
+            <Routes>
+              <Route
+                path="*"
+                element={
+                  <>
+                    <ChatTabPanel status={status} />
+                    <LocationProbe />
+                    {extra}
+                  </>
+                }
+              />
+            </Routes>
+          </SidebarTabProvider>
         </MemoryRouter>
         <Toaster />
       </ChatHolderContext.Provider>
@@ -112,11 +117,13 @@ async function openDelete(title: string): Promise<HTMLElement> {
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
+  localStorage.setItem("sidebar.tab", "chat");
   dismissAllToasts();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear();
   act(() => dismissAllToasts());
 });
 
@@ -468,5 +475,353 @@ describe("ChatTabPanel delete", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
     await waitFor(() => expect(screen.getByRole("button", { name: "Delete ‹First›" })).toHaveFocus());
+  });
+});
+
+describe("ChatTabPanel select mode", () => {
+  const BATCH = `${LIST}/delete`;
+  const THREE = [summary(C1, "First"), summary(C2, "Second"), summary(C3, "Third")];
+  const box = (id: string) => row(id).querySelector('input[type="checkbox"]') as HTMLInputElement;
+  const header = () => document.querySelector("[data-sidebar-header]") as HTMLElement;
+  const selectButton = () => within(header()).getByRole("button", { name: "Select", hidden: true });
+  const listEl = () => document.querySelector("[data-sidebar-list]") as HTMLElement;
+  const posts = () => calls.filter((c) => c.method === "POST" && c.url === BATCH).map((c) => c.body);
+  const result = (deleted: string[], skipped: Array<{ id: string; reason: "chat_busy" | "not_found" }> = []) => json({ deleted, skipped });
+
+  /** The first list read answers THREE; later reads answer `later` (held when it is a promise). */
+  function stubSelect(answer: (ids: string[]) => Response | Promise<Response>, later: () => Response | Promise<Response> = () => json({ conversations: THREE })) {
+    let reads = 0;
+    stubFetch((call) => {
+      if (call.method === "POST" && call.url === BATCH) return answer((call.body as { ids: string[] }).ids);
+      reads += 1;
+      return reads === 1 ? json({ conversations: THREE }) : later();
+    });
+  }
+
+  function TabSwitch() {
+    const { showTab } = useSidebarTabActions();
+    return (
+      <button type="button" onClick={() => showTab("recent", { reveal: false })}>
+        switch-tab
+      </button>
+    );
+  }
+
+  function BackButton() {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => void navigate(-1)}>
+        back
+      </button>
+    );
+  }
+
+  async function enterSelect(): Promise<void> {
+    await screen.findByRole("link", { name: /Third/ });
+    fireEvent.click(selectButton());
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("the header holds Select, then New chat", async () => {
+    stubFetch(() => json({ conversations: THREE }));
+    renderPanel();
+    await screen.findByRole("link", { name: /First/ });
+    expect(within(header()).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Select", "New chat"]);
+    expect(selectButton()).toHaveAttribute("data-sidebar-select");
+  });
+
+  it("Select is disabled while the list loads and while it is empty", async () => {
+    const first = deferred<Response>();
+    stubFetch(() => first.promise);
+    renderPanel();
+    expect(selectButton()).toBeDisabled();
+    await act(async () => first.resolve(json({ conversations: [] })));
+    await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
+    expect(selectButton()).toBeDisabled();
+  });
+
+  it("wide: entering focuses ✕; rows become checkboxes with no link or delete button; Shift+click ticks a range; the select-all box ticks and clears all", async () => {
+    mockWidePointer(true);
+    stubFetch(() => json({ conversations: THREE }));
+    renderPanel();
+    await enterSelect();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Exit selection" })).toHaveFocus());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(count("GET", LIST)).toBe(1);
+    expect(rowLinks()).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^Delete ‹/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
+    expect(within(header()).getByText("0 selected")).toBeInTheDocument();
+    fireEvent.click(box(C1));
+    fireEvent.click(box(C3), { shiftKey: true });
+    expect([box(C1).checked, box(C2).checked, box(C3).checked]).toEqual([true, true, true]);
+    expect(within(header()).getByText("3 selected")).toBeInTheDocument();
+    const all = within(header()).getByRole("checkbox", { name: "Select all" });
+    expect(all).toBeChecked();
+    fireEvent.click(all);
+    expect([box(C1).checked, box(C2).checked, box(C3).checked]).toEqual([false, false, false]);
+    fireEvent.click(all);
+    expect(within(header()).getByText("3 selected")).toBeInTheDocument();
+    fireEvent.click(box(C2));
+    expect(within(header()).getByText("2 selected")).toBeInTheDocument();
+  });
+
+  it("narrow: entering focuses Done; the header has the count, Select all and Done but no Delete (that is in the footer)", async () => {
+    mockWidePointer(false);
+    stubFetch(() => json({ conversations: THREE }));
+    renderPanel();
+    await enterSelect();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toHaveFocus());
+    expect(within(header()).queryByRole("button", { name: "Delete" })).toBeNull();
+    fireEvent.click(within(header()).getByRole("button", { name: "Select all" }));
+    expect(within(header()).getByText("3 selected")).toBeInTheDocument();
+    fireEvent.click(within(header()).getByRole("button", { name: "Deselect all" }));
+    expect(within(header()).getByText("0 selected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(selectButton()).toHaveFocus());
+    expect(rowLinks()).toHaveLength(3);
+  });
+
+  it("crossing the wide/narrow breakpoint while selecting keeps the ticks and moves the focus from ✕ to Done and back", async () => {
+    const pointer = mockWidePointer(true);
+    stubFetch(() => json({ conversations: THREE }));
+    renderPanel();
+    await enterSelect();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Exit selection" })).toHaveFocus());
+    fireEvent.click(box(C2));
+    act(() => pointer.setWide(false));
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
+    expect(box(C2).checked).toBe(true);
+    act(() => pointer.setWide(true));
+    expect(screen.getByRole("button", { name: "Exit selection" })).toHaveFocus();
+  });
+
+  it("Esc ends select mode and puts the focus on Select", async () => {
+    mockWidePointer(true);
+    stubFetch(() => json({ conversations: THREE }));
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C1));
+    fireEvent.keyDown(box(C1), { key: "Escape" });
+    await waitFor(() => expect(selectButton()).toHaveFocus());
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  });
+
+  it("switching to another tab ends select mode", async () => {
+    mockWidePointer(true);
+    stubFetch(() => json({ conversations: THREE }));
+    renderPanel({ extra: <TabSwitch /> });
+    await enterSelect();
+    fireEvent.click(box(C1));
+    fireEvent.click(screen.getByRole("button", { name: "switch-tab" }));
+    await waitFor(() => expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0));
+    expect(rowLinks()).toHaveLength(3);
+  });
+
+  it("wide Delete is disabled at 0; it asks with the count, then sends the ticked ids in list order", async () => {
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    renderPanel();
+    await enterSelect();
+    const del = within(header()).getByRole("button", { name: "Delete" });
+    expect(del).toBeDisabled();
+    fireEvent.click(box(C3));
+    fireEvent.click(box(C1));
+    fireEvent.click(del);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Delete 2 conversations?")).toBeInTheDocument();
+    expect(within(dialog).getByText("Their questions and answers are deleted; the notes, files and links in their references aren't touched.")).toBeInTheDocument();
+    expect(posts()).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(posts()).toEqual([{ ids: [C1, C3] }]));
+  });
+
+  it("one conversation: the question reads in the singular", async () => {
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C2));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    expect(within(await screen.findByRole("dialog")).getByText("Delete 1 conversation?")).toBeInTheDocument();
+  });
+
+  it("after a delete: select mode ends, the deleted rows and the ones already gone leave at once, the busy one stays, the focus is on the list, and a toast counts them, reporting only the busy one as not deleted", async () => {
+    mockWidePointer(true);
+    const refetch = deferred<Response>();
+    stubSelect(() => result([C1], [{ id: C2, reason: "not_found" }, { id: C3, reason: "chat_busy" }]), () => refetch.promise);
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(within(header()).getByRole("checkbox", { name: "Select all" }));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Deleted 2 conversations.")).toBeInTheDocument();
+    expect(screen.getByText("1 conversation is still being answered and wasn't deleted.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    expect(rowLinks().map((link) => link.getAttribute("href"))).toEqual([`/chat/${C3}`]);
+    await waitFor(() => expect(listEl()).toHaveFocus());
+    await act(async () => refetch.resolve(json({ conversations: [summary(C3, "Third")] })));
+  });
+
+  it("a conversation that was already gone counts as deleted: no sentence about one still being answered", async () => {
+    mockWidePointer(true);
+    stubSelect(() => result([C1], [{ id: C2, reason: "not_found" }]));
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C1));
+    fireEvent.click(box(C2));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Deleted 2 conversations.")).toBeInTheDocument();
+    expect(screen.queryByText(/still being answered/)).toBeNull();
+  });
+
+  it("forgets the unsent text of each deleted conversation and of each one already gone", async () => {
+    mockWidePointer(true);
+    stubSelect(() => result([C1], [{ id: C2, reason: "not_found" }]));
+    const { holder, queryClient } = renderPanel();
+    await enterSelect();
+    const store = holder.store as ChatStore;
+    act(() => {
+      store.setDraft(C1, "half a question");
+      store.setDraft(C2, "another half");
+      store.setDraft(C3, "kept");
+    });
+    queryClient.setQueryData(chatKeys.conversation("alice", C2), { id: C2, title: "Second", messages: [] });
+    fireEvent.click(box(C1));
+    fireEvent.click(box(C2));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Deleted 2 conversations.");
+    expect(store.getSnapshot().drafts[C1]).toBeUndefined();
+    expect(store.getSnapshot().drafts[C2]).toBeUndefined();
+    expect(store.getSnapshot().drafts[C3]).toBe("kept");
+    expect(queryClient.getQueryData(chatKeys.conversation("alice", C2))).toBeUndefined();
+  });
+
+  it("deleting the open conversation goes to the home page in its place, so Back doesn't return to it", async () => {
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    renderPanel({ path: `/chat/${C2}`, extra: <BackButton /> });
+    await enterSelect();
+    fireEvent.click(box(C2));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(location()).toBe("/"));
+    fireEvent.click(screen.getByRole("button", { name: "back" }));
+    await act(async () => {});
+    expect(location()).toBe("/");
+  });
+
+  it("deleting others stays on the open conversation", async () => {
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    renderPanel({ path: `/chat/${C2}` });
+    await enterSelect();
+    fireEvent.click(box(C1));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Deleted 1 conversation.");
+    expect(location()).toBe(`/chat/${C2}`);
+  });
+
+  it("a refused request: a toast says why, select mode and the ticks stay, and the focus goes back to Delete", async () => {
+    mockWidePointer(true);
+    stubSelect(() => fail(429, "too_many_requests"));
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C1));
+    const del = within(header()).getByRole("button", { name: "Delete" });
+    fireEvent.click(del);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Too many requests. Please slow down.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(box(C1).checked).toBe(true);
+    await waitFor(() => expect(del).toHaveFocus());
+  });
+
+  it("cancelling sends nothing and gives the focus back to Delete", async () => {
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C1));
+    const del = within(header()).getByRole("button", { name: "Delete" });
+    fireEvent.click(del);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(posts()).toEqual([]);
+    expect(box(C1).checked).toBe(true);
+    await waitFor(() => expect(del).toHaveFocus());
+  });
+
+  it("when the ticked conversations left the list while the dialog was open, confirming sends nothing and just closes it", async () => {
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    const { queryClient } = renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C1));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    act(() => queryClient.setQueryData(chatKeys.conversations("alice"), [summary(C2, "Second")]));
+    await waitFor(() => expect(row(C1)).toBeNull());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(posts()).toEqual([]);
+    expect(screen.queryByText(/^Deleted /)).toBeNull();
+  });
+
+  it("Esc in the confirm dialog only closes it: select mode and the ticks stay", async () => {
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C1));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.keyDown(within(dialog).getByRole("button", { name: "Cancel" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(box(C1).checked).toBe(true);
+    expect(posts()).toEqual([]);
+  });
+
+  it("while the request is out the dialog can't be dismissed, and a second confirm sends nothing more", async () => {
+    mockWidePointer(true);
+    const answer = deferred<Response>();
+    stubSelect(() => answer.promise);
+    renderPanel();
+    await enterSelect();
+    fireEvent.click(box(C1));
+    fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", { name: "Delete" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled());
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await act(async () => answer.resolve(result([C1])));
+    await screen.findByText("Deleted 1 conversation.");
+    expect(posts()).toHaveLength(1);
+  });
+
+  it("Traditional Chinese: the count and the question count conversations with 條", async () => {
+    await i18n.changeLanguage("zh-TW");
+    mockWidePointer(true);
+    stubSelect((ids) => result(ids));
+    renderPanel();
+    await screen.findByRole("link", { name: /Third/ });
+    fireEvent.click(within(header()).getByRole("button", { name: "選取" }));
+    fireEvent.click(box(C1));
+    fireEvent.click(box(C2));
+    expect(within(header()).getByText("已選 2 條")).toBeInTheDocument();
+    fireEvent.click(within(header()).getByRole("button", { name: "刪除" }));
+    expect(within(await screen.findByRole("dialog")).getByText("刪除 2 條對話？")).toBeInTheDocument();
   });
 });
