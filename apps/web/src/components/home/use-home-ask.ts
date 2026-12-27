@@ -41,13 +41,14 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
   const [message, setMessage] = useState<string | null>(null);
   // State alone lets a second press in the same tick through.
   const busy = useRef(false);
-  const live = useRef({ mounted: false, pathname });
+  const live = useRef({ mounted: false, pathname, shown: shown.pathname });
   const textRef = useRef(text);
   textRef.current = text;
 
   useEffect(() => {
     live.current.pathname = pathname;
-  }, [pathname]);
+    live.current.shown = shown.pathname;
+  }, [pathname, shown.pathname]);
 
   useEffect(() => {
     const state = live.current;
@@ -62,10 +63,13 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     busy.current = true;
     setPhase(first);
     setMessage(null);
+    // The home page is also drawn for addresses no other page takes, so a start is tied to the address it began on.
+    const startedAt = live.current.pathname;
     const handle: HomeAskRun = {
       text: () => textRef.current,
-      // The home page also stays mounted behind the route dialogs, so being mounted alone doesn't mean the person still sees it.
-      stillWanted: () => live.current.mounted && live.current.pathname === "/",
+      // The home page also stays mounted behind the route dialogs, so being mounted alone doesn't mean the person still sees it;
+      // under one, the real address differs from the one this tree draws.
+      stillWanted: () => live.current.mounted && live.current.pathname === startedAt && live.current.pathname === live.current.shown,
       setPhase,
     };
     return task(handle)

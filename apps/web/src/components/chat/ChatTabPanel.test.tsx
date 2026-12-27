@@ -515,19 +515,21 @@ describe("ChatTabPanel New chat", () => {
     expect(screen.queryByText("You've reached the conversation limit. Delete an old conversation first.")).toBeNull();
   });
 
-  it("while a start carrying a question is pending, says a start is still under way and creates nothing more", async () => {
+  it("while a start carrying a question is pending, New chat creates and opens a conversation of its own (#738)", async () => {
     const answer = deferred<Response>();
-    // The question's own request never answers: only the create matters here.
-    stubFetch(({ method, url }) => (method !== "POST" ? json({ conversations: [] }) : url === LIST ? answer.promise : new Promise<Response>(() => undefined)));
+    let creates = 0;
+    // The question's own request never answers: only the creates matter here.
+    stubFetch(({ method, url }) =>
+      method !== "POST" ? json({ conversations: [] }) : url !== LIST ? new Promise<Response>(() => undefined) : ++creates === 1 ? answer.promise : json({ id: C2 }, 201),
+    );
     const { holder, queryClient } = renderPanel();
     await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
     const elsewhere = createAndOpenConversation({ holder, queryClient, navigate: vi.fn() }, { question: "What changed?" });
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    expect(await screen.findByText("A new conversation is still being started. Try again in a moment.")).toBeInTheDocument();
-    expect(count("POST", LIST)).toBe(1);
+    await waitFor(() => expect(location()).toBe(`/chat/${C2}`));
+    expect(count("POST", LIST)).toBe(2);
     await act(async () => answer.resolve(json({ id: C3 }, 201)));
-    await elsewhere;
-    expect(location()).toBe("/");
+    expect(await elsewhere).toEqual({ ok: true, id: C3, opened: true });
   });
 
   it("shows the conversation limit as a toast and stays where it is", async () => {

@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { NavigateFunction } from "react-router";
-import type { UserDto } from "@knotebook/shared";
+import type { ChatStatusDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
@@ -44,12 +44,11 @@ export interface StartOptions {
 
 const EMPTY = "empty";
 let intentSeq = 0;
-const pending = new WeakMap<ChatHolder, { key: string; promise: Promise<StartResult> }>();
+const pending = new WeakMap<ChatHolder, Map<string, Promise<StartResult>>>();
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options);
 
-const busy = (): StartResult => ({ ok: false, code: "chat_busy", message: t("errors.chat_busy") });
-const starting = (): StartResult => ({ ok: false, code: "chat_busy", message: t("chat.start.pending") });
+const atLimit = (): StartResult => ({ ok: false, code: "chat_answering_limit", message: t("errors.chat_answering_limit") });
 const unexpected = (): StartResult => ({ ok: false, code: "internal", message: t("errors.fallback") });
 
 function failureFrom(err: unknown, ctx: StartContext, userId: string, targetMayBeMissing = false): StartResult {
@@ -73,7 +72,9 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
   const userId = holder.userId;
   if (userId === null) return unexpected();
   const store = getChatStore(holder, queryClient);
-  if (o.question !== undefined && store.getSnapshot().runningIds.length > 0) return busy();
+  // Without a cached status the server decides; the draft is set before the question is asked, so a refusal keeps the text.
+  const answeringMax = queryClient.getQueryData<ChatStatusDto>(chatKeys.status(userId))?.answeringMax;
+  if (o.question !== undefined && answeringMax !== undefined && store.getSnapshot().runningIds.length >= answeringMax) return atLimit();
 
   const targets = o.targets ?? [];
   const [first] = targets;
@@ -113,22 +114,22 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
 }
 
 /**
- * Never rejects. One start at a time per holder: a second start with no question, draft or targets while another such start is
- * pending shares its result, marked `joined`; any other start while one is pending is refused with chat_busy (its own sentence:
- * no question may be running), so its text stays with the caller.
+ * Never rejects. A start with no question, draft or targets while another such start of the holder is pending shares its result,
+ * marked `joined`, so pressing New conversation twice makes one; every other start runs alongside the pending ones. A question
+ * is refused before anything is created when the cached status says the holder is at its answering limit, so its text stays
+ * with the caller.
  */
 export function createAndOpenConversation(ctx: StartContext, o: StartOptions = {}): Promise<StartResult> {
   const key = o.question === undefined && (o.draft ?? "") === "" && (o.targets?.length ?? 0) === 0 ? EMPTY : `intent-${++intentSeq}`;
-  const current = pending.get(ctx.holder);
-  if (current !== undefined) {
-    if (current.key === EMPTY && key === EMPTY) return current.promise.then((result) => ({ ...result, joined: true }));
-    return Promise.resolve(starting());
-  }
+  let starts = pending.get(ctx.holder);
+  if (starts === undefined) pending.set(ctx.holder, (starts = new Map()));
+  const shared = starts.get(key);
+  if (shared !== undefined) return shared.then((result) => ({ ...result, joined: true }));
   const promise: Promise<StartResult> = start(ctx, o)
     .catch(unexpected)
     .finally(() => {
-      if (pending.get(ctx.holder)?.promise === promise) pending.delete(ctx.holder);
+      if (starts.get(key) === promise) starts.delete(key);
     });
-  pending.set(ctx.holder, { key, promise });
+  starts.set(key, promise);
   return promise;
 }

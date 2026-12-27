@@ -133,10 +133,10 @@ describe("ChatFooterButton", () => {
   });
 
   it("a failure shows the message it came with, as given", async () => {
-    mocks.create.mockResolvedValue({ ok: false, code: "chat_busy", message: "A new conversation is still being started. Try again in a moment." });
+    mocks.create.mockResolvedValue({ ok: false, code: "conversation_limit", message: "You have as many conversations as you can keep." });
     renderButton();
     fireEvent.click(button());
-    expect(await screen.findByText("A new conversation is still being started. Try again in a moment.")).toBeInTheDocument();
+    expect(await screen.findByText("You have as many conversations as you can keep.")).toBeInTheDocument();
     expect(button()).toBeEnabled();
   });
 

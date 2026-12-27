@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
+import { notifyManager, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ChatConversationDto, ChatStatusDto } from "@knotebook/shared";
@@ -72,7 +72,7 @@ export function sendErrorText(error: ChatSendError, t: TFunction): string {
   }
 }
 
-/** One name reads as at limit 1, so a site at 1 says what it always said; no usable name says only that the limit is reached. */
+/** One usable name uses the single-conversation sentence, so at limit 1 the box and the server's refusal read alike; with none, only the limit is named. */
 function runningSentence(t: TFunction, language: string, names: readonly string[]): ReactNode {
   const usable = names.filter((name) => cleanStepValue(name).trim() !== "");
   if (usable.length === 0) return t("errors.chat_answering_limit");
@@ -105,7 +105,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   // Cache only: the names must not cost a request while the input is already disabled. A string, so an unrelated cache change
   // doesn't re-render.
   const cachedTitlesJson = useSyncExternalStore(
-    useCallback((onChange: () => void) => queryClient.getQueryCache().subscribe(onChange), [queryClient]),
+    useCallback((onChange: () => void) => queryClient.getQueryCache().subscribe(notifyManager.batchCalls(onChange)), [queryClient]),
     () => JSON.stringify(nameIds.map((id) => queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(userId, id))?.title ?? null)),
   );
   const cachedTitles = JSON.parse(cachedTitlesJson) as (string | null)[];

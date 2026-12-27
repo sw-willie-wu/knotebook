@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import type { NoteReferenceDto, UserDto } from "@knotebook/shared";
+import type { ChatStatusDto, NoteReferenceDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
@@ -17,6 +17,7 @@ vi.mock("@/components/ui/toast", async (importOriginal) => ({
 
 const C1 = "11111111-1111-4111-8111-111111111111";
 const C2 = "22222222-2222-4222-8222-222222222222";
+const C3 = "33333333-3333-4333-8333-333333333333";
 const N1 = "aaaaaaaa-1111-4111-8111-111111111111";
 const N2 = "bbbbbbbb-2222-4222-8222-222222222222";
 const ITEM = "cccccccc-3333-4333-8333-333333333333";
@@ -90,6 +91,19 @@ function setup(userId = "alice") {
 }
 
 const ctx = () => ({ holder, queryClient, navigate: navigate as never });
+const cacheStatus = (answeringMax: number) =>
+  queryClient.setQueryData<ChatStatusDto>(chatKeys.status("alice"), { enabled: true, available: true, questionMaxChars: 4000, answeringMax });
+/** Each create answers the next id, after its own deferred when one is given. */
+function stubCreates(...answers: Array<{ id: string; wait?: Promise<void> }>) {
+  stubFetch(async ({ method, url }) => {
+    if (method === "POST" && url === LIST) {
+      const answer = answers.shift()!;
+      await answer.wait;
+      return json({ id: answer.id }, 201);
+    }
+    return json({ references: [reference("r1")] });
+  });
+}
 const start = (o?: StartOptions) => createAndOpenConversation(ctx(), o);
 const posts = (url: string) => calls.filter((c) => c.method === "POST" && c.url === url);
 const LISTS_INVALIDATED = `invalidate ${JSON.stringify(chatKeys.conversations("alice"))}`;
@@ -142,13 +156,53 @@ describe("createAndOpenConversation", () => {
     expect(steps).not.toContainEqual(expect.stringMatching(/^ask /));
   });
 
-  it("refuses a question while another one is being answered, before creating anything", async () => {
+  it("below the limit a question goes ahead while another conversation is being answered", async () => {
+    stubServer();
+    cacheStatus(2);
+    store.ask(C2, "Earlier question");
+    expect(await start({ question: "What changed?" })).toEqual({ ok: true, id: C1, opened: true });
+    expect(store.getSnapshot().runningIds).toEqual([C2, C1]);
+  });
+
+  it("at the limit a question is refused before creating anything, so its text stays with the caller", async () => {
+    stubServer();
+    cacheStatus(2);
+    store.ask(C2, "Earlier question");
+    store.ask(C3, "Another question");
+    const result = await start({ question: "What changed?" });
+    expect(result).toEqual({ ok: false, code: "chat_answering_limit", message: i18n.t("errors.chat_answering_limit") });
+    expect(calls).toHaveLength(0);
+    expect(store.getSnapshot().drafts).toEqual({});
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("at the limit a start without a question still creates and opens", async () => {
+    stubServer();
+    cacheStatus(1);
+    store.ask(C2, "Earlier question");
+    expect(await start()).toEqual({ ok: true, id: C1, opened: true });
+    expect(await start({ draft: "half a question" })).toEqual({ ok: true, id: C1, opened: true });
+    expect(posts(LIST)).toHaveLength(2);
+  });
+
+  it("without a cached status a question goes ahead whatever is running: the server decides", async () => {
     stubServer();
     store.ask(C2, "Earlier question");
-    const result = await start({ question: "What changed?" });
-    expect(result).toEqual({ ok: false, code: "chat_busy", message: i18n.t("errors.chat_busy") });
-    expect(calls).toHaveLength(0);
-    expect(navigate).not.toHaveBeenCalled();
+    store.ask(C3, "Another question");
+    expect(await start({ question: "What changed?" })).toEqual({ ok: true, id: C1, opened: true });
+    expect(store.getSnapshot().runningIds).toEqual([C2, C3, C1]);
+  });
+
+  it("the limit is read when the start is called: a question asked meanwhile elsewhere is left to the server, with the text as the draft", async () => {
+    const created = deferred<void>();
+    stubCreates({ id: C1, wait: created.promise });
+    cacheStatus(1);
+    const result = start({ question: "What changed?" });
+    store.ask(C2, "Earlier question");
+    created.resolve();
+    expect(await result).toEqual({ ok: true, id: C1, opened: true });
+    expect(store.getSnapshot().drafts[C1]).toBe("What changed?");
+    expect(store.getSnapshot().runningIds).toEqual([C2, C1]);
   });
 
   it("an empty start while a question is being answered still opens a conversation", async () => {
@@ -283,30 +337,42 @@ describe("createAndOpenConversation", () => {
     ["a question", { question: "What changed?" }],
     ["a draft", { draft: "typed" }],
     ["targets", { targets: [{ kind: "item", itemId: ITEM }] }],
-  ])("a start with %s while an empty one is pending is refused with chat_busy and creates nothing", async (_label, options) => {
-    const created = deferred<Response>();
-    stubServer({ create: () => created.promise });
+  ])("a start with %s while an empty one is pending runs alongside it: two creates, neither joined", async (_label, options) => {
+    const created = deferred<void>();
+    stubCreates({ id: C1, wait: created.promise }, { id: C2 });
     const first = start();
-    const refused = await start(options);
-    expect(refused).toEqual({ ok: false, code: "chat_busy", message: i18n.t("chat.start.pending") });
-    expect(i18n.t("chat.start.pending")).not.toBe(i18n.t("errors.chat_busy"));
-    expect(posts(LIST)).toHaveLength(1);
-    created.resolve(json({ id: C1 }, 201));
-    await first;
-    expect(store.getSnapshot().drafts).toEqual({});
-    expect(store.getSnapshot().runningIds).toEqual([]);
+    const second = start(options);
+    await vi.waitFor(() => expect(posts(LIST)).toHaveLength(2));
+    expect(await second).toEqual({ ok: true, id: C2, opened: true });
+    created.resolve();
+    expect(await first).toEqual({ ok: true, id: C1, opened: true });
+    expect(navigate).toHaveBeenCalledTimes(2);
   });
 
-  it("an empty start while a start with a question is pending is refused too, and does not share its result", async () => {
-    const created = deferred<Response>();
-    stubServer({ create: () => created.promise });
+  it("an empty start while a start with a question is pending runs alongside it and doesn't share its result", async () => {
+    const created = deferred<void>();
+    stubCreates({ id: C1, wait: created.promise }, { id: C2 });
     const first = start({ question: "What changed?" });
     const second = start();
-    expect(second).not.toBe(first);
-    expect(await second).toEqual({ ok: false, code: "chat_busy", message: i18n.t("chat.start.pending") });
-    created.resolve(json({ id: C1 }, 201));
+    expect(await second).toEqual({ ok: true, id: C2, opened: true });
+    created.resolve();
     expect(await first).toEqual({ ok: true, id: C1, opened: true });
-    expect(posts(LIST)).toHaveLength(1);
+    expect(posts(LIST)).toHaveLength(2);
+    expect(store.getSnapshot().runningIds).toEqual([C1]);
+  });
+
+  it("two starts with different questions run together, each in its own conversation", async () => {
+    const created = deferred<void>();
+    stubCreates({ id: C1, wait: created.promise }, { id: C2 });
+    cacheStatus(3);
+    const first = start({ question: "What changed?" });
+    const second = start({ question: "Who decided?" });
+    expect(await second).toEqual({ ok: true, id: C2, opened: true });
+    created.resolve();
+    expect(await first).toEqual({ ok: true, id: C1, opened: true });
+    expect(store.getSnapshot().runningIds).toEqual([C2, C1]);
+    expect(store.getSnapshot().runningById[C1]?.question).toBe("What changed?");
+    expect(store.getSnapshot().runningById[C2]?.question).toBe("Who decided?");
   });
 
   it("once a start has finished, the next one creates again", async () => {

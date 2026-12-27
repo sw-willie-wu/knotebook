@@ -272,7 +272,7 @@ describe("ChatInput", () => {
       await act(async () => undefined);
       expect(sentence("\u2039what is in the budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument();
       act(() => queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Budget" }));
-      expect(sentence("\u2039Budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument();
+      await waitFor(() => expect(sentence("\u2039Budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument());
     } finally {
       vi.unstubAllGlobals();
     }
