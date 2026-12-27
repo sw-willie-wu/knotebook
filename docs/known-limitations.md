@@ -712,6 +712,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [When an AI chat conversation has many references, a question lists only the first ones for the model.](./known-limitations/ai.md)
 - [A conversation's files and links come only from your personal space's library.](./known-limitations/ai.md)
 - [Uploading a file or adding a link to a conversation takes two requests.](./known-limitations/ai.md)
+- [Leaving an AI chat conversation stops the uploads still running from it.](./known-limitations/ai.md)
 - [AI chat's references panel doesn't say whether chat can read a file's text.](./known-limitations/ai.md)
 - [Adding a link that is already in the conversation says the address was reused.](./known-limitations/ai.md)
 - [AI chat's step list shows the same sentence for a file of a type the site doesn't read text from as for a file that doesn't exist or that you can't read.](./known-limitations/ai.md)
@@ -733,6 +734,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [If the References panel on the chat page fails, the page can reload, and an answer still being written stops.](./known-limitations/ai.md)
 - [The chat panel beside a note doesn't show the conversation's references, and it shares its place with the other panels.](./known-limitations/ai.md)
 - [Reloading a note closes its chat panel, and a question being answered stops.](./known-limitations/ai.md)
+- [On a phone, text typed into the list's question bar before its code has loaded is lost if that download fails.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 
