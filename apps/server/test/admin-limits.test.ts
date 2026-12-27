@@ -39,7 +39,7 @@ describe("permissions", () => {
 
 describe("out of range", () => {
   const cases: Array<[SiteLimitKey, string]> = [
-    ["uploadMaxBytes", "bytes"],
+    ["uploadMaxMib", "mib"],
     ["uploadMediaMaxMib", "mib"],
     ["parseTimeoutMs", "ms"],
     ["rateEdit", "count"],
@@ -67,6 +67,8 @@ describe("out of range", () => {
 describe("shape", () => {
   it.each([
     ["unknown key", { set: { bogusKey: 1 } }],
+    ["the former key uploadMaxBytes", { set: { uploadMaxBytes: 5_242_880 } }],
+    ["the former key uploadMaxBytes next to a valid key", { set: { uploadMaxBytes: 5_242_880, rateEdit: 10 } }],
     ["1.5", { set: { rateEdit: 1.5 } }],
     ['"3"', { set: { rateEdit: "3" } }],
     ["{ set: {} }", { set: {} }],

@@ -4,7 +4,7 @@ import { pipeline } from "node:stream/promises";
 import type { MultipartFile } from "@fastify/multipart";
 import type { FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
 import {
-  sanitizeUploadFileName, UPLOAD_FRAMING_ALLOWANCE_BYTES, uploadLimitClass, type StorageQuotaErrorDetail, type UploadCategory,
+  MAX_SVG_UPLOAD_BYTES, sanitizeUploadFileName, UPLOAD_FRAMING_ALLOWANCE_BYTES, uploadLimitClass, type StorageQuotaErrorDetail, type UploadCategory,
 } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { drainWithCap } from "../http/drain.js";
@@ -58,11 +58,11 @@ function svgRefusalMessage(refusal: SvgRefusal): string {
 }
 
 export function uploadLimitBytes(siteLimits: SiteLimits, category: UploadCategory): number {
-  return uploadLimitClass(category) === "media" ? siteLimits.get("uploadMediaMaxMib") * MIB : siteLimits.get("uploadMaxBytes");
+  return siteLimits.get(uploadLimitClass(category) === "media" ? "uploadMediaMaxMib" : "uploadMaxMib") * MIB;
 }
 
 export function largestUploadLimit(siteLimits: SiteLimits): number {
-  return Math.max(siteLimits.get("uploadMaxBytes"), siteLimits.get("uploadMediaMaxMib") * MIB);
+  return Math.max(siteLimits.get("uploadMaxMib"), siteLimits.get("uploadMediaMaxMib")) * MIB;
 }
 
 /** Larger of the two live upload limits, doubled: the most a legitimate body can still be sending when the handler refuses it. */
@@ -78,9 +78,14 @@ export function declaredLength(request: FastifyRequest): number | null {
 }
 
 export class UploadRefusal extends Error {
-  constructor(readonly reason: "empty" | "unsupported" | "too_large" | "no_room") {
+  constructor(readonly reason: "empty" | "unsupported" | "too_large" | "svg_too_large" | "no_room") {
     super(reason);
   }
+}
+
+interface FileLimit {
+  bytes: number;
+  over: "too_large" | "svg_too_large";
 }
 
 interface ReceivedFile {
@@ -95,15 +100,17 @@ interface ReceivedFile {
 async function receiveFile(
   part: MultipartFile,
   tempPath: string,
-  opts: { fileName: string | null; limitOf: (c: UploadCategory) => number; room: number | null; log: FastifyBaseLogger },
+  opts: { fileName: string | null; limitOf: (v: HeadVerdict) => FileLimit; room: number | null; log: FastifyBaseLogger },
 ): Promise<ReceivedFile> {
-  const state: { verdict: HeadVerdict | null; size: number; limit: number; cap: number } = { verdict: null, size: 0, limit: 0, cap: 0 };
+  const state: { verdict: HeadVerdict | null; size: number; limit: FileLimit; cap: number } = {
+    verdict: null, size: 0, limit: { bytes: 0, over: "too_large" }, cap: 0,
+  };
   const head: Buffer[] = [];
   let headLength = 0;
 
   // Decided by which bound is the cap, not by `size`: one chunk can cross both.
   const overCap = (): UploadRefusal | null =>
-    state.size <= state.cap ? null : new UploadRefusal(state.cap < state.limit ? "no_room" : "too_large");
+    state.size <= state.cap ? null : new UploadRefusal(state.cap < state.limit.bytes ? "no_room" : state.limit.over);
 
   const decide = async (): Promise<Buffer> => {
     const buffered = Buffer.concat(head);
@@ -118,8 +125,8 @@ async function receiveFile(
     }
     if (found === null) throw new UploadRefusal("unsupported");
     state.verdict = found;
-    state.limit = opts.limitOf(found.category);
-    state.cap = opts.room === null ? state.limit : Math.min(state.limit, opts.room);
+    state.limit = opts.limitOf(found);
+    state.cap = opts.room === null ? state.limit.bytes : Math.min(state.limit.bytes, opts.room);
     const refusal = overCap();
     if (refusal !== null) throw refusal;
     return buffered;
@@ -211,7 +218,10 @@ export async function receiveUploadPart(
   opts: { tempPath: string; siteLimits: SiteLimits; room: number | null },
 ): Promise<UploadPartResult> {
   const drainCap = (): number => uploadDrainCap(opts.siteLimits);
-  const limitOf = (c: UploadCategory): number => uploadLimitBytes(opts.siteLimits, c);
+  const limitOf = (v: HeadVerdict): FileLimit => {
+    const bytes = uploadLimitBytes(opts.siteLimits, v.category);
+    return v.whole === "svg" && bytes > MAX_SVG_UPLOAD_BYTES ? { bytes: MAX_SVG_UPLOAD_BYTES, over: "svg_too_large" } : { bytes, over: "too_large" };
+  };
 
   let received: ReceivedFile | undefined;
   let fileName: string | null = null;
@@ -262,6 +272,8 @@ export async function receiveUploadPart(
             return sendError(reply, 415, "unsupported_media_type", UNSUPPORTED_UPLOAD_MESSAGE);
           case "too_large":
             return sendError(reply, 413, "file_too_large", "The file is over the size limit.");
+          case "svg_too_large":
+            return sendError(reply, 413, "file_too_large", `SVG files can be at most ${MAX_SVG_UPLOAD_BYTES / MIB} MiB.`);
           case "no_room":
             return ctx.quotaDetail().then(detail => sendStorageQuotaExceeded(reply, detail));
         }

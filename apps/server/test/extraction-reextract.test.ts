@@ -67,7 +67,7 @@ describe("extraction re-extract rules", () => {
     expect(await extractionRow(s.pool, tooBigThere)).toMatchObject({ status: "failed", error_code: "too_large" });
     expect(await extractionRow(s.pool, tooBigHere)).toMatchObject({ status: "failed", error_code: "too_large" });
 
-    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 10 * 1_048_576 });
+    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 16 * 1_048_576 });
     expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
     expect(s.extractRequests()).toHaveLength(1);
   });

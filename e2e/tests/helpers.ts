@@ -613,6 +613,12 @@ export async function setAutoWait(page: Page, seconds: number | null): Promise<v
   expect(res.status(), await res.text()).toBe(204);
 }
 
+/** The document upload limit is shared by the whole stack: put it back with `null` in a `finally`. `page` must be signed in as a site admin. */
+export async function setUploadMaxMib(page: Page, value: number | null): Promise<void> {
+  const res = await page.request.patch("/api/admin/limits", { data: { set: { uploadMaxMib: value } } });
+  expect(res.status(), `PATCH /api/admin/limits → HTTP ${res.status()} ${await res.text()}`).toBe(200);
+}
+
 /** Id of the note at the current `/n/<handle>/<slug>` URL (not a `/g/` group URL), via the by-path API. */
 export async function noteIdFromUrl(page: Page): Promise<string> {
   const [, , handle, slug] = new URL(page.url()).pathname.split("/");

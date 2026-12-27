@@ -82,7 +82,7 @@ describe("main file", () => {
 });
 
 const LABELS: Record<string, [string, string]> = {
-  uploadMaxBytes: ["Upload size limit", "上傳檔案大小上限"],
+  uploadMaxMib: ["Upload size limit", "上傳檔案大小上限"],
   uploadMediaMaxMib: ["Audio and video size limit", "音訊與影片大小上限"],
   noteMaxBytes: ["Note size limit", "筆記大小上限"],
   parseWorkers: ["Number of parse workers","解析 worker 數"],
@@ -131,7 +131,7 @@ const LABELS: Record<string, [string, string]> = {
 };
 
 const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
-  uploadMaxBytes: ["upload", "檔案"],
+  uploadMaxMib: ["upload", "檔案"],
   uploadMediaMaxMib: ["audio", "音訊"],
   noteMaxBytes: ["note's", "單篇"],
   parseWorkers: ["same time", "Markdown"],
@@ -216,7 +216,13 @@ describe("names and descriptions pinned per entry", () => {
     );
   });
 
-  it("audio and video row copy: every key exists in both languages", () => {
+  it.each(["uploadMaxMib", "extractFileMaxBytes"])("%s: the description says what raising and lowering it do", key => {
+    const path = `admin.limits.items.${key}.description`;
+    for (const word of ["Raising", "Lowering"]) expect(get(managementEn, path)).toContain(word);
+    for (const word of ["調高", "調低"]) expect(get(managementZhTW, path)).toContain(word);
+  });
+
+  it("upload limit rows copy: every key exists in both languages", () => {
     for (const bundle of [managementEn, managementZhTW]) {
       for (const path of [
         "admin.limits.media.hint",

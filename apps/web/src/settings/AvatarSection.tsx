@@ -1,10 +1,9 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { formatBytes, type AvatarCandidateDto, type AvatarRef } from "@knotebook/shared";
+import { formatBytes, MAX_AVATAR_ORIGINAL_BYTES, type AvatarCandidateDto, type AvatarRef } from "@knotebook/shared";
 import { useIdentities } from "@/api/account";
 import { AVATARS_QUERY_KEY, useAvatars, useDeleteAvatar, useRefreshOidcAvatar, useSelectAvatar } from "@/api/avatars";
-import { useAuthConfig } from "@/api/authConfig";
 import { ApiFail } from "@/api/client";
 import { useSession } from "@/auth/useSession";
 import { useFillPending, useQuotaFailed } from "@/avatars/filler-hooks";
@@ -179,7 +178,6 @@ export function AvatarSection() {
   const queryClient = useQueryClient();
   const { user } = useSession();
   const list = useAvatars();
-  const maxUploadBytes = useAuthConfig().data?.maxUploadBytes;
   const select = useSelectAvatar();
   const remove = useDeleteAvatar();
   const refresh = useRefreshOidcAvatar();
@@ -303,8 +301,8 @@ export function AvatarSection() {
     // Clear so that choosing the same file again still fires change.
     event.target.value = "";
     if (file === undefined) return;
-    if (maxUploadBytes !== undefined && file.size > maxUploadBytes) {
-      setSizeError(t("settings.account.avatar.tooLarge", { size: formatBytes(maxUploadBytes) }));
+    if (file.size > MAX_AVATAR_ORIGINAL_BYTES) {
+      setSizeError(t("settings.account.avatar.tooLarge", { size: formatBytes(MAX_AVATAR_ORIGINAL_BYTES) }));
       return;
     }
     setSizeError(null);

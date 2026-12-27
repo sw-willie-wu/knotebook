@@ -1,5 +1,4 @@
-import { isUtf8 } from "node:buffer";
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { fileTypeFromBuffer, fileTypeFromFile } from "file-type";
 import {
   UPLOAD_TEXT_EXTENSIONS,
@@ -91,6 +90,27 @@ export interface SvgRefusal {
   prefix?: string;
 }
 
+/** null: has a NUL. */
+export async function scanText(chunks: AsyncIterable<Uint8Array>): Promise<{ utf8: boolean } | null> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let utf8 = true;
+  const decodes = (chunk?: Uint8Array): boolean => {
+    try {
+      decoder.decode(chunk, { stream: chunk !== undefined });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for await (const chunk of chunks) {
+    if (chunk.includes(0)) return null;
+    // Invalid UTF-8 doesn't end the scan: a NUL further on still refuses the file.
+    if (utf8) utf8 = decodes(chunk);
+  }
+  // Only the end of the stream shows that the last character is cut off.
+  return { utf8: utf8 && decodes() };
+}
+
 /** Second look at the finished temp file; `null` or an `SvgRefusal` means refuse. The stored mime may gain a charset. */
 export async function verifyWholeFile(path: string, head: HeadVerdict): Promise<{ mime: string } | SvgRefusal | null> {
   if (head.whole === null) return { mime: head.mime };
@@ -106,7 +126,13 @@ export async function verifyWholeFile(path: string, head: HeadVerdict): Promise<
     return found !== undefined && OOXML_MIMES.includes(found.mime) ? { mime: found.mime } : null;
   }
   if (head.textDownloadOnly) return { mime: head.mime };
-  const bytes = await readFile(path);
-  if (bytes.includes(0)) return null;
-  return { mime: isUtf8(bytes) ? `${head.mime}; charset=utf-8` : head.mime };
+  const file = await open(path);
+  try {
+    const text = await scanText(file.createReadStream());
+    if (text === null) return null;
+    return { mime: text.utf8 ? `${head.mime}; charset=utf-8` : head.mime };
+  } finally {
+    // A scan that stops early doesn't wait for the stream to close the file; the caller deletes or moves the file next.
+    await file.close();
+  }
 }

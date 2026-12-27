@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { asc, eq } from "drizzle-orm";
-import { MAX_AVATAR_DISPLAY_BYTES, SESSION_COOKIE } from "@knotebook/shared";
+import { MAX_AVATAR_DISPLAY_BYTES, MAX_AVATAR_ORIGINAL_BYTES, SESSION_COOKIE } from "@knotebook/shared";
 import { userAvatars, userIdentities, users } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { buildTestApp, freshLimiters, signTestSession } from "./helpers.js";
@@ -90,22 +90,30 @@ describe("POST /api/auth/avatars: success", () => {
 });
 
 describe("POST /api/auth/avatars: size and format", () => {
-  it("original size limit follows the site limit: with the limit set to 1 MiB -> a 1.5 MiB original gets 413 file_too_large, 0.9 MiB succeeds; the 413 leaves no file and no row", async () => {
+  it("the original doesn't follow the site's upload limit: with the limit set to 1 MiB a 1.5 MiB original is accepted", async () => {
     const ctx = await buildTestApp();
     const admin = await seedUser(ctx.db, { isAdmin: true });
     const alice = await seedUser(ctx.db);
-    await ctx.siteLimits.update(admin.id, { uploadMaxBytes: MIB });
+    await ctx.siteLimits.update(admin.id, { uploadMaxMib: 1 });
 
-    const tooBig = await uploadAvatar(ctx.app, alice.id, { original: pngOf(Math.round(1.5 * MIB)) });
-    expect(tooBig.statusCode).toBe(413);
-    expect(tooBig.json().error.code).toBe("file_too_large");
-    expect(await readdir(ctx.uploadsDir)).toEqual([]);
-    expect(await rowsOf(ctx.db, alice.id)).toEqual([]);
+    const res = await uploadAvatar(ctx.app, alice.id, { original: pngOf(1.5 * MIB) });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().originalSize).toBe(1.5 * MIB);
+  });
 
-    const ok = await uploadAvatar(ctx.app, alice.id, { original: pngOf(Math.round(0.9 * MIB)) });
-    expect(ok.statusCode, ok.body).toBe(201);
-    expect(await readdir(ctx.uploadsDir)).toHaveLength(1);
-    expect(await rowsOf(ctx.db, alice.id)).toHaveLength(1);
+  it("original one byte over 10 MiB -> 413 file_too_large, no file and no row left; exactly 10 MiB succeeds", async () => {
+    const { app, db, uploadsDir } = await buildTestApp();
+    const alice = await seedUser(db);
+    const over = await uploadAvatar(app, alice.id, { original: pngOf(10 * MIB + 1) });
+    expect(over.statusCode, over.body).toBe(413);
+    expect(over.json().error.code).toBe("file_too_large");
+    expect(await readdir(uploadsDir)).toEqual([]);
+    expect(await rowsOf(db, alice.id)).toEqual([]);
+
+    const exact = await uploadAvatar(app, alice.id, { original: pngOf(MAX_AVATAR_ORIGINAL_BYTES) });
+    expect(exact.statusCode, exact.body).toBe(201);
+    expect(await readdir(uploadsDir)).toHaveLength(1);
+    expect((await rowsOf(db, alice.id))[0]!.originalSize).toBe(10 * MIB);
   });
 
   it("display image one byte over the limit -> 413 file_too_large; exactly at the limit succeeds", async () => {

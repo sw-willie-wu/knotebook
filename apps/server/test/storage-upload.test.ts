@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
-import { MAX_UPLOAD_BYTES, SESSION_COOKIE } from "@knotebook/shared";
+import { SESSION_COOKIE } from "@knotebook/shared";
 import { uploads } from "../src/db/schema.js";
 import { purgeTrashedNotesInTx } from "../src/notes/tx/trash.js";
 import { buildTestApp, signTestSession } from "./helpers.js";
@@ -230,22 +230,24 @@ describe("upload: busy mapping and real timeout", () => {
 
 describe("upload: existing contracts unchanged", () => {
   it("note missing -> 404 not_found (preHandler); viewer -> 403; past the size limit with more room than the limit -> 413, with less room than the limit -> 409", async () => {
-    const { app, db } = await buildTestApp();
+    const { app, db, siteLimits } = await buildTestApp();
     const [o, v] = await Promise.all([seedUser(db), seedUser(db)]);
+    const limitBytes = 1_048_576;
+    await siteLimits.update(o.id, { uploadMaxMib: 1 });
     await giveUserQuota(db, o.id, 10);
     const n = await seedNote(db, { ownerId: o.id });
     await seedShare(db, n.id, v.id, "viewer");
     expect((await upload(app, "00000000-0000-4000-8000-000000000000", o.id, 8)).statusCode).toBe(404);
     expect((await upload(app, n.id, v.id, 8)).statusCode).toBe(403);
     // Both rooms pass the early check (declared length minus the framing allowance); the stream is cut at the smaller of the size limit and the room.
-    await giveUserQuota(db, o.id, MAX_UPLOAD_BYTES + 1024);
-    const tooBig = await upload(app, n.id, o.id, MAX_UPLOAD_BYTES + 1);
+    await giveUserQuota(db, o.id, limitBytes + 1024);
+    const tooBig = await upload(app, n.id, o.id, limitBytes + 1);
     expect(tooBig.statusCode).toBe(413);
     expect(tooBig.json().error.code).toBe("file_too_large");
-    await giveUserQuota(db, o.id, MAX_UPLOAD_BYTES - 1);
-    const noRoom = await upload(app, n.id, o.id, MAX_UPLOAD_BYTES + 1);
+    await giveUserQuota(db, o.id, limitBytes - 1);
+    const noRoom = await upload(app, n.id, o.id, limitBytes + 1);
     expect(noRoom.statusCode).toBe(409);
-    expect(noRoom.json()).toEqual(quotaBody({ incomingBytes: null, usedBytes: 0, quotaBytes: MAX_UPLOAD_BYTES - 1 }));
+    expect(noRoom.json()).toEqual(quotaBody({ incomingBytes: null, usedBytes: 0, quotaBytes: limitBytes - 1 }));
   });
 });
 

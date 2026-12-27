@@ -1,8 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, it, expect, vi } from "vitest";
 import type { FastifyRequest } from "fastify";
-import { MAX_UPLOAD_BYTES } from "@knotebook/shared";
-import { drainWithCap } from "../../src/http/drain.js";
+import { DRAIN_CAP_BYTES, drainWithCap } from "../../src/http/drain.js";
 
 /**
  * `drainWithCap` only uses `request.raw` (`.on("data", ...)` + `.resume()` + `.destroy()`), so a fake object with an `EventEmitter` interface
@@ -22,12 +21,16 @@ function fakeRequest(): {
 }
 
 describe("drainWithCap", () => {
-  it("cumulative bytes <= cap (MAX_UPLOAD_BYTES * 2): does not destroy() the underlying connection", () => {
+  it("the default cap is 20 MiB", () => {
+    expect(DRAIN_CAP_BYTES).toBe(20_971_520);
+  });
+
+  it("cumulative bytes <= cap (DRAIN_CAP_BYTES): does not destroy() the underlying connection", () => {
     const { request, raw } = fakeRequest();
     drainWithCap(request);
 
-    raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES));
-    raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES));
+    raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES / 2));
+    raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES / 2));
 
     expect(raw.destroy).not.toHaveBeenCalled();
   });
@@ -36,8 +39,8 @@ describe("drainWithCap", () => {
     const { request, raw } = fakeRequest();
     drainWithCap(request);
 
-    raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES));
-    raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES + 1));
+    raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES / 2));
+    raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES / 2 + 1));
 
     expect(raw.destroy).toHaveBeenCalledTimes(1);
   });
@@ -45,12 +48,12 @@ describe("drainWithCap", () => {
   it("exact byte accounting: exactly cap does not destroy, one more byte does (`>` not `>=`)", () => {
     const exact = fakeRequest();
     drainWithCap(exact.request);
-    exact.raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES * 2));
+    exact.raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES));
     expect(exact.raw.destroy).not.toHaveBeenCalled();
 
     const over = fakeRequest();
     drainWithCap(over.request);
-    over.raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES * 2 + 1));
+    over.raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES + 1));
     expect(over.raw.destroy).toHaveBeenCalledTimes(1);
   });
 
@@ -68,9 +71,8 @@ describe("drainWithCap", () => {
 
     expect(raw.listenerCount("data")).toBe(1);
 
-    // With 3 stacked listeners the same chunk would be counted 3 times and a single MAX_UPLOAD_BYTES chunk would be misjudged as over
-    // the limit (3 * MAX_UPLOAD_BYTES > cap); idempotency avoids that.
-    raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES));
+    // Three stacked listeners would count this chunk as one and a half times the cap and destroy the connection.
+    raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES / 2));
     expect(raw.destroy).not.toHaveBeenCalled();
   });
 
@@ -92,7 +94,7 @@ describe("drainWithCap", () => {
     drainWithCap(a.request);
     drainWithCap(b.request);
 
-    a.raw.emit("data", Buffer.alloc(MAX_UPLOAD_BYTES * 2 + 1));
+    a.raw.emit("data", Buffer.alloc(DRAIN_CAP_BYTES + 1));
     expect(a.raw.destroy).toHaveBeenCalledTimes(1);
     expect(b.raw.destroy).not.toHaveBeenCalled();
   });

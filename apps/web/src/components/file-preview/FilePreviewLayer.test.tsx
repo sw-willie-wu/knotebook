@@ -218,7 +218,7 @@ describe("text", () => {
     const { link } = setup("big.log");
     click(link);
     const dialog = await screen.findByRole("dialog");
-    const notice = await within(dialog).findByText("Only the first 1 MB is shown.");
+    const notice = await within(dialog).findByText("Only the first 1 MB is shown. Download the file to see all of it.");
     const row = notice.closest("[data-file-preview-notice]") as HTMLElement;
     expect(row).not.toBeNull();
     expect(within(row).getByRole("link", { name: "Open in new tab" })).toHaveAttribute("href", "/api/uploads/u1");
@@ -233,7 +233,7 @@ describe("text", () => {
     click(link);
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByText("alpha,1");
-    expect(within(dialog).queryByText("Only the first 1 MB is shown.")).toBeNull();
+    expect(within(dialog).queryByText("Only the first 1 MB is shown. Download the file to see all of it.")).toBeNull();
   });
 
   it.each([

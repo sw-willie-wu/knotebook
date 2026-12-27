@@ -1,7 +1,8 @@
 import type { FastifyRequest } from "fastify";
-import { SITE_LIMITS } from "@knotebook/shared";
+import { MAX_AVATAR_ORIGINAL_BYTES } from "@knotebook/shared";
 
-const DRAIN_CAP_BYTES = SITE_LIMITS.uploadMaxBytes.max * 2;
+/** Fixed, not a site limit: it also bounds what someone who isn't signed in can make the server read. */
+export const DRAIN_CAP_BYTES = 2 * MAX_AVATAR_ORIGINAL_BYTES;
 
 const drainedRequests = new WeakSet<object>();
 

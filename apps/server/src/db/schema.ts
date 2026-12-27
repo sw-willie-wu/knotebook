@@ -215,7 +215,7 @@ export const userAvatars = pgTable(
     check("user_avatars_oidc_url_len_chk", sql`${t.oidcPictureUrl} is null or char_length(${t.oidcPictureUrl}) <= 2048`),
     check("user_avatars_sha256_chk", sql`octet_length(${t.originalSha256}) = 32`),
     check("user_avatars_original_mime_chk", sql`${t.originalMime} in ('image/png', 'image/jpeg', 'image/webp')`),
-    // Literal (interpolation would become a bind parameter); must equal shared `SITE_LIMITS.uploadMaxBytes.max` (migrate test).
+    // Literal (interpolation would become a bind parameter); must equal shared `MAX_AVATAR_ORIGINAL_BYTES` (migrate test).
     check("user_avatars_original_size_chk", sql`${t.originalSize} > 0 and ${t.originalSize} <= 10485760`),
     check(
       "user_avatars_crop_chk",

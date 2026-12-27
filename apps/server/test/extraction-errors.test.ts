@@ -205,7 +205,7 @@ describe("extraction error classification", () => {
   });
 
   it("early 401 / 503 / 413 without draining a full-size body are classified by status", async () => {
-    const SIZE = 10 * 1024 * 1024;
+    const SIZE = 16 * 1024 * 1024;
     const cases: Array<{ status: number; endedBy: string; row: Record<string, unknown> }> = [
       { status: 401, endedBy: "unauthorized", row: { status: "pending", attempts: 0, claimed_at: null } },
       { status: 503, endedBy: "unreachable", row: { status: "pending", attempts: 0, claimed_at: null } },

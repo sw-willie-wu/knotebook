@@ -1,10 +1,29 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { isUtf8 } from "node:buffer";
+import { mkdtemp, rm, writeFile, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as fileType from "file-type";
-import { HEAD_BYTES, classifyUploadHead, verifyWholeFile, type HeadVerdict } from "../../src/uploads/detect.js";
+import { HEAD_BYTES, classifyUploadHead, scanText, verifyWholeFile, type HeadVerdict } from "../../src/uploads/detect.js";
 import * as fx from "../helpers/upload-fixtures.js";
+
+const opened = vi.hoisted(() => ({ handles: [] as FileHandle[], failReadAt: null as number | null }));
+vi.mock("node:fs/promises", async importOriginal => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    open: async (...args: Parameters<typeof actual.open>) => {
+      const handle = await actual.open(...args);
+      opened.handles.push(handle);
+      if (opened.failReadAt !== null) {
+        const read = handle.read.bind(handle) as (...a: unknown[]) => Promise<unknown>;
+        let left = opened.failReadAt;
+        handle.read = ((...a: unknown[]) => (left-- > 0 ? read(...a) : Promise.reject(new Error("read failed")))) as typeof handle.read;
+      }
+      return handle;
+    },
+  };
+});
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -257,5 +276,167 @@ describe("detect (head + whole-file check)", () => {
 
   it("a head-only format passes through unchanged", async () => {
     expect(await detect(fx.pdf(), "a.pdf")).toEqual({ category: "pdf", mime: "application/pdf" });
+  });
+});
+
+/** The rule the chunked scan has to match, applied to the whole file at once. */
+const wholeBufferRule = (b: Uint8Array): { utf8: boolean } | null => (b.includes(0) ? null : { utf8: isUtf8(b) });
+
+async function* chunksOf(parts: Iterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  yield* parts;
+}
+
+describe("scanText", () => {
+  const cases: [string, Uint8Array][] = [
+    ["ASCII", fx.bytes("plain")],
+    ["a 2-byte character", fx.bytes("a\u00e9b")],
+    ["a 3-byte character", fx.bytes("a\u4e2db")],
+    ["a 4-byte character", fx.bytes("a\u{1f600}b")],
+    ["BOM and text", fx.bytes([0xef, 0xbb, 0xbf], "text")],
+    ["BOM only", fx.bytes([0xef, 0xbb, 0xbf])],
+    ["part of a BOM", fx.bytes([0xef, 0xbb])],
+    ["a BOM in the middle", fx.bytes("a", [0xef, 0xbb, 0xbf], "b")],
+    ["an overlong NUL", fx.bytes("a", [0xc0, 0x80], "b")],
+    ["a surrogate", fx.bytes("a", [0xed, 0xa0, 0x80], "b")],
+    ["above U+10FFFF", fx.bytes("a", [0xf4, 0x90, 0x80, 0x80], "b")],
+    ["a lone continuation byte", fx.bytes("a", [0x80], "b")],
+    ["a 2-byte character cut at the end", fx.bytes("a", [0xc3])],
+    ["a 3-byte character cut at the end", fx.bytes("a", [0xe4, 0xb8])],
+    ["a 4-byte character cut at the end", fx.bytes("a", [0xf0, 0x9f, 0x98])],
+    ["a NUL first", fx.bytes([0], "ab")],
+    ["a NUL in the middle", fx.bytes("a", [0], "b")],
+    ["a NUL last", fx.bytes("ab", [0])],
+    ["an invalid byte, then a NUL", fx.bytes("a", [0xff], "bc", [0], "d")],
+    ["a cut character, then a NUL", fx.bytes([0xe4, 0xb8, 0])],
+    ["UTF-16 without a BOM", fx.bytes([0x68, 0, 0x69, 0])],
+    ["UTF-16 with a BOM and no NUL", fx.bytes([0xff, 0xfe, 0x2d, 0x4e])],
+    ["empty", new Uint8Array(0)],
+  ];
+
+  it.each(cases)("%s: the same answer as the whole buffer, however it is split", async (_label, b) => {
+    const expected = wholeBufferRule(b);
+    for (let i = 0; i <= b.length; i++) {
+      expect(await scanText(chunksOf([b.subarray(0, i), b.subarray(i)])), `split at ${i}`).toEqual(expected);
+      expect(await scanText(chunksOf([b.subarray(0, i), new Uint8Array(0), b.subarray(i)])), `empty chunk at ${i}`).toEqual(expected);
+    }
+    expect(await scanText(chunksOf(Array.from(b, byte => Uint8Array.of(byte)))), "one byte at a time").toEqual(expected);
+  });
+
+  it("no chunks at all is valid UTF-8, as an empty buffer is", async () => {
+    expect(await scanText(chunksOf([]))).toEqual({ utf8: true });
+    expect(isUtf8(new Uint8Array(0))).toBe(true);
+  });
+
+  it("generated inputs in chunks of 0 to 4 bytes: the same answer as the whole buffer", async () => {
+    const pieces = [
+      [0x61], [0x0a], [0xc3, 0xa9], [0xe4, 0xb8, 0xad], [0xf0, 0x9f, 0x98, 0x80], [0xef, 0xbb, 0xbf], [0xf4, 0x8f, 0xbf, 0xbf],
+      [0xc0, 0x80], [0xe0, 0x80, 0x80], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80], [0x80], [0xff], [0xc3], [0xe4, 0xb8], [0xf0, 0x9f, 0x98], [0],
+    ];
+    const valid = 7;
+    let seed = 733;
+    const below = (n: number): number => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    const seen = { nul: 0, utf8: 0, other: 0 };
+    for (let run = 0; run < 5_000; run++) {
+      // Drawing from every piece all the time would leave almost no input valid.
+      const pool = below(2) === 0 ? valid : pieces.length;
+      const b = fx.bytes(...Array.from({ length: below(9) }, () => pieces[below(pool)]!));
+      const parts: Uint8Array[] = [];
+      for (let at = 0; at < b.length; ) {
+        const size = below(5);
+        parts.push(b.subarray(at, at + size));
+        at += size;
+      }
+      const expected = wholeBufferRule(b);
+      seen[expected === null ? "nul" : expected.utf8 ? "utf8" : "other"]++;
+      expect(await scanText(chunksOf(parts)), Buffer.from(b).toString("hex")).toEqual(expected);
+    }
+    for (const count of Object.values(seen)) expect(count).toBeGreaterThan(500);
+  });
+
+  it("stops at a NUL: the next chunk is never asked for", async () => {
+    let released = false;
+    async function* source(): AsyncGenerator<Uint8Array> {
+      try {
+        yield fx.bytes("a");
+        yield fx.bytes("b", [0]);
+        throw new Error("read past the NUL");
+      } finally {
+        released = true;
+      }
+    }
+    expect(await scanText(source())).toBeNull();
+    expect(released).toBe(true);
+  });
+});
+
+describe("verifyWholeFile on text read in several chunks", () => {
+  const BORDER = 65_536;
+  const text: HeadVerdict = { category: "text", mime: "text/plain", whole: "text" };
+  const letters = (n: number): Uint8Array => new Uint8Array(n).fill(0x61);
+
+  async function check(b: Uint8Array, verdict = text) {
+    const file = path.join(dir, `f-${seq++}`);
+    await writeFile(file, b);
+    opened.handles.length = 0;
+    return verifyWholeFile(file, verdict);
+  }
+
+  it.each([
+    ["2-byte", "\u00e9", 2],
+    ["3-byte", "\u4e2d", 3],
+    ["4-byte", "\u{1f600}", 4],
+  ])("a %s character at every offset over the chunk border is still UTF-8", async (_label, char, size) => {
+    for (let before = 0; before <= size; before++) {
+      expect(await check(fx.bytes(letters(BORDER - before), char, "tail")), `${before} bytes before the border`).toEqual({ mime: "text/plain; charset=utf-8" });
+    }
+  });
+
+  it("a file that ends inside a character is not UTF-8, also right at the border", async () => {
+    for (const cut of [[0xe4], [0xe4, 0xb8]]) {
+      expect(await check(fx.bytes(letters(BORDER - cut.length), cut))).toEqual({ mime: "text/plain" });
+      expect(await check(fx.bytes(letters(BORDER - 1), cut))).toEqual({ mime: "text/plain" });
+    }
+  });
+
+  it("a NUL far into the file is refused, also as the last byte or after an invalid byte", async () => {
+    expect(await check(fx.bytes(letters(200_000), [0], "tail"))).toBeNull();
+    expect(await check(fx.bytes(letters(200_000), [0]))).toBeNull();
+    expect(await check(fx.bytes("a", [0xff], letters(200_000), [0]))).toBeNull();
+  });
+
+  it("Latin-1 far into the file gives no charset; a BOM at the start keeps it", async () => {
+    expect(await check(fx.bytes(letters(200_000), [0xeb], "tail"))).toEqual({ mime: "text/plain" });
+    expect(await check(fx.bytes([0xef, 0xbb, 0xbf], letters(200_000)))).toEqual({ mime: "text/plain; charset=utf-8" });
+  });
+
+  it("an empty file is UTF-8", async () => {
+    expect(await check(new Uint8Array(0))).toEqual({ mime: "text/plain; charset=utf-8" });
+  });
+
+  it("UTF-16 with a BOM is accepted without a charset, whatever its size", async () => {
+    const utf16 = Buffer.from(`\ufeff${"hi".repeat(60_000)}`, "utf16le");
+    const verdict = await classify(utf16, "app.log");
+    expect(verdict).toMatchObject({ textDownloadOnly: true });
+    expect(await check(utf16, verdict!)).toEqual({ mime: "text/plain" });
+  });
+
+  it("the file is closed by the time the answer arrives", async () => {
+    for (const b of [letters(200_000), letters(0), fx.bytes([0], letters(200_000)), fx.bytes(letters(100_000), [0], letters(200_000)), fx.bytes([0xff], letters(200_000))]) {
+      await check(b);
+      expect(opened.handles.map(h => h.fd)).toEqual([-1]);
+    }
+  });
+
+  it.each([0, 1])("a read error after %i chunks is passed on, and the file is closed", async reads => {
+    opened.failReadAt = reads;
+    try {
+      await expect(check(letters(200_000))).rejects.toThrow("read failed");
+    } finally {
+      opened.failReadAt = null;
+    }
+    expect(opened.handles.map(h => h.fd)).toEqual([-1]);
   });
 });

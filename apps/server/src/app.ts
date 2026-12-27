@@ -8,7 +8,7 @@ import Fastify, {
 import fastifyCookie from "@fastify/cookie";
 import fastifyMultipart from "@fastify/multipart";
 import fastifyFormbody from "@fastify/formbody";
-import { SITE_LIMITS, type ErrorCode, type RequiredScope, type TokenScope } from "@knotebook/shared";
+import { MAX_AVATAR_ORIGINAL_BYTES, type ErrorCode, type RequiredScope, type TokenScope } from "@knotebook/shared";
 import { publicUrlIssuer, type AppConfig } from "./config.js";
 import type { Db } from "./db/index.js";
 import { resolveSessionUser as resolveSessionUserFromCookies, type GateUser, type ResolvedSession, type UserGate } from "./auth/session.js";
@@ -352,7 +352,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   // throwFileSizeLimit:false lets the routes map `.truncated` to 413 file_too_large instead of the plugin
   // error aborting the parts() loop.
   void app.register(fastifyMultipart, {
-    limits: { fileSize: SITE_LIMITS.uploadMaxBytes.max, parts: 32, fields: 16, fieldSize: 1024 },
+    limits: { fileSize: MAX_AVATAR_ORIGINAL_BYTES, parts: 32, fields: 16, fieldSize: 1024 },
     throwFileSizeLimit: false,
   });
 
@@ -745,7 +745,6 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       gate: deps.gate,
       limiters: { upload: limiters.upload, avatarRefresh: limiters.avatarRefresh },
       uploadsDir: deps.uploadsDir,
-      siteLimits: deps.siteLimits,
       storageLockTimeoutMs,
       avatarFetchPolicy: deps.avatarFetchPolicy,
       avatarTestHooks: deps.avatarTestHooks,
