@@ -170,10 +170,49 @@ describe("createAndOpenConversation", () => {
     store.ask(C2, "Earlier question");
     store.ask(C3, "Another question");
     const result = await start({ question: "What changed?" });
-    expect(result).toEqual({ ok: false, code: "chat_answering_limit", message: i18n.t("errors.chat_answering_limit") });
+    expect(result).toEqual({
+      ok: false,
+      code: "chat_answering_limit",
+      message: "\u2039\u2068Earlier question\u2069\u203A and \u2039\u2068Another question\u2069\u203A are still being answered. Wait for one to finish, or stop one there.",
+    });
     expect(calls).toHaveLength(0);
     expect(store.getSnapshot().drafts).toEqual({});
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("the refusal at the limit names the running conversations as a conversation's input does (#738)", async () => {
+    stubServer();
+    cacheStatus(2);
+    queryClient.setQueryData(chatKeys.conversation("alice", C2), { id: C2, title: "Trip plan\nfor May" });
+    store.ask(C2, "Earlier question");
+    store.ask(C3, "Another question");
+    expect(await start({ question: "Q" })).toMatchObject({
+      message: "\u2039\u2068Trip plan for May\u2069\u203A and \u2039\u2068Another question\u2069\u203A are still being answered. Wait for one to finish, or stop one there.",
+    });
+
+    await i18n.changeLanguage("zh-TW");
+    expect(await start({ question: "Q" })).toMatchObject({
+      message: "\u3008\u2068Trip plan for May\u2069\u3009和\u3008\u2068Another question\u2069\u3009還在回答，請等其中一條結束或到那裡停止。",
+    });
+  });
+
+  it("at limit 1 the refusal names the one running conversation with the sentence for one", async () => {
+    stubServer();
+    cacheStatus(1);
+    queryClient.setQueryData(chatKeys.conversation("alice", C2), { id: C2, title: "Trip plan" });
+    store.ask(C2, "Earlier question");
+    expect(await start({ question: "Q" })).toMatchObject({
+      code: "chat_answering_limit",
+      message: "\u2039\u2068Trip plan\u2069\u203A is still being answered. Wait for it to finish, or stop it there.",
+    });
+  });
+
+  it("at the limit with no name left for the running conversation the refusal says the limit is reached", async () => {
+    stubServer();
+    cacheStatus(1);
+    queryClient.setQueryData(chatKeys.conversation("alice", C2), { id: C2, title: null });
+    store.ask(C2, "\u202E\u202C");
+    expect(await start({ question: "Q" })).toEqual({ ok: false, code: "chat_answering_limit", message: i18n.t("errors.chat_answering_limit") });
   });
 
   it("at the limit a start without a question still creates and opens", async () => {

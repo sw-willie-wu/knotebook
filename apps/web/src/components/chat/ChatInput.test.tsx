@@ -399,11 +399,12 @@ describe("ChatInput with several conversations being answered (#738)", () => {
     expect(field(FOURTH)).toBeEnabled();
     fireEvent.change(field(CID), { target: { value: "Mine too" } });
     act(() => store.ask(THIRD, "and here"));
-    const why = "\u2039Trip plan and Budget\u203A are still being answered. Wait for one to finish, or stop one there.";
+    const why = "\u2039Trip plan\u203A and \u2039Budget\u203A are still being answered. Wait for one to finish, or stop one there.";
     for (const id of [CID, FOURTH]) {
       expect(field(id)).toBeDisabled();
       expect(field(id)).toHaveAccessibleDescription(why);
-      expect(inBox(id).getByText("Trip plan and Budget").tagName).toBe("BDI");
+      expect(inBox(id).getByText("Trip plan").tagName).toBe("BDI");
+      expect(inBox(id).getByText("Budget").tagName).toBe("BDI");
       expect(inBox(id).queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
       expect(inBox(id).getByRole("button", { name: "Send" })).toBeDisabled();
     }
@@ -439,11 +440,39 @@ describe("ChatInput with several conversations being answered (#738)", () => {
       store.ask(FOURTH, "what about rent");
     });
     expect(box()).toHaveAccessibleDescription(
-      "\u2039Trip plan, Budget, and what about rent\u203A are still being answered. Wait for one to finish, or stop one there.",
+      "\u2039Trip plan\u203A, \u2039Budget\u203A, and \u2039what about rent\u203A are still being answered. Wait for one to finish, or stop one there.",
     );
     await act(async () => i18n.changeLanguage("zh-TW"));
-    const names = new Intl.ListFormat("zh-TW", { type: "conjunction" }).format(["Trip plan", "Budget", "what about rent"]);
-    expect(screen.getByRole("textbox")).toHaveAccessibleDescription(`〈${names}〉還在回答，請等其中一條結束或到那裡停止。`);
+    const names = new Intl.ListFormat("zh-TW", { type: "conjunction" }).format(["〈Trip plan〉", "〈Budget〉", "〈what about rent〉"]);
+    expect(screen.getByRole("textbox")).toHaveAccessibleDescription(`${names}還在回答，請等其中一條結束或到那裡停止。`);
+  });
+
+  it("in Traditional Chinese each title has its own brackets, joined by the list's own words", async () => {
+    await act(async () => i18n.changeLanguage("zh-TW"));
+    const { store, queryClient } = setup({ answeringMax: 2 });
+    titled(queryClient, OTHER, "旅遊計畫");
+    titled(queryClient, THIRD, "預算");
+    act(() => {
+      store.ask(OTHER, "elsewhere");
+      store.ask(THIRD, "and here");
+    });
+    expect(screen.getByRole("textbox")).toHaveAccessibleDescription("〈旅遊計畫〉和〈預算〉還在回答，請等其中一條結束或到那裡停止。");
+    expect(screen.getByText("旅遊計畫").tagName).toBe("BDI");
+    expect(screen.getByText("預算").tagName).toBe("BDI");
+  });
+
+  it("a title with the list's own joining word in it stays one title inside its brackets", () => {
+    const { store, queryClient } = setup({ answeringMax: 2 });
+    titled(queryClient, OTHER, "Salt and pepper");
+    titled(queryClient, THIRD, "Budget");
+    act(() => {
+      store.ask(OTHER, "elsewhere");
+      store.ask(THIRD, "and here");
+    });
+    expect(box()).toHaveAccessibleDescription(
+      "\u2039Salt and pepper\u203A and \u2039Budget\u203A are still being answered. Wait for one to finish, or stop one there.",
+    );
+    expect(screen.getByText("Salt and pepper").tagName).toBe("BDI");
   });
 
   it("at limit 1 the server's refusal names the running conversation with the same sentence as the local one", async () => {
@@ -463,7 +492,7 @@ describe("ChatInput with several conversations being answered (#738)", () => {
     type("Q");
     fireEvent.keyDown(box(), { key: "Enter" });
     await act(async () => calls[0]!.fail(limitFail([{ id: OTHER, title: "Trip plan" }, { id: THIRD, title: null }])));
-    expect(screen.getByRole("alert")).toHaveTextContent("\u2039Trip plan and Budget\u203A are still being answered. Wait for one to finish, or stop one there.");
+    expect(screen.getByRole("alert")).toHaveTextContent("\u2039Trip plan\u203A and \u2039Budget\u203A are still being answered. Wait for one to finish, or stop one there.");
 
     act(() => store.ask(FOURTH, "what about rent"));
     fireEvent.keyDown(box(), { key: "Enter" });
@@ -482,6 +511,65 @@ describe("ChatInput with several conversations being answered (#738)", () => {
     expect(box()).toHaveFocus();
     await act(async () => calls[0]!.fail(new ChatSendFail(400, "invalid_body", "x")));
     expect(box()).toHaveFocus();
+  });
+
+  // The browser moves the focus off a field once it is disabled. The test DOM keeps it there and ignores blur() on a disabled field,
+  // so the focus is moved to an element that is then removed, which leaves it on the page.
+  const dropFocusToPage = () =>
+    act(() => {
+      const away = document.createElement("button");
+      document.body.append(away);
+      away.focus();
+      away.remove();
+    });
+  it("an input that had the focus when the limit disabled it takes the focus back when it is on again", async () => {
+    const { store, calls } = setup({ answeringMax: 1 });
+    box().focus();
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(box()).toBeDisabled();
+    dropFocusToPage();
+    expect(document.body).toHaveFocus();
+    await act(async () => calls[0]!.fail(new ChatSendFail(400, "invalid_body", "x")));
+    expect(box()).toBeEnabled();
+    expect(box()).toHaveFocus();
+  });
+
+  it("the focus stays where the person put it while the input was off", async () => {
+    const { store, calls } = setup({ answeringMax: 1 });
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      box().focus();
+      act(() => store.ask(OTHER, "elsewhere"));
+      act(() => elsewhere.focus());
+      await act(async () => calls[0]!.fail(new ChatSendFail(400, "invalid_body", "x")));
+      expect(box()).toBeEnabled();
+      expect(elsewhere).toHaveFocus();
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
+  it("an input that didn't have the focus when the limit disabled it doesn't take it when it is on again", async () => {
+    const { store, calls } = setup({ answeringMax: 1 });
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(box()).toBeDisabled();
+    await act(async () => calls[0]!.fail(new ChatSendFail(400, "invalid_body", "x")));
+    expect(box()).toBeEnabled();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("the focus goes back only once: a later limit reached while the focus is elsewhere leaves it there", async () => {
+    const { store, calls } = setup({ answeringMax: 1 });
+    box().focus();
+    act(() => store.ask(OTHER, "elsewhere"));
+    dropFocusToPage();
+    await act(async () => calls[0]!.fail(new ChatSendFail(400, "invalid_body", "x")));
+    expect(box()).toHaveFocus();
+    dropFocusToPage();
+    act(() => store.ask(THIRD, "again"));
+    await act(async () => calls[1]!.fail(new ChatSendFail(400, "invalid_body", "x")));
+    expect(document.body).toHaveFocus();
   });
 });
 

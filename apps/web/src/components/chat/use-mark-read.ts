@@ -1,10 +1,12 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { notifyManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router";
 import type { ChatConversationSummaryDto } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { useSplitView } from "@/components/split/split-view-context";
 import { useChatHolder } from "@/lib/chat-holder";
 import { NoteNavigationContext } from "@/lib/note-navigation-context";
+import { isPresentingSearch } from "@/present/present-url";
 import { getChatStore, showsUnread } from "./store";
 
 /** `null` when no list that is still current includes the conversation: an invalidated list may predate the answer. */
@@ -20,11 +22,15 @@ function listedUnread(queryClient: QueryClient, userId: string, conversationId: 
   return listed;
 }
 
-/** False in the compare view's second note while it is hidden for lack of room: it stays mounted there, with its open panel, out of sight. */
+/**
+ * False in the compare view's second note while it is hidden for lack of room, and while a note is presented: the view stays
+ * mounted there, with its open panel, out of sight.
+ */
 function useNoteViewShown(): boolean {
   const split = useSplitView();
   const side = useContext(NoteNavigationContext);
-  return split === null || side === "first" || split.secondShown;
+  const presenting = isPresentingSearch(useLocation().search);
+  return !presenting && (split === null || side === "first" || split.secondShown);
 }
 
 /** Pass `null` while the content is loading or being reread, so the newest message of an old copy isn't sent. */
