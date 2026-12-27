@@ -3,20 +3,12 @@ import { ADMIN, createNote, createUserViaInvite, loginAs, noteIdFromUrl, openSit
 
 /**
  * 53-1 covers the whole upload UI; 53-2 and 53-3 set avatars through the API and check other people's avatars in lists.
- *
- * The site upload limit is shared by the whole stack, so it is restored in a finally block, and both the change and the restore go
- * through the API rather than the UI.
  */
 
 const RUN = Date.now();
 
 async function waitForNoteTitle(page: Page): Promise<void> {
   await expect(page.getByLabel("Note title")).toBeVisible({ timeout: 15_000 });
-}
-
-async function setUploadMaxBytes(page: Page, value: number | null): Promise<void> {
-  const res = await page.request.patch("/api/admin/limits", { data: { set: { uploadMaxBytes: value } } });
-  expect(res.status(), `PATCH /api/admin/limits → HTTP ${res.status()} ${await res.text()}`).toBe(200);
 }
 
 test("53-1 avatar: upload and crop (256x256 display image) -> sidebar -> others see it in the header -> delete falls back to the initial -> over-limit upload is rejected", async ({ browser }) => {
@@ -142,23 +134,15 @@ test("53-1 avatar: upload and crop (256x256 display image) -> sidebar -> others 
     await expect(accountButton.locator("img")).toHaveCount(0);
     await expect(accountButton.locator("span").first()).toHaveText("A");
 
-    try {
-      await setUploadMaxBytes(adminPage, 1_048_576);
-      // Picking a file before the site settings arrive skips the browser-side size pre-check, so wait for that response first.
-      const authConfig = alicePage.waitForResponse(r => r.url().endsWith("/api/auth/config") && r.ok());
-      await alicePage.goto("/settings/account");
-      await authConfig;
-      await expect(group.getByRole("radio")).toHaveCount(1);
-      await alicePage.getByTestId("avatar-file-input").setInputFiles({
-        name: "big.png",
-        mimeType: "image/png",
-        buffer: Buffer.alloc(1_572_864),
-      });
-      await expect(alicePage.getByRole("alert").filter({ hasText: /larger than the .* limit/ })).toBeVisible();
-      await expect(alicePage.getByRole("dialog", { name: "Adjust picture", exact: true })).toHaveCount(0);
-    } finally {
-      await setUploadMaxBytes(adminPage, null);
-    }
+    await alicePage.goto("/settings/account");
+    await expect(group.getByRole("radio")).toHaveCount(1);
+    await alicePage.getByTestId("avatar-file-input").setInputFiles({
+      name: "big.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(10_485_761),
+    });
+    await expect(alicePage.getByRole("alert").filter({ hasText: "larger than the 10 MB limit" })).toBeVisible();
+    await expect(alicePage.getByRole("dialog", { name: "Adjust picture", exact: true })).toHaveCount(0);
   } finally {
     await Promise.all(contexts.map(ctx => ctx.close().catch(() => undefined)));
   }

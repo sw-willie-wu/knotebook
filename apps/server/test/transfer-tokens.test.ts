@@ -10,6 +10,7 @@ import { currentAgentLabel } from "../src/auth/agent-label.js";
 import { TRANSFER_INVALID_MESSAGE, TRANSFER_PAT_MESSAGE, TRANSFER_PURPOSE_MESSAGE } from "../src/auth/transfer-auth.js";
 import { apiTokens, noteReferenceEvents, noteReferences, noteShares, notes, oauthClients, spaceItems, uploads, users } from "../src/db/schema.js";
 import type { Db } from "../src/db/index.js";
+import { DRAIN_CAP_BYTES } from "../src/http/drain.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { runOauthCleanup } from "../src/oauth/cleanup.js";
 import { buildCollabTestApp, buildTestApp, createUserAndLogin, freshLimiters } from "./helpers.js";
@@ -262,7 +263,7 @@ describe("POST /api/notes/:id/uploads x transfer token", () => {
     const { app, db } = await buildTestApp();
     const o = await ownerWithPat(db);
     const other = await ownerWithPat(db);
-    const big = fileBody(Buffer.alloc(2 * MAX_UPLOAD_BYTES - 1024, 0x42));
+    const big = fileBody(Buffer.alloc(DRAIN_CAP_BYTES - 1024, 0x42));
     const bad = await upload(app, o.noteId, big, { token: "knbt_bogus" });
     expect(bad.statusCode).toBe(401);
     expect(bad.json()).toMatchObject({ error: { code: "unauthorized" } });

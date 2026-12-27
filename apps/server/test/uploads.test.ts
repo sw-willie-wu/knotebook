@@ -10,6 +10,7 @@ import { buildTestApp, freshLimiters, signTestSession } from "./helpers.js";
 import { notes, noteShares, uploads, users } from "../src/db/schema.js";
 import type { Db } from "../src/db/index.js";
 import type { GroupTestHook } from "../src/groups/test-hook.js";
+import { DRAIN_CAP_BYTES } from "../src/http/drain.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { docx, mp4, pdf } from "./helpers/upload-fixtures.js";
 import { expectRangeServing } from "./helpers/upload-serving.js";
@@ -650,10 +651,10 @@ describe("POST /api/notes/:id/uploads", () => {
     const note = await createNote(db, owner.id);
     await share(db, note.id, viewer.id, "viewer");
 
-    // `2 * MAX_UPLOAD_BYTES` equals the cap exactly, and multipart framing overhead (boundary/headers, about 147 bytes) would silently push the real byte count over the cap,
+    // `DRAIN_CAP_BYTES` is the cap exactly, and multipart framing overhead (boundary/headers, about 147 bytes) would silently push the real byte count over the cap,
     // making this "under cap" regression test land in the same branch as the "over cap" test - subtract 1 KiB as a buffer to be strictly under the cap, so this and the over-cap test
     // form a true under/over pair.
-    const bigBody = singleFileBody(Buffer.alloc(2 * MAX_UPLOAD_BYTES - 1024, 0x42));
+    const bigBody = singleFileBody(Buffer.alloc(DRAIN_CAP_BYTES - 1024, 0x42));
     const res = await postUpload(app, note.id, bigBody, { cookie: viewerCookie });
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ error: { code: "forbidden" } });
@@ -995,13 +996,13 @@ describe("real socket drain check (parts over the limit reaches the catch branch
       // unpipes at once and that part's bytes stay in the request untouched. About 20 MB is chosen on purpose: too small and the OS/Node buffer might hold it even with
       // no resume(), and the hang would not be observed.
       //
-      // `20 * 1024 * 1024` equals the cap exactly (`MAX_UPLOAD_BYTES * 2`), and the multipart framing overhead of 33 small parts (about 4.6 KB) would silently push the
+      // `DRAIN_CAP_BYTES` is the cap exactly, and the multipart framing overhead of 33 small parts (about 4.6 KB) would silently push the
       // total over the cap and land this "under cap" regression in the "over cap" branch - subtract a 64 KiB buffer (far more than the overhead) to be strictly under.
       const bigTail = {
         name: "big",
         filename: "big.bin",
         contentType: "application/octet-stream",
-        data: Buffer.alloc(20 * 1024 * 1024 - 64 * 1024, 0x41),
+        data: Buffer.alloc(DRAIN_CAP_BYTES - 64 * 1024, 0x41),
       };
       const body = buildMultipartBody([...manyFileParts(33), bigTail]);
 
@@ -1042,10 +1043,10 @@ describe("real socket drain check (parts over the limit reaches the catch branch
 
 // `app.inject` cannot show what is verified here (no real socket; `request.raw.destroy()` merely destroys an in-memory fake stream) - a real socket is required.
 //
-// Both cases send a body clearly over the drain cap (2 x MAX_UPLOAD_BYTES + 8 MiB) with an early refusal, and assert the structured error still arrives and the client socket
+// Both cases send a body clearly over the drain cap (DRAIN_CAP_BYTES + 8 MiB) with an early refusal, and assert the structured error still arrives and the client socket
 // then closes by itself well within Node's default `keepAliveTimeout` (5000 ms). The response is written in the same synchronous stack as the refusal, so it finishes
 // before the server can cut the connection.
-const overCapBody = (): Buffer => singleFileBody(Buffer.alloc(2 * MAX_UPLOAD_BYTES + 8 * 1024 * 1024, 0x42));
+const overCapBody = (): Buffer => singleFileBody(Buffer.alloc(DRAIN_CAP_BYTES + 8 * 1024 * 1024, 0x42));
 
 async function expectClientSocketClosesByItself(res: { socket: Socket; clientErrors: Error[] }, what: string): Promise<void> {
   // 800 ms is well below keepAliveTimeout yet about 40x the ~20 ms close of the passing case, so a stuck connection is detected quickly.
@@ -1083,7 +1084,7 @@ async function closeAppPromptly(app: Awaited<ReturnType<typeof buildTestApp>>["a
   expect(Date.now() - closeStart).toBeLessThan(CLOSE_TIMEOUT_MS);
 }
 
-describe("upload preHandler refusal closes the connection (real socket, body over 2 x MAX_UPLOAD_BYTES)", () => {
+describe("upload preHandler refusal closes the connection (real socket, body over DRAIN_CAP_BYTES)", () => {
   it(
     "viewer 403 before multipart parsing + a huge body: the structured 403 arrives with Connection: close, and the client socket closes by itself without the server reading the body",
     async () => {

@@ -23,6 +23,9 @@ export function avatarUrl(id: string, v: number): string {
 /** Must equal the CHECK literal on user_avatars.display_data. */
 export const MAX_AVATAR_DISPLAY_BYTES = 262144;
 
+/** Must equal the literal in the `user_avatars_original_size_chk` CHECK. */
+export const MAX_AVATAR_ORIGINAL_BYTES = 10_485_760;
+
 export const AVATAR_DISPLAY_SIZE = 256;
 
 /** 1 MiB; enforced only by the OIDC picture downloader, not stored. */

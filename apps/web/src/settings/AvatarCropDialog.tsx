@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { formatBytes, type AvatarCandidateDto, type AvatarCropUpload } from "@knotebook/shared";
+import { formatBytes, MAX_AVATAR_ORIGINAL_BYTES, type AvatarCandidateDto, type AvatarCropUpload } from "@knotebook/shared";
 import { AVATARS_QUERY_KEY, fetchAvatarOriginal, useUpdateAvatarDisplay, useUploadAvatar } from "@/api/avatars";
-import { useAuthConfig } from "@/api/authConfig";
 import { ApiFail } from "@/api/client";
 import { dropQueuedFill, registerCropOpen } from "@/avatars/display-filler";
 import { centeredCrop, clampOffset, cropToView, maxScale, minScale, viewToCrop, zoomAround, type Point } from "@/avatars/crop-math";
@@ -72,7 +71,6 @@ export function AvatarCropDialog({ open, source, onOpenChange, onSaved }: Avatar
   const queryClient = useQueryClient();
   const upload = useUploadAvatar();
   const update = useUpdateAvatarDisplay();
-  const maxUploadBytes = useAuthConfig().data?.maxUploadBytes;
   const file = source.kind === "new" ? source.file : null;
   const candidateId = source.kind === "existing" ? source.candidate.id : null;
   const initialCrop = source.kind === "existing" ? source.candidate.crop : null;
@@ -120,7 +118,7 @@ export function AvatarCropDialog({ open, source, onOpenChange, onSaved }: Avatar
         case "too_many_requests":
           return { title: t(`errors.${err.code}`) };
       }
-      if (err.status === 413) return maxUploadBytes === undefined ? generic : { title: t("settings.account.avatar.tooLarge", { size: formatBytes(maxUploadBytes) }) };
+      if (err.status === 413) return { title: t("settings.account.avatar.tooLarge", { size: formatBytes(MAX_AVATAR_ORIGINAL_BYTES) }) };
       if (err.status === 415) return unreadable;
       return generic;
     }

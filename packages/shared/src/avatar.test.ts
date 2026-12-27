@@ -3,6 +3,7 @@ import {
   AVATAR_DISPLAY_SIZE,
   AVATAR_MIME_TYPES,
   MAX_AVATAR_DISPLAY_BYTES,
+  MAX_AVATAR_ORIGINAL_BYTES,
   MAX_OIDC_AVATAR_BYTES,
   avatarUrl,
   parseAvatarRef,
@@ -66,6 +67,7 @@ describe("parseAvatarRef returns null", () => {
 describe("avatar constants", () => {
   it("literal values", () => {
     expect(MAX_AVATAR_DISPLAY_BYTES).toBe(262144);
+    expect(MAX_AVATAR_ORIGINAL_BYTES).toBe(10_485_760);
     expect(AVATAR_DISPLAY_SIZE).toBe(256);
     expect(MAX_OIDC_AVATAR_BYTES).toBe(1048576);
   });

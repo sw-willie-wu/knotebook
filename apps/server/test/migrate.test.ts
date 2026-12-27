@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_AVATAR_DISPLAY_BYTES, MAX_PROVIDER_ICON_BYTES, SITE_LIMITS, autoSlugFromTitle, validateHandle, validateSlug } from "@knotebook/shared";
+import { MAX_AVATAR_DISPLAY_BYTES, MAX_AVATAR_ORIGINAL_BYTES, MAX_PROVIDER_ICON_BYTES, autoSlugFromTitle, validateHandle, validateSlug } from "@knotebook/shared";
 import { applyMigrationsThrough, freshDb, freshEmptyDb, idxOfTag, journalEntries } from "./helpers.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { createDb } from "../src/db/index.js";
@@ -3530,7 +3530,7 @@ describe("0041_user-avatars (#404 user avatars)", () => {
       ["sha256 33 位元組", { original_sha256: Buffer.alloc(33) }, "user_avatars_sha256_chk"],
       ["原圖 gif", { original_mime: "image/gif" }, "user_avatars_original_mime_chk"],
       ["原圖大小 0", { original_size: 0 }, "user_avatars_original_size_chk"],
-      ["原圖大小超過上限", { original_size: SITE_LIMITS.uploadMaxBytes.max + 1 }, "user_avatars_original_size_chk"],
+      ["原圖大小超過上限", { original_size: MAX_AVATAR_ORIGINAL_BYTES + 1 }, "user_avatars_original_size_chk"],
       ["裁切只有 x", { crop_x: 1 }, "user_avatars_crop_chk"],
       ["裁切缺 size", { crop_x: 1, crop_y: 1 }, "user_avatars_crop_chk"],
       ["裁切 size 為 0", { crop_x: 0, crop_y: 0, crop_size: 0 }, "user_avatars_crop_chk"],
@@ -3547,7 +3547,7 @@ describe("0041_user-avatars (#404 user avatars)", () => {
     }
     // Counterpart rows: the legal boundary of each CHECK
     await insertAvatar(pool, u);
-    await insertAvatar(pool, u, { original_size: SITE_LIMITS.uploadMaxBytes.max });
+    await insertAvatar(pool, u, { original_size: MAX_AVATAR_ORIGINAL_BYTES });
     await insertAvatar(pool, u, { original_mime: "image/jpeg", display_mime: "image/webp" });
     await insertAvatar(pool, u, { crop_x: 0, crop_y: 0, crop_size: 1, original_width: 8, original_height: 8 });
     await insertAvatar(pool, u, { display_data: Buffer.alloc(MAX_AVATAR_DISPLAY_BYTES), display_size: MAX_AVATAR_DISPLAY_BYTES });
@@ -3569,18 +3569,18 @@ describe("0041_user-avatars (#404 user avatars)", () => {
     expect(rows).toEqual([{ a: 2048, b: 2048 }]);
   });
 
-  it("the DB's limits align literally with the shared constants: display image MAX_AVATAR_DISPLAY_BYTES, original SITE_LIMITS.uploadMaxBytes.max", async () => {
+  it("the DB's limits align literally with the shared constants: display image MAX_AVATAR_DISPLAY_BYTES, original MAX_AVATAR_ORIGINAL_BYTES", async () => {
     const { pool } = await freshDb();
     const u = await newUser(pool, "av-const@example.com");
     await expect(
       insertAvatar(pool, u, { display_data: Buffer.alloc(MAX_AVATAR_DISPLAY_BYTES + 1), display_size: MAX_AVATAR_DISPLAY_BYTES + 1 }),
     ).rejects.toMatchObject({ code: "23514", constraint: "user_avatars_display_size_max_chk" });
     await insertAvatar(pool, u, { display_data: Buffer.alloc(MAX_AVATAR_DISPLAY_BYTES), display_size: MAX_AVATAR_DISPLAY_BYTES });
-    await expect(insertAvatar(pool, u, { original_size: SITE_LIMITS.uploadMaxBytes.max + 1 })).rejects.toMatchObject({
+    await expect(insertAvatar(pool, u, { original_size: MAX_AVATAR_ORIGINAL_BYTES + 1 })).rejects.toMatchObject({
       code: "23514",
       constraint: "user_avatars_original_size_chk",
     });
-    await insertAvatar(pool, u, { original_size: SITE_LIMITS.uploadMaxBytes.max });
+    await insertAvatar(pool, u, { original_size: MAX_AVATAR_ORIGINAL_BYTES });
   });
 
   it("three unique indexes each block once; different people can each have one current avatar", async () => {

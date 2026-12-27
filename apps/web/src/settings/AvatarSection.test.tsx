@@ -423,7 +423,8 @@ describe("AvatarSection", () => {
       const input = screen.getByTestId("avatar-file-input") as HTMLInputElement;
       fireEvent.change(input, { target: { files: [file] } });
     };
-    const fileOf = (bytes: number, name = "alice.png") => new File([new Uint8Array(bytes)], name, { type: "image/png" });
+    /** Only `size` is large: the component reads nothing else before the dialog, which is a stand-in here. */
+    const fileOf = (bytes: number, name = "alice.png") => Object.defineProperty(new File([new Uint8Array(8)], name, { type: "image/png" }), "size", { value: bytes });
 
     it("after choosing a file the input's value is cleared (choosing the same file again after cancelling must fire change)", async () => {
       setup();
@@ -447,36 +448,30 @@ describe("AvatarSection", () => {
       expect(screen.getByTestId("avatar-file-input")).toHaveAttribute("accept", "image/png,image/jpeg,image/webp");
     });
 
-    it("maxUploadBytes=1000, choosing 1001 bytes -> shows over-limit in the block, no dialog opened, no request sent", async () => {
-      const { calls } = setup({ maxUploadBytes: 1000 });
+    it.each([
+      ["lower than 10 MiB", 1000],
+      ["higher than 10 MiB", 52_428_800],
+      ["missing", undefined],
+    ])("site upload limit %s, choosing 10 MiB + 1 byte -> shows the 10 MB limit in the block, no dialog opened, no request sent", async (_name, maxUploadBytes) => {
+      const { calls } = setup({ maxUploadBytes });
       await ready();
-      await waitFor(() => expect(calls.some(c => c.url === "/api/auth/config")).toBe(true));
       await settle();
-      pick(fileOf(1001));
-      expect(await screen.findByRole("alert")).toHaveTextContent(`The image is larger than the ${formatBytes(1000)} limit.`);
+      pick(fileOf(10_485_761));
+      expect(await screen.findByRole("alert")).toHaveTextContent("The image is larger than the 10 MB limit.");
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(mutations(calls)).toHaveLength(0);
     });
 
-    it("exactly at the limit -> opens the crop dialog and clears the earlier over-limit message", async () => {
+    it("exactly 10 MiB, even with a lower site upload limit -> opens the crop dialog and clears the earlier over-limit message", async () => {
       setup({ maxUploadBytes: 1000 });
       await ready();
       await settle();
-      pick(fileOf(1001));
+      pick(fileOf(10_485_761));
       await screen.findByRole("alert");
-      pick(fileOf(1000, "bob.png"));
+      pick(fileOf(10_485_760, "bob.png"));
       const dialog = await screen.findByRole("dialog", { name: "Adjust picture" });
       expect(dialog).toHaveAttribute("data-kind", "new");
       expect(dialog).toHaveAttribute("data-name", "bob.png");
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    });
-
-    it("maxUploadBytes has no value -> no pre-check, opens the dialog directly", async () => {
-      setup({ maxUploadBytes: undefined });
-      await ready();
-      await settle();
-      pick(fileOf(50_000_000));
-      expect(await screen.findByRole("dialog", { name: "Adjust picture" })).toHaveAttribute("data-kind", "new");
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
   });

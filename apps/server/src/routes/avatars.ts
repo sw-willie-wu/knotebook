@@ -4,7 +4,7 @@ import { rename, stat, unlink, writeFile } from "node:fs/promises";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { MAX_AVATAR_DISPLAY_BYTES, type AvatarCropUpload } from "@knotebook/shared";
+import { MAX_AVATAR_DISPLAY_BYTES, MAX_AVATAR_ORIGINAL_BYTES, type AvatarCropUpload } from "@knotebook/shared";
 import type { UserGate } from "../auth/session.js";
 import { fetchOidcAvatar, PRODUCTION_AVATAR_FETCH_POLICY, type AvatarFetchPolicy } from "../avatars/oidc-fetch.js";
 import {
@@ -29,7 +29,6 @@ import { sendError, sendStorageQuotaExceeded } from "../http/errors.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { TxAbort } from "../http/tx-abort.js";
 import { redactDbError } from "../lib/redact-db-error.js";
-import type { SiteLimits } from "../site-limits/store.js";
 import { UUID_RE } from "../notes/service.js";
 import { StorageQuotaExceeded } from "../storage/tx/quota.js";
 import { isSpaceFull, precheckDetail, quotaErrorDetail, readSpaceUsage } from "../storage/usage.js";
@@ -41,7 +40,6 @@ export interface AvatarsRouteDeps {
   gate: UserGate;
   limiters: { upload: FixedWindowLimiter; avatarRefresh: FixedWindowLimiter };
   uploadsDir: string;
-  siteLimits: SiteLimits;
   storageLockTimeoutMs: number;
   avatarFetchPolicy?: AvatarFetchPolicy;
   avatarTestHooks?: AvatarTestHooks;
@@ -234,7 +232,7 @@ export function avatarsRoutes(deps: AvatarsRouteDeps) {
 
     app.post("/api/auth/avatars", { preHandler: authAndPrecheck }, async (request, reply) => {
       const me = request.user!.id;
-      const checked = await readAndCheck(request, reply, ["original", "display"], deps.siteLimits.get("uploadMaxBytes"));
+      const checked = await readAndCheck(request, reply, ["original", "display"], MAX_AVATAR_ORIGINAL_BYTES);
       if (checked === null) return reply;
       const original = checked.buffers.get("original")!;
       const display = checked.buffers.get("display")!;
