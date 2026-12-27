@@ -50,9 +50,9 @@ function renderHome(o: { status?: ChatStatusDto | null; holder?: ChatHolder; pat
   const status = o.status === undefined ? ON : o.status;
   if (status !== null && holder.userId !== null) queryClient.setQueryData(chatKeys.status(holder.userId), status);
   const createNote = o.createNote ?? vi.fn(() => Promise.resolve());
-  const view = render(
+  const tree = (h: ChatHolder) => (
     <QueryClientProvider client={queryClient}>
-      <ChatHolderContext.Provider value={holder}>
+      <ChatHolderContext.Provider value={h}>
         <MemoryRouter initialEntries={[o.path ?? "/"]}>
           <SidebarDrawerContext.Provider value={{ setOpen: () => {}, dock: () => {} }}>
             <PhoneBrowseContext.Provider value={{ openSearch: () => {}, createNote }}>
@@ -62,9 +62,10 @@ function renderHome(o: { status?: ChatStatusDto | null; holder?: ChatHolder; pat
           </SidebarDrawerContext.Provider>
         </MemoryRouter>
       </ChatHolderContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { ...view, queryClient, holder, createNote };
+  const view = render(tree(holder));
+  return { ...view, queryClient, holder, createNote, switchHolder: (h: ChatHolder) => view.rerender(tree(h)) };
 }
 
 const card = (container: HTMLElement) => container.firstElementChild as HTMLElement;
@@ -258,6 +259,15 @@ describe("HomePage: chat available", () => {
     expect(newNote()).toBeDisabled();
     await act(async () => done.resolve());
     expect(newNote()).toBeEnabled();
+  });
+
+  it("a direct switch to another account (its chat status already cached) doesn't show the first account's text", async () => {
+    const { queryClient, switchHolder } = renderHome();
+    await findField();
+    fireEvent.change(field(), { target: { value: "Budget" } });
+    queryClient.setQueryData(chatKeys.status("bob"), ON);
+    act(() => switchHolder(createChatHolder("bob")));
+    expect(await findField()).toHaveValue("");
   });
 
   it("starts fresh: no conversations or notes are listed", async () => {

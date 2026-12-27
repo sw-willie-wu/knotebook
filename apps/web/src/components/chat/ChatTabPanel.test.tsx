@@ -533,6 +533,22 @@ describe("ChatTabPanel select mode", () => {
     expect(selectButton()).toHaveAttribute("data-sidebar-select");
   });
 
+  it("a row whose question is being answered keeps its dot and its Answering… text in select mode", async () => {
+    stubFetch(() => json({ conversations: THREE }));
+    const holder = createChatHolder("alice");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+    holder.store = store;
+    holder.abortRunning = () => store.abortRunning();
+    render(tree(holder, queryClient, ON, "/"));
+    await enterSelect();
+    act(() => store.ask(C1, "What changed?"));
+    expect(screen.getByRole("checkbox", { name: /First.*Answering…/ })).toBe(box(C1));
+    expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(screen.getByRole("checkbox", { name: /Second/ }).closest("li")!.textContent).not.toContain("Answering…");
+    expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
+  });
+
   it("Select is disabled while the list loads and while it is empty", async () => {
     const first = deferred<Response>();
     stubFetch(() => first.promise);

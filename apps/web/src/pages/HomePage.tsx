@@ -60,7 +60,7 @@ export default function HomePage() {
       <NarrowTopBar />
       {loading ? null : status.data?.enabled === true && status.data.available ? (
         <SidebarLazyBoundary chunk="chat" fallback={null} errorClassName="p-6">
-          <HomeAsk maxChars={status.data.questionMaxChars} newNote={newNote} />
+          <HomeAsk key={holder.userId} maxChars={status.data.questionMaxChars} newNote={newNote} />
         </SidebarLazyBoundary>
       ) : (
         <EmptyState
