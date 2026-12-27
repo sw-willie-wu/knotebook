@@ -275,13 +275,59 @@ describe("ConversationTitleInput", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("unmounting with an edit still waiting for the debounce drops it", async () => {
+  it("switching to another conversation with an edit still waiting for the debounce saves it once, for the conversation it was typed in", async () => {
+    const fetchMock = stubFetch(patchOk);
+    const other = "22222222-2222-4222-8222-222222222222";
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const page = (id: string, title: string) => (
+      <QueryClientProvider client={queryClient}>
+        <ConversationTitleInput key={id} userId="u1" conversationId={id} title={title} />
+      </QueryClientProvider>
+    );
+    const view = render(page(CID, "Old title"));
+    type("Typed name");
+    elapse(TITLE_DEBOUNCE_MS - 100);
+    view.rerender(page(other, "Other title"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(URL);
+    expect(sentTitles(fetchMock)).toEqual(["Typed name"]);
+    expect(field().value).toBe("Other title");
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaving the page with an edit still waiting for the debounce saves it", async () => {
     const fetchMock = stubFetch(patchOk);
     renderField("Old title");
-    type("Unsaved");
+    type("  Unsaved ");
+    cleanup();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(sentTitles(fetchMock)).toEqual(["Unsaved"]);
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaving with a blank or unchanged edit waiting sends nothing", async () => {
+    const fetchMock = stubFetch(patchOk);
+    renderField("Old title");
+    type("   ");
+    cleanup();
+    renderField("Old title");
+    type("Old title ");
     cleanup();
     await settle();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaving after the waiting edit was already saved sends nothing more", async () => {
+    const fetchMock = stubFetch(patchOk);
+    renderField("Old title");
+    type("Saved");
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    cleanup();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("a title that arrived during the save does not replace the saved one", async () => {
