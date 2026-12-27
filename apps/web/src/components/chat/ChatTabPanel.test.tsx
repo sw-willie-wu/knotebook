@@ -175,6 +175,29 @@ describe("ChatTabPanel list", () => {
     expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
   });
 
+  it("marks every row whose question is being answered, and a stop clears only its own (#738)", async () => {
+    stubFetch(() => json({ conversations: [summary(C1, "First"), summary(C2, "Second"), summary(C3, "Third")] }));
+    const holder = createChatHolder("alice");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+    holder.store = store;
+    holder.abortRunning = () => store.abortRunning();
+    render(tree(holder, queryClient, ON, "/"));
+    await screen.findByRole("link", { name: /First/ });
+    act(() => {
+      store.ask(C1, "What changed?");
+      store.ask(C3, "And here?");
+    });
+    expect(screen.getByRole("link", { name: /First.*Answering…/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Third.*Answering…/ })).toBeInTheDocument();
+    expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(row(C3).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
+    act(() => store.stop(C1));
+    expect(row(C1).querySelector("[data-chat-running]")).toBeNull();
+    expect(row(C3).querySelector("[data-chat-running]")).not.toBeNull();
+  });
+
   it("shows the relative time in Traditional Chinese", async () => {
     await i18n.changeLanguage("zh-TW");
     stubFetch(() => json({ conversations: [summary(C1, "First", ago(3 * HOUR + 60_000))] }));
@@ -492,19 +515,21 @@ describe("ChatTabPanel New chat", () => {
     expect(screen.queryByText("You've reached the conversation limit. Delete an old conversation first.")).toBeNull();
   });
 
-  it("while a start carrying a question is pending, says a start is still under way and creates nothing more", async () => {
+  it("while a start carrying a question is pending, New chat creates and opens a conversation of its own (#738)", async () => {
     const answer = deferred<Response>();
-    // The question's own request never answers: only the create matters here.
-    stubFetch(({ method, url }) => (method !== "POST" ? json({ conversations: [] }) : url === LIST ? answer.promise : new Promise<Response>(() => undefined)));
+    let creates = 0;
+    // The question's own request never answers: only the creates matter here.
+    stubFetch(({ method, url }) =>
+      method !== "POST" ? json({ conversations: [] }) : url !== LIST ? new Promise<Response>(() => undefined) : ++creates === 1 ? answer.promise : json({ id: C2 }, 201),
+    );
     const { holder, queryClient } = renderPanel();
     await screen.findByText("No conversations yet. Use New chat above, or Chat beside a note, to start one.");
     const elsewhere = createAndOpenConversation({ holder, queryClient, navigate: vi.fn() }, { question: "What changed?" });
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-    expect(await screen.findByText("A new conversation is still being started. Try again in a moment.")).toBeInTheDocument();
-    expect(count("POST", LIST)).toBe(1);
+    await waitFor(() => expect(location()).toBe(`/chat/${C2}`));
+    expect(count("POST", LIST)).toBe(2);
     await act(async () => answer.resolve(json({ id: C3 }, 201)));
-    await elsewhere;
-    expect(location()).toBe("/");
+    expect(await elsewhere).toEqual({ ok: true, id: C3, opened: true });
   });
 
   it("shows the conversation limit as a toast and stays where it is", async () => {
@@ -717,6 +742,10 @@ describe("ChatTabPanel select mode", () => {
     expect(screen.getByRole("checkbox", { name: /First.*Answering…/ })).toBe(box(C1));
     expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
     expect(screen.getByRole("checkbox", { name: /Second/ }).closest("li")!.textContent).not.toContain("Answering…");
+    expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
+    act(() => store.ask(C3, "And here?"));
+    expect(screen.getByRole("checkbox", { name: /Third.*Answering…/ })).toBe(box(C3));
+    expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
     expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
   });
 

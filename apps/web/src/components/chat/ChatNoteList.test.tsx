@@ -144,6 +144,29 @@ describe("ChatNoteList list", () => {
     expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
   });
 
+  it("marks every row whose question is being answered, and a stop clears only its own (#738)", async () => {
+    stubFetch(() => json({ conversations: [summary(C1, "First"), summary(C2, "Second"), summary(C3, "Third")] }));
+    const holder = createChatHolder("alice");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+    holder.store = store;
+    holder.abortRunning = () => store.abortRunning();
+    render(tree(holder, queryClient));
+    await screen.findByRole("button", { name: /First/ });
+    act(() => {
+      store.ask(C1, "What changed?");
+      store.ask(C3, "And here?");
+    });
+    expect(screen.getByRole("button", { name: /First.*Answering…/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Third.*Answering…/ })).toBeInTheDocument();
+    expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(row(C3).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
+    act(() => store.stop(C1));
+    expect(row(C1).querySelector("[data-chat-running]")).toBeNull();
+    expect(row(C3).querySelector("[data-chat-running]")).not.toBeNull();
+  });
+
   describe("unread answers (#739)", () => {
     let visibility: DocumentVisibilityState;
     const unread = (id: string, title: string) => ({ ...summary(id, title), unread: true });

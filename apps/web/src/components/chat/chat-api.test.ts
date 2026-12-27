@@ -425,6 +425,39 @@ describe("streamChatQuestion: before the stream", () => {
     }
   });
 
+  it("409 chat_answering_limit keeps the conversations being answered from inside the error object, and drops malformed ones (#738)", async () => {
+    const OTHER = "33333333-3333-4333-8333-333333333333";
+    stubFetch(() =>
+      jsonResponse(409, {
+        error: {
+          code: "chat_answering_limit",
+          message: "x",
+          answering: [{ id: CID, title: "Trip plan" }, { id: OTHER, title: null }, { id: 7, title: "x" }, { id: NOTE, title: 3 }, "x", null],
+        },
+      }),
+    );
+    const err = await streamChatQuestion({ conversationId: NOTE, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChatSendFail);
+    expect(err).toMatchObject({ status: 409, code: "chat_answering_limit" });
+    expect((err as ChatSendFail).answering).toEqual([
+      { id: CID, title: "Trip plan" },
+      { id: OTHER, title: null },
+    ]);
+  });
+
+  it("a list outside the error object, one that isn't a list, or one on another code is not taken", async () => {
+    for (const [status, body] of [
+      [409, { error: { code: "chat_answering_limit", message: "x" }, answering: [{ id: CID, title: "T" }] }],
+      [409, { error: { code: "chat_answering_limit", message: "x", answering: { id: CID, title: "T" } } }],
+      [409, { error: { code: "chat_busy", message: "x", answering: [{ id: CID, title: "T" }] } }],
+    ] as const) {
+      stubFetch(() => jsonResponse(status, body));
+      const err = await streamChatQuestion({ conversationId: NOTE, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ChatSendFail);
+      expect((err as ChatSendFail).answering).toBeUndefined();
+    }
+  });
+
   it("409 chat_busy keeps its code and status", async () => {
     stubFetch(() => jsonResponse(409, { error: { code: "chat_busy", message: "x" } }));
     await expect(

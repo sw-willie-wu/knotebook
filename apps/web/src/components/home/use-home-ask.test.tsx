@@ -151,6 +151,19 @@ describe("useHomeAsk", () => {
     await act(async () => start.resolve({ ok: true, id: "c1", opened: true }));
   });
 
+  it("on another address that shows the home page, still wants it until the address changes", async () => {
+    const start = deferred<unknown>();
+    mocks.create.mockReturnValue(start.promise);
+    const { result } = setup("/groups");
+    act(() => result.current.ask.setText("Q"));
+    act(() => result.current.ask.send());
+    await act(async () => {});
+    expect(options().stillWanted()).toBe(true);
+    act(() => void result.current.navigate("/"));
+    expect(options().stillWanted()).toBe(false);
+    await act(async () => start.resolve({ ok: true, id: "c1", opened: true }));
+  });
+
   it("no longer wants the conversation once the page is gone", async () => {
     const start = deferred<unknown>();
     mocks.create.mockReturnValue(start.promise);

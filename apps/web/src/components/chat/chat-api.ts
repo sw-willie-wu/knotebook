@@ -185,9 +185,15 @@ export type ChatStreamEvent =
   | { type: "tool"; data: ChatToolEvent }
   | { type: "end"; data: ChatEndEvent };
 
-/** A refusal before the stream started; `reason` is set only with `ai_chat_unavailable`. */
+export interface ChatAnswering {
+  id: string;
+  title: string | null;
+}
+
+/** A refusal before the stream started; `reason` is set only with `ai_chat_unavailable`, `answering` only with `chat_answering_limit`. */
 export class ChatSendFail extends ApiFail {
   reason?: ChatStatusDto["reason"];
+  answering?: ChatAnswering[];
 }
 
 const STATUS_REASONS: ReadonlySet<string> = new Set<NonNullable<ChatStatusDto["reason"]>>(["no_model", "anthropic_only", "not_checked", "reading_unavailable"]);
@@ -230,6 +236,11 @@ function sendFail(status: number, body: unknown): ChatSendFail {
   }
   const fail = new ChatSendFail(status, error.code, error.message);
   if (isStr(error.reason) && STATUS_REASONS.has(error.reason)) fail.reason = error.reason as ChatStatusDto["reason"];
+  if (error.code === "chat_answering_limit" && Array.isArray(error.answering)) {
+    fail.answering = error.answering.flatMap((a: unknown) =>
+      isObject(a) && isStr(a.id) && (a.title === null || isStr(a.title)) ? [{ id: a.id, title: a.title }] : [],
+    );
+  }
   return fail;
 }
 

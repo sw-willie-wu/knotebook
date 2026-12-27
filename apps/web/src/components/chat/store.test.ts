@@ -92,28 +92,30 @@ afterEach(() => {
 });
 
 describe("events", () => {
-  it("each event updates the snapshot in order, and the end clears running", async () => {
+  it("each event updates the snapshot in order, and the end takes the run out of the running ones", async () => {
     const { store, calls } = setup();
     store.ask(CID, "Q");
     const first = store.getSnapshot();
-    expect(first.running).toMatchObject({ conversationId: CID, question: "Q", phase: "sending", userMessageId: null, end: null });
-    expect(first.runs[CID]?.[0]).toBe(first.running);
+    expect(first.runningById[CID]).toMatchObject({ conversationId: CID, question: "Q", phase: "sending", userMessageId: null, end: null });
+    expect(first.runningIds).toEqual([CID]);
+    expect(first.runs[CID]?.[0]).toBe(first.runningById[CID]);
     await settle();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ conversationId: CID, question: "Q" });
 
     calls[0]!.emit(conversationEvent());
-    expect(store.getSnapshot().running).toMatchObject({ phase: "streaming", userMessageId: UMID });
+    expect(store.getSnapshot().runningById[CID]).toMatchObject({ phase: "streaming", userMessageId: UMID });
     calls[0]!.emit(delta(1, "Hel"));
     calls[0]!.emit(delta(1, "lo"));
-    expect(store.getSnapshot().running?.steps).toEqual([{ step: 1, text: "Hello", tools: [] }]);
-    expect(store.getSnapshot().runs[CID]?.[0]).toBe(store.getSnapshot().running);
+    expect(store.getSnapshot().runningById[CID]?.steps).toEqual([{ step: 1, text: "Hello", tools: [] }]);
+    expect(store.getSnapshot().runs[CID]?.[0]).toBe(store.getSnapshot().runningById[CID]);
 
     calls[0]!.emit(endEvent("complete"));
     calls[0]!.finish("ended");
     await settle();
     const done = store.getSnapshot();
-    expect(done.running).toBeNull();
+    expect(done.runningById).toEqual({});
+    expect(done.runningIds).toEqual([]);
     const run = done.runs[CID]?.[0];
     expect(run?.phase).toBe("done");
     expect(run?.end).toEqual({ status: "complete", messageId: AMID });
@@ -147,7 +149,7 @@ describe("events", () => {
     calls[0]!.emit(delta(1, "Looking it up"));
     calls[0]!.emit(tool(1, SEARCH));
     calls[0]!.emit(delta(2, "The answer"));
-    expect(store.getSnapshot().running?.steps).toEqual([
+    expect(store.getSnapshot().runningById[CID]?.steps).toEqual([
       { step: 1, text: "Looking it up", tools: [SEARCH] },
       { step: 2, text: "The answer", tools: [] },
     ]);
@@ -216,9 +218,9 @@ describe("stop", () => {
     await settle();
     calls[0]!.emit(conversationEvent());
     calls[0]!.emit(delta(1, "So far"));
-    store.stop();
+    store.stop(CID);
     const snap = store.getSnapshot();
-    expect(snap.running).toBeNull();
+    expect(snap.runningIds).toEqual([]);
     const run = snap.runs[CID]?.[0];
     expect(run?.phase).toBe("done");
     expect(run?.end).toEqual({ status: "stopped", code: "aborted", messageId: null });
@@ -231,7 +233,7 @@ describe("stop", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     calls[0]!.emit(delta(1, "late"));
     calls[0]!.emit(endEvent("complete"));
     expect(store.getSnapshot().runs[CID]?.[0]?.steps).toEqual([]);
@@ -244,7 +246,7 @@ describe("stop", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     await settle();
     expect(fetchOne).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1000);
@@ -264,7 +266,7 @@ describe("stop", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     await vi.advanceTimersByTimeAsync(4000);
     expect(fetchOne).toHaveBeenCalledTimes(5);
     await vi.advanceTimersByTimeAsync(20_000);
@@ -280,7 +282,7 @@ describe("stop", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     await vi.advanceTimersByTimeAsync(1000);
     expect(fetchOne).toHaveBeenCalledTimes(2);
     expect(store.getSnapshot().runs[CID]?.[0]?.stored).toEqual(STORED);
@@ -291,10 +293,10 @@ describe("stop", () => {
     store.setDraft(CID, "Q");
     store.ask(CID, "Q");
     await settle();
-    store.stop();
+    store.stop(CID);
     await vi.advanceTimersByTimeAsync(10_000);
     const snap = store.getSnapshot();
-    expect(snap.running).toBeNull();
+    expect(snap.runningIds).toEqual([]);
     expect(snap.runs[CID]).toBeUndefined();
     expect(snap.drafts[CID]).toBe("Q");
     expect(snap.sendError[CID]).toBeUndefined();
@@ -310,7 +312,7 @@ describe("stop", () => {
     calls[0]!.finish("closed");
     await settle();
     const snap = store.getSnapshot();
-    expect(snap.running).toBeNull();
+    expect(snap.runningIds).toEqual([]);
     expect(snap.runs[CID]).toBeUndefined();
     expect(snap.drafts[CID]).toBe("Q");
     expect(snap.sendError[CID]).toEqual({ code: "internal" });
@@ -327,7 +329,7 @@ describe("stop", () => {
     calls[0]!.finish("closed");
     await settle();
     const run = store.getSnapshot().runs[CID]?.[0];
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
     expect(run?.end).toEqual({ status: "stopped", code: "aborted", messageId: null });
     expect(run?.steps).toEqual([{ step: 1, text: "Partial", tools: [] }]);
     expect(fetchOne).toHaveBeenCalledTimes(1);
@@ -351,12 +353,12 @@ describe("stop", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     store.ask(CID, "Again");
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1]!.question).toBe("Again");
-    expect(store.getSnapshot().running?.question).toBe("Again");
+    expect(store.getSnapshot().runningById[CID]?.question).toBe("Again");
     expect(store.getSnapshot().runs[CID]?.map((r) => r.question)).toEqual(["Q", "Again"]);
   });
 });
@@ -367,7 +369,7 @@ describe("chat_busy right after a stop", () => {
     t.store.ask(CID, "Q");
     await settle();
     t.calls[0]!.emit(conversationEvent());
-    t.store.stop();
+    t.store.stop(CID);
     t.fetchOne.mockResolvedValue(WITH_ANSWER);
     await settle();
     return t;
@@ -379,7 +381,7 @@ describe("chat_busy right after a stop", () => {
     await settle();
     calls[1]!.fail(busy());
     await settle();
-    expect(store.getSnapshot().running?.phase).toBe("sending");
+    expect(store.getSnapshot().runningById[CID]?.phase).toBe("sending");
     expect(store.getSnapshot().sendError[CID]).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1000);
     calls[2]!.fail(busy());
@@ -406,7 +408,7 @@ describe("chat_busy right after a stop", () => {
     expect(calls).toHaveLength(6);
     const snap = store.getSnapshot();
     expect(snap.sendError[CID]).toEqual({ code: "chat_busy" });
-    expect(snap.running).toBeNull();
+    expect(snap.runningIds).toEqual([]);
     expect(snap.drafts[CID]).toBe("Again");
   });
 
@@ -433,12 +435,29 @@ describe("chat_busy right after a stop", () => {
     await settle();
     calls[1]!.fail(busy());
     await settle();
-    store.stop();
+    store.stop(CID);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(calls).toHaveLength(2);
     expect(store.getSnapshot().runs[CID]?.map((r) => r.question)).toEqual(["Q"]);
     expect(store.getSnapshot().drafts[CID]).toBe("Again");
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
+  });
+
+  it("once a question asked after the stop is accepted, a later 409 there is shown at once", async () => {
+    const { store, calls } = await stopped();
+    store.ask(CID, "Again");
+    await settle();
+    calls[1]!.emit(conversationEvent("55555555-5555-4555-8555-555555555555"));
+    calls[1]!.emit(endEvent("complete"));
+    calls[1]!.finish("ended");
+    await settle();
+    store.ask(CID, "Third");
+    await settle();
+    calls[2]!.fail(busy());
+    await settle();
+    expect(store.getSnapshot().sendError[CID]).toEqual({ code: "chat_busy" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(3);
   });
 
   it("a 409 on another conversation than the stopped one is shown at once", async () => {
@@ -452,17 +471,244 @@ describe("chat_busy right after a stop", () => {
   });
 });
 
-describe("one question at a time", () => {
-  it("asking in B while A runs sends nothing and gives B chat_busy", async () => {
+describe("chat_answering_limit right after a stop in this tab", () => {
+  const atLimit = () => new ChatSendFail(409, "chat_answering_limit", "limit");
+
+  async function stopped() {
+    const t = setup();
+    t.store.ask(CID, "Q");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    t.store.stop(CID);
+    t.fetchOne.mockResolvedValue(WITH_ANSWER);
+    await settle();
+    return t;
+  }
+
+  it("a question in another conversation is sent again a second later, and goes through once the server frees the slot", async () => {
+    const { store, calls, sleep } = await stopped();
+    store.setDraft(OTHER, "Elsewhere");
+    store.ask(OTHER, "Elsewhere");
+    await settle();
+    calls[1]!.fail(atLimit());
+    await settle();
+    expect(store.getSnapshot().runningById[OTHER]?.phase).toBe("sending");
+    expect(store.getSnapshot().sendError[OTHER]).toBeUndefined();
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sleep).toHaveBeenCalledWith(1000);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.conversationId).toBe(OTHER);
+    calls[2]!.emit(conversationEvent("55555555-5555-4555-8555-555555555555"));
+    expect(store.getSnapshot().runningIds).toEqual([OTHER]);
+    expect(store.getSnapshot().drafts[OTHER]).toBeUndefined();
+    expect(store.getSnapshot().sendError[OTHER]).toBeUndefined();
+  });
+
+  it("five refusals in a row show chat_answering_limit after exactly five sends", async () => {
+    const { store, calls } = await stopped();
+    store.setDraft(OTHER, "Elsewhere");
+    store.ask(OTHER, "Elsewhere");
+    for (let i = 1; i <= 5; i++) {
+      await settle();
+      calls[i]!.fail(atLimit());
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(6);
+    expect(store.getSnapshot().sendError[OTHER]).toEqual({ code: "chat_answering_limit" });
+    expect(store.getSnapshot().runningIds).toEqual([]);
+    expect(store.getSnapshot().drafts[OTHER]).toBe("Elsewhere");
+  });
+
+  it("with no stop in this tab the refusal is shown after one send, also while another question runs or after one ended", async () => {
     const { store, calls } = setup();
     store.ask(CID, "Q");
+    store.ask(OTHER, "Elsewhere");
     await settle();
-    store.ask(OTHER, "Other");
+    calls[1]!.fail(atLimit());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(2);
+    expect(store.getSnapshot().sendError[OTHER]).toEqual({ code: "chat_answering_limit" });
+
+    calls[0]!.emit(conversationEvent());
+    calls[0]!.emit(endEvent("complete"));
+    calls[0]!.finish("ended");
     await settle();
-    expect(calls).toHaveLength(1);
-    expect(store.getSnapshot().sendError[OTHER]).toEqual({ code: "chat_busy" });
-    expect(store.getSnapshot().running?.conversationId).toBe(CID);
+    store.ask(OTHER, "Elsewhere");
+    await settle();
+    calls[2]!.fail(atLimit());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(3);
+    expect(store.getSnapshot().sendError[OTHER]).toEqual({ code: "chat_answering_limit" });
+  });
+
+  it("a question accepted in a third conversation meanwhile doesn't free the stopped one's slot", async () => {
+    const { store, calls } = await stopped();
+    const THIRD = "66666666-6666-4666-8666-666666666666";
+    store.ask(THIRD, "Third");
+    await settle();
+    calls[1]!.emit(conversationEvent("55555555-5555-4555-8555-555555555555"));
+    store.ask(OTHER, "Elsewhere");
+    await settle();
+    calls[2]!.fail(atLimit());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(4);
+    expect(calls[3]!.conversationId).toBe(OTHER);
+    expect(store.getSnapshot().sendError[OTHER]).toBeUndefined();
+  });
+
+  it("a stop more than a few seconds ago doesn't count", async () => {
+    const { store, calls } = await stopped();
+    await vi.advanceTimersByTimeAsync(60_000);
+    store.ask(OTHER, "Elsewhere");
+    await settle();
+    calls[1]!.fail(atLimit());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(2);
+    expect(store.getSnapshot().sendError[OTHER]).toEqual({ code: "chat_answering_limit" });
+  });
+});
+
+describe("several conversations at once", () => {
+  const THIRD = "66666666-6666-4666-8666-666666666666";
+
+  async function twoRunning() {
+    const t = setup();
+    t.store.ask(CID, "First");
+    t.store.ask(OTHER, "Second");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    t.calls[1]!.emit(conversationEvent("55555555-5555-4555-8555-555555555555"));
+    return t;
+  }
+
+  it("two conversations stream at once, each into its own run, and both end", async () => {
+    const { store, calls } = await twoRunning();
+    expect(calls.map((c) => c.conversationId)).toEqual([CID, OTHER]);
+    calls[0]!.emit(delta(1, "One"));
+    calls[1]!.emit(delta(1, "Two"));
+    calls[0]!.emit(delta(1, " more"));
+    expect(store.getSnapshot().runningIds).toEqual([CID, OTHER]);
+    expect(store.getSnapshot().runningById[CID]?.steps).toEqual([{ step: 1, text: "One more", tools: [] }]);
+    expect(store.getSnapshot().runningById[OTHER]?.steps).toEqual([{ step: 1, text: "Two", tools: [] }]);
+
+    calls[1]!.emit(endEvent("complete", undefined, "a-other"));
+    calls[1]!.finish("ended");
+    await settle();
+    expect(store.getSnapshot().runningIds).toEqual([CID]);
+    expect(store.getSnapshot().runs[OTHER]?.[0]?.end).toEqual({ status: "complete", messageId: "a-other" });
+
+    calls[0]!.emit(endEvent("complete"));
+    calls[0]!.finish("ended");
+    await settle();
+    const snap = store.getSnapshot();
+    expect(snap.runningIds).toEqual([]);
+    expect(snap.runningById).toEqual({});
+    expect(snap.runs[CID]?.[0]?.end).toEqual({ status: "complete", messageId: AMID });
+    expect(snap.runs[CID]?.[0]?.steps).toEqual([{ step: 1, text: "One more", tools: [] }]);
+    expect(snap.runs[OTHER]?.[0]?.steps).toEqual([{ step: 1, text: "Two", tools: [] }]);
+  });
+
+  it("a second question in a conversation that is running sends nothing and gives that conversation chat_busy", async () => {
+    const { store, calls } = await twoRunning();
+    const running = store.getSnapshot().runningById[CID];
+    store.ask(CID, "Again");
+    await settle();
+    expect(calls).toHaveLength(2);
+    expect(store.getSnapshot().sendError[CID]).toEqual({ code: "chat_busy" });
+    expect(store.getSnapshot().sendError[OTHER]).toBeUndefined();
+    expect(store.getSnapshot().runningById[CID]).toBe(running);
+    expect(store.getSnapshot().runs[CID]?.map((r) => r.question)).toEqual(["First"]);
+  });
+
+  it("stop(id) stops only that conversation's question", async () => {
+    const { store, calls } = await twoRunning();
+    store.stop(OTHER);
+    expect(calls[1]!.signal.aborted).toBe(true);
+    expect(calls[0]!.signal.aborted).toBe(false);
+    expect(store.getSnapshot().runningIds).toEqual([CID]);
+    expect(store.getSnapshot().runs[OTHER]?.[0]?.end).toEqual({ status: "stopped", code: "aborted", messageId: null });
+    calls[0]!.emit(delta(1, "Still answering"));
+    expect(store.getSnapshot().runningById[CID]?.steps).toEqual([{ step: 1, text: "Still answering", tools: [] }]);
+    store.stop(THIRD);
+    expect(calls[0]!.signal.aborted).toBe(false);
+    expect(store.getSnapshot().runningIds).toEqual([CID]);
+  });
+
+  it("stop(id) before the server took that question withdraws only it", async () => {
+    const { store, calls } = await twoRunning();
+    store.ask(THIRD, "Third");
+    await settle();
+    store.stop(THIRD);
+    expect(calls[2]!.signal.aborted).toBe(true);
+    expect(calls[0]!.signal.aborted).toBe(false);
+    expect(calls[1]!.signal.aborted).toBe(false);
+    expect(store.getSnapshot().runningIds).toEqual([CID, OTHER]);
+    expect(store.getSnapshot().runs[THIRD]).toBeUndefined();
+  });
+
+  it("abortRunning stops every question of the tab", async () => {
+    const { store, calls, fetchOne } = await twoRunning();
+    store.ask(THIRD, "Third");
+    await settle();
+    store.abortRunning();
+    expect(calls.map((c) => c.signal.aborted)).toEqual([true, true, true]);
+    const snap = store.getSnapshot();
+    expect(snap.runningIds).toEqual([]);
+    expect(snap.runningById).toEqual({});
+    expect(snap.runs[CID]?.[0]?.end).toEqual({ status: "stopped", code: "aborted", messageId: null });
+    expect(snap.runs[OTHER]?.[0]?.end).toEqual({ status: "stopped", code: "aborted", messageId: null });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchOne).not.toHaveBeenCalled();
+  });
+
+  it("forgetConversation aborts only that conversation's question", async () => {
+    const { store, calls } = await twoRunning();
+    store.forgetConversation(OTHER);
+    expect(calls[1]!.signal.aborted).toBe(true);
+    expect(calls[0]!.signal.aborted).toBe(false);
+    expect(store.getSnapshot().runningIds).toEqual([CID]);
     expect(store.getSnapshot().runs[OTHER]).toBeUndefined();
+    calls[0]!.emit(endEvent("complete"));
+    calls[0]!.finish("ended");
+    await settle();
+    expect(store.getSnapshot().runs[CID]?.[0]?.end).toEqual({ status: "complete", messageId: AMID });
+    expect(store.getSnapshot().runningIds).toEqual([]);
+  });
+
+  it("runningIds keeps its identity while answers stream and changes only when a conversation starts or stops running", async () => {
+    const { store, calls } = setup();
+    const none = store.getSnapshot().runningIds;
+    store.ask(CID, "First");
+    const one = store.getSnapshot().runningIds;
+    expect(one).toEqual([CID]);
+    expect(one).not.toBe(none);
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    calls[0]!.emit(delta(1, "Part"));
+    calls[0]!.emit(tool(1, SEARCH));
+    store.setDraft(OTHER, "typing");
+    store.ask(CID, "Again");
+    expect(store.getSnapshot().runningIds).toBe(one);
+
+    store.ask(OTHER, "Second");
+    const two = store.getSnapshot().runningIds;
+    expect(two).toEqual([CID, OTHER]);
+    await settle();
+    calls[1]!.emit(conversationEvent("55555555-5555-4555-8555-555555555555"));
+    calls[1]!.emit(delta(1, "x"));
+    calls[0]!.emit(delta(1, " more"));
+    expect(store.getSnapshot().runningIds).toBe(two);
+
+    calls[0]!.emit(endEvent("complete"));
+    calls[0]!.finish("ended");
+    await settle();
+    const after = store.getSnapshot().runningIds;
+    expect(after).toEqual([OTHER]);
+    expect(after).not.toBe(two);
+    store.stop(OTHER);
+    expect(store.getSnapshot().runningIds).toEqual([]);
   });
 });
 
@@ -492,9 +738,23 @@ describe("drafts and send errors", () => {
     const snap = store.getSnapshot();
     expect(snap.drafts[CID]).toBe("Q");
     expect(snap.sendError[CID]).toEqual({ code });
-    expect(snap.running).toBeNull();
+    expect(snap.runningIds).toEqual([]);
     expect(snap.runs[CID]).toBeUndefined();
     expect(invalidatedKeys()).not.toContainEqual(chatKeys.status("u1"));
+  });
+
+  it("a 409 chat_answering_limit keeps the draft and the conversations the server lists (#738)", async () => {
+    const { store, calls } = setup();
+    store.setDraft(CID, "Q");
+    store.ask(CID, "Q");
+    await settle();
+    const fail = new ChatSendFail(409, "chat_answering_limit", "limit");
+    fail.answering = [{ id: OTHER, title: "Trip plan" }];
+    calls[0]!.fail(fail);
+    await settle();
+    expect(store.getSnapshot().sendError[CID]).toEqual({ code: "chat_answering_limit", answering: [{ id: OTHER, title: "Trip plan" }] });
+    expect(store.getSnapshot().drafts[CID]).toBe("Q");
+    expect(store.getSnapshot().runningIds).toEqual([]);
   });
 
   it("a 404 clears the draft and invalidates the content and the status", async () => {
@@ -569,7 +829,7 @@ describe("drafts and send errors", () => {
     await settle();
     store.forgetConversation(CID);
     store.forgetConversation(OTHER);
-    expect(store.getSnapshot()).toEqual({ running: null, runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} });
+    expect(store.getSnapshot()).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} });
   });
 
   it("a read still pending for a forgotten conversation doesn't put it back in the cache", async () => {
@@ -584,7 +844,7 @@ describe("drafts and send errors", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     await settle();
     store.forgetConversation(CID);
     resolveRead(WITH_ANSWER);
@@ -599,7 +859,7 @@ describe("drafts and send errors", () => {
     store.ask(OTHER, "Elsewhere");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(OTHER);
     await settle();
     expect(fetchOne).toHaveBeenCalledTimes(1);
     fetchOne.mockResolvedValue(WITH_ANSWER);
@@ -619,7 +879,7 @@ describe("drafts and send errors", () => {
     calls[0]!.emit(conversationEvent());
     store.forgetConversation(CID);
     expect(calls[0]!.signal.aborted).toBe(true);
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
     expect(store.getSnapshot().runs[CID]).toBeUndefined();
   });
 });
@@ -632,7 +892,7 @@ describe("abortRunning", () => {
     calls[0]!.emit(conversationEvent());
     store.abortRunning();
     expect(calls[0]!.signal.aborted).toBe(true);
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fetchOne).not.toHaveBeenCalled();
 
@@ -640,7 +900,7 @@ describe("abortRunning", () => {
     await settle();
     expect(calls).toHaveLength(2);
     expect(calls[1]!.signal.aborted).toBe(false);
-    expect(store.getSnapshot().running?.question).toBe("Again");
+    expect(store.getSnapshot().runningById[CID]?.question).toBe("Again");
   });
 
   it("stops the reads after a stop: no read fires once the clock moves on", async () => {
@@ -648,7 +908,7 @@ describe("abortRunning", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     await settle();
     expect(fetchOne).toHaveBeenCalledTimes(1);
     store.abortRunning();
@@ -662,7 +922,7 @@ describe("abortRunning", () => {
     store.ask(CID, "Q");
     await settle();
     calls[0]!.emit(conversationEvent());
-    store.stop();
+    store.stop(CID);
     await settle();
     store.ask(CID, "Again");
     await settle();
@@ -671,7 +931,7 @@ describe("abortRunning", () => {
     store.abortRunning();
     await vi.advanceTimersByTimeAsync(20_000);
     expect(calls).toHaveLength(2);
-    expect(store.getSnapshot().running).toBeNull();
+    expect(store.getSnapshot().runningIds).toEqual([]);
   });
 });
 
@@ -828,7 +1088,7 @@ describe("marking read", () => {
     t.store.ask(CID, "Q");
     await settle();
     t.calls[0]!.emit(conversationEvent());
-    t.store.stop();
+    t.store.stop(CID);
     release();
     await flush();
     expect(reads).toEqual([]);
@@ -843,7 +1103,7 @@ describe("marking read", () => {
     t.store.ask(CID, "Q");
     await settle();
     t.calls[0]!.emit(conversationEvent());
-    t.store.stop();
+    t.store.stop(CID);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(t.fetchOne).toHaveBeenCalledTimes(5);
     expect(reads).toEqual([]);
@@ -944,7 +1204,7 @@ describe("marking read", () => {
       t.fetchOne.mockResolvedValueOnce(SHOWN).mockResolvedValue(WITH_ANSWER);
       if (o.onScreen) t.store.showOnScreen(CID);
       t.store.ask(CID, "Q");
-      t.store.stop();
+      t.store.stop(CID);
       return t;
     }
 
