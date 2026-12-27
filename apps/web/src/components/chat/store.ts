@@ -11,7 +11,7 @@ import type {
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
 import type { ChatHolder } from "@/lib/chat-holder";
-import { ChatSendFail, fetchConversation, markConversationRead, streamChatQuestion, type ChatStreamEvent } from "./chat-api";
+import { ChatSendFail, fetchConversation, markConversationRead, streamChatQuestion, type ChatAnswering, type ChatStreamEvent } from "./chat-api";
 
 export interface ChatRunStep {
   step: number;
@@ -40,6 +40,7 @@ export interface ChatRun {
 export interface ChatSendError {
   code: string;
   reason?: ChatStatusDto["reason"];
+  answering?: readonly ChatAnswering[];
 }
 
 export interface ChatStoreSnapshot {
@@ -80,7 +81,7 @@ export function showsUnread(snapshot: ChatStoreSnapshot, conversationId: string,
 const STOP_REFETCH_ATTEMPTS = 5;
 const BUSY_SEND_ATTEMPTS = 5;
 const RETRY_INTERVAL_MS = 1000;
-// Longer than the server can take to free a stopped conversation's slot; past it, a refusal at the limit is a real one.
+// A stopped question normally frees its slot within a second or two; a refusal at the limit later than this is taken as real.
 const LIMIT_RETRY_AFTER_STOP_MS = 10_000;
 
 const STOPPED: ChatRunEnd = { status: "stopped", code: "aborted", messageId: null };
@@ -398,6 +399,7 @@ export function createChatStore(o: {
     const { conversationId } = ref.run;
     const error: ChatSendError = { code: err instanceof ApiFail ? err.code : "internal" };
     if (err instanceof ChatSendFail && err.reason !== undefined) error.reason = err.reason;
+    if (err instanceof ChatSendFail && err.answering !== undefined) error.answering = err.answering;
     const status = err instanceof ApiFail ? err.status : 0;
     // A refused question was never stored, so its run is dropped rather than shown as an unanswered question.
     const list = snapshot.runs[conversationId] ?? [];

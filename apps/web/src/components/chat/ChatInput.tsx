@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
-import type { UseMutationResult } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import type { ChatStatusDto } from "@knotebook/shared";
+import type { ChatConversationDto, ChatStatusDto } from "@knotebook/shared";
+import { chatKeys } from "@/api/ai-chat-status";
 import type { ApiFail } from "@/api/client";
 import { Composer } from "@/components/composer/Composer";
 import { useSpaceFileUploads } from "@/components/references/use-space-file-uploads";
 import { toast } from "@/components/ui/toast";
 import type { ChatSendError } from "./store";
 import { useChatHolder } from "@/lib/chat-holder";
-import { useConversationQuery } from "./chat-api";
 import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type ComposerAddOwner } from "./ComposerAddMenu";
 import { singleLineTitle } from "./relative-title";
 import { cleanStepValue } from "./step-text";
@@ -56,6 +56,7 @@ export function chatReasonText(reason: ChatStatusDto["reason"], t: TFunction): s
 export function sendErrorText(error: ChatSendError, t: TFunction): string {
   switch (error.code) {
     case "chat_busy":
+    case "chat_answering_limit":
     case "conversation_full":
     case "invalid_body":
     case "not_found":
@@ -71,6 +72,15 @@ export function sendErrorText(error: ChatSendError, t: TFunction): string {
   }
 }
 
+/** One name reads as at limit 1, so a site at 1 says what it always said; no usable name says only that the limit is reached. */
+function runningSentence(t: TFunction, language: string, names: readonly string[]): ReactNode {
+  const usable = names.filter((name) => cleanStepValue(name).trim() !== "");
+  if (usable.length === 0) return t("errors.chat_answering_limit");
+  if (usable.length === 1) return sentenceWithValue(t, "chat.input.busyIn", "title", usable[0]!);
+  const list = new Intl.ListFormat(language, { type: "conjunction" }).format(usable.map(cleanStepValue));
+  return sentenceWithValue(t, "chat.input.atLimit", "titles", list);
+}
+
 interface ChatInputProps {
   conversationId: string;
   status: ChatStatusDto;
@@ -80,19 +90,31 @@ interface ChatInputProps {
 }
 
 export function ChatInput({ conversationId, status, inputRef, confirmAdds = true }: ChatInputProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { store, snapshot } = useChatStore();
   const stopRef = useRef<HTMLButtonElement>(null);
-  const runningId = conversationId in snapshot.runningById ? conversationId : (snapshot.runningIds[0] ?? null);
-  const running = runningId === null ? null : (snapshot.runningById[runningId] ?? null);
-  // The server answers one question per person at a time, so any running question blocks this input; but Stop stops the
-  // running one, so it is offered only where that question is.
-  const mine = running !== null && running.conversationId === conversationId;
+  const mine = conversationId in snapshot.runningById;
+  const running = mine ? snapshot.runningById[conversationId]! : null;
+  const atLimit = !mine && snapshot.runningIds.length >= status.answeringMax;
   const wasMine = useRef(mine);
   const userId = useChatHolder().userId ?? "";
-  // Cache only: the name must not cost a request while the input is already disabled.
-  const runningTitle = useConversationQuery(userId, running?.conversationId ?? "", { enabled: false }).data?.title ?? null;
-  const busyName = cutName(singleLineTitle(runningTitle, "") || singleLineTitle(running?.question ?? null, ""));
+  const error = snapshot.sendError[conversationId];
+  const listed = error?.code === "chat_answering_limit" ? (error.answering ?? []) : [];
+  const nameIds = [...new Set([...(atLimit ? snapshot.runningIds : []), ...listed.map((a) => a.id)])];
+  const queryClient = useQueryClient();
+  // Cache only: the names must not cost a request while the input is already disabled. A string, so an unrelated cache change
+  // doesn't re-render.
+  const cachedTitlesJson = useSyncExternalStore(
+    useCallback((onChange: () => void) => queryClient.getQueryCache().subscribe(onChange), [queryClient]),
+    () => JSON.stringify(nameIds.map((id) => queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(userId, id))?.title ?? null)),
+  );
+  const cachedTitles = JSON.parse(cachedTitlesJson) as (string | null)[];
+  const nameOf = (id: string, title: string | null = null) =>
+    cutName(
+      singleLineTitle(title, "") ||
+        singleLineTitle(cachedTitles[nameIds.indexOf(id)] ?? null, "") ||
+        singleLineTitle(id in snapshot.runningById ? snapshot.runningById[id]!.question : null, ""),
+    );
 
   useEffect(() => {
     // Disabling the focused input leaves the focus on a disabled element (blurred to the page a frame later in Chromium),
@@ -148,20 +170,22 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   const draft = snapshot.drafts[conversationId] ?? "";
   const length = draft.trim().length;
   const over = length > status.questionMaxChars;
-  const canSend = running === null && length > 0 && !over;
-  const error = snapshot.sendError[conversationId];
+  const canSend = !mine && !atLimit && length > 0 && !over;
 
   const send = () => {
     if (canSend) store.ask(conversationId, draft.trim());
   };
-  const elsewhere = running !== null && !mine;
-  const hint = elsewhere
-    ? cleanStepValue(busyName).trim() === ""
-      ? t("errors.chat_busy")
-      : sentenceWithValue(t, "chat.input.busyIn", "title", busyName)
-    : mine && running?.phase === "sending"
+  const hint = atLimit
+    ? runningSentence(t, i18n.language, snapshot.runningIds.map((id) => nameOf(id)))
+    : running?.phase === "sending"
       ? t("chat.input.sending")
       : null;
+  const errorText =
+    error === undefined
+      ? null
+      : error.code === "chat_answering_limit"
+        ? runningSentence(t, i18n.language, listed.map((a) => nameOf(a.id, a.title)))
+        : sendErrorText(error, t);
 
   return (
     <>
@@ -170,11 +194,11 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
         onChange={(value) => store.setDraft(conversationId, value)}
         onSubmit={send}
         canSend={canSend}
-        disabled={running !== null}
+        disabled={mine || atLimit}
         running={mine ? { onStop: () => store.stop(conversationId), stopRef, label: t("chat.input.stop") } : null}
         overBy={over ? length - status.questionMaxChars : null}
         hint={hint}
-        error={error ? sendErrorText(error, t) : null}
+        error={errorText}
         add={<ComposerAddMenu control={add} side="top" />}
         attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
         inputRef={inputRef}

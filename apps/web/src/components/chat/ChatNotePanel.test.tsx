@@ -202,7 +202,8 @@ describe("ChatNotePanel: list and conversation", () => {
     expect(count("GET", STATUS)).toBe(1);
   });
 
-  it("picking a row while another conversation is answering moves focus to the message list", async () => {
+  it("picking a row while the conversations being answered elsewhere reach the limit moves focus to the message list", async () => {
+    status = { ...status, answeringMax: 1 };
     const v = setup();
     act(() => v.store.ask(C2, "Still going"));
     fireEvent.click(await row(/First/));

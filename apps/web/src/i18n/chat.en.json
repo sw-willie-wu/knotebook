@@ -60,7 +60,8 @@
     "input": {
       "stop": "Stop",
       "sending": "Sending…",
-      "busyIn": "‹{{title}}› is still being answered. Wait for it to finish, or stop it there."
+      "busyIn": "‹{{title}}› is still being answered. Wait for it to finish, or stop it there.",
+      "atLimit": "‹{{titles}}› are still being answered. Wait for one to finish, or stop one there."
     },
     "reason": {
       "no_model": "AI isn't set up on this site. Ask the site admin.",

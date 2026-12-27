@@ -314,8 +314,13 @@ describe("ConversationView: focus", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
   });
 
-  it("in the panel with autoFocus while another conversation is answering the focus goes to the message list", () => {
-    setup({ placement: "panel", autoFocus: true, beforeMount: (store) => store.ask("77777777-7777-4777-8777-777777777777", "Elsewhere") });
+  it("in the panel with autoFocus while the conversations being answered elsewhere reach the limit the focus goes to the message list", () => {
+    setup({
+      placement: "panel",
+      autoFocus: true,
+      status: { answeringMax: 1 },
+      beforeMount: (store) => store.ask("77777777-7777-4777-8777-777777777777", "Elsewhere"),
+    });
     expect(box()).toBeDisabled();
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });

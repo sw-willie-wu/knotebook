@@ -443,6 +443,23 @@ describe("chat_busy right after a stop", () => {
     expect(store.getSnapshot().runningIds).toEqual([]);
   });
 
+  it("once a question asked after the stop is accepted, a later 409 there is shown at once", async () => {
+    const { store, calls } = await stopped();
+    store.ask(CID, "Again");
+    await settle();
+    calls[1]!.emit(conversationEvent("55555555-5555-4555-8555-555555555555"));
+    calls[1]!.emit(endEvent("complete"));
+    calls[1]!.finish("ended");
+    await settle();
+    store.ask(CID, "Third");
+    await settle();
+    calls[2]!.fail(busy());
+    await settle();
+    expect(store.getSnapshot().sendError[CID]).toEqual({ code: "chat_busy" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(calls).toHaveLength(3);
+  });
+
   it("a 409 on another conversation than the stopped one is shown at once", async () => {
     const { store, calls } = await stopped();
     store.ask(OTHER, "Elsewhere");
@@ -724,6 +741,20 @@ describe("drafts and send errors", () => {
     expect(snap.runningIds).toEqual([]);
     expect(snap.runs[CID]).toBeUndefined();
     expect(invalidatedKeys()).not.toContainEqual(chatKeys.status("u1"));
+  });
+
+  it("a 409 chat_answering_limit keeps the draft and the conversations the server lists (#738)", async () => {
+    const { store, calls } = setup();
+    store.setDraft(CID, "Q");
+    store.ask(CID, "Q");
+    await settle();
+    const fail = new ChatSendFail(409, "chat_answering_limit", "limit");
+    fail.answering = [{ id: OTHER, title: "Trip plan" }];
+    calls[0]!.fail(fail);
+    await settle();
+    expect(store.getSnapshot().sendError[CID]).toEqual({ code: "chat_answering_limit", answering: [{ id: OTHER, title: "Trip plan" }] });
+    expect(store.getSnapshot().drafts[CID]).toBe("Q");
+    expect(store.getSnapshot().runningIds).toEqual([]);
   });
 
   it("a 404 clears the draft and invalidates the content and the status", async () => {
