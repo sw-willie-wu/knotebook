@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { ADMIN, loginAs, reEscape, showSidebarTab } from "./helpers.js";
+import { ADMIN, loginAs, reEscape, setUploadMaxMib, showSidebarTab } from "./helpers.js";
 import { PASSWORD, RUN, apiCreateNote, createAccount, openAs, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -1010,6 +1010,7 @@ test("home +: a file over the upload size limit is refused under the box with it
   test.setTimeout(120_000);
   const { context, page } = await freshSession(browser, { viewport: DESKTOP });
   try {
+    await setUploadMaxMib(admin.page, 1);
     const box = await goHomeWithBox(page);
     const draft = `What does the big scan say ${RUN}?`;
     await box.fill(draft);
@@ -1021,14 +1022,14 @@ test("home +: a file over the upload size limit is refused under the box with it
     await plusButton(page).click();
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("menuitem", { name: "Upload a file", exact: true }).click();
-    // One byte over the site's default upload size limit (10 MiB).
-    await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.alloc(10_485_761, 0x61) });
+    await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.alloc(1_048_577, 0x61) });
     await expect(page.getByRole("alert").filter({ hasText: name })).toHaveText(new RegExp(`^${reEscape(name)}: .+`));
     await expect(box).toHaveValue(draft);
     expect(new URL(page.url()).pathname).toBe("/");
     expect(uploads).toBe(0);
     expect(await conversationIds(page)).toEqual([]);
   } finally {
+    await setUploadMaxMib(admin.page, null);
     await context.close();
   }
 });
