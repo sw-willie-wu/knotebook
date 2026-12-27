@@ -333,6 +333,33 @@ describe("useCollab", () => {
     await waitFor(() => expect(p.disconnect).toHaveBeenCalled());
   });
 
+  it("stateFor names the note the state was read for: the commit that changes the note still carries the previous note's state", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(tokenOk("owner"))),
+    );
+    const seen: string[] = [];
+    const name = (id: string | null) => (id === null ? "null" : id === NOTE_ID ? "A" : "B");
+    function StateForProbe({ noteId }: { noteId: string }) {
+      const { state, stateFor } = useCollab({ noteId, onUnauthorized: () => {} });
+      seen.push(`${name(noteId)}:${state.phase}:${name(stateFor)}`);
+      return null;
+    }
+    const { rerender } = render(<StateForProbe noteId={NOTE_ID} />);
+    const p = provider();
+    await act(async () => {
+      await p.configuration.token();
+    });
+    act(() => p.configuration.onAuthenticated());
+    act(() => p.emit("close", { event: { code: 1000, reason: COLLAB_CLOSE_NOTE_DELETED } }));
+    expect(seen.at(-1)).toBe("A:deleted:A");
+
+    seen.length = 0;
+    rerender(<StateForProbe noteId={OTHER_NOTE_ID} />);
+    expect(seen[0]).toBe("B:deleted:A");
+    expect(seen.at(-1)).toBe("B:connecting:B");
+  });
+
   it("token endpoint 404 -> deleted (fuse for a note that no longer exists at reconnect time)", async () => {
     vi.stubGlobal(
       "fetch",

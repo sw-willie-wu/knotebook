@@ -8,7 +8,10 @@ import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
+import { stubLayoutTier } from "@/test/layout-tier";
 import type { streamChatQuestion } from "./chat-api";
+import { PanelOwnerContext } from "@/components/split/panel-owner";
 import { ChatNotePanel } from "./ChatNotePanel";
 import { createChatStore } from "./store";
 
@@ -124,6 +127,8 @@ function Panel(p: PanelProps & { onSelect: (id: string) => void; onShowList: () 
 interface SetupOptions {
   initial?: string | null;
   noteId?: string;
+  placement?: PanelPlacementMode;
+  owner?: string;
 }
 
 function setup(o: SetupOptions = {}) {
@@ -144,6 +149,7 @@ function setup(o: SetupOptions = {}) {
   const tree = (noteId: string, show = true, initial = o.initial ?? null) => (
     <QueryClientProvider client={queryClient}>
       <ChatHolderContext.Provider value={current}>
+        <PanelPlacementContext.Provider value={o.placement ?? "auto"}>
         <MemoryRouter initialEntries={["/notes/n"]}>
           <button type="button" data-testid="chat-bubble">
             Chat
@@ -152,11 +158,21 @@ function setup(o: SetupOptions = {}) {
             Elsewhere
           </button>
           <Routes>
-            <Route path="/notes/n" element={show ? <Host noteId={noteId} initial={initial} onClose={onClose} /> : null} />
+            <Route
+              path="/notes/n"
+              element={
+                show ? (
+                  <PanelOwnerContext.Provider value={o.owner ?? null}>
+                    <Host noteId={noteId} initial={initial} onClose={onClose} />
+                  </PanelOwnerContext.Provider>
+                ) : null
+              }
+            />
             <Route path="*" element={null} />
           </Routes>
           <LocationProbe />
         </MemoryRouter>
+        </PanelPlacementContext.Provider>
       </ChatHolderContext.Provider>
     </QueryClientProvider>
   );
@@ -188,6 +204,12 @@ describe("ChatNotePanel: list and conversation", () => {
     expect(heading()).toHaveFocus();
     expect(await row(/Second/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Ask a question…" })).toBeNull();
+  });
+
+  it("in the compare view the header names the note the panel belongs to", async () => {
+    setup({ owner: "Trip plan" });
+    await screen.findByRole("heading", { name: RELATED });
+    expect(within(screen.getByTestId("chat-panel")).getByTestId("panel-owner")).toHaveTextContent("For Trip plan");
   });
 
   it("opening the panel again sends no second status request", async () => {
@@ -553,5 +575,21 @@ describe("ChatNotePanel: layout and running questions", () => {
     v.unmount();
     expect(v.signals[0]!.aborted).toBe(false);
     expect(v.store.getSnapshot().runningIds).toEqual([C1]);
+  });
+});
+
+describe("ChatNotePanel: placement", () => {
+  it("docked at 900 px: the docked literal, none of the floating classes", () => {
+    stubLayoutTier("overlay");
+    setup({ initial: C1, placement: "docked" });
+    const aside = screen.getByTestId("chat-panel");
+    expect(aside).toHaveClass("relative", "z-30", "w-[var(--versions-panel-width)]");
+    expect(aside).not.toHaveClass("absolute", "shadow-lg", "z-20");
+  });
+
+  it("auto at 900 px: still floating", () => {
+    stubLayoutTier("overlay");
+    setup({ initial: C1 });
+    expect(screen.getByTestId("chat-panel")).toHaveClass("absolute", "z-20", "shadow-lg");
   });
 });

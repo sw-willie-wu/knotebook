@@ -15,7 +15,8 @@ import {
 } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { ActiveNoteProvider, useActiveNote } from "@/lib/active-note";
-import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";
+import { OpenNotePagesContext, type OpenNotePage } from "@/lib/note-page-bridge";
+import { openNotePage } from "@/test/open-note-page";
 import { GROUPS_QUERY_KEY, useInvalidateGroupsAndNotes, useUpdateRole } from "@/api/groups";
 import { FAVORITES_QUERY_KEY } from "@/api/favorites";
 import { invalidateTrashRelated } from "@/api/trash";
@@ -1092,7 +1093,7 @@ function RowMenuLocationProbe() {
 }
 
 function renderRowMenu(
-  controls: NotePageControls | null,
+  page: OpenNotePage | null,
   notes: NoteDto[] = [OWNER_NOTE, SHARED_NOTE],
   deleteFails = false,
   groups: GroupDto[] = [],
@@ -1146,7 +1147,7 @@ function renderRowMenu(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={["/somewhere"]}>
         <ActiveNoteProvider>
-          <NotePageControlsContext.Provider value={controls}>
+          <OpenNotePagesContext.Provider value={page ? [page] : []}>
             <SidebarTabProvider>
               <SidebarTabList idBase="t" />
               <div role="tabpanel">
@@ -1155,7 +1156,7 @@ function renderRowMenu(
             </SidebarTabProvider>
             <RowMenuLocationProbe />
             <Toaster />
-          </NotePageControlsContext.Provider>
+          </OpenNotePagesContext.Provider>
         </ActiveNoteProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -1280,16 +1281,19 @@ describe("note row more menu", () => {
     expect(queryClient.getQueryState(["backlinks", SHARED_NOTE.id])?.isInvalidated).toBe(true);
   });
 
-  it("the open note is another one (controls.noteId differs from this row): AI edit history navigates to this row's note and doesn't call openEdits; delete doesn't touch leavingRef and doesn't navigate", async () => {
+  it("the open note is another one (its noteId differs from this row): AI edit history navigates to this row's note and doesn't call openEdits; delete doesn't touch leavingRef and doesn't navigate", async () => {
     const openEdits = vi.fn();
+    const leave = vi.fn();
     const leavingRef = { current: false };
-    const { calls } = renderRowMenu({
-      noteId: SHARED_NOTE.id,
-      state: { phase: "connected", role: "editor" },
-      leavingRef,
-      openEdits,
-      openReferences: () => {},
-    });
+    const { calls } = renderRowMenu(
+      openNotePage({
+        noteId: SHARED_NOTE.id,
+        state: { phase: "connected", role: "editor" },
+        leavingRef,
+        openEdits,
+        leave,
+      }),
+    );
 
     let menu = await openRowMenu(await ownerRowTrigger());
     fireEvent.click(within(menu).getByRole("menuitem", { name: "AI edit history" }));
@@ -1305,19 +1309,23 @@ describe("note row more menu", () => {
     await waitFor(() => expect(calls.filter((c) => c === "GET /api/notes")).toHaveLength(2));
     expect(calls).toContain(`DELETE /api/notes/${OWNER_NOTE.id}`);
     expect(leavingRef.current).toBe(false);
+    expect(leave).not.toHaveBeenCalled();
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/n\/owner-one\/custom-slug\|/);
   });
 
-  it("the open note (controls.noteId equal): AI edit history calls controls.openEdits, no navigation; delete sets leavingRef before DELETE, on success returns to /", async () => {
+  it("the open note (its noteId equal): AI edit history calls its openEdits, no navigation; delete sets leavingRef before DELETE, on success the view leaves once (its leave(); the menu doesn't navigate itself)", async () => {
     const openEdits = vi.fn();
+    const leave = vi.fn();
     const leavingRef = { current: false };
-    const { calls } = renderRowMenu({
-      noteId: OWNER_NOTE.id,
-      state: { phase: "connected", role: "owner" },
-      leavingRef,
-      openEdits,
-      openReferences: () => {},
-    });
+    const { calls } = renderRowMenu(
+      openNotePage({
+        noteId: OWNER_NOTE.id,
+        state: { phase: "connected", role: "owner" },
+        leavingRef,
+        openEdits,
+        leave,
+      }),
+    );
 
     let menu = await openRowMenu(await ownerRowTrigger());
     fireEvent.click(within(menu).getByRole("menuitem", { name: "AI edit history" }));
@@ -1330,7 +1338,8 @@ describe("note row more menu", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete" }));
     // Synchronous: the handler's first line sets the gate (before the DELETE response).
     expect(leavingRef.current).toBe(true);
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/\|null$/));
+    await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("location")).toHaveTextContent("/somewhere|null");
     expect(calls).toContain(`DELETE /api/notes/${OWNER_NOTE.id}`);
   });
 

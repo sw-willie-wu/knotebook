@@ -66,6 +66,7 @@ describe("comments lazy bundle", () => {
       "src/components/NoteMenu.tsx",
       "src/components/NoteEditor.tsx",
       "src/pages/NotePage.tsx",
+      "src/pages/note-view/NoteView.tsx",
       "src/lib/comments-context.tsx",
     ]) {
       expect(readFileSync(join(process.cwd(), path), "utf8"), path).not.toMatch(/comments-strings/);

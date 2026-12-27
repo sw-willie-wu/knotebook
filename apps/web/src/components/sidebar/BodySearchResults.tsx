@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -8,12 +8,13 @@ import { spaceTagsKey } from "@/api/tag-keys";
 import { useBodySearch, type BodySearchState } from "@/api/search";
 import { setPendingFileTarget } from "@/components/file-preview/pending-target";
 import { isPlainLeftClick, useWikilinkActivate } from "@/components/wikilink/useWikilinkClick";
-import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { clearSearchMark } from "@/hooks/search-mark";
 import { FIND_STATE_KEY } from "@/hooks/useBlockAnchor";
 import "@/i18n/search-results-strings";
 import { useActiveNote } from "@/lib/active-note";
-import { useNotePageControls, type OpenReferencesState } from "@/lib/note-page-controls";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
+import { findOpenNotePage, useOpenNotePages } from "@/lib/note-page-bridge";
+import type { OpenReferencesState } from "@/lib/note-page-controls";
 import { useCloseSidebarDrawer } from "@/lib/sidebar-drawer";
 import { cn } from "@/lib/utils";
 import { lowerSearchTerms } from "@/lib/search-match";
@@ -83,9 +84,9 @@ export function BodySearchView({
   const closeDrawer = useCloseSidebarDrawer();
   const activate = useWikilinkActivate();
   const navigate = useNavigate();
+  const { open: openNote } = useNoteNavigation();
   const routeLocation = useLocation();
-  const anchors = useContext(BlockAnchorContext);
-  const controls = useNotePageControls();
+  const openPages = useOpenNotePages();
 
   const ready = state.kind === "ready";
   const items = flattenRows(mergeSearchRows(titleNotes, ready ? state.hits : [], notes));
@@ -111,13 +112,12 @@ export function BodySearchView({
   const noMatch = ready && !state.stale && items.length === 0;
 
   const onTitleClick = (note: NoteDto) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (isPlainLeftClick(event)) {
+    if (isPlainLeftClick(event) && !event.defaultPrevented) {
       setActiveNoteId(note.id);
       setPendingFileTarget(null);
     }
     closeDrawer();
   };
-  const isOpenNote = (noteId: string, openId: string | null | undefined) => openId != null && openId.toLowerCase() === noteId.toLowerCase();
   // A replace changes `location.key`, which is what closes the phone search layer, without adding a history entry or scrolling the open note.
   const replaceWithoutFind = () => {
     const { [FIND_STATE_KEY]: _find, ...rest } = (routeLocation.state ?? {}) as Record<string, unknown>;
@@ -126,7 +126,8 @@ export function BodySearchView({
   const onMatchClick = (note: NoteDto, match: NoteSearchMatchDto, href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
     if (!isPlainLeftClick(event)) return;
     event.preventDefault();
-    setActiveNoteId(note.id);
+    // A hit in the second note focuses it; the highlight stays on the first.
+    if (findOpenNotePage(openPages, note.id)?.side !== "second") setActiveNoteId(note.id);
     closeDrawer();
     setPendingFileTarget(null);
     // broken is always false: hits are cross-checked against the sidebar list, so they resolve.
@@ -145,7 +146,7 @@ export function BodySearchView({
     closeDrawer();
     clearSearchMark();
     setPendingFileTarget({ noteId: note.id, file: { upload: attachment.uploadId }, kind: attachment.kind, number: attachment.number });
-    if (isOpenNote(note.id, anchors.currentNoteId)) replaceWithoutFind();
+    if (findOpenNotePage(openPages, note.id)) replaceWithoutFind();
     else activate({ href, targetNoteId: note.id, anchorBlockId: "", broken: false });
   };
   const onReferenceClick = (note: NoteDto) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -155,11 +156,12 @@ export function BodySearchView({
     closeDrawer();
     clearSearchMark();
     setPendingFileTarget(null);
-    if (controls !== null && isOpenNote(note.id, controls.noteId)) {
-      controls.openReferences();
+    const page = findOpenNotePage(openPages, note.id);
+    if (page) {
+      page.openReferences();
       replaceWithoutFind();
     } else {
-      void navigate(canonicalNotePath(note), { state: { openReferences: true } satisfies OpenReferencesState });
+      openNote({ href: canonicalNotePath(note), noteId: note.id, state: { openReferences: true } satisfies OpenReferencesState });
     }
   };
   const onReferenceTextClick = (note: NoteDto, ref: ReferenceTextDto) => (event: MouseEvent<HTMLAnchorElement>) => {
@@ -170,11 +172,12 @@ export function BodySearchView({
     clearSearchMark();
     // Set before opening: a panel takes a waiting target as soon as it mounts.
     setPendingFileTarget({ noteId: note.id, file: { item: ref.itemId }, kind: ref.kind, number: ref.number });
-    if (controls !== null && isOpenNote(note.id, controls.noteId)) {
-      controls.openReferences();
+    const page = findOpenNotePage(openPages, note.id);
+    if (page) {
+      page.openReferences();
       replaceWithoutFind();
     } else {
-      void navigate(canonicalNotePath(note), { state: { openReferences: true } satisfies OpenReferencesState });
+      openNote({ href: canonicalNotePath(note), noteId: note.id, state: { openReferences: true } satisfies OpenReferencesState });
     }
   };
 

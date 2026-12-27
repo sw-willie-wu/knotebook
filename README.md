@@ -71,6 +71,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Math**: LaTeX formulas drawn with KaTeX and stored as their source text; insert one with `/math` or by typing ```` ```math ```` ([Math](docs/math.md)).
 - **HTML frames**: HTML, CSS and SVG shown inside a note in a sandbox, stored as their source text; insert one with `/frame` or by typing ```` ```frame ````. Scripts in a frame run only when a reader presses Run, and only where the site allows it ([HTML frames](docs/html-frames.md)).
 - **Side-by-side columns**: rows of two to four columns, made with `/grid` or by dragging a block beside another, resized by dragging the divider ([Side-by-side columns](docs/columns.md)).
+- **Compare view**: two notes open together, side by side or one above the other, both editable and live, with swap and sync scrolling ([Compare view](docs/compare-view.md)).
 - **Heading outline**: a thin line on the right of a note with one tick per heading (H1 to H3); hover or tap it to see the headings and jump to one. On a wide enough window it can be pinned open beside a Standard-width note; on a phone or a window narrower than 768 px, a bubble shows where you are while you scroll and opens the list, and so does **Heading outline** in the note's `⋮` menu.
 - **Knowledge info**: a heading can carry when to read it, a one-line conclusion, its basis, when it was last verified and whether it is verified, needs review or outdated, shown as a small status icon after the heading (a site admin chooses which of these fields are used, edits the basis options and can add custom fields of text, choice, date, link or person), with an index of it for each folder and space ([Knowledge info](docs/knowledge.md), [the index](docs/knowledge.md#the-index)).
 - **Version history**: versions saved automatically after a pause in editing, or by hand; preview one, compare two side by side, and apply an older one ([Version history](docs/versions.md)).
@@ -219,6 +220,7 @@ For people writing notes:
 - [References and space libraries](docs/references.md): the References panel, adding and removing references, the space library for files and links, and what happens when a note moves.
 - [Browser notifications](docs/browser-notifications.md): turning on notifications from your browser for what arrives in the bell, what you get, and what the server needs for them.
 - [Side-by-side columns](docs/columns.md): making, resizing, removing, copying and undoing rows of columns.
+- [Compare view](docs/compare-view.md): opening two notes together, side by side or one above the other, swapping them, sync scrolling, closing one, and the panel beside both.
 - [Images in table cells](docs/table-images.md): putting images in table cells, resizing them with their columns, moving, deleting and viewing them, and uploading.
 - [Diagrams (Mermaid)](docs/diagrams.md): inserting, editing, pasting and copying out Mermaid diagrams.
 - [Math (LaTeX)](docs/math.md): typing, pasting and exporting formulas.

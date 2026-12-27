@@ -11,14 +11,12 @@ export interface FolderDeleteFacts {
   subfolders: number;
   liveNotes: NoteDto[];
   shared: boolean;
-  containsOpen: boolean;
 }
 
 export function folderDeleteFacts(
   index: FolderIndex,
   folder: FolderDto,
   notes: readonly NoteDto[],
-  openNoteId: string | null,
   spaceOf: (note: NoteDto) => FolderSpaceKey,
 ): FolderDeleteFacts {
   const liveNotes = liveNotesUnder(index, folder.id, notes, spaceOf);
@@ -26,7 +24,6 @@ export function folderDeleteFacts(
     subfolders: subtreeFolderIds(index, folder.id).length - 1,
     liveNotes,
     shared: folder.space.kind === "shared",
-    containsOpen: openNoteId !== null && liveNotes.some((note) => note.id === openNoteId),
   };
 }
 

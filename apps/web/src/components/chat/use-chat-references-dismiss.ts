@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
-import { useIsOverlay } from "@/lib/layout-tiers";
+import { usePanelFloats } from "@/lib/panel-placement";
 import type { ReferencesContextValue } from "@/lib/references-context";
 import { isOverlayOpen } from "@/lib/versions-context";
 
@@ -10,7 +10,7 @@ export function useChatReferencesDismiss(
   references: Pick<ReferencesContextValue, "panelOpen" | "close">,
   toggleRef: RefObject<HTMLElement | null>,
 ): { onKeyDown: (event: KeyboardEvent<HTMLElement>) => void } {
-  const overlay = useIsOverlay();
+  const overlay = usePanelFloats();
   const { panelOpen, close } = references;
   const restoreFocusRef = useRef(false);
 

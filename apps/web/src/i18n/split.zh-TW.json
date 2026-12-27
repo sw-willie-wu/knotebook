@@ -1,0 +1,13 @@
+{
+  "split": {
+    "close": "關閉這一篇",
+    "secondLabel": "第二篇筆記",
+    "swap": "對調",
+    "syncScroll": "同步捲動",
+    "resize": "調整兩篇的大小",
+    "pickTitle": "選擇要對照的筆記",
+    "pickEmpty": "沒有其他筆記可以對照。",
+    "pickCancel": "取消",
+    "panelFor": "對應：{{title}}"
+  }
+}

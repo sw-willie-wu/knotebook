@@ -1,6 +1,7 @@
 // This one import is enough: it @imports the mantine theme and `@blocknote/react` styles. `@blocknote/core/fonts/inter.css` is deliberately not imported (Latin-only woff that only grows the bundle for a CJK UI); fonts come from the app CSS.
 import "@blocknote/mantine/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import type * as Y from "yjs";
@@ -66,7 +67,9 @@ import { cardSurface } from "@/components/ui/card";
 import { ARTICLE_COLUMN_PADDING, ARTICLE_TEXT_INSET, articleColumn, articleColumnState } from "@/components/ui/article-column";
 import { useNoteWidth } from "@/components/note-width";
 import { cn } from "@/lib/utils";
-import { useIsOutlineCompact, useIsOverlay, useIsPhone } from "@/lib/layout-tiers";
+import { useIsOutlineCompact, useIsPhone } from "@/lib/layout-tiers";
+import { usePanelFloats, usePanelPlacementMode } from "@/lib/panel-placement";
+import { useSplitPanelHost } from "@/lib/split-panel-host";
 import { stickyTopInset, useStickyTopVar, useTierScrollAnchor } from "@/lib/page-scroll";
 import { useTableScrollHint } from "@/lib/table-scroll-hint";
 import { useTheme } from "@/theme";
@@ -79,7 +82,7 @@ import { withCellImageFiles } from "@/collab/cell-image/file-insert";
 import { CellImagePanel } from "@/components/editor/CellImagePanel";
 import { AiSessionProvider } from "@/components/ai/AiSession";
 import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } from "@/lib/note-size-guard";
-import { CornerStack, useCornerStackBubbles } from "@/components/CornerStack";
+import { CornerStack, useCornerStackBubbles, useCornerStackFit } from "@/components/CornerStack";
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
 import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
 import { ChatLazyBoundary } from "@/components/chat/ChatLazyBoundary";
@@ -428,6 +431,8 @@ export interface NoteEditorProps {
   /** A new provider (the person's view of the space changed) is picked up without rebuilding the editor. */
   precheckCtx?: () => Promise<PrecheckCtx>;
   pageUndoShortcut?: boolean;
+  /** The feature tour drives only one editor (its registry keeps the last one), so a second note on screen stays out of it. */
+  tourEditor?: boolean;
 }
 
 function blockLine(block: HTMLElement): Element {
@@ -460,6 +465,7 @@ export function NoteEditor({
   noteMaxBytes,
   precheckCtx,
   pageUndoShortcut = false,
+  tourEditor = true,
 }: NoteEditorProps) {
   const { t, i18n } = useTranslation();
   const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
@@ -483,12 +489,16 @@ export function NoteEditor({
     if (referencesEnabled) ReferencesPanel.preload();
     if (chatEnabled) ChatNotePanel.preload();
   }, [panelOpen, versionsEnabled, commentsEnabled, referencesEnabled, chatEnabled]);
-  const cornerBubbles = useCornerStackBubbles().count;
-  const panelWidth = useVersionsPanelWidth();
+  const localPanelWidth = useVersionsPanelWidth();
+  const panelHost = useSplitPanelHost();
+  // Under a host the width is the host's, and the host element carries the CSS variable: a portaled panel is not under this row.
+  const panelWidth = panelHost !== null ? { width: panelHost.width, onChange: panelHost.onWidthChange, style: undefined } : localPanelWidth;
   // floating panel (640-1279: the versions panel floats over the note): top edge leaves room for the header (`floating-panel.ts`)
   const rowRef = useRef<HTMLDivElement>(null);
   const headerSlotRef = useRef<HTMLDivElement>(null);
   useNoteHeaderHeight(rowRef, headerSlotRef);
+  const cornerFit = useCornerStackFit(headerSlotRef);
+  const cornerBubbles = useCornerStackBubbles(cornerFit).count;
   const { onKeyDown: onRowKeyDown } = useFloatingPanelDismiss();
   const [width] = useNoteWidth(noteId);
   const hasPreview = previewSlot !== undefined && previewSlot !== null;
@@ -631,9 +641,11 @@ export function NoteEditor({
 
   // Phones have their own entry. Outline is hidden during version preview (it maps only the live document) and when the floating version panel would cover it (768-1279). Layout is measured only when it may appear: a changed measurement re-renders this layer, once per frame while resizing.
   const outlineHeadings = useOutlineHeadings(editor);
-  const overlay = useIsOverlay();
+  const panelFloats = usePanelFloats();
+  const placementMode = usePanelPlacementMode();
   const outlineCompact = useIsOutlineCompact();
-  const outlineCanShow = !outlineCompact && !hasPreview && !(panelOpen && overlay) && outlineHeadings.length > 0;
+  const panelErrorFrame = placementMode === "docked" ? VERSIONS_ERROR_FRAME.panelDocked : VERSIONS_ERROR_FRAME.panel;
+  const outlineCanShow = !outlineCompact && !hasPreview && !(panelOpen && panelFloats) && outlineHeadings.length > 0;
   const outlineBox = useOutlineBox(outlineCanShow ? scrollEl : null, outlineCanShow ? columnEl : null);
   const showOutline = outlineCanShow && outlineBox !== null;
   // Pinning preference is site-wide; it applies only with an outline, standard width and room for a 640 column (after subtracting the panel), else it falls back to the thin line without changing the preference; it re-pins automatically when conditions return.
@@ -670,14 +682,14 @@ export function NoteEditor({
     return () => report?.(null);
   }, [editor]);
 
-  useEffect(() => registerEditor(noteId, editor), [noteId, editor]);
+  useEffect(() => (tourEditor ? registerEditor(noteId, editor) : undefined), [tourEditor, noteId, editor]);
   const knowledge = useKnowledgeController();
   // `editable` flips remount the view and rebuild the plugin state without a change event.
   const knowledgeEntries = useKnowledgeEntries(editor, editable);
   // Notify once per editor instance when it first becomes editable (the registry dedups). Register first, then notify in the same commit; `editor.isEditable` is set by BlockNoteView ref callback earlier in commit.
   useEffect(() => {
-    if (editable) notifyEditorEditable(noteId, editor);
-  }, [noteId, editor, editable]);
+    if (editable && tourEditor) notifyEditorEditable(noteId, editor);
+  }, [noteId, editor, editable, tourEditor]);
 
   const { open: openKnowledgeSurface } = knowledge;
   const openKnowledge = useCallback(
@@ -708,6 +720,48 @@ export function NoteEditor({
   );
 
 
+  const panelSlots = (
+    <>
+    {versionsPanelOpen && (
+      // `display: contents` keeps the row container as positioning base; collapse and Esc checks recognise this node.
+      <div data-versions-panel-slot="" className="contents">
+        <VersionsLazyBoundary noteId={noteId} errorClassName={panelErrorFrame}>
+          <VersionsPanel doc={doc} width={panelWidth.width} onWidthChange={panelWidth.onChange} />
+        </VersionsLazyBoundary>
+      </div>
+    )}
+    {commentsPanelOpen && (
+      <div data-comments-panel-slot="" className="contents">
+        <CommentsLazyBoundary noteId={noteId} errorClassName={panelErrorFrame}>
+          <CommentsPanel doc={doc} width={panelWidth.width} onWidthChange={panelWidth.onChange} />
+        </CommentsLazyBoundary>
+      </div>
+    )}
+    {referencesPanelOpen && (
+      <div data-references-panel-slot="" className="contents">
+        <ReferencesLazyBoundary noteId={noteId} errorClassName={panelErrorFrame}>
+          <ReferencesPanel width={panelWidth.width} onWidthChange={panelWidth.onChange} />
+        </ReferencesLazyBoundary>
+      </div>
+    )}
+    {chatPanelOpen && (
+      <div data-chat-panel-slot="" className="contents">
+        <ChatLazyBoundary resetKey={noteId} errorClassName={panelErrorFrame}>
+          <ChatNotePanel
+            noteId={noteId}
+            noteTitle={chat.noteTitle}
+            conversationId={chat.conversationId}
+            onSelect={chat.select}
+            onShowList={chat.showList}
+            onClose={chat.close}
+            width={panelWidth.width}
+            onWidthChange={panelWidth.onChange}
+          />
+        </ChatLazyBoundary>
+      </div>
+    )}
+    </>
+  );
   // AI state is contained here; `useCreateBlockNote` and its deps stay untouched so no NotePage re-render can rebuild the editor.
   // Column width and padding come only from `ui/article-column.ts` (do not duplicate here). `NoteEditorView` gets `flex-1` because the wrapper `min-h-full` cannot pass a percentage height to its grandchild. `data-testid="note-editor"` stays on `NoteEditorView`/`BlockNoteView` (e2e and NoteEditor.layout.test.tsx). The version panel is the same node at 640-1279 (absolute) and 1280+ (third column) so crossing 1280 does not remount or lose list scroll.
   return (
@@ -723,6 +777,8 @@ export function NoteEditor({
           "max-sm:min-h-svh max-sm:overflow-visible",
           // The floating toolbar brings its own bottom safe area; the container bottom sits above it so the toolbar top is 60px above (caret scroll boundary and AI box flip use it). With the keyboard closed the toolbar top is exactly 60px above the container bottom; with keyboard or palette open the gap is a few px larger, harmless.
           mobileToolbar && "max-sm:pb-[env(safe-area-inset-bottom)]",
+          // With two notes on screen, the edge marks which one the panel beside them belongs to.
+          panelHost !== null && panelOpen && "border-t-2 border-t-brand",
         )}>
           {/* phone: header slot owns the notch safe area and is pinned (opaque) */}
           <div ref={headerSlotRef} data-note-header-slot="" className="max-sm:sticky max-sm:top-0 max-sm:z-30 max-sm:bg-card max-sm:pt-[env(safe-area-inset-top)]">
@@ -827,54 +883,17 @@ export function NoteEditor({
               data-testid="preview-slot"
               className={cn(
                 "min-h-0 min-w-0 flex-1 overflow-y-auto",
-                panelOpen && FLOATING_PANEL_PREVIEW_MARGIN,
+                panelOpen && placementMode === "auto" && FLOATING_PANEL_PREVIEW_MARGIN,
               )}
             >
               {previewSlot}
             </div>
           )}
           {/* history bubble anchor */}
-          <CornerStack scrollRef={scrollRootRef} />
+          <CornerStack scrollRef={scrollRootRef} fit={cornerFit} />
           {!footerInScroll && footerSlot}
         </div>
-        {versionsPanelOpen && (
-          // `display: contents` keeps the row container as positioning base; collapse and Esc checks recognise this node.
-          <div data-versions-panel-slot="" className="contents">
-            <VersionsLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
-              <VersionsPanel doc={doc} width={panelWidth.width} onWidthChange={panelWidth.onChange} />
-            </VersionsLazyBoundary>
-          </div>
-        )}
-        {commentsPanelOpen && (
-          <div data-comments-panel-slot="" className="contents">
-            <CommentsLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
-              <CommentsPanel doc={doc} width={panelWidth.width} onWidthChange={panelWidth.onChange} />
-            </CommentsLazyBoundary>
-          </div>
-        )}
-        {referencesPanelOpen && (
-          <div data-references-panel-slot="" className="contents">
-            <ReferencesLazyBoundary noteId={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
-              <ReferencesPanel width={panelWidth.width} onWidthChange={panelWidth.onChange} />
-            </ReferencesLazyBoundary>
-          </div>
-        )}
-        {chatPanelOpen && (
-          <div data-chat-panel-slot="" className="contents">
-            <ChatLazyBoundary resetKey={noteId} errorClassName={VERSIONS_ERROR_FRAME.panel}>
-              <ChatNotePanel
-                noteId={noteId}
-                noteTitle={chat.noteTitle}
-                conversationId={chat.conversationId}
-                onSelect={chat.select}
-                onShowList={chat.showList}
-                onClose={chat.close}
-                width={panelWidth.width}
-                onWidthChange={panelWidth.onChange}
-              />
-            </ChatLazyBoundary>
-          </div>
-        )}
+        {panelHost?.element ? createPortal(panelSlots, panelHost.element) : panelSlots}
         {mobileToolbar && <MobileEditToolbar editor={editor} onCreateLink={openLinkDialog} />}
       </div>
       {/* Open state lives here (`openLinkDialog` feeds `getSlashItems`). */}

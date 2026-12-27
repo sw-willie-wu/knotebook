@@ -221,6 +221,7 @@ Claude Desktop 與其他用戶端怎麼接、每項工具做什麼，見 [MCP](d
 - [參考資料與空間資料庫](docs/references.md)：參考資料面板、新增與移除參考、存放檔案與連結的空間資料庫，以及筆記搬移後的狀況。
 - [瀏覽器通知](docs/browser-notifications.md)：開啟瀏覽器通知、收到什麼，以及伺服器需要什麼。
 - [並排](docs/columns.md)：建立、調整、拆除、複製與撤銷並排。
+- [並排對照](docs/compare-view.md)：同時開兩篇筆記（左右或上下）、對調、同步捲動、關閉其中一篇，以及兩篇旁邊的面板。
 - [表格儲存格裡的圖片](docs/table-images.md)：把圖片放進表格儲存格、跟著欄寬調整大小、搬移、刪除與檢視，以及上傳。
 - [圖表（Mermaid）](docs/diagrams.md)：插入、編輯、貼上與複製出 Mermaid 圖表。
 - [數學式（LaTeX）](docs/math.md)：輸入、貼上與匯出數學公式。

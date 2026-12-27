@@ -7,6 +7,7 @@ import type { VersionCurrentDto, VersionDto, VersionListDto } from "@knotebook/s
 import i18n from "@/i18n";
 import { versionListKey, versionsKey } from "@/api/versions";
 import { KIND_FILTER_STORAGE_KEY, VersionsProvider, useVersions, useVersionsController } from "@/lib/versions-context";
+import { PanelOwnerContext } from "@/components/split/panel-owner";
 import { VersionsPanel } from "./VersionsPanel";
 
 const NOTE = "n1";
@@ -88,6 +89,21 @@ describe("VersionsPanel", () => {
     expect(panel).toHaveClass("w-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]", "xl:relative", "xl:inset-auto", "xl:z-30", "xl:shadow-none", "xl:w-[var(--versions-panel-width)]");
     expect(panel).not.toHaveClass("w-[var(--versions-panel-width)]");
     expect(panel).not.toHaveClass("fixed");
+  });
+
+  it("in the compare view the header names the note the panel belongs to", async () => {
+    stub({ [FIRST]: { versions: [], current: cur(), nextBefore: null } });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PanelOwnerContext.Provider value="Trip plan">
+          <Host doc={new Y.Doc()} />
+        </PanelOwnerContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("host-open"));
+    const panel = await screen.findByTestId("versions-panel");
+    expect(within(panel).getByTestId("panel-owner")).toHaveTextContent("For Trip plan");
   });
 
   it("the handle is present in both floating and fixed sections (right-full, no max-md:hidden)", async () => {

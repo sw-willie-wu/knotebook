@@ -5,6 +5,7 @@ import { toast } from "@/components/ui/toast";
 import { TOP_SECTION_ID } from "@knotebook/shared";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { FIND_STATE_KEY } from "@/hooks/useBlockAnchor";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 
 export interface WikilinkClickTarget {
   /**
@@ -33,6 +34,7 @@ export function useWikilinkActivate() {
   const location = useLocation();
   const { t } = useTranslation();
   const anchors = useContext(BlockAnchorContext);
+  const { side, open } = useNoteNavigation();
   return useCallback(
     (target: WikilinkClickTarget) => {
       if (target.broken) {
@@ -46,23 +48,31 @@ export function useWikilinkActivate() {
         if (target.anchorBlockId !== "") {
           if (target.findText === undefined) anchors.requestAnchor(target.anchorBlockId);
           else anchors.requestAnchor(target.anchorBlockId, target.findText);
-          void navigate(
-            { search: location.search, hash: `#b-${target.anchorBlockId}` },
-            { replace: false, ...(target.findText === undefined ? {} : { state: { [FIND_STATE_KEY]: target.findText } }) },
-          );
+          // The address belongs to the first note: the second view only scrolls.
+          if (side === "first") {
+            void navigate(
+              { search: location.search, hash: `#b-${target.anchorBlockId}` },
+              { replace: false, ...(target.findText === undefined ? {} : { state: { [FIND_STATE_KEY]: target.findText } }) },
+            );
+          }
         } else if (target.findText !== undefined) {
           anchors.requestAnchor(TOP_SECTION_ID, target.findText);
           // Same-note `_top` has no hash to change: also store findText in the current history entry (replace) so
           // reload jumps back, and a previous search's findText isn't reused.
-          void navigate({ search: location.search, hash: "" }, { replace: true, state: { [FIND_STATE_KEY]: target.findText } });
+          if (side === "first") void navigate({ search: location.search, hash: "" }, { replace: true, state: { [FIND_STATE_KEY]: target.findText } });
         } else {
           anchors.scrollToTop();
         }
         return;
       }
-      void navigate(target.href, target.findText === undefined ? undefined : { state: { [FIND_STATE_KEY]: target.findText } });
+      open({
+        href: target.href,
+        noteId: target.targetNoteId,
+        anchorBlockId: target.anchorBlockId,
+        ...(target.findText === undefined ? {} : { findText: target.findText, state: { [FIND_STATE_KEY]: target.findText } }),
+      });
     },
-    [anchors, location.search, navigate, t],
+    [anchors, location.search, navigate, open, side, t],
   );
 }
 

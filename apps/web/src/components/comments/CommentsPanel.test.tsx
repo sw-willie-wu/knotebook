@@ -8,6 +8,7 @@ import i18n from "@/i18n";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import { CommentsProvider, useComments, useCommentsController } from "@/lib/comments-context";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
 import {
   COMMENT_NOTE,
   NEWEST_URL,
@@ -20,6 +21,7 @@ import {
   page,
   stubCommentFetch,
 } from "@/test/comment-fixtures";
+import { PanelOwnerContext } from "@/components/split/panel-owner";
 import { CommentsPanel } from "./CommentsPanel";
 
 const READ = `POST /api/notes/${COMMENT_NOTE}/comments/read`;
@@ -65,14 +67,16 @@ function Host({ doc, live }: { doc: Y.Doc; live: ReturnType<typeof createLiveSou
   );
 }
 
-function renderPanel({ doc = docWithBlocks("b1"), open = "host-open" }: { doc?: Y.Doc; open?: string } = {}) {
+function renderPanel({ doc = docWithBlocks("b1"), open = "host-open", placement = "auto" }: { doc?: Y.Doc; open?: string; placement?: PanelPlacementMode } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const live = createLiveSource();
   const anchor: BlockAnchorApi = { currentNoteId: COMMENT_NOTE, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
   render(
     <QueryClientProvider client={queryClient}>
       <BlockAnchorContext.Provider value={anchor}>
-        <Host doc={doc} live={live} />
+        <PanelPlacementContext.Provider value={placement}>
+          <Host doc={doc} live={live} />
+        </PanelPlacementContext.Provider>
       </BlockAnchorContext.Provider>
     </QueryClientProvider>,
   );
@@ -104,6 +108,24 @@ describe("CommentsPanel", () => {
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Comment" }));
     fireEvent.click(screen.getByRole("button", { name: "Close comments" }));
     expect(screen.queryByTestId("comments-panel")).not.toBeInTheDocument();
+  });
+
+  it("in the compare view the header names the note the panel belongs to", async () => {
+    stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json(page([])) });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const anchor: BlockAnchorApi = { currentNoteId: COMMENT_NOTE, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BlockAnchorContext.Provider value={anchor}>
+          <PanelOwnerContext.Provider value="Trip plan">
+            <Host doc={docWithBlocks("b1")} live={createLiveSource()} />
+          </PanelOwnerContext.Provider>
+        </BlockAnchorContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("host-open"));
+    const panel = await screen.findByTestId("comments-panel");
+    expect(within(panel).getByTestId("panel-owner")).toHaveTextContent("For Trip plan");
   });
 
   it("renders a comment: agent author as handle (label), edited mark, quote chip that scrolls the note, reply summary, mention chips only from `mentions`, actions by permission", async () => {
@@ -673,5 +695,29 @@ describe("CommentsPanel", () => {
     n = 2;
     act(() => live.emit("synced"));
     await waitFor(() => expect(bodies()).toEqual(["comment 1", "comment 2"]));
+  });
+});
+
+describe("CommentsPanel placement", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    stubLayoutTier("overlay");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("docked at 900 px: the docked literal, none of the floating classes", async () => {
+    stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json(page([])) });
+    renderPanel({ placement: "docked" });
+    const panel = await screen.findByTestId("comments-panel");
+    expect(panel).toHaveClass("relative", "z-30", "w-[var(--versions-panel-width)]");
+    expect(panel).not.toHaveClass("absolute", "shadow-lg", "z-20");
+  });
+
+  it("auto at 900 px: still floating", async () => {
+    stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json(page([])) });
+    renderPanel();
+    expect(await screen.findByTestId("comments-panel")).toHaveClass("absolute", "z-20", "shadow-lg");
   });
 });

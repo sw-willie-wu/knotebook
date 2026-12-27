@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { INSTRUCT_ACTION_ID, REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActionDto, type PersonalAiActionDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { createTestEditor, renderAiHost, selectInBlock, stubAiFetch, type AiCall, type AnyEditor } from "@/test/ai-host";
 import { P, row } from "@/test/columns-fixtures";
+import { SplitViewContext } from "@/components/split/split-view-context";
 import { useAiSession, type AiSessionValue } from "./AiSession";
 import { SelectionAiController } from "./SelectionAiController";
 
@@ -29,7 +31,7 @@ const box = () => screen.queryByTestId("selection-ai-box");
 const editorHasFocus = () => !!editor.domElement && editor.domElement.contains(document.activeElement);
 
 /** Host mounted like NoteEditor really does: `SelectionAiController` (which renders the toolbar and the box) is a child of `NoteEditorView`. */
-async function mount(opts: { actions?: AiActionDto[]; editable?: boolean; doc?: unknown[]; personalActions?: PersonalAiActionDto[] | "error"; sessionUserId?: string | null } = {}) {
+async function mount(opts: { actions?: AiActionDto[]; editable?: boolean; doc?: unknown[]; personalActions?: PersonalAiActionDto[] | "error"; sessionUserId?: string | null; around?: (editor: ReactNode) => ReactNode } = {}) {
   editor = createTestEditor(opts.doc ?? DOC);
   const actions = opts.actions ?? [REWRITE, SUMMARIZE, INSTRUCT];
   const ai = stubAiFetch({ actions, personalActions: opts.personalActions });
@@ -37,6 +39,7 @@ async function mount(opts: { actions?: AiActionDto[]; editable?: boolean; doc?: 
     editor,
     editable: opts.editable,
     sessionUserId: opts.sessionUserId,
+    around: opts.around,
     children: (
       <>
         <SelectionAiController />
@@ -550,5 +553,52 @@ describe("SelectionAiBox saved actions row (#697)", () => {
     });
     await within(region).findByText("The original text has changed since this was opened.");
     expect(myActions()).toBeNull();
+  });
+});
+
+describe("SelectionAiBox height cap (#579)", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // floating-ui measures the room below the anchor against the viewport; give it one, and a note half the window high.
+  function stubViewport() {
+    vi.stubGlobal("innerHeight", 1000);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(1000);
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1200);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.hasAttribute("data-split-side")) return new DOMRect(0, 500, 1200, 500);
+      return new DOMRect(10, 900, 100, 20);
+    });
+  }
+
+  const cap = async () => {
+    const floating = (await screen.findByTestId("selection-ai-box")).parentElement!;
+    await waitFor(() => expect(floating.style.getPropertyValue("--kb-ai-box-max-h")).not.toBe(""));
+    return floating.style.getPropertyValue("--kb-ai-box-max-h");
+  };
+
+  it("with the compare view closed, 40 % of the window", async () => {
+    stubViewport();
+    await mount({ around: (view) => <div data-split-side="first">{view}</div> });
+    await openViaToolbar();
+    expect(await cap()).toBe("400px");
+  });
+
+  it("with two notes on screen, 40 % of the note's own view", async () => {
+    stubViewport();
+    await mount({
+      around: (view) => (
+        <SplitViewContext.Provider value={{ secondShown: true, activeSide: "second" }}>
+          <div data-split-side="second">{view}</div>
+        </SplitViewContext.Provider>
+      ),
+    });
+    await openViaToolbar();
+    expect(await cap()).toBe("200px");
   });
 });

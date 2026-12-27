@@ -7,8 +7,7 @@ import type { ReferenceTargetBody } from "@/api/references";
 import { useSpaceItems, type SpaceRef } from "@/api/space-items";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { PickerDialog } from "@/components/ui/picker-dialog";
 import { useDebounced } from "@/lib/useDebounced";
 import "@/i18n/references-strings";
 import type { ReferencesOwner } from "./owner";
@@ -134,32 +133,35 @@ function PickerShell({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !add.isPending && onClose()}>
-      <DialogContent dismissOnOutside={false} closeDisabled={add.isPending}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="sr-only">{title}</DialogDescription>
-        </DialogHeader>
-        {toolbar}
-        <Input type="search" autoFocus value={query} onChange={(e) => onQuery(e.target.value)} placeholder={t("references.picker.search")} aria-label={t("references.picker.search")} maxLength={SEARCH_MAX_LENGTH} />
-        {hint !== undefined && <p className="text-xs text-muted-foreground">{hint}</p>}
-        {full && <p className="text-xs text-muted-foreground">{t("references.picker.pickLimit")}</p>}
-        {body}
-        {error !== null && (
-          <p id={errorId} role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        <DialogFooter className="gap-2 sm:gap-0">
+    <PickerDialog
+      title={title}
+      query={query}
+      onQuery={onQuery}
+      searchLabel={t("references.picker.search")}
+      searchMaxLength={SEARCH_MAX_LENGTH}
+      busy={add.isPending}
+      onClose={onClose}
+      toolbar={toolbar}
+      footer={
+        <>
           <Button type="button" variant="outline" onClick={onClose} disabled={add.isPending}>
             {t("references.picker.cancel")}
           </Button>
           <Button type="button" onClick={confirm} disabled={picked.size === 0 || add.isPending}>
             {t("references.picker.confirm", { count: picked.size })}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      {hint !== undefined && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {full && <p className="text-xs text-muted-foreground">{t("references.picker.pickLimit")}</p>}
+      {body}
+      {error !== null && (
+        <p id={errorId} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </PickerDialog>
   );
 }
 

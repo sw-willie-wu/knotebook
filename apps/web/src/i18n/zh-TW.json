@@ -102,6 +102,8 @@
   "note": {
     "backToList": "返回筆記清單",
     "titlePlaceholder": "無標題",
+    "compare": "並排對照…",
+    "openAlongside": "並排開啟",
     "menu": {
       "label": "更多",
       "labelFor": "{{title}} 的筆記選單",
@@ -515,5 +517,8 @@
     "chat_saved_not_started": "已存進你個人的空間資料庫，但無法開始新對話。",
     "limit_relation": "每步閒置時限不能比每題總時間長。",
     "fallback": "發生未預期的錯誤。"
+  },
+  "split": {
+    "firstLabel": "第一篇筆記"
   }
 }
