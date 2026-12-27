@@ -1,3 +1,4 @@
+import "@/i18n/tags-strings";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { autoUpdate, flip, offset, size, useFloating } from "@floating-ui/react";

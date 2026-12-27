@@ -42,7 +42,7 @@ These are the limitations to know before you deploy Knotebook or trust it with y
 
 ## Accounts and sign-in
 
-- **Accounts can't be deleted, only disabled.** Deleting an account, including handing over its notes, is not implemented yet ([issue #73](https://github.com/sw-willie-wu/knotebook/issues/73)). See [Admins cannot delete user accounts, only disable them](./known-limitations/accounts-and-sign-in.md).
+- **Deleting an account is permanent, and a few things go with it or don't follow the notes.** An admin deletes a disabled account after choosing, for every note, folder and library item, to keep it (it moves to the admin, under one new top-level folder) or delete it (for good, not to the trash); public links of kept notes are switched off, the admin may end up over their storage limit, and the person's favorites and share rows are removed, while their comments, AI edits and reference changes on notes that stay remain, shown as written by a deleted account. A very large account can hold locks for a long time. See [Deleting an account is permanent](./known-limitations/accounts-and-sign-in.md) and [Deleting an account](./self-hosting.md#deleting-an-account).
 
 - **There is no email and no self-service "forgot password".** An admin creates a one-time reset link in **Site admin → Users** and passes it on. A reset signs out the person's other browsers but not their API tokens or connected apps. See [Resetting a password](./self-hosting.md#resetting-a-password) and [Resetting someone else's password takes an admin and a link they send themselves](./known-limitations/accounts-and-sign-in.md).
 

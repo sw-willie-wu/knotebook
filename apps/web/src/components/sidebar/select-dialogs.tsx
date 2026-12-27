@@ -1,4 +1,5 @@
 import "@/i18n/select-strings";
+import "@/i18n/share-strings";
 import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Checkbox } from "@/components/ui/checkbox";

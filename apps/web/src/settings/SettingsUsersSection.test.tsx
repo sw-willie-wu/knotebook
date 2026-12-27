@@ -243,7 +243,7 @@ describe("storage and plan in the users table", () => {
     renderUsersRoute(stub([ACTIVE_OTHER]));
     expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
     expect(screen.getAllByRole("table")[0].style.getPropertyValue("--kb-table-cols")).toBe(
-      "minmax(14ch,1fr) minmax(14ch,1.5fr) max-content max-content max-content max-content 2rem 3.5rem",
+      "minmax(14ch,1fr) minmax(14ch,1.5fr) max-content max-content max-content max-content 4.25rem 3.5rem",
     );
   });
 

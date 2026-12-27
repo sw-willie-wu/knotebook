@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { cachedMermaid, preloadMermaid, renderMermaid, type MermaidRenderResult, type MermaidTheme } from "@/lib/mermaid";

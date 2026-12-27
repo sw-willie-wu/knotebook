@@ -1,0 +1,81 @@
+{
+  "note": {
+    "width": {
+      "label": "寬度",
+      "cycle": "寬度：{{name}}（按一下改為{{next}}）",
+      "standard": "標準",
+      "wide": "寬",
+      "full": "全寬"
+    },
+    "outline": {
+      "untitled": "（無標題）",
+      "pin": "釘住標題導覽",
+      "unpin": "取消釘住",
+      "close": "收起標題導覽",
+      "position": "{{title}} · {{index}}/{{total}}",
+      "openAt": "開啟標題導覽：{{position}}"
+    },
+    "blockLink": {
+      "copyHeading": "複製此段落的連結",
+      "copied": "已複製段落連結",
+      "copyFailed": "無法複製連結。"
+    },
+    "blockCopy": {
+      "copy": "複製",
+      "copied": "已複製"
+    },
+    "wikilink": {
+      "toolbar": {
+        "label": "筆記連結",
+        "editText": "編輯文字",
+        "changeTarget": "更換目標",
+        "remove": "移除連結",
+        "textLabel": "連結文字",
+        "save": "儲存",
+        "search": "搜尋筆記"
+      }
+    },
+    "filePanel": {
+      "upload": {
+        "tabLabel": "上傳",
+        "inputLabel": "選擇要上傳的圖片檔案"
+      }
+    },
+    "mermaid": {
+      "empty": "點一下輸入圖表原始碼",
+      "edit": "編輯",
+      "editArea": "編輯圖表原始碼",
+      "error": "圖表語法錯誤",
+      "sourceLabel": "Mermaid 原始碼",
+      "showSource": "顯示原始碼",
+      "escHint": "按 Esc 或點其他地方結束",
+      "rendering": "圖表渲染中…"
+    },
+    "zoom": {
+      "open": "放大檢視",
+      "openDiagram": "放大檢視圖表",
+      "close": "關閉",
+      "imageTitle": "圖片",
+      "diagramTitle": "圖表",
+      "hint": "滾輪或雙指縮放，拖曳移動；按 + 或 - 縮放、0 符合視窗、方向鍵移動、Esc 關閉。"
+    },
+    "knowledge": {
+      "slashTitle": "知識資訊",
+      "slashSubtext": "把這個標題標成一條知識",
+      "menuItem": "知識資訊…",
+      "menuEditItem": "編輯知識資訊…"
+    }
+  },
+  "present": {
+    "dialogLabel": "{{title}}——簡報模式",
+    "close": "離開簡報",
+    "enterFullscreen": "全螢幕",
+    "exitFullscreen": "離開全螢幕",
+    "mermaidError": "圖表無法繪製，以下是原始碼",
+    "configRefused": "簡報設定異常，已停止播放"
+  },
+  "public": {
+    "readonly": "唯讀",
+    "invalidLink": "連結不存在或已失效"
+  }
+}

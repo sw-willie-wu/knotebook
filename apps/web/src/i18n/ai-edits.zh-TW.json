@@ -7,6 +7,7 @@
     "stale": "無法撤回：這段內容已被修改，或已切到其他版本",
     "revertRecord": "撤回紀錄本身無法撤回",
     "retentionNote": "內容修改保留最近 {{count}} 筆，參考資料變更保留最近 {{referenceCount}} 筆",
+    "deletedAccount": "已刪除的帳號",
     "revertOk": "撤回完成。",
     "referenceGone": "參考已被移除",
     "cannotRestore": "無法加回（已刪除、在垃圾桶或其他空間、沒有權限、已參考或已達上限）",

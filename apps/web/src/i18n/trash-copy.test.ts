@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import i18n from "@/i18n";
+import "@/i18n/trash-strings";
 import zhTW from "./zh-TW.json";
 import en from "./en.json";
 import groupsAdminEn from "./groups-admin.en.json";
 import groupsAdminZhTW from "./groups-admin.zh-TW.json";
 import managementZhTW from "./management.zh-TW.json";
+import accountZhTW from "./account.zh-TW.json";
+import trashZhTW from "./trash.zh-TW.json";
 
 /**
  * #181 trash copy literals (zh-TW). Changing these strings changes product copy: confirm with the maintainer first.
@@ -37,8 +40,17 @@ function get(obj: unknown, path: string): unknown {
 
 describe("trash copy literals (zh-TW)", () => {
   for (const [key, text] of Object.entries(SPEC_COPY)) {
-    // admin.* / settings.* strings are in the lazy bundle (management.*.json), groups.* ones in groups-admin.*.json, the rest in the main file.
-    const source = key.startsWith("admin.") ? managementZhTW : key.startsWith("groups.") ? groupsAdminZhTW : zhTW;
+    // admin.* / settings.* strings are in the lazy bundle (management.*.json), groups.* ones in groups-admin.*.json, storage.* in account.*.json,
+    // the trash panel's own strings in trash.*.json, the rest (toasts and labels the entry shows) in the main file.
+    const source = key.startsWith("admin.")
+      ? managementZhTW
+      : key.startsWith("groups.")
+        ? groupsAdminZhTW
+        : key.startsWith("storage.")
+          ? accountZhTW
+          : get(trashZhTW, key) !== undefined
+            ? trashZhTW
+            : zhTW;
     it(key, () => expect(get(source, key)).toBe(text));
   }
 

@@ -1,3 +1,4 @@
+import "@/i18n/account-strings";
 import { formatBytes } from "@knotebook/shared";
 import type { ApiFail } from "@/api/client";
 
