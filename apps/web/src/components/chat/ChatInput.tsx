@@ -1,16 +1,37 @@
-import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import type { UseMutationResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ChatStatusDto } from "@knotebook/shared";
-import { Button } from "@/components/ui/button";
-import { isTouch } from "@/lib/layout-tiers";
+import type { ApiFail } from "@/api/client";
+import { Composer } from "@/components/composer/Composer";
+import { useSpaceFileUploads } from "@/components/references/use-space-file-uploads";
+import { toast } from "@/components/ui/toast";
 import type { ChatSendError } from "./store";
 import { useChatHolder } from "@/lib/chat-holder";
 import { useConversationQuery } from "./chat-api";
+import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type ComposerAddOwner } from "./ComposerAddMenu";
 import { singleLineTitle } from "./relative-title";
 import { cleanStepValue } from "./step-text";
+import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
 import { sentenceWithValue } from "./value-sentence";
+
+type AddMutation<TData, TVariables> = Pick<UseMutationResult<TData, ApiFail, TVariables>, "mutate" | "isPending">;
+
+function confirming<TData, TVariables>(mutation: AddMutation<TData, TVariables>, onAdded: () => void): AddMutation<TData, TVariables> {
+  return {
+    isPending: mutation.isPending,
+    mutate: (variables, options) =>
+      mutation.mutate(variables, {
+        ...options,
+        onSuccess: (...args) => {
+          onAdded();
+          options?.onSuccess?.(...args);
+        },
+      }),
+  };
+}
 
 // Same cut as the server's conversation title: never half of a surrogate pair.
 const BUSY_NAME_MAX = 200;
@@ -50,23 +71,17 @@ export function sendErrorText(error: ChatSendError, t: TFunction): string {
   }
 }
 
-const TEXTAREA_CLASS =
-  "block max-h-60 min-h-20 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm pointer-coarse:text-base " +
-  "placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring " +
-  "disabled:cursor-not-allowed disabled:opacity-50";
-
 interface ChatInputProps {
   conversationId: string;
   status: ChatStatusDto;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  /** A toast confirms each add from "+": the conversation's references list isn't on screen. Read when the add succeeds. */
+  confirmAdds?: boolean;
 }
 
-export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) {
+export function ChatInput({ conversationId, status, inputRef, confirmAdds = true }: ChatInputProps) {
   const { t } = useTranslation();
   const { store, snapshot } = useChatStore();
-  const overId = useId();
-  const errorId = useId();
-  const busyId = useId();
   const stopRef = useRef<HTMLButtonElement>(null);
   const running = snapshot.running;
   // The server answers one question per person at a time, so any running question blocks this input; but Stop stops the
@@ -88,6 +103,45 @@ export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) 
     wasMine.current = mine;
   }, [mine, inputRef]);
 
+  const references = useChatReferencesOwner(conversationId);
+  const add = useComposerAdd();
+  const confirmRef = useRef(confirmAdds);
+  confirmRef.current = confirmAdds;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const onAdded = useCallback(() => {
+    if (confirmRef.current && mountedRef.current) toast({ title: t("chat.composer.added") });
+  }, [t]);
+  const uploads = useSpaceFileUploads(references.upload.send, {
+    onUploaded: () => {
+      references.upload.onUploaded();
+      onAdded();
+    },
+    precheckCtx: references.upload.precheckCtx,
+  });
+  const dismissChip = (rowId: string) => {
+    uploads.dismiss(rowId);
+    // The ✕ goes away with its chip; without this, focus falls to the page.
+    add.triggerRef.current?.focus();
+  };
+  const referenceList = references.list.data?.references;
+  const addedItemIds = useMemo(
+    () => new Set((referenceList ?? []).flatMap((r) => (r.accessible && r.kind !== "note" ? [r.itemId] : []))),
+    [referenceList],
+  );
+  const addOwner: ComposerAddOwner = {
+    space: references.space,
+    noteCandidates: references.noteCandidates,
+    pickNotesLabel: references.pickNotesLabel,
+    useAdd: () => confirming(references.useAdd(), onAdded),
+    useAddLink: () => confirming(references.useAddLink(), onAdded),
+  };
+
   if (!status.available) return <p className="text-sm text-muted-foreground">{chatReasonText(status.reason, t)}</p>;
 
   const draft = snapshot.drafts[conversationId] ?? "";
@@ -99,65 +153,32 @@ export function ChatInput({ conversationId, status, inputRef }: ChatInputProps) 
   const send = () => {
     if (canSend) store.ask(conversationId, draft.trim());
   };
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    send();
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Safari ends a composition with an Enter that already reports isComposing = false and keyCode 229.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    // A touch keyboard has no Shift+Enter, so there Enter has to stay a new line; Send is the button.
-    if (e.key === "Enter" && !e.shiftKey && !isTouch()) {
-      e.preventDefault();
-      send();
-    }
-  };
   const elsewhere = running !== null && !mine;
-  const describedBy = [over ? overId : "", elsewhere ? busyId : "", error ? errorId : ""].filter(Boolean).join(" ");
+  const hint = elsewhere
+    ? cleanStepValue(busyName).trim() === ""
+      ? t("errors.chat_busy")
+      : sentenceWithValue(t, "chat.input.busyIn", "title", busyName)
+    : mine && running?.phase === "sending"
+      ? t("chat.input.sending")
+      : null;
 
   return (
-    <form onSubmit={onSubmit} className="space-y-2">
-      <textarea
-        ref={inputRef}
+    <>
+      <Composer
         value={draft}
-        onChange={(e) => store.setDraft(conversationId, e.target.value)}
-        onKeyDown={onKeyDown}
+        onChange={(value) => store.setDraft(conversationId, value)}
+        onSubmit={send}
+        canSend={canSend}
         disabled={running !== null}
-        rows={3}
-        aria-label={t("chat.input.placeholder")}
-        placeholder={t("chat.input.placeholder")}
-        aria-invalid={over || undefined}
-        aria-describedby={describedBy || undefined}
-        className={TEXTAREA_CLASS}
+        running={mine ? { onStop: () => store.stop(), stopRef, label: t("chat.input.stop") } : null}
+        overBy={over ? length - status.questionMaxChars : null}
+        hint={hint}
+        error={error ? sendErrorText(error, t) : null}
+        add={<ComposerAddMenu control={add} side="top" />}
+        attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
+        inputRef={inputRef}
       />
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {over && (
-          <p id={overId} className="mr-auto text-xs text-destructive">
-            {t("chat.input.over", { count: length - status.questionMaxChars })}
-          </p>
-        )}
-        {elsewhere && (
-          <p id={busyId} className="mr-auto text-xs text-muted-foreground">
-            {cleanStepValue(busyName).trim() === "" ? t("errors.chat_busy") : sentenceWithValue(t, "chat.input.busyIn", "title", busyName)}
-          </p>
-        )}
-        {mine && running?.phase === "sending" && <span className="text-xs text-muted-foreground">{t("chat.input.sending")}</span>}
-        {/* Keyed apart so a focused Stop is removed, and the focus goes back to the input, instead of becoming Send. */}
-        {mine ? (
-          <Button key="stop" ref={stopRef} type="button" variant="outline" size="sm" onClick={() => store.stop()}>
-            {t("chat.input.stop")}
-          </Button>
-        ) : (
-          <Button key="send" type="submit" variant="brandDeep" size="sm" disabled={!canSend}>
-            {t("chat.input.send")}
-          </Button>
-        )}
-      </div>
-      {error && (
-        <p id={errorId} role="alert" className="text-sm text-destructive">
-          {sendErrorText(error, t)}
-        </p>
-      )}
-    </form>
+      <ComposerAddHost control={add} multiple onFiles={uploads.enqueue} owner={addOwner} addedItemIds={addedItemIds} />
+    </>
   );
 }

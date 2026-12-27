@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import { NOTE_WIDTHS } from "@knotebook/shared";
 import {
+  ArrowUp,
   CornerDownRight,
   FilePlus,
   Folder,
@@ -20,7 +21,6 @@ import {
 } from "./icons";
 import {
   ArrowDown,
-  ArrowUp,
   Columns2,
   Download,
   ExternalLink,

@@ -3,6 +3,8 @@ import {
   AI_CHAT_SSE_EVENTS,
   type ChatConversationDto,
   type ChatConversationEvent,
+  type ChatConversationRenameDto,
+  type ChatConversationsDeleteResultDto,
   type ChatConversationSummaryDto,
   type ChatDeltaEvent,
   type ChatEndCode,
@@ -36,8 +38,18 @@ export function fetchConversation(id: string, signal?: AbortSignal): Promise<Cha
   return api<ChatConversationDto>(conversationPath(id), { signal });
 }
 
+/** The server trims and refuses an empty title, one over 200 UTF-16 units, and any line break. */
+export function renameConversation(id: string, title: string): Promise<ChatConversationRenameDto> {
+  return api<ChatConversationRenameDto>(conversationPath(id), { method: "PATCH", body: JSON.stringify({ title }) });
+}
+
 export function deleteConversation(id: string): Promise<void> {
   return api<void>(conversationPath(id), { method: "DELETE" });
+}
+
+/** One request for any number of conversations: per-item deletes would run into the edit rate limit partway through. */
+export function deleteConversations(ids: readonly string[]): Promise<ChatConversationsDeleteResultDto> {
+  return api<ChatConversationsDeleteResultDto>(`${BASE}/conversations/delete`, { method: "POST", body: JSON.stringify({ ids }) });
 }
 
 export function fetchConversationReferences(id: string, signal?: AbortSignal): Promise<NoteReferenceDto[]> {
@@ -55,12 +67,13 @@ export function removeConversationReference(id: string, referenceId: string): Pr
   return api<void>(`${referencesPath(id)}/${encodeURIComponent(referenceId)}`, { method: "DELETE" });
 }
 
-export function useConversationsQuery(userId: string, options: { enabled?: boolean } = {}) {
+export function useConversationsQuery(userId: string, options: { enabled?: boolean; refetchOnMount?: boolean } = {}) {
   const retry = useChatQueryRetry();
   return useQuery<ChatConversationSummaryDto[], ApiFail>({
     queryKey: chatKeys.conversations(userId),
     queryFn: ({ signal }) => fetchConversations(signal),
     enabled: options.enabled ?? true,
+    refetchOnMount: options.refetchOnMount ?? true,
     retry,
   });
 }
@@ -95,14 +108,6 @@ export function useConversationReferencesQuery(userId: string, id: string, optio
   });
 }
 
-export function useCreateConversationMutation(userId: string) {
-  const queryClient = useQueryClient();
-  return useMutation<{ id: string }, ApiFail, void>({
-    mutationFn: () => createConversation(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) }),
-  });
-}
-
 export function useCreateNoteConversationMutation(userId: string, noteId: string) {
   const queryClient = useQueryClient();
   return useMutation<{ id: string }, ApiFail, void>({
@@ -126,6 +131,20 @@ export function useDeleteConversationMutation(userId: string) {
       queryClient.removeQueries({ queryKey: chatKeys.conversation(userId, id) });
       queryClient.removeQueries({ queryKey: chatKeys.references(userId, id) });
       await queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) });
+    },
+  });
+}
+
+export function useRenameConversationMutation(userId: string, id: string) {
+  const queryClient = useQueryClient();
+  return useMutation<ChatConversationRenameDto, ApiFail, string>({
+    mutationFn: (title) => renameConversation(id, title),
+    onSuccess: ({ title }) => {
+      queryClient.setQueryData<ChatConversationDto>(chatKeys.conversation(userId, id), (old) => (old === undefined ? old : { ...old, title }));
+      // No cancelQueries: the same query carries the messages, and cancelling the refetch an answer's end started would revert it.
+      // Invalidating drops a fetch that began before the PATCH and starts a new one, so it cannot bring the old title back.
+      void queryClient.invalidateQueries({ queryKey: chatKeys.conversation(userId, id) });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) });
     },
   });
 }

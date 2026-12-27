@@ -60,6 +60,25 @@ async function showChatTab(sidebar: Locator): Promise<Locator> {
 
 const chatInput = (page: Page) => page.getByRole("textbox", { name: "Ask a question…", exact: true });
 const chatRegion = (page: Page) => page.getByRole("region", { name: "Chat", exact: true });
+
+// The conversation page's top bar: the title field, then the one ⋮ button whose menu holds References (N) and Delete conversation.
+const chatMore = (page: Page) =>
+  page
+    .locator("header")
+    .filter({ has: page.getByRole("textbox", { name: "Conversation title", exact: true }) })
+    .getByRole("button", { name: "More", exact: true });
+
+async function chooseFromChatMenu(page: Page, name: string): Promise<void> {
+  await chatMore(page).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+async function expectReferencesCount(page: Page, count: number): Promise<void> {
+  await chatMore(page).click();
+  await expect(page.getByRole("menuitem", { name: `References (${count})`, exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
 const conversationRows = (panel: Locator) => panel.locator('li[data-node-kind="conversation"]');
 
 async function startConversation(page: Page, sidebar: Locator, previous?: string): Promise<string> {
@@ -246,8 +265,7 @@ test("Copy puts the answer's text on the clipboard as written, with the bare not
 test("a note from a group added to the conversation's references is read next; its source opens the note at that section and Back shows the saved answer", async () => {
   test.setTimeout(120_000);
   const page = desk.page;
-  const toggle = page.getByRole("button", { name: "References (0)", exact: true });
-  await toggle.click();
+  await chooseFromChatMenu(page, "References (0)");
   const references = page.getByRole("complementary", { name: "References", exact: true });
   await expect(references).toBeVisible();
   await references.getByRole("button", { name: "Pick from notes you can read", exact: true }).click();
@@ -257,7 +275,7 @@ test("a note from a group added to the conversation's references is read next; i
   await picker.getByRole("button", { name: "Add (1)", exact: true }).click();
   await expect(picker).toHaveCount(0);
   await expect(references.getByText(REF_TITLE, { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "References (1)", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expectReferencesCount(page, 1);
 
   await ask(page, "E2E-REFS");
   const chat = chatRegion(page);
@@ -291,10 +309,11 @@ test("between 640 and 1279 wide the floating references panel starts below the c
   try {
     await page.goto(`/chat/${firstChat}`);
     await expect(chatInput(page)).toBeVisible({ timeout: 15_000 });
-    await page.getByRole("button", { name: "References (1)", exact: true }).click();
+    await chooseFromChatMenu(page, "References (1)");
     const references = page.getByRole("complementary", { name: "References", exact: true });
     await expect(references.getByText(REF_TITLE, { exact: true })).toBeVisible();
-    const topBar = page.locator("header").filter({ has: page.getByRole("heading", { level: 1, name: FIRST_QUESTION }) });
+    const topBar = page.locator("header").filter({ has: page.getByRole("textbox", { name: "Conversation title", exact: true }) });
+    await expect(topBar.getByRole("textbox", { name: "Conversation title", exact: true })).toHaveValue(FIRST_QUESTION);
     // The panel's top border lies on the top bar's bottom border, so the bar ends, for this check, inside that border.
     const bar = await topBar.evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -302,10 +321,8 @@ test("between 640 and 1279 wide the floating references panel starts below the c
     });
     const panelTop = (await references.boundingBox())!.y;
     expect(panelTop, JSON.stringify(bar)).toBeGreaterThanOrEqual(bar.bottom - bar.border - 0.5);
-    for (const name of ["References (1)", "Delete conversation"]) {
-      const button = (await topBar.getByRole("button", { name, exact: true }).boundingBox())!;
-      expect(button.y + button.height, name).toBeLessThanOrEqual(panelTop + 0.5);
-    }
+    const more = (await topBar.getByRole("button", { name: "More", exact: true }).boundingBox())!;
+    expect(more.y + more.height).toBeLessThanOrEqual(panelTop + 0.5);
   } finally {
     await context.close();
   }
@@ -386,7 +403,7 @@ test("the Chat tab lists conversations newest first; deleting one removes it, an
   await expect(rows.nth(0)).toHaveAttribute("data-node-id", secondChat);
   expect(new URL(page.url()).pathname).toBe(`/chat/${secondChat}`);
 
-  await page.getByRole("button", { name: "Delete conversation", exact: true }).click();
+  await chooseFromChatMenu(page, "Delete conversation");
   await confirm.getByRole("button", { name: "Delete", exact: true }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await expect(panel.getByText(EMPTY_LIST, { exact: true })).toBeVisible();

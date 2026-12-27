@@ -48,6 +48,7 @@
     "picker": {
       "fileTitle": "從空間資料庫選取檔案",
       "linkTitle": "從空間資料庫選取連結",
+      "kindSwitch": "項目類型",
       "search": "搜尋",
       "added": "已加入",
       "confirm": "加入（{{count}}）",

@@ -167,11 +167,11 @@ describe("the conversation's references panel", () => {
     const files = within(panel).getByTestId("references-category-file");
     expect(within(files).getByRole("button", { name: "Upload" })).toBeInTheDocument();
     expect(within(files).getByRole("button", { name: "Pick from the space library" })).toBeInTheDocument();
-    expect(within(files).getByText(i18n.t("chat.references.filesNote"))).toBeInTheDocument();
+    expect(within(files).queryAllByText(/./, { selector: "p" }).map((p) => p.textContent)).toEqual([i18n.t("references.emptyCategory")]);
     const links = within(panel).getByTestId("references-category-link");
     expect(within(links).getByRole("button", { name: "Add link" })).toBeInTheDocument();
     expect(within(links).getByRole("button", { name: "Pick from the space library" })).toBeInTheDocument();
-    expect(within(links).getByText(i18n.t("chat.references.linksNote"))).toBeInTheDocument();
+    expect(within(links).queryAllByText(/./, { selector: "p" }).map((p) => p.textContent)).toEqual([i18n.t("references.emptyCategory")]);
     expect(within(panel).queryByRole("button", { name: "Change log" })).toBeNull();
     expect(within(panel).getByText(i18n.t("chat.references.subtitle"))).toBeInTheDocument();
   });

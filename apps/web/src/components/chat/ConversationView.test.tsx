@@ -3,14 +3,34 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatStatusDto, ChatToolDisplay } from "@knotebook/shared";
+import type { ReferencesOwner } from "@/components/references/owner";
+import { Toaster } from "@/components/ui/toast";
 import { chatKeys } from "@/api/ai-chat-status";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import "@/i18n/chat-strings";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { NOOP_REFERENCES, ReferencesProvider, type ReferencesMode } from "@/lib/references-context";
+import { pressTrigger } from "@/test/menu-trigger";
 import type { ChatStreamEvent, fetchConversation, streamChatQuestion } from "./chat-api";
 import { ConversationView } from "./ConversationView";
 import { createChatStore } from "./store";
 import { stubLayoutTier } from "@/test/layout-tier";
+
+const uploadLibraryFile = vi.hoisted(() => vi.fn());
+vi.mock("@/api/space-items", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/api/space-items")>()), uploadLibraryFile }));
+
+vi.mock("@/components/references/ReferencesLazy", () => ({
+  NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwner, "useAdd">; onClose: () => void }) {
+    const add = owner.useAdd();
+    return (
+      <div role="dialog" aria-label="notes">
+        <button type="button" onClick={() => add.mutate([{ kind: "note", noteId: "n-beta" }], { onSuccess: onClose })}>
+          add note
+        </button>
+      </div>
+    );
+  },
+}));
 
 const USER = "alice";
 const CID = "11111111-1111-4111-8111-111111111111";
@@ -273,6 +293,27 @@ describe("ConversationView: focus", () => {
     expect(box()).toHaveFocus();
   });
 
+  it("the caret is at the end of a text handed over before the view mounted", () => {
+    setup({ beforeMount: (store) => store.setDraft(CID, "handed over") });
+    expect(box()).toHaveFocus();
+    expect((box() as HTMLTextAreaElement).selectionStart).toBe("handed over".length);
+    expect((box() as HTMLTextAreaElement).selectionEnd).toBe("handed over".length);
+  });
+
+  it("arriving with this conversation's question already running leaves the focus on the message list, not on Stop", () => {
+    setup({ beforeMount: (store) => store.ask(CID, "Already sent") });
+    expect(box()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stop" })).not.toHaveFocus();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
+  });
+
+  it("sending from the input moves the focus to Stop", () => {
+    setup();
+    fireEvent.change(box(), { target: { value: "Q" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
+  });
+
   it("in the panel with autoFocus while another conversation is answering the focus goes to the message list", () => {
     setup({ placement: "panel", autoFocus: true, beforeMount: (store) => store.ask("77777777-7777-4777-8777-777777777777", "Elsewhere") });
     expect(box()).toBeDisabled();
@@ -426,7 +467,7 @@ describe("ConversationView: scrolling", () => {
 });
 
 describe("ConversationView: the text inset", () => {
-  const inputFrame = () => box().closest(".border-t")!;
+  const inputFrame = () => box().closest(".shrink-0")!;
 
   it("is 16 px on the page", () => {
     setup();
@@ -570,5 +611,89 @@ describe("ConversationView: unmounting during an answer", () => {
     v.unmount();
     expect(v.signals).toHaveLength(1);
     expect(v.signals[0]!.aborted).toBe(false);
+  });
+});
+
+describe("ConversationView's + menu", () => {
+  const refsUrl = (id: string) => `/api/ai/chat/conversations/${id}/references`;
+  const confirmed = "Added to this conversation's references.";
+
+  beforeEach(() => {
+    uploadLibraryFile.mockReset();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url === `/api/ai/chat/conversations/${CID}` || url === `/api/ai/chat/conversations/${OTHER}`) return new Response(JSON.stringify({ ...server, id: url.slice(-36) }), { status: 200 });
+        if (url === refsUrl(CID) || url === refsUrl(OTHER)) {
+          const references = method === "POST" ? [{ id: "r-beta", kind: "note", accessible: true, noteId: "n-beta", title: "Beta", path: "/n/alice/beta" }] : [];
+          return new Response(JSON.stringify({ references }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: { code: "not_found" } }), { status: 404 });
+      }),
+    );
+  });
+
+  function renderView({ placement, mode, id = CID }: { placement: "page" | "panel"; mode: ReferencesMode | null; id?: string }) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const holder = createChatHolder(USER);
+    const store = createChatStore({ userId: USER, queryClient, stream: vi.fn(), fetchConversation: vi.fn(), sleep: () => Promise.resolve() });
+    holder.store = store;
+    const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+    const ui = (conversationId: string) => (
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatHolderContext.Provider value={holder}>
+            <ReferencesProvider value={{ ...NOOP_REFERENCES, enabled: true, mode, panelOpen: mode === "panel" }}>
+              <ConversationView conversationId={conversationId} placement={placement} status={status} />
+            </ReferencesProvider>
+            <Toaster />
+          </ChatHolderContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    const view = render(ui(id));
+    return { ...view, show: (next: string) => view.rerender(ui(next)) };
+  }
+
+  async function addNote() {
+    pressTrigger(screen.getByRole("button", { name: "Add references" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Pick notes" }));
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "add note" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "notes" })).not.toBeInTheDocument());
+    await act(async () => undefined);
+  }
+
+  it.each([
+    ["page", null, true],
+    ["page", "panel", false],
+    ["page", "sheet", false],
+    ["panel", null, true],
+    ["panel", "panel", true],
+  ] as const)("on the %s with the references %s open, an add is confirmed by a toast: %s", async (placement, mode, toasted) => {
+    renderView({ placement, mode });
+    await addNote();
+    expect(screen.queryByText(confirmed) !== null).toBe(toasted);
+  });
+
+  it("the panel showing another conversation drops the upload chips of the one before, and stops its upload", async () => {
+    const signals: AbortSignal[] = [];
+    uploadLibraryFile.mockImplementation((_space: unknown, _file: File, _progress: unknown, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise(() => undefined);
+    });
+    const v = renderView({ placement: "panel", mode: null });
+    fireEvent.change(screen.getByTestId("composer-file-input"), { target: { files: [new File(["a"], "a.pdf"), new File(["b"], "b.pdf")] } });
+    await waitFor(() => expect(signals).toHaveLength(1));
+    expect(screen.getByText("b.pdf")).toBeInTheDocument();
+    v.show(OTHER);
+    expect(screen.queryByText("a.pdf")).not.toBeInTheDocument();
+    expect(screen.queryByText("b.pdf")).not.toBeInTheDocument();
+    expect(signals[0]!.aborted).toBe(true);
+    await act(async () => undefined);
+    expect(signals).toHaveLength(1);
   });
 });

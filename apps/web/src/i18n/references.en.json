@@ -48,6 +48,7 @@
     "picker": {
       "fileTitle": "Pick files from the space library",
       "linkTitle": "Pick links from the space library",
+      "kindSwitch": "Item type",
       "search": "Search",
       "added": "Added",
       "confirm": "Add ({{count}})",
