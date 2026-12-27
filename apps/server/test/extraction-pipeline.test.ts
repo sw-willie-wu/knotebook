@@ -155,6 +155,24 @@ describe("extraction pipeline", () => {
     expect(await extractionRow(s.pool, fits)).toMatchObject({ status: "done", extractor_version: 4 });
   });
 
+  it("at the default limit a 16 MiB file is sent, and one byte more is too_large without a request", async () => {
+    const s = await extractionScene();
+    await s.service.health()!.checkNow();
+    const over = await insertUpload(s.db, s.note.id, s.alice.id, { size: 16_777_217 });
+    const fits = await insertUpload(s.db, s.note.id, s.alice.id, { size: 16_777_216 });
+    for (const [id, size] of [[over, 16_777_217], [fits, 16_777_216]] as const) {
+      const file = uploadFilePath(s.uploadsDir, id);
+      writeFileSync(file, "%PDF-1.7\n");
+      truncateSync(file, size);
+    }
+    s.fake.setDefault({ json: { status: 200, body: successBody([seg(1, "text_layer")]) } });
+
+    expect(await s.service.runRound()).toEqual({ processed: 2, endedBy: "empty" });
+    expect(s.extractRequests().map(r => r.headers["content-length"])).toEqual(["16777216"]);
+    expect(await extractionRow(s.pool, over)).toMatchObject({ status: "failed", error_code: "too_large", attempts: 0 });
+    expect(await extractionRow(s.pool, fits)).toMatchObject({ status: "done" });
+  });
+
   it("file_missing is decided without sending, with the health version, for a missing file and a size mismatch", async () => {
     const s = await extractionScene();
     s.fake.health.tool.extractor_version = 5;

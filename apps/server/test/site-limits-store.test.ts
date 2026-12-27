@@ -217,14 +217,14 @@ describe("SiteLimits.update writes and change log", () => {
     expect(bFinal).toEqual(bystander);
   });
 
-  it("uploadMediaMaxMib: below the minimum is rejected; the largest value fits the int4 column and survives a reload", async () => {
+  it.each([["uploadMaxMib", 0], ["uploadMediaMaxMib", 9]] as const)("%s: %i is below the minimum and rejected; the largest value fits the int4 column and survives a reload", async (key, tooLow) => {
     const { db, admin, s, log } = await setup();
-    expect(await caught(s.update(admin.id, { uploadMediaMaxMib: 9 }))).toBeInstanceOf(LimitRangeError);
-    await s.update(admin.id, { uploadMediaMaxMib: 1_048_576 });
-    const [row] = await db.select().from(siteLimits).where(eq(siteLimits.key, "uploadMediaMaxMib"));
+    expect(await caught(s.update(admin.id, { [key]: tooLow }))).toBeInstanceOf(LimitRangeError);
+    await s.update(admin.id, { [key]: 1_048_576 });
+    const [row] = await db.select().from(siteLimits).where(eq(siteLimits.key, key));
     expect(row!.value).toBe(1_048_576);
     const reloaded = await SiteLimits.load(db, { limitEnv: {}, machine: testConfig.machine, log });
-    expect(reloaded.get("uploadMediaMaxMib")).toBe(1_048_576);
+    expect(reloaded.get(key)).toBe(1_048_576);
   });
 
   it("storing a value equal to the default", async () => {

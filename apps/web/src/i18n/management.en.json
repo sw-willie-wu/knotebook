@@ -360,7 +360,7 @@
         "aiChatStorage": "AI chat: storage"
       },
       "items": {
-        "uploadMaxBytes": {
+        "uploadMaxMib": {
           "label": "Upload size limit",
           "description": "Largest image, document or text file a person can upload. Applies to the next upload."
         },

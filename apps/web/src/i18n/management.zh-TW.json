@@ -360,7 +360,7 @@
         "aiChatStorage": "AI 對話：保存"
       },
       "items": {
-        "uploadMaxBytes": {
+        "uploadMaxMib": {
           "label": "上傳檔案大小上限",
           "description": "單一圖片、文件或文字檔案最大可上傳多大。下一次上傳就套用。"
         },

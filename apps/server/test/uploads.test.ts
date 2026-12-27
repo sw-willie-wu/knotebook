@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { SESSION_COOKIE, MAX_UPLOAD_BYTES } from "@knotebook/shared";
+import { SESSION_COOKIE } from "@knotebook/shared";
 import { buildTestApp, freshLimiters, signTestSession } from "./helpers.js";
 import { notes, noteShares, uploads, users } from "../src/db/schema.js";
 import type { Db } from "../src/db/index.js";
@@ -607,13 +607,15 @@ describe("POST /api/notes/:id/uploads", () => {
     }
   });
 
-  it("413: file over MAX_UPLOAD_BYTES -> file_too_large, nothing stored (no file left on disk, including temp files)", async () => {
-    const { app, db, uploadsDir } = await buildTestApp();
+  it("413: file over the upload size limit -> file_too_large, nothing stored (no file left on disk, including temp files)", async () => {
+    const built = await buildTestApp();
+    const { app, db, uploadsDir } = built;
+    await withDocumentLimit(built, 1);
     const owner = await insertUser(db, { email: "owner-413@example.com" });
     const cookie = await cookieFor(owner.id);
     const note = await createNote(db, owner.id);
 
-    const oversized = Buffer.concat([PNG_BYTES, Buffer.alloc(MAX_UPLOAD_BYTES, 0x41)]);
+    const oversized = Buffer.concat([PNG_BYTES, Buffer.alloc(MIB, 0x41)]);
     const res = await postUpload(app, note.id, singleFileBody(oversized), { cookie });
     expect(res.statusCode).toBe(413);
     expect(res.json().error.code).toBe("file_too_large");
@@ -1157,16 +1159,16 @@ function padded(head: Uint8Array, size: number): Buffer {
   return Buffer.concat([Buffer.from(head), Buffer.alloc(size - head.length, 0x20)]);
 }
 
-async function withDocumentLimit(built: Awaited<ReturnType<typeof buildTestApp>>, bytes: number): Promise<void> {
+async function withDocumentLimit(built: Awaited<ReturnType<typeof buildTestApp>>, mib: number): Promise<void> {
   const admin = await insertUser(built.db);
-  await built.siteLimits.update(admin.id, { uploadMaxBytes: bytes });
+  await built.siteLimits.update(admin.id, { uploadMaxMib: mib });
 }
 
 describe("POST /api/notes/:id/uploads: streamed body", () => {
   it("a video within the media limit but over the document limit -> 201 kind video", async () => {
     const built = await buildTestApp();
     const { app, db, uploadsDir } = built;
-    await withDocumentLimit(built, MIB);
+    await withDocumentLimit(built, 1);
     const owner = await insertUser(db);
     const note = await createNote(db, owner.id);
     const video = padded(mp4(), Math.round(1.5 * MIB));
@@ -1183,7 +1185,7 @@ describe("POST /api/notes/:id/uploads: streamed body", () => {
   it("a PDF over the document limit -> 413, connection closed, no file left", async () => {
     const built = await buildTestApp();
     const { app, db, uploadsDir } = built;
-    await withDocumentLimit(built, MIB);
+    await withDocumentLimit(built, 1);
     const owner = await insertUser(db);
     const note = await createNote(db, owner.id);
 
@@ -1198,7 +1200,7 @@ describe("POST /api/notes/:id/uploads: streamed body", () => {
   it("a PDF exactly at the document limit -> 201", async () => {
     const built = await buildTestApp();
     const { app, db } = built;
-    await withDocumentLimit(built, MIB);
+    await withDocumentLimit(built, 1);
     const owner = await insertUser(db);
     const note = await createNote(db, owner.id);
     const res = await postUpload(app, note.id, singleFileBody(padded(pdf(), MIB), { filename: "a.pdf", contentType: "application/pdf" }), { cookie: await cookieFor(owner.id) });
@@ -1428,7 +1430,7 @@ describe("real socket: a refusal while the file streams in", () => {
     async () => {
       const built = await buildTestApp();
       const { app, db, uploadsDir } = built;
-      await withDocumentLimit(built, MIB);
+      await withDocumentLimit(built, 1);
       const owner = await insertUser(db);
       const note = await createNote(db, owner.id);
       const cookie = await cookieFor(owner.id);

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { MAX_UPLOAD_BYTES } from "./index.js";
 import { LINK_URL_MAX } from "./references.js";
 import { SITE_LIMIT_KEYS, SITE_LIMITS, siteLimitDef, siteLimitStep, type SiteLimitDef } from "./site-limits.js";
 
@@ -42,7 +41,8 @@ describe("site limits registry", () => {
   });
 
   it("siteLimitStep", () => {
-    expect(siteLimitStep("uploadMaxBytes")).toBe(1_048_576);
+    expect(siteLimitStep("noteMaxBytes")).toBe(1_048_576);
+    expect(siteLimitStep("uploadMaxMib")).toBe(1);
     expect(siteLimitStep("parseTimeoutMs")).toBe(1_000);
     expect(siteLimitStep("sessionTtlSeconds")).toBe(3_600);
     expect(siteLimitStep("parseWorkerMemoryMb")).toBe(1);
@@ -59,7 +59,7 @@ describe("site limits registry", () => {
 
   it("each entry's default and range are pinned verbatim", () => {
     const expected: Record<string, SiteLimitDef> = {
-    uploadMaxBytes: { type: "int", unit: "bytes", default: 10_485_760, min: 1_048_576, max: 10_485_760, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
+    uploadMaxMib: { type: "int", unit: "mib", default: 50, min: 1, max: 1_048_576, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
     uploadMediaMaxMib: { type: "int", unit: "mib", default: 100, min: 10, max: 1_048_576, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
     noteMaxBytes: { type: "int", unit: "bytes", default: 5_242_880, min: 1_048_576, max: 5_242_880, env: "NOTE_MAX_BYTES", category: "uploadsNotes", input: { unit: "mib", step: 1 } },
     parseWorkers: { type: "int", unit: "count", default: "auto", min: 1, max: 4, env: "PARSE_WORKERS", category: "parseWorkers", input: { unit: "count", step: 1 } },
@@ -82,7 +82,7 @@ describe("site limits registry", () => {
     exportQueueMax: { type: "int", unit: "count", default: 20, min: 1, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportQueueWaitMs: { type: "int", unit: "ms", default: 45_000, min: 10_000, max: 86_400_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
     exportIdleMs: { type: "int", unit: "ms", default: 60_000, min: 10_000, max: 600_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
-    extractFileMaxBytes: { type: "int", unit: "bytes", default: 10_485_760, min: 1_048_576, max: 10_485_760, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
+    extractFileMaxBytes: { type: "int", unit: "bytes", default: 16_777_216, min: 1_048_576, max: 16_777_216, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
     extractMaxPages: { type: "int", unit: "count", default: 1_000, min: 10, max: 5_000, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 10_000, max: 3_600_000, category: "attachmentExtraction", input: { unit: "seconds", step: 1 } },
@@ -140,8 +140,7 @@ describe("site limits registry", () => {
     expect(real.input.unit).toBe("count");
   });
 
-  it("MAX_UPLOAD_BYTES equals the registry default", () => {
-    expect(MAX_UPLOAD_BYTES).toBe(10_485_760);
-    expect(MAX_UPLOAD_BYTES).toBe(SITE_LIMITS.uploadMaxBytes.default);
+  it("documents and media have the same maximum", () => {
+    expect(SITE_LIMITS.uploadMaxMib.max).toBe(SITE_LIMITS.uploadMediaMaxMib.max);
   });
 });

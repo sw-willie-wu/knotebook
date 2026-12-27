@@ -58,11 +58,11 @@ function svgRefusalMessage(refusal: SvgRefusal): string {
 }
 
 export function uploadLimitBytes(siteLimits: SiteLimits, category: UploadCategory): number {
-  return uploadLimitClass(category) === "media" ? siteLimits.get("uploadMediaMaxMib") * MIB : siteLimits.get("uploadMaxBytes");
+  return siteLimits.get(uploadLimitClass(category) === "media" ? "uploadMediaMaxMib" : "uploadMaxMib") * MIB;
 }
 
 export function largestUploadLimit(siteLimits: SiteLimits): number {
-  return Math.max(siteLimits.get("uploadMaxBytes"), siteLimits.get("uploadMediaMaxMib") * MIB);
+  return Math.max(siteLimits.get("uploadMaxMib"), siteLimits.get("uploadMediaMaxMib")) * MIB;
 }
 
 /** Larger of the two live upload limits, doubled: the most a legitimate body can still be sending when the handler refuses it. */

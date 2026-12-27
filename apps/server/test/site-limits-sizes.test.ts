@@ -44,8 +44,8 @@ describe("noteMaxBytes takes effect immediately", () => {
   });
 });
 
-describe("uploadMaxBytes takes effect immediately", () => {
-  it("after update, a 1.5 MiB upload is 413 file_too_large and 0.9 MiB succeeds; maxUploadBytes in /api/auth/config follows", async () => {
+describe("uploadMaxMib takes effect immediately", () => {
+  it("10 MiB + 1 byte is accepted at the default; after update, a 1.5 MiB upload is 413 file_too_large and 0.9 MiB succeeds; maxUploadBytes in /api/auth/config follows", async () => {
     const ctx = await buildTestApp();
     const admin = await seedUser(ctx.db, { isAdmin: true });
     const owner = await seedUser(ctx.db);
@@ -59,9 +59,9 @@ describe("uploadMaxBytes takes effect immediately", () => {
         headers: { "content-type": `multipart/form-data; boundary=${BOUNDARY}`, cookie },
       });
 
-    expect((await post(Math.round(1.5 * MIB))).statusCode).toBe(201);
+    expect((await post(10 * MIB + 1)).statusCode).toBe(201);
 
-    await ctx.siteLimits.update(admin.id, { uploadMaxBytes: MIB });
+    await ctx.siteLimits.update(admin.id, { uploadMaxMib: 1 });
     const tooBig = await post(Math.round(1.5 * MIB));
     expect(tooBig.statusCode).toBe(413);
     expect(tooBig.json().error.code).toBe("file_too_large");
@@ -69,6 +69,17 @@ describe("uploadMaxBytes takes effect immediately", () => {
 
     const cfg = await ctx.app.inject({ method: "GET", url: "/api/auth/config" });
     expect(cfg.json().maxUploadBytes).toBe(MIB);
+  });
+});
+
+describe("uploadMaxMib is wired into /api/auth/config in bytes", () => {
+  it("defaults to 50 MiB; the largest value is sent in full", async () => {
+    const ctx = await buildTestApp();
+    const admin = await seedUser(ctx.db, { isAdmin: true });
+    const config = async () => (await ctx.app.inject({ method: "GET", url: "/api/auth/config" })).json();
+    expect((await config()).maxUploadBytes).toBe(52_428_800);
+    await ctx.siteLimits.update(admin.id, { uploadMaxMib: 1_048_576 });
+    expect((await config()).maxUploadBytes).toBe(1_099_511_627_776);
   });
 });
 

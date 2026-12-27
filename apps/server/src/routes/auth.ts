@@ -64,7 +64,7 @@ export function authRoutes(deps: AuthRouteDeps) {
         autoVersionsEnabled: versionsRow?.v ?? true,
         frameScripts: (versionsRow?.frameScripts as FrameScriptsPolicy | undefined) ?? "off",
         noteMaxBytes: deps.siteLimits.get("noteMaxBytes"),
-        maxUploadBytes: deps.siteLimits.get("uploadMaxBytes"),
+        maxUploadBytes: deps.siteLimits.get("uploadMaxMib") * 1_048_576,
         maxMediaUploadBytes: deps.siteLimits.get("uploadMediaMaxMib") * 1_048_576,
       };
     });

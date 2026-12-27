@@ -4,8 +4,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_AVATAR_DISPLAY_BYTES, MAX_AVATAR_ORIGINAL_BYTES, MAX_PROVIDER_ICON_BYTES, autoSlugFromTitle, validateHandle, validateSlug } from "@knotebook/shared";
-import { applyMigrationsThrough, freshDb, freshEmptyDb, idxOfTag, journalEntries } from "./helpers.js";
+import { applyMigrationsThrough, freshDb, freshEmptyDb, idxOfTag, journalEntries, testConfig } from "./helpers.js";
 import { runMigrations } from "../src/db/migrate.js";
+import { SiteLimits } from "../src/site-limits/store.js";
 import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
@@ -15,7 +16,7 @@ import { agentNotificationReads, aiConversationReferences, aiConversations, aiMe
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0069_snapshot.json";
+const SNAPSHOT_FILE = "meta/0070_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -5602,5 +5603,92 @@ describe("0068_anonymous-history", () => {
       revert: [{ user_id: carol, revert_of: edit }],
       event: [{ user_id: null, target_id: target }],
     });
+  });
+});
+
+describe("0070_upload-limit-mib", () => {
+  const TAG = "0070_upload-limit-mib";
+  const PREV_TAG = "0069_ai-conversation-unread";
+  const MIB = 1_048_576;
+  const AT = "2026-01-01T00:00:00.000Z";
+
+  async function beforeMigration() {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const setLimit = (key: string, value: number) => pool.query(`insert into site_limits (key, value, updated_at) values ($1, $2, $3)`, [key, value, AT]);
+    const limits = async () => (await pool.query(`select key, value, updated_at from site_limits order by key`)).rows.map(r => [r.key, r.value, r.updated_at.toISOString()]);
+    const load = () => SiteLimits.load(db, { limitEnv: {}, machine: testConfig.machine, log: { warn: () => {}, error: () => {} } });
+    return { pool, db, setLimit, limits, load };
+  }
+  const resolved = (s: SiteLimits) => {
+    const { value, source } = s.view().items.find(i => i.key === "uploadMaxMib")!;
+    return { value, source };
+  };
+
+  it("follows the previous migration", () => {
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+  });
+
+  it.each([[1 * MIB, 1], [5 * MIB, 5], [10 * MIB, 10]])("a stored %i bytes becomes %i MiB and still applies", async (bytes, mib) => {
+    const { db, setLimit, limits, load } = await beforeMigration();
+    await setLimit("uploadMaxBytes", bytes);
+    await runMigrations(db);
+    expect(await limits()).toEqual([["uploadMaxMib", mib, AT]]);
+    expect(resolved(await load())).toEqual({ value: mib, source: "admin" });
+  });
+
+  it.each([1_500_000, 20 * MIB, 0])("a stored %i was never applied and is removed: the default applies", async value => {
+    const { db, setLimit, limits, load } = await beforeMigration();
+    await setLimit("uploadMaxBytes", value);
+    await runMigrations(db);
+    expect(await limits()).toEqual([]);
+    expect(resolved(await load())).toEqual({ value: 50, source: "default" });
+  });
+
+  it("no stored value: none is added, the default applies, and other limits keep theirs", async () => {
+    const { db, setLimit, limits, load } = await beforeMigration();
+    await setLimit("noteMaxBytes", 2 * MIB);
+    await setLimit("uploadMediaMaxMib", 200);
+    await runMigrations(db);
+    expect(await limits()).toEqual([["noteMaxBytes", 2 * MIB, AT], ["uploadMediaMaxMib", 200, AT]]);
+    expect(resolved(await load())).toEqual({ value: 50, source: "default" });
+  });
+
+  it("both keys stored: the MiB value is kept and the old row is removed", async () => {
+    const { db, setLimit, limits } = await beforeMigration();
+    await setLimit("uploadMaxBytes", 5 * MIB);
+    await setLimit("uploadMaxMib", 7);
+    await runMigrations(db);
+    expect(await limits()).toEqual([["uploadMaxMib", 7, AT]]);
+  });
+
+  it("the change history is converted with its nulls; an entry that isn't whole MiB keeps its key and bytes; a second run changes nothing", async () => {
+    const { pool, db, setLimit, limits } = await beforeMigration();
+    await setLimit("uploadMaxBytes", 5 * MIB);
+    const before: Array<[string, number | null, number | null, number, number]> = [
+      ["uploadMaxBytes", null, 5 * MIB, 10 * MIB, 5 * MIB],
+      ["uploadMaxBytes", 5 * MIB, null, 5 * MIB, 10 * MIB],
+      ["uploadMaxBytes", 1_500_000, 5 * MIB, 10 * MIB, 5 * MIB],
+      ["uploadMaxBytes", 5 * MIB, 1_500_000, 5 * MIB, 10 * MIB],
+      ["uploadMaxBytes", null, 5 * MIB, 1_500_000, 5 * MIB],
+      ["uploadMaxBytes", 5 * MIB, null, 5 * MIB, 1_500_000],
+      ["noteMaxBytes", null, 2 * MIB, 5 * MIB, 2 * MIB],
+    ];
+    for (const [i, row] of before.entries()) {
+      await pool.query(
+        `insert into site_limit_changes (key, old_value, new_value, old_effective, new_effective, changed_at) values ($1, $2, $3, $4, $5, $6)`,
+        [...row, new Date(Date.UTC(2026, 0, 1 + i))],
+      );
+    }
+    const history = async () =>
+      (await pool.query({ text: `select key, old_value, new_value, old_effective, new_effective from site_limit_changes order by changed_at`, rowMode: "array" })).rows;
+    const after = [["uploadMaxMib", null, 5, 10, 5], ["uploadMaxMib", 5, null, 5, 10], ...before.slice(2)];
+
+    await runMigrations(db);
+    expect(await history()).toEqual(after);
+
+    for (const statement of readFileSync(path.join(drizzleDirForTest, `${TAG}.sql`), "utf8").split("--> statement-breakpoint")) await pool.query(statement);
+    expect(await history()).toEqual(after);
+    expect(await limits()).toEqual([["uploadMaxMib", 5, AT]]);
   });
 });

@@ -25,11 +25,8 @@ export interface SiteLimitDef {
   input: { unit: "mib" | "seconds" | "hours" | "count"; step: number };
 }
 
-/** Separate constant: limits.ts reading SITE_LIMITS at module top level would stop Rollup tree-shaking the registry out of the web bundle. */
-export const UPLOAD_MAX_BYTES_DEFAULT = 10_485_760;
-
 export const SITE_LIMITS = {
-  uploadMaxBytes: { type: "int", unit: "bytes", default: UPLOAD_MAX_BYTES_DEFAULT, min: 1_048_576, max: 10_485_760, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
+  uploadMaxMib: { type: "int", unit: "mib", default: 50, min: 1, max: 1_048_576, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
   uploadMediaMaxMib: { type: "int", unit: "mib", default: 100, min: 10, max: 1_048_576, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
   noteMaxBytes: { type: "int", unit: "bytes", default: 5_242_880, min: 1_048_576, max: 5_242_880, env: "NOTE_MAX_BYTES", category: "uploadsNotes", input: { unit: "mib", step: 1 } },
   parseWorkers: { type: "int", unit: "count", default: "auto", min: 1, max: 4, env: "PARSE_WORKERS", category: "parseWorkers", input: { unit: "count", step: 1 } },
@@ -52,8 +49,8 @@ export const SITE_LIMITS = {
   exportQueueMax: { type: "int", unit: "count", default: 20, min: 1, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
   exportQueueWaitMs: { type: "int", unit: "ms", default: 45_000, min: 10_000, max: 86_400_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
   exportIdleMs: { type: "int", unit: "ms", default: 60_000, min: 10_000, max: 600_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
-  // Max equals uploadMaxBytes's max: every extracted format is a document upload.
-  extractFileMaxBytes: { type: "int", unit: "bytes", default: 10_485_760, min: 1_048_576, max: 10_485_760, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
+  // Max equals the extractor's request body limit (DEFAULT_MAX_BODY in apps/extractor): it would refuse a larger file.
+  extractFileMaxBytes: { type: "int", unit: "bytes", default: 16_777_216, min: 1_048_576, max: 16_777_216, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
   extractMaxPages: { type: "int", unit: "count", default: 1_000, min: 10, max: 5_000, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
   // UTF-16 code units.
   extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },

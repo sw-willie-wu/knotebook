@@ -83,7 +83,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(screen.queryByText("Largest file to extract")).not.toBeInTheDocument();
     expect(screen.queryByText("Attachment text extraction")).not.toBeInTheDocument();
     expect(screen.queryByText("Active API tokens per person")).not.toBeInTheDocument();
-    expect(block("Uploads and notes").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual(["uploadMaxBytes", "uploadMediaMaxMib", "noteMaxBytes"]);
+    expect(block("Uploads and notes").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual(["uploadMaxMib", "uploadMediaMaxMib", "noteMaxBytes"]);
     expect(block("Parse workers").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
       "parseWorkers",
       "parseWorkerMemoryMb",
@@ -348,10 +348,10 @@ describe("SettingsLimitsSection (site limits tab)", () => {
   });
 
   it("storedIgnored -> \"stored value X is out of the current range, not applied\"", async () => {
-    setup({ data: dto({ uploadMaxBytes: { stored: 20 * 1_048_576, storedIgnored: true } }) });
+    setup({ data: dto({ uploadMaxMib: { stored: 0, storedIgnored: true } }) });
     await loaded();
-    expect(row("Upload size limit").getByText("The saved value 20 MiB is outside the current range and is not applied.")).toBeInTheDocument();
-    expect(field("Upload size limit")).toHaveValue("10");
+    expect(row("Upload size limit").getByText("The saved value 0 MiB is outside the current range and is not applied.")).toBeInTheDocument();
+    expect(field("Upload size limit")).toHaveValue("50");
   });
 
   it("typing 0.5, 1.5, blank (non-auto item) -> inline error, no PATCH", async () => {

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
-import { MAX_NOTE_REFERENCES, MAX_UPLOAD_BYTES } from "@knotebook/shared";
+import { MAX_NOTE_REFERENCES } from "@knotebook/shared";
 import { currentAgentLabel } from "../src/auth/agent-label.js";
 import { TRANSFER_INVALID_MESSAGE, TRANSFER_PAT_MESSAGE, TRANSFER_PURPOSE_MESSAGE } from "../src/auth/transfer-auth.js";
 import { apiTokens, noteReferenceEvents, noteReferences, noteShares, notes, oauthClients, spaceItems, uploads, users } from "../src/db/schema.js";
@@ -142,11 +142,12 @@ describe("POST /api/notes/:id/uploads x transfer token", () => {
     }
   }, 60_000);
 
-  it("10 MiB + 1 -> 413 file_too_large; token consumed; nothing left on disk (including temp files)", async () => {
-    const { app, db, uploadsDir } = await buildTestApp();
+  it("over the upload size limit -> 413 file_too_large; token consumed; nothing left on disk (including temp files)", async () => {
+    const { app, db, uploadsDir, siteLimits } = await buildTestApp();
     const o = await ownerWithPat(db);
+    await siteLimits.update(o.userId, { uploadMaxMib: 1 });
     const t = await issueDirect(db, o.patId, o.noteId, "upload");
-    const res = await upload(app, o.noteId, fileBody(Buffer.concat([PNG_BYTES, Buffer.alloc(MAX_UPLOAD_BYTES, 0x41)])), { token: t.token });
+    const res = await upload(app, o.noteId, fileBody(Buffer.concat([PNG_BYTES, Buffer.alloc(1_048_576, 0x41)])), { token: t.token });
     expect(res.statusCode).toBe(413);
     expect(res.json().error.code).toBe("file_too_large");
     expect((await tokenRow(db, t.id))!.consumedAt).not.toBeNull();

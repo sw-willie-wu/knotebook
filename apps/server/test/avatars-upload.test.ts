@@ -94,7 +94,7 @@ describe("POST /api/auth/avatars: size and format", () => {
     const ctx = await buildTestApp();
     const admin = await seedUser(ctx.db, { isAdmin: true });
     const alice = await seedUser(ctx.db);
-    await ctx.siteLimits.update(admin.id, { uploadMaxBytes: MIB });
+    await ctx.siteLimits.update(admin.id, { uploadMaxMib: 1 });
 
     const res = await uploadAvatar(ctx.app, alice.id, { original: pngOf(1.5 * MIB) });
     expect(res.statusCode, res.body).toBe(201);

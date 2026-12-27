@@ -19,11 +19,11 @@ describe("remainingRoom", () => {
 });
 
 describe("uploadDrainCap", () => {
-  const limits = (uploadMaxBytes: number, uploadMediaMaxMib: number): SiteLimits =>
-    ({ get: (k: string) => (k === "uploadMaxBytes" ? uploadMaxBytes : uploadMediaMaxMib) }) as unknown as SiteLimits;
+  const limits = (uploadMaxMib: number, uploadMediaMaxMib: number): SiteLimits =>
+    ({ get: (k: string) => (k === "uploadMaxMib" ? uploadMaxMib : uploadMediaMaxMib) }) as unknown as SiteLimits;
 
   it("twice the larger of the live document and media limits", () => {
-    expect(uploadDrainCap(limits(10 * 1_048_576, 100))).toBe(2 * 100 * 1_048_576);
-    expect(uploadDrainCap(limits(10 * 1_048_576, 4))).toBe(2 * 10 * 1_048_576);
+    expect(uploadDrainCap(limits(10, 100))).toBe(2 * 100 * 1_048_576);
+    expect(uploadDrainCap(limits(10, 4))).toBe(2 * 10 * 1_048_576);
   });
 });

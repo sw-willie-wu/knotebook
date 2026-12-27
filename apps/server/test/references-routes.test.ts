@@ -367,7 +367,7 @@ describe("POST /api/notes/:id/references/files", () => {
     const unsupported = await uploadTo(app, alice.id, note.id, multipart(Buffer.alloc(300, 0x01), "a.bin", "application/octet-stream"));
     expect(unsupported.statusCode).toBe(415);
 
-    await built.siteLimits.update(admin.id, { uploadMaxBytes: 1_048_576 });
+    await built.siteLimits.update(admin.id, { uploadMaxMib: 1 });
     const tooLarge = await uploadTo(app, alice.id, note.id, multipart(pngOf(1_048_577)));
     expect(tooLarge.statusCode).toBe(413);
     expect(tooLarge.headers.connection).toBe("close");
