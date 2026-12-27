@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../ports.js";
-import { createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
+import { clickEndOfParagraph, createNote, editorLocator, loginAs, waitForEditorSelection } from "./helpers.js";
 import { apiCreateNote, createAccount, openNote, PASSWORD, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -99,9 +99,7 @@ async function caretAtEnd(page: Page): Promise<void> {
 
 /** A click on the editor's middle can land on a frame (and select it), so a caret after one goes through a paragraph's text. */
 async function caretAfterText(page: Page, text: string): Promise<void> {
-  await editorLocator(page).getByText(text, { exact: true }).click();
-  await page.keyboard.press("End");
-  await waitForEditorSelection(page);
+  await clickEndOfParagraph(page, editorLocator(page).getByText(text, { exact: true }));
 }
 
 async function pastePlain(page: Page, text: string): Promise<void> {
@@ -353,9 +351,7 @@ test("105-6 typing above, dragging blocks across and the frame itself, indenting
     const order = () => blockOrder(page);
     const aboveText = async () => (await paragraph("above").locator(".bn-inline-content").textContent())?.trim();
 
-    await paragraph("above").locator(".bn-inline-content").click();
-    await page.keyboard.press("End");
-    await waitForEditorSelection(page);
+    await clickEndOfParagraph(page, paragraph("above").locator(".bn-inline-content"));
     await page.keyboard.type(" typed");
     await expect(paragraph("above")).toContainText("above typed");
     await check("typing above");
@@ -396,9 +392,7 @@ test("105-6 typing above, dragging blocks across and the frame itself, indenting
     await waitForNoteTitle(second.page, await page.getByLabel("Note title").inputValue());
     const otherEditor = editorLocator(second.page);
     await otherEditor.waitFor({ timeout: 15_000 });
-    await otherEditor.locator(".bn-inline-content", { hasText: /^above typed/ }).click();
-    await second.page.keyboard.press("End");
-    await waitForEditorSelection(second.page);
+    await clickEndOfParagraph(second.page, otherEditor.locator(".bn-inline-content", { hasText: /^above typed/ }));
     await second.page.keyboard.type(" remote");
     await expect(paragraph("above")).toContainText("above typed remote", { timeout: 15_000 });
     await check("a second tab typing above");

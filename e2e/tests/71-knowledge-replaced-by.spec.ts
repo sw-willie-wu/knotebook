@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { clickEndOfParagraph } from "./helpers.js";
+import { clickEndOfParagraph, recordApiResponses } from "./helpers.js";
 import {
   RUN,
   apiAddGroupMember,
@@ -39,16 +39,6 @@ async function waitUntilSearchable(page: Page, text: string): Promise<void> {
       { timeout: 30_000, intervals: [1_000] },
     )
     .toBeGreaterThan(0);
-}
-
-/** Every response body the page receives from now on, to look for text that must not be in any of them. */
-function recordBodies(page: Page): () => Promise<string[]> {
-  const pending: Array<Promise<string>> = [];
-  page.on("response", (response) => {
-    if (!response.url().includes("/api/")) return;
-    pending.push(response.text().catch(() => ""));
-  });
-  return () => Promise.all(pending);
 }
 
 test("71-1 the replacement picker lists another note's knowledge under Other notes; the saved card links to it", async ({ browser }) => {
@@ -136,10 +126,13 @@ test("71-3 someone who can't see the other note gets the same plain text as for 
     const shared = await a.page.request.put(`/api/notes/${oldNote.id}/shares`, { data: { email: bob.email, role: "viewer" } });
     expect(shared.status(), await shared.text()).toBe(200);
 
-    const bodies = recordBodies(b.page);
+    const sentToBob = await recordApiResponses(b.page);
     await b.page.goto(oldNote.path);
     await expect(b.page.getByRole("status").filter({ hasText: /^Read-only/ })).toBeVisible({ timeout: 15_000 });
+    const lookupAnswered = () => b.page.waitForResponse((res) => new URL(res.url()).pathname.startsWith(`/api/knowledge/refs/${target.id}/`));
+    const whileHiddenAnswered = lookupAnswered();
     await iconOf(b.page, "Outdated").hover();
+    await whileHiddenAnswered;
     const card = hoverCardOf(b.page);
     await expect(card).toContainText(`replaced by ${NOT_VISIBLE_TEXT}`);
     await expect(card.getByRole("button", { name: NOT_VISIBLE_TEXT })).toHaveCount(0);
@@ -149,11 +142,16 @@ test("71-3 someone who can't see the other note gets the same plain text as for 
     await apiTrashNote(a.page, target.id);
     await b.page.reload();
     await expect(iconOf(b.page, "Outdated")).toBeVisible({ timeout: 15_000 });
+    const onceGoneAnswered = lookupAnswered();
     await iconOf(b.page, "Outdated").hover();
+    await onceGoneAnswered;
     await expect(hoverCardOf(b.page)).toContainText(`replaced by ${NOT_VISIBLE_TEXT}`);
     expect(((await hoverCardOf(b.page).textContent()) ?? "").trim()).toBe(whileHidden.trim());
 
-    for (const body of await bodies()) expect(body).not.toContain(secret);
+    const responses = await sentToBob();
+    // Each page load looks the replacement up: while it was hidden, and once it was gone.
+    expect(responses.filter(({ path }) => path.startsWith(`/api/knowledge/refs/${target.id}/`)).length).toBeGreaterThanOrEqual(2);
+    for (const { path, body } of responses) expect(body, path).not.toContain(secret);
   } finally {
     await a.context.close();
     await b.context.close();
@@ -183,13 +181,15 @@ test("71-4 in a group index a member who can't see the personal replacement gets
     const aliceRow = await expectIndexRow(a.page, "Until the private rule");
     await expect(aliceRow.getByRole("link", { name: `→ replaced by ${secret}`, exact: true })).toBeVisible();
 
-    const bodies = recordBodies(b.page);
+    const sentToBob = await recordApiResponses(b.page);
     await openIndexUrl(b.page, `/knowledge/g/${groupId}`, groupName);
     const bobRow = await expectIndexRow(b.page, "Until the private rule");
     await expect(bobRow).toContainText(`→ replaced by ${NOT_VISIBLE_TEXT}`);
     await expect(bobRow.getByRole("link", { name: /replaced by/ })).toHaveCount(0);
     await expect(indexRow(b.page, "Until the private rule")).toHaveCount(1);
-    for (const body of await bodies()) expect(body).not.toContain(secret);
+    const responses = await sentToBob();
+    expect(responses.map(({ path }) => path)).toContainEqual(expect.stringContaining(`/api/knowledge/index/groups/${groupId}`));
+    for (const { path, body } of responses) expect(body, path).not.toContain(secret);
   } finally {
     await a.context.close();
     await b.context.close();
