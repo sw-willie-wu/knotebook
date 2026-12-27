@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type http from "node:http";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { asc, count, eq } from "drizzle-orm";
 import { SESSION_COOKIE, type ChatConversationDto, type ChatEndEvent, type NoteReferenceDto } from "@knotebook/shared";
 import { QUESTION_LINE, REFERENCES_INTRO } from "../src/ai/chat/context.js";
@@ -1157,24 +1157,61 @@ describe("keep-alive", () => {
     expect(plain.chargesFor(plain.asker.id) - plainBefore).toBe(charged);
   });
 
-  it("is not written while events keep going out", async () => {
-    const s = await scene({ keepAliveMs: 100 });
-    s.setModel((_b, res) => {
-      res.writeHead(200, { "content-type": "text/event-stream" });
-      let i = 0;
-      const t = setInterval(() => {
-        i += 1;
-        if (i <= 20) {
-          res.write(`data: ${JSON.stringify(c({ content: "w " }))}\n\n`);
-          return;
-        }
-        clearInterval(t);
-        res.end(`data: ${JSON.stringify(c({}, "stop"))}\n\ndata: [DONE]\n\n`);
-      }, 30);
-      res.on("close", () => clearInterval(t));
+  /** Timers of exactly `ms` run on a clock only the test moves; all others stay real. */
+  const manualTimers = (ms: number) => {
+    const waiting = new Map<unknown, { at: number; fire: () => void }>();
+    let now = 0;
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    const set = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fire: () => void, delay?: number, ...args: unknown[]) => {
+      if (delay !== ms) return realSet(fire, delay, ...(args as []));
+      const handle = { unref: () => handle };
+      waiting.set(handle, { at: now + ms, fire });
+      return handle;
+    }) as never);
+    const clear = vi.spyOn(globalThis, "clearTimeout").mockImplementation(((handle: never) => {
+      if (!waiting.delete(handle)) realClear(handle);
+    }) as never);
+    onTestFinished(() => {
+      set.mockRestore();
+      clear.mockRestore();
     });
-    const { res } = await s.ask(await s.conversation(), "talk");
-    expect(res.body.includes(KEEP_ALIVE)).toBe(false);
+    return {
+      advance(by: number) {
+        now += by;
+        for (const [handle, t] of [...waiting]) {
+          if (t.at > now) continue;
+          waiting.delete(handle);
+          t.fire();
+        }
+      },
+    };
+  };
+
+  it("is not written while events keep going out, and is after a whole quiet interval", async () => {
+    // Unlike any other delay in the process, so that only the keep-alive timer is manual.
+    const intervalMs = 123_457;
+    const clock = manualTimers(intervalMs);
+    const s = await scene({ keepAliveMs: intervalMs });
+    let upstream: http.ServerResponse | undefined;
+    s.setModel((_b, res) => {
+      writeSse(res, [], { done: false, keepOpen: true });
+      res.flushHeaders();
+      upstream = res;
+    });
+    const q = await s.open(await s.conversation(), "talk");
+    await until("the model request", () => upstream !== undefined);
+    for (let i = 1; i <= 5; i += 1) {
+      clock.advance(intervalMs * 0.6);
+      upstream!.write(`data: ${JSON.stringify(c({ content: `word${i} ` }))}\n\n`);
+      await until(`event ${i}`, () => q.body().includes(`word${i} `));
+    }
+    expect(q.body().includes(KEEP_ALIVE)).toBe(false);
+
+    clock.advance(intervalMs);
+    await until("the keep-alive line", () => q.body().includes(KEEP_ALIVE));
+    upstream!.end(`data: ${JSON.stringify(c({}, "stop"))}\n\ndata: [DONE]\n\n`);
+    await until("the end", () => q.body().includes("event: end"));
   });
 });
 

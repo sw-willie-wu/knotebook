@@ -15,13 +15,14 @@ import { createDb } from "../src/db/index.js";
 import type { Db } from "../src/db/index.js";
 import { createPool } from "../src/db/pool.js";
 import { UserGate } from "../src/auth/session.js";
-import { buildTestApp, freshDb } from "./helpers.js";
+import { buildTestApp, freshDb, openAllConnections } from "./helpers.js";
 import { cookieOf, seedGroup, seedNote, seedRedirect, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 
 describe("PATCH short transactions do not deadlock on a small pool", () => {
   it("max=3, 4 concurrent custom renames -> all 200, redirects all deleted; GET /api/notes works afterwards", async () => {
     const target = await freshDb();
     const pool = createPool({ databaseUrl: target.url, databasePoolMax: 3, databasePoolConnectionTimeoutMs: 2_000 });
+    await openAllConnections(pool);
     const db = createDb(pool);
     let arrived = 0;
     const barrier = async () => {
@@ -90,6 +91,7 @@ describe("deleting a group (delete mode) does not deadlock on a small pool", () 
   it("max=3, 4 concurrent delete-alls (four groups of 2 notes) -> all 204, notes deleted; GET /api/notes works afterwards", async () => {
     const target = await freshDb();
     const pool = createPool({ databaseUrl: target.url, ...POOL_OPTS });
+    await openAllConnections(pool);
     const db = createDb(pool);
     const groupOfNote = new Map<string, string>();
     const gate = makeGate(db, groupOfNote, 3);
@@ -133,6 +135,7 @@ describe("deleting a group (delete mode) does not deadlock on a small pool", () 
   it("max=3, 4 concurrent delete-alls on the same group -> exactly one 204, three 404 not_found; the gates opened by the 404 requests are all released; GET /api/notes works afterwards", async () => {
     const target = await freshDb();
     const pool = createPool({ databaseUrl: target.url, ...POOL_OPTS });
+    await openAllConnections(pool);
     const db = createDb(pool);
     const gate = makeGate(db, new Map(), 0);
     const { app } = await buildTestApp({
@@ -166,6 +169,7 @@ describe("deleting a group (delete mode) does not deadlock on a small pool", () 
   it("max=3, 1 delete-all plus 3 note creations in that group (sent only while the delete-all holds the lock) -> delete-all 204, creations all 404 group_not_found; fine afterwards", async () => {
     const target = await freshDb();
     const pool = createPool({ databaseUrl: target.url, ...POOL_OPTS });
+    await openAllConnections(pool);
     const db = createDb(pool);
     const gate = makeGate(db, new Map(), 0);
     const state: { creates?: Array<Promise<LightMyRequestResponse>>; fired?: boolean; interleave?: string } = {};
@@ -196,6 +200,8 @@ describe("deleting a group (delete mode) does not deadlock on a small pool", () 
       expect(creates.map(r => r.statusCode)).toEqual([404, 404, 404]);
       for (const r of creates) expect(r.json().error.code).toBe("group_not_found");
       expect(await target.db.select({ id: notes.id }).from(notes).where(eq(notes.groupId, g.id))).toEqual([]);
+      // pg-pool drops the connection of a query that failed outside a transaction, as the creations' inserts did.
+      await openAllConnections(pool);
       const after = await app.inject({ method: "GET", url: "/api/notes", cookies });
       expect(after.statusCode).toBe(200);
     } finally {
