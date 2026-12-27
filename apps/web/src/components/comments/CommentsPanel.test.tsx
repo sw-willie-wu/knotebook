@@ -156,6 +156,28 @@ describe("CommentsPanel", () => {
     expect(anchor.requestAnchor).not.toHaveBeenCalled();
   });
 
+  it("a comment whose author's account was deleted reads Deleted account (with the agent label kept), its reply chip and the reply composer never show a lone @", async () => {
+    const gone = { authorId: null, authorHandle: "", authorDisplayName: "" };
+    const plainGone = comment(1, { ...gone });
+    const agentGone = comment(2, { ...gone, agentLabel: "claude" });
+    const answer = comment(3, { replyToId: cid(1), replyTo: { id: cid(1), authorHandle: "", excerpt: "comment 1" } });
+    stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json({ comments: [plainGone, agentGone, answer], olderCursor: null, newerCursor: null }) });
+    renderPanel();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(within(rows()[0]!).getByTestId("comment-author").textContent).toBe("Deleted account");
+    expect(within(rows()[1]!).getByTestId("comment-author").textContent).toBe("Deleted account (claude)");
+    const chip = within(rows()[2]!).getByTestId("comment-reply-summary");
+    expect(chip.textContent).toBe("Deleted accountcomment 1");
+    expect(chip).toHaveAttribute("aria-label", "Go to the comment by Deleted account it answers");
+    fireEvent.click(within(rows()[0]!).getByRole("button", { name: "Reply" }));
+    expect(screen.getByText("Replying to Deleted account")).toBeInTheDocument();
+
+    await i18n.changeLanguage("zh-TW");
+    await waitFor(() => expect(within(rows()[0]!).getByTestId("comment-author").textContent).toBe("已刪除的帳號"));
+    expect(within(rows()[1]!).getByTestId("comment-author").textContent).toBe("已刪除的帳號 (claude)");
+    expect(within(rows()[2]!).getByTestId("comment-reply-summary").textContent).toBe("已刪除的帳號comment 1");
+  });
+
   it("before the document has any block (not synced yet) a quote stays clickable instead of showing Passage deleted", async () => {
     const doc = new Y.Doc();
     stubCommentFetch({ [READ]: json(null, 204), [NEWEST_URL]: json({ comments: [comment(1, { anchor: { blockId: "b1", quote: "q" } })], olderCursor: null, newerCursor: null }) });

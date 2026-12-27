@@ -125,7 +125,7 @@ export async function postCommentInTx(
       .from(noteComments)
       .where(and(eq(noteComments.id, replyToId), eq(noteComments.noteId, noteId)));
     if (!answered) throw new TxAbort(400, "invalid_comment", INVALID_COMMENT_REPLY_MESSAGE);
-    replyTarget = { userId: answered.authorId, agentLabel: answered.agentLabel };
+    if (answered.authorId !== null) replyTarget = { userId: answered.authorId, agentLabel: answered.agentLabel };
   }
 
   const mentions = await resolveMentions(tx, { body: input.body, space, noteId });
