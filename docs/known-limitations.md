@@ -698,6 +698,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [How many AI chat conversations a person has answering at once, and the AI chat rate limit, are kept in the server process.](./known-limitations/ai.md)
 - [Stopping an AI chat question doesn't interrupt a read that is already running.](./known-limitations/ai.md)
 - [Turning AI chat off doesn't stop a question that is already being answered.](./known-limitations/ai.md)
+- [Only the tab that asked shows which conversations are being answered.](./known-limitations/ai.md)
 - [AI chat reads count against the person's own read and search limits.](./known-limitations/ai.md)
 - [There is no site-wide cap on AI chat use.](./known-limitations/ai.md)
 - [A change to an AI chat limit applies from the next question.](./known-limitations/ai.md)
@@ -732,9 +733,9 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [The lines that say what chat read while it worked aren't stored.](./known-limitations/ai.md)
 - [After another tab signs in as someone else, this tab's chat data can be filed under the previous account.](./known-limitations/ai.md)
 - [With the sidebar at its narrowest, the seven tab buttons are each about 26 px wide.](./known-limitations/ai.md)
-- [If the References panel on the chat page fails, the page can reload, and an answer still being written stops.](./known-limitations/ai.md)
+- [If the References panel on the chat page fails, the page can reload, and every question this tab asked that is still being answered stops.](./known-limitations/ai.md)
 - [The chat panel beside a note doesn't show the conversation's references, and it shares its place with the other panels.](./known-limitations/ai.md)
-- [Reloading a note closes its chat panel, and a question being answered stops.](./known-limitations/ai.md)
+- [Reloading a note closes its chat panel, and every question this tab asked that is still being answered stops.](./known-limitations/ai.md)
 - [On a phone, text typed into the list's question bar before its code has loaded is lost if that download fails.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
