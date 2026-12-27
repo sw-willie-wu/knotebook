@@ -107,6 +107,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "aiChatStepTextChars",
       "aiChatResponseBytes",
       "aiChatHistoryChars",
+      "aiChatAnsweringPerUser",
     ]);
     expect(block("AI chat: reading notes").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
       "aiChatMaxToolCalls",
@@ -139,6 +140,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       ["Question length", "chars"],
       ["Text per step", "chars"],
       ["History sent with a question", "chars"],
+      ["Conversations answering at once per person", "conversations"],
       ["Reads per question", "reads"],
       ["Characters read per question", "chars"],
       ["Characters per list", "chars"],
@@ -163,6 +165,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(zhRow("每題讀取次數").getByText("預設 24 次 · 範圍 2–120 次")).toBeInTheDocument();
     expect(zhRow("題目長度").getByText("預設 4000 字 · 範圍 1000–8000 字")).toBeInTheDocument();
     expect(zhRow("每次搜尋的篇數").getByText("預設 10 篇 · 範圍 1–50 篇")).toBeInTheDocument();
+    expect(zhRow("每人同時回答的對話數").getByText("預設 3 條 · 範圍 1–5 條")).toBeInTheDocument();
     expect(zhRow("每人對話數").getByText("預設 200 條 · 範圍 10–500 條")).toBeInTheDocument();
     expect(zhRow("每條對話的訊息數").getByText("預設 200 則 · 範圍 20–200 則")).toBeInTheDocument();
     expect(zhRow("每條對話的參考資料").getByText("預設 200 項 · 範圍 10–200 項")).toBeInTheDocument();

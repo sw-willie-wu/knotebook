@@ -27,7 +27,8 @@ import { DeleteConversationDialog } from "./DeleteConversationDialog";
 import { singleLineTitle } from "./relative-title";
 import { createAndOpenConversation } from "./start-conversation";
 import { chatErrorText, useDeleteConversation, useOpenConversationId } from "./use-delete-conversation";
-import { useRunningConversationId } from "./use-running-conversation";
+import { useShowsUnread } from "./use-mark-read";
+import { useRunningConversationIds } from "./use-running-conversation";
 
 const MESSAGE_CLASS = "p-2 text-sm text-muted-foreground";
 
@@ -44,6 +45,7 @@ function ConversationRow({
 }) {
   const { t, i18n } = useTranslation();
   const title = singleLineTitle(conversation.title, t("chat.sidebar.untitled"));
+  const unread = useShowsUnread(conversation.id, conversation.unread);
   return (
     <li
       data-node-kind="conversation"
@@ -60,11 +62,13 @@ function ConversationRow({
         title={title}
         className="min-w-0 flex-1 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
-        <div className="truncate" dir="auto">{title}</div>
+        <div className={cn("truncate", unread && "font-semibold")} dir="auto">{title}</div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
           {running && <span data-chat-running="" aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse" />}
+          {unread && !running && <span data-chat-unread="" aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand" />}
           <span className="truncate">{relativeTime(conversation.updatedAt, i18n.language)}</span>
           {running && <span className="sr-only">{t("chat.sidebar.answering")}</span>}
+          {unread && <span className="sr-only">{t("chat.sidebar.unread")}</span>}
         </div>
       </Link>
       <RowIconButton
@@ -93,6 +97,7 @@ const SelectableConversationRow = memo(function SelectableConversationRow({
   const { t, i18n } = useTranslation();
   const title = singleLineTitle(conversation.title, t("chat.sidebar.untitled"));
   const key = conversationSelectionKey(conversation.id);
+  const unread = useShowsUnread(conversation.id, conversation.unread);
   return (
     <li data-node-kind="conversation" data-node-id={conversation.id} title={title}>
       {/* select-none: Shift+click on the text must not select page text. */}
@@ -110,13 +115,15 @@ const SelectableConversationRow = memo(function SelectableConversationRow({
       >
         <SelectionCheckbox checked={checked} onChange={(event) => onToggle(key, (event.nativeEvent as MouseEvent).shiftKey)} className="mt-0.5" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate" dir="auto">
+          <span className={cn("block truncate", unread && "font-semibold")} dir="auto">
             {title}
           </span>
           <span className="mt-0.5 flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
             {running && <span data-chat-running="" aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse" />}
+            {unread && !running && <span data-chat-unread="" aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand" />}
             <span className="truncate">{relativeTime(conversation.updatedAt, i18n.language)}</span>
             {running && <span className="sr-only">{t("chat.sidebar.answering")}</span>}
+            {unread && <span className="sr-only">{t("chat.sidebar.unread")}</span>}
           </span>
         </span>
       </label>
@@ -136,7 +143,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
   const list = useConversationsQuery(userId, { enabled: readable });
   const { deleteConversation, isPending: deletePending } = useDeleteConversation();
   const openId = useOpenConversationId();
-  const runningId = useRunningConversationId();
+  const runningIds = useRunningConversationIds();
   const headerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   usePhoneListScroll(listRef, headerRef);
@@ -274,7 +281,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
               key={conversation.id}
               conversation={conversation}
               checked={selection.keys.has(conversationSelectionKey(conversation.id))}
-              running={conversation.id === runningId}
+              running={runningIds.includes(conversation.id)}
               onToggle={toggleRow}
             />
           ))}
@@ -288,7 +295,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
             key={conversation.id}
             conversation={conversation}
             open={conversation.id === openId}
-            running={conversation.id === runningId}
+            running={runningIds.includes(conversation.id)}
             onDelete={(id, trigger) => {
               openerRef.current = trigger;
               submittedRef.current = false;

@@ -180,6 +180,8 @@ export interface AppDeps {
   chatExecutorTestHook?: (name: string) => void | Promise<void>;
   /** Test-only. */
   chatKeepAliveTestHook?: (e: "write" | "stop") => void;
+  /** Test-only: awaited after a question's conversation lookup, before it takes the conversation. */
+  chatBeforeTakeTestHook?: () => Promise<void>;
   slugPatchTestHook?: SlugPatchTestHook;
   noteCreateHooks?: NoteCreateHooks;
   groupTestHook?: GroupTestHook;
@@ -840,6 +842,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       keepAliveMs: options.chatKeepAliveMs,
       chatExecutorTestHook: deps.chatExecutorTestHook,
       chatKeepAliveTestHook: deps.chatKeepAliveTestHook,
+      chatBeforeTakeTestHook: deps.chatBeforeTakeTestHook,
     })
   );
 

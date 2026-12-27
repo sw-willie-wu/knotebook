@@ -76,7 +76,7 @@ const NOTE: NoteDto = {
 };
 const CID = "a1b2c3d4-1111-4111-8111-111111111111";
 const UMID = "c3d4e5f6-3333-4333-8333-333333333333";
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 const ALICE_CONVERSATION: ChatConversationDto = { id: CID, title: "Alice plan", messages: [] };
 const CONVERSATIONS = "/api/ai/chat/conversations";
 const NOT_FOUND = "Conversation not found.";
@@ -136,7 +136,7 @@ function stubServer() {
         return json(ON);
       }
       if (url === `${CONVERSATIONS}?note=${NOTE_ID}` || (url === CONVERSATIONS && method === "GET")) {
-        if (alice) return json({ conversations: [{ id: CID, title: "Alice plan", updatedAt: new Date().toISOString() }] });
+        if (alice) return json({ conversations: [{ id: CID, title: "Alice plan", updatedAt: new Date().toISOString(), unread: false }] });
         if (bobList) await bobList;
         return json({ conversations: [] });
       }

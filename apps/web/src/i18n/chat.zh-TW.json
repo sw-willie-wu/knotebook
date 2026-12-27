@@ -6,7 +6,8 @@
       "empty": "還沒有對話。按上方的新對話，或在筆記旁的對話按鈕開一條。",
       "delete": "刪除對話",
       "deleteFor": "刪除〈{{title}}〉",
-      "answering": "回答中…"
+      "answering": "回答中…",
+      "unread": "有新回答"
     },
     "start": {
       "pending": "新對話還在建立中，請稍後再試。"
@@ -55,7 +56,8 @@
     "input": {
       "stop": "停止",
       "sending": "送出中…",
-      "busyIn": "〈{{title}}〉還在回答，請等它結束或到那條對話停止。"
+      "busyIn": "〈{{title}}〉還在回答，請等它結束或到那條對話停止。",
+      "atLimit": "〈{{titles}}〉還在回答，請等其中一條結束或到那裡停止。"
     },
     "reason": {
       "no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",

@@ -6,7 +6,8 @@
       "empty": "No conversations yet. Use New chat above, or Chat beside a note, to start one.",
       "delete": "Delete conversation",
       "deleteFor": "Delete ‹{{title}}›",
-      "answering": "Answering…"
+      "answering": "Answering…",
+      "unread": "New answer"
     },
     "start": {
       "pending": "A new conversation is still being started. Try again in a moment."
@@ -59,7 +60,8 @@
     "input": {
       "stop": "Stop",
       "sending": "Sending…",
-      "busyIn": "‹{{title}}› is still being answered. Wait for it to finish, or stop it there."
+      "busyIn": "‹{{title}}› is still being answered. Wait for it to finish, or stop it there.",
+      "atLimit": "‹{{titles}}› are still being answered. Wait for one to finish, or stop one there."
     },
     "reason": {
       "no_model": "AI isn't set up on this site. Ask the site admin.",

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatStatusDto, NoteReferenceDto } from "@knotebook/shared";
+import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
 import type { ReferencesOwner } from "@/components/references/owner";
@@ -49,6 +50,8 @@ vi.mock("@/components/references/ReferencesLazy", () => ({
 const USER = "alice";
 const CID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
+const THIRD = "33333333-3333-4333-8333-333333333333";
+const FOURTH = "44444444-4444-4444-8444-444444444444";
 
 type StreamOptions = Parameters<typeof streamChatQuestion>[0];
 interface StreamCall {
@@ -70,7 +73,7 @@ function fakeStream() {
   return { fn, calls };
 }
 
-function setup(status: Partial<ChatStatusDto> = {}) {
+function setup(status: Partial<ChatStatusDto> = {}, ids: readonly string[] = [CID]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const s = fakeStream();
   const fetchOne = vi.fn<typeof fetchConversation>(() => new Promise(() => undefined));
@@ -78,15 +81,23 @@ function setup(status: Partial<ChatStatusDto> = {}) {
   const holder = createChatHolder(USER);
   holder.store = store;
   holder.abortRunning = () => store.abortRunning();
-  const full: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, ...status };
-  function Harness() {
+  const full: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3, ...status };
+  function Harness({ id }: { id: string }) {
     const inputRef = useRef<HTMLTextAreaElement>(null);
-    return <ChatInput conversationId={CID} status={full} inputRef={inputRef} />;
+    return <ChatInput conversationId={id} status={full} inputRef={inputRef} />;
   }
   const ui = () => (
     <QueryClientProvider client={queryClient}>
       <ChatHolderContext.Provider value={holder}>
-        <Harness />
+        {ids.length === 1 ? (
+          <Harness id={ids[0]!} />
+        ) : (
+          ids.map((id) => (
+            <section key={id} aria-label={`conversation ${id}`}>
+              <Harness id={id} />
+            </section>
+          ))
+        )}
       </ChatHolderContext.Provider>
     </QueryClientProvider>
   );
@@ -181,7 +192,7 @@ describe("ChatInput", () => {
   });
 
   it("the sending and busy sentences sit under the field as status lines", async () => {
-    const { store } = setup();
+    const { store } = setup({ answeringMax: 1 });
     act(() => store.ask(OTHER, "elsewhere"));
     expect(screen.getByRole("status")).toHaveTextContent("is still being answered");
   });
@@ -218,8 +229,8 @@ describe("ChatInput", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
   });
 
-  it("while another conversation's question runs the input is off and there is no Stop", () => {
-    const { store, stream } = setup();
+  it("at limit 1, while another conversation's question runs the input is off and there is no Stop", () => {
+    const { store, stream } = setup({ answeringMax: 1 });
     act(() => store.ask(OTHER, "elsewhere"));
     expect(box()).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
@@ -227,8 +238,8 @@ describe("ChatInput", () => {
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
-  it("while another conversation's question runs the input names it by its cached title", () => {
-    const { store, queryClient, fetchOne } = setup();
+  it("at limit 1, while another conversation's question runs the input names it by its cached title", () => {
+    const { store, queryClient, fetchOne } = setup({ answeringMax: 1 });
     queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Trip plan" });
     act(() => store.ask(OTHER, "elsewhere"));
     const why = "\u2039Trip plan\u203A is still being answered. Wait for it to finish, or stop it there.";
@@ -241,7 +252,7 @@ describe("ChatInput", () => {
     const httpFetch = vi.fn<(input: RequestInfo | URL) => Promise<Response>>(() => new Promise<Response>(() => undefined));
     vi.stubGlobal("fetch", httpFetch);
     try {
-      const { store, fetchOne } = setup();
+      const { store, fetchOne } = setup({ answeringMax: 1 });
       act(() => store.ask(OTHER, "what is in the budget"));
       await act(async () => undefined);
       expect(sentence("\u2039what is in the budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument();
@@ -253,15 +264,29 @@ describe("ChatInput", () => {
     }
   });
 
+  it("a title that reaches the cache later takes the question's place in the sentence", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    try {
+      const { store, queryClient } = setup({ answeringMax: 1 });
+      act(() => store.ask(OTHER, "what is in the budget"));
+      await act(async () => undefined);
+      expect(sentence("\u2039what is in the budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument();
+      act(() => queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Budget" }));
+      await waitFor(() => expect(sentence("\u2039Budget\u203A is still being answered. Wait for it to finish, or stop it there.")).toBeInTheDocument());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a cached title that is still null falls back to the question", () => {
-    const { store, queryClient } = setup();
+    const { store, queryClient } = setup({ answeringMax: 1 });
     queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: null });
     act(() => store.ask(OTHER, "fallback question"));
     expect(screen.getByText(/fallback question/)).toBeInTheDocument();
   });
 
   it("the name is one line, stripped of direction controls, inside a bdi, and cut at 200 characters", async () => {
-    const { store, queryClient } = setup();
+    const { store, queryClient } = setup({ answeringMax: 1 });
     queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Line one\nline\u202Etwo" });
     act(() => store.ask(OTHER, "elsewhere"));
     const bdi = screen.getByText("Line one linetwo");
@@ -272,14 +297,14 @@ describe("ChatInput", () => {
   });
 
   it("the cut never leaves half of a character", () => {
-    const { store, queryClient } = setup();
+    const { store, queryClient } = setup({ answeringMax: 1 });
     queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: null });
     act(() => store.ask(OTHER, "x".repeat(199) + "\u{1F600}tail"));
     expect(screen.getByText("x".repeat(199)).tagName).toBe("BDI");
   });
 
   it("when the other conversation's question ends the sentence goes and the input is on again", async () => {
-    const { store, queryClient, calls } = setup();
+    const { store, queryClient, calls } = setup({ answeringMax: 1 });
     queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: "Trip plan" });
     act(() => store.ask(OTHER, "elsewhere"));
     expect(box()).toBeDisabled();
@@ -289,11 +314,11 @@ describe("ChatInput", () => {
     expect(box()).not.toHaveAttribute("aria-describedby");
   });
 
-  it("a name with nothing left after cleaning falls back to the generic sentence", () => {
-    const { store, queryClient } = setup();
+  it("a name with nothing left after cleaning falls back to the sentence about the limit", () => {
+    const { store, queryClient } = setup({ answeringMax: 1 });
     queryClient.setQueryData(chatKeys.conversation(USER, OTHER), { id: OTHER, title: null });
     act(() => store.ask(OTHER, "\u202E\u202C"));
-    const why = "You still have a question being answered. Wait for it to finish, or stop it first.";
+    const why = "Too many of your conversations are being answered at once. Wait for one to finish, or stop one.";
     expect(screen.getByText(why)).toBeInTheDocument();
     expect(box()).toHaveAccessibleDescription(why);
   });
@@ -311,7 +336,7 @@ describe("ChatInput", () => {
   });
 
   it.each([
-    [409, "chat_busy", undefined, "You still have a question being answered. Wait for it to finish, or stop it first."],
+    [409, "chat_busy", undefined, "This conversation is still being answered. Wait for it to finish, or stop it first."],
     [409, "conversation_full", undefined, "This conversation is already long. Start a new one."],
     [400, "invalid_body", undefined, "The request was malformed."],
     [404, "not_found", undefined, "We couldn't find what you were looking for."],
@@ -337,6 +362,126 @@ describe("ChatInput", () => {
     view.unmount();
     render(view.ui());
     expect(box()).toHaveValue("half a question");
+  });
+});
+
+describe("ChatInput with several conversations being answered (#738)", () => {
+  const inBox = (id: string) => within(screen.getByRole("region", { name: `conversation ${id}` }));
+  const field = (id: string) => inBox(id).getByRole("textbox", { name: "Ask a question…" });
+  const titled = (queryClient: QueryClient, id: string, title: string | null) => queryClient.setQueryData(chatKeys.conversation(USER, id), { id, title });
+  const limitFail = (answering: { id: string; title: string | null }[]) => {
+    const fail = new ChatSendFail(409, "chat_answering_limit", "server text");
+    fail.answering = answering;
+    return fail;
+  };
+
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+
+  it("below the limit another conversation's question leaves this input on with no sentence, and a question here runs alongside it", () => {
+    const { store, calls } = setup({ answeringMax: 3 });
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(box()).toBeEnabled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    type("Here too");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(calls.map((c) => c.conversationId)).toEqual([OTHER, CID]);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("at the limit every input whose conversation isn't running is off and names the running ones; the running ones keep Stop", () => {
+    const { store, queryClient, calls } = setup({ answeringMax: 2 }, [CID, OTHER, THIRD, FOURTH]);
+    titled(queryClient, OTHER, "Trip plan");
+    titled(queryClient, THIRD, "Budget");
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(field(CID)).toBeEnabled();
+    expect(field(FOURTH)).toBeEnabled();
+    fireEvent.change(field(CID), { target: { value: "Mine too" } });
+    act(() => store.ask(THIRD, "and here"));
+    const why = "\u2039Trip plan and Budget\u203A are still being answered. Wait for one to finish, or stop one there.";
+    for (const id of [CID, FOURTH]) {
+      expect(field(id)).toBeDisabled();
+      expect(field(id)).toHaveAccessibleDescription(why);
+      expect(inBox(id).getByText("Trip plan and Budget").tagName).toBe("BDI");
+      expect(inBox(id).queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+      expect(inBox(id).getByRole("button", { name: "Send" })).toBeDisabled();
+    }
+    for (const id of [OTHER, THIRD]) {
+      expect(inBox(id).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(inBox(id).queryByText(/still being answered/)).not.toBeInTheDocument();
+    }
+    fireEvent.keyDown(field(CID), { key: "Enter" });
+    expect(calls.map((c) => c.conversationId)).toEqual([OTHER, THIRD]);
+  });
+
+  it("a Stop in one running conversation stops only it, and the other inputs are on again", () => {
+    const { store } = setup({ answeringMax: 2 }, [CID, OTHER, THIRD]);
+    act(() => {
+      store.ask(OTHER, "elsewhere");
+      store.ask(THIRD, "and here");
+    });
+    expect(field(CID)).toBeDisabled();
+    fireEvent.click(inBox(THIRD).getByRole("button", { name: "Stop" }));
+    expect(store.getSnapshot().runningIds).toEqual([OTHER]);
+    expect(field(CID)).toBeEnabled();
+    expect(field(THIRD)).toBeEnabled();
+    expect(inBox(OTHER).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+  });
+
+  it("the names are listed in the order asked, in the page's language, a missing title falling back to the question", async () => {
+    const { store, queryClient } = setup({ answeringMax: 3 });
+    titled(queryClient, OTHER, "Trip plan");
+    titled(queryClient, THIRD, "Budget");
+    act(() => {
+      store.ask(OTHER, "elsewhere");
+      store.ask(THIRD, "and here");
+      store.ask(FOURTH, "what about rent");
+    });
+    expect(box()).toHaveAccessibleDescription(
+      "\u2039Trip plan, Budget, and what about rent\u203A are still being answered. Wait for one to finish, or stop one there.",
+    );
+    await act(async () => i18n.changeLanguage("zh-TW"));
+    const names = new Intl.ListFormat("zh-TW", { type: "conjunction" }).format(["Trip plan", "Budget", "what about rent"]);
+    expect(screen.getByRole("textbox")).toHaveAccessibleDescription(`〈${names}〉還在回答，請等其中一條結束或到那裡停止。`);
+  });
+
+  it("at limit 1 the server's refusal names the running conversation with the same sentence as the local one", async () => {
+    const { calls } = setup({ answeringMax: 1 });
+    type("Q");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await act(async () => calls[0]!.fail(limitFail([{ id: OTHER, title: "Trip plan" }])));
+    expect(screen.getByRole("alert")).toHaveTextContent("\u2039Trip plan\u203A is still being answered. Wait for it to finish, or stop it there.");
+    expect(screen.getByText("Trip plan").tagName).toBe("BDI");
+    expect(screen.queryByText("server text")).not.toBeInTheDocument();
+    expect(box()).toBeEnabled();
+  });
+
+  it("the server's refusal names every conversation it lists; a missing title comes from this tab, and with no name left it says the limit is reached", async () => {
+    const { store, queryClient, calls } = setup({ answeringMax: 3 });
+    titled(queryClient, THIRD, "Budget");
+    type("Q");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await act(async () => calls[0]!.fail(limitFail([{ id: OTHER, title: "Trip plan" }, { id: THIRD, title: null }])));
+    expect(screen.getByRole("alert")).toHaveTextContent("\u2039Trip plan and Budget\u203A are still being answered. Wait for one to finish, or stop one there.");
+
+    act(() => store.ask(FOURTH, "what about rent"));
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await act(async () => calls[2]!.fail(limitFail([{ id: FOURTH, title: null }])));
+    expect(screen.getByRole("alert")).toHaveTextContent("\u2039what about rent\u203A is still being answered. Wait for it to finish, or stop it there.");
+
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await act(async () => calls[3]!.fail(limitFail([{ id: "55555555-5555-4555-8555-555555555555", title: null }])));
+    expect(screen.getByRole("alert")).toHaveTextContent("Too many of your conversations are being answered at once. Wait for one to finish, or stop one.");
+  });
+
+  it("a question starting or ending in another conversation leaves the focus in this input", async () => {
+    const { store, calls } = setup({ answeringMax: 3 });
+    box().focus();
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(box()).toHaveFocus();
+    await act(async () => calls[0]!.fail(new ChatSendFail(400, "invalid_body", "x")));
+    expect(box()).toHaveFocus();
   });
 });
 
@@ -397,7 +542,7 @@ describe("ChatInput's + menu", () => {
     holder.store = store;
     function Harness() {
       const inputRef = useRef<HTMLTextAreaElement>(null);
-      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
+      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
     }
     const ui = (shown: boolean) => (
       <QueryClientProvider client={queryClient}>

@@ -20,11 +20,11 @@ vi.mock("@/lib/chat-chunk", () => ({
 const C1 = "11111111-1111-4111-8111-111111111111";
 const C2 = "22222222-2222-4222-8222-222222222222";
 const C3 = "33333333-3333-4333-8333-333333333333";
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 const LIST = "/api/ai/chat/conversations";
 const BATCH = `${LIST}/delete`;
 
-const summary = (id: string, title: string): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString() });
+const summary = (id: string, title: string): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(), unread: false });
 const THREE = [summary(C1, "First"), summary(C2, "Second"), summary(C3, "Third")];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 

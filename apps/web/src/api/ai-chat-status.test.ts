@@ -14,7 +14,7 @@ function wrapperFor(queryClient: QueryClient) {
   return ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: queryClient }, children);
 }
 
-const STATUS: ChatStatusDto = { enabled: true, available: false, reason: "not_checked", questionMaxChars: 4000 };
+const STATUS: ChatStatusDto = { enabled: true, available: false, reason: "not_checked", questionMaxChars: 4000, answeringMax: 3 };
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -14,11 +14,11 @@ const NOTE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const C1 = "11111111-1111-4111-8111-111111111111";
 const C3 = "33333333-3333-4333-8333-333333333333";
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
 const READING_SENTENCE = "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin.";
 
-const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 3_600_000).toISOString() });
+const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 3_600_000).toISOString(), unread: false });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;

@@ -199,7 +199,7 @@ describe("HomeAsk: uploading a file from +", () => {
     expect(posts(CONVERSATIONS)).toEqual([{ url: CONVERSATIONS, method: "POST", body: {} }]);
     expect(posts(REFS)).toEqual([{ url: REFS, method: "POST", body: { targets: [{ kind: "item", itemId: fileItem.id }] } }]);
     expect(draftOf(holder)).toBe("What is in it?");
-    expect((holder.store as ChatStore).getSnapshot().running).toBeNull();
+    expect((holder.store as ChatStore).getSnapshot().runningIds).toEqual([]);
     expect(calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([CONVERSATIONS, REFS]);
     expect(field()).toHaveValue("");
     expect(screen.queryByRole("progressbar")).toBeNull();

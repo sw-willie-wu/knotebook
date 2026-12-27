@@ -22,7 +22,7 @@ const USER: UserDto = {
   autoVersions: true,
   avatar: null,
 };
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -38,7 +38,7 @@ function stubFetch() {
       if (url === "/api/notes" && method === "GET") return json([]);
       if (url === "/api/ai/chat/status") return json(ON);
       if (url === "/api/ai/chat/conversations" && method === "GET") {
-        return json({ conversations: [{ id: CID, title: "Weekly plan", updatedAt: new Date().toISOString() }] });
+        return json({ conversations: [{ id: CID, title: "Weekly plan", updatedAt: new Date().toISOString(), unread: false }] });
       }
       return json({ error: { code: "not_found", message: "not stubbed" } }, 404);
     }),

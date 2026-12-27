@@ -4,9 +4,9 @@ import { LINK_URL_MAX } from "./references.js";
 import { SITE_LIMIT_KEYS, SITE_LIMITS, siteLimitDef, siteLimitStep, type SiteLimitDef } from "./site-limits.js";
 
 describe("site limits registry", () => {
-  it("45 entries, in the same order as SITE_LIMIT_KEYS", () => {
+  it("46 entries, in the same order as SITE_LIMIT_KEYS", () => {
     expect(SITE_LIMIT_KEYS).toEqual(Object.keys(SITE_LIMITS));
-    expect(SITE_LIMIT_KEYS).toHaveLength(45);
+    expect(SITE_LIMIT_KEYS).toHaveLength(46);
   });
 
   it("every default is within range and aligned to the step", () => {
@@ -95,6 +95,7 @@ describe("site limits registry", () => {
     aiChatStepTextChars: { type: "int", unit: "count", default: 40_000, min: 4_000, max: 40_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
     aiChatResponseBytes: { type: "int", unit: "bytes", default: 16_777_216, min: 4_194_304, max: 67_108_864, category: "aiChatModel", input: { unit: "mib", step: 1 } },
     aiChatHistoryChars: { type: "int", unit: "count", default: 12_000, min: 8_000, max: 200_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
+    aiChatAnsweringPerUser: { type: "int", unit: "count", default: 3, min: 1, max: 5, category: "aiChatModel", input: { unit: "count", step: 1 } },
     aiChatMaxToolCalls: { type: "int", unit: "count", default: 24, min: 2, max: 120, category: "aiChatReading", input: { unit: "count", step: 1 } },
     aiChatToolResultChars: { type: "int", unit: "count", default: 40_000, min: 16_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
     aiChatListChars: { type: "int", unit: "count", default: 8_000, min: 8_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },

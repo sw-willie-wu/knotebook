@@ -14,6 +14,7 @@ import {
   fetchConversation,
   fetchConversationReferences,
   fetchConversations,
+  markConversationRead,
   removeConversationReference,
   renameConversation,
   streamChatQuestion,
@@ -96,7 +97,7 @@ afterEach(() => {
 
 describe("chat REST functions", () => {
   it("fetchConversations: GET the list and return its items", async () => {
-    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z", unread: false }];
     const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
     await expect(fetchConversations()).resolves.toEqual(list);
     expect(call(fetchMock)).toMatchObject({ url: "/api/ai/chat/conversations", method: "GET", body: undefined });
@@ -152,6 +153,18 @@ describe("chat REST functions", () => {
   it("deleteConversations: a refusal becomes ApiFail with its code", async () => {
     stubFetch(() => jsonResponse(429, { error: { code: "too_many_requests", message: "slow" } }));
     await expect(deleteConversations([CID])).rejects.toMatchObject({ status: 429, code: "too_many_requests" });
+  });
+
+  it("markConversationRead: POST message_id as JSON to the read route, id encoded; a 204 resolves with nothing, a 404 rejects", async () => {
+    const fetchMock = stubFetch((url) => (url.includes("a%2Fb") ? jsonResponse(404, { error: { code: "not_found", message: "No conversation with that id." } }) : jsonResponse(204)));
+    await expect(markConversationRead(CID, NOTE)).resolves.toBeUndefined();
+    const c = call(fetchMock);
+    expect(c).toMatchObject({ url: `/api/ai/chat/conversations/${CID}/read`, method: "POST", body: { message_id: NOTE } });
+    expect(c.headers.get("Content-Type")).toBe("application/json");
+    const gone = await markConversationRead("a/b", NOTE).catch((e: unknown) => e);
+    expect(call(fetchMock, 1).url).toBe("/api/ai/chat/conversations/a%2Fb/read");
+    expect(gone).toBeInstanceOf(ApiFail);
+    expect(gone).toMatchObject({ status: 404, code: "not_found" });
   });
 
   it("renameConversation: PATCH the title as JSON, id encoded, and return the stored title", async () => {
@@ -306,7 +319,7 @@ describe("chat query and mutation hooks", () => {
   });
 
   it("a note's list is stored under a key that carries the user id and the note id, and asks for that note", async () => {
-    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z", unread: false }];
     const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
     const queryClient = client();
     const { result } = renderHook(() => useNoteConversationsQuery("u1", NOTE), { wrapper: wrapperFor(queryClient) });
@@ -409,6 +422,39 @@ describe("streamChatQuestion: before the stream", () => {
       const err = await streamChatQuestion({ conversationId: CID, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }).catch((e: unknown) => e);
       expect(err).toMatchObject({ code: "ai_chat_unavailable" });
       expect((err as ChatSendFail).reason).toBeUndefined();
+    }
+  });
+
+  it("409 chat_answering_limit keeps the conversations being answered from inside the error object, and drops malformed ones (#738)", async () => {
+    const OTHER = "33333333-3333-4333-8333-333333333333";
+    stubFetch(() =>
+      jsonResponse(409, {
+        error: {
+          code: "chat_answering_limit",
+          message: "x",
+          answering: [{ id: CID, title: "Trip plan" }, { id: OTHER, title: null }, { id: 7, title: "x" }, { id: NOTE, title: 3 }, "x", null],
+        },
+      }),
+    );
+    const err = await streamChatQuestion({ conversationId: NOTE, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChatSendFail);
+    expect(err).toMatchObject({ status: 409, code: "chat_answering_limit" });
+    expect((err as ChatSendFail).answering).toEqual([
+      { id: CID, title: "Trip plan" },
+      { id: OTHER, title: null },
+    ]);
+  });
+
+  it("a list outside the error object, one that isn't a list, or one on another code is not taken", async () => {
+    for (const [status, body] of [
+      [409, { error: { code: "chat_answering_limit", message: "x" }, answering: [{ id: CID, title: "T" }] }],
+      [409, { error: { code: "chat_answering_limit", message: "x", answering: { id: CID, title: "T" } } }],
+      [409, { error: { code: "chat_busy", message: "x", answering: [{ id: CID, title: "T" }] } }],
+    ] as const) {
+      stubFetch(() => jsonResponse(status, body));
+      const err = await streamChatQuestion({ conversationId: NOTE, question: "Q?", signal: new AbortController().signal, onEvent: () => undefined }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ChatSendFail);
+      expect((err as ChatSendFail).answering).toBeUndefined();
     }
   });
 

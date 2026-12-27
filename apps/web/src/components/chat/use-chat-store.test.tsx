@@ -72,7 +72,7 @@ describe("useChatStore", () => {
       latest!.store.setDraft(CID, "Next");
       latest!.store.ask(CID, "Q");
     });
-    const running = latest!.snapshot.running;
+    const running = latest!.snapshot.runningById[CID];
     expect(running?.question).toBe("Q");
     first.unmount();
 
@@ -82,7 +82,8 @@ describe("useChatStore", () => {
         <Probe />
       </Providers>,
     );
-    expect(latest!.snapshot.running).toBe(running);
+    expect(latest!.snapshot.runningById[CID]).toBe(running);
+    expect(latest!.snapshot.runningIds).toEqual([CID]);
     expect(latest!.snapshot.drafts[CID]).toBe("Next");
     expect(signals).toHaveLength(1);
     expect(signals[0]!.aborted).toBe(false);
@@ -127,7 +128,7 @@ describe("useChatStore", () => {
     );
     expect(latest!.store).not.toBe(storeA);
     expect(holderB.store).toBe(latest!.store);
-    expect(latest!.snapshot).toEqual({ running: null, runs: {}, drafts: {}, sendError: {} });
+    expect(latest!.snapshot).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} });
   });
 
   it("without a provider there is no user, so no store is made", () => {

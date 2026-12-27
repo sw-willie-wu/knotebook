@@ -78,8 +78,8 @@ const NOTES: Record<string, NoteDto> = { [NOTE_A]: noteDto(NOTE_A, "My Note", "m
 const PATH_A = "/n/alice/my-note";
 const PATH_B = "/n/alice/other-note";
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 const STATUS = "/api/ai/chat/status";
 const CONVERSATIONS = "/api/ai/chat/conversations";
 
@@ -130,7 +130,7 @@ function stubServer() {
         if (statusGate) await statusGate;
         return statusFails ? json({ error: { code: "internal", message: "Internal" } }, 500) : json(status);
       }
-      if (url === `${CONVERSATIONS}?note=${NOTE_A}`) return json({ conversations: [{ id: C1, title: "Trip", updatedAt: new Date().toISOString() }] });
+      if (url === `${CONVERSATIONS}?note=${NOTE_A}`) return json({ conversations: [{ id: C1, title: "Trip", updatedAt: new Date().toISOString(), unread: false }] });
       if (url.startsWith(`${CONVERSATIONS}?note=`)) return json({ conversations: [] });
       if (url === "/api/ai/chat/questions" && method === "POST") return openStream(init);
       for (const id of Object.keys(conversations)) {

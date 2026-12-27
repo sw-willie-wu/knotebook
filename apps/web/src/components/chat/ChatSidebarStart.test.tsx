@@ -12,10 +12,10 @@ import { ChatFooterButton, ChatNewConversationFab } from "./ChatSidebarStart";
 const mocks = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock("./start-conversation", () => ({ createAndOpenConversation: mocks.create }));
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000 };
-const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
+const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;
@@ -133,10 +133,10 @@ describe("ChatFooterButton", () => {
   });
 
   it("a failure shows the message it came with, as given", async () => {
-    mocks.create.mockResolvedValue({ ok: false, code: "chat_busy", message: "A new conversation is still being started. Try again in a moment." });
+    mocks.create.mockResolvedValue({ ok: false, code: "conversation_limit", message: "You have as many conversations as you can keep." });
     renderButton();
     fireEvent.click(button());
-    expect(await screen.findByText("A new conversation is still being started. Try again in a moment.")).toBeInTheDocument();
+    expect(await screen.findByText("You have as many conversations as you can keep.")).toBeInTheDocument();
     expect(button()).toBeEnabled();
   });
 

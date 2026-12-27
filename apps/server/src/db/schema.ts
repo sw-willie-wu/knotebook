@@ -926,6 +926,7 @@ export const aiConversations = pgTable("ai_conversations", {
   title: text("title"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  unread: boolean("unread").notNull().default(false),
 }, t => [
   index("ai_conversations_user_updated_idx").on(t.userId, t.updatedAt.desc()),
   index("ai_conversations_updated_idx").on(t.updatedAt),

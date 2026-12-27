@@ -38,7 +38,7 @@ const deferred = <T,>() => {
   const promise = new Promise<T>((r) => (resolve = r));
   return { promise, resolve };
 };
-const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 60_000).toISOString() });
+const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 60_000).toISOString(), unread: false });
 const conversation = (id: string, title: string | null): ChatConversationDto => ({ id, title, messages: [] });
 const noteRef = (noteId: string): NoteReferenceDto => ({ id: `r-${noteId}`, kind: "note", accessible: true, noteId, title: "T", path: `/notes/${noteId}` });
 
@@ -58,7 +58,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   calls = [];
   override = () => undefined;
-  status = { enabled: true, available: true, questionMaxChars: 4000 };
+  status = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
   titles = { [C1]: "First", [C2]: "Second", [C3]: null };
   references = { [C1]: [noteRef(NOTE)], [C2]: [noteRef(NOTE)], [C3]: [noteRef(NOTE)] };
   vi.stubGlobal(
@@ -224,7 +224,8 @@ describe("ChatNotePanel: list and conversation", () => {
     expect(count("GET", STATUS)).toBe(1);
   });
 
-  it("picking a row while another conversation is answering moves focus to the message list", async () => {
+  it("picking a row while the conversations being answered elsewhere reach the limit moves focus to the message list", async () => {
+    status = { ...status, answeringMax: 1 };
     const v = setup();
     act(() => v.store.ask(C2, "Still going"));
     fireEvent.click(await row(/First/));
@@ -459,7 +460,7 @@ describe("ChatNotePanel: a conversation that is not there", () => {
 
 describe("ChatNotePanel: status", () => {
   it("without the note editing service shows only that sentence and asks for no list, content or references", async () => {
-    status = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000 };
+    status = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
     setup({ initial: C1 });
     expect(await screen.findByText(/runs without the note editing service/)).toBeInTheDocument();
     await act(async () => {});
@@ -573,7 +574,7 @@ describe("ChatNotePanel: layout and running questions", () => {
     v.rerenderNote(OTHER_NOTE);
     v.unmount();
     expect(v.signals[0]!.aborted).toBe(false);
-    expect(v.store.getSnapshot().running?.conversationId).toBe(C1);
+    expect(v.store.getSnapshot().runningIds).toEqual([C1]);
   });
 });
 

@@ -15,9 +15,9 @@ import HomePage from "./HomePage";
 const mocks = vi.hoisted(() => ({ create: vi.fn(), load: vi.fn() }));
 vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: mocks.load, prefetchChatChunk: () => undefined }));
 
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;

@@ -108,6 +108,13 @@ describe("sentences that name a title", () => {
       expect([key, String(get(bundle, key)).match(/{{\w+}}/g)]).toEqual([key, ["{{title}}"]]);
     }
   });
+
+  it.each([
+    ["en", chatEn],
+    ["zh-TW", chatZhTW],
+  ] as const)("%s: the sentence that names several conversations has exactly one titles slot", (_name, bundle) => {
+    expect(String(get(bundle, "chat.input.atLimit")).match(/{{\w+}}/g)).toEqual(["{{titles}}"]);
+  });
 });
 
 describe("chat copy written in the design, word for word", () => {
@@ -115,11 +122,13 @@ describe("chat copy written in the design, word for word", () => {
     "chat.sidebar.newChat": "新對話",
     "chat.sidebar.untitled": "新對話",
     "chat.sidebar.empty": "還沒有對話。按上方的新對話，或在筆記旁的對話按鈕開一條。",
+    "chat.sidebar.unread": "有新回答",
     "chat.page.notFound": "找不到這條對話",
     "chat.page.off": "這個站台沒有開啟 AI 對話",
     "chat.page.referencesToggle": "參考資料（{{count}}）",
     "chat.page.empty": "問我任何你讀得到的筆記，或先在參考資料加入要我整理的筆記。回答附出處連結；我不會修改任何筆記。",
     "chat.input.stop": "停止",
+    "chat.input.atLimit": "〈{{titles}}〉還在回答，請等其中一條結束或到那裡停止。",
     "chat.reason.no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",
     "chat.reason.anthropic_only": "對話功能目前只支援 OpenAI 相容的模型服務，這個站台設定的模型不是這一類，請洽站台管理員。",
     "chat.reason.not_checked": "這個站台的模型還沒通過對話能力檢查，請洽站台管理員。",
@@ -178,6 +187,8 @@ describe("chat copy written in the design, word for word", () => {
     "chat.panel.backToList": "回到清單",
   };
   const EN: Record<string, string> = {
+    "chat.sidebar.unread": "New answer",
+    "chat.input.atLimit": "‹{{titles}}› are still being answered. Wait for one to finish, or stop one there.",
     "chat.page.empty":
       "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I don't change any note.",
     "chat.reason.no_model": "AI isn't set up on this site. Ask the site admin.",

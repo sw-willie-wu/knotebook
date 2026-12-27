@@ -15,13 +15,16 @@ const uploadLibraryFile = vi.hoisted(() => vi.fn());
 vi.mock("@/api/space-items", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/api/space-items")>()), uploadLibraryFile }));
 
 const CID = "33333333-3333-4333-8333-333333333333";
+const CID2 = "44444444-4444-4444-8444-444444444444";
 const CHAT_FLAG = "knotebook:chunk-reload:chat";
-const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
-const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000 };
-const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000 };
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[];
+/** Ids for the next creates, in order; CID once they run out. */
+let createdIds: string[];
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -34,7 +37,7 @@ function stubServer() {
       calls.push({ url, method, body: init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as unknown) });
       if (url === "/api/auth/config") return json({ maxUploadBytes: 1_000_000, maxMediaUploadBytes: 1_000_000 });
       if (url === "/api/storage") return json({ quotaBytes: null, usedBytes: 0 });
-      if (method === "POST" && url === "/api/ai/chat/conversations") return json({ id: CID }, 201);
+      if (method === "POST" && url === "/api/ai/chat/conversations") return json({ id: createdIds.shift() ?? CID }, 201);
       // The answer stream: left open, the question stays running.
       if (method === "POST" && url === "/api/ai/chat/questions") return new Promise<Response>(() => {});
       if (method === "GET" && url.startsWith("/api/search?")) return json({ hits: [], nextCursor: null });
@@ -184,6 +187,7 @@ beforeEach(() => {
   vi.resetModules();
   sessionStorage.clear();
   calls = [];
+  createdIds = [];
   uploadLibraryFile.mockReset();
   mocks.load.mockReset();
   mocks.load.mockImplementation(() => chatChunk());
@@ -529,6 +533,41 @@ describe("PhoneAskBar: the raised question box", () => {
     expect(posts("/api/ai/chat/conversations")).toHaveLength(1);
     expect(posts("/api/ai/chat/questions")).toHaveLength(1);
     expect(JSON.stringify(posts("/api/ai/chat/questions")[0]!.body)).toContain("What did we decide on the budget?");
+  });
+
+  it("below the answering limit, a second Send runs alongside the question still being answered, in a conversation of its own (#738)", async () => {
+    createdIds = [CID, CID2];
+    await renderBar();
+    await chunkSettled();
+    await raise();
+    fireEvent.change(field(), { target: { value: "What did we decide on the budget?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(location()).toHaveTextContent(`/chat/${CID}`));
+    act(() => shell.navigate("/"));
+    await raise();
+    fireEvent.change(field(), { target: { value: "Who signed it off?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(location()).toHaveTextContent(`/chat/${CID2}`));
+    expect(posts("/api/ai/chat/conversations")).toHaveLength(2);
+    expect(posts("/api/ai/chat/questions").map((c) => (c.body as { conversation_id: string }).conversation_id)).toEqual([CID, CID2]);
+  });
+
+  it("at the answering limit, Send creates nothing: the text stays, and the line under the box says the limit is reached (#738)", async () => {
+    await renderBar({ status: { ...ON, answeringMax: 1 } });
+    await chunkSettled();
+    await raise();
+    fireEvent.change(field(), { target: { value: "What did we decide on the budget?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(location()).toHaveTextContent(`/chat/${CID}`));
+    act(() => shell.navigate("/"));
+    await raise();
+    fireEvent.change(field(), { target: { value: "Who signed it off?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Too many of your conversations are being answered at once. Wait for one to finish, or stop one.")).toBeInTheDocument();
+    expect(field()).toHaveValue("Who signed it off?");
+    expect(location()).toHaveTextContent(/^\/$/);
+    expect(posts("/api/ai/chat/conversations")).toHaveLength(1);
+    expect(posts("/api/ai/chat/questions")).toHaveLength(1);
   });
 });
 

@@ -15,7 +15,7 @@ import { agentNotificationReads, aiConversationReferences, aiConversations, aiMe
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0068_snapshot.json";
+const SNAPSHOT_FILE = "meta/0069_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -1499,7 +1499,7 @@ describe("0009_api-tokens", () => {
         "truncated_reason", "attempts", "claimed_at", "reextract_requested_at", "extracted_at", "updated_at",
       ],
       space_item_segments: ["item_id", "ord", "kind", "number", "label", "format", "source", "text"],
-      ai_conversations: ["id", "user_id", "title", "created_at", "updated_at"],
+      ai_conversations: ["id", "user_id", "title", "created_at", "updated_at", "unread"],
       ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at"],
       ai_conversation_references: ["id", "conversation_id", "target_note_id", "target_item_id", "added_at"],
     };

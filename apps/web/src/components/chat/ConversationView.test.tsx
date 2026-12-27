@@ -125,7 +125,7 @@ function setup(o: SetupOptions = {}) {
   holder.store = store;
   holder.abortRunning = () => store.abortRunning();
   o.beforeMount?.(store);
-  const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, ...o.status };
+  const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3, ...o.status };
   const conversationView = <ConversationView conversationId={CID} placement={o.placement ?? "page"} status={status} autoFocus={o.autoFocus} />;
   const view = render(
     <MemoryRouter initialEntries={[o.path ?? `/chat/${CID}`]}>
@@ -314,8 +314,13 @@ describe("ConversationView: focus", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
   });
 
-  it("in the panel with autoFocus while another conversation is answering the focus goes to the message list", () => {
-    setup({ placement: "panel", autoFocus: true, beforeMount: (store) => store.ask("77777777-7777-4777-8777-777777777777", "Elsewhere") });
+  it("in the panel with autoFocus while the conversations being answered elsewhere reach the limit the focus goes to the message list", () => {
+    setup({
+      placement: "panel",
+      autoFocus: true,
+      status: { answeringMax: 1 },
+      beforeMount: (store) => store.ask("77777777-7777-4777-8777-777777777777", "Elsewhere"),
+    });
     expect(box()).toBeDisabled();
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
@@ -343,7 +348,7 @@ describe("ConversationView: the text not sent yet", () => {
       <MemoryRouter>
         <QueryClientProvider client={v.queryClient}>
           <ChatHolderContext.Provider value={holder}>
-            <ConversationView conversationId={CID} placement="page" status={{ enabled: true, available: true, questionMaxChars: 4000 }} />
+            <ConversationView conversationId={CID} placement="page" status={{ enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 }} />
           </ChatHolderContext.Provider>
         </QueryClientProvider>
       </MemoryRouter>,
@@ -640,7 +645,7 @@ describe("ConversationView's + menu", () => {
     const holder = createChatHolder(USER);
     const store = createChatStore({ userId: USER, queryClient, stream: vi.fn(), fetchConversation: vi.fn(), sleep: () => Promise.resolve() });
     holder.store = store;
-    const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000 };
+    const status: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
     const ui = (conversationId: string) => (
       <MemoryRouter>
         <QueryClientProvider client={queryClient}>
