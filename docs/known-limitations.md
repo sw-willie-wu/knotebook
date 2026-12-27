@@ -905,7 +905,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [In the browser the note size limit is only a soft check, and a note can end up somewhat over it.](./known-limitations/limits.md)
 - [A note over its size limit can still grow a little through MCP, the API and bulk transfer.](./known-limitations/limits.md)
 - [The note size limit counts the note's stored state, not its text.](./known-limitations/limits.md)
-- [A tab that is already open can check uploads and note size against an old limit.](./known-limitations/limits.md)
+- [A tab that is already open can check note size against an old limit.](./known-limitations/limits.md)
 - [Changes to the site limits are not passed on between server instances.](./known-limitations/limits.md)
 - [Lowering a rate limit, or raising it again, doesn't reset anyone's count.](./known-limitations/limits.md)
 - [Changing the memory per parse worker replaces every worker.](./known-limitations/limits.md)
