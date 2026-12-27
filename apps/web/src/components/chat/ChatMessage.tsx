@@ -1,7 +1,7 @@
 import { memo, useCallback, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus } from "@knotebook/shared";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -9,6 +9,7 @@ import { isPlainLeftClick, useWikilinkActivate, type WikilinkClickTarget } from 
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { copyText } from "@/lib/clipboard";
 import { sameNoteId } from "@/lib/note-id";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import type { OpenChatState } from "@/lib/note-page-controls";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatText } from "./ChatText";
@@ -40,7 +41,7 @@ interface ChatAnswerProps {
  * note's canonical URL and remount the editor and the panel beside it.
  */
 function useNoteLinks(linkState: OpenChatState | undefined) {
-  const navigate = useNavigate();
+  const { open, link } = useNoteNavigation();
   const activate = useWikilinkActivate();
   const { currentNoteId } = useContext(BlockAnchorContext);
   const currentNoteTarget = useCallback(
@@ -56,9 +57,9 @@ function useNoteLinks(linkState: OpenChatState | undefined) {
     (href: string) => {
       const target = currentNoteTarget(href);
       if (target !== null) activate(target);
-      else void navigate(href, { state: linkState });
+      else open({ href, state: linkState });
     },
-    [activate, currentNoteTarget, linkState, navigate],
+    [activate, currentNoteTarget, linkState, open],
   );
   const onSourceClick = useCallback(
     (event: MouseEvent<HTMLAnchorElement>, href: string) => {
@@ -70,7 +71,7 @@ function useNoteLinks(linkState: OpenChatState | undefined) {
     },
     [activate, currentNoteTarget],
   );
-  return { onNavigate: linkState === undefined && currentNoteId === null ? undefined : openLink, onSourceClick };
+  return { onNavigate: linkState === undefined && currentNoteId === null ? undefined : openLink, onSourceClick, link };
 }
 
 function sourceTitle(title: string, t: TFunction): string {
@@ -83,7 +84,7 @@ const NO_TITLES: ReadonlyMap<string, string> = new Map();
 export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, streaming, steps, linkState }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const { onNavigate, onSourceClick } = useNoteLinks(linkState);
+  const { onNavigate, onSourceClick, link } = useNoteLinks(linkState);
   const hasText = text.trim() !== "";
   const tree = useAnswerTree(text, streaming);
   // While an answer streams, the caller passes a new empty list on every delta: a shared empty map keeps the blocks' memo working.
@@ -137,9 +138,18 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
             <ul className="mt-1 space-y-0.5">
               {sources.map((source, i) => {
                 const href = wikilinkHref(source.noteId, "");
+                const noteLink = link({ href, noteId: source.noteId, state: linkState });
                 return (
                   <li key={`${source.noteId}:${i}`}>
-                    <Link to={href} state={linkState} onClick={(e) => onSourceClick(e, href)} className="underline underline-offset-2">
+                    <Link
+                      to={noteLink.to}
+                      state={noteLink.state}
+                      onClick={(e) => {
+                        onSourceClick(e, href);
+                        if (!e.defaultPrevented) noteLink.onClick(e);
+                      }}
+                      className="underline underline-offset-2"
+                    >
                       <bdi>{sourceTitle(source.title, t)}</bdi>
                     </Link>
                   </li>

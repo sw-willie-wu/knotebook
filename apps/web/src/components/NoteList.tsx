@@ -1,6 +1,7 @@
 import { lazy, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement, type ReactNode, type RefObject, type SVGProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import { canonicalNotePath, type FavoriteDto, type FolderDto, type FolderSpaceDto, type GroupDto, type NoteDto, type NoteTagDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import { useFavoriteLookup } from "@/api/favorites";
@@ -109,12 +110,14 @@ function FavoriteMarker() {
 
 /** Static card and drawer each render a NoteList, so a row can exist twice in the DOM: tests must scope with `within(...)`. DOM order equals visual order; the star's hover reveal relies on the `group/noterow` class on the `li`. */
 function NoteRow({ note, variant, location, favorite, favoritePending }: NoteRowProps) {
+  const { link } = useNoteNavigation();
   const { t } = useTranslation();
   const { activeNoteId, setActiveNoteId } = useActiveNote();
   // #122: active comes from context note.id (see `lib/active-note.tsx`), not route params: slug is recomputed from the title and the URL changes after the save returns.
   const active = activeNoteId === note.id;
   const tags = note.tags ?? EMPTY_TAGS;
   const hasDots = tags.length > 0;
+  const noteLink = link({ href: canonicalNotePath(note), noteId: note.id });
   return (
     <li
       data-node-kind="note"
@@ -132,10 +135,12 @@ function NoteRow({ note, variant, location, favorite, favoritePending }: NoteRow
     >
       {/* `<Link>` + computed active, not `<NavLink>`: NavLink matches location, which fails for non-canonical URLs (old `/notes/:ref`, prev_slug). Since #179 location matches the address bar, but id is still the only stable criterion. */}
       <Link
-        to={canonicalNotePath(note)}
+        // The compare view stays open when another note is picked, and the note open beside the first is focused instead of opened again.
+        to={noteLink.to}
         onClick={(event) => {
+          noteLink.onClick(event);
           // Optimistic set only for a plain left-click: modified clicks open a new tab and would leave the highlight on a note that did not open. Middle-click fires auxclick, not click, so it never reaches here; alt+click (download) is a known gap.
-          if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+          if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.defaultPrevented) {
             setActiveNoteId(note.id);
           }
         }}

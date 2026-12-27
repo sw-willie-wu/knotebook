@@ -99,7 +99,7 @@ function NotePageStandIn({ withShare }: { withShare: boolean }) {
         <BackToListButton />
         <SidebarDrawerButton />
         {withShare && <ShareDialog note={NOTE} />}
-        <NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />
+        <NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />
       </header>
       <CornerStack />
       {/* Round button at the bottom of the phone note screen (the note page mounts it only on phones, as NotePage does). */}

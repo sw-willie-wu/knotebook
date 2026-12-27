@@ -424,6 +424,25 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A link to a note with no text of its own is searchable under the text it was made with, not under the note's current title.](./known-limitations/search.md)
 - [Sections with a duplicated or malformed block id aren't searchable, and neither is any body text of a note with a top-level block whose id isn't a non-empty string.](./known-limitations/search.md)
 
+## Compare view
+
+[Compare view](./known-limitations/compare-view.md): two notes open together, side by side or one above the other.
+
+- [When the two notes are one above the other and one of them is at or near its smallest height, the `/` menu and the note-link menu show only a row or two at a time.](./known-limitations/compare-view.md)
+- [Swapping the notes, or closing the first one, opens them again: their scroll positions and undo history aren't kept.](./known-limitations/compare-view.md)
+- [A panel open while the compare view opens or closes, or while it moves with its note, starts again at the top of its list.](./known-limitations/compare-view.md)
+- [An unsent comment moves with its note only while the comments panel is open.](./known-limitations/compare-view.md)
+- [Moving the chat panel stops the uploads still running from it.](./known-limitations/compare-view.md)
+- [In a window too low for two notes, only the first note shows, and screen readers aren't told.](./known-limitations/compare-view.md)
+- [The two notes' close buttons have the same name.](./known-limitations/compare-view.md)
+- [The second note's section isn't kept in the address.](./known-limitations/compare-view.md)
+- [The second note can't be presented beside the first.](./known-limitations/compare-view.md)
+- [A note link in a knowledge info field, written as an `/n/…` or `/g/…` address and followed from the second note, opens that note by itself.](./known-limitations/compare-view.md)
+- [A second note that doesn't exist, or that you can't read, shows as loading for a few seconds before the message.](./known-limitations/compare-view.md)
+- [With sync scrolling on, a note that scrolls by itself moves the other one too.](./known-limitations/compare-view.md)
+- [With other people in a narrow note, its ✕ can be cut off.](./known-limitations/compare-view.md)
+- [The compare view isn't offered on a phone.](./known-limitations/compare-view.md)
+
 ## The web app
 
 [The web app](./known-limitations/web-app.md): panels, the sidebar, window widths, reloading after a deploy and the installed app.

@@ -1,7 +1,7 @@
 import "@/i18n/references-strings";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { focusCornerBubble } from "@/components/corner-stack-state";
+import { useFocusCornerBubble } from "@/components/corner-stack-state";
 import { ChangeLog } from "@/components/ui/icons-extra";
 import { useReferences } from "@/lib/references-context";
 import { ReferenceLog } from "./ReferenceLog";
@@ -13,6 +13,7 @@ export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { wid
   const { t } = useTranslation();
   const { view, showLog, showList } = useReferences();
   const owner = useNoteReferencesOwner();
+  const focusBubble = useFocusCornerBubble();
   const logButtonRef = useRef<HTMLButtonElement>(null);
   const backToList = () => {
     showList();
@@ -25,7 +26,7 @@ export function ReferencesPanel({ width, onWidthChange, ...contentProps }: { wid
       onWidthChange={onWidthChange}
       subtitle={t("references.removeOnlyHint")}
       // As with Esc, the bubble takes the focus the ✕ had.
-      focusAfterClose={() => focusCornerBubble("references-bubble")}
+      focusAfterClose={() => focusBubble("references-bubble")}
       headerActions={
         <button
           ref={logButtonRef}

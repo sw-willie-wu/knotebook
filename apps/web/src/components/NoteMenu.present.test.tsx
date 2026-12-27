@@ -6,7 +6,8 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { CollabState } from "@/collab/connection";
 import type { NoteDto } from "@knotebook/shared";
 import i18n from "@/i18n";
-import { NotePageControlsContext } from "@/lib/note-page-controls";
+import { OpenNotePagesContext } from "@/lib/note-page-bridge";
+import { openNotePage } from "@/test/open-note-page";
 import { SidebarDrawerContext } from "@/lib/sidebar-drawer";
 import { OWNER_PERMS, VIEWER_PERMS } from "@/test/fixtures";
 import { installFakeFullscreen, type FakeFullscreen } from "@/test/fake-fullscreen";
@@ -80,7 +81,7 @@ describe("more menu - Presentation mode", () => {
   });
 
   it("header: current pathname + ?present, hash cleared, push, state has only the flag; requestFullscreen happens before navigate", async () => {
-    renderWith(<NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />);
+    renderWith(<NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />);
     await choosePresent(screen.getByRole("button", { name: "More" }));
     await waitFor(() => expect(screen.getByTestId("loc").textContent).toBe('/notes/my-note?present|{"knotebookPresentPushed":true}'));
     expect(nav.fn).toHaveBeenCalledWith({ pathname: "/notes/my-note", search: "?present", hash: "" }, { state: { knotebookPresentPushed: true } });
@@ -89,7 +90,7 @@ describe("more menu - Presentation mode", () => {
   });
 
   it("the menu item comes after Copy link (default position) and has a Presentation icon", async () => {
-    renderWith(<NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />);
+    renderWith(<NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />);
     fireEvent.pointerDown(screen.getByRole("button", { name: "More" }), { button: 0 });
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     expect(items.indexOf("Present")).toBe(items.indexOf("Copy link") + 1);
@@ -97,7 +98,7 @@ describe("more menu - Presentation mode", () => {
   });
 
   it("viewer role also has Presentation mode and can enter it", async () => {
-    renderWith(<NoteMenu note={VIEWER_NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onOpenEdits={() => {}} />);
+    renderWith(<NoteMenu note={VIEWER_NOTE} state={{ phase: "connected", role: "viewer" }} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />);
     await choosePresent(screen.getByRole("button", { name: "More" }));
     await waitFor(() => expect(screen.getByTestId("loc").textContent).toMatch(/^\/notes\/my-note\?present\|/));
   });
@@ -105,9 +106,9 @@ describe("more menu - Presentation mode", () => {
   it("sidebar, the open note: same as the header (flag), the drawer is closed first", async () => {
     const leavingRef = { current: false };
     const { setOpen } = renderWith(
-      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef, openEdits: () => {}, openReferences: () => {} }}>
+      <OpenNotePagesContext.Provider value={[openNotePage({ noteId: NOTE.id, state: CONNECTED, leavingRef })]}>
         <SidebarNoteMenu note={NOTE} />
-      </NotePageControlsContext.Provider>,
+      </OpenNotePagesContext.Provider>,
     );
     await choosePresent(screen.getByRole("button", { name: "Note actions for My Note" }));
     await waitFor(() => expect(screen.getByTestId("loc").textContent).toBe('/notes/my-note?present|{"knotebookPresentPushed":true}'));
@@ -116,9 +117,9 @@ describe("more menu - Presentation mode", () => {
 
   it("sidebar, another note (viewer): that note's canonical + ?present, push, no flag; the drawer is closed first", async () => {
     const { setOpen } = renderWith(
-      <NotePageControlsContext.Provider value={{ noteId: NOTE.id, state: CONNECTED, leavingRef: { current: false }, openEdits: () => {}, openReferences: () => {} }}>
+      <OpenNotePagesContext.Provider value={[openNotePage({ noteId: NOTE.id, state: CONNECTED })]}>
         <SidebarNoteMenu note={OTHER} />
-      </NotePageControlsContext.Provider>,
+      </OpenNotePagesContext.Provider>,
     );
     await choosePresent(screen.getByRole("button", { name: "Note actions for Other" }));
     await waitFor(() => expect(screen.getByText("other page")).toBeInTheDocument());
@@ -134,8 +135,20 @@ describe("more menu - Presentation mode", () => {
     expect(fullscreenAt).toBeLessThan(navigateAt);
   });
 
+  it("sidebar, the note open as the second one: presented as the single note (its canonical + ?present, no flag), not in place", async () => {
+    renderWith(
+      <OpenNotePagesContext.Provider value={[openNotePage({ noteId: NOTE.id }), openNotePage({ noteId: OTHER.id, side: "second", state: { phase: "connected", role: "viewer" } })]}>
+        <SidebarNoteMenu note={OTHER} />
+      </OpenNotePagesContext.Provider>,
+    );
+    await choosePresent(screen.getByRole("button", { name: "Note actions for Other" }));
+    await waitFor(() => expect(screen.getByText("other page")).toBeInTheDocument());
+    expect(nav.fn).toHaveBeenCalledWith({ pathname: "/n/tester/other", search: "?present" });
+    expect(screen.getByTestId("loc").textContent).toBe("/n/tester/other?present|null");
+  });
+
   it("ordinary menu close (Esc, Presentation mode not chosen): focus returns to the more menu trigger as usual (onCloseAutoFocus is only blocked on the path into presentation)", async () => {
-    renderWith(<NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onOpenEdits={() => {}} />);
+    renderWith(<NoteMenu note={NOTE} state={CONNECTED} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />);
     const trigger = screen.getByRole("button", { name: "More" });
     fireEvent.pointerDown(trigger, { button: 0 });
     const menu = await screen.findByRole("menu");

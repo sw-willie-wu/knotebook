@@ -6,6 +6,7 @@ import { useKnowledgeMemberNames } from "@/api/knowledge-members";
 import { Button } from "@/components/ui/button";
 import { ROW_ICON_HIT_BORDERED } from "@/components/ui/hit-area";
 import { Pencil } from "@/components/ui/icons";
+import { useNoteNavigation } from "@/lib/note-navigation-context";
 import { cn } from "@/lib/utils";
 import { KnowledgeFieldsContext } from "./fields-context";
 import {
@@ -120,6 +121,7 @@ function Banners({ entry, outdatedAncestor, replacement, showDate, onJump }: Pic
 function CustomValue({ field, value, member }: { field: CustomField; value: string; member: string | undefined }): ReactNode {
   const { t } = useTranslation();
   const { view } = useContext(KnowledgeFieldsContext);
+  const { link } = useNoteNavigation();
   if (value === "") return t("knowledge.notFilled");
   switch (field.type) {
     case "select":
@@ -138,8 +140,9 @@ function CustomValue({ field, value, member }: { field: CustomField; value: stri
           </a>
         );
       }
-      return href.startsWith("/") ? (
-        <Link to={href} className={cn(LINK_CLASS, "font-normal")}>
+      const noteLink = href.startsWith("/") ? link({ href }) : null;
+      return noteLink !== null ? (
+        <Link to={noteLink.to} onClick={noteLink.onClick} className={cn(LINK_CLASS, "font-normal")}>
           {value}
         </Link>
       ) : (

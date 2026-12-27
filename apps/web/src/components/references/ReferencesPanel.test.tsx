@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "@/i18n";
 import { History } from "@/components/ui/icons";
 import { ReferencesProvider, useReferences, useReferencesController } from "@/lib/references-context";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
 import { REF_NOTE, referencesDto, stubReferencesFetch } from "@/test/reference-fixtures";
+import { PanelOwnerContext } from "@/components/split/panel-owner";
+import { NoteNavigationContext } from "@/lib/note-navigation-context";
 import { ReferencesPanel } from "./ReferencesPanel";
 
 function View() {
@@ -24,11 +27,13 @@ function Host() {
   );
 }
 
-function renderPanel() {
+function renderPanel(placement: PanelPlacementMode = "auto") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <Host />
+      <PanelPlacementContext.Provider value={placement}>
+        <Host />
+      </PanelPlacementContext.Provider>
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByText("host-open"));
@@ -40,6 +45,42 @@ describe("ReferencesPanel", () => {
     stubReferencesFetch(referencesDto(0));
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("in the compare view the header names the note the panel belongs to", async () => {
+    await i18n.changeLanguage("en");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PanelOwnerContext.Provider value="Trip plan">
+          <Host />
+        </PanelOwnerContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("host-open"));
+    const panel = await screen.findByTestId("references-panel");
+    expect(within(panel).getByTestId("panel-owner")).toHaveTextContent("For Trip plan");
+  });
+
+  it("in the compare view, ✕ on the second note's panel puts the focus on the second note's bubble, not the first note's", async () => {
+    await i18n.changeLanguage("en");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <div data-split-side="first">
+          <button type="button" data-testid="references-bubble">first</button>
+        </div>
+        <div data-split-side="second">
+          <button type="button" data-testid="references-bubble">second</button>
+        </div>
+        <NoteNavigationContext.Provider value="second">
+          <Host />
+        </NoteNavigationContext.Provider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("host-open"));
+    fireEvent.click(await screen.findByRole("button", { name: "Close references" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "second" })).toHaveFocus());
+  });
 
   it("zh-TW: the title and the remove-only hint read as specified", async () => {
     await i18n.changeLanguage("zh-TW");
@@ -110,5 +151,26 @@ describe("ReferencesPanel", () => {
     fireEvent.click(screen.getByText("host-open"));
     await screen.findByRole("complementary", { name: "References" });
     expect(input).toHaveFocus();
+  });
+});
+
+describe("ReferencesPanel placement", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    stubLayoutTier("overlay");
+    stubReferencesFetch(referencesDto(0));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("docked at 900 px: the docked literal, none of the floating classes", async () => {
+    renderPanel("docked");
+    const panel = await screen.findByTestId("references-panel");
+    expect(panel).toHaveClass("relative", "z-30", "w-[var(--versions-panel-width)]");
+    expect(panel).not.toHaveClass("absolute", "shadow-lg", "z-20");
+  });
+
+  it("auto at 900 px: still floating", async () => {
+    renderPanel();
+    expect(await screen.findByTestId("references-panel")).toHaveClass("absolute", "z-20", "shadow-lg");
   });
 });

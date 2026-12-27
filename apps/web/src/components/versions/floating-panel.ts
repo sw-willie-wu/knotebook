@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
-import { focusCornerBubble } from "@/components/corner-stack-state";
-import { useIsOverlay } from "@/lib/layout-tiers";
+import { useFocusCornerBubble } from "@/components/corner-stack-state";
+import { usePanelFloats } from "@/lib/panel-placement";
 import { useChatPanel } from "@/lib/chat-panel-context";
 import { useComments } from "@/lib/comments-context";
 import { useReferences } from "@/lib/references-context";
@@ -24,9 +24,10 @@ const KEEP_OPEN = `${PANEL_SLOT}, [data-testid="corner-stack"], [role="menu"], [
  * The panel is non-modal, so a document `pointerdown` (capture) is used, not a backdrop. The returned `onKeyDown` goes on the row container (the panel is under it; React bubbling runs before the window preview-Esc listener).
  */
 export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HTMLElement>) => void } {
-  const overlay = useIsOverlay();
+  const overlay = usePanelFloats();
   const { panelOpen, preview, dialog, close } = useVersions();
   const restoreFocusRef = useRef(false);
+  const focusBubble = useFocusCornerBubble();
 
   useEffect(() => {
     if (!overlay || !panelOpen || preview !== null || dialog !== null) return;
@@ -43,8 +44,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (panelOpen || !restoreFocusRef.current) return;
     restoreFocusRef.current = false;
-    focusCornerBubble("versions-bubble");
-  }, [panelOpen]);
+    focusBubble("versions-bubble");
+  }, [panelOpen, focusBubble]);
 
   const comments = useComments();
   const commentsOpen = comments.panelOpen;
@@ -53,8 +54,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (commentsOpen || !restoreCommentsFocusRef.current) return;
     restoreCommentsFocusRef.current = false;
-    focusCornerBubble("comments-bubble");
-  }, [commentsOpen]);
+    focusBubble("comments-bubble");
+  }, [commentsOpen, focusBubble]);
 
   const references = useReferences();
   const referencesOpen = references.panelOpen;
@@ -63,8 +64,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (referencesOpen || !restoreReferencesFocusRef.current) return;
     restoreReferencesFocusRef.current = false;
-    focusCornerBubble("references-bubble");
-  }, [referencesOpen]);
+    focusBubble("references-bubble");
+  }, [referencesOpen, focusBubble]);
 
   const chat = useChatPanel();
   const chatOpen = chat.panelOpen;
@@ -73,8 +74,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (chatOpen || !restoreChatFocusRef.current) return;
     restoreChatFocusRef.current = false;
-    focusCornerBubble("chat-bubble");
-  }, [chatOpen]);
+    focusBubble("chat-bubble");
+  }, [chatOpen, focusBubble]);
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {

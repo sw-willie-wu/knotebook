@@ -13,7 +13,7 @@ import { useNotes } from "@/api/notes";
 import { isKeyboardOpen, useKeyboardInset } from "@/lib/visual-viewport";
 import { PHONE_BAR_CONTROL_HEIGHT, PHONE_BAR_FRAME, phoneBarBottomPadding } from "./phone-bar";
 import { isTerminal } from "@/collab/connection";
-import { useNotePageControls } from "@/lib/note-page-controls";
+import { findOpenNotePage, leaveOpenPages, useOpenNotePages, type OpenNotePage } from "@/lib/note-page-bridge";
 import {
   copyNotesInOrder,
   deleteTargetsInOrder,
@@ -142,10 +142,10 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
   const folderIndex = useMemo(() => indexFolders(foldersQuery.data ?? []), [foldersQuery.data]);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const controls = useNotePageControls();
-  // Batch hooks may run after unmount or navigation: always read the latest (`?.`; hooks must not throw).
-  const controlsRef = useRef(controls);
-  controlsRef.current = controls;
+  const openPages = useOpenNotePages();
+  // Batch hooks may run after unmount or navigation: always read the latest (hooks must not throw).
+  const openPagesRef = useRef(openPages);
+  openPagesRef.current = openPages;
   const run = useSelectRun(actions);
   // SidebarFooter mounts this component only on non-trash tabs.
   const tab = currentTab as SelectableTab;
@@ -370,21 +370,26 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
   }
 
   function runDelete(items: readonly SelectionTarget[], pre: Eligibility, opener: HTMLElement | null, fromConfirm: boolean): void {
-    const openId = controlsRef.current?.noteId ?? null;
-    const leavingFolder =
-      openId === null
-        ? null
-        : (items.find(
-            (target) =>
-              target.kind === "folder" &&
-              target.folder.space.kind !== "shared" &&
-              liveNotesUnder(folderIndex, target.folder.id, notes, spaceOf).some((note) => note.id === openId),
-          ) ?? null);
-    const isLeaving = (target: SelectionTarget): boolean =>
-      target.kind === "folder" ? target === leavingFolder : openId !== null && target.note.id === openId;
-    // Open note goes last: leavingRef is set only just before sending it, so an earlier failure doesn't gate the page (deleteTargetsInOrder then splits folder and note segments, each order-preserving).
+    const openIds = openPagesRef.current.map((page) => page.noteId);
+    // Per open note, the first selected personal/group folder that holds it.
+    const leavingFolders = new Map<SelectionTarget, string[]>();
+    for (const openId of openIds) {
+      const folder = items.find(
+        (target) =>
+          target.kind === "folder" &&
+          target.folder.space.kind !== "shared" &&
+          liveNotesUnder(folderIndex, target.folder.id, notes, spaceOf).some((note) => note.id === openId),
+      );
+      if (folder) leavingFolders.set(folder, [...(leavingFolders.get(folder) ?? []), openId]);
+    }
+    const openIdsIn = (target: SelectionTarget): readonly string[] =>
+      target.kind === "folder" ? (leavingFolders.get(target) ?? []) : openIds.filter((id) => id === target.note.id);
+    const isLeaving = (target: SelectionTarget): boolean => openIdsIn(target).length > 0;
+    // A page that switched to another note mid-run is not found: its leavingRef now belongs to that note.
+    const stillOpen = (id: string): OpenNotePage | undefined => findOpenNotePage(openPagesRef.current, id);
+    // Open notes go last: each leavingRef is set only just before sending its own target, so an earlier failure doesn't gate the page (deleteTargetsInOrder then splits folder and note segments, each order-preserving).
     // A directly selected note, or a note inside a personal/group folder being deleted (that folder then goes last among folders), counts; removing a shared folder sets nothing (its notes just go back to top level).
-    // Success returns home and Undo returns to the note; no per-note `note.deleted` toast, a batch shows one.
+    // Success leaves the open notes (home once when all of them are gone) and Undo returns to the first; no per-note `note.deleted` toast, a batch shows one.
     const ordered = [...items.filter((target) => !isLeaving(target)), ...items.filter(isLeaving)];
     const hasFolders = items.some(isFolder);
     void runBatch({
@@ -392,28 +397,31 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
       opener,
       fromConfirm,
       execute: async (onProgress) => {
-        let leaveHome = false;
+        const leaveIds = new Set<string>();
         const outcome = await deleteTargetsInOrder(ordered, {
           queryClient,
           onProgress,
           beforeEach: (target) => {
-            const page = controlsRef.current;
-            // Switched to another note within the same NotePage mid-run: leavingRef now belongs to that one, don't set it.
-            if (isLeaving(target) && page?.noteId === openId) page.leavingRef.current = true;
+            for (const id of openIdsIn(target)) {
+              const page = stillOpen(id);
+              if (page) page.leavingRef.current = true;
+            }
           },
           afterFailure: (target) => {
-            const page = controlsRef.current;
-            if (!isLeaving(target) || page?.noteId !== openId) return;
-            if (isTerminal(page.state)) leaveHome = true;
-            else page.leavingRef.current = false;
+            for (const id of openIdsIn(target)) {
+              const page = stillOpen(id);
+              if (!page) continue;
+              if (isTerminal(page.state)) leaveIds.add(id);
+              else page.leavingRef.current = false;
+            }
           },
         });
         const { done, stopped } = outcome;
         const doneNotes = done.flatMap((item) => (item.target.kind === "note" ? [item.target.note] : []));
         // A note item's trashedNoteIds is just itself, already counted in notesDone; only folder items bring more notes.
         const undoIds = done.flatMap((item) => (item.target.kind === "folder" ? item.trashedNoteIds : []));
-        const reopened = done.some((item) => isLeaving(item.target));
-        if (reopened) leaveHome = true;
+        const reopenIds = new Set(done.flatMap((item) => openIdsIn(item.target)));
+        for (const id of reopenIds) leaveIds.add(id);
         const title = selectionResultTitle(
           {
             action: "delete",
@@ -438,7 +446,7 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
             navigate,
             t,
             reopen: false,
-            reopenId: reopened ? openId : null,
+            reopenId: openIds.find((id) => reopenIds.has(id)) ?? null,
             title: halted?.title ?? title,
             description: halted?.description,
             variant: stopped ? "destructive" : "default",
@@ -448,9 +456,10 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
         }
         return {
           stopped,
-          // Don't navigate home if the user moved to another note mid-run (controlsRef is updated via the page's bridge; the noteId no longer matches).
+          // A page the user moved to another note mid-run is not found and stays where it is.
           afterSelection: () => {
-            if (leaveHome && controlsRef.current?.noteId === openId) void navigate("/", { replace: true });
+            const leaving = [...leaveIds].flatMap((id) => stillOpen(id) ?? []);
+            leaveOpenPages(openPagesRef.current, leaving, () => void navigate("/", { replace: true }));
           },
         };
       },

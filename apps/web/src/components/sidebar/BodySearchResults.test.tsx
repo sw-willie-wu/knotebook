@@ -13,7 +13,9 @@ import { indexFolders } from "./folder-index";
 import { onSearchMarkClear } from "@/hooks/search-mark";
 import { takePendingFileTarget, setPendingFileTarget } from "@/components/file-preview/pending-target";
 import { SidebarDrawerContext } from "@/lib/sidebar-drawer";
-import { NotePageControlsContext, type NotePageControls } from "@/lib/note-page-controls";
+import { OpenNotePagesContext, type OpenNotePage } from "@/lib/note-page-bridge";
+import { NoteOpenerHost } from "@/test/note-opener-host";
+import { openNotePage } from "@/test/open-note-page";
 import { BodySearchView } from "./BodySearchResults";
 
 function note(id: string, title: string, over: Partial<NoteDto> = {}): NoteDto {
@@ -39,6 +41,7 @@ function readyState(hits: NoteSearchHitDto[], over: Partial<Extract<BodySearchSt
 
 let lastLocation: { pathname: string; hash: string; state: unknown } = { pathname: "", hash: "", state: null };
 let lastKey = "";
+let lastSearch = "";
 let lastNavType = "";
 function LocationProbe() {
   const loc = useLocation();
@@ -46,6 +49,7 @@ function LocationProbe() {
   useEffect(() => {
     lastLocation = { pathname: loc.pathname, hash: loc.hash, state: loc.state };
     lastKey = loc.key;
+    lastSearch = loc.search;
     lastNavType = navType;
   });
   return null;
@@ -60,9 +64,11 @@ interface ViewOpts {
   titleNotes?: NoteDto[];
   notes?: NoteDto[];
   anchors?: BlockAnchorApi;
+  /** The open note view; by default the note of `anchors`, as the shell's anchors are the first view's. */
+  page?: OpenNotePage;
   wrap?: (n: ReactNode) => ReactNode;
   onStatus?: (s: { count: number; more: boolean } | null) => void;
-  entry?: { pathname: string; hash?: string; state?: unknown };
+  entry?: { pathname: string; search?: string; hash?: string; state?: unknown };
 }
 function renderView(state: BodySearchState, opts: ViewOpts = {}) {
   const view = (
@@ -76,13 +82,16 @@ function renderView(state: BodySearchState, opts: ViewOpts = {}) {
     />
   );
   const anchors = opts.anchors ?? { currentNoteId: null, requestAnchor: vi.fn(), scrollToTop: vi.fn() };
+  const pages = opts.page ? [opts.page] : anchors.currentNoteId === null ? [] : [openNotePage({ noteId: anchors.currentNoteId, anchors })];
   return render(
     <MemoryRouter initialEntries={[opts.entry ?? "/start"]}>
       <ActiveNoteProvider>
         <BlockAnchorContext.Provider value={anchors}>
-          <LocationProbe />
-          <ActiveProbe />
-          {opts.wrap ? opts.wrap(view) : view}
+          <OpenNotePagesContext.Provider value={pages}>
+            <LocationProbe />
+            <ActiveProbe />
+            {opts.wrap ? opts.wrap(view) : view}
+          </OpenNotePagesContext.Provider>
         </BlockAnchorContext.Provider>
       </ActiveNoteProvider>
     </MemoryRouter>,
@@ -601,6 +610,19 @@ describe("attachment and reference matches", () => {
     expect(activeId).toBe(N2.id);
   });
 
+  it("a reference match of another note keeps the second note beside the first", () => {
+    const pane = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    renderView(readyState([hit(N2, [reference("i1", "a.txt")])]), {
+      anchors: anchorsFor(null),
+      entry: { pathname: "/start", search: `?pane=${pane}` },
+      wrap: (view) => <NoteOpenerHost>{view}</NoteOpenerHost>,
+    });
+    clickLink();
+    expect(lastLocation.pathname).toBe(canonicalNotePath(N2));
+    expect(lastSearch).toBe(`?pane=${pane}`);
+    expect(lastLocation.state).toEqual({ openReferences: true });
+  });
+
   it("two parts of one referenced file are two rows that name their pages, link to the note without the part's id and set a library target", async () => {
     await i18n.changeLanguage("en");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -630,11 +652,11 @@ describe("attachment and reference matches", () => {
   it("a referenced file text match of the open note opens References with the target already set", () => {
     let seen: unknown = "unset";
     const openReferences = vi.fn(() => { seen = takePendingFileTarget(N2.id, "item"); });
-    const controls: NotePageControls = { noteId: N2.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits: () => {}, openReferences };
+    const anchors = anchorsFor(N2.id);
     renderView(readyState([hit(N2, [referenceText()])]), {
-      anchors: anchorsFor(N2.id),
+      anchors,
+      page: openNotePage({ noteId: N2.id, openReferences, anchors }),
       entry: { pathname: "/start", state: { kbFind: "old" } },
-      wrap: (n) => <NotePageControlsContext.Provider value={controls}>{n}</NotePageControlsContext.Provider>,
     });
     clickLink();
     expect(openReferences).toHaveBeenCalledTimes(1);
@@ -647,14 +669,11 @@ describe("attachment and reference matches", () => {
     const setOpen = vi.fn();
     const cleared = vi.fn();
     const off = onSearchMarkClear(cleared);
-    const controls: NotePageControls = { noteId: N1.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits: () => {}, openReferences };
+    const anchors = anchorsFor(N1.id);
     renderView(readyState([hit(N2, [referenceText()])]), {
-      anchors: anchorsFor(N1.id),
-      wrap: (n) => (
-        <SidebarDrawerContext.Provider value={{ setOpen, dock: () => {} }}>
-          <NotePageControlsContext.Provider value={controls}>{n}</NotePageControlsContext.Provider>
-        </SidebarDrawerContext.Provider>
-      ),
+      anchors,
+      page: openNotePage({ noteId: N1.id, openReferences, anchors }),
+      wrap: (n) => <SidebarDrawerContext.Provider value={{ setOpen, dock: () => {} }}>{n}</SidebarDrawerContext.Provider>,
     });
     clickLink();
     off();
@@ -687,11 +706,11 @@ describe("attachment and reference matches", () => {
 
   it("a reference match of the open note calls openReferences and replaces the entry", () => {
     const openReferences = vi.fn();
-    const controls: NotePageControls = { noteId: N2.id, state: { phase: "connected", role: "owner" }, leavingRef: { current: false }, openEdits: () => {}, openReferences };
+    const anchors = anchorsFor(N2.id);
     renderView(readyState([hit(N2, [reference("i1", "a.txt")])]), {
-      anchors: anchorsFor(N2.id),
+      anchors,
+      page: openNotePage({ noteId: N2.id, openReferences, anchors }),
       entry: { pathname: "/start", state: { kbFind: "old" } },
-      wrap: (n) => <NotePageControlsContext.Provider value={controls}>{n}</NotePageControlsContext.Provider>,
     });
     const keyBefore = lastKey;
     clickLink();

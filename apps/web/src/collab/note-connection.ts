@@ -128,6 +128,7 @@ interface HolderEntry {
 interface NoteConnection {
   attach(holder: NoteConnectionHolder): NoteConnectionHandle;
   hasEditor(): boolean;
+  hold(graceMs: number): void;
 }
 
 const connections = new Map<string, NoteConnection>();
@@ -144,6 +145,15 @@ export function acquireNoteConnection(noteId: string, holder: NoteConnectionHold
     connections.set(noteId, connection);
   }
   return connection.attach(holder);
+}
+
+/**
+ * For a note moving from one view to another: React runs every effect cleanup of a commit before any setup, so both views
+ * release before either acquires, and the last release would close the socket. The hold ends when an editor next attaches,
+ * or after `graceMs` if none does. Does nothing for a note with no open connection.
+ */
+export function holdNoteConnection(noteId: string, graceMs: number): void {
+  connections.get(noteId)?.hold(graceMs);
 }
 
 /** Whether an editor of this note is attached in this tab right now, whoever holds the connection. */
@@ -439,12 +449,34 @@ function openConnection(noteId: string): NoteConnection {
     doc.destroy();
   };
 
+  const holds = new Set<() => void>();
+
   const connection: NoteConnection = {
     hasEditor: () => editorCount > 0,
+    hold(graceMs) {
+      const before = [...holders].map((entry) => entry.holder);
+      const handle = connection.attach({
+        kind: "queue",
+        // Only while none of the holders it stands in for is attached: those hear a 401 themselves.
+        onUnauthorized: () => {
+          if ([...holders].some((entry) => before.includes(entry.holder))) return;
+          for (const holder of before) holder.onUnauthorized();
+        },
+      });
+      const end = () => {
+        clearTimeout(timer);
+        holds.delete(end);
+        handle.release();
+      };
+      const timer = setTimeout(end, graceMs);
+      holds.add(end);
+    },
     attach(holder) {
       const entry: HolderEntry = { holder, listeners: new Set(), waiters: new Set() };
       holders.add(entry);
       if (holder.kind === "editor") editorCount += 1;
+      // After adding the editor, so ending a hold never leaves the connection without holders.
+      if (holder.kind === "editor") for (const end of [...holds]) end();
       let released = false;
       return {
         doc,

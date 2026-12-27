@@ -46,7 +46,7 @@ vi.mock("@hocuspocus/provider", async () => {
   };
 });
 
-const { acquireNoteConnection, isNoteOnScreen } = await import("./note-connection");
+const { acquireNoteConnection, holdNoteConnection, isNoteOnScreen } = await import("./note-connection");
 const { useCollab } = await import("./useCollab");
 
 const NOTE_ID = "11111111-1111-1111-1111-111111111111";
@@ -360,6 +360,73 @@ describe("acquireNoteConnection", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("holdNoteConnection", () => {
+    beforeEach(() => vi.useFakeTimers());
+    // Ends any hold a failed assertion left behind, before the outer clean-up releases the tracked holders.
+    afterEach(() => {
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
+    });
+
+    it("keeps the connection while the only editor releases before the next one attaches: one provider, the same doc", () => {
+      const leaving = track(acquireNoteConnection(NOTE_ID, editorHolder()));
+      holdNoteConnection(NOTE_ID, 2_000);
+      leaving.release();
+      expect(provider().destroy).not.toHaveBeenCalled();
+      const arriving = track(acquireNoteConnection(NOTE_ID, editorHolder()));
+      expect(hoisted.instances).toHaveLength(1);
+      expect(arriving.doc).toBe(leaving.doc);
+      expect(isNoteOnScreen(NOTE_ID)).toBe(true);
+      // The arriving editor ended the hold, so its own release closes the connection at once.
+      arriving.release();
+      expect(provider().destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it("ends after the grace period when no editor attaches, and the connection closes then", () => {
+      const leaving = track(acquireNoteConnection(NOTE_ID, editorHolder()));
+      holdNoteConnection(NOTE_ID, 2_000);
+      leaving.release();
+      vi.advanceTimersByTime(1_999);
+      expect(provider().destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(provider().destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it("a queue attaching does not end it", () => {
+      const leaving = track(acquireNoteConnection(NOTE_ID, editorHolder()));
+      holdNoteConnection(NOTE_ID, 2_000);
+      leaving.release();
+      const queue = track(acquireNoteConnection(NOTE_ID, queueHolder()));
+      queue.release();
+      expect(provider().destroy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2_000);
+      expect(provider().destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it("opens nothing for a note with no connection", () => {
+      holdNoteConnection(NOTE_ID, 2_000);
+      expect(hoisted.instances).toHaveLength(0);
+      expect(isNoteOnScreen(NOTE_ID)).toBe(false);
+    });
+
+    it("a 401 while only the hold is attached reaches the holder it stands in for, once; while that holder is attached, still once", async () => {
+      const onLeaving = vi.fn();
+      fetchMock.mockResolvedValue(apiFail(401, "unauthorized"));
+      const leaving = track(acquireNoteConnection(NOTE_ID, editorHolder(onLeaving)));
+      holdNoteConnection(NOTE_ID, 2_000);
+      await act(async () => {
+        await expect(provider().configuration.token()).rejects.toThrow();
+      });
+      expect(onLeaving).toHaveBeenCalledTimes(1);
+
+      leaving.release();
+      await act(async () => {
+        await expect(provider().configuration.token()).rejects.toThrow();
+      });
+      expect(onLeaving).toHaveBeenCalledTimes(2);
+    });
   });
 });
 

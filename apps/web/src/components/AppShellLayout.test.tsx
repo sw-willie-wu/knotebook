@@ -3,8 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useContext, useMemo, useRef, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
-import { useNotePageControls, type NotePageControls } from "@/lib/note-page-controls";
-import { useRegisterNotePage } from "@/lib/note-page-bridge";
+import type { NotePageControls } from "@/lib/note-page-controls";
+import { useOpenNotePages, useRegisterNotePage } from "@/lib/note-page-bridge";
 import { useAppShellInert } from "@/lib/app-shell-inert";
 import { AppShellLayout } from "./AppShellLayout";
 
@@ -18,19 +18,27 @@ vi.mock("@/components/AppShell", () => ({
 }));
 
 function SidebarProbe() {
-  const controls = useNotePageControls();
+  const pages = useOpenNotePages();
   const anchors = useContext(BlockAnchorContext);
-  return <p data-testid="probe">{`${controls?.noteId ?? "none"}|${anchors.currentNoteId ?? "none"}`}</p>;
+  return <p data-testid="probe">{`${pages.map((page) => page.noteId).join(",") || "none"}|${anchors.currentNoteId ?? "none"}`}</p>;
 }
 
 function Page() {
   const leavingRef = useRef(false);
   const controls = useMemo<NotePageControls>(
-    () => ({ noteId: "note-1", state: { phase: "connecting" } as NotePageControls["state"], leavingRef, openEdits: () => {}, openReferences: () => {} }),
+    () => ({
+      side: "first",
+      noteId: "note-1",
+      state: { phase: "connecting" } as NotePageControls["state"],
+      leavingRef,
+      openEdits: () => {},
+      openReferences: () => {},
+      leave: () => {},
+    }),
     [],
   );
   const anchors = useMemo<BlockAnchorApi>(() => ({ currentNoteId: "note-1", requestAnchor: () => {}, scrollToTop: () => {} }), []);
-  useRegisterNotePage(controls, anchors);
+  useRegisterNotePage("first", controls, anchors);
   useAppShellInert(true);
   return <p>page</p>;
 }

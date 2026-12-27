@@ -105,7 +105,8 @@ describe("NarrowTopBar consumers (#115)", () => {
     const bar = back.parentElement;
     expect(bar).toHaveClass("py-2", "max-sm:pt-[calc(0.5rem+env(safe-area-inset-top))]");
     // On phone the content card itself hugs the edges: no rounded corners or border.
-    expect(back.closest("main")?.firstElementChild).toHaveClass("max-sm:rounded-none", "max-sm:border-0", "max-sm:pb-[env(safe-area-inset-bottom)]");
+    // The route's card sits in the shell's first-note wrapper, which is `display: contents` on phones.
+    expect(back.closest("main")?.querySelector(':scope [data-split-side="first"]')?.firstElementChild).toHaveClass("max-sm:rounded-none", "max-sm:border-0", "max-sm:pb-[env(safe-area-inset-bottom)]");
   });
 
   it("floating tier: top bar is 'Open sidebar', no 'Back to notes'", async () => {

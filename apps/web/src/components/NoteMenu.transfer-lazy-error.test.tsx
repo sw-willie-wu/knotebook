@@ -73,7 +73,7 @@ describe("NoteMenu - move/copy confirm dialog chunk fails to load", () => {
       <AppErrorBoundary reload={vi.fn()}>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <MemoryRouter>
-            <NoteMenu note={NOTE} state={{ phase: "connected", role: "owner" }} leavingRef={{ current: false }} onOpenEdits={() => {}} />
+            <NoteMenu note={NOTE} state={{ phase: "connected", role: "owner" }} leavingRef={{ current: false }} onLeave={() => {}} onOpenEdits={() => {}} />
           </MemoryRouter>
         </QueryClientProvider>
       </AppErrorBoundary>,

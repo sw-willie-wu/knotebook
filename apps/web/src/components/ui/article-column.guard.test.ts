@@ -48,7 +48,7 @@ const CONSUMERS = [
 
 /** The two former consumers that must not add the column back (before #115 they were the header / footer). */
 const NON_CONSUMERS = [
-  { label: "頁首（NotePage）", path: "src/pages/NotePage.tsx" },
+  { label: "頁首（NoteView）", path: "src/pages/note-view/NoteView.tsx" },
   { label: "頁尾（BacklinksSection）", path: "src/components/BacklinksSection.tsx" },
 ] as const;
 

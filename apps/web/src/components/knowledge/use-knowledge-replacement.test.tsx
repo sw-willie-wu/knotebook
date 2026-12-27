@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router";
 import type { ReactNode } from "react";
 import { KnowledgeRefSourceContext, type KnowledgeRefSource } from "./ref-source";
 import { useKnowledgeReplacement } from "./use-knowledge-replacement";
 import { knowledgeEntries } from "./test-support";
+import { NoteNavigationContext } from "@/lib/note-navigation-context";
+import { NoteOpenerHost } from "@/test/note-opener-host";
 
 const NOTE = "11111111-2222-3333-4444-555555555555";
 const OTHER = "99999999-2222-3333-4444-555555555555";
@@ -53,5 +55,36 @@ describe("useKnowledgeReplacement", () => {
     const { result } = renderHook(() => useKnowledgeReplacement(entries[0]!, entries, NOTE), { wrapper });
     await waitFor(() => expect(result.current?.title).toBe("Elsewhere"));
     expect(result.current!.open).toBeTypeOf("function");
+  });
+
+  it("opens another note's section from the second view as the pane, by the id the source gave, not the slug address", async () => {
+    const entries = entriesWith(`${OTHER}#k_0000000f`);
+    const source: KnowledgeRefSource = {
+      search: () => Promise.resolve([]),
+      resolve: () => Promise.resolve({ ref: `${OTHER}#k_0000000f`, noteId: OTHER, noteTitle: "Other note", blockId: "z", heading: "Elsewhere", conclusion: "", href: "/n/alice/other#b-z" }),
+    };
+    let where = "";
+    let state: unknown = null;
+    function Probe() {
+      const location = useLocation();
+      where = `${location.pathname}${location.search}`;
+      state = location.state;
+      return null;
+    }
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={["/n/alice/here"]}>
+        <NoteOpenerHost>
+          <NoteNavigationContext.Provider value="second">
+            <KnowledgeRefSourceContext.Provider value={source}>{children}</KnowledgeRefSourceContext.Provider>
+          </NoteNavigationContext.Provider>
+        </NoteOpenerHost>
+        <Probe />
+      </MemoryRouter>
+    );
+    const { result } = renderHook(() => useKnowledgeReplacement(entries[0]!, entries, NOTE), { wrapper });
+    await waitFor(() => expect(result.current?.title).toBe("Elsewhere"));
+    act(() => result.current!.open!());
+    expect(where).toBe(`/n/alice/here?pane=${OTHER}`);
+    expect(state).toEqual({ kbPaneAnchor: { noteId: OTHER, blockId: "z" } });
   });
 });
