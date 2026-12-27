@@ -1,5 +1,5 @@
 {
-  "id": "e7e1d759-1786-4e69-9267-1fae8ba07df1",
+  "id": "86099fd6-5948-4a61-aeee-fc1b172cd220",
   "prevId": "f56aae92-e63b-462e-ab7e-3d57536d8ec0",
   "version": "7",
   "dialect": "postgresql",
@@ -363,13 +363,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "unread": {
-          "name": "unread",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
@@ -2539,7 +2532,7 @@
           "name": "user_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "token_id": {
           "name": "token_id",
@@ -2674,7 +2667,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "note_ai_edits_token_id_api_tokens_id_fk": {
@@ -2913,7 +2906,7 @@
           "name": "author_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "token_id": {
           "name": "token_id",
@@ -3033,7 +3026,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "note_comments_token_id_api_tokens_id_fk": {
@@ -3753,7 +3746,7 @@
           "name": "user_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "token_id": {
           "name": "token_id",
@@ -3916,7 +3909,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "note_reference_events_token_id_api_tokens_id_fk": {

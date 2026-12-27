@@ -166,7 +166,7 @@ export async function copyNote(
     if (isForeignKeyViolation(err)) {
       // Defence in depth: groups KEY SHARE is held, so the group can't vanish and the INSERT can't hit FK 23503.
       if ("groupId" in scope) return { kind: "group_not_found" };
-      // The only possible personal 23503 is the copier's account being hard-deleted mid-transaction (no such path in `src/`). The personal create path has no matching error shape, so use the generic `not_found` rather than `group_not_found` (callers map `fk_personal` to not_found).
+      // The only possible personal 23503 is the copier's account being deleted while this transaction runs (#73; it was disabled after this request was authorized). The personal create path has no matching error shape, so use the generic `not_found` rather than `group_not_found` (callers map `fk_personal` to not_found).
       return { kind: "fk_personal" };
     }
     if (isRetryableTxError(err)) return { kind: "busy" };

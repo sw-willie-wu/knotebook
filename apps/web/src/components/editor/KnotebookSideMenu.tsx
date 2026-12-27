@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { createContext, useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { BlockNoteEditor } from "@blocknote/core";

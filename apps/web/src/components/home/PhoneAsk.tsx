@@ -65,7 +65,8 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
   }, [raised, onRaisedChange]);
 
   // A tap in the turn this code arrived renders the box and the hand-off field together, so the field wasn't there yet for the
-  // initial state; it is by now, still inside the tap.
+  // initial state; it is by now, still inside the tap, only because PhoneAskBar renders the field before this box and React attaches
+  // refs in tree order before running layout effects.
   useLayoutEffect(() => {
     if (handoffRef.current !== null) setRaised(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps

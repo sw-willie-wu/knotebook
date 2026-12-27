@@ -386,6 +386,18 @@ describe("ChatTabPanel unread answers (#739)", () => {
       expect(screen.getByRole("checkbox", { name: /^Second.*1 hour ago$/ })).toBe(box(C2));
     });
 
+    it("a row both answered and unread has the pulsing dot only, a bold title, and both sentences", async () => {
+      mockWidePointer(true);
+      stubFetch(() => json({ conversations: [unread(C1, "First"), summary(C2, "Second")] }));
+      const store = renderWithStore();
+      await enterSelect();
+      act(() => store.ask(C1, "What changed?"));
+      expect(dot(C1, "running")).not.toBeNull();
+      expect(dot(C1, "unread")).toBeNull();
+      expect(title(C1)).toHaveClass("font-semibold");
+      expect(screen.getByRole("checkbox", { name: /^First.*Answering….*New answer$/ })).toBe(box(C1));
+    });
+
     it("a conversation on screen isn't drawn unread there either", async () => {
       mockWidePointer(true);
       stubFetch(() => json({ conversations: [unread(C1, "First"), unread(C2, "Second")] }));
@@ -690,6 +702,22 @@ describe("ChatTabPanel select mode", () => {
     await screen.findByRole("link", { name: /First/ });
     expect(within(header()).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Select", "New chat"]);
     expect(selectButton()).toHaveAttribute("data-sidebar-select");
+  });
+
+  it("a row whose question is being answered keeps its dot and its Answering… text in select mode", async () => {
+    stubFetch(() => json({ conversations: THREE }));
+    const holder = createChatHolder("alice");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+    holder.store = store;
+    holder.abortRunning = () => store.abortRunning();
+    render(tree(holder, queryClient, ON, "/"));
+    await enterSelect();
+    act(() => store.ask(C1, "What changed?"));
+    expect(screen.getByRole("checkbox", { name: /First.*Answering…/ })).toBe(box(C1));
+    expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(screen.getByRole("checkbox", { name: /Second/ }).closest("li")!.textContent).not.toContain("Answering…");
+    expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
   });
 
   it("Select is disabled while the list loads and while it is empty", async () => {

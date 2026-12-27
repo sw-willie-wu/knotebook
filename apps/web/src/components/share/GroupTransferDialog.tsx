@@ -1,5 +1,6 @@
 import { useState, type RefObject } from "react";
 import "@/i18n/note-page-strings";
+import "@/i18n/share-strings";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";

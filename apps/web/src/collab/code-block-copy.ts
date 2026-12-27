@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import i18n from "@/i18n";
 import { BLOCK_COPY_ATTR, COPIED_FEEDBACK_MS, copyBlockSource } from "@/components/block-copy/copy-source";
 

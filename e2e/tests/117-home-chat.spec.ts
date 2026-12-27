@@ -912,3 +912,227 @@ test("on a phone, select mode in the Chat tab puts Delete at the bottom in place
     await context.close();
   }
 });
+
+const pillOf = (page: Page) => page.locator("form").filter({ has: chatInput(page) });
+
+async function questionMaxChars(page: Page): Promise<number> {
+  const res = await page.request.get("/api/ai/chat/status");
+  expect(res.status(), await res.text()).toBe(200);
+  return ((await res.json()) as { questionMaxChars: number }).questionMaxChars;
+}
+
+/** Holds every POST to `pattern` until `release()`; an aborted request's continue is allowed to fail. */
+async function holdPosts(page: Page, pattern: string): Promise<{ release: () => void; held: () => boolean }> {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = false;
+  await page.route(pattern, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    held = true;
+    await gate;
+    return route.continue().catch(() => undefined);
+  });
+  return { release: () => release(), held: () => held };
+}
+
+test("the home page's question box grows with its lines up to a cap and keeps its rounded shape; over the limit Send is greyed and a red line says by how much", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, { viewport: DESKTOP });
+  try {
+    const box = await goHomeWithBox(page);
+    const pill = pillOf(page);
+    const height = async (target: Locator) => (await target.boundingBox())!.height;
+    const radius = () => pill.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+    const oneLine = await height(pill);
+    const roundOneLine = await radius();
+    expect(roundOneLine).toBe("24px");
+    await box.fill(["first", "second", "third", "fourth"].join("\n"));
+    await expect.poll(() => height(pill)).toBeGreaterThan(oneLine + 40);
+    expect(await radius()).toBe(roundOneLine);
+
+    await box.fill(Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join("\n"));
+    await expect.poll(() => box.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    const capped = await height(pill);
+    await box.fill(Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n"));
+    await expect.poll(() => box.evaluate((el) => el.scrollHeight > el.clientHeight + 600)).toBe(true);
+    expect(await height(pill)).toBe(capped);
+    expect(await radius()).toBe(roundOneLine);
+
+    const max = await questionMaxChars(page);
+    await box.fill("x".repeat(max + 1));
+    const sendButton = pill.getByRole("button", { name: "Send", exact: true });
+    await expect(sendButton).toBeDisabled();
+    await expect(page.getByText("1 character over the limit", { exact: true })).toBeVisible();
+    await expect(box).toHaveAttribute("aria-invalid", "true");
+    await box.press("Enter");
+    expect(new URL(page.url()).pathname).toBe("/");
+    await box.fill("x".repeat(max));
+    await expect(sendButton).toBeEnabled();
+    await expect(page.getByText(/characters? over the limit$/)).toHaveCount(0);
+    expect(await conversationIds(page)).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("home +: cancelling an upload keeps the page and the text, creates no conversation and gives the focus back to +", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, { viewport: DESKTOP });
+  const pattern = "**/api/spaces/me/items/files";
+  const hold = await holdPosts(page, pattern);
+  try {
+    const box = await goHomeWithBox(page);
+    const draft = `What does the cancelled ledger say ${RUN}?`;
+    await box.fill(draft);
+    const name = `cancelled-${RUN}.txt`;
+    await plusButton(page).click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: "Upload a file", exact: true }).click();
+    await (await chooser).setFiles(textFile(name));
+    await expect.poll(hold.held).toBe(true);
+    await page.getByRole("button", { name: `Cancel uploading ${name}`, exact: true }).click();
+    await expect(page.getByRole("progressbar", { name, exact: true })).toHaveCount(0);
+    await expect(page.getByText(UPLOAD_THEN_START, { exact: true })).toHaveCount(0);
+    await expect(plusButton(page)).toBeFocused();
+    await expect(box).toHaveValue(draft);
+    expect(new URL(page.url()).pathname).toBe("/");
+    expect(await conversationIds(page)).toEqual([]);
+  } finally {
+    hold.release();
+    await page.unroute(pattern);
+    await context.close();
+  }
+});
+
+test("home +: a file over the upload size limit is refused under the box with its name, and no conversation is made", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, { viewport: DESKTOP });
+  try {
+    const box = await goHomeWithBox(page);
+    const draft = `What does the big scan say ${RUN}?`;
+    await box.fill(draft);
+    const name = `too-big-${RUN}.txt`;
+    let uploads = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/spaces/me/items/files") uploads += 1;
+    });
+    await plusButton(page).click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("menuitem", { name: "Upload a file", exact: true }).click();
+    // One byte over the site's default upload size limit (10 MiB).
+    await (await chooser).setFiles({ name, mimeType: "text/plain", buffer: Buffer.alloc(10_485_761, 0x61) });
+    await expect(page.getByRole("alert").filter({ hasText: name })).toHaveText(new RegExp(`^${reEscape(name)}: .+`));
+    await expect(box).toHaveValue(draft);
+    expect(new URL(page.url()).pathname).toBe("/");
+    expect(uploads).toBe(0);
+    expect(await conversationIds(page)).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("home +: Pick from your space library switches to links and opens a conversation with the picked link and the text as an unsent draft", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, { viewport: DESKTOP });
+  try {
+    const linkTitle = `Tide almanac ${RUN}`;
+    const saved = await page.request.post("/api/spaces/me/items/links", { data: { url: `https://example.invalid/almanac-${RUN}`, title: linkTitle } });
+    expect(saved.status(), await saved.text()).toBe(201);
+    const box = await goHomeWithBox(page);
+    const draft = `When is the next spring tide ${RUN}?`;
+    await box.fill(draft);
+    await plusButton(page).click();
+    await page.getByRole("menuitem", { name: "Pick from your space library", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Pick files from the space library" })).toBeVisible();
+    await page.getByRole("group", { name: "Item type" }).getByRole("button", { name: "External links", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "Pick links from the space library" });
+    await picker.getByText(linkTitle, { exact: true }).click();
+    await picker.getByRole("button", { name: "Add (1)", exact: true }).click();
+    const id = await openedConversation(page);
+    await expect(picker).toHaveCount(0);
+    await expect(referencesPanel(page)).toContainText(linkTitle);
+    await expect(chatInput(page)).toHaveValue(draft);
+    expect(await referenceCount(page, id)).toBe(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test("on the chat page a new conversation's title field shows New chat as its placeholder; a title typed there is saved, follows in the sidebar and stays after a reload; ⋮ holds References (N) and Delete conversation", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, { viewport: DESKTOP });
+  try {
+    const created = await page.request.post("/api/ai/chat/conversations", { data: {} });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    await page.goto(`/chat/${id}`);
+    const title = conversationTitle(page);
+    await expect(title).toHaveValue("", { timeout: 15_000 });
+    await expect(title).toHaveAttribute("placeholder", "New chat");
+    const panel = await showChatTab(sidebarOf(page));
+    await expect(conversationLink(panel, "New chat")).toBeVisible();
+
+    await chatMore(page).click();
+    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["References (0)", "Delete conversation"]);
+    await page.keyboard.press("Escape");
+    await expect(chatMore(page)).toBeFocused();
+
+    const renamed = `Granary plans ${RUN}`;
+    await title.fill(renamed);
+    await title.press("Tab");
+    await expect.poll(() => storedTitle(page, id)).toBe(renamed);
+    await expect(conversationLink(panel, renamed)).toBeVisible();
+    await page.reload();
+    await expect(conversationTitle(page)).toHaveValue(renamed, { timeout: 15_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test("in the chat beside a note, Stop takes Send's place inside the question box while the answer is written, and Send comes back after it", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, { viewport: DESKTOP });
+  try {
+    const noteTitle = `Weir readings ${RUN}`;
+    const note = await apiCreateNote(page, noteTitle, `${noteTitle} are written down here.\n`);
+    await page.goto(note.path);
+    await waitForNoteTitle(page, noteTitle);
+    await page.getByTestId("chat-bubble").click();
+    const panel = chatPanel(page);
+    await panel.getByRole("button", { name: "New chat", exact: true }).click();
+    const input = panel.getByRole("textbox", { name: ASK, exact: true });
+    await expect(input).toBeVisible();
+    const pill = panel.locator("form").filter({ has: page.getByRole("textbox", { name: ASK, exact: true }) });
+    await input.fill(`E2E-SLOW what do the weir readings say ${RUN}?`);
+    await input.press("Enter");
+    const stop = pill.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    await expect(pill.getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
+    await stop.click();
+    await expect(panel.getByText("Stopped", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(pill.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+    await expect(pill.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("on a phone the chat page's ⋮ opens a sheet titled with the conversation's title, holding References (N) and Delete conversation", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, PHONE_DEVICE);
+  try {
+    const title = `Mill ledger talk ${RUN}`;
+    const id = await apiConversation(page, title);
+    await page.goto(`/chat/${id}`);
+    await expect(conversationTitle(page)).toHaveValue(title, { timeout: 15_000 });
+    await chatMore(page).tap();
+    const sheet = page.getByRole("menu");
+    await expect(sheet).toHaveAttribute("data-menu-sheet", "");
+    await expect(sheet.getByText(title, { exact: true })).toBeVisible();
+    await expect(sheet.getByRole("menuitem")).toHaveText(["References (0)", "Delete conversation"]);
+  } finally {
+    await context.close();
+  }
+});

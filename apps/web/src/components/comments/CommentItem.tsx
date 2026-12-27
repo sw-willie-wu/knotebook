@@ -24,7 +24,8 @@ const ACTION = "rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-acc
 export function CommentItem({ comment, blockIds, highlighted, onQuote, onReplySummary, onReply, onEdit, onDelete }: CommentItemProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const who = authorName(comment);
+  const deletedAccount = t("comments.deletedAccount");
+  const who = authorName(comment, deletedAccount);
   const agent = comment.agentLabel !== null;
   const anchor = comment.anchor;
   const passageGone = anchor !== null && blockIds !== null && !blockIds.has(anchor.blockId);
@@ -55,12 +56,12 @@ export function CommentItem({ comment, blockIds, highlighted, onQuote, onReplySu
             <button
               type="button"
               data-testid="comment-reply-summary"
-              aria-label={t("comments.replyJump", { who: comment.replyTo.authorHandle })}
+              aria-label={t("comments.replyJump", { who: comment.replyTo.authorHandle || deletedAccount })}
               onClick={() => onReplySummary(comment.replyTo!.id)}
               className="flex w-full min-w-0 items-center gap-1 rounded text-left text-xs text-muted-foreground hover:text-foreground"
             >
               <CornerDownRight aria-hidden="true" className="h-3 w-3 shrink-0" />
-              <span className="shrink-0 font-medium">@{comment.replyTo.authorHandle}</span>
+              <span className="shrink-0 font-medium">{comment.replyTo.authorHandle === "" ? deletedAccount : `@${comment.replyTo.authorHandle}`}</span>
               <span className="min-w-0 truncate">{comment.replyTo.excerpt}</span>
             </button>
           ) : (

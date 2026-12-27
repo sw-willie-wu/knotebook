@@ -73,9 +73,9 @@ const rowSelect = {
 interface CommentRow {
   id: string;
   noteId: string;
-  authorId: string;
-  authorHandle: string;
-  authorDisplayName: string;
+  authorId: string | null;
+  authorHandle: string | null;
+  authorDisplayName: string | null;
   agentLabel: string | null;
   replyToId: string | null;
   anchorBlockId: string | null;
@@ -95,7 +95,7 @@ async function fetchRows(db: DbOrTx, noteId: string, extra: SQL | undefined, ord
   const rows = await db
     .select(rowSelect)
     .from(noteComments)
-    .innerJoin(users, eq(users.id, noteComments.authorId))
+    .leftJoin(users, eq(users.id, noteComments.authorId))
     .where(and(eq(noteComments.noteId, noteId), extra))
     .orderBy(...(order === "asc" ? [asc(noteComments.createdAt), asc(noteComments.id)] : [desc(noteComments.createdAt), desc(noteComments.id)]))
     .limit(limit);
@@ -140,12 +140,13 @@ async function toDtos(db: DbOrTx, rows: readonly CommentRow[], viewer: CommentVi
     const found = await db
       .select({ id: noteComments.id, body: noteComments.body, authorHandle: users.handle })
       .from(noteComments)
-      .innerJoin(users, eq(users.id, noteComments.authorId))
+      .leftJoin(users, eq(users.id, noteComments.authorId))
       .where(and(eq(noteComments.noteId, noteId), inArray(noteComments.id, replyIds)));
-    for (const f of found) answered.set(f.id, { id: f.id, authorHandle: f.authorHandle, excerpt: excerptOf(f.body) });
+    for (const f of found) answered.set(f.id, { id: f.id, authorHandle: f.authorHandle ?? "", excerpt: excerptOf(f.body) });
   }
 
-  const avatars: Map<string, AvatarRef> = await readAvatarRefs(db, [...rows.map(r => r.authorId), ...mentionRows.map(m => m.userId)]);
+  const authorIds = rows.flatMap(r => (r.authorId === null ? [] : [r.authorId]));
+  const avatars: Map<string, AvatarRef> = await readAvatarRefs(db, [...authorIds, ...mentionRows.map(m => m.userId)]);
   const mentionsOf = new Map<string, CommentMentionDto[]>();
   for (const m of mentionRows) {
     const list = mentionsOf.get(m.commentId) ?? [];
@@ -167,9 +168,9 @@ async function toDtos(db: DbOrTx, rows: readonly CommentRow[], viewer: CommentVi
       id: r.id,
       noteId: r.noteId,
       authorId: r.authorId,
-      authorHandle: r.authorHandle,
-      authorDisplayName: r.authorDisplayName,
-      authorAvatar: avatars.get(r.authorId) ?? null,
+      authorHandle: r.authorHandle ?? "",
+      authorDisplayName: r.authorDisplayName ?? "",
+      authorAvatar: r.authorId === null ? null : (avatars.get(r.authorId) ?? null),
       agentLabel: r.agentLabel,
       replyToId: r.replyToId,
       replyTo: r.replyToId === null ? null : (answered.get(r.replyToId) ?? null),
@@ -289,7 +290,7 @@ export async function getComment(db: DbOrTx, commentId: string, viewer: CommentV
   const rows = await db
     .select(rowSelect)
     .from(noteComments)
-    .innerJoin(users, eq(users.id, noteComments.authorId))
+    .leftJoin(users, eq(users.id, noteComments.authorId))
     .where(eq(noteComments.id, commentId));
   return (await toDtos(db, rows as CommentRow[], viewer))[0] ?? null;
 }
@@ -300,7 +301,7 @@ export async function countUnreadComments(db: DbOrTx, input: { noteId: string; u
     select count(*) as n
       from ${noteComments} c
      where c.note_id = ${input.noteId}
-       and c.author_id <> ${input.userId}
+       and c.author_id is distinct from ${input.userId}
        and c.created_at > coalesce(
          (select r.read_at from ${noteCommentReads} r where r.user_id = ${input.userId} and r.note_id = ${input.noteId}),
          '-infinity'::timestamptz)

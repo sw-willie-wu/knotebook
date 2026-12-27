@@ -455,3 +455,34 @@ describe("reverting agent reference changes", () => {
     expect(await refsOf(ctx.db, other.id)).toHaveLength(1);
   });
 });
+
+describe("an agent reference change whose author's account was deleted", () => {
+  it("is listed with an empty handle and no avatar and can be reverted; the revert row stays listed when its author is gone as well", async () => {
+    const ctx = await buildCollabTestApp();
+    const alice = await seedUser(ctx.db);
+    const host = await seedNote(ctx.db, { ownerId: alice.id });
+    const target = await seedNote(ctx.db, { ownerId: alice.id });
+    const { actor } = await agentOf(ctx.db, alice.id);
+    expect((await addReferences(depsOf(ctx.db), { noteId: host.id, actor, targets: [{ kind: "note", noteId: target.id }] })).ok).toBe(true);
+    const original = (await eventsOf(ctx.db, host.id)).find(e => e.source === "mcp")!;
+    // The deletion flow empties `user_id` (ON DELETE SET NULL); set directly so this doesn't depend on that flow.
+    await ctx.db.update(noteReferenceEvents).set({ userId: null }).where(eq(noteReferenceEvents.id, original.id));
+
+    const listed = await listEdits(ctx, { userId: alice.id }, host.id);
+    expect(listed.status).toBe(200);
+    expect(listed.edits).toHaveLength(1);
+    expect(listed.edits[0]).toMatchObject({ id: original.id, op: "add_note_reference", byHandle: "", avatar: null, agentLabel: "helper", revertable: true });
+
+    const res = await revert(ctx, { userId: alice.id }, host.id, original.id);
+    expect(res.statusCode, res.body).toBe(201);
+    const { editId } = res.json() as { editId: string };
+    expect(await refsOf(ctx.db, host.id)).toEqual([]);
+
+    await ctx.db.update(noteReferenceEvents).set({ userId: null }).where(eq(noteReferenceEvents.id, editId));
+    const events = await eventsOf(ctx.db, host.id);
+    expect(events.map(e => [e.id, e.userId, e.revertOf]).sort()).toEqual([[original.id, null, null], [editId, null, original.id]].sort());
+    expect(events.find(e => e.id === original.id)!.revertedAt).not.toBeNull();
+    const log = (await ctx.app.inject({ method: "GET", url: `/api/notes/${host.id}/references/events`, cookies: await cookieOf(alice.id) })).json() as { events: Array<{ id: string; action: string; byHandle: string; avatar: unknown }> };
+    expect(log.events.map(e => [e.id, e.action, e.byHandle, e.avatar])).toEqual([[editId, "revert", "", null], [original.id, "add", "", null]]);
+  });
+});

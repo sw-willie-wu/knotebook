@@ -18,6 +18,7 @@
     "delete": "Delete",
     "actionsFor": "Comment by {{who}}",
     "replyJump": "Go to the comment by {{who}} it answers",
+    "deletedAccount": "Deleted account",
     "answeredDeleted": "The comment it answered was deleted.",
     "quoteJump": "Go to the passage",
     "passage": "Passage",
