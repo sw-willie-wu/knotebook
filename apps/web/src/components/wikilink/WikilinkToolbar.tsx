@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useMemo, useState, type FocusEventHandler, type PointerEventHandler, type ReactElement, type RefObject } from "react";
 import { Popover } from "radix-ui";
 import { useTranslation } from "react-i18next";

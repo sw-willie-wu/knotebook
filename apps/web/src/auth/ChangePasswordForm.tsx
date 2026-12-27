@@ -1,3 +1,4 @@
+import "@/i18n/account-strings";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";

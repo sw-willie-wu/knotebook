@@ -82,29 +82,8 @@
     "copyLink": "Copy link",
     "linkCopied": "Link copied to clipboard.",
     "copyFailed": "Couldn't copy automatically — select the link below and copy it yourself.",
-    "slugError": {
-      "length": "Must be 1–100 characters long.",
-      "charset": "Only letters, numbers, and hyphens are allowed.",
-      "dash": "Hyphens can't be at the start or end, or appear twice in a row.",
-      "reserved": "This word is reserved and can't be used.",
-      "uuid_like": "This looks like an internal ID and can't be used."
-    },
-    "access": {
-      "confirmHint_one": "This removes {{count}} member.",
-      "confirmHint_other": "This removes all {{count}} members.",
-      "confirmHintWithLink_one": "This removes {{count}} member and turns off the public link (including its custom public URL).",
-      "confirmHintWithLink_other": "This removes all {{count}} members and turns off the public link (including its custom public URL).",
-      "confirmPrivate_one": "Remove {{count}} member and make private",
-      "confirmPrivate_other": "Remove {{count}} members and make private"
-    },
     "move": {
-      "cancel": "Cancel",
-      "moveRemovesPeople_one": "Per-person sharing with {{names}} is removed; if they aren't in the group, they lose access.",
-      "moveRemovesPeople_other": "Per-person sharing with {{count}} people is removed: {{names}}. Anyone not in the group loses access.",
-      "moveSubmit": "Move into group",
-      "copySubmit": "Copy into group",
-      "copyHereSubmit": "Make a copy",
-      "copyPersonalSubmit": "Copy to my notes"
+      "cancel": "Cancel"
     }
   },
   "note": {
@@ -134,43 +113,12 @@
       "removeDescription": "\"{{title}}\" will be removed from your favorites. The note itself isn't changed, and you can add it back later.",
       "removeConfirm": "Remove"
     },
-    "width": {
-      "label": "Width",
-      "cycle": "Width: {{name}} — click for {{next}}",
-      "standard": "Standard",
-      "wide": "Wide",
-      "full": "Full width"
-    },
     "wikilinkBroken": "This linked note no longer exists.",
     "outline": {
-      "label": "Heading outline",
-      "untitled": "(Untitled heading)",
-      "pin": "Pin outline",
-      "unpin": "Unpin outline",
-      "close": "Close outline",
-      "position": "{{title}} · {{index}}/{{total}}",
-      "openAt": "Open heading outline: {{position}}"
-    },
-    "blockLink": {
-      "copyHeading": "Copy link to this section",
-      "copied": "Block link copied",
-      "copyFailed": "Couldn't copy the link."
+      "label": "Heading outline"
     },
     "blockCopy": {
-      "copy": "Copy",
-      "copied": "Copied",
       "failed": "Couldn't copy to the clipboard."
-    },
-    "wikilink": {
-      "toolbar": {
-        "label": "Note link",
-        "editText": "Edit text",
-        "changeTarget": "Change target",
-        "remove": "Remove link",
-        "textLabel": "Link text",
-        "save": "Save",
-        "search": "Find a note"
-      }
     },
     "accessRevoked": "You no longer have access to this note.",
     "deleted": "This note has been deleted.",
@@ -178,36 +126,6 @@
     "backlinks": {
       "title_one": "Mentioned in {{count}} note",
       "title_other": "Mentioned in {{count}} notes"
-    },
-    "filePanel": {
-      "upload": {
-        "tabLabel": "Upload",
-        "inputLabel": "Choose an image file to upload"
-      }
-    },
-    "mermaid": {
-      "empty": "Click to add diagram source",
-      "edit": "Edit",
-      "editArea": "Edit diagram source",
-      "error": "Diagram error",
-      "sourceLabel": "Mermaid source",
-      "showSource": "Show source",
-      "escHint": "Press Esc or click elsewhere to finish",
-      "rendering": "Rendering diagram…"
-    },
-    "zoom": {
-      "open": "Zoom in",
-      "openDiagram": "Zoom in on diagram",
-      "close": "Close",
-      "imageTitle": "Image",
-      "diagramTitle": "Diagram",
-      "hint": "Scroll or pinch to zoom and drag to move. Press + or - to zoom, 0 to fit, the arrow keys to move, and Esc to close."
-    },
-    "knowledge": {
-      "slashTitle": "Knowledge info",
-      "slashSubtext": "Mark this heading as a piece of knowledge",
-      "menuItem": "Knowledge info…",
-      "menuEditItem": "Edit knowledge info…"
     }
   },
   "login": {
@@ -220,19 +138,6 @@
     "signInWith": "Sign in with {{name}}",
     "register": "Create an account",
     "noMethods": "There's no way to sign in right now. Please contact the site administrator."
-  },
-  "changePassword": {
-    "title": "Change your password",
-    "description": "Choose a new password for your account.",
-    "currentPassword": "Current password",
-    "newPassword": "New password",
-    "passwordHint": "At least {{min}} characters.",
-    "confirmNewPassword": "Confirm new password",
-    "mismatch": "The new password and confirmation don't match.",
-    "submit": "Change password",
-    "submitting": "Changing password…",
-    "successMessage": "Password updated.",
-    "ssoOnlyNote": "This site only allows signing in through a sign-in service right now. This password won't be used to sign in for now, but you still need to replace the temporary password the site administrator set."
   },
   "notificationBell": {
     "label": "Notifications",
@@ -385,36 +290,13 @@
     }
   },
   "public": {
-    "readonly": "Read-only",
-    "invalidLink": "This link doesn't exist or is no longer active.",
     "loadError": "Couldn't load this page — check your connection and try again."
-  },
-  "present": {
-    "dialogLabel": "{{title}} — presentation",
-    "close": "Exit presentation",
-    "enterFullscreen": "Full screen",
-    "exitFullscreen": "Exit full screen",
-    "mermaidError": "This diagram couldn't be drawn — here is its source",
-    "configRefused": "Presentation settings were unexpected, so playback stopped"
   },
   "versions": {
     "siteOff": "Automatic saving is turned off for the whole site",
     "takesEffectNote": "Notes that are open right now pick up the change after everyone has closed them."
   },
-  "storage": {
-    "quotaDetail": "{{used}} of {{quota}} used. Ask a site admin for more space.",
-    "quotaFullGeneric": "This space has no room for the file. Ask its owner or a site admin.",
-    "usage": "{{used}} of {{quota}} ({{plan}})",
-    "usageUnlimited": "{{used}} used (unlimited, {{plan}})",
-    "overQuota": "Limit reached — no new attachments can be added",
-    "cell": "{{used}} of {{quota}}",
-    "cellUnlimited": "{{used}} (no limit)",
-    "trashNote": "Notes in the trash count toward usage too, until they're permanently deleted."
-  },
   "trash": {
-    "header_one": "Trash · {{count}} note",
-    "header_other": "Trash · {{count}} notes",
-    "sectionWorkspace": "Groups",
     "daysLeft_one": "{{count}} day left",
     "daysLeft_other": "{{count}} days left",
     "deletedByName": "Deleted by {{name}}",
@@ -422,34 +304,9 @@
     "deletedOn": "Deleted {{date}}",
     "titleTimes": "Moved to the trash {{deletedAt}} · to be permanently deleted around {{purgeAt}}",
     "titleTimesNoPurge": "Moved to the trash {{deletedAt}}",
-    "footer_one": "Permanently deleted {{count}} day after deletion",
-    "footer_other": "Permanently deleted {{count}} days after deletion",
-    "footerNever": "The trash isn't emptied automatically",
-    "empty": "The trash is empty.",
-    "truncated": "Only the 1,000 most recently deleted notes are listed.",
     "select": "Select",
-    "emptyTrash": "Empty",
     "restore": "Restore",
-    "restoreFor": "Restore {{title}}",
-    "menuFor": "Actions for {{title}}",
     "purge": "Delete permanently",
-    "selectAll": "Select all",
-    "deselectAll": "Deselect all",
-    "done": "Done",
-    "exitSelect": "Exit selection",
-    "selected_one": "{{count}} selected",
-    "selected_other": "{{count}} selected",
-    "purgeTitle_one": "Permanently delete {{count}} note?",
-    "purgeTitle_other": "Permanently delete {{count}} notes?",
-    "purgeDescription": "The notes and their attachments will be permanently deleted. This can't be undone.",
-    "emptyTitle": "Empty the trash?",
-    "emptyDescription_one": "{{count}} note and its attachments will be permanently deleted. This can't be undone.",
-    "emptyDescription_other": "{{count}} notes and their attachments will be permanently deleted. This can't be undone.",
-    "emptyPersonal_one": "My notes: {{count}} note",
-    "emptyPersonal_other": "My notes: {{count}} notes",
-    "emptyWorkspace_one": "Groups: {{count}} note",
-    "emptyWorkspace_other": "Groups: {{count}} notes",
-    "includesOthers": " (including some deleted by other members)",
     "moved": "Moved to the trash",
     "undo": "Undo",
     "movedNoUndoHint": "Members of the group whose role can both edit and delete notes can restore it.",
@@ -458,42 +315,13 @@
     "purged_one": "Permanently deleted {{count}} note",
     "purged_other": "Permanently deleted {{count}} notes",
     "skippedSuffix_one": ", {{count}} no longer in the trash",
-    "skippedSuffix_other": ", {{count}} no longer in the trash",
-    "inTrashTitle": "This note is in the trash",
-    "goToTrash": "Go to trash",
-    "previewReadonly": "Read-only",
-    "previewEmpty": "This note has no content.",
-    "previewDecodeFailed": "Couldn't display this note's content."
+    "skippedSuffix_other": ", {{count}} no longer in the trash"
   },
   "tags": {
-    "inputLabel": "Tag name",
-    "remove": "Remove tag {{name}}",
     "dots": "Tags: {{names}}",
     "separator": ", ",
-    "nameInvalid": "Tag names must be 1 to 40 characters.",
     "entry": {
       "menuItem": "Add tag"
-    },
-    "suggestions": {
-      "todo": "To do",
-      "reference": "Reference",
-      "meeting": "Meeting notes",
-      "decision": "Decision",
-      "idea": "Idea",
-      "draft": "Draft",
-      "important": "Important",
-      "archive": "Archive"
-    },
-    "colors": {
-      "blue": "Blue",
-      "green": "Green",
-      "orange": "Orange",
-      "purple": "Purple",
-      "pink": "Pink",
-      "red": "Red",
-      "yellow": "Yellow",
-      "brown": "Brown",
-      "gray": "Gray"
     },
     "filter": {
       "button": "Filter by tag",

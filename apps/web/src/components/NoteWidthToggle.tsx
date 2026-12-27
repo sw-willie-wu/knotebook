@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useTranslation } from "react-i18next";
 import { NOTE_WIDTHS } from "@knotebook/shared";
 import { useNoteWidth } from "@/components/note-width";

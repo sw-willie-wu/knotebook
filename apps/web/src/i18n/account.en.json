@@ -1,0 +1,25 @@
+{
+  "changePassword": {
+    "title": "Change your password",
+    "description": "Choose a new password for your account.",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordHint": "At least {{min}} characters.",
+    "confirmNewPassword": "Confirm new password",
+    "mismatch": "The new password and confirmation don't match.",
+    "submit": "Change password",
+    "submitting": "Changing password…",
+    "successMessage": "Password updated.",
+    "ssoOnlyNote": "This site only allows signing in through a sign-in service right now. This password won't be used to sign in for now, but you still need to replace the temporary password the site administrator set."
+  },
+  "storage": {
+    "quotaDetail": "{{used}} of {{quota}} used. Ask a site admin for more space.",
+    "quotaFullGeneric": "This space has no room for the file. Ask its owner or a site admin.",
+    "usage": "{{used}} of {{quota}} ({{plan}})",
+    "usageUnlimited": "{{used}} used (unlimited, {{plan}})",
+    "overQuota": "Limit reached — no new attachments can be added",
+    "cell": "{{used}} of {{quota}}",
+    "cellUnlimited": "{{used}} (no limit)",
+    "trashNote": "Notes in the trash count toward usage too, until they're permanently deleted."
+  }
+}

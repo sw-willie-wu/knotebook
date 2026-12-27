@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";

@@ -1,3 +1,4 @@
+import "@/i18n/tags-strings";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import type { NoteTagDto } from "@knotebook/shared";

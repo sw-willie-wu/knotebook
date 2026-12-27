@@ -1,5 +1,6 @@
 import "@/i18n/math-strings";
 import "@/i18n/frame-strings";
+import "@/i18n/note-content-strings";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core";
 import { autoPlacement, offset, shift, size } from "@floating-ui/react";
 import { getDefaultReactSlashMenuItems, type DefaultReactSuggestionItem, type FloatingUIOptions } from "@blocknote/react";

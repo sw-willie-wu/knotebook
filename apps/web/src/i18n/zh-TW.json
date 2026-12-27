@@ -82,29 +82,8 @@
     "copyLink": "複製連結",
     "linkCopied": "已複製連結。",
     "copyFailed": "無法自動複製——請選取下面的連結自行複製。",
-    "slugError": {
-      "length": "長度需為 1–100 字元。",
-      "charset": "只能包含文字、數字與連字號（-）。",
-      "dash": "不可以連字號開頭或結尾，也不可連續出現。",
-      "reserved": "此字詞為系統保留字，不可使用。",
-      "uuid_like": "這看起來像內部識別碼，不可使用。"
-    },
-    "access": {
-      "confirmHint_one": "這會移除 {{count}} 位成員。",
-      "confirmHint_other": "這會移除全部 {{count}} 位成員。",
-      "confirmHintWithLink_one": "這會移除 {{count}} 位成員並關閉公開連結（含自訂公開網址）。",
-      "confirmHintWithLink_other": "這會移除全部 {{count}} 位成員並關閉公開連結（含自訂公開網址）。",
-      "confirmPrivate_one": "移除 {{count}} 位成員並改為私人",
-      "confirmPrivate_other": "移除 {{count}} 位成員並改為私人"
-    },
     "move": {
-      "cancel": "取消",
-      "moveRemovesPeople_one": "{{count}} 位分享對象的逐人分享會被移除：{{names}}；不在這個群組裡的人會失去存取。",
-      "moveRemovesPeople_other": "{{count}} 位分享對象的逐人分享會被移除：{{names}}；不在這個群組裡的人會失去存取。",
-      "moveSubmit": "移進群組",
-      "copySubmit": "複製到群組",
-      "copyHereSubmit": "建立副本",
-      "copyPersonalSubmit": "複製到我的筆記"
+      "cancel": "取消"
     }
   },
   "note": {
@@ -134,43 +113,12 @@
       "removeDescription": "「{{title}}」會從你的最愛移除。筆記本身不受影響，之後可以再加回來。",
       "removeConfirm": "移出最愛"
     },
-    "width": {
-      "label": "寬度",
-      "cycle": "寬度：{{name}}（按一下改為{{next}}）",
-      "standard": "標準",
-      "wide": "寬",
-      "full": "全寬"
-    },
     "wikilinkBroken": "已連結的筆記不存在。",
     "outline": {
-      "label": "標題導覽",
-      "untitled": "（無標題）",
-      "pin": "釘住標題導覽",
-      "unpin": "取消釘住",
-      "close": "收起標題導覽",
-      "position": "{{title}} · {{index}}/{{total}}",
-      "openAt": "開啟標題導覽：{{position}}"
-    },
-    "blockLink": {
-      "copyHeading": "複製此段落的連結",
-      "copied": "已複製段落連結",
-      "copyFailed": "無法複製連結。"
+      "label": "標題導覽"
     },
     "blockCopy": {
-      "copy": "複製",
-      "copied": "已複製",
       "failed": "無法複製到剪貼簿。"
-    },
-    "wikilink": {
-      "toolbar": {
-        "label": "筆記連結",
-        "editText": "編輯文字",
-        "changeTarget": "更換目標",
-        "remove": "移除連結",
-        "textLabel": "連結文字",
-        "save": "儲存",
-        "search": "搜尋筆記"
-      }
     },
     "accessRevoked": "已失去存取權",
     "deleted": "此筆記已被刪除",
@@ -178,36 +126,6 @@
     "backlinks": {
       "title_one": "{{count}} 篇筆記提及",
       "title_other": "{{count}} 篇筆記提及"
-    },
-    "filePanel": {
-      "upload": {
-        "tabLabel": "上傳",
-        "inputLabel": "選擇要上傳的圖片檔案"
-      }
-    },
-    "mermaid": {
-      "empty": "點一下輸入圖表原始碼",
-      "edit": "編輯",
-      "editArea": "編輯圖表原始碼",
-      "error": "圖表語法錯誤",
-      "sourceLabel": "Mermaid 原始碼",
-      "showSource": "顯示原始碼",
-      "escHint": "按 Esc 或點其他地方結束",
-      "rendering": "圖表渲染中…"
-    },
-    "zoom": {
-      "open": "放大檢視",
-      "openDiagram": "放大檢視圖表",
-      "close": "關閉",
-      "imageTitle": "圖片",
-      "diagramTitle": "圖表",
-      "hint": "滾輪或雙指縮放，拖曳移動；按 + 或 - 縮放、0 符合視窗、方向鍵移動、Esc 關閉。"
-    },
-    "knowledge": {
-      "slashTitle": "知識資訊",
-      "slashSubtext": "把這個標題標成一條知識",
-      "menuItem": "知識資訊…",
-      "menuEditItem": "編輯知識資訊…"
     }
   },
   "login": {
@@ -220,19 +138,6 @@
     "signInWith": "透過 {{name}} 登入",
     "register": "註冊新帳號",
     "noMethods": "目前沒有可用的登入方式，請聯絡站長。"
-  },
-  "changePassword": {
-    "title": "修改密碼",
-    "description": "為你的帳號設定新密碼。",
-    "currentPassword": "目前密碼",
-    "newPassword": "新密碼",
-    "passwordHint": "至少需要 {{min}} 個字元。",
-    "confirmNewPassword": "確認新密碼",
-    "mismatch": "新密碼與確認密碼不一致。",
-    "submit": "修改密碼",
-    "submitting": "修改密碼中…",
-    "successMessage": "密碼已更新。",
-    "ssoOnlyNote": "本站目前只允許 SSO 登入；這個密碼暫時不會用來登入，但仍須換掉站長代設的臨時密碼。"
   },
   "notificationBell": {
     "label": "通知",
@@ -385,36 +290,13 @@
     }
   },
   "public": {
-    "readonly": "唯讀",
-    "invalidLink": "連結不存在或已失效",
     "loadError": "頁面載入失敗——請檢查連線後重試。"
-  },
-  "present": {
-    "dialogLabel": "{{title}}——簡報模式",
-    "close": "離開簡報",
-    "enterFullscreen": "全螢幕",
-    "exitFullscreen": "離開全螢幕",
-    "mermaidError": "圖表無法繪製，以下是原始碼",
-    "configRefused": "簡報設定異常，已停止播放"
   },
   "versions": {
     "siteOff": "站台已關閉自動儲存",
     "takesEffectNote": "正開著的筆記要等所有人關閉後才會套用變更。"
   },
-  "storage": {
-    "quotaDetail": "已使用 {{used}}／{{quota}}，請洽站台管理員增加空間",
-    "quotaFullGeneric": "這個空間放不下這個檔案，請洽擁有者或站台管理員",
-    "usage": "已使用 {{used}}／{{quota}}（{{plan}}）",
-    "usageUnlimited": "已使用 {{used}}（無上限，{{plan}}）",
-    "overQuota": "已達上限，無法再新增附件",
-    "cell": "{{used}}／{{quota}}",
-    "cellUnlimited": "{{used}}（無上限）",
-    "trashNote": "垃圾桶裡的筆記也計入用量，永久刪除後才會釋放。"
-  },
   "trash": {
-    "header_one": "垃圾桶 · {{count}} 篇",
-    "header_other": "垃圾桶 · {{count}} 篇",
-    "sectionWorkspace": "群組",
     "daysLeft_one": "剩 {{count}} 天",
     "daysLeft_other": "剩 {{count}} 天",
     "deletedByName": "{{name}} 刪除",
@@ -422,34 +304,9 @@
     "deletedOn": "{{date}} 刪除",
     "titleTimes": "移到垃圾桶：{{deletedAt}}；預計永久刪除：{{purgeAt}}",
     "titleTimesNoPurge": "移到垃圾桶：{{deletedAt}}",
-    "footer_one": "刪除 {{count}} 天後自動永久刪除",
-    "footer_other": "刪除 {{count}} 天後自動永久刪除",
-    "footerNever": "垃圾桶不會自動清除",
-    "empty": "垃圾桶是空的。",
-    "truncated": "只列出最近移入的 1,000 篇。",
     "select": "選取",
-    "emptyTrash": "清空",
     "restore": "還原",
-    "restoreFor": "還原 {{title}}",
-    "menuFor": "{{title}} 的選單",
     "purge": "永久刪除",
-    "selectAll": "全選",
-    "deselectAll": "取消全選",
-    "done": "完成",
-    "exitSelect": "結束選取",
-    "selected_one": "已選 {{count}} 篇",
-    "selected_other": "已選 {{count}} 篇",
-    "purgeTitle_one": "永久刪除 {{count}} 篇筆記？",
-    "purgeTitle_other": "永久刪除 {{count}} 篇筆記？",
-    "purgeDescription": "筆記與附件會永久刪除，無法復原。",
-    "emptyTitle": "清空垃圾桶？",
-    "emptyDescription_one": "將永久刪除 {{count}} 篇筆記與附件，無法復原。",
-    "emptyDescription_other": "將永久刪除 {{count}} 篇筆記與附件，無法復原。",
-    "emptyPersonal_one": "我的筆記 {{count}} 篇",
-    "emptyPersonal_other": "我的筆記 {{count}} 篇",
-    "emptyWorkspace_one": "群組 {{count}} 篇",
-    "emptyWorkspace_other": "群組 {{count}} 篇",
-    "includesOthers": "（含其他成員刪除的）",
     "moved": "已移到垃圾桶",
     "undo": "復原",
     "movedNoUndoHint": "群組裡同時能編輯與刪除的成員可以還原。",
@@ -458,42 +315,13 @@
     "purged_one": "已永久刪除 {{count}} 篇",
     "purged_other": "已永久刪除 {{count}} 篇",
     "skippedSuffix_one": "，{{count}} 篇已不在垃圾桶",
-    "skippedSuffix_other": "，{{count}} 篇已不在垃圾桶",
-    "inTrashTitle": "這篇筆記在垃圾桶裡",
-    "goToTrash": "前往垃圾桶",
-    "previewReadonly": "唯讀",
-    "previewEmpty": "這篇筆記沒有內容。",
-    "previewDecodeFailed": "無法顯示這篇筆記的內容。"
+    "skippedSuffix_other": "，{{count}} 篇已不在垃圾桶"
   },
   "tags": {
-    "inputLabel": "標籤名稱",
-    "remove": "移除標籤 {{name}}",
     "dots": "標籤：{{names}}",
     "separator": "、",
-    "nameInvalid": "標籤名稱須為 1 到 40 個字。",
     "entry": {
       "menuItem": "加標籤"
-    },
-    "suggestions": {
-      "todo": "待辦",
-      "reference": "參考",
-      "meeting": "會議紀錄",
-      "decision": "決策",
-      "idea": "想法",
-      "draft": "草稿",
-      "important": "重要",
-      "archive": "封存"
-    },
-    "colors": {
-      "blue": "藍色",
-      "green": "綠色",
-      "orange": "橘色",
-      "purple": "紫色",
-      "pink": "粉紅色",
-      "red": "紅色",
-      "yellow": "黃色",
-      "brown": "棕色",
-      "gray": "灰色"
     },
     "filter": {
       "button": "依標籤篩選",
