@@ -200,9 +200,9 @@ describe("NoteEditor with a split panel host", () => {
     doc.destroy();
   });
 
-  it("the shown width is capped so 240px of notes area remain, and the stored width is unchanged", async () => {
+  it("the shown width is capped so 288px of notes area remain, and the stored width is unchanged", async () => {
     window.localStorage.setItem(STORED, "400");
-    const { doc } = await renderHarness({ mainWidth: 500 });
+    const { doc } = await renderHarness({ mainWidth: 548 });
     const panel = await openVersions();
     expect(hostVar()).toBe("248px");
     expect(within(panel).getByRole("separator")).toHaveAttribute("aria-valuenow", "248");
@@ -212,7 +212,7 @@ describe("NoteEditor with a split panel host", () => {
 
   it("with the cap active, widening that stays under the stored width writes nothing; narrowing writes from the shown width", async () => {
     window.localStorage.setItem(STORED, "400");
-    const { doc } = await renderHarness({ mainWidth: 500 });
+    const { doc } = await renderHarness({ mainWidth: 548 });
     const panel = await openVersions();
     const handle = within(panel).getByRole("separator");
     fireEvent.keyDown(handle, { key: "ArrowLeft" });
@@ -225,7 +225,7 @@ describe("NoteEditor with a split panel host", () => {
 
   it("a pointer drag starts from the shown width", async () => {
     window.localStorage.setItem(STORED, "400");
-    const { doc } = await renderHarness({ mainWidth: 500 });
+    const { doc } = await renderHarness({ mainWidth: 548 });
     const panel = await openVersions();
     const handle = within(panel).getByRole("separator");
     handle.setPointerCapture = vi.fn();
