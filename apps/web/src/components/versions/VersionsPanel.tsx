@@ -7,7 +7,7 @@ import { useVersionCurrent, useVersionList, versionsKey } from "@/api/versions";
 import { Button } from "@/components/ui/button";
 import { cardSurface } from "@/components/ui/card";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
-import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
+import { focusFromCorner, useFocusCornerBubble } from "@/components/corner-stack-state";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EllipsisVertical, X } from "@/components/ui/icons";
 import { useVersions } from "@/lib/versions-context";
@@ -24,6 +24,7 @@ import {
   VERSIONS_PANEL_WIDTH_STEP,
   useSharedPanelWidth,
 } from "./versions-panel-width";
+import { PanelOwnerLabel } from "@/components/split/panel-owner";
 
 export function VersionRowContent({ version }: { version: VersionDto }) {
   const { t, i18n } = useTranslation();
@@ -86,10 +87,11 @@ export function VersionsPanel({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { noteId, preview, kindFilter, startPreview, stopPreview, close: closeVersions, openSave } = useVersions();
+  const focusBubble = useFocusCornerBubble();
   // The ✕ goes away with the panel; its focus goes to the bubble, as with Esc.
   const close = () => {
     closeVersions();
-    requestAnimationFrame(() => focusCornerBubble("versions-bubble"));
+    requestAnimationFrame(() => focusBubble("versions-bubble"));
   };
   const id = noteId ?? "";
   const list = useVersionList(id, true, kindFilter);
@@ -155,6 +157,7 @@ export function VersionsPanel({
             <X className="h-4 w-4" />
           </button>
         </div>
+        <PanelOwnerLabel />
         <div data-testid="versions-current" className="mx-3 mt-3 border-b border-dashed border-border pb-2">
           <p className="text-sm font-medium">{t("versions.currentLabel")}</p>
           {current && <p className="text-xs text-muted-foreground">{currentSubtitle(t, current)}</p>}

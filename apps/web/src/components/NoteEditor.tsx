@@ -82,7 +82,7 @@ import { withCellImageFiles } from "@/collab/cell-image/file-insert";
 import { CellImagePanel } from "@/components/editor/CellImagePanel";
 import { AiSessionProvider } from "@/components/ai/AiSession";
 import { createNoteSizeGuard, createNoteSizePasteHandlers, formatNoteLimit } from "@/lib/note-size-guard";
-import { CornerStack, useCornerStackBubbles } from "@/components/CornerStack";
+import { CornerStack, useCornerStackBubbles, useCornerStackFit } from "@/components/CornerStack";
 import { CommentsLazyBoundary } from "@/components/comments/CommentsLazyBoundary";
 import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
 import { ChatLazyBoundary } from "@/components/chat/ChatLazyBoundary";
@@ -489,7 +489,6 @@ export function NoteEditor({
     if (referencesEnabled) ReferencesPanel.preload();
     if (chatEnabled) ChatNotePanel.preload();
   }, [panelOpen, versionsEnabled, commentsEnabled, referencesEnabled, chatEnabled]);
-  const cornerBubbles = useCornerStackBubbles().count;
   const localPanelWidth = useVersionsPanelWidth();
   const panelHost = useSplitPanelHost();
   // Under a host the width is the host's, and the host element carries the CSS variable: a portaled panel is not under this row.
@@ -498,6 +497,8 @@ export function NoteEditor({
   const rowRef = useRef<HTMLDivElement>(null);
   const headerSlotRef = useRef<HTMLDivElement>(null);
   useNoteHeaderHeight(rowRef, headerSlotRef);
+  const cornerFit = useCornerStackFit(headerSlotRef);
+  const cornerBubbles = useCornerStackBubbles(cornerFit).count;
   const { onKeyDown: onRowKeyDown } = useFloatingPanelDismiss();
   const [width] = useNoteWidth(noteId);
   const hasPreview = previewSlot !== undefined && previewSlot !== null;
@@ -776,6 +777,8 @@ export function NoteEditor({
           "max-sm:min-h-svh max-sm:overflow-visible",
           // The floating toolbar brings its own bottom safe area; the container bottom sits above it so the toolbar top is 60px above (caret scroll boundary and AI box flip use it). With the keyboard closed the toolbar top is exactly 60px above the container bottom; with keyboard or palette open the gap is a few px larger, harmless.
           mobileToolbar && "max-sm:pb-[env(safe-area-inset-bottom)]",
+          // With two notes on screen, the edge marks which one the panel beside them belongs to.
+          panelHost !== null && panelOpen && "border-t-2 border-t-brand",
         )}>
           {/* phone: header slot owns the notch safe area and is pinned (opaque) */}
           <div ref={headerSlotRef} data-note-header-slot="" className="max-sm:sticky max-sm:top-0 max-sm:z-30 max-sm:bg-card max-sm:pt-[env(safe-area-inset-top)]">
@@ -887,7 +890,7 @@ export function NoteEditor({
             </div>
           )}
           {/* history bubble anchor */}
-          <CornerStack scrollRef={scrollRootRef} />
+          <CornerStack scrollRef={scrollRootRef} fit={cornerFit} />
           {!footerInScroll && footerSlot}
         </div>
         {panelHost?.element ? createPortal(panelSlots, panelHost.element) : panelSlots}

@@ -52,6 +52,8 @@ describe("split copy literals", () => {
     expect(zh("split.pickEmpty")).toBe("沒有其他筆記可以對照。");
     expect(en("split.pickCancel")).toBe("Cancel");
     expect(zh("split.pickCancel")).toBe("取消");
+    expect(en("split.panelFor", { title: "Plans" })).toBe("For Plans");
+    expect(zh("split.panelFor", { title: "計畫" })).toBe("對應：計畫");
   });
 
   it("the two menu items are in the main JSON, which the entry's menus read", () => {

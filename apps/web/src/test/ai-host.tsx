@@ -135,6 +135,8 @@ export interface AiHostProps {
   /** Id of the signed-in user put in the session cache; `null` = signed out. Defaults to `"alice"`. */
   sessionUserId?: string | null;
   children?: ReactNode;
+  /** Wraps the editor, e.g. in a compare-view side and its context. */
+  around?: (editor: ReactNode) => ReactNode;
 }
 
 const READY_FIELDS: KnowledgeFieldsValue = { view: DEFAULT_KNOWLEDGE_FIELD_VIEW, status: "ready" };
@@ -148,6 +150,10 @@ async function noItems(): Promise<never[]> {
   return [];
 }
 
+function Around({ wrap, children }: { wrap: AiHostProps["around"]; children: ReactNode }) {
+  return wrap ? wrap(children) : children;
+}
+
 export function renderAiHost(props: AiHostProps) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const sessionUserId = props.sessionUserId === undefined ? "alice" : props.sessionUserId;
@@ -158,6 +164,7 @@ export function renderAiHost(props: AiHostProps) {
         <QueryClientProvider client={queryClient}>
           <FieldsLayer noteId={p.noteId ?? "note-1"} fields={p.knowledgeFields}>
             <AiSessionProvider editor={p.editor} noteId={p.noteId ?? "note-1"} editable={p.editable ?? true} onAutoClose={p.onAutoClose} sizeGuard={p.sizeGuard}>
+              <Around wrap={p.around}>
               <NoteEditorView
                 editor={p.editor}
                 editable={p.editable ?? true}
@@ -168,6 +175,7 @@ export function renderAiHost(props: AiHostProps) {
               >
                 {p.children}
               </NoteEditorView>
+              </Around>
             </AiSessionProvider>
           </FieldsLayer>
           <Toaster />

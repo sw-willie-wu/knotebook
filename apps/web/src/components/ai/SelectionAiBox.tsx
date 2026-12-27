@@ -28,6 +28,7 @@ import { blockRange, type BlockRange } from "@/ai/selection";
 import { Button } from "@/components/ui/button";
 import { Sparkles, X } from "@/components/ui/icons";
 import { ChevronsRight, Languages, ListCollapse, PenLine, Send } from "@/components/ui/icons-extra";
+import { useSplitView } from "@/components/split/split-view-context";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { stickyTopInset } from "@/lib/page-scroll";
 import { activeAnchorOf, useAiSession, type AiTarget } from "./AiSession";
@@ -138,6 +139,8 @@ export function SelectionAiBox() {
   const from = position?.from;
   const to = position?.to;
   const phone = useIsPhone();
+  // With two notes on screen, a share of the window would cover most of a short note.
+  const comparing = useSplitView()?.secondShown === true;
   const reference = useMemo<GenericPopoverReference | undefined>(() => {
     if (from === undefined || to === undefined) return undefined;
     const atAnchor = () => posToDOMRect(editor.prosemirrorView, from, to);
@@ -189,10 +192,11 @@ export function SelectionAiBox() {
   const floatingOptions = useMemo<UseFloatingOptions>(() => {
     const maxHeight = size({
       apply({ availableHeight, elements }) {
+        const viewHeight = (comparing ? editor.domElement?.closest("[data-split-side]")?.getBoundingClientRect().height : undefined) ?? window.innerHeight;
         // With the in-note preview the box is only the action row, pinned near the area's bottom, so the room below is not the limit.
         const cap = editor.domElement?.querySelector(OVERLAY_HOST_SELECTOR)
-          ? Math.floor(window.innerHeight * 0.4)
-          : Math.max(0, Math.floor(Math.min(window.innerHeight * 0.4, availableHeight)));
+          ? Math.floor(viewHeight * 0.4)
+          : Math.max(0, Math.floor(Math.min(viewHeight * 0.4, availableHeight)));
         elements.floating.style.setProperty("--kb-ai-box-max-h", `${cap}px`);
       },
     });
@@ -206,7 +210,7 @@ export function SelectionAiBox() {
       placement: overlay ? "bottom-start" : "top-start",
       middleware: overlay ? [shift(), maxHeight] : [offset(10), shift(), flip(), pullInside, maxHeight],
     };
-  }, [boxOpen, editable, overlay, editor]);
+  }, [boxOpen, editable, overlay, editor, comparing]);
 
   // floating-ui's transition mounts the box a render after the phase changes, so a layout effect keyed on phase alone sees a null ref;
   // track "mounted" in state and wait for it before moving focus.

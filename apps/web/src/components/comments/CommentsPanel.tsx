@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type * as Y from "yjs";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
-import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
+import { focusFromCorner, useFocusCornerBubble } from "@/components/corner-stack-state";
 import { cardSurface } from "@/components/ui/card";
 import { X } from "@/components/ui/icons";
 import {
@@ -17,14 +17,16 @@ import {
 import { useComments } from "@/lib/comments-context";
 import { cn } from "@/lib/utils";
 import { CommentThread } from "./CommentThread";
+import { PanelOwnerLabel } from "@/components/split/panel-owner";
 
 export function CommentsPanel({ doc, width, onWidthChange }: { doc: Y.Doc; width: number; onWidthChange: (px: number, commit: boolean) => void }) {
   const { t } = useTranslation();
   const { close: closeComments, noteId } = useComments();
+  const focusBubble = useFocusCornerBubble();
   // As with Esc, the bubble takes the focus the ✕ had.
   const close = () => {
     closeComments();
-    requestAnimationFrame(() => focusCornerBubble("comments-bubble"));
+    requestAnimationFrame(() => focusBubble("comments-bubble"));
   };
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
   const placement = useVersionsPanelPlacement();
@@ -42,6 +44,7 @@ export function CommentsPanel({ doc, width, onWidthChange }: { doc: Y.Doc; width
             <X className="h-4 w-4" />
           </button>
         </div>
+        <PanelOwnerLabel />
         <CommentThread key={noteId ?? ""} doc={doc} />
       </div>
       <PaneResizeHandle

@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ChatStatusDto } from "@knotebook/shared";
 import { chatKeys, useChatStatus } from "@/api/ai-chat-status";
 import { PaneResizeHandle } from "@/components/PaneResizeHandle";
-import { focusCornerBubble, focusFromCorner } from "@/components/corner-stack-state";
+import { focusFromCorner, useFocusCornerBubble } from "@/components/corner-stack-state";
 import { Button } from "@/components/ui/button";
 import { cardSurface } from "@/components/ui/card";
 import { ArrowLeft, X } from "@/components/ui/icons";
@@ -29,6 +29,7 @@ import { singleLineTitle } from "./relative-title";
 import { getChatStore } from "./store";
 import { chatErrorText } from "./use-delete-conversation";
 import { sentenceNoteTitle, sentenceWithValue } from "./value-sentence";
+import { PanelOwnerLabel } from "@/components/split/panel-owner";
 
 const MESSAGE_CLASS = "px-3 py-2 text-sm text-muted-foreground";
 const HEADER_BUTTON = "rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground";
@@ -150,10 +151,11 @@ export function ChatNotePanel({
     // The button that had the focus goes away with the hint, before or after this runs.
     if (hadFocus || document.activeElement === null || document.activeElement === document.body) headingRef.current?.focus({ preventScroll: true });
   };
+  const focusBubble = useFocusCornerBubble();
   const close = () => {
     onClose();
     // As with Esc, the bubble takes the focus the ✕ had.
-    requestAnimationFrame(() => focusCornerBubble("chat-bubble"));
+    requestAnimationFrame(() => focusBubble("chat-bubble"));
   };
 
   const heading =
@@ -205,6 +207,7 @@ export function ChatNotePanel({
             </button>
           </div>
         </div>
+        <PanelOwnerLabel />
         <div role="status" data-testid="chat-panel-notice" className="shrink-0">
           {notice !== null && <p className="px-3 pt-2 text-sm text-muted-foreground">{notice}</p>}
         </div>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import "@/i18n/note-page-strings";
 import { useNavigate } from "react-router";
@@ -70,6 +70,9 @@ import { ComparePicker } from "@/components/split/ComparePicker";
 import { focusNoteTitle } from "@/components/split/focus-note-title";
 import { useIsActiveView, useSplitView } from "@/components/split/split-view-context";
 import { otherSplitPart, useSplitNoteActions } from "@/components/split/use-split-note-actions";
+import { PanelOwnerContext } from "@/components/split/panel-owner";
+import { useSplitViewPanels } from "@/components/split/split-view-panels";
+import { SplitPanelHostContext, useSplitPanelHost } from "@/lib/split-panel-host";
 
 // The versions UI is referenced only through the lazy `VersionsLazy` entry; each mount point wraps its own `VersionsLazyBoundary`.
 const PreviewBanner = lazy(() => import("@/components/versions/VersionsLazy").then((m) => ({ default: m.PreviewBanner })));
@@ -274,7 +277,7 @@ export function NoteView({
     );
   }, [queryClient, listNoteId, leAt, leBy, leAgent]);
 
-  const { state, doc, provider, synced, syncedFor } = useCollab({
+  const { state, stateFor, doc, provider, synced, syncedFor } = useCollab({
     // The second note has no resolve layer in front of it: connecting before its GET succeeds would let a dead link end as a
     // revoked connection instead of an invalid link.
     noteId: first || noteQuery.data !== undefined ? noteId : undefined,
@@ -320,13 +323,21 @@ export function NoteView({
   const closeCommentsRef = useRef<() => void>(() => {});
   const closeReferencesRef = useRef<() => void>(() => {});
   const closeChatRef = useRef<() => void>(() => {});
+  // In the compare view the opener takes the one panel over before it opens, so the other note's panel closes and not this one.
+  const splitHost = useSplitPanelHost();
+  const claimPanelRef = useRef(() => {});
+  claimPanelRef.current = () => splitHost?.claimPanel(side);
   const closeOtherPanels = useCallback(() => {
     closeCommentsRef.current();
     closeReferencesRef.current();
     closeChatRef.current();
+    claimPanelRef.current();
   }, []);
+  // The second note has no resolve layer: while a link moves it to a note that is still loading, the panels see the in-between state
+  // the first view's route layer gives them, and an open one stays for the next note.
+  const panelNoteId = !first && note === undefined ? null : (noteId ?? null);
   const versions = useVersionsController({
-    noteId: noteId ?? null,
+    noteId: panelNoteId,
     enabled: versionsEnabled,
     // After a successful apply the whole note query group is invalidated (id key, legacy ref key, path resolve layer): exactly onDocUpdate.
     onApplied: onDocUpdate,
@@ -335,23 +346,25 @@ export function NoteView({
   // Anyone who can read the note, viewers included; not after the connection ended or while the tab is outdated.
   const commentsEnabled = note !== undefined && !stopsReconnect(state) && effectiveRole(state, note) !== "none";
   const comments = useCommentsController({
-    noteId: noteId ?? null,
+    noteId: panelNoteId,
     enabled: commentsEnabled,
     provider,
     onOpen: () => {
       versions.close();
       closeReferencesRef.current();
       closeChatRef.current();
+      claimPanelRef.current();
     },
   });
   closeCommentsRef.current = comments.close;
   const references = useReferencesController({
-    noteId: noteId ?? null,
+    noteId: panelNoteId,
     enabled: commentsEnabled,
     onOpen: () => {
       versions.close();
       comments.close();
       closeChatRef.current();
+      claimPanelRef.current();
     },
   });
   closeReferencesRef.current = references.close;
@@ -365,7 +378,7 @@ export function NoteView({
   if (chatStatusKnown) lastChatOnRef.current = chatStatus.data?.enabled === true;
   const chatOn = lastChatOnRef.current;
   const chat = useChatPanelController({
-    noteId: noteId ?? null,
+    noteId: panelNoteId,
     noteTitle: note?.title ?? "",
     enabled: chatOn && commentsEnabled,
     userId: chatUserId,
@@ -373,9 +386,18 @@ export function NoteView({
       versions.close();
       comments.close();
       references.close();
+      claimPanelRef.current();
     },
   });
   closeChatRef.current = chat.close;
+  useSplitViewPanels({
+    side,
+    noteId,
+    loaded: note !== undefined,
+    connectionCurrent: noteId !== undefined && stateFor === noteId,
+    rightsKnown: state.phase === "connected" || stopsReconnect(state),
+    panels: { versions, comments, references, chat },
+  });
   const { openReferences: openReferencesRequested, consumeOpenReferences } = requests;
   const referencesEnabled = references.enabled;
   const openReferencesPanel = references.open;
@@ -469,6 +491,17 @@ export function NoteView({
   useEffect(() => {
     linkSyncRef.current?.onCollabState(state);
   }, [state]);
+
+  const viewBodyRef = useRef<HTMLDivElement>(null);
+  const wasShownRef = useRef(false);
+  const ownsPanel = splitHost?.panelOwner === side;
+  useLayoutEffect(() => {
+    const wasShown = wasShownRef.current;
+    wasShownRef.current = secondShown;
+    if (first || secondShown || !wasShown || !ownsPanel || document.activeElement !== document.body || viewBodyRef.current === null) return;
+    // The panel comes back inline one commit after the part hid, so the part's own focus check missed focus in it, and it fell to the page.
+    focusNoteTitle(otherSplitPart(viewBodyRef.current, side));
+  }, [first, secondShown, side, ownsPanel]);
 
   /** Focus fallback when the pre-open element (menu item) was unmounted by closing the full-page versions view. */
   const noteMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -677,10 +710,14 @@ export function NoteView({
       <ChatPanelProvider value={chat}>
         <div className="flex min-h-0 flex-1 flex-col">
           <div
+            ref={viewBodyRef}
             className="flex min-h-0 flex-1"
             onFocus={(event) => setEditingFocus(isEditingTarget(event.target))}
             onBlur={(event) => setEditingFocus(isEditingTarget(event.relatedTarget))}
           >
+            {/* A second note hidden for lack of room keeps its panel inline, inside the hidden part, so the panel hides with it and stays open. */}
+            <SplitPanelHostContext.Provider value={!first && !secondShown ? null : splitHost}>
+            <PanelOwnerContext.Provider value={splitHost === null ? null : note.title}>
             <NoteEditor
               doc={doc}
               provider={provider}
@@ -779,6 +816,8 @@ export function NoteView({
                 ) : undefined
               }
             />
+            </PanelOwnerContext.Provider>
+            </SplitPanelHostContext.Provider>
             {/* Outside the header: its state lives in this view, shared by both triggers. */}
             <AiEditsDialog note={note} open={editsOpen} onOpenChange={setEditsOpen} />
             {/* Narrow-width full page. It always opens before the dialog (a modal dialog blocks the menu), and both are z-50 portals to body with the later mount on top, so the dialog always overlays the page.

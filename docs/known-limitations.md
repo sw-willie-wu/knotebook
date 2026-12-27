@@ -424,6 +424,12 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A link to a note with no text of its own is searchable under the text it was made with, not under the note's current title.](./known-limitations/search.md)
 - [Sections with a duplicated or malformed block id aren't searchable, and neither is any body text of a note with a top-level block whose id isn't a non-empty string.](./known-limitations/search.md)
 
+## Compare view
+
+[Compare view](./known-limitations/compare-view.md): two notes open together, side by side or one above the other.
+
+- [When the two notes are one above the other and one of them is at or near its smallest height, the `/` menu and the note-link menu show only a row or two at a time.](./known-limitations/compare-view.md)
+
 ## The web app
 
 [The web app](./known-limitations/web-app.md): panels, the sidebar, window widths, reloading after a deploy and the installed app.

@@ -4,8 +4,10 @@ import { useLocation, useNavigate, type Location } from "react-router";
 import type { SplitSide } from "@/lib/note-page-controls";
 import { clearTitleFocusAfterOpen } from "@/lib/note-navigation-context";
 import { useHistoryLocation } from "@/lib/real-location";
+import { useSplitPanelHost } from "@/lib/split-panel-host";
 import { readPaneNoteId, withoutPane } from "@/lib/split-pane";
 import { focusNoteTitle } from "./focus-note-title";
+import { leaveFirstPanel } from "./split-view-panels";
 
 /** The other note's part of the compare view, found from an element inside this one. */
 export function otherSplitPart(from: Element, side: SplitSide): Element | null {
@@ -20,8 +22,9 @@ export function otherSplitPart(from: Element, side: SplitSide): Element | null {
 export function useSplitNoteActions(side: SplitSide) {
   const location = useLocation();
   const navigate = useNavigate();
-  const latest = useRef({ location, navigate });
-  latest.current = { location, navigate };
+  const host = useSplitPanelHost();
+  const latest = useRef({ location, navigate, host });
+  latest.current = { location, navigate, host };
   const readHistoryLocation = useHistoryLocation();
   const queryClient = useQueryClient();
   const pendingTitleFocus = useRef<string | null>(null);
@@ -42,6 +45,7 @@ export function useSplitNoteActions(side: SplitSide) {
       if (paneId === null) return;
       // This view changes note in place, so its header remounts with the second note: that mount takes the focus.
       pendingTitleFocus.current = paneId.toLowerCase();
+      leaveFirstPanel(latest.current.host);
       // By id: the route resolves from the second view's cached note (the same query key), then writes the canonical path.
       void go(`/notes/${encodeURIComponent(paneId)}`);
     },
@@ -64,6 +68,7 @@ export function useSplitNoteActions(side: SplitSide) {
         // Only to a second note that has opened: one still loading may be a dead link, and the route's invalid-link exit is gated by the
         // flag this exit has just set, so the page would stay on its loading card.
         const handTo = paneId !== null && paneId !== own && queryClient.getQueryData(["note", paneId]) !== undefined ? paneId : null;
+        if (handTo !== null) leaveFirstPanel(latest.current.host);
         void go(handTo === null ? "/" : `/notes/${encodeURIComponent(handTo)}`, { replace: true });
         return;
       }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
-import { focusCornerBubble } from "@/components/corner-stack-state";
+import { useFocusCornerBubble } from "@/components/corner-stack-state";
 import { usePanelFloats } from "@/lib/panel-placement";
 import { useChatPanel } from "@/lib/chat-panel-context";
 import { useComments } from "@/lib/comments-context";
@@ -27,6 +27,7 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   const overlay = usePanelFloats();
   const { panelOpen, preview, dialog, close } = useVersions();
   const restoreFocusRef = useRef(false);
+  const focusBubble = useFocusCornerBubble();
 
   useEffect(() => {
     if (!overlay || !panelOpen || preview !== null || dialog !== null) return;
@@ -43,8 +44,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (panelOpen || !restoreFocusRef.current) return;
     restoreFocusRef.current = false;
-    focusCornerBubble("versions-bubble");
-  }, [panelOpen]);
+    focusBubble("versions-bubble");
+  }, [panelOpen, focusBubble]);
 
   const comments = useComments();
   const commentsOpen = comments.panelOpen;
@@ -53,8 +54,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (commentsOpen || !restoreCommentsFocusRef.current) return;
     restoreCommentsFocusRef.current = false;
-    focusCornerBubble("comments-bubble");
-  }, [commentsOpen]);
+    focusBubble("comments-bubble");
+  }, [commentsOpen, focusBubble]);
 
   const references = useReferences();
   const referencesOpen = references.panelOpen;
@@ -63,8 +64,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (referencesOpen || !restoreReferencesFocusRef.current) return;
     restoreReferencesFocusRef.current = false;
-    focusCornerBubble("references-bubble");
-  }, [referencesOpen]);
+    focusBubble("references-bubble");
+  }, [referencesOpen, focusBubble]);
 
   const chat = useChatPanel();
   const chatOpen = chat.panelOpen;
@@ -73,8 +74,8 @@ export function useFloatingPanelDismiss(): { onKeyDown: (event: KeyboardEvent<HT
   useEffect(() => {
     if (chatOpen || !restoreChatFocusRef.current) return;
     restoreChatFocusRef.current = false;
-    focusCornerBubble("chat-bubble");
-  }, [chatOpen]);
+    focusBubble("chat-bubble");
+  }, [chatOpen, focusBubble]);
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {

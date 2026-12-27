@@ -6,6 +6,7 @@
     "resize": "Resize the two notes",
     "pickTitle": "Compare with…",
     "pickEmpty": "No other notes to compare with.",
-    "pickCancel": "Cancel"
+    "pickCancel": "Cancel",
+    "panelFor": "For {{title}}"
   }
 }

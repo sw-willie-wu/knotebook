@@ -1,4 +1,6 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useContext, useSyncExternalStore } from "react";
+import { NoteNavigationContext } from "@/lib/note-navigation-context";
+import type { SplitSide } from "@/lib/note-page-controls";
 
 /** Site-wide, not per note: `"1"` = collapsed, a missing key = expanded (the default). */
 export const CORNER_STACK_COLLAPSED_STORAGE_KEY = "cornerStack.collapsed";
@@ -55,8 +57,18 @@ export function useCornerStackExpanded(): [expanded: boolean, toggle: () => void
   return [!collapsed, toggle];
 }
 
-export function focusCornerBubble(bubble: "comments-bubble" | "versions-bubble" | "references-bubble" | "chat-bubble"): void {
-  (document.querySelector<HTMLElement>(`[data-testid="${bubble}"]`) ?? document.querySelector<HTMLElement>('[data-testid="corner-toggle"]'))?.focus({ preventScroll: true });
+export type CornerBubble = "comments-bubble" | "versions-bubble" | "references-bubble" | "chat-bubble";
+
+/** With two notes open each has its own stack: `side` names the note's view. Outside the compare view's shell, the whole page. */
+export function focusCornerBubble(bubble: CornerBubble, side: SplitSide): void {
+  const root: ParentNode = document.querySelector(`[data-split-side="${side}"]`) ?? document;
+  (root.querySelector<HTMLElement>(`[data-testid="${bubble}"]`) ?? root.querySelector<HTMLElement>('[data-testid="corner-toggle"]'))?.focus({ preventScroll: true });
+}
+
+/** For a panel: its React tree is its note's view, also while it is portaled beside both notes. */
+export function useFocusCornerBubble(): (bubble: CornerBubble) => void {
+  const side = useContext(NoteNavigationContext);
+  return useCallback((bubble: CornerBubble) => focusCornerBubble(bubble, side), [side]);
 }
 
 /** Whether a panel that just opened takes focus: it was opened from the stack, or the other panel went away with the focus. */

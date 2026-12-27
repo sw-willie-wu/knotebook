@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { useVersionsPanelWidth } from "@/components/versions/versions-panel-width";
 import type { SplitSide } from "@/lib/note-page-controls";
 import { SPLIT_NOTE_DRAG_MIN, SPLIT_PANEL_GAP } from "@/lib/split-layout";
-import type { SplitPanelHost } from "@/lib/split-panel-host";
+import type { NotePanels, SplitPanelHost } from "@/lib/split-panel-host";
 
 /** The setting and its drag callback, as `useVersionsPanelWidth` returns them. */
 export type StoredPanelWidth = Pick<ReturnType<typeof useVersionsPanelWidth>, "width" | "onChange">;
@@ -27,13 +27,25 @@ export function useSplitPanelHostState({
   element: HTMLElement | null;
 }) {
   const [panelOwner, setPanelOwner] = useState<SplitSide | null>(null);
-  const claimPanel = useCallback((side: SplitSide) => setPanelOwner(side), []);
+  const panelsRef = useRef(new Map<SplitSide, NotePanels>());
+  const claimPanel = useCallback((side: SplitSide) => {
+    setPanelOwner(side);
+    panelsRef.current.get(side === "first" ? "second" : "first")?.closeAll();
+  }, []);
+  const adoptPanel = useCallback((side: SplitSide) => setPanelOwner((owner) => owner ?? side), []);
   const releasePanel = useCallback((side: SplitSide) => setPanelOwner((owner) => (owner === side ? null : owner)), []);
+  const registerPanels = useCallback((side: SplitSide, panels: NotePanels) => {
+    panelsRef.current.set(side, panels);
+    return () => {
+      if (panelsRef.current.get(side) === panels) panelsRef.current.delete(side);
+    };
+  }, []);
+  const panelsOf = useCallback((side: SplitSide) => panelsRef.current.get(side), []);
   const shownWidth = splitPanelShownWidth(stored.width, mainWidth, panelMin);
   const { width, onChange } = stored;
   const value = useMemo<SplitPanelHost>(
-    () => ({ element, width, onWidthChange: onChange, shownWidth, panelOwner, claimPanel, releasePanel }),
-    [element, width, onChange, shownWidth, panelOwner, claimPanel, releasePanel],
+    () => ({ element, width, onWidthChange: onChange, shownWidth, panelOwner, claimPanel, adoptPanel, releasePanel, registerPanels, panelsOf }),
+    [element, width, onChange, shownWidth, panelOwner, claimPanel, adoptPanel, releasePanel, registerPanels, panelsOf],
   );
   const style = useMemo(() => ({ [widthVar]: `${shownWidth}px` }) as CSSProperties, [widthVar, shownWidth]);
   return { value, style };
