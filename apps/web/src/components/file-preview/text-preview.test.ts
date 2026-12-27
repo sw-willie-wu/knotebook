@@ -37,6 +37,13 @@ describe("loadTextPreview", () => {
     expect((await loadTextPreview("/api/uploads/u1")).truncated).toBe(true);
   });
 
+  it("a file of 1 GiB: its first 1 MiB, truncated", async () => {
+    respond(206, "a".repeat(MIB), { "content-type": TEXT, "content-range": `bytes 0-${MIB - 1}/${1024 * MIB}` });
+    const result = await loadTextPreview("/api/uploads/u1");
+    expect(result.truncated).toBe(true);
+    expect(result.text.length).toBe(MIB);
+  });
+
   it("a 200 (range ignored on the way) reads only the first 1 MiB; Content-Length says it is longer", async () => {
     const body = new Uint8Array(MIB + 10).fill(0x62);
     respond(200, body, { "content-type": TEXT, "content-length": String(body.length) });

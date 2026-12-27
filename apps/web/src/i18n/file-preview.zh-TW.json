@@ -3,7 +3,7 @@
     "openInNewTab": "在新分頁開啟",
     "download": "下載",
     "loading": "載入中…",
-    "truncated": "只顯示前 1 MB。",
+    "truncated": "只顯示前 1 MB。要看完整內容，請下載檔案。",
     "error": "這個檔案無法在這裡顯示。",
     "frameTitle": "{{name}} 預覽"
   }

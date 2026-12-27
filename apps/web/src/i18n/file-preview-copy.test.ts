@@ -38,7 +38,8 @@ describe("file preview lazy bundle", () => {
     expect(i18n.t("filePreview.openInNewTab", { lng: "en" })).toBe("Open in new tab");
     expect(i18n.t("filePreview.openInNewTab", { lng: "zh-TW" })).toBe("在新分頁開啟");
     expect(i18n.t("filePreview.download", { lng: "zh-TW" })).toBe("下載");
-    expect(i18n.t("filePreview.truncated", { lng: "zh-TW" })).toBe("只顯示前 1 MB。");
+    expect(i18n.t("filePreview.truncated", { lng: "en" })).toBe("Only the first 1 MB is shown. Download the file to see all of it.");
+    expect(i18n.t("filePreview.truncated", { lng: "zh-TW" })).toBe("只顯示前 1 MB。要看完整內容，請下載檔案。");
     expect(i18n.t("filePreview.frameTitle", { lng: "zh-TW", name: "spec.pdf" })).toBe("spec.pdf 預覽");
   });
 
