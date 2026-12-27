@@ -42,6 +42,8 @@ export interface UseCollabOptions {
 
 export interface UseCollabResult {
   state: CollabState;
+  /** The note `state` was read for: the first commit of A → B still carries A's state, and with it A's role or terminal phase. */
+  stateFor: string | null;
   /** Acquired inside the effect so StrictMode can release it correctly. */
   doc: Y.Doc | null;
   provider: HocuspocusProvider | null;
@@ -61,6 +63,7 @@ export interface UseCollabResult {
 
 export function useCollab({ noteId, onUnauthorized, onDocUpdate }: UseCollabOptions): UseCollabResult {
   const [state, setState] = useState<CollabState>(INITIAL_COLLAB_STATE);
+  const [stateFor, setStateFor] = useState<string | null>(null);
   const [session, setSession] = useState<{ doc: Y.Doc; provider: HocuspocusProvider } | null>(null);
   const [synced, setSynced] = useState(false);
   const [syncedFor, setSyncedFor] = useState<string | null>(null);
@@ -83,6 +86,7 @@ export function useCollab({ noteId, onUnauthorized, onDocUpdate }: UseCollabOpti
     // session land in one batch, so the editor never renders the shared doc as "not loaded".
     const read = () => {
       setState(handle.getState());
+      setStateFor(noteId);
       const isSynced = handle.isSynced();
       setSynced(isSynced);
       setSyncedFor(isSynced ? noteId : null);
@@ -98,8 +102,9 @@ export function useCollab({ noteId, onUnauthorized, onDocUpdate }: UseCollabOpti
       handle.release();
       setSession(null);
       setSyncedFor(null);
+      setStateFor(null);
     };
   }, [noteId]);
 
-  return { state, doc: session?.doc ?? null, provider: session?.provider ?? null, synced, syncedFor };
+  return { state, stateFor, doc: session?.doc ?? null, provider: session?.provider ?? null, synced, syncedFor };
 }

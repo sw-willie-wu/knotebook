@@ -132,8 +132,15 @@ vi.mock("@/collab/useCollab", async () => {
         return () => clearTimeout(timer);
       }, [noteId]);
       const connecting = noteId === undefined || (collab.lagging.has(noteId) && connectedFor !== noteId);
+      const live = JSON.stringify(connecting ? { phase: "connecting" } : (state ?? { phase: "connected", role: "owner" }));
+      // As in the real hook the state is read in an effect, so the render that changes the note still has the previous note's state.
+      const [read, setRead] = React.useState<{ noteId: string; state: CollabState } | null>(null);
+      React.useEffect(() => {
+        if (noteId !== undefined) setRead({ noteId, state: JSON.parse(live) as CollabState });
+      }, [noteId, live]);
       return {
-        state: connecting ? { phase: "connecting" } : (state ?? { phase: "connected", role: "owner" }),
+        state: read?.state ?? { phase: "connecting" },
+        stateFor: read?.noteId ?? null,
         doc: noteId === undefined ? null : collab.doc,
         provider: noteId === undefined ? null : collab.provider,
         synced: noteId !== undefined,
@@ -574,6 +581,46 @@ describe("the one panel of the compare view", () => {
     await waitFor(() => expect(nav.path).toBe(`/n/alice/${NOTE_B.slug}`));
     await waitFor(() => expect(screen.getByLabelText("Note title")).toHaveValue("Note B"));
     await waitFor(() => panelIs("bbbb", "references"));
+  });
+
+  it("the first note made unreadable while the second owns the panel: the second note takes the page with its panel", async () => {
+    renderCompare();
+    await bothLoaded();
+    click("comments bbbb");
+    await waitFor(() => panelIs("bbbb", "comments"));
+    act(() => {
+      collab.states.set(NOTE_A.id, { phase: "kicked" });
+      collab.listeners.forEach((listener) => listener());
+    });
+    await waitFor(() => expect(nav.path).toBe(`/n/alice/${NOTE_B.slug}`));
+    await waitFor(() => expect(screen.getByLabelText("Note title")).toHaveValue("Note B"));
+    await waitFor(() => panelIs("bbbb", "comments"));
+  });
+
+  // Version history needs edit rights: A, a reader, has none; B, its owner, has them. The view B moves into had A's connection.
+  async function versionsOpenOnBesideReaderA() {
+    collab.states.set(NOTE_A.id, { phase: "connected", role: "viewer" });
+    renderCompare();
+    await waitFor(() => expect(within(firstPart()).getByRole("heading", { name: "Note A" })).toBeInTheDocument());
+    await waitFor(() => expect(titleIn(secondPart())).toHaveValue("Note B"));
+    click("versions bbbb");
+    await waitFor(() => panelIs("bbbb", "versions"));
+  }
+
+  it("a swap opens the panel by the rights of the note it moved with, not of the note the view showed before", async () => {
+    await versionsOpenOnBesideReaderA();
+    click("Swap");
+    await waitFor(() => expect(titleIn(firstPart())).toHaveValue("Note B"));
+    await waitFor(() => panelIs("bbbb", "versions"));
+    expect(probe.host?.panelOwner).toBe("first");
+  });
+
+  it("✕ on the first note reopens the second note's panel by the second note's rights, not the closed note's", async () => {
+    await versionsOpenOnBesideReaderA();
+    fireEvent.click(within(firstPart()).getByRole("button", { name: "Close this note" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Second note" })).toBeNull());
+    await waitFor(() => expect(screen.getByLabelText("Note title")).toHaveValue("Note B"));
+    await waitFor(() => panelIs("bbbb", "versions"));
   });
 
   it("the first note deleted while it owns the panel: the second note takes the page without it", async () => {

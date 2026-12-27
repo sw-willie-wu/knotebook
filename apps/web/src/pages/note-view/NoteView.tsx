@@ -277,7 +277,7 @@ export function NoteView({
     );
   }, [queryClient, listNoteId, leAt, leBy, leAgent]);
 
-  const { state, doc, provider, synced, syncedFor } = useCollab({
+  const { state, stateFor, doc, provider, synced, syncedFor } = useCollab({
     // The second note has no resolve layer in front of it: connecting before its GET succeeds would let a dead link end as a
     // revoked connection instead of an invalid link.
     noteId: first || noteQuery.data !== undefined ? noteId : undefined,
@@ -394,6 +394,7 @@ export function NoteView({
     side,
     noteId,
     loaded: note !== undefined,
+    connectionCurrent: noteId !== undefined && stateFor === noteId,
     rightsKnown: state.phase === "connected" || stopsReconnect(state),
     panels: { versions, comments, references, chat },
   });

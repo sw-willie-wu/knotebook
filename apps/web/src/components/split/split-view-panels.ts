@@ -78,6 +78,7 @@ export function useSplitViewPanels({
   side,
   noteId,
   loaded,
+  connectionCurrent,
   rightsKnown,
   panels: current,
 }: {
@@ -85,6 +86,8 @@ export function useSplitViewPanels({
   noteId: string | undefined;
   /** This view's note has loaded: before that its controllers report every panel closed, and nothing may be released. */
   loaded: boolean;
+  /** The connection state is this note's: on the commit that changes the note it is still the previous note's. */
+  connectionCurrent: boolean;
   /** The connection has settled the note's role: a panel still unavailable then stays so. */
   rightsKnown: boolean;
   panels: ViewPanels;
@@ -138,6 +141,8 @@ export function useSplitViewPanels({
     let handedDropped = false;
     if (handed !== null && handed.side === side) {
       if (handed.noteId === noteId) {
+        // `enabled` and `rightsKnown` come from that state: a deleted or unreadable previous note would drop the panel, its role open or refuse it.
+        if (!connectionCurrent) return;
         const { panel, commentDraft } = handed;
         const target = latest.current[panel.kind];
         // Waits for the note's rights: `open` does nothing while its panel is unavailable.
@@ -164,5 +169,5 @@ export function useSplitViewPanels({
     } else if (owner === side && (wasOpen || handedDropped)) {
       release(side);
     }
-  }, [noteId, loaded, rightsKnown, anyOpen, owner, adopt, release, side, versions.enabled, comments.enabled, references.enabled, chat.enabled]);
+  }, [noteId, loaded, connectionCurrent, rightsKnown, anyOpen, owner, adopt, release, side, versions.enabled, comments.enabled, references.enabled, chat.enabled]);
 }
