@@ -362,7 +362,7 @@
       "items": {
         "uploadMaxMib": {
           "label": "Upload size limit",
-          "description": "Largest image, document or text file a person can upload. Applies to the next upload."
+          "description": "Largest image, PDF, Office, OpenDocument or text file a person can upload. Raising it uses disk space faster, makes uploads take longer and sends larger images to every reader; a reverse proxy in front of the server must allow requests a little larger than this. Lowering it means larger files have to be shrunk or split first; files already stored stay. Even when this is higher, an SVG image can be at most 10 MiB; a profile picture always has its own 10 MiB limit. With text extraction set up, a file over Largest file to extract (on the Plugins page) is stored, but its text isn't extracted. Applies to the next upload."
         },
         "uploadMediaMaxMib": {
           "label": "Audio and video size limit",
@@ -454,7 +454,7 @@
         },
         "extractFileMaxBytes": {
           "label": "Largest file to extract",
-          "description": "Files larger than this are not extracted. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
+          "description": "Files larger than this are stored as usual, but their text isn't extracted: search doesn't look inside them, and AI chat and the MCP tool read_note_attachment can't read them. They count as Failed. 16 MiB is the most the extractor takes at once. Raising it lets larger files be read, but each can keep the extractor busy for longer, and it reads one file at a time. Lowering it leaves more files without text. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
         },
         "extractMaxPages": {
           "label": "Most pages per file",

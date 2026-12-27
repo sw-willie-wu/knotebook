@@ -196,7 +196,10 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(row("Bulk downloads").getByText("Default 10 times · Range 1–10 times · per hour")).toBeInTheDocument();
   });
 
-  describe("audio and video limit row", () => {
+  describe.each([
+    { name: "Upload size limit", key: "uploadMaxMib", size: "50 MiB", recommended: "10 MiB–1 GiB", belowMin: "0", min: "1 MiB" },
+    { name: "Audio and video size limit", key: "uploadMediaMaxMib", size: "100 MiB", recommended: "100 MiB–1 GiB", belowMin: "9", min: "10 MiB" },
+  ] as const)("upload limit row: $name", ({ name, key, size, recommended, belowMin, min }) => {
     const RISK = [
       /Disk use: every file is stored in full/,
       /reverse proxy .* may cap the request body size and the time/,
@@ -207,36 +210,47 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     it("shows the default size and the recommended range, never the registry maximum, and no risks at or below 1 GiB", async () => {
       setup({ data: dto() });
       await loaded();
-      const r = row("Audio and video size limit");
-      expect(r.getByText("That is 100 MiB")).toBeInTheDocument();
-      expect(r.getByText("Default 100 MiB · Recommended 100 MiB–1 GiB")).toBeInTheDocument();
+      const r = row(name);
+      expect(r.getByText(`That is ${size}`)).toBeInTheDocument();
+      expect(r.getByText(`Default ${size} · Recommended ${recommended}`)).toBeInTheDocument();
       for (const risk of RISK) expect(r.queryByText(risk)).not.toBeInTheDocument();
-      const text = screen.getByRole("group", { name: "Audio and video size limit" }).textContent ?? "";
+      const text = screen.getByRole("group", { name }).textContent ?? "";
       expect(text).not.toMatch(/1[ ,]?048[ ,]?576|TiB/);
     });
 
     it("2048 shows as 2 GiB with the four risks; exactly 1 GiB still shows none", async () => {
-      setup({ data: dto({ uploadMediaMaxMib: { value: 2048, source: "admin", stored: 2048 } }) });
+      setup({ data: dto({ [key]: { value: 2048, source: "admin", stored: 2048 } }) });
       await loaded();
-      const r = row("Audio and video size limit");
+      const r = row(name);
       expect(r.getByText("That is 2 GiB")).toBeInTheDocument();
       for (const risk of RISK) expect(r.getByText(risk)).toBeInTheDocument();
-      fireEvent.change(field("Audio and video size limit"), { target: { value: "1024" } });
+      fireEvent.change(field(name), { target: { value: "1024" } });
       expect(r.getByText("That is 1 GiB")).toBeInTheDocument();
       for (const risk of RISK) expect(r.queryByText(risk)).not.toBeInTheDocument();
-      fireEvent.change(field("Audio and video size limit"), { target: { value: "1025" } });
+      fireEvent.change(field(name), { target: { value: "1025" } });
       for (const risk of RISK) expect(r.getByText(risk)).toBeInTheDocument();
     });
 
+    it("while the draft isn't a valid value, the size and the risks stay those of the saved value", async () => {
+      setup({ data: dto({ [key]: { value: 2048, source: "admin", stored: 2048 } }) });
+      await loaded();
+      for (const draft of ["", "1.5", belowMin, "1048577"]) {
+        fireEvent.change(field(name), { target: { value: draft } });
+        expect(row(name).getByText("That is 2 GiB")).toBeInTheDocument();
+        for (const risk of RISK) expect(row(name).getByText(risk)).toBeInTheDocument();
+      }
+      expect(field(name)).toHaveAccessibleDescription(/That is 2 GiB/);
+    });
+
     it.each([
-      ["9", "Enter a whole number of at least 10 MiB."],
+      [belowMin, `Enter a whole number of at least ${min}.`],
       ["1048577", "That is more than this setting can hold."],
     ])("draft %s is refused with its own message and never prints the registry maximum", async (draft, message) => {
       setup({ data: dto() });
       await loaded();
-      fireEvent.change(field("Audio and video size limit"), { target: { value: draft } });
+      fireEvent.change(field(name), { target: { value: draft } });
       fireEvent.click(block("Uploads and notes").getByRole("button", { name: "Save" }));
-      const alert = await within(screen.getByRole("group", { name: "Audio and video size limit" })).findByRole("alert");
+      const alert = await row(name).findByRole("alert");
       expect(alert).toHaveTextContent(message);
       expect(alert.textContent).not.toMatch(/TiB|1[ ,]?048[ ,]?576/);
     });
@@ -557,12 +571,13 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       { id: "c4", key: "bogusKey", oldValue: 7, newValue: 1_234_567, oldEffective: 7, newEffective: 1_234_567, actor, changedAt: "2026-01-01T00:00:00.000Z" },
       { id: "c5", key: "extractMaxPages", oldValue: null, newValue: 200, oldEffective: 1000, newEffective: 200, actor, changedAt: "2026-01-01T00:00:00.000Z" },
       { id: "c6", key: "extractTextMaxChars", oldValue: 100_000, newValue: null, oldEffective: 100_000, newEffective: 1_048_576, actor, changedAt: "2026-01-01T00:00:00.000Z" },
+      { id: "c7", key: "uploadMaxMib", oldValue: 10, newValue: 5, oldEffective: 10, newEffective: 5, actor, changedAt: "2026-01-01T00:00:00.000Z" },
     ];
     setup({ data: dto({}, { changes }) });
     await loaded();
     const table = within(screen.getByRole("table", { name: "Recent changes" }));
     const rows = table.getAllByRole("row").slice(1); // the first row is the header
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(7);
     const text = rows.map((r) => r.textContent ?? "");
     expect(text[0]).toContain("alice@example.com");
     expect(text[0]).toContain("Note size limit");
@@ -576,6 +591,8 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(text[4]).toContain("Most pages per file");
     expect(text[4]).toContain("default (1000 pages) → 200 pages");
     expect(text[5]).toContain("100000 chars → default (1048576 chars)");
+    expect(text[6]).toContain("Upload size limit");
+    expect(text[6]).toContain("10 MiB → 5 MiB");
   });
 
   it("background refetch fails when data already exists: half-typed input and all sections remain, no switch to an error", async () => {

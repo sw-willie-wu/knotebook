@@ -10,11 +10,12 @@ import "@/i18n/management-strings";
 /** Keys with a "consequences of lowering" note (copy at `admin.limits.consequences.<key>`). */
 const CONSEQUENCE_KEYS: ReadonlySet<SiteLimitKey> = new Set(["parseTimeoutMs", "parseWorkerMemoryMb", "parseQueueWaitMs"]);
 
-export const MEDIA_LIMIT_KEY: SiteLimitKey = "uploadMediaMaxMib";
-/** Above this the admin page warns about what a very large upload costs; the registry maximum is never shown. */
-const MEDIA_RECOMMENDED_MIN_MIB = 100;
-const MEDIA_RECOMMENDED_MAX_MIB = 1024;
-const MEDIA_RISK_KEYS = ["disk", "proxy", "restart", "temp"] as const;
+/** The upload limits' recommended range in MiB. Above it the admin page warns about what a very large upload costs; the registry maximum is never shown. */
+export const RECOMMENDED_UPLOAD_MIB: Partial<Record<SiteLimitKey, { min: number; max: number }>> = {
+  uploadMaxMib: { min: 10, max: 1024 },
+  uploadMediaMaxMib: { min: 100, max: 1024 },
+};
+const UPLOAD_RISK_KEYS = ["disk", "proxy", "restart", "temp"] as const;
 
 /** Change-log entries may carry keys that are no longer in the registry. */
 export function isSiteLimitKey(key: string): key is SiteLimitKey {
@@ -98,8 +99,9 @@ function windowText(t: TFunction, windowMs: number): string {
 
 function hintText(t: TFunction, key: SiteLimitKey): string {
   const def = siteLimitDef(key);
-  if (key === MEDIA_LIMIT_KEY) {
-    return t("admin.limits.media.hint", { default: formatMib(def.default as number), min: formatMib(MEDIA_RECOMMENDED_MIN_MIB), max: formatMib(MEDIA_RECOMMENDED_MAX_MIB) });
+  const recommended = RECOMMENDED_UPLOAD_MIB[key];
+  if (recommended !== undefined) {
+    return t("admin.limits.media.hint", { default: formatMib(def.default as number), min: formatMib(recommended.min), max: formatMib(recommended.max) });
   }
   const values = {
     default: def.default === "auto" ? t("admin.limits.defaultAuto") : limitValueText(t, key, def.default),
@@ -129,7 +131,7 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
   const autoId = `${baseId}-auto`;
   const descriptionId = `${baseId}-description`;
   const consequenceId = `${baseId}-consequence`;
-  const mediaId = `${baseId}-media`;
+  const uploadSizeId = `${baseId}-upload-size`;
   const { key } = item;
   const def = siteLimitDef(key);
   const autoCapable = def.default === "auto";
@@ -161,10 +163,11 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
   }
 
   // The draft when it parses, else the saved value, so the size and the warning follow typing.
-  let mediaMib: number | null = null;
-  if (key === MEDIA_LIMIT_KEY) {
-    const parsed = locked ? null : fromInput(key, draft);
-    mediaMib = parsed !== null && parsed.ok ? parsed.value : item.value;
+  const recommended = RECOMMENDED_UPLOAD_MIB[key];
+  let uploadMib = item.value;
+  if (recommended !== undefined && !locked) {
+    const parsed = fromInput(key, draft);
+    if (parsed.ok) uploadMib = parsed.value;
   }
 
   const noteId = (index: number) => `${baseId}-note-${index}`;
@@ -173,23 +176,21 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
     hintId,
     ...(CONSEQUENCE_KEYS.has(key) ? [consequenceId] : []),
     ...(autoLabel !== null ? [autoId] : []),
-    ...(mediaMib !== null ? [mediaId] : []),
+    ...(recommended !== undefined ? [uploadSizeId] : []),
     ...notes.map((_, index) => noteId(index)),
     ...(error ? [errorId] : []),
   ].join(" ");
 
   return (
     <div role="group" aria-labelledby={labelId} data-limit-key={key} className="space-y-1.5 py-4 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <label id={labelId} htmlFor={inputId} className="text-sm font-medium">
-            {t(`admin.limits.items.${key}.label`)}
-          </label>
-          <p id={descriptionId} className="text-sm text-muted-foreground">
-            {t(`admin.limits.items.${key}.description`)}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-0.5">
+        <label id={labelId} htmlFor={inputId} className="text-sm font-medium">
+          {t(`admin.limits.items.${key}.label`)}
+        </label>
+        <p id={descriptionId} className="col-span-2 row-start-2 text-sm text-muted-foreground sm:col-span-1">
+          {t(`admin.limits.items.${key}.description`)}
+        </p>
+        <div className="col-start-2 row-start-1 flex items-center gap-2 self-start sm:row-span-2">
           <Input
             id={inputId}
             inputMode="numeric"
@@ -212,14 +213,14 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
           {t(`admin.limits.consequences.${key}`)}
         </p>
       )}
-      {mediaMib !== null && (
-        <div id={mediaId} className="space-y-1 text-xs text-muted-foreground">
-          <p>{t("admin.limits.media.current", { size: formatMib(mediaMib) })}</p>
-          {mediaMib > MEDIA_RECOMMENDED_MAX_MIB && (
+      {recommended !== undefined && (
+        <div id={uploadSizeId} className="space-y-1 text-xs text-muted-foreground">
+          <p>{t("admin.limits.media.current", { size: formatMib(uploadMib) })}</p>
+          {uploadMib > recommended.max && (
             <>
-              <p className="font-medium text-foreground">{t("admin.limits.media.riskTitle", { size: formatMib(MEDIA_RECOMMENDED_MAX_MIB) })}</p>
+              <p className="font-medium text-foreground">{t("admin.limits.media.riskTitle", { size: formatMib(recommended.max) })}</p>
               <ul className="list-disc space-y-0.5 pl-5">
-                {MEDIA_RISK_KEYS.map((risk) => (
+                {UPLOAD_RISK_KEYS.map((risk) => (
                   <li key={risk}>{t(`admin.limits.media.risk.${risk}`)}</li>
                 ))}
               </ul>

@@ -216,7 +216,13 @@ describe("names and descriptions pinned per entry", () => {
     );
   });
 
-  it("audio and video row copy: every key exists in both languages", () => {
+  it.each(["uploadMaxMib", "extractFileMaxBytes"])("%s: the description says what raising and lowering it do", key => {
+    const path = `admin.limits.items.${key}.description`;
+    for (const word of ["Raising", "Lowering"]) expect(get(managementEn, path)).toContain(word);
+    for (const word of ["調高", "調低"]) expect(get(managementZhTW, path)).toContain(word);
+  });
+
+  it("upload limit rows copy: every key exists in both languages", () => {
     for (const bundle of [managementEn, managementZhTW]) {
       for (const path of [
         "admin.limits.media.hint",
