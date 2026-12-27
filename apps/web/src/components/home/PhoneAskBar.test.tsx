@@ -552,7 +552,7 @@ describe("PhoneAskBar: the raised question box", () => {
     expect(posts("/api/ai/chat/questions").map((c) => (c.body as { conversation_id: string }).conversation_id)).toEqual([CID, CID2]);
   });
 
-  it("at the answering limit, Send creates nothing: the text stays, and the line under the box says the limit is reached (#738)", async () => {
+  it("at the answering limit, Send creates nothing: the text stays, and the line under the box names the conversation still being answered (#738)", async () => {
     await renderBar({ status: { ...ON, answeringMax: 1 } });
     await chunkSettled();
     await raise();
@@ -563,7 +563,9 @@ describe("PhoneAskBar: the raised question box", () => {
     await raise();
     fireEvent.change(field(), { target: { value: "Who signed it off?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByText("Too many of your conversations are being answered at once. Wait for one to finish, or stop one.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("\u2039\u2068What did we decide on the budget?\u2069\u203A is still being answered. Wait for it to finish, or stop it there."),
+    ).toBeInTheDocument();
     expect(field()).toHaveValue("Who signed it off?");
     expect(location()).toHaveTextContent(/^\/$/);
     expect(posts("/api/ai/chat/conversations")).toHaveLength(1);

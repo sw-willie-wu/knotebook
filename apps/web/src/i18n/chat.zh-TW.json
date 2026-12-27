@@ -57,7 +57,8 @@
       "stop": "停止",
       "sending": "送出中…",
       "busyIn": "〈{{title}}〉還在回答，請等它結束或到那條對話停止。",
-      "atLimit": "〈{{titles}}〉還在回答，請等其中一條結束或到那裡停止。"
+      "atLimit": "{{titles}}還在回答，請等其中一條結束或到那裡停止。",
+      "titleInList": "〈{{title}}〉"
     },
     "reason": {
       "no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",

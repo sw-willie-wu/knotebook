@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { NavigateFunction } from "react-router";
-import type { ChatStatusDto, UserDto } from "@knotebook/shared";
+import type { ChatConversationDto, ChatStatusDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
@@ -10,7 +10,8 @@ import type { ChatHolder } from "@/lib/chat-holder";
 import { chatPath } from "@/lib/chat-path";
 import { toast } from "@/components/ui/toast";
 import { addConversationReferences, createConversation, deleteConversation } from "./chat-api";
-import { getChatStore } from "./store";
+import { plainRunningSentence, runningName } from "./running-sentence";
+import { getChatStore, type ChatStore } from "./store";
 import { chatErrorText } from "./use-delete-conversation";
 
 /**
@@ -48,7 +49,14 @@ const pending = new WeakMap<ChatHolder, Map<string, Promise<StartResult>>>();
 
 const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options);
 
-const atLimit = (): StartResult => ({ ok: false, code: "chat_answering_limit", message: t("errors.chat_answering_limit") });
+function atLimit(queryClient: QueryClient, userId: string, store: ChatStore): StartResult {
+  const { runningIds, runningById } = store.getSnapshot();
+  const names = runningIds.map((id) =>
+    runningName(queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(userId, id))?.title ?? null, runningById[id]?.question ?? null),
+  );
+  return { ok: false, code: "chat_answering_limit", message: plainRunningSentence(t, i18n.language, names) };
+}
+
 const unexpected = (): StartResult => ({ ok: false, code: "internal", message: t("errors.fallback") });
 
 function failureFrom(err: unknown, ctx: StartContext, userId: string, targetMayBeMissing = false): StartResult {
@@ -74,7 +82,7 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
   const store = getChatStore(holder, queryClient);
   // Without a cached status the server decides; the draft is set before the question is asked, so a refusal keeps the text.
   const answeringMax = queryClient.getQueryData<ChatStatusDto>(chatKeys.status(userId))?.answeringMax;
-  if (o.question !== undefined && answeringMax !== undefined && store.getSnapshot().runningIds.length >= answeringMax) return atLimit();
+  if (o.question !== undefined && answeringMax !== undefined && store.getSnapshot().runningIds.length >= answeringMax) return atLimit(queryClient, userId, store);
 
   const targets = o.targets ?? [];
   const [first] = targets;

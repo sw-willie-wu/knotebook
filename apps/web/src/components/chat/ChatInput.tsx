@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
 import { notifyManager, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -11,11 +11,9 @@ import { toast } from "@/components/ui/toast";
 import type { ChatSendError } from "./store";
 import { useChatHolder } from "@/lib/chat-holder";
 import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type ComposerAddOwner } from "./ComposerAddMenu";
-import { singleLineTitle } from "./relative-title";
-import { cleanStepValue } from "./step-text";
+import { runningName, runningSentence } from "./running-sentence";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
-import { sentenceWithValue } from "./value-sentence";
 
 type AddMutation<TData, TVariables> = Pick<UseMutationResult<TData, ApiFail, TVariables>, "mutate" | "isPending">;
 
@@ -31,15 +29,6 @@ function confirming<TData, TVariables>(mutation: AddMutation<TData, TVariables>,
         },
       }),
   };
-}
-
-// Same cut as the server's conversation title: never half of a surrogate pair.
-const BUSY_NAME_MAX = 200;
-
-function cutName(s: string): string {
-  if (s.length <= BUSY_NAME_MAX) return s;
-  const code = s.charCodeAt(BUSY_NAME_MAX - 1);
-  return s.slice(0, code >= 0xd800 && code <= 0xdbff ? BUSY_NAME_MAX - 1 : BUSY_NAME_MAX);
 }
 
 const REASON_KEYS: Record<NonNullable<ChatStatusDto["reason"]>, string> = {
@@ -72,15 +61,6 @@ export function sendErrorText(error: ChatSendError, t: TFunction): string {
   }
 }
 
-/** One usable name uses the single-conversation sentence, so at limit 1 the box and the server's refusal read alike; with none, only the limit is named. */
-function runningSentence(t: TFunction, language: string, names: readonly string[]): ReactNode {
-  const usable = names.filter((name) => cleanStepValue(name).trim() !== "");
-  if (usable.length === 0) return t("errors.chat_answering_limit");
-  if (usable.length === 1) return sentenceWithValue(t, "chat.input.busyIn", "title", usable[0]!);
-  const list = new Intl.ListFormat(language, { type: "conjunction" }).format(usable.map(cleanStepValue));
-  return sentenceWithValue(t, "chat.input.atLimit", "titles", list);
-}
-
 interface ChatInputProps {
   conversationId: string;
   status: ChatStatusDto;
@@ -110,11 +90,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   );
   const cachedTitles = JSON.parse(cachedTitlesJson) as (string | null)[];
   const nameOf = (id: string, title: string | null = null) =>
-    cutName(
-      singleLineTitle(title, "") ||
-        singleLineTitle(cachedTitles[nameIds.indexOf(id)] ?? null, "") ||
-        singleLineTitle(id in snapshot.runningById ? snapshot.runningById[id]!.question : null, ""),
-    );
+    runningName(title, cachedTitles[nameIds.indexOf(id)] ?? null, id in snapshot.runningById ? snapshot.runningById[id]!.question : null);
 
   useEffect(() => {
     // Disabling the focused input leaves the focus on a disabled element (blurred to the page a frame later in Chromium),
@@ -125,6 +101,19 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
     if (lost && !mine && wasMine.current) inputRef.current?.focus();
     wasMine.current = mine;
   }, [mine, inputRef]);
+
+  // Read before the browser moves the focus off the field it has just disabled.
+  const focusedAtLimit = useRef(false);
+  useLayoutEffect(() => {
+    if (atLimit) {
+      focusedAtLimit.current = document.activeElement === inputRef.current;
+      return;
+    }
+    if (!focusedAtLimit.current) return;
+    focusedAtLimit.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === inputRef.current) inputRef.current?.focus();
+  }, [atLimit, inputRef]);
 
   const references = useChatReferencesOwner(conversationId);
   const add = useComposerAdd();

@@ -128,7 +128,8 @@ describe("chat copy written in the design, word for word", () => {
     "chat.page.referencesToggle": "參考資料（{{count}}）",
     "chat.page.empty": "問我任何你讀得到的筆記，或先在參考資料加入要我整理的筆記。回答附出處連結；我不會修改任何筆記。",
     "chat.input.stop": "停止",
-    "chat.input.atLimit": "〈{{titles}}〉還在回答，請等其中一條結束或到那裡停止。",
+    "chat.input.atLimit": "{{titles}}還在回答，請等其中一條結束或到那裡停止。",
+    "chat.input.titleInList": "〈{{title}}〉",
     "chat.reason.no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",
     "chat.reason.anthropic_only": "對話功能目前只支援 OpenAI 相容的模型服務，這個站台設定的模型不是這一類，請洽站台管理員。",
     "chat.reason.not_checked": "這個站台的模型還沒通過對話能力檢查，請洽站台管理員。",
@@ -188,7 +189,8 @@ describe("chat copy written in the design, word for word", () => {
   };
   const EN: Record<string, string> = {
     "chat.sidebar.unread": "New answer",
-    "chat.input.atLimit": "‹{{titles}}› are still being answered. Wait for one to finish, or stop one there.",
+    "chat.input.atLimit": "{{titles}} are still being answered. Wait for one to finish, or stop one there.",
+    "chat.input.titleInList": "‹{{title}}›",
     "chat.page.empty":
       "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I don't change any note.",
     "chat.reason.no_model": "AI isn't set up on this site. Ask the site admin.",
