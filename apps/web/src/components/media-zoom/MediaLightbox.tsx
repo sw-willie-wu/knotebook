@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import {
   useCallback,
   useEffect,

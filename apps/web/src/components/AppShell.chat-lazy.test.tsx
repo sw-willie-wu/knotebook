@@ -38,7 +38,7 @@ function stubFetch() {
       if (url === "/api/notes" && method === "GET") return json([]);
       if (url === "/api/ai/chat/status") return json(ON);
       if (url === "/api/ai/chat/conversations" && method === "GET") {
-        return json({ conversations: [{ id: CID, title: "Weekly plan", updatedAt: new Date().toISOString() }] });
+        return json({ conversations: [{ id: CID, title: "Weekly plan", updatedAt: new Date().toISOString(), unread: false }] });
       }
       return json({ error: { code: "not_found", message: "not stubbed" } }, 404);
     }),

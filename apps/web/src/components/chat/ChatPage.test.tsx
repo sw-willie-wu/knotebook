@@ -96,7 +96,7 @@ function stubServer() {
       requests.push({ method, url });
       if (url === "/api/ai/chat/status") return status === "fail" ? json({ error: { code: "internal", message: "boom" } }, 500) : json(status);
       if (url === "/api/ai/chat/conversations" && method === "GET") {
-        return json({ conversations: [...conversations.values()].map((c) => ({ id: c.id, title: c.title, updatedAt: new Date().toISOString() })) });
+        return json({ conversations: [...conversations.values()].map((c) => ({ id: c.id, title: c.title, updatedAt: new Date().toISOString(), unread: false })) });
       }
       if (url === "/api/ai/chat/questions" && method === "POST") return openStream(init);
       const refs = /^\/api\/ai\/chat\/conversations\/([^/]+)\/references$/.exec(url);
@@ -357,7 +357,7 @@ describe("ChatPage: the top bar", () => {
     expect(within(header).queryByRole("heading")).toBeNull();
   });
 
-  it("an edit not yet saved does not carry over to the conversation opened next", async () => {
+  it("an edit not yet saved is saved for its own conversation when another opens, and does not carry over to it", async () => {
     conversations.set(C2, { id: C2, title: "Second chat", messages: [] });
     renderPage();
     await titleIs("Weekly plan");
@@ -368,7 +368,7 @@ describe("ChatPage: the top bar", () => {
     fireEvent.click(within(sidebar()).getByRole("link", { name: /Weekly plan/ }));
     await titleIs("Weekly plan");
     await act(async () => new Promise((r) => setTimeout(r, TITLE_DEBOUNCE_MS + 100)));
-    expect(requests.filter((r) => r.method === "PATCH")).toEqual([]);
+    expect(requests.filter((r) => r.method === "PATCH")).toEqual([{ method: "PATCH", url: `/api/ai/chat/conversations/${C2}` }]);
     expect(screen.getByRole("textbox", { name: i18n.t("chat.page.titleLabel") })).toHaveValue("Weekly plan");
   });
 

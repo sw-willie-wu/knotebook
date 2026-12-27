@@ -12,6 +12,7 @@ import { ChatAnswer, ChatQuestion } from "./ChatMessage";
 import { answerStep, RunSteps } from "./RunSteps";
 import type { ChatRun } from "./store";
 import { useChatStore } from "./use-chat-store";
+import { useMarkRead } from "./use-mark-read";
 
 export type ConversationItem =
   | { kind: "message"; message: ChatMessageDto }
@@ -104,6 +105,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   const runs = snapshot.runs[conversationId] ?? NO_RUNS;
   const messages = content.data?.messages ?? NO_MESSAGES;
   const items = useMemo(() => conversationItems(messages, runs), [messages, runs]);
+  useMarkRead(conversationId, content.isFetching ? null : (messages.at(-1)?.id ?? null));
   const phone = useIsPhone();
   // On a phone a note has no chat panel, so a link only opens the note.
   const linkState = useMemo<OpenChatState | undefined>(() => (phone ? undefined : { openChat: conversationId }), [phone, conversationId]);

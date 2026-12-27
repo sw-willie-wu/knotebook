@@ -6,7 +6,8 @@
       "empty": "還沒有對話。按上方的新對話，或在筆記旁的對話按鈕開一條。",
       "delete": "刪除對話",
       "deleteFor": "刪除〈{{title}}〉",
-      "answering": "回答中…"
+      "answering": "回答中…",
+      "unread": "有新回答"
     },
     "start": {
       "pending": "新對話還在建立中，請稍後再試。"

@@ -4,7 +4,7 @@ import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatu
 import { chatKeys } from "@/api/ai-chat-status";
 import { createChatHolder } from "@/lib/chat-holder";
 import { ChatSendFail, type ChatStreamEvent, type fetchConversation, type streamChatQuestion } from "./chat-api";
-import { createChatStore, getChatStore } from "./store";
+import { createChatStore, getChatStore, showsUnread } from "./store";
 
 const CID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -569,7 +569,7 @@ describe("drafts and send errors", () => {
     await settle();
     store.forgetConversation(CID);
     store.forgetConversation(OTHER);
-    expect(store.getSnapshot()).toEqual({ running: null, runs: {}, drafts: {}, sendError: {} });
+    expect(store.getSnapshot()).toEqual({ running: null, runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} });
   });
 
   it("a read still pending for a forgotten conversation doesn't put it back in the cache", async () => {
@@ -697,5 +697,333 @@ describe("getChatStore", () => {
     expect(() => getChatStore(holder, new QueryClient())).toThrow();
     expect(holder.store).toBeNull();
     expect(holder.abortRunning).toBeNull();
+  });
+});
+
+describe("marking read", () => {
+  const LISTS = chatKeys.conversations("u1");
+  const NOTE_LIST = chatKeys.noteConversations("u1", "n1");
+  const summary = (id: string, unread: boolean) => ({ id, title: "Q", updatedAt: "2026-01-01T00:00:00.000Z", unread });
+
+  let visibility: DocumentVisibilityState;
+  let reads: Array<{ conversationId: string; messageId: string }>;
+  let answerRead: () => Response | Promise<Response>;
+
+  beforeEach(() => {
+    visibility = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+    reads = [];
+    answerRead = () => new Response(null, { status: 204 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const match = /^\/api\/ai\/chat\/conversations\/([^/]+)\/read$/.exec(String(input));
+        if (match === null || init?.method !== "POST") return new Response("{}", { status: 404 });
+        reads.push({ conversationId: match[1]!, messageId: (JSON.parse(String(init.body)) as { message_id: string }).message_id });
+        return answerRead();
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+
+  function setVisibility(next: DocumentVisibilityState): void {
+    visibility = next;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  async function flush(): Promise<void> {
+    for (let i = 0; i < 5; i++) await settle();
+  }
+
+  async function endOnce(t: ReturnType<typeof setup>, event: ChatStreamEvent): Promise<void> {
+    t.store.ask(CID, "Q");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    t.calls[0]!.emit(delta(1, "Part"));
+    t.calls[0]!.emit(event);
+    t.calls[0]!.finish("ended");
+    await flush();
+  }
+
+  it("a conversation is on screen while a view shows it and the tab is visible; releasing twice counts once", () => {
+    const { store } = setup();
+    visibility = "hidden";
+    const releasePage = store.showOnScreen(CID);
+    expect(store.getSnapshot().onScreen).toEqual({});
+    setVisibility("visible");
+    expect(store.getSnapshot().onScreen).toEqual({ [CID]: true });
+    const releasePanel = store.showOnScreen(CID);
+    releasePage();
+    releasePage();
+    expect(store.getSnapshot().onScreen).toEqual({ [CID]: true });
+    setVisibility("hidden");
+    expect(store.getSnapshot().onScreen).toEqual({});
+    setVisibility("visible");
+    releasePanel();
+    expect(store.getSnapshot().onScreen).toEqual({});
+    const before = store.getSnapshot();
+    setVisibility("hidden");
+    setVisibility("visible");
+    expect(store.getSnapshot()).toBe(before);
+  });
+
+  it("an answer that ends while its conversation is on screen is marked read with the end's message id, once", async () => {
+    const t = setup();
+    t.store.showOnScreen(CID);
+    await endOnce(t, endEvent("complete"));
+    expect(reads).toEqual([{ conversationId: CID, messageId: AMID }]);
+    t.store.markRead(CID, AMID);
+    await flush();
+    expect(reads).toHaveLength(1);
+  });
+
+  it("failed and stopped answers that end on screen are marked read too, once each", async () => {
+    for (const event of [endEvent("error", "upstream_error"), endEvent("stopped", "step_limit")]) {
+      reads = [];
+      const t = setup();
+      t.fetchOne.mockResolvedValue(WITH_ANSWER);
+      t.store.showOnScreen(CID);
+      await endOnce(t, event);
+      expect(reads).toEqual([{ conversationId: CID, messageId: AMID }]);
+    }
+  });
+
+  it("an answer that ends while its conversation isn't on screen sends nothing from the store", async () => {
+    const cases: Array<(t: ReturnType<typeof setup>) => void> = [
+      () => undefined,
+      (t) => void t.store.showOnScreen(OTHER),
+      (t) => {
+        visibility = "hidden";
+        t.store.showOnScreen(CID);
+      },
+      (t) => t.store.showOnScreen(CID)(),
+    ];
+    for (const arrange of cases) {
+      visibility = "visible";
+      const t = setup();
+      t.fetchOne.mockResolvedValue(WITH_ANSWER);
+      arrange(t);
+      await endOnce(t, endEvent("stopped", "step_limit"));
+      expect(t.store.getSnapshot().runs[CID]?.[0]?.stored).toEqual(STORED);
+    }
+    expect(reads).toEqual([]);
+  });
+
+  it("an answer that couldn't be saved sends nothing", async () => {
+    const t = setup();
+    t.store.showOnScreen(CID);
+    await endOnce(t, endEvent("error", "save_failed", null));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(reads).toEqual([]);
+  });
+
+  it("after a Stop on screen the read goes with the stored answer's id once a reread finds it, even with the view gone", async () => {
+    const t = setup();
+    t.fetchOne.mockResolvedValueOnce(WITHOUT_ANSWER).mockResolvedValue(WITH_ANSWER);
+    const release = t.store.showOnScreen(CID);
+    t.store.ask(CID, "Q");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    t.store.stop();
+    release();
+    await flush();
+    expect(reads).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    expect(reads).toEqual([{ conversationId: CID, messageId: AMID }]);
+  });
+
+  it("a Stop whose reread never finds the answer sends nothing", async () => {
+    const t = setup();
+    t.store.showOnScreen(CID);
+    t.store.ask(CID, "Q");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    t.store.stop();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.fetchOne).toHaveBeenCalledTimes(5);
+    expect(reads).toEqual([]);
+  });
+
+  it("a stream that closes without an end while the tab is hidden sends nothing", async () => {
+    const t = setup();
+    t.fetchOne.mockResolvedValue(WITH_ANSWER);
+    t.store.showOnScreen(CID);
+    t.store.ask(CID, "Q");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    setVisibility("hidden");
+    t.calls[0]!.finish("closed");
+    await flush();
+    expect(t.store.getSnapshot().runs[CID]?.[0]?.stored).toEqual(STORED);
+    expect(reads).toEqual([]);
+  });
+
+  it("sending patches the lists to read before the request settles, cancels a list fetch in flight, and invalidates the lists after", async () => {
+    const { store, queryClient } = setup();
+    let releaseRead: () => void = () => undefined;
+    answerRead = () => new Promise<Response>((resolve) => (releaseRead = () => resolve(new Response(null, { status: 204 }))));
+    queryClient.setQueryData(NOTE_LIST, [summary(CID, true)]);
+    queryClient.setQueryData(LISTS, [summary(CID, true), summary(OTHER, true)]);
+    let landList: (v: unknown) => void = () => undefined;
+    queryClient
+      .fetchQuery({ queryKey: LISTS, queryFn: () => new Promise((resolve) => (landList = resolve)), staleTime: 0 })
+      .catch(() => undefined);
+    await settle();
+    expect(queryClient.getQueryState(LISTS)?.fetchStatus).toBe("fetching");
+
+    store.markRead(CID, AMID);
+    expect(store.getSnapshot().markingRead).toEqual({ [CID]: true });
+    await flush();
+    landList([summary(CID, true), summary(OTHER, true)]);
+    await flush();
+    expect(reads).toEqual([{ conversationId: CID, messageId: AMID }]);
+    expect(queryClient.getQueryData(NOTE_LIST)).toEqual([summary(CID, false)]);
+    expect(queryClient.getQueryData(LISTS)).toEqual([summary(CID, false), summary(OTHER, true)]);
+
+    releaseRead();
+    await flush();
+    expect(store.getSnapshot().markingRead).toEqual({});
+    expect(queryClient.getQueryState(NOTE_LIST)?.isInvalidated).toBe(true);
+  });
+
+  it("a failed request still invalidates the lists, so they show the server's mark again", async () => {
+    const { store, queryClient } = setup();
+    answerRead = () => new Response(JSON.stringify({ error: { code: "internal", message: "x" } }), { status: 500 });
+    queryClient.setQueryData(LISTS, [summary(CID, true), summary(OTHER, true)]);
+    store.markRead(CID, AMID);
+    await flush();
+    expect(queryClient.getQueryData(LISTS)).toEqual([summary(CID, false), summary(OTHER, true)]);
+    expect(queryClient.getQueryState(LISTS)?.isInvalidated).toBe(true);
+    expect(store.getSnapshot().markingRead).toEqual({});
+  });
+
+  it("a list's first load under way isn't cancelled: it lands while the request is in flight", async () => {
+    const { store, queryClient } = setup();
+    let releaseRead: () => void = () => undefined;
+    answerRead = () => new Promise<Response>((resolve) => (releaseRead = () => resolve(new Response(null, { status: 204 }))));
+    let landList: (v: unknown) => void = () => undefined;
+    queryClient.fetchQuery({ queryKey: LISTS, queryFn: () => new Promise((resolve) => (landList = resolve)) }).catch(() => undefined);
+    await settle();
+    store.markRead(CID, AMID);
+    await flush();
+    landList([summary(CID, true), summary(OTHER, true)]);
+    await flush();
+    expect(queryClient.getQueryData(LISTS)).toEqual([summary(CID, true), summary(OTHER, true)]);
+    expect(showsUnread(store.getSnapshot(), CID, true)).toBe(false);
+    releaseRead();
+    await flush();
+  });
+
+  it("only lists that show the conversation unread are written, so another list stays invalidated", async () => {
+    const { store, queryClient } = setup();
+    let releaseRead: () => void = () => undefined;
+    answerRead = () => new Promise<Response>((resolve) => (releaseRead = () => resolve(new Response(null, { status: 204 }))));
+    queryClient.setQueryData(LISTS, [summary(OTHER, true)]);
+    queryClient.setQueryData(NOTE_LIST, [summary(CID, false)]);
+    await queryClient.invalidateQueries({ queryKey: LISTS });
+    store.markRead(CID, AMID);
+    await flush();
+    expect(queryClient.getQueryState(LISTS)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(NOTE_LIST)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryData(LISTS)).toEqual([summary(OTHER, true)]);
+    releaseRead();
+    await flush();
+  });
+
+  describe("a Stop before the first event", () => {
+    const SHOWN = conversation([message("u0", "user", "Earlier"), message("a0", "assistant", "Earlier answer")]);
+
+    function stopEarly(o: { onScreen: boolean }) {
+      const t = setup();
+      t.queryClient.setQueryData(chatKeys.conversation("u1", CID), SHOWN);
+      t.fetchOne.mockResolvedValueOnce(SHOWN).mockResolvedValue(WITH_ANSWER);
+      if (o.onScreen) t.store.showOnScreen(CID);
+      t.store.ask(CID, "Q");
+      t.store.stop();
+      return t;
+    }
+
+    it("on screen, the stopped answer the server stored anyway is marked read once a reread finds it", async () => {
+      stopEarly({ onScreen: true });
+      await flush();
+      expect(reads).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1000);
+      await flush();
+      expect(reads).toEqual([{ conversationId: CID, messageId: AMID }]);
+    });
+
+    it("off screen, nothing is sent", async () => {
+      const t = stopEarly({ onScreen: false });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(t.fetchOne).not.toHaveBeenCalled();
+      expect(reads).toEqual([]);
+    });
+
+    it("a question asked next in that conversation stops the looking", async () => {
+      const t = stopEarly({ onScreen: true });
+      await flush();
+      t.store.ask(CID, "Again");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(t.fetchOne).toHaveBeenCalledTimes(1);
+      expect(reads).toEqual([]);
+    });
+  });
+
+  it("the row isn't drawn unread while a read request is in flight, whatever a list fetch says meanwhile", async () => {
+    const { store } = setup();
+    let releaseHeld: () => void = () => undefined;
+    answerRead = () => new Promise<Response>((resolve) => (releaseHeld = () => resolve(new Response(null, { status: 204 }))));
+    expect(showsUnread(store.getSnapshot(), CID, true)).toBe(true);
+    store.markRead(CID, AMID);
+    await flush();
+    expect(showsUnread(store.getSnapshot(), CID, true)).toBe(false);
+    expect(showsUnread(store.getSnapshot(), OTHER, true)).toBe(true);
+    releaseHeld();
+    await flush();
+    expect(showsUnread(store.getSnapshot(), CID, true)).toBe(true);
+    const release = store.showOnScreen(CID);
+    expect(showsUnread(store.getSnapshot(), CID, true)).toBe(false);
+    release();
+    expect(showsUnread(store.getSnapshot(), CID, false)).toBe(false);
+  });
+
+  it("one request per conversation and message; a failed one goes again once the conversation is back on screen, a 404 never", async () => {
+    const { store } = setup();
+    store.markRead(CID, AMID);
+    store.markRead(CID, AMID);
+    store.markRead(CID, UMID);
+    store.markRead(OTHER, AMID);
+    await flush();
+    expect(reads).toEqual([
+      { conversationId: CID, messageId: AMID },
+      { conversationId: CID, messageId: UMID },
+      { conversationId: OTHER, messageId: AMID },
+    ]);
+
+    reads = [];
+    answerRead = () => new Response(JSON.stringify({ error: { code: "internal", message: "x" } }), { status: 500 });
+    store.markRead(CID, "a-failed");
+    await flush();
+    store.markRead(CID, "a-failed");
+    await flush();
+    expect(reads).toHaveLength(1);
+    store.showOnScreen(CID)();
+    store.markRead(CID, "a-failed");
+    await flush();
+    expect(reads).toHaveLength(2);
+
+    reads = [];
+    answerRead = () => new Response(JSON.stringify({ error: { code: "not_found", message: "x" } }), { status: 404 });
+    store.markRead(OTHER, "a-gone");
+    await flush();
+    store.showOnScreen(OTHER)();
+    store.markRead(OTHER, "a-gone");
+    await flush();
+    expect(reads).toHaveLength(1);
   });
 });

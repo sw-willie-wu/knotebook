@@ -5,12 +5,14 @@ import type { ChatConversationSummaryDto } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
 import { useChatHolder } from "@/lib/chat-holder";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Plus } from "@/components/ui/icons";
 import { relativeTime } from "@/components/comments/comment-format";
 import { useCreateNoteConversationMutation, useNoteConversationsQuery } from "./chat-api";
 import { singleLineTitle } from "./relative-title";
 import { chatErrorText } from "./use-delete-conversation";
+import { useShowsUnread } from "./use-mark-read";
 import { useRunningConversationId } from "./use-running-conversation";
 
 const MESSAGE_CLASS = "px-2 py-2 text-sm text-muted-foreground";
@@ -26,6 +28,7 @@ function NoteConversationRow({
 }) {
   const { t, i18n } = useTranslation();
   const title = singleLineTitle(conversation.title, t("chat.sidebar.untitled"));
+  const unread = useShowsUnread(conversation.id, conversation.unread);
   return (
     <li data-node-kind="conversation" data-node-id={conversation.id}>
       <button
@@ -34,11 +37,13 @@ function NoteConversationRow({
         onClick={() => onPick(conversation.id)}
         className="block w-full min-w-0 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-brand-soft hover:text-brand-on-soft focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
-        <div className="truncate" dir="auto">{title}</div>
+        <div className={cn("truncate", unread && "font-semibold")} dir="auto">{title}</div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground">
           {running && <span data-chat-running="" aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse" />}
+          {unread && !running && <span data-chat-unread="" aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand" />}
           <span className="truncate">{relativeTime(conversation.updatedAt, i18n.language)}</span>
           {running && <span className="sr-only">{t("chat.sidebar.answering")}</span>}
+          {unread && <span className="sr-only">{t("chat.sidebar.unread")}</span>}
         </div>
       </button>
     </li>

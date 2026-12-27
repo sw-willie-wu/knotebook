@@ -16,9 +16,10 @@ export async function insertUserMessageInTx(tx: Tx, m: { conversationId: string;
     .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "user", text: m.text, status: "complete" })
     .returning({ id: aiMessages.id });
   // updated_at is what retention goes by, so a conversation being answered is never purged.
+  // unread: asking means the person is looking at this conversation; the read route's guard also relies on this clear.
   await tx
     .update(aiConversations)
-    .set({ title: sql`coalesce(${aiConversations.title}, ${m.title})`, updatedAt: sql`now()` })
+    .set({ title: sql`coalesce(${aiConversations.title}, ${m.title})`, updatedAt: sql`now()`, unread: false })
     .where(eq(aiConversations.id, m.conversationId));
   return row!.id;
 }
@@ -32,7 +33,7 @@ export async function insertAssistantMessageInTx(
     .insert(aiMessages)
     .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "assistant", text: m.text, status: m.status, code: m.code, sourceNoteIds: [...m.sourceNoteIds] })
     .returning({ id: aiMessages.id });
-  await tx.update(aiConversations).set({ updatedAt: sql`now()` }).where(eq(aiConversations.id, m.conversationId));
+  await tx.update(aiConversations).set({ updatedAt: sql`now()`, unread: true }).where(eq(aiConversations.id, m.conversationId));
   return row!.id;
 }
 

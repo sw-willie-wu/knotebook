@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { toast } from "@/components/ui/toast";
 
 /** The two entry points pass differently encoded paths; URL normalization makes a non-ASCII slug equal on both. */

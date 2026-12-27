@@ -612,7 +612,9 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Resetting someone else's password takes an admin and a link they send themselves, and it doesn't sign out the person's API tokens.](./known-limitations/accounts-and-sign-in.md)
 - [A password reset link or an invitation link can end up in browser history or in a chat.](./known-limitations/accounts-and-sign-in.md)
 - [Password reset links and invitations share two in-memory limits, and neither one is what stops guessing.](./known-limitations/accounts-and-sign-in.md)
-- [Admins cannot delete user accounts, only disable them.](./known-limitations/accounts-and-sign-in.md)
+- [Deleting an account is permanent, and a few things go with it or don't follow the notes.](./known-limitations/accounts-and-sign-in.md)
+- [Deleting a very large account holds locks for a long time, and can look like a failure.](./known-limitations/accounts-and-sign-in.md)
+- [When deleting an account fails, people who had one of its notes open may already have been told it was deleted.](./known-limitations/accounts-and-sign-in.md)
 - ["Online" in Site admin → Users means recently active, not connected right now.](./known-limitations/accounts-and-sign-in.md)
 - [Shortening the web sign-in period doesn't sign anyone out.](./known-limitations/accounts-and-sign-in.md)
 - [Switching identity providers means linking each person again.](./known-limitations/accounts-and-sign-in.md)
@@ -711,6 +713,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [When an AI chat conversation has many references, a question lists only the first ones for the model.](./known-limitations/ai.md)
 - [A conversation's files and links come only from your personal space's library.](./known-limitations/ai.md)
 - [Uploading a file or adding a link to a conversation takes two requests.](./known-limitations/ai.md)
+- [Leaving an AI chat conversation stops the uploads still running from it.](./known-limitations/ai.md)
 - [AI chat's references panel doesn't say whether chat can read a file's text.](./known-limitations/ai.md)
 - [Adding a link that is already in the conversation says the address was reused.](./known-limitations/ai.md)
 - [AI chat's step list shows the same sentence for a file of a type the site doesn't read text from as for a file that doesn't exist or that you can't read.](./known-limitations/ai.md)
@@ -732,6 +735,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [If the References panel on the chat page fails, the page can reload, and an answer still being written stops.](./known-limitations/ai.md)
 - [The chat panel beside a note doesn't show the conversation's references, and it shares its place with the other panels.](./known-limitations/ai.md)
 - [Reloading a note closes its chat panel, and a question being answered stops.](./known-limitations/ai.md)
+- [On a phone, text typed into the list's question bar before its code has loaded is lost if that download fails.](./known-limitations/ai.md)
 
 ## Writing notes over the API and MCP
 

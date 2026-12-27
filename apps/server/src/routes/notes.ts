@@ -200,7 +200,7 @@ export function notesRoutes(deps: NotesRouteDeps) {
       try {
         created = await insertNoteWithAutoSlug(deps.db, { scope: target.scope, folderId }, parsed.data.title, deps.noteCreateHooks);
       } catch (err) {
-        // A personal create without a folder can't hit an FK (nothing in src/ hard-deletes users).
+        // Without a folder, a personal create hits an FK only when its account was deleted after the request was authenticated (#73): that answers group_not_found, and nothing is written.
         const sent = sendCreateInsertFailure(reply, err, folderId !== null);
         if (sent) return sent;
         throw err;

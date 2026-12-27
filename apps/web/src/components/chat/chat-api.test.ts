@@ -10,9 +10,11 @@ import {
   ChatSendFail,
   createConversation,
   deleteConversation,
+  deleteConversations,
   fetchConversation,
   fetchConversationReferences,
   fetchConversations,
+  markConversationRead,
   removeConversationReference,
   renameConversation,
   streamChatQuestion,
@@ -95,7 +97,7 @@ afterEach(() => {
 
 describe("chat REST functions", () => {
   it("fetchConversations: GET the list and return its items", async () => {
-    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z", unread: false }];
     const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
     await expect(fetchConversations()).resolves.toEqual(list);
     expect(call(fetchMock)).toMatchObject({ url: "/api/ai/chat/conversations", method: "GET", body: undefined });
@@ -137,6 +139,32 @@ describe("chat REST functions", () => {
     const fetchMock = stubFetch(() => jsonResponse(204));
     await expect(deleteConversation(CID)).resolves.toBeUndefined();
     expect(call(fetchMock)).toMatchObject({ url: `/api/ai/chat/conversations/${CID}`, method: "DELETE", body: undefined });
+  });
+
+  it("deleteConversations: POST the ids as JSON to the batch route and return what was deleted and skipped", async () => {
+    const result = { deleted: [CID], skipped: [{ id: NOTE, reason: "chat_busy" }] };
+    const fetchMock = stubFetch(() => jsonResponse(200, result));
+    await expect(deleteConversations([CID, NOTE])).resolves.toEqual(result);
+    const c = call(fetchMock);
+    expect(c).toMatchObject({ url: "/api/ai/chat/conversations/delete", method: "POST", body: { ids: [CID, NOTE] } });
+    expect(c.headers.get("Content-Type")).toBe("application/json");
+  });
+
+  it("deleteConversations: a refusal becomes ApiFail with its code", async () => {
+    stubFetch(() => jsonResponse(429, { error: { code: "too_many_requests", message: "slow" } }));
+    await expect(deleteConversations([CID])).rejects.toMatchObject({ status: 429, code: "too_many_requests" });
+  });
+
+  it("markConversationRead: POST message_id as JSON to the read route, id encoded; a 204 resolves with nothing, a 404 rejects", async () => {
+    const fetchMock = stubFetch((url) => (url.includes("a%2Fb") ? jsonResponse(404, { error: { code: "not_found", message: "No conversation with that id." } }) : jsonResponse(204)));
+    await expect(markConversationRead(CID, NOTE)).resolves.toBeUndefined();
+    const c = call(fetchMock);
+    expect(c).toMatchObject({ url: `/api/ai/chat/conversations/${CID}/read`, method: "POST", body: { message_id: NOTE } });
+    expect(c.headers.get("Content-Type")).toBe("application/json");
+    const gone = await markConversationRead("a/b", NOTE).catch((e: unknown) => e);
+    expect(call(fetchMock, 1).url).toBe("/api/ai/chat/conversations/a%2Fb/read");
+    expect(gone).toBeInstanceOf(ApiFail);
+    expect(gone).toMatchObject({ status: 404, code: "not_found" });
   });
 
   it("renameConversation: PATCH the title as JSON, id encoded, and return the stored title", async () => {
@@ -291,7 +319,7 @@ describe("chat query and mutation hooks", () => {
   });
 
   it("a note's list is stored under a key that carries the user id and the note id, and asks for that note", async () => {
-    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z" }];
+    const list = [{ id: CID, title: "Hi", updatedAt: "2026-01-01T00:00:00.000Z", unread: false }];
     const fetchMock = stubFetch(() => jsonResponse(200, { conversations: list }));
     const queryClient = client();
     const { result } = renderHook(() => useNoteConversationsQuery("u1", NOTE), { wrapper: wrapperFor(queryClient) });

@@ -1,3 +1,4 @@
+import "@/i18n/note-content-strings";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NOTE_WIDTHS } from "@knotebook/shared";

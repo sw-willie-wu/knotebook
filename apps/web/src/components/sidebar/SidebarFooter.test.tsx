@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import type { NoteDto, TrashItemDto, UserDto } from "@knotebook/shared";
 import type { SidebarTab } from "@/lib/sidebar-tab";
 import i18n from "@/i18n";
+import "@/i18n/chat-strings";
 import { SESSION_QUERY_KEY } from "@/auth/useSession";
 import { ActiveNoteProvider } from "@/lib/active-note";
 import { SidebarTabProvider, useSidebarTabActions } from "@/lib/sidebar-tab";
@@ -23,13 +24,16 @@ import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 
 
 const chatMocks = vi.hoisted(() => ({ create: vi.fn() }));
-vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: () => import("@/components/chat/ChatSidebarStart") }));
+vi.mock("@/lib/chat-chunk", () => ({
+  loadChatChunk: () =>
+    Promise.all([import("@/components/chat/ChatSidebarStart"), import("@/components/chat/ChatSelectFooter")]).then(([start, select]) => ({ ...start, ...select })),
+}));
 vi.mock("@/components/chat/start-conversation", () => ({ createAndOpenConversation: chatMocks.create }));
 
 // A "not shown" check passes while the lazy button is still suspended, so wait for the chunk first.
 async function chunkSettled(): Promise<void> {
   await act(async () => {
-    await import("@/components/chat/ChatSidebarStart");
+    await Promise.all([import("@/components/chat/ChatSidebarStart"), import("@/components/chat/ChatSelectFooter")]);
   });
   await act(async () => {});
 }
@@ -1042,12 +1046,35 @@ describe("SidebarFooter - chat tab", () => {
     expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
   });
 
-  it("wide select mode: no New conversation", async () => {
+  it("wide select mode: nothing in the footer (the delete button is in the tab's header)", async () => {
     mockWidePointer(true);
     renderChatFooter();
     expect(await screen.findByRole("button", { name: "New conversation" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "probe-start" }));
     await chunkSettled();
-    expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
+    expect(screen.getByTestId("footer")).toBeEmptyDOMElement();
+  });
+
+  it("narrow select mode: the chat bar with one Delete, never the notes' action bar", async () => {
+    mockWidePointer(false);
+    renderChatFooter();
+    await screen.findByRole("button", { name: "New conversation" });
+    fireEvent.click(screen.getByRole("button", { name: "probe-start" }));
+    const footer = screen.getByTestId("footer");
+    expect(await within(footer).findByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(within(footer).getAllByRole("button")).toHaveLength(1);
+    expect(footer.querySelector("[data-select-action-bar]")).toBeNull();
+    expect(within(footer).queryByRole("button", { name: "Copy to" })).toBeNull();
+    expect(within(footer).queryByRole("button", { name: "New conversation" })).toBeNull();
+  });
+
+  it("phones in select mode: the chat bar too", async () => {
+    mockWidePointer(false);
+    renderChatFooter({ phone: true });
+    await chunkSettled();
+    fireEvent.click(screen.getByRole("button", { name: "probe-start" }));
+    const footer = screen.getByTestId("footer");
+    expect(await within(footer).findByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(within(footer).queryByRole("button", { name: "Copy to" })).toBeNull();
   });
 });

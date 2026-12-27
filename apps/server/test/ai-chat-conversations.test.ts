@@ -9,6 +9,7 @@ import { seedTokenForUser } from "./editing-helpers.js";
 import { insertLibraryFile } from "./extraction-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 import { multipartFile, pngOf, QUOTA_BOUNDARY } from "./storage-helpers.js";
+import { c as chunk, textReply, writeSse } from "./unit/chat-upstream-fake.js";
 
 type Scene = Awaited<ReturnType<typeof chatApp>>;
 
@@ -171,11 +172,11 @@ describe("creating and listing", () => {
     await s.setUpdatedAt(a, new Date("2026-01-03T00:00:00Z"));
     await s.setUpdatedAt(b, new Date("2026-01-01T00:00:00Z"));
     await s.setUpdatedAt(c, new Date("2026-01-02T00:00:00Z"));
-    const list = (await s.call(alice, "GET", "/api/ai/chat/conversations")).json() as { conversations: Array<{ id: string; title: string | null; updatedAt: string }> };
+    const list = (await s.call(alice, "GET", "/api/ai/chat/conversations")).json() as { conversations: Array<{ id: string; title: string | null; updatedAt: string; unread: boolean }> };
     expect(list.conversations).toEqual([
-      { id: a, title: null, updatedAt: "2026-01-03T00:00:00.000Z" },
-      { id: c, title: null, updatedAt: "2026-01-02T00:00:00.000Z" },
-      { id: b, title: null, updatedAt: "2026-01-01T00:00:00.000Z" },
+      { id: a, title: null, updatedAt: "2026-01-03T00:00:00.000Z", unread: false },
+      { id: c, title: null, updatedAt: "2026-01-02T00:00:00.000Z", unread: false },
+      { id: b, title: null, updatedAt: "2026-01-01T00:00:00.000Z", unread: false },
     ]);
   });
 
@@ -970,5 +971,257 @@ describe("admin chat settings", () => {
     expect((await s.call(s.admin, "PATCH", url, { enabled: true, retentionDays: 1 })).json()).toEqual({ enabled: true, retentionDays: 1 });
     expect((await status()).enabled).toBe(true);
     expect((await s.call(s.admin, "GET", url)).json()).toEqual({ enabled: true, retentionDays: 1 });
+  });
+});
+
+describe("unread answers", () => {
+  type Listed = { conversations: Array<{ id: string; unread: boolean }> };
+  const unreadIn = async (s: Scene, u: SeededUser, query = "") =>
+    Object.fromEntries(((await s.call(u, "GET", `/api/ai/chat/conversations${query}`)).json() as Listed).conversations.map(r => [r.id, r.unread]));
+  const markRead = (s: Scene, u: SeededUser, conv: string, messageId: unknown) => s.call(u, "POST", `/api/ai/chat/conversations/${conv}/read`, { message_id: messageId });
+  const messageIds = async (s: Scene, conv: string) =>
+    (await s.ctx.db.select({ id: aiMessages.id }).from(aiMessages).where(eq(aiMessages.conversationId, conv)).orderBy(asc(aiMessages.seq))).map(r => r.id);
+  const rowOf = async (s: Scene, conv: string) =>
+    (await s.ctx.db.select({ unread: aiConversations.unread, updatedAt: aiConversations.updatedAt }).from(aiConversations).where(eq(aiConversations.id, conv)))[0]!;
+  const createFor = async (s: Scene, u: SeededUser, noteId: string): Promise<string> => {
+    const res = await s.call(u, "POST", "/api/ai/chat/conversations", { note_id: noteId });
+    expect(res.statusCode).toBe(201);
+    return (res.json() as { id: string }).id;
+  };
+  const endOf = async (p: ReturnType<Scene["ask"]>) => (await p).events.at(-1)!.data;
+
+  it("a new conversation is read; every stored answer makes it unread: complete, stopped and error", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const note = await seedNote(s.ctx.db, { ownerId: alice.id });
+    s.setModel((b, res) => {
+      const q = JSON.stringify(b.messages.at(-1));
+      if (q.includes("cut short")) writeSse(res, [chunk({ content: "half an " }), chunk({}, "length")]);
+      else if (q.includes("fail")) {
+        res.writeHead(500, { "content-type": "application/json" });
+        res.end("{}");
+      } else writeSse(res, textReply("fine"));
+    });
+    const [complete, stopped, failed, untouched] = [await createFor(s, alice, note.id), await createFor(s, alice, note.id), await createFor(s, alice, note.id), await createFor(s, alice, note.id)];
+    const none = { [complete]: false, [stopped]: false, [failed]: false, [untouched]: false };
+    expect(await unreadIn(s, alice)).toEqual(none);
+    expect(await unreadIn(s, alice, `?note=${note.id}`)).toEqual(none);
+
+    expect(await endOf(s.ask(alice, complete, "all of it"))).toMatchObject({ status: "complete" });
+    expect(await endOf(s.ask(alice, stopped, "cut short please"))).toMatchObject({ status: "stopped", code: "upstream_length" });
+    expect(await endOf(s.ask(alice, failed, "fail now"))).toMatchObject({ status: "error", code: "upstream_error" });
+
+    const after = { [complete]: true, [stopped]: true, [failed]: true, [untouched]: false };
+    expect(await unreadIn(s, alice)).toEqual(after);
+    expect(await unreadIn(s, alice, `?note=${note.id}`)).toEqual(after);
+  });
+
+  it("asking a question in a conversation marks it read", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "first"))).toMatchObject({ status: "complete" });
+    expect((await unreadIn(s, alice))[conv]).toBe(true);
+
+    const hold = s.holdNext();
+    const question = s.ask(alice, conv, "second");
+    await until("the held question", hold.started);
+    expect((await unreadIn(s, alice))[conv]).toBe(false);
+    hold.finish();
+    expect(await endOf(question)).toMatchObject({ status: "complete" });
+    expect((await unreadIn(s, alice))[conv]).toBe(true);
+  });
+
+  it("read through the newest message clears it; through an older message, with an answer after it, doesn't; a message of another conversation doesn't", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    const other = await s.create(alice);
+    for (const q of ["one", "two"]) expect(await endOf(s.ask(alice, conv, q))).toMatchObject({ status: "complete" });
+    // More messages than `conv`, so its newest message has a higher seq than any answer there.
+    for (const q of ["one", "two", "three"]) expect(await endOf(s.ask(alice, other, q))).toMatchObject({ status: "complete" });
+    const [q1, a1, q2, a2] = await messageIds(s, conv);
+    const otherNewest = (await messageIds(s, other)).at(-1)!;
+
+    for (const older of [q1, a1, q2, otherNewest, randomUUID()]) {
+      const res = await markRead(s, alice, conv, older);
+      expect(res.statusCode).toBe(204);
+      expect(res.body).toBe("");
+      expect((await rowOf(s, conv)).unread).toBe(true);
+    }
+    expect((await markRead(s, alice, conv, a2)).statusCode).toBe(204);
+    expect(await unreadIn(s, alice)).toEqual({ [conv]: false, [other]: true });
+    expect((await markRead(s, alice, other, otherNewest.toUpperCase())).statusCode).toBe(204);
+    expect((await rowOf(s, other)).unread).toBe(false);
+  });
+
+  it("the read request is 404 for another person's conversation, a missing one and a malformed id, 400 for a bad body, and 204 when nothing changes", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const bob = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "hello"))).toMatchObject({ status: "complete" });
+    const newest = (await messageIds(s, conv)).at(-1)!;
+
+    const theirs = await markRead(s, bob, conv, newest);
+    const missing = await markRead(s, alice, randomUUID(), newest);
+    const malformed = await markRead(s, alice, "not-a-uuid", newest);
+    for (const res of [theirs, missing, malformed]) {
+      expect(res.statusCode).toBe(404);
+      expect(res.json().error).toEqual({ code: "not_found", message: "No conversation with that id." });
+    }
+    expect(theirs.body).toBe(missing.body);
+    expect(malformed.body).toBe(missing.body);
+    expect((await rowOf(s, conv)).unread).toBe(true);
+
+    for (const bad of [{}, { message_id: "nope" }, { message_id: newest, extra: 1 }, { messageId: newest }, { message_id: null }]) {
+      const res = await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/read`, bad);
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+      expect(res.json().error.code).toBe("invalid_body");
+    }
+    expect((await rowOf(s, conv)).unread).toBe(true);
+
+    const { token } = await seedTokenForUser(s.ctx.db, alice.id, "notes:read notes:write");
+    const byToken = await s.ctx.app.inject({ method: "POST", url: `/api/ai/chat/conversations/${conv}/read`, headers: { authorization: `Bearer ${token}` }, payload: { message_id: newest } });
+    expect(byToken.statusCode).toBe(401);
+    expect((await rowOf(s, conv)).unread).toBe(true);
+
+    expect((await markRead(s, alice, conv.toUpperCase(), newest)).statusCode).toBe(204);
+    expect((await rowOf(s, conv)).unread).toBe(false);
+    expect((await markRead(s, alice, conv, newest)).statusCode).toBe(204);
+    const empty = await s.create(alice);
+    expect((await markRead(s, alice, empty, randomUUID())).statusCode).toBe(204);
+    expect((await rowOf(s, empty)).unread).toBe(false);
+  });
+
+  it("marking read changes neither updated_at nor the list order, and isn't charged to the write budget", async () => {
+    const s = await chatApp({ limiters: { edit: new FixedWindowLimiter({ limit: 3, windowMs: 60_000 }) } });
+    const alice = await seedUser(s.ctx.db);
+    const a = await s.create(alice);
+    const b = await s.create(alice);
+    for (const conv of [a, b]) expect(await endOf(s.ask(alice, conv, "hello"))).toMatchObject({ status: "complete" });
+    await s.setUpdatedAt(a, new Date("2026-01-02T00:00:00Z"));
+    await s.setUpdatedAt(b, new Date("2026-01-01T00:00:00Z"));
+    expect((await s.call(alice, "PATCH", `/api/ai/chat/conversations/${a}`, { title: "Uses the last write" })).statusCode).toBe(200);
+    expect((await s.call(alice, "PATCH", `/api/ai/chat/conversations/${a}`, { title: "Over the budget" })).statusCode).toBe(429);
+
+    for (const conv of [b, a]) {
+      const res = await markRead(s, alice, conv, (await messageIds(s, conv)).at(-1)!);
+      expect(res.statusCode).toBe(204);
+    }
+    expect(await rowOf(s, a)).toEqual({ unread: false, updatedAt: new Date("2026-01-02T00:00:00Z") });
+    expect(await rowOf(s, b)).toEqual({ unread: false, updatedAt: new Date("2026-01-01T00:00:00Z") });
+    const list = (await s.call(alice, "GET", "/api/ai/chat/conversations")).json() as { conversations: Array<{ id: string; updatedAt: string }> };
+    expect(list.conversations.map(r => [r.id, r.updatedAt])).toEqual([
+      [a, "2026-01-02T00:00:00.000Z"],
+      [b, "2026-01-01T00:00:00.000Z"],
+    ]);
+  });
+
+  it("an answer that can't be saved leaves the conversation read", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "first"))).toMatchObject({ status: "complete" });
+    expect((await rowOf(s, conv)).unread).toBe(true);
+    await s.ctx.db.$client.query("create function kb_test_fail_answer() returns trigger language plpgsql as $$ begin raise exception 'forced test failure'; end $$");
+    await s.ctx.db.$client.query("create trigger kb_test_fail_answer before insert on ai_messages for each row when (new.role = 'assistant') execute function kb_test_fail_answer()");
+    expect(await endOf(s.ask(alice, conv, "second"))).toEqual({ messageId: null, status: "error", code: "save_failed" });
+    expect(await messageIds(s, conv)).toHaveLength(3);
+    expect((await unreadIn(s, alice))[conv]).toBe(false);
+  });
+
+  it("opening, renaming and changing the references of a conversation leave unread as it is", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const note = await seedNote(s.ctx.db, { ownerId: alice.id });
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "hello"))).toMatchObject({ status: "complete" });
+    const touch = async () => {
+      expect((await s.call(alice, "GET", `/api/ai/chat/conversations/${conv}`)).statusCode).toBe(200);
+      expect((await s.call(alice, "PATCH", `/api/ai/chat/conversations/${conv}`, { title: `Renamed ${randomUUID()}` })).statusCode).toBe(200);
+      expect((await addRefs(s, alice, conv, [note.id])).statusCode).toBe(200);
+      const [ref] = await refsOf(s, alice, conv);
+      expect((await s.call(alice, "DELETE", `/api/ai/chat/conversations/${conv}/references/${ref!.id}`)).statusCode).toBe(204);
+    };
+    await touch();
+    expect((await rowOf(s, conv)).unread).toBe(true);
+    expect((await markRead(s, alice, conv, (await messageIds(s, conv)).at(-1)!)).statusCode).toBe(204);
+    await touch();
+    expect((await rowOf(s, conv)).unread).toBe(false);
+  });
+
+  it("keeps working while chat is off, like reading and deleting", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "hello"))).toMatchObject({ status: "complete" });
+    await s.ctx.db.update(siteSettings).set({ aiChatEnabled: false });
+    expect((await unreadIn(s, alice))[conv]).toBe(true);
+    expect((await markRead(s, alice, conv, (await messageIds(s, conv)).at(-1)!)).statusCode).toBe(204);
+    expect((await unreadIn(s, alice))[conv]).toBe(false);
+  });
+
+  it("reads through an older message, racing the save of the next answer, never clear that answer", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "first"))).toMatchObject({ status: "complete" });
+    const firstAnswer = (await messageIds(s, conv)).at(-1)!;
+    const hold = s.holdNext();
+    const question = s.ask(alice, conv, "second");
+    await until("the held question", hold.started);
+    const secondQuestion = (await messageIds(s, conv)).at(-1)!;
+    const burst = () => Array.from({ length: 10 }, (_, i) => markRead(s, alice, conv, i % 2 === 0 ? firstAnswer : secondQuestion));
+    const during = burst();
+    hold.finish();
+    const racing = [...during, ...burst()];
+    expect(await endOf(question)).toMatchObject({ status: "complete" });
+    const after = await Promise.all([...racing, ...burst()]);
+    expect(after.map(r => r.statusCode)).toEqual(Array(30).fill(204));
+    expect((await rowOf(s, conv)).unread).toBe(true);
+  });
+
+  it("a read that arrives while a newer answer is being saved doesn't wait for that save and doesn't clear it", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "first"))).toMatchObject({ status: "complete" });
+    const firstAnswer = (await messageIds(s, conv)).at(-1)!;
+    expect((await markRead(s, alice, conv, firstAnswer)).statusCode).toBe(204);
+    const saving = await s.ctx.db.$client.connect();
+    let committed = false;
+    try {
+      await saving.query("begin");
+      // An answer's save, held open before its commit.
+      await saving.query("insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 3, 'assistant', 'newer', 'complete')", [conv]);
+      await saving.query("update ai_conversations set updated_at = now(), unread = true where id = $1", [conv]);
+      let read: { statusCode: number } | undefined;
+      void markRead(s, alice, conv, firstAnswer).then(r => (read = r));
+      await until("the read to answer while the save is open", () => read !== undefined);
+      expect(read!.statusCode).toBe(204);
+      await saving.query("commit");
+      committed = true;
+    } finally {
+      if (!committed) await saving.query("rollback");
+      saving.release();
+    }
+    expect((await rowOf(s, conv)).unread).toBe(true);
+  });
+
+  it("a read through the newest answer racing the next question leaves the conversation read until that question is answered", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    expect(await endOf(s.ask(alice, conv, "first"))).toMatchObject({ status: "complete" });
+    const firstAnswer = (await messageIds(s, conv)).at(-1)!;
+    const hold = s.holdNext();
+    const [read, question] = [markRead(s, alice, conv, firstAnswer), s.ask(alice, conv, "second")];
+    expect((await read).statusCode).toBe(204);
+    await until("the held question", hold.started);
+    expect((await rowOf(s, conv)).unread).toBe(false);
+    hold.finish();
+    expect(await endOf(question)).toMatchObject({ status: "complete" });
+    expect((await rowOf(s, conv)).unread).toBe(true);
   });
 });

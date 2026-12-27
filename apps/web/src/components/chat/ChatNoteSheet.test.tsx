@@ -18,7 +18,7 @@ const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 40
 const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
 const READING_SENTENCE = "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin.";
 
-const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 3_600_000).toISOString() });
+const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 3_600_000).toISOString(), unread: false });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;

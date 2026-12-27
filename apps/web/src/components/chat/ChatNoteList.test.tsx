@@ -18,7 +18,7 @@ const HOUR = 3600 * 1000;
 const EMPTY = "This note isn't in any of your conversations yet. Start one and this note is added to its references.";
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-const summary = (id: string, title: string | null, updatedAt = ago(HOUR + 60_000)): ChatConversationSummaryDto => ({ id, title, updatedAt });
+const summary = (id: string, title: string | null, updatedAt = ago(HOUR + 60_000)): ChatConversationSummaryDto => ({ id, title, updatedAt, unread: false });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const fail = (status: number, code: string) => json({ error: { code, message: code } }, status);
 const deferred = <T,>() => {
@@ -139,8 +139,75 @@ describe("ChatNoteList list", () => {
     expect(screen.getByRole("button", { name: /First.*Answering…/ })).toBeInTheDocument();
     expect(within(row(C1)).getByText("Answering…")).toHaveClass("sr-only");
     expect(row(C1).querySelector("[data-chat-running]")).not.toBeNull();
+    expect(row(C1).querySelector("[data-chat-unread]")).toBeNull();
     expect(screen.getByRole("button", { name: /Second/ }).textContent).not.toContain("Answering…");
     expect(row(C2).querySelector("[data-chat-running]")).toBeNull();
+  });
+
+  describe("unread answers (#739)", () => {
+    let visibility: DocumentVisibilityState;
+    const unread = (id: string, title: string) => ({ ...summary(id, title), unread: true });
+    const dot = (id: string, kind: "running" | "unread") => row(id).querySelector(`[data-chat-${kind}]`);
+    const title = (id: string) => row(id).querySelector(".truncate") as HTMLElement;
+
+    function renderWithStore() {
+      const holder = createChatHolder("alice");
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+      holder.store = store;
+      holder.abortRunning = () => store.abortRunning();
+      render(tree(holder, queryClient));
+      return store;
+    }
+
+    beforeEach(() => {
+      visibility = "visible";
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(document, "visibilityState");
+    });
+
+    it("an unread row has a solid dot, a bold title and says New answer; a read row has none of them", async () => {
+      stubFetch(() => json({ conversations: [unread(C1, "First"), summary(C2, "Second")] }));
+      renderList();
+      expect(await screen.findByRole("button", { name: /^First.*1 hour ago.*New answer$/ })).toBeInTheDocument();
+      expect(dot(C1, "unread")).toHaveClass("size-2", "rounded-full", "bg-brand");
+      expect(dot(C1, "unread")).not.toHaveClass("motion-safe:animate-pulse");
+      expect(dot(C1, "running")).toBeNull();
+      expect(title(C1)).toHaveClass("font-semibold");
+      expect(within(row(C1)).getByText("New answer")).toHaveClass("sr-only");
+      expect(dot(C2, "unread")).toBeNull();
+      expect(title(C2)).not.toHaveClass("font-semibold");
+      expect(row(C2).textContent).not.toContain("New answer");
+    });
+
+    it("a row both answered and unread has the pulsing dot only, a bold title, and both sentences", async () => {
+      stubFetch(() => json({ conversations: [unread(C1, "First")] }));
+      const store = renderWithStore();
+      await screen.findByRole("button", { name: /First/ });
+      act(() => store.ask(C1, "What changed?"));
+      expect(dot(C1, "running")).not.toBeNull();
+      expect(dot(C1, "unread")).toBeNull();
+      expect(title(C1)).toHaveClass("font-semibold");
+      expect(screen.getByRole("button", { name: /^First.*Answering….*New answer$/ })).toBeInTheDocument();
+    });
+
+    it("a conversation on screen isn't drawn unread, and is again once it leaves", async () => {
+      stubFetch(() => json({ conversations: [unread(C1, "First"), unread(C2, "Second")] }));
+      const store = renderWithStore();
+      await screen.findByRole("button", { name: /First/ });
+      let leave: () => void = () => undefined;
+      act(() => {
+        leave = store.showOnScreen(C1);
+      });
+      expect(dot(C1, "unread")).toBeNull();
+      expect(title(C1)).not.toHaveClass("font-semibold");
+      expect(dot(C2, "unread")).not.toBeNull();
+      act(() => leave());
+      expect(dot(C1, "unread")).not.toBeNull();
+    });
   });
 
   it("shows Loading while the list is on its way", async () => {

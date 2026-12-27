@@ -477,6 +477,20 @@
       "when": 1798172178983,
       "tag": "0067_ai-chat",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798283744060,
+      "tag": "0068_anonymous-history",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798340137737,
+      "tag": "0069_ai-conversation-unread",
+      "breakpoints": true
     }
   ]
 }

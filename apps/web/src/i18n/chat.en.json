@@ -6,7 +6,8 @@
       "empty": "No conversations yet. Use New chat above, or Chat beside a note, to start one.",
       "delete": "Delete conversation",
       "deleteFor": "Delete ‹{{title}}›",
-      "answering": "Answering…"
+      "answering": "Answering…",
+      "unread": "New answer"
     },
     "start": {
       "pending": "A new conversation is still being started. Try again in a moment."

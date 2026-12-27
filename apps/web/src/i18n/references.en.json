@@ -63,6 +63,7 @@
     },
     "log": {
       "deletedItem": "Deleted item",
+      "deletedAccount": "Deleted account",
       "action": {
         "add": "Added",
         "remove": "Removed",
