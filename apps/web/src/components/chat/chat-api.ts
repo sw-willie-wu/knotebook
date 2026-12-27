@@ -4,6 +4,7 @@ import {
   type ChatConversationDto,
   type ChatConversationEvent,
   type ChatConversationRenameDto,
+  type ChatConversationsDeleteResultDto,
   type ChatConversationSummaryDto,
   type ChatDeltaEvent,
   type ChatEndCode,
@@ -46,6 +47,11 @@ export function deleteConversation(id: string): Promise<void> {
   return api<void>(conversationPath(id), { method: "DELETE" });
 }
 
+/** One request for any number of conversations: per-item deletes would run into the edit rate limit partway through. */
+export function deleteConversations(ids: readonly string[]): Promise<ChatConversationsDeleteResultDto> {
+  return api<ChatConversationsDeleteResultDto>(`${BASE}/conversations/delete`, { method: "POST", body: JSON.stringify({ ids }) });
+}
+
 export function fetchConversationReferences(id: string, signal?: AbortSignal): Promise<NoteReferenceDto[]> {
   return api<{ references: NoteReferenceDto[] }>(referencesPath(id), { signal }).then((body) => body.references);
 }
@@ -61,12 +67,13 @@ export function removeConversationReference(id: string, referenceId: string): Pr
   return api<void>(`${referencesPath(id)}/${encodeURIComponent(referenceId)}`, { method: "DELETE" });
 }
 
-export function useConversationsQuery(userId: string, options: { enabled?: boolean } = {}) {
+export function useConversationsQuery(userId: string, options: { enabled?: boolean; refetchOnMount?: boolean } = {}) {
   const retry = useChatQueryRetry();
   return useQuery<ChatConversationSummaryDto[], ApiFail>({
     queryKey: chatKeys.conversations(userId),
     queryFn: ({ signal }) => fetchConversations(signal),
     enabled: options.enabled ?? true,
+    refetchOnMount: options.refetchOnMount ?? true,
     retry,
   });
 }

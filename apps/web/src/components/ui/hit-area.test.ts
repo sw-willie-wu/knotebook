@@ -94,6 +94,8 @@ describe("all 24px-tall buttons (h-6 / size-6, including text buttons) have a to
   // A `<Button ... h-6 ...>` (or `size-6`; class order, line breaks and being inside cn(...) all count) without ROW_ICON_HIT must be one of the entries below, each with a reason; one more or one fewer fails.
   const EXCEPTIONS: Record<string, number> = {
     // Wide-screen (hoverable) toolbar in select mode: rendered only in mouse environments; touch uses the narrow bottom action bar.
+    "components/chat/ChatSelectFooter.tsx": 1,
+    "components/chat/ChatTabPanel.tsx": 1,
     "components/sidebar/SelectHeader.tsx": 1,
     "components/sidebar/TrashFooter.tsx": 2,
     "components/sidebar/TrashPanel.tsx": 1,

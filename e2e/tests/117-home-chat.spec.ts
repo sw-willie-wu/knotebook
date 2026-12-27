@@ -841,3 +841,74 @@ test("with chat off, the phone list has its floating buttons as before, no ask b
     await setChat(true);
   }
 });
+
+const conversationBox = (panel: Locator, title: string) => panel.getByRole("checkbox", { name: new RegExp(`^${reEscape(title)}`) });
+
+test("on a wide window, Select in the Chat tab's header ticks conversations and Delete removes them in one go, leaving the open one for the home page", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, { viewport: DESKTOP });
+  try {
+    const [first, second, third] = [`Orchard talk ${RUN}`, `Harbour talk ${RUN}`, `Kiln talk ${RUN}`];
+    await apiConversation(page, first);
+    const secondId = await apiConversation(page, second);
+    const thirdId = await apiConversation(page, third);
+    let batches = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/ai/chat/conversations/delete") batches += 1;
+    });
+    await page.goto(`/chat/${secondId}`);
+    await expect(conversationTitle(page)).toHaveValue(second, { timeout: 15_000 });
+    const panel = await showChatTab(sidebarOf(page));
+    await expect(conversationLink(panel, third)).toBeVisible();
+    const header = panel.locator("[data-sidebar-header]");
+    await header.getByRole("button", { name: "Select", exact: true }).click();
+    await expect(header.getByRole("button", { name: "Exit selection", exact: true })).toBeFocused();
+    await conversationBox(panel, first).check();
+    await conversationBox(panel, second).check();
+    await expect(header.getByText("2 selected", { exact: true })).toBeVisible();
+    await header.getByRole("button", { name: "Delete", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Delete 2 conversations?" });
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    await expect(page.getByText("Deleted 2 conversations.", { exact: true })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await expect(conversationLink(panel, first)).toHaveCount(0);
+    await expect(conversationLink(panel, second)).toHaveCount(0);
+    await expect(conversationLink(panel, third)).toBeVisible();
+    await expect(panel.getByRole("checkbox")).toHaveCount(0);
+    expect(await conversationIds(page)).toEqual([thirdId]);
+    expect(batches).toBe(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test("on a phone, select mode in the Chat tab puts Delete at the bottom in place of the floating buttons", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const { context, page } = await freshSession(browser, PHONE_DEVICE);
+  try {
+    const [kept, gone] = [`Mill talk ${RUN}`, `Quarry talk ${RUN}`];
+    const keptId = await apiConversation(page, kept);
+    await apiConversation(page, gone);
+    await page.goto("/");
+    const list = page.getByRole("complementary");
+    await expect(list).toBeVisible({ timeout: 15_000 });
+    const panel = await showChatTab(list);
+    await expect(conversationLink(panel, gone)).toBeVisible();
+    await panel.locator("[data-sidebar-header]").getByRole("button", { name: "Select", exact: true }).tap();
+    await expect(page.getByRole("button", { name: "Done", exact: true })).toBeFocused();
+    await expect(page.locator('[data-phone-fab="new-conversation"]')).toHaveCount(0);
+    const del = page.getByRole("button", { name: "Delete", exact: true });
+    await expect(del).toBeDisabled();
+    await conversationBox(panel, gone).tap();
+    await del.tap();
+    await page.getByRole("dialog", { name: "Delete 1 conversation?" }).getByRole("button", { name: "Delete", exact: true }).tap();
+    await expect(page.getByText("Deleted 1 conversation.", { exact: true })).toBeVisible();
+    await expect(conversationLink(panel, gone)).toHaveCount(0);
+    await expect(conversationLink(panel, kept)).toBeVisible();
+    await expect(page.locator('[data-phone-fab="new-conversation"]')).toBeVisible();
+    expect(await conversationIds(page)).toEqual([keptId]);
+  } finally {
+    await context.close();
+  }
+});

@@ -18,7 +18,7 @@ const SPEC_BY_ID: Record<SidebarTab, SidebarTabSpec> = {
   myNotes: { id: "myNotes", labelKey: "sidebar.myNotes", Icon: User, actions: ["openIndex", "tagFilter", "selectMode", "newFolder", "newPersonalNote"] },
   workspace: { id: "workspace", labelKey: "sidebar.workspace", Icon: Users, actions: ["tagFilter", "selectMode", "newGroup"] },
   shared: { id: "shared", labelKey: "sidebar.shared", Icon: Share, actions: ["selectMode", "newFolder"] },
-  chat: { id: "chat", labelKey: "sidebar.chat", Icon: MessagesSquare, actions: ["newChat"] },
+  chat: { id: "chat", labelKey: "sidebar.chat", Icon: MessagesSquare, actions: ["selectMode", "newChat"] },
   trash: { id: "trash", labelKey: "sidebar.trash", Icon: Trash, actions: ["selectMode", "emptyTrash"] },
 };
 
