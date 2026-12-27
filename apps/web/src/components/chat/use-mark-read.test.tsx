@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode, type ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatConversationDto, ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
@@ -20,6 +20,7 @@ const U1 = "21111111-1111-4111-8111-111111111111";
 const A1 = "31111111-1111-4111-8111-111111111111";
 const U2 = "41111111-1111-4111-8111-111111111111";
 const A2 = "51111111-1111-4111-8111-111111111111";
+const NOTE = "61111111-1111-4111-8111-111111111111";
 const STATUS: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 
 function message(id: string, role: "user" | "assistant", text: string, status: ChatMessageDto["status"] = "complete"): ChatMessageDto {
@@ -94,7 +95,16 @@ function Row() {
 type Placement = "page" | "panel";
 
 function setup(
-  o: { views?: Placement[]; listCached?: boolean; row?: boolean; queryClient?: QueryClient; strict?: boolean; secondShown?: boolean; side?: "first" | "second" } = {},
+  o: {
+    views?: Placement[];
+    listCached?: boolean;
+    row?: boolean;
+    queryClient?: QueryClient;
+    strict?: boolean;
+    secondShown?: boolean;
+    side?: "first" | "second";
+    presenting?: boolean;
+  } = {},
 ) {
   const queryClient = o.queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (o.listCached ?? true) {
@@ -122,10 +132,16 @@ function setup(
         <NoteNavigationContext.Provider value={o.side ?? "second"}>{node}</NoteNavigationContext.Provider>
       </SplitViewContext.Provider>
     );
+  let navigate: NavigateFunction | null = null;
+  function Navigator() {
+    navigate = useNavigate();
+    return null;
+  }
   const ui = (views: Placement[]) => (
-    <MemoryRouter initialEntries={[`/chat/${CID}`]}>
+    <MemoryRouter initialEntries={[o.presenting ? `/notes/${NOTE}?present` : `/chat/${CID}`]}>
       <QueryClientProvider client={queryClient}>
         <ChatHolderContext.Provider value={holder}>
+          <Navigator />
           {inSecond(
             views.map((placement) => (
               <div key={placement}>
@@ -149,12 +165,17 @@ function setup(
     secondShown = shown;
     view.rerender(wrap(shownViews));
   };
+  const endPresentation = async () => {
+    await act(async () => {
+      await navigate!(`/notes/${NOTE}`);
+    });
+  };
   const emit = async (...events: ChatStreamEvent[]) => {
     await act(async () => {
       for (const e of events) calls[calls.length - 1]!.emit(e);
     });
   };
-  return { store, queryClient, show, showSecond, emit, calls };
+  return { store, queryClient, show, showSecond, endPresentation, emit, calls };
 }
 
 async function setVisibility(next: DocumentVisibilityState) {
@@ -452,5 +473,44 @@ describe("marking read: the second note of the compare view hidden for lack of r
     await waitFor(() => expect(row()).toBe("unread"));
     await quiet();
     expect(reads).toEqual([]);
+  });
+});
+
+describe("marking read: a note being presented (#739)", () => {
+  it("its chat panel isn't on screen behind the presentation: nothing is sent and the row shows unread until the presentation ends", async () => {
+    const v = setup({ views: ["panel"], presenting: true });
+    await screen.findByText("First answer");
+    await quiet();
+    expect(reads).toEqual([]);
+    expect(v.store.getSnapshot().onScreen).toEqual({});
+    expect(row()).toBe("unread");
+    await v.endPresentation();
+    await waitFor(() => expect(reads).toEqual([A1]));
+    expect(row()).toBe("read");
+  });
+
+  it("the compare view's first note is behind the presentation too", async () => {
+    setup({ views: ["panel"], presenting: true, secondShown: true, side: "first" });
+    await screen.findByText("First answer");
+    await quiet();
+    expect(reads).toEqual([]);
+    expect(row()).toBe("unread");
+  });
+
+  it("an answer that ends while the note is presented isn't marked read; it is once the presentation ends", async () => {
+    server = { id: CID, title: "Q", messages: [] };
+    listUnread = false;
+    const v = setup({ views: ["panel"], presenting: true });
+    await ask("Why?");
+    await v.emit({ type: "conversation", data: { id: CID, title: "Why?", userMessageId: U1 } });
+    server = { ...server, messages: [message(U1, "user", "Why?"), message(A1, "assistant", "Because")] };
+    listUnread = true;
+    await v.emit({ type: "end", data: { status: "complete", messageId: A1 } });
+    await screen.findByText("Because");
+    await waitFor(() => expect(row()).toBe("unread"));
+    await quiet();
+    expect(reads).toEqual([]);
+    await v.endPresentation();
+    await waitFor(() => expect(reads).toEqual([A1]));
   });
 });

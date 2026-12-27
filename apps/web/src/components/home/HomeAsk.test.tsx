@@ -5,12 +5,13 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import type { NoteReferenceDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
+import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
 import { Toaster } from "@/components/ui/toast";
 import { ChatHolderContext, createChatHolder, type ChatHolder } from "@/lib/chat-holder";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { pressTrigger } from "@/test/menu-trigger";
-import type { ChatStore } from "@/components/chat/store";
+import { createChatStore, type ChatStore } from "@/components/chat/store";
 import { HomeAsk } from "./HomeAsk";
 
 const uploadLibraryFile = vi.hoisted(() => vi.fn());
@@ -463,5 +464,28 @@ describe("HomeAsk: leaving while it starts", () => {
     await act(async () => created());
     await waitFor(() => expect(draftOf(holder)).toBe("What is in it?"));
     expect(location()).toHaveTextContent("/notes/elsewhere");
+  });
+});
+
+describe("HomeAsk: Send at the answering limit (#738)", () => {
+  it("names the conversations still being answered, as a conversation's input does; nothing is created and the text stays", async () => {
+    const { holder, queryClient } = renderHome();
+    const store = createChatStore({ userId: "alice", queryClient, stream: () => new Promise(() => undefined) });
+    holder.store = store;
+    holder.abortRunning = () => store.abortRunning();
+    queryClient.setQueryData(chatKeys.status("alice"), { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 2 });
+    queryClient.setQueryData(chatKeys.conversation("alice", "44444444-4444-4444-8444-444444444444"), { id: "44444444-4444-4444-8444-444444444444", title: "Trip plan" });
+    act(() => {
+      store.ask("44444444-4444-4444-8444-444444444444", "elsewhere");
+      store.ask("55555555-5555-4555-8555-555555555555", "what about rent");
+    });
+    fireEvent.change(field(), { target: { value: "Who signed it off?" } });
+    fireEvent.click(send());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "\u2039\u2068Trip plan\u2069\u203A and \u2039\u2068what about rent\u2069\u203A are still being answered. Wait for one to finish, or stop one there.",
+    );
+    expect(field()).toHaveValue("Who signed it off?");
+    expect(posts(CONVERSATIONS)).toHaveLength(0);
+    expect(location()).toHaveTextContent(/^\/$/);
   });
 });

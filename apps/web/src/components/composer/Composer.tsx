@@ -8,7 +8,7 @@ const TEXTAREA_CLASS =
   "field-sizing-content min-h-9 max-h-60 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-1.5 text-sm leading-6 outline-none " +
   "placeholder:text-muted-foreground pointer-coarse:text-base disabled:cursor-not-allowed disabled:opacity-50";
 
-const HINT_CLASS = "px-[18px] text-xs leading-4";
+const HINT_CLASS = "px-[18px] text-xs leading-4 break-words";
 
 export interface ComposerProps {
   value: string;
