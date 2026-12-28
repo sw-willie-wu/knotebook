@@ -72,7 +72,7 @@ function Table({ block, shared }: { block: Extract<MdBlock, { k: "table" }>; sha
       tabIndex={0}
       className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <table className="border-collapse text-sm">
+      <table className="border-collapse text-sm in-data-note-text:text-base">
         <thead>
           <tr>
             {block.head.map((cell, i) => (
@@ -104,7 +104,7 @@ function renderBlock(block: MdBlock, key: number, shared: Shared, inList: boolea
       return <p key={key}>{renderInlines(block.children, shared)}</p>;
     case "h":
       return (
-        <p key={key} className={`text-sm ${block.level === 1 || block.level === 2 ? "font-bold" : "font-semibold"}`}>
+        <p key={key} className={`text-sm in-data-note-text:text-base ${block.level === 1 || block.level === 2 ? "font-bold" : "font-semibold"}`}>
           {renderInlines(block.children, shared)}
         </p>
       );

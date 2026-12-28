@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
 import { CornerStack } from "@/components/CornerStack";
@@ -63,22 +63,25 @@ const RunItem = memo(function RunItem({
   question,
   stored,
   linkState,
+  onRecordToggle,
 }: {
   run: ChatRun;
   question: string;
   stored: ChatMessageDto | null;
   linkState: OpenChatState | undefined;
+  onRecordToggle: () => void;
 }) {
   const answer = answerStep(run.steps);
-  // A stored empty answer replaces the streamed one, so text streamed in that last step is grey, as after a reload.
-  const greySteps = answer !== null && stored?.text !== "" ? run.steps.filter((s) => s !== answer) : run.steps;
+  // A stored empty answer replaces the streamed one, so text streamed in that last step isn't the answer, as after a reload.
+  const readSteps = answer !== null && stored?.text !== "" ? run.steps.filter((s) => s !== answer) : run.steps;
+  const text = stored !== null ? stored.text : (answer?.text ?? "");
   const end = stored ?? run.end;
   return (
     <li className="space-y-3">
       <ChatQuestion text={question} />
       <ChatAnswer
-        steps={<RunSteps steps={greySteps} status={end?.status ?? null} />}
-        text={stored !== null ? stored.text : (answer?.text ?? "")}
+        steps={<RunSteps steps={readSteps} status={end?.status ?? null} answering={text.trim() !== ""} onToggle={onRecordToggle} />}
+        text={text}
         status={end?.status ?? null}
         code={end?.code}
         sources={stored?.sources ?? []}
@@ -176,6 +179,14 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     topRef.current = list.scrollTop;
   };
 
+  const onRecordToggle = useCallback(() => {
+    const list = listRef.current;
+    if (list === null) return;
+    // Rows opened at the end of the list are what the person wants to see now: following would push them up out of view.
+    followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 1;
+    topRef.current = list.scrollTop;
+  }, []);
+
   const fillExample = (text: string) => {
     store.setDraft(conversationId, text);
     inputRef.current?.focus();
@@ -192,6 +203,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
         tabIndex={-1}
         role="region"
         aria-label={t("sidebar.chat")}
+        data-note-text={page || undefined}
         onScroll={onScroll}
         className={cn("min-h-0 flex-1 overflow-y-auto pt-4 pb-1 outline-none", page ? "sm:[scrollbar-gutter:stable]" : "px-3")}
       >
@@ -225,7 +237,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
             <ol className="space-y-6">
               {items.map((item) =>
                 item.kind === "run" ? (
-                  <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} />
+                  <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} onRecordToggle={onRecordToggle} />
                 ) : item.message.role === "user" ? (
                   <li key={item.message.id}>
                     <ChatQuestion text={item.message.text} />

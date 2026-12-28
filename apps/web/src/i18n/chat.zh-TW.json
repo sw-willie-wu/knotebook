@@ -92,6 +92,7 @@
       "reading_unavailable": "這個站台的伺服器沒有開啟筆記編輯服務，對話讀不到筆記，請洽站台管理員。"
     },
     "step": {
+      "record_other": "查找了 {{count}} 次",
       "conversationReferences": "讀取這條對話的參考資料：{{parts}}。",
       "references": "讀取〈{{title}}〉的參考資料：{{parts}}。",
       "referencesNone": "讀取〈{{title}}〉的參考資料：沒有任何項目。",
