@@ -49,11 +49,11 @@ function WritingChoice({
 
 function WritingSettings({ writing, userId }: { writing: ChatWritingDto; userId: string }) {
   const { t } = useTranslation();
-  const update = useUpdateChatWriting(userId);
+  const { save, unsaved, failed, lastFailedId } = useUpdateChatWriting(userId);
   const groupsLocked = !writing.groupsAutomatic;
-  const shownMode = update.isPending && update.variables.writeMode !== undefined ? update.variables.writeMode : writing.mode;
-  const shownOwn = update.isPending && update.variables.newOwnNote !== undefined ? update.variables.newOwnNote : writing.newOwnNote;
-  const shownGroup = update.isPending && update.variables.newGroupNote !== undefined ? update.variables.newGroupNote : writing.newGroupNote;
+  const shownMode = unsaved.writeMode ?? writing.mode;
+  const shownOwn = unsaved.newOwnNote ?? writing.newOwnNote;
+  const shownGroup = unsaved.newGroupNote ?? writing.newGroupNote;
   const groupAutomatic = !groupsLocked && shownGroup === "auto";
   const caution = !groupsLocked && (shownMode === "auto" || (shownMode === "custom" && groupAutomatic));
   const hints: Record<ChatWriteMode, string> = {
@@ -94,7 +94,7 @@ function WritingSettings({ writing, userId }: { writing: ChatWritingDto; userId:
                   checked={shownMode === mode}
                   aria-labelledby={nameId}
                   aria-describedby={hintId}
-                  onChange={() => update.mutate({ writeMode: mode })}
+                  onChange={() => save({ writeMode: mode })}
                 />
                 <Icon className="size-4 shrink-0 text-muted-foreground" />
                 <span id={nameId} className="shrink-0 font-medium">
@@ -111,33 +111,36 @@ function WritingSettings({ writing, userId }: { writing: ChatWritingDto; userId:
                     <WritingChoice
                       label={t("settings.chat.writing.ownNote")}
                       value={shownOwn}
-                      onChange={(newOwnNote) => update.mutate({ newOwnNote })}
+                      onChange={(newOwnNote) => save({ newOwnNote })}
                     />
                     <WritingChoice
                       label={t("settings.chat.writing.groupNote")}
                       value={groupsLocked ? "ask" : shownGroup}
                       disabled={groupsLocked}
-                      onChange={(newGroupNote) => update.mutate({ newGroupNote })}
+                      onChange={(newGroupNote) => save({ newGroupNote })}
                     />
                   </div>
-                  <div className="pb-3 pt-2">
-                    {groupsLocked ? (
-                      <p className="flex items-start gap-2 text-sm text-muted-foreground">
-                        <Lock className="mt-0.5 size-4 shrink-0" />
-                        {t("settings.chat.writing.locked")}
-                      </p>
-                    ) : (
-                      caution && cautionNote
-                    )}
-                  </div>
+                  {(groupsLocked || caution) && (
+                    <div className="pb-3 pt-2">
+                      {groupsLocked ? (
+                        <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                          <Lock className="mt-0.5 size-4 shrink-0" />
+                          {t("settings.chat.writing.locked")}
+                        </p>
+                      ) : (
+                        cautionNote
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           );
         })}
       </div>
-      {update.isError && (
-        <p role="alert" className="text-sm text-destructive">
+      {failed && (
+        // A new element for each failure: a screen reader reads an alert only when it appears.
+        <p key={lastFailedId} role="alert" className="text-sm text-destructive">
           {t("settings.chat.failed")}
         </p>
       )}
