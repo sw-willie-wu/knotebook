@@ -374,6 +374,15 @@ export function CircleSlash(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Adapted from lucide `loader-circle` (ISC). */
+export function LoaderCircle(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="loader-circle" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
+      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+    </svg>
+  );
+}
+
 /** A list with a pen: the reference change log. Not the version history's clock. */
 export function ChangeLog(props: SVGProps<SVGSVGElement>) {
   return (

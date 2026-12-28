@@ -8,6 +8,7 @@ import type {
 } from "@knotebook/shared";
 import type { NoteCandidate } from "@/components/references/owner";
 import { xhrUpload } from "@/uploads/xhr-upload";
+import { useChatQueryRetry } from "./ai-chat-status";
 import { api, type ApiFail } from "./client";
 
 export type ReferenceTargetBody = { kind: "note"; noteId: string } | { kind: "item"; itemId: string };
@@ -22,10 +23,12 @@ export const candidatesKey = (noteId: string, q: string) => [...referencesKey(no
 const base = (noteId: string) => `/api/notes/${encodeURIComponent(noteId)}/references`;
 
 export function useNoteReferences(noteId: string | null, enabled: boolean) {
-  return useQuery({
+  const retry = useChatQueryRetry();
+  return useQuery<NoteReferencesDto, ApiFail>({
     queryKey: referencesKey(noteId ?? ""),
     queryFn: ({ signal }) => api<NoteReferencesDto>(base(noteId!), { signal }),
     enabled: enabled && noteId !== null,
+    retry,
   });
 }
 

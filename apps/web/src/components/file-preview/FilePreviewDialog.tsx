@@ -3,6 +3,9 @@ import "@/i18n/note-content-strings";
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { hideOthers } from "aria-hidden";
 import { useTranslation } from "react-i18next";
+import type { FileTextStateDto } from "@knotebook/shared";
+import { FileTextIcon } from "@/components/file-text/FileTextIcon";
+import { fileTextSentence } from "@/components/file-text/file-text-copy";
 import { Button } from "@/components/ui/button";
 import { cardSurface } from "@/components/ui/card";
 import { Dialog, DialogClose, DialogContent, DialogPortal, DialogTitle, dialogOverlayClass } from "@/components/ui/dialog";
@@ -38,7 +41,7 @@ function FileActions({ url, compact = false }: { url: string; compact?: boolean 
 
 function Notice({ url, text }: { url: string; text: string }): JSX.Element {
   return (
-    <div data-file-preview-notice="" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-2 text-sm">
+    <div data-file-preview-notice="" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-2 text-sm">
       <span className="min-w-0">{text}</span>
       <FileActions url={url} />
     </div>
@@ -77,8 +80,9 @@ function TextBody({ url }: { url: string }): JSX.Element {
 }
 
 /** Loaded only through `file-preview-chunk.ts`. */
-export function FilePreviewDialog({ request, onClose }: { request: FilePreviewRequest; onClose: () => void }): JSX.Element {
+export function FilePreviewDialog({ request, textState, onClose }: { request: FilePreviewRequest; textState?: FileTextStateDto; onClose: () => void }): JSX.Element {
   const { t } = useTranslation();
+  const textSentence = textState && fileTextSentence(t, textState);
   const { kind, url, name, origin } = request;
   // Inside another dialog only a modal one takes over its scroll lock and focus trap. Elsewhere non-modal, like the image
   // lightbox: Radix's modal mode restyles the whole document on open and close, which is slow on long notes.
@@ -138,10 +142,16 @@ export function FilePreviewDialog({ request, onClose }: { request: FilePreviewRe
       >
         <div className={managementTray}>
           <div className={cn(cardSurface, "relative flex min-w-0 flex-1 flex-col overflow-hidden", managementCardPhone, managementCardPhoneInset)}>
-            <div data-file-preview-header="" className="flex h-12 shrink-0 touch-none items-center gap-1 border-b pr-12 pl-4">
+            <div data-file-preview-header="" className="flex h-12 shrink-0 touch-none items-center gap-1 border-b border-border pr-12 pl-4">
               <DialogTitle className="min-w-0 flex-1 truncate text-[15px] leading-tight font-semibold tracking-normal max-sm:text-lg">{name}</DialogTitle>
               <FileActions url={url} compact />
             </div>
+            {textState && textSentence && (
+              <div data-file-preview-text-state="" className="flex shrink-0 items-start gap-2 border-b border-border px-4 py-2 text-sm">
+                <FileTextIcon state={textState.state} className="mt-[3px]" />
+                <span className="min-w-0">{textSentence}</span>
+              </div>
+            )}
             <DialogClose asChild>
               <Button ref={closeRef} type="button" variant="ghost" size="icon" className={cn("absolute top-2 right-2 z-10 h-7 w-7 bg-card max-sm:bg-popover", panelCloseHit)} aria-label={t("note.zoom.close")}>
                 <X className="h-4 w-4" aria-hidden="true" />

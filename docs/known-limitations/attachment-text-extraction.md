@@ -30,6 +30,14 @@ The optional extractor that reads the text of attachments and library files: wha
 - **Pressing Recognise scanned pages again right after lowering the time limit can miss a file that was being extracted.** A file that has been running for longer than the new limit plus a minute is queued, and the result of the run in progress then clears that.
 - **After a switch to an extractor that reads fewer types, files of the dropped types can stay in Not yet extracted.**
 
+## The state shown next to a file
+
+- **The state next to a file isn't updated live.** While a file is waiting or being read, an open page asks again after 4 seconds and then less and less often, down to once a minute, and not while its tab is in the background. The spinner can therefore stay up to a minute after the text is ready. An attachment can be searched only after the next index run, up to 15 seconds after it was read.
+- **While the extractor can't be reached, waiting files keep their spinner.** The Plugins page shows the connection. If the extractor hasn't connected since the server started, files that were never read show nothing.
+- **Single pages without text aren't pointed out unless OCR failed on them.** A blank page and a scanned page that OCR didn't look at are stored the same way, so a file that has text on other pages counts as read. The count of pages in "only the first N" includes pages without text. One exception: a PDF with a page of more than 100,000 characters, whose text is cut there, counts its pages without text as pages that couldn't be recognised, and the cut isn't mentioned.
+- **A file being read again shows the spinner although its earlier text can still be searched.** This happens after **Recognise scanned pages again** and after an extractor upgrade; the earlier text is kept until the new one replaces it.
+- **A file block shows the state only in the note the file was uploaded to.** A block copied in from another note has none, and neither have version previews, the trash, public pages, presentations and the lists for picking a file.
+
 ## Running it
 
 - **When the server stops in the middle of a file, that file waits for the time limit plus a minute.** If the server can't record within 2 seconds that it gave the file up, the file is taken as abandoned only after that time, and is then extracted again.

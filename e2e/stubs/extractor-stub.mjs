@@ -3,6 +3,7 @@
 // Zero-dependency stand-in for the attachment text extractor (apps/extractor), speaking its v1 HTTP contract (#664).
 // It parses nothing: a PDF answers with the segments written on a `KNOTEBOOK-E2E-SEGMENTS <json array>` line after
 // `%%EOF` (one empty page without it), a `text/*` file comes back as one section, anything else is 415.
+// A text file with a line `KNOTEBOOK-E2E-DELAY-MS <n>` is answered after n milliseconds (at most 15000).
 // Real extraction is tested by the extractor's own tests; this only lets e2e drive the server through the contract.
 
 import { createServer } from "node:http";
@@ -11,6 +12,8 @@ const PORT = 8080;
 const SECRET = process.env.EXTRACTOR_SECRET ?? "";
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MARKER = "KNOTEBOOK-E2E-SEGMENTS ";
+const DELAY_MARKER = /^KNOTEBOOK-E2E-DELAY-MS (\d+)$/m;
+const MAX_DELAY_MS = 15_000;
 const TOOL = { name: "knotebook-extractor-e2e-stub", release: "0.0.0-e2e", extractor_version: 1, flavor: "ocr" };
 const FORMATS = ["application/pdf", "text/plain", "text/csv", "text/markdown"];
 
@@ -91,7 +94,10 @@ const server = createServer(async (req, res) => {
       return reply(res, 200, success(segments, Math.max(0, ...segments.filter(s => s.kind === "page").map(s => s.number))));
     }
     if (mime.startsWith("text/")) {
-      return reply(res, 200, success([segment("section", 1, new TextDecoder("utf-8").decode(body), "text_layer")], null));
+      const text = new TextDecoder("utf-8").decode(body);
+      const delay = Math.min(Number(DELAY_MARKER.exec(text)?.[1] ?? 0), MAX_DELAY_MS);
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      return reply(res, 200, success([segment("section", 1, text, "text_layer")], null));
     }
     return error(res, 415, "unsupported_type", true);
   } catch (err) {

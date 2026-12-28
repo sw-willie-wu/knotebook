@@ -173,3 +173,17 @@ describe("space items api", () => {
     ]);
   });
 });
+
+describe("a refused library list", () => {
+  it.each([
+    [429, 1],
+    [500, 4],
+  ])("%i makes %i request(s)", async (status, requests) => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    const calls = stubFetch(status, { error: { code: "x", message: "x" } });
+    const { result } = renderHook(() => useSpaceItems({ kind: "user" }, { kind: "file", q: "", sort: "created" }, true), { wrapper });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(calls).toHaveLength(requests);
+  });
+});

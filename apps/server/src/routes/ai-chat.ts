@@ -33,6 +33,7 @@ import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { buildChatStrings } from "../ai/chat/strings.js";
 import { buildChatTools } from "../ai/chat/tools.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
+import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
 import { sendError } from "../http/errors.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { fetchErrorSummary, urlHasCredentials } from "../lib/fetch-error-summary.js";
@@ -60,6 +61,7 @@ export interface AiChatRouteDeps {
   limiters: { aiChat: FixedWindowLimiter; edit: FixedWindowLimiter };
   /** Holds the conversations being answered; a revoked account or session stops its running questions there. */
   running: RunningChatQuestions;
+  fileTextStates: FileTextStates;
   /** Milliseconds; test-only. */
   keepAliveMs?: number;
   /** Test-only: runs before each tool call, outside the executor's own catch, so a throw ends the question as `internal`. */
@@ -581,7 +583,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const userId = request.user!.id;
       const [own] = await deps.db.select({ id: aiConversations.id }).from(aiConversations).where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id))).limit(1);
       if (own === undefined) return notFound(reply);
-      return { references: await conversationReferences(deps.db, userId, id) };
+      return { references: await withTextStates(deps.fileTextStates, await conversationReferences(deps.db, userId, id)) };
     });
 
     app.post("/api/ai/chat/conversations/:id/references", { preHandler: app.authenticate }, async (request, reply) => {
@@ -610,7 +612,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (out.kind === "item_not_found") return sendError(reply, 404, "not_found", REFERENCE_TARGET_ITEM_NOT_FOUND_MESSAGE);
       if (out.kind === "limit") return sendError(reply, 409, "chat_reference_limit", REFERENCE_LIMIT_MESSAGE);
       // Read after the commit: unreadable rows come back as accessible:false, like GET.
-      return { references: await conversationReferences(deps.db, userId, conversationId) };
+      return { references: await withTextStates(deps.fileTextStates, await conversationReferences(deps.db, userId, conversationId)) };
     });
 
     app.delete("/api/ai/chat/conversations/:id/references/:referenceId", { preHandler: app.authenticate }, async (request, reply) => {

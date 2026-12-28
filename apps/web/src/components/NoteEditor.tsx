@@ -112,7 +112,7 @@ import { KnowledgeFieldsProvider } from "@/components/knowledge/fields-context";
 import { useKnowledgeEntries } from "@/components/knowledge/use-knowledge-entries";
 import { MediaZoomProvider } from "@/components/media-zoom/MediaZoomProvider";
 import { ImageZoomLayer } from "@/components/media-zoom/ImageZoomLayer";
-import { FilePreviewLayer } from "@/components/file-preview/FilePreviewLayer";
+import { NoteFileLayer } from "@/components/file-text/NoteFileLayer";
 import { ColumnDividers } from "@/components/editor/ColumnDividers";
 import { LinkLongPress } from "@/components/LinkLongPress";
 import { NoteOutline } from "@/components/outline/NoteOutline";
@@ -865,7 +865,7 @@ export function NoteEditor({
                 {editable && <CellImagePanel editor={editor} noteId={noteId} precheckCtx={readPrecheckCtx} />}
               </MediaZoomProvider>
               {/* `editable` flips on the first sync and the view is rebuilt: a jump made before that is undone when the old view's DOM goes. */}
-              <FilePreviewLayer container={columnEl} pendingFor={synced ? noteId : undefined} />
+              <NoteFileLayer editor={editor} noteId={noteId} container={columnEl} pendingFor={synced ? noteId : undefined} />
               {/* nothing to resize when read-only */}
               {editable && <ColumnDividers container={columnEl} editor={editor} />}
               {mobileToolbar && !footerInScroll && <MobileToolbarSpacer />}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import type { SpaceFileDto, SpaceItemDto, SpaceLinkDto } from "@knotebook/shared";
@@ -318,5 +318,73 @@ describe("SpaceLibrarySection", () => {
     renderSection({ kind: "group", groupId: "g1" });
     await screen.findByText("No files yet.");
     expect(calls[0]!.url).toBe("/api/spaces/groups/g1/items?kind=file&sort=created");
+  });
+});
+
+describe("SpaceLibrarySection: whether a file's text can be searched", () => {
+  const pending = fileItem({ textState: { state: "pending" } });
+  const lists = (calls: Call[]) => calls.filter((c) => c.url.startsWith("/api/spaces/me/items?kind=file"));
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => void vi.useRealTimers());
+
+  it("marks a file after its name, says how it ended, and asks no more then", async () => {
+    let file = pending;
+    const calls = stub((c) => (c.url.startsWith("/api/spaces/me/items?") ? list([file, fileItem({ id: "f2", fileName: "read.pdf", textState: { state: "done" } })]) : null));
+    renderSection();
+    const link = await screen.findByRole("link", { name: "plan.pdf" });
+    expect(link.nextElementSibling).toHaveAccessibleName(i18n.t("fileText.pending"));
+    expect(screen.getByRole("link", { name: "read.pdf" }).nextElementSibling).toBeNull();
+    file = fileItem({ textState: { state: "failed", reason: "encrypted" } });
+    await pass(4000);
+    expect(await screen.findByRole("button", { name: i18n.t("fileText.failed.encrypted") })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(`plan.pdf: ${i18n.t("fileText.failed.encrypted")}`);
+    const asked = lists(calls).length;
+    await pass(120_000);
+    expect(lists(calls)).toHaveLength(asked);
+  });
+
+  it("a name without an icon is a link as wide as the row; one with an icon ends where the icon starts", async () => {
+    stub((c) =>
+      c.url.startsWith("/api/spaces/me/items?")
+        ? list([pending, fileItem({ id: "f2", fileName: "read.pdf", textState: { state: "done" } }), fileItem({ id: "f3", fileName: "photo.png" })])
+        : null,
+    );
+    renderSection();
+    expect(await screen.findByRole("link", { name: "plan.pdf" })).not.toHaveClass("flex-1");
+    for (const name of ["read.pdf", "photo.png"]) expect(screen.getByRole("link", { name })).toHaveClass("flex-1");
+  });
+
+  it("the Links tab stops the polling", async () => {
+    const calls = stub((c) => (c.url.startsWith("/api/spaces/me/items?kind=file") ? list([pending]) : list([])));
+    renderSection();
+    await screen.findByText("plan.pdf");
+    fireEvent.click(screen.getByRole("tab", { name: "Links" }));
+    await screen.findByText("No links yet.");
+    const asked = lists(calls).length;
+    await pass(120_000);
+    expect(lists(calls)).toHaveLength(asked);
+  });
+
+  it("a poll while the next page is loading leaves that page alone", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const aborted = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).includes("cursor=")) return json(200, { items: [pending], nextCursor: "c1" });
+        init?.signal?.addEventListener("abort", aborted);
+        await held;
+        return list([fileItem({ id: "f2", fileName: "second.pdf" })]);
+      }),
+    );
+    renderSection();
+    await screen.findByText("plan.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await pass(5000);
+    expect(aborted).not.toHaveBeenCalled();
+    release();
+    expect(await screen.findByText("second.pdf")).toBeInTheDocument();
   });
 });
