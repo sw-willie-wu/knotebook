@@ -4,6 +4,7 @@ import { LoginThrottle } from "../../src/auth/rate-limit.js";
 import {
   AI_CHAT_LIMIT,
   AI_LIMIT,
+  CHAT_AUTO_NOTE_LIMIT,
   CONTENT_READ_LIMIT,
   EDIT_LIMIT,
   EXTRACTION_RETRY_LIMIT,
@@ -20,7 +21,7 @@ import {
   retryAfterSeconds,
 } from "../../src/http/rate-limit.js";
 
-describe("#397: constants of the 11 tunable buckets match the registry", () => {
+describe("#397: constants of the 12 tunable buckets match the registry", () => {
   const pairs: Array<[SiteLimitKey, { readonly limit: number; readonly windowMs: number }]> = [
     ["rateTokenRead", TOKEN_READ_LIMIT],
     ["rateTokenWrite", TOKEN_WRITE_LIMIT],
@@ -32,6 +33,7 @@ describe("#397: constants of the 11 tunable buckets match the registry", () => {
     ["rateTransferExport", TRANSFER_EXPORT_LIMIT],
     ["rateTransferWrite", TRANSFER_WRITE_LIMIT],
     ["rateAiChat", AI_CHAT_LIMIT],
+    ["rateAiChatAutoNotes", CHAT_AUTO_NOTE_LIMIT],
     ["rateExtractionRetry", EXTRACTION_RETRY_LIMIT],
   ];
   it.each(pairs)("%s: windowMs and limit equal the registry", (k, c) => {

@@ -91,7 +91,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "parseTimeoutMs",
       "parseQueueWaitMs",
     ]);
-    expect(block("Rate limits").getAllByRole("group")).toHaveLength(10);
+    expect(block("Rate limits").getAllByRole("group")).toHaveLength(11);
     expect(block("Bulk transfer").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
       "exportConcurrency",
       "exportMaxNotes",
@@ -214,6 +214,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(row("API and MCP reads").getByText("Default 300 times · Recommended 30–3000 times · per minute")).toBeInTheDocument();
     expect(row("API and MCP writes").getByText("Default 60 times · Recommended 6–600 times · per 10 minutes")).toBeInTheDocument();
     expect(row("Bulk downloads").getByText("Default 10 times · Recommended 1–100 times · per hour")).toBeInTheDocument();
+    expect(row("Notes chat creates on its own").getByText("Default 20 notes · Recommended 1–200 notes · per hour")).toBeInTheDocument();
   });
 
   describe.each([
@@ -403,6 +404,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       ["rateTransferExport", "1–100 times", 100, [LOAD, RUNAWAY]],
       ["rateTransferWrite", "3–300 times", 300, [LOAD, RUNAWAY]],
       ["rateAiChat", "32–1200 steps", 1_200, [/^Model cost: /]],
+      ["rateAiChatAutoNotes", "1–200 notes", 200, [RUNAWAY]],
       ["exportMaxNotes", "100–10000 notes", 10_000, [/^Waiting time: /, /^Disk use: the whole archive/]],
     ];
     const patch: Partial<Record<SiteLimitKey, Partial<SiteLimitItemDto>>> = {};

@@ -79,6 +79,8 @@ function ProgressIcon({ progress }: { progress: Progress }) {
         </svg>
       );
     case "writing":
+    case "drafting":
+    case "preparing":
       return (
         <svg data-icon="pencil" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} className={ICON}>
           <g className="kb-chat-pencil-move">

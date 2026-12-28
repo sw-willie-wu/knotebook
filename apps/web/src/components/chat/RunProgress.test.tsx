@@ -67,6 +67,11 @@ describe("RunProgress", () => {
     expect(icon()).toHaveClass("size-3.5", "shrink-0");
   });
 
+  it.each(["drafting", "preparing"] as const)("%s has the pencil", (state) => {
+    show({ activity: at(state) });
+    expect(icon()).toHaveAttribute("data-icon", "pencil");
+  });
+
   it("the time since the question shows from 5 s, in minutes from 60 s", () => {
     const v = show({ activity: at("thinking") });
     pass(4_000);
