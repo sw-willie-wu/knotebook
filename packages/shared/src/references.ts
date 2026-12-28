@@ -1,4 +1,5 @@
 import type { AvatarRef } from "./avatar.js";
+import type { FileTextStateDto } from "./extraction.js";
 import type { GroupRolePermissions } from "./groups.js";
 
 export const MAX_NOTE_REFERENCES = 200;
@@ -60,7 +61,7 @@ export function isSpaceLibraryMember(p: Pick<GroupRolePermissions, "read" | "edi
 
 export type NoteReferenceDto =
   | { id: string; kind: "note"; accessible: true; noteId: string; title: string; path: string }
-  | { id: string; kind: "file"; accessible: true; itemId: string; fileName: string | null; mime: string; size: number }
+  | { id: string; kind: "file"; accessible: true; itemId: string; fileName: string | null; mime: string; size: number; textState?: FileTextStateDto }
   | { id: string; kind: "link"; accessible: true; itemId: string; url: string; title: string | null }
   | { id: string; kind: ReferenceKind; accessible: false };
 
@@ -79,6 +80,7 @@ export interface SpaceFileDto {
   fileName: string | null;
   mime: string;
   size: number;
+  textState?: FileTextStateDto;
   createdAt: string;
   createdByHandle: string | null;
   canDelete: boolean;

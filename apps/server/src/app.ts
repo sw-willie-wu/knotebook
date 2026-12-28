@@ -111,6 +111,7 @@ import { errorLogFields } from "./lib/redact-db-error.js";
 import type { ExtractorClient } from "./extraction/client.js";
 import type { Timers } from "./extraction/health.js";
 import { createExtractionService, type ExtractionService } from "./extraction/sweep.js";
+import { createFileTextStates } from "./extraction/text-state.js";
 import type { ExtractionTxHooks } from "./extraction/tx/write-result.js";
 import { MCP_SERVER_VERSION } from "./mcp/server-info.js";
 
@@ -569,6 +570,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     kickDebounceMs: deps.extractionKickDebounceMs,
   });
   app.decorate("extraction", extraction);
+  const fileTextStates = createFileTextStates({ db: deps.db, siteLimits: deps.siteLimits, extraction });
   if (extraction.configured) {
     // After listen, so the first health check never delays startup.
     if (deps.startExtraction) app.addHook("onListen", async () => extraction.start());
@@ -770,12 +772,13 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       siteLimits: deps.siteLimits,
       gate: deps.gate,
       // Same instances as authenticateTokenOrSession's, so misses count against one budget.
-      limiters: { upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
+      limiters: { upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead, contentRead: limiters.contentRead },
       uploadsDir: deps.uploadsDir,
       groupTestHook: deps.groupTestHook,
       storageLockTimeoutMs,
       notifications: deps.notifications,
       extraction,
+      fileTextStates,
     })
   );
   void app.register(
@@ -789,6 +792,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss },
       groupTestHook: deps.groupTestHook,
       extraction,
+      fileTextStates,
     })
   );
   void app.register(
@@ -802,6 +806,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       limiters: { contentRead: limiters.contentRead, edit: limiters.edit, upload: limiters.upload, bearerMiss: limiters.bearerMiss, tokenRead: limiters.tokenRead },
       groupTestHook: deps.groupTestHook,
       extraction,
+      fileTextStates,
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));
@@ -838,6 +843,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       publicOrigin: publicUrlIssuer(deps.config.publicUrl),
       limiters: { aiChat: limiters.aiChat, edit: limiters.edit },
       running: runningChat,
+      fileTextStates,
       keepAliveMs: options.chatKeepAliveMs,
       chatExecutorTestHook: deps.chatExecutorTestHook,
       chatKeepAliveTestHook: deps.chatKeepAliveTestHook,

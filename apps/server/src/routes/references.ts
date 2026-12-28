@@ -16,6 +16,7 @@ import type { UserGate } from "../auth/session.js";
 import { createTransferAuth, TRANSFER_OTHER_NOTE_MESSAGE } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
 import type { ExtractionService } from "../extraction/sweep.js";
+import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError } from "../http/errors.js";
@@ -62,6 +63,7 @@ export interface ReferencesRouteDeps {
   limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
   extraction?: Pick<ExtractionService, "kick">;
+  fileTextStates: FileTextStates;
 }
 
 const MAX_TARGETS_PER_REQUEST = 50;
@@ -142,7 +144,8 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
       const role = await noteRole(request, reply);
       if (role === null || !allowRead(request, reply)) return reply;
       try {
-        return reply.send(await readNoteReferences(deps.db, request.user!.id, noteIdOf(request), role === "edit"));
+        const body = await readNoteReferences(deps.db, request.user!.id, noteIdOf(request), role === "edit");
+        return reply.send({ ...body, references: await withTextStates(deps.fileTextStates, body.references) });
       } catch (err) {
         return sendReadFailure(reply, err);
       }

@@ -16,15 +16,18 @@ import {
   BLOCK_ANCHOR_RE,
   TOP_SECTION_ID,
   uploadKindOfMime,
+  type NoteFileTextStatesDto,
   type UploadResponseDto,
 } from "@knotebook/shared";
 import { uploads } from "../db/schema.js";
 import type { ExtractionService } from "../extraction/sweep.js";
+import type { FileTextStates } from "../extraction/text-state.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { resolveNoteAccess, resolveRole, UUID_RE } from "../notes/service.js";
 import type { NotificationHub } from "../notifications/hub.js";
 import { recordUploadFinished } from "../notifications/upload-finished.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
+import { TOO_MANY_READS_MESSAGE } from "../references/messages.js";
 import { spaceOfNote } from "../storage/space.js";
 import { StorageQuotaExceeded } from "../storage/tx/quota.js";
 import { quotaErrorDetail } from "../storage/usage.js";
@@ -39,15 +42,26 @@ export interface UploadsRouteDeps {
   config: AppConfig;
   siteLimits: SiteLimits;
   gate: UserGate;
-  limiters: { upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter };
+  limiters: { upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter; contentRead: FixedWindowLimiter };
   uploadsDir: string;
   groupTestHook?: GroupTestHook;
   storageLockTimeoutMs: number;
   notifications?: NotificationHub;
   extraction?: Pick<ExtractionService, "kick">;
+  fileTextStates: FileTextStates;
 }
 
 const finishedBodySchema = z.object({ blockId: z.string() }).strict();
+
+const TEXT_STATE_IDS_MAX = 100;
+const textStatesQuerySchema = z
+  .object({
+    ids: z
+      .string()
+      .transform(ids => [...new Set(ids.toLowerCase().split(","))])
+      .pipe(z.array(z.string().regex(UUID_RE)).max(TEXT_STATE_IDS_MAX)),
+  })
+  .strict();
 
 /**
  * Multipart parsing and its CSRF exemption are done by the global onRequest in app.ts; @fastify/multipart must be registered on the top-level app (not an encapsulated plugin).
@@ -181,6 +195,17 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
       }
 
       return sendUploadFile(request, reply, row, deps.uploadsDir);
+    });
+
+    app.get("/api/notes/:id/file-text-states", { preHandler: app.authenticate }, async (request, reply) => {
+      const { id: noteId } = request.params as { id: string };
+      const userId = request.user!.id;
+      if ((await resolveNoteAccess(deps.db, userId, noteId)).role === "none") return sendError(reply, 404, "not_found", "No note with that id.");
+      const query = textStatesQuerySchema.safeParse(request.query ?? {});
+      if (!query.success) return sendError(reply, 400, "invalid_body", "Invalid query parameters.");
+      if (!deps.limiters.contentRead.consume(userId)) return sendError(reply, 429, "too_many_requests", TOO_MANY_READS_MESSAGE);
+      const body: NoteFileTextStatesDto = { files: await deps.fileTextStates.forNote(noteId.toLowerCase(), query.data.ids) };
+      return reply.send(body);
     });
 
     // Session only, like the bell it feeds. A repeat is a no-op: one notification per upload.
