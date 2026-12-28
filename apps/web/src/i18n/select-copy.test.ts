@@ -66,7 +66,7 @@ describe("select-mode copy literals (zh-TW)", () => {
     "select.copyTo": "複製到",
     "select.deleteSelected_other": "刪除選取的 {{count}} 項",
     "select.trashed_other": "已移到垃圾桶 {{count}} 篇",
-    "select.moveSpaceFiles": "這篇的附件若被其他筆記引用，搬移後沒有權限的人會看不到；參考的筆記、檔案與連結不會跟著搬移。",
+    "select.moveSpaceFiles": "這篇的附件若被其他筆記引用，搬移後沒有權限的人會看不到。",
   };
   for (const [key, text] of Object.entries(SPEC_COPY)) {
     it(key, () => expect(get(selectZhTW, key)).toBe(text));

@@ -14,6 +14,7 @@ import { isKeyboardOpen, useKeyboardInset } from "@/lib/visual-viewport";
 import { PHONE_BAR_CONTROL_HEIGHT, PHONE_BAR_FRAME, phoneBarBottomPadding } from "./phone-bar";
 import { isTerminal } from "@/collab/connection";
 import { findOpenNotePage, leaveOpenPages, useOpenNotePages, type OpenNotePage } from "@/lib/note-page-bridge";
+import { referenceCopyDone } from "@/lib/reference-copy-text";
 import {
   copyNotesInOrder,
   deleteTargetsInOrder,
@@ -156,6 +157,7 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
   const [path, setPath] = useState<readonly DestPathStep[]>([]);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [transferOpening, setTransferOpening] = useState(0);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const pickedRef = useRef(false);
   const submittedRef = useRef(false);
@@ -284,7 +286,7 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
     });
   }
 
-  function runMove(snapshot: Extract<Confirm, { kind: "move" }>): void {
+  function runMove(snapshot: Extract<Confirm, { kind: "move" }>, copyReferences: boolean): void {
     const { target, groupId, pathLabel, notes: items, pre, keepHistory } = snapshot;
     void runBatch({
       total: items.length,
@@ -292,7 +294,7 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
       fromConfirm: true,
       execute: async (onProgress) => {
         const body = target.folder === null ? { groupId, keepHistory } : { groupId, folderId: target.folder.id, keepHistory };
-        const outcome = await moveNotesInOrder(items, body, { queryClient, onProgress });
+        const outcome = await moveNotesInOrder(items, body, { queryClient, copyReferences, onProgress });
         const { done, stopped } = outcome;
         const title = selectionResultTitle(
           {
@@ -310,20 +312,21 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
           t,
         );
         const halted = stoppedCopy(t, stopped, done.length, false);
-        toast({ title: halted?.title ?? title, description: halted?.description, variant: stopped || done.length === 0 ? "destructive" : "default" });
+        const description = halted?.description ?? referenceCopyDone(t, "group", outcome.referenceCopies);
+        toast({ title: halted?.title ?? title, description, variant: stopped || done.length === 0 ? "destructive" : "default" });
         return { stopped };
       },
     });
   }
 
-  function runCopy(snapshot: Extract<Confirm, { kind: "copy" }>): void {
+  function runCopy(snapshot: Extract<Confirm, { kind: "copy" }>, copyReferences: boolean): void {
     const { target, pathLabel, notes: items, copySource } = snapshot;
     void runBatch({
       total: items.length,
       opener: openerRef.current,
       fromConfirm: true,
       execute: async (onProgress) => {
-        const outcome = await copyNotesInOrder(items, target, { queryClient, onProgress });
+        const outcome = await copyNotesInOrder(items, target, { queryClient, copyReferences, onProgress });
         const { done, stopped } = outcome;
         const title = selectionResultTitle(
           {
@@ -341,7 +344,9 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
           t,
         );
         const halted = stoppedCopy(t, stopped, done.length, false);
-        toast({ title: halted?.title ?? title, description: halted?.description, variant: stopped || done.length === 0 ? "destructive" : "default" });
+        const library = target.kind === "place" && target.space.kind === "group" ? "group" : "personal";
+        const description = halted?.description ?? referenceCopyDone(t, library, outcome.referenceCopies);
+        toast({ title: halted?.title ?? title, description, variant: stopped || done.length === 0 ? "destructive" : "default" });
         return { stopped };
       },
     });
@@ -543,6 +548,7 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
         copySource: source.current,
       });
     }
+    setTransferOpening((opening) => opening + 1);
     pickedRef.current = true;
     submittedRef.current = false;
     setPickerMode(null);
@@ -710,27 +716,30 @@ export function SelectActionBar({ layout = "bar", safeBottom = false }: { layout
       />
       {confirm?.kind === "move" && (
         <MoveConfirmDialog
-          count={confirm.notes.length}
+          key={transferOpening}
+          noteIds={confirm.notes.map((note) => note.id)}
+          groupId={confirm.groupId}
           groupName={confirm.pathLabel}
           keepHistory={confirm.keepHistory}
           onKeepHistoryChange={(keep) => setConfirm({ ...confirm, keepHistory: keep })}
           open={confirmOpen}
           progress={run?.progress ?? null}
           contentRef={confirmContentRef}
-          onConfirm={() => runMove(confirm)}
+          onConfirm={(copyReferences) => runMove(confirm, copyReferences)}
           onOpenChange={setConfirmOpen}
           onCloseAutoFocus={onConfirmCloseAutoFocus}
         />
       )}
       {confirm?.kind === "copy" && (
         <CopyConfirmDialog
-          count={confirm.notes.length}
+          key={transferOpening}
+          noteIds={confirm.notes.map((note) => note.id)}
           target={confirm.target}
           pathLabel={confirm.pathLabel}
           open={confirmOpen}
           progress={run?.progress ?? null}
           contentRef={confirmContentRef}
-          onConfirm={() => runCopy(confirm)}
+          onConfirm={(copyReferences) => runCopy(confirm, copyReferences)}
           onOpenChange={setConfirmOpen}
           onCloseAutoFocus={onConfirmCloseAutoFocus}
         />

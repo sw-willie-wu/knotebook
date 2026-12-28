@@ -21,7 +21,34 @@
       "moveSubmit": "Move into group",
       "copySubmit": "Copy into group",
       "copyHereSubmit": "Make a copy",
-      "copyPersonalSubmit": "Copy to my notes"
+      "copyPersonalSubmit": "Copy to my notes",
+      "references": {
+        "loading": "Checking the references…",
+        "failed": "Couldn't check the references. If you continue, their files and links stay in their current space.",
+        "retry": "Retry",
+        "files_one": "{{count}} file ({{size}})",
+        "files_other": "{{count}} files ({{size}})",
+        "filesPlain_one": "{{count}} file",
+        "filesPlain_other": "{{count}} files",
+        "links_one": "{{count}} link",
+        "links_other": "{{count}} links",
+        "both": "{{files}} and {{links}}",
+        "labelGroup": "Copy {{items}} into this group",
+        "labelPersonal": "Copy {{items}} into your library",
+        "audienceGroup_one": "Anyone who can read the note, and the members of this group's library, can then see them.",
+        "audienceGroup_other": "Anyone who can read the notes, and the members of this group's library, can then see them.",
+        "audiencePersonal": "Only you can see them, and anyone you later share the copy with.",
+        "unticked": "If you don't copy them, the references keep pointing at the items in their current space, and people who aren't members of that space's library can't see them.",
+        "unreadable_one": "{{count}} item you can't access isn't copied; its reference stays as it is.",
+        "unreadable_other": "{{count}} items you can't access aren't copied; their references stay as they are.",
+        "notes_one": "{{count}} referenced note isn't copied along.",
+        "notes_other": "{{count}} referenced notes aren't copied along.",
+        "noRoomGroup": "This group doesn't have enough storage space for these files. Clear the box to leave them out, or ask a site admin for more space.",
+        "noRoomPersonal": "You don't have enough storage space for these files. Clear the box to leave them out, or ask a site admin for more space.",
+        "linkLimit": "That library can't take this many more links (the limit is {{max}}). Clear the box to continue without them.",
+        "doneGroup": "Copied {{items}} into the group's library.",
+        "donePersonal": "Copied {{items}} into your library."
+      }
     }
   }
 }

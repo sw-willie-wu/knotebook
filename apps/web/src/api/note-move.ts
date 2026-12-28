@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { NoteDto, ShareDto } from "@knotebook/shared";
+import type { NoteDto, NoteTransferResultDto, ReferenceCopiesDto, ShareDto } from "@knotebook/shared";
 import { api } from "./client";
 import type { PublicLinkDto } from "./public-link";
+import { groupStorageKey, STORAGE_USAGE_QUERY_KEY } from "./storage";
 
 function writeMovedNote(queryClient: QueryClient, note: NoteDto): void {
   queryClient.setQueryData(["note", note.id], note);
@@ -32,23 +33,41 @@ export async function refetchAfterFailure(queryClient: QueryClient, noteId: stri
   void queryClient.invalidateQueries({ queryKey: ["groups"] });
 }
 
+/** Copies of files and links land in the target's library, in its list and in its usage. */
+export function invalidateReferenceCopies(queryClient: QueryClient, groupId: string | null): void {
+  void queryClient.invalidateQueries({ queryKey: ["space-items"] });
+  void queryClient.invalidateQueries({ queryKey: groupId === null ? STORAGE_USAGE_QUERY_KEY : groupStorageKey(groupId) });
+}
+
+/** The note cache holds plain notes, so what was copied along is taken off the reply first. */
+export function splitTransferResult(result: NoteTransferResultDto): { note: NoteDto; referenceCopies: ReferenceCopiesDto | null } {
+  const { referenceCopies, ...note } = result;
+  return { note, referenceCopies: referenceCopies ?? null };
+}
+
+/** Left out unless true: an older server refuses the field. */
+const copyReferencesField = (copyReferences: boolean | undefined) => (copyReferences ? { copyReferences: true } : {});
+
 /** `keepHistory` is required: the server treats an omitted flag as "clear", so the UI must always say which. */
-type MoveInput = { groupId: string; folderId?: string; keepHistory: boolean };
+type MoveInput = { groupId: string; folderId?: string; keepHistory: boolean; copyReferences?: boolean };
 
 export function useMoveNoteToGroup(noteId: string) {
   const queryClient = useQueryClient();
-  return useMutation<NoteDto, Error, MoveInput>({
+  return useMutation<NoteTransferResultDto, Error, MoveInput>({
     mutationFn: (input: MoveInput) =>
-      api<NoteDto>(`/api/notes/${encodeURIComponent(noteId)}/move`, {
+      api<NoteTransferResultDto>(`/api/notes/${encodeURIComponent(noteId)}/move`, {
         method: "POST",
-        body: JSON.stringify(
-          input.folderId === undefined
-            ? { groupId: input.groupId, keepHistory: input.keepHistory }
-            : { groupId: input.groupId, folderId: input.folderId, keepHistory: input.keepHistory },
-        ),
+        body: JSON.stringify({
+          groupId: input.groupId,
+          ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
+          keepHistory: input.keepHistory,
+          ...copyReferencesField(input.copyReferences),
+        }),
       }),
-    onSuccess: note => {
+    onSuccess: (result, input) => {
+      const { note, referenceCopies } = splitTransferResult(result);
       applyMovedNote(queryClient, noteId, note);
+      if (referenceCopies !== null) invalidateReferenceCopies(queryClient, input.groupId);
     },
     onError: () => {
       void refetchAfterFailure(queryClient, noteId);
@@ -59,20 +78,25 @@ export function useMoveNoteToGroup(noteId: string) {
   });
 }
 
+type CopyInput = { groupId?: string; folderId?: string; copyReferences?: boolean };
+
 export function useCopyNote(noteId: string) {
   const queryClient = useQueryClient();
-  return useMutation<NoteDto, Error, { groupId?: string; folderId?: string }>({
-    mutationFn: (input: { groupId?: string; folderId?: string }) =>
-      api<NoteDto>(`/api/notes/${encodeURIComponent(noteId)}/copy`, {
+  return useMutation<NoteTransferResultDto, Error, CopyInput>({
+    mutationFn: (input: CopyInput) =>
+      api<NoteTransferResultDto>(`/api/notes/${encodeURIComponent(noteId)}/copy`, {
         method: "POST",
         body: JSON.stringify({
           ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
           ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
+          ...copyReferencesField(input.copyReferences),
         }),
       }),
-    onSuccess: copy => {
+    onSuccess: (result, input) => {
+      const { note: copy, referenceCopies } = splitTransferResult(result);
       queryClient.setQueryData(["note", copy.id], copy);
       void queryClient.invalidateQueries({ queryKey: ["notes"] });
+      if (referenceCopies !== null) invalidateReferenceCopies(queryClient, input.groupId ?? null);
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["folders"] });

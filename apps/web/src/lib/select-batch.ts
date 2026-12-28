@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { FavoriteDto, NoteDto } from "@knotebook/shared";
+import { MAX_REUSE_COPIES, type FavoriteDto, type NoteDto, type NoteTransferResultDto, type ReferenceCopiesDto } from "@knotebook/shared";
 import { api, ApiFail } from "@/api/client";
 import { FAVORITES_QUERY_KEY } from "@/api/favorites";
 import { deleteFolderRequest, invalidateFolderRelated, isFolderNotFound, moveFolderRequest, placeNoteRequest } from "@/api/folders";
-import { applyMovedNote, refetchAfterFailure } from "@/api/note-move";
+import { applyMovedNote, invalidateReferenceCopies, refetchAfterFailure, splitTransferResult } from "@/api/note-move";
 import type { DestTarget } from "@/components/sidebar/destination-level";
 import type { SelectionTarget } from "@/components/sidebar/select-model";
 import type { SelectionNode } from "@/lib/sidebar-selection";
@@ -72,19 +72,54 @@ export async function runSequential<T, R>(
 const noteNode = (note: NoteDto): SelectionNode => ({ kind: "note", id: note.id });
 const notePath = (id: string): string => `/api/notes/${encodeURIComponent(id)}`;
 
+export interface TransferOutcome extends BatchOutcome<NoteDto> {
+  /** One entry per finished note that was asked to copy its references. */
+  referenceCopies: ReferenceCopiesDto[];
+}
+
+type TransferDeps = { queryClient: QueryClient; copyReferences?: boolean } & BatchHooks;
+
+/** Tells each request which files the batch already copied, so a file several notes reference is copied once. */
+function referenceCopyRun(enabled: boolean) {
+  const copyOf = new Map<string, string>();
+  const collected: ReferenceCopiesDto[] = [];
+  return {
+    collected,
+    fields() {
+      if (!enabled) return {};
+      const reuseCopies = [...copyOf].slice(-MAX_REUSE_COPIES).map(([fromItemId, toItemId]) => ({ fromItemId, toItemId }));
+      return reuseCopies.length === 0 ? { copyReferences: true } : { copyReferences: true, reuseCopies };
+    },
+    /** Returns the reply without the copies, ready for the note cache. */
+    take(result: NoteTransferResultDto): NoteDto {
+      const { note, referenceCopies } = splitTransferResult(result);
+      if (referenceCopies !== null) {
+        collected.push(referenceCopies);
+        for (const { fromItemId, toItemId } of referenceCopies.files) {
+          // Delete first: a Map keeps a key's old position, and only the newest entries are sent.
+          copyOf.delete(fromItemId);
+          copyOf.set(fromItemId, toItemId);
+        }
+      }
+      return note;
+    },
+  };
+}
+
 export async function moveNotesInOrder(
   notes: readonly NoteDto[],
   body: { groupId: string; folderId?: string; keepHistory: boolean },
-  deps: { queryClient: QueryClient } & BatchHooks,
-): Promise<BatchOutcome<NoteDto>> {
+  deps: TransferDeps,
+): Promise<TransferOutcome> {
   const { queryClient } = deps;
-  const payload = JSON.stringify(body);
+  const references = referenceCopyRun(deps.copyReferences === true);
   try {
-    return await runSequential(
+    const outcome = await runSequential(
       notes,
       noteNode,
       async (note) => {
-        const moved = await api<NoteDto>(`${notePath(note.id)}/move`, { method: "POST", body: payload });
+        const payload = JSON.stringify({ ...body, ...references.fields() });
+        const moved = references.take(await api<NoteTransferResultDto>(`${notePath(note.id)}/move`, { method: "POST", body: payload }));
         applyMovedNote(queryClient, note.id, moved);
         return moved;
       },
@@ -95,7 +130,9 @@ export async function moveNotesInOrder(
         onProgress: deps.onProgress,
       },
     );
+    return { ...outcome, referenceCopies: references.collected };
   } finally {
+    if (references.collected.length > 0) invalidateReferenceCopies(queryClient, body.groupId);
     void queryClient.invalidateQueries({ queryKey: ["groups"] });
     void queryClient.invalidateQueries({ queryKey: ["folders"] });
   }
@@ -122,12 +159,19 @@ function makeCopyBody(note: NoteDto): CopyBody {
 export async function copyNotesInOrder(
   notes: readonly NoteDto[],
   target: DestTarget,
-  deps: { queryClient: QueryClient } & BatchHooks,
-): Promise<BatchOutcome<NoteDto>> {
+  deps: TransferDeps,
+): Promise<TransferOutcome> {
   const { queryClient } = deps;
-  const post = (note: NoteDto, body: CopyBody) => api<NoteDto>(`${notePath(note.id)}/copy`, { method: "POST", body: JSON.stringify(body) });
+  const references = referenceCopyRun(deps.copyReferences === true && target.kind === "place");
+  const post = async (note: NoteDto, body: CopyBody) =>
+    references.take(
+      await api<NoteTransferResultDto>(`${notePath(note.id)}/copy`, {
+        method: "POST",
+        body: JSON.stringify({ ...body, ...references.fields() }),
+      }),
+    );
   try {
-    return await runSequential(
+    const outcome = await runSequential(
       notes,
       noteNode,
       async (note) => {
@@ -147,7 +191,11 @@ export async function copyNotesInOrder(
       },
       { onProgress: deps.onProgress },
     );
+    return { ...outcome, referenceCopies: references.collected };
   } finally {
+    if (references.collected.length > 0) {
+      invalidateReferenceCopies(queryClient, target.kind === "place" && target.space.kind === "group" ? target.space.groupId : null);
+    }
     void queryClient.invalidateQueries({ queryKey: ["notes"] });
     void queryClient.invalidateQueries({ queryKey: ["folders"] });
   }

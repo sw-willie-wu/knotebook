@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "react-router";
-import type { FavoriteDto, GroupDto, NoteDto, UserDto } from "@knotebook/shared";
+import type { FavoriteDto, GroupDto, NoteDto, ReferenceCopiesDto, ReferenceCopyPreviewDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import type { CollabState } from "@/collab/connection";
 import { ActiveNoteProvider } from "@/lib/active-note";
@@ -20,6 +20,7 @@ import { groupNote, personalNote, sharedNote } from "@/test/select-fixtures";
 import { FOLDER_LIST_EMPTY, folderDto, groupFolder, sharedFolder } from "@/test/folder-fixtures";
 import type { FolderDto } from "@knotebook/shared";
 import { __resetFolderSortForTests } from "@/components/sidebar/folder-sort";
+import { copyPreview, PREVIEW_URL } from "@/test/reference-copy-fixtures";
 import { mockWidePointer } from "@/test/wide-pointer";
 import { __resetTagFilterForTests, toggleTagFilter } from "@/components/sidebar/tag-filter";
 
@@ -73,9 +74,24 @@ interface Call {
 
 /**
  * Fake server: lists and groups follow `box`; DELETE/move/copy succeed by default and change `box.notes` (visible on the next GET), restore returns the deleted notes.
+ * The reference preview finds nothing unless `preview` is given; it is kept out of `keys()`. `referenceCopies` adds a note's copies to its move/copy reply.
  * `fail(key, status, code)` makes one endpoint fail; `hold(key)` makes one wait until released (returns the release function).
  */
-function stubServer(initial: { notes?: NoteDto[]; groups?: GroupDto[]; folders?: FolderDto[]; favorites?: FavoriteDto[] } = {}) {
+function stubServer(
+  initial: {
+    notes?: NoteDto[];
+    groups?: GroupDto[];
+    folders?: FolderDto[];
+    favorites?: FavoriteDto[];
+    preview?: Partial<ReferenceCopyPreviewDto>;
+    referenceCopies?: Record<string, ReferenceCopiesDto>;
+  } = {},
+) {
+  const previews: unknown[] = [];
+  const withCopies = (id: string, note: NoteDto) => {
+    const referenceCopies = initial.referenceCopies?.[id];
+    return fakeResponse(referenceCopies === undefined ? note : { ...note, referenceCopies });
+  };
   const box = { notes: [...(initial.notes ?? ALL)], groups: initial.groups ?? [GA], folders: [...(initial.folders ?? [])], favorites: [...(initial.favorites ?? [])] };
   const trashed = new Map<string, NoteDto>();
   const calls: Call[] = [];
@@ -155,7 +171,7 @@ function stubServer(initial: { notes?: NoteDto[]; groups?: GroupDto[]; folders?:
         folderId: folderId ?? null,
       };
       box.notes = box.notes.map((n) => (n.id === id ? moved : n));
-      return fakeResponse(moved);
+      return withCopies(id, moved);
     }
     if (url.endsWith("/copy") && note) {
       const groupId = (body as { groupId?: string }).groupId;
@@ -164,7 +180,7 @@ function stubServer(initial: { notes?: NoteDto[]; groups?: GroupDto[]; folders?:
         ? { ...note, id: `${id}-copy`, ownerId: null, ownerHandle: null, groupId: group.id, group: { id: group.id, name: group.name } }
         : personalNote({ id: `${id}-copy`, title: `${note.title} copy` });
       box.notes = [...box.notes, copy];
-      return fakeResponse(copy);
+      return withCopies(id, copy);
     }
     if (url === "/api/trash/restore") {
       const restored = (body as { ids: string[] }).ids.flatMap((rid) => {
@@ -191,6 +207,10 @@ function stubServer(initial: { notes?: NoteDto[]; groups?: GroupDto[]; folders?:
         if (url === "/api/auth/me") return Promise.resolve(fakeResponse(ME));
         return Promise.resolve(fakeResponse({ error: { code: "not_found", message: "x" } }, 404));
       }
+      if (url === PREVIEW_URL) {
+        previews.push(body);
+        return Promise.resolve(fakeResponse(copyPreview(initial.preview)));
+      }
       const key = `${method} ${url}`;
       calls.push({ key, body });
       for (const listener of listeners) listener(key);
@@ -201,6 +221,7 @@ function stubServer(initial: { notes?: NoteDto[]; groups?: GroupDto[]; folders?:
 
   return {
     box,
+    previews,
     /** Non-GET requests (in send order). */
     keys: () => calls.map((call) => call.key),
     bodies: (key: string) => calls.filter((call) => call.key === key).map((call) => call.body),
@@ -327,7 +348,14 @@ async function enterSelecting(index = 1): Promise<void> {
 async function pickDestination(name: string): Promise<HTMLElement> {
   const picker = await screen.findByRole("dialog", { name: /^(Move to|Copy to)$/ });
   fireEvent.click(within(picker).getByRole("button", { name }));
-  return screen.findByRole("dialog", { name: /^(Move into group|Copy to my notes|Copy into group|Make a copy)$/ });
+  return findSettledDialog(/^(Move into group|Copy to my notes|Copy into group|Make a copy)$/);
+}
+
+/** The confirm dialog once the reference preview has been answered (until then its confirm button is disabled). */
+async function findSettledDialog(name: string | RegExp): Promise<HTMLElement> {
+  const dialog = await screen.findByRole("dialog", { name });
+  await waitFor(() => expect(within(dialog).queryByRole("status")).toBeNull());
+  return dialog;
 }
 
 describe("SelectActionBar", () => {
@@ -451,7 +479,7 @@ describe("SelectActionBar", () => {
       "Any per-person sharing is removed; anyone not in the group loses access.",
       "Any public links are turned off.",
       "Their addresses change to /g/…; the old addresses forward to the new ones for a month.",
-      "If other notes use these notes' attachments, people without access after the move can't see them there. The notes, files and links they reference don't move with them.",
+      "If other notes use these notes' attachments, people without access after the move can't see them there.",
       "You will no longer own them — what you can do with them then depends on your role in the group.",
       "Their version history and comments are cleared and don't come back.",
     ]);
@@ -511,7 +539,7 @@ describe("SelectActionBar", () => {
     const spy = vi.fn();
     moveTo.addEventListener("focus", spy);
     fireEvent.click(within(picker).getByRole("button", { name: "A" }));
-    const confirm = await screen.findByRole("dialog", { name: "Move into group" });
+    const confirm = await findSettledDialog("Move into group");
     await settleTimers();
     expect(spy).toHaveBeenCalledTimes(0);
     expect(confirm.contains(document.activeElement)).toBe(true);
@@ -533,6 +561,145 @@ describe("SelectActionBar", () => {
     expect(screen.getByRole("dialog", { name: "Move into group" })).toHaveAccessibleDescription('Move 2 notes into "A"?');
     await releaseP2();
     expect(await screen.findByText('Moved 2 notes into "A"', { exact: true })).toBeInTheDocument();
+  });
+
+  describe("files and links the notes reference", () => {
+    const pair = (from: string, to: string) => ({ fromItemId: from, toItemId: to });
+    const copies = (files: ReturnType<typeof pair>[], linkItemIds: string[] = []): ReferenceCopiesDto => ({ files, linkItemIds, left: 0 });
+    const FOUND = { files: 2, fileBytes: 2048, links: 1 };
+    const optionBox = (dialog: HTMLElement) => within(dialog).getByRole("checkbox", { name: /^Copy 2 files/ });
+
+    async function openMove(...ids: string[]) {
+      await enterSelecting();
+      tick(...ids);
+      fireEvent.click(barButton("Move to"));
+      return pickDestination("A");
+    }
+
+    it("move: one preview for the notes that can move, the field on every request, a shared file sent as reusable and counted once", async () => {
+      const s = stubServer({
+        preview: FOUND,
+        referenceCopies: { p1: copies([pair("f1", "t1")], ["l1"]), p2: copies([pair("f1", "t1"), pair("f2", "t2")], ["l1"]) },
+      });
+      renderShells();
+      const confirm = await openMove("p1", "p2");
+      expect(s.previews).toEqual([{ noteIds: ["p1", "p2"], action: "move", groupId: "ga" }]);
+      expect(optionBox(confirm)).toBeChecked();
+      expect(optionBox(confirm)).toHaveAccessibleDescription(/^Anyone who can read the notes,/);
+      fireEvent.click(within(confirm).getByRole("button", { name: "Move into group" }));
+      expect(await screen.findByText("Copied 2 files and 1 link into the group's library.")).toBeInTheDocument();
+      expect(s.bodies("POST /api/notes/p1/move")).toEqual([{ groupId: "ga", keepHistory: false, copyReferences: true }]);
+      expect(s.bodies("POST /api/notes/p2/move")).toEqual([
+        { groupId: "ga", keepHistory: false, copyReferences: true, reuseCopies: [pair("f1", "t1")] },
+      ]);
+    });
+
+    it("unticked: no field; opening the dialog again asks again and starts ticked", async () => {
+      const s = stubServer({ preview: FOUND });
+      renderShells();
+      let confirm = await openMove("p1");
+      fireEvent.click(optionBox(confirm));
+      fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      fireEvent.click(barButton("Move to"));
+      confirm = await pickDestination("A");
+      expect(optionBox(confirm)).toBeChecked();
+      expect(s.previews).toHaveLength(2);
+      fireEvent.click(optionBox(confirm));
+      fireEvent.click(within(confirm).getByRole("button", { name: "Move into group" }));
+      await waitFor(() => expect(s.bodies("POST /api/notes/p1/move")).toEqual([{ groupId: "ga", keepHistory: false }]));
+    });
+
+    it("no room: confirm is disabled until the box is unticked", async () => {
+      stubServer({ preview: { ...FOUND, blocked: "storage" } });
+      renderShells();
+      const confirm = await openMove("p1");
+      const submit = within(confirm).getByRole("button", { name: "Move into group" });
+      expect(submit).toBeDisabled();
+      fireEvent.click(optionBox(confirm));
+      expect(submit).toBeEnabled();
+    });
+
+    it("the box is disabled during the batch, which asks for no second preview", async () => {
+      const s = stubServer({ preview: FOUND });
+      const release = s.hold("POST /api/notes/p2/move");
+      renderShells();
+      const confirm = await openMove("p1", "p2");
+      fireEvent.click(within(confirm).getByRole("button", { name: "Move into group" }));
+      await waitFor(() => expect(s.keys()).toContain("POST /api/notes/p2/move"));
+      expect(optionBox(confirm)).toBeDisabled();
+      await release();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(s.previews).toHaveLength(1);
+    });
+
+    it("stopped by a 429: the toast keeps the stop description and the rest stays ticked", async () => {
+      const s = stubServer({ preview: FOUND, referenceCopies: { p1: copies([pair("f1", "t1")]) } });
+      s.fail("POST /api/notes/p2/move", 429, "too_many_requests");
+      renderShells();
+      const confirm = await openMove("p1", "p2");
+      fireEvent.click(within(confirm).getByRole("button", { name: "Move into group" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(checkedIds()).toEqual(["p2"]);
+      expect(screen.queryByText(/^Copied 1 file/)).toBeNull();
+    });
+
+    it("copy to my notes: no groupId in the preview, the field in the request, my library in the toast", async () => {
+      const s = stubServer({ preview: FOUND, referenceCopies: { p1: copies([pair("f1", "t1")]) } });
+      renderShells({ tab: "recent" });
+      await enterSelecting();
+      tick("p1", "s1");
+      fireEvent.click(barButton("Copy to"));
+      const confirm = await pickDestination("My notes");
+      expect((s.previews[0] as { noteIds: string[] }).noteIds.sort()).toEqual(["p1", "s1"]);
+      expect(s.previews[0]).toMatchObject({ action: "copy" });
+      expect(s.previews[0]).not.toHaveProperty("groupId");
+      fireEvent.click(within(confirm).getByRole("button", { name: "Copy to my notes" }));
+      expect(await screen.findByText("Copied 1 file into your library.")).toBeInTheDocument();
+      expect(s.bodies("POST /api/notes/p1/copy")).toEqual([expect.objectContaining({ copyReferences: true })]);
+    });
+
+    it("copy to a group: the preview, the label, who can see the items and the toast are about that group", async () => {
+      const s = stubServer({ preview: FOUND, referenceCopies: { p1: copies([pair("f1", "t1")]) } });
+      renderShells();
+      await enterSelecting();
+      tick("p1");
+      fireEvent.click(barButton("Copy to"));
+      const confirm = await pickDestination("A");
+      expect(s.previews).toEqual([{ noteIds: ["p1"], action: "copy", groupId: "ga" }]);
+      const box = within(confirm).getByRole("checkbox", { name: "Copy 2 files (2 KB) and 1 link into this group" });
+      expect(box).toHaveAccessibleDescription("Anyone who can read the note, and the members of this group's library, can then see them.");
+      fireEvent.click(within(confirm).getByRole("button", { name: "Copy into group" }));
+      expect(await screen.findByText("Copied 1 file into the group's library.")).toBeInTheDocument();
+      expect(s.bodies("POST /api/notes/p1/copy")).toEqual([{ groupId: "ga", copyReferences: true }]);
+    });
+
+    it("copy to a group without room: confirm is disabled until the box is unticked, then no field", async () => {
+      const s = stubServer({ preview: { ...FOUND, blocked: "storage" } });
+      renderShells();
+      await enterSelecting();
+      tick("p1");
+      fireEvent.click(barButton("Copy to"));
+      const confirm = await pickDestination("A");
+      const submit = within(confirm).getByRole("button", { name: "Copy into group" });
+      expect(submit).toBeDisabled();
+      fireEvent.click(optionBox(confirm));
+      fireEvent.click(submit);
+      await waitFor(() => expect(s.bodies("POST /api/notes/p1/copy")).toEqual([{ groupId: "ga" }]));
+    });
+
+    it("make a copy: no preview and no field", async () => {
+      const s = stubServer({ preview: FOUND });
+      renderShells();
+      await enterSelecting();
+      tick("p1");
+      fireEvent.click(barButton("Copy to"));
+      const confirm = await pickDestination("Make a copy");
+      expect(within(confirm).queryByRole("checkbox")).toBeNull();
+      fireEvent.click(within(confirm).getByRole("button", { name: "Make a copy" }));
+      await waitFor(() => expect(s.bodies("POST /api/notes/p1/copy")).toEqual([{}]));
+      expect(s.previews).toEqual([]);
+    });
   });
 
   it("move hits a server skip (403): 1 succeeded, 1 skipped, selection ends", async () => {
@@ -1521,7 +1688,7 @@ describe("SelectActionBar (folders)", () => {
     fireEvent.click(within(picker).getByRole("button", { name: "G, open" }));
     await waitFor(() => expect(levelNames(picker)).toEqual(["Back", "Top level", "GF"]));
     fireEvent.click(within(picker).getByRole("button", { name: "GF" }));
-    const confirm = await screen.findByRole("dialog", { name: "Move into group" });
+    const confirm = await findSettledDialog("Move into group");
     expect(confirm).toHaveAccessibleDescription('Move 1 note into "G › GF"?');
     fireEvent.click(within(confirm).getByRole("button", { name: "Move into group" }));
     expect(await screen.findByText('Moved 1 note into "G › GF"', { exact: true })).toBeInTheDocument();
@@ -1700,7 +1867,7 @@ describe("SelectActionBar (folders)", () => {
     tick("p1");
     const picker = await openPicker("Copy to");
     fireEvent.click(within(picker).getByRole("button", { name: "Make a copy" }));
-    const confirm = await screen.findByRole("dialog", { name: "Make a copy" });
+    const confirm = await findSettledDialog("Make a copy");
     expect(confirm).toHaveAccessibleDescription(
       "This creates a copy where the original is; the original stays as it is. AI edit history, version history and backlinks are not copied.",
     );
@@ -1780,7 +1947,7 @@ describe("SelectActionBar (folders)", () => {
     fireEvent.click(within(picker).getByRole("button", { name: "G, open" }));
     await waitFor(() => expect(within(picker).getByRole("button", { name: "GF" })).toBeInTheDocument());
     fireEvent.click(within(picker).getByRole("button", { name: "GF" }));
-    const confirm = await screen.findByRole("dialog", { name: "Move into group" });
+    const confirm = await findSettledDialog("Move into group");
     await settleTimers();
     expect(spy).toHaveBeenCalledTimes(0);
     expect(confirm.contains(document.activeElement)).toBe(true);
