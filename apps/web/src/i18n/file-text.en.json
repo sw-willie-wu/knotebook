@@ -16,6 +16,7 @@
       "pagesUnknownTotal": "This file has too many pages: only the first {{read}} can be searched.",
       "length": "This file has too much text: only part of it can be searched.",
       "time": "Reading the text in this file took too long: only the part read in time can be searched.",
+      "stopped": "This file couldn't be read in full: only {{read}} of {{total}} pages were read, and the rest can't be searched.",
       "unrecognized_one": "{{count}} page in this file couldn't be recognised, so you can't search it.",
       "unrecognized_other": "{{count}} pages in this file couldn't be recognised, so you can't search them."
     },

@@ -113,7 +113,7 @@ const LABELS: Record<string, [string, string]> = {
   exportQueueMax: ["Download queue size", "下載佇列上限"],
   exportQueueWaitMs: ["Longest queue wait", "下載排隊最長等待"],
   exportIdleMs: ["Idle limit while sending", "傳輸閒置上限"],
-  extractFileMaxBytes: ["Largest file to extract", "抽取的檔案大小上限"],
+  extractFileMaxMib: ["Largest file to extract", "抽取的檔案大小上限"],
   extractMaxPages: ["Most pages per file", "每份檔案的頁數上限"],
   extractTextMaxChars: ["Most extracted text per file", "每份檔案抽出的文字上限"],
   extractTimeoutMs: ["Extraction time limit", "抽取時間上限"],
@@ -162,7 +162,7 @@ const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
   exportQueueMax: ["wait in line", "可容納"],
   exportQueueWaitMs: ["waits in the queue", "在佇列中最久等"],
   exportIdleMs: ["stopped reading", "停著不讀"],
-  extractFileMaxBytes: ["larger than this", "超過這個大小"],
+  extractFileMaxMib: ["larger than this", "超過這個大小"],
   extractMaxPages: ["Pages past", "頁數"],
   extractTextMaxChars: ["Text past", "文字不保留"],
   extractTimeoutMs: ["works on one file", "最久花多少時間"],
@@ -227,7 +227,7 @@ describe("names and descriptions pinned per entry", () => {
 
   const BOTH_WAYS: SiteLimitKey[] = [
     "uploadMaxMib",
-    "extractFileMaxBytes",
+    "extractFileMaxMib",
     "parseWorkers",
     "parseQueueWaitMs",
     "rateTokenRead",
@@ -286,6 +286,9 @@ describe("names and descriptions pinned per entry", () => {
         "admin.limits.recommended.risk.modelCost",
         "admin.limits.recommended.risk.packing",
         "admin.limits.recommended.risk.archive",
+        "admin.limits.recommended.risk.extractorDisk",
+        "admin.limits.recommended.risk.extractorTime",
+        "admin.limits.recommended.risk.extractorQueue",
       ]) {
         expect(typeof get(bundle, path), path).toBe("string");
       }

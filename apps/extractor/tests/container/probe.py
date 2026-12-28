@@ -5,14 +5,15 @@ import random
 import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from tests import fixtures_office as fx
 from tests.fixtures_pdf import PdfFiles
-from tests.helpers_http import DOCX, PDF, PPTX
+from tests.helpers_http import DOCX, MIB, PDF, PPTX
 from tests.test_worker_limits import CONTAINED, _block, _rewrite
 
-HOST = "extractor"
+HOST = os.environ.get("EXTRACTOR_HOST", "extractor")
 PORT = 8080
 QUERY = "max_pages=1000&max_chars=1048576&timeout_ms=120000"
 
@@ -112,6 +113,37 @@ def cmd_health(flavor: str) -> None:
     check(body["capabilities"]["ocr"] is (flavor == "ocr"), f"capabilities.ocr is {flavor == 'ocr'}")
 
 
+def cmd_limit(expected: str) -> None:
+    status, _, body = request("GET", "/v1/health")
+    reported = body["limits"]["max_body_bytes"]
+    check(status == 200 and reported == int(expected), f"the largest file is {expected} bytes ({reported})")
+
+
+def cmd_size(mib: str, status: str, code: str) -> None:
+    got, _, body = request("POST", f"/v1/extract?{QUERY}", b"x" * (int(mib) * MIB), "text/plain")
+    got_code = body.get("error", {}).get("code")
+    check((got, got_code) == (int(status), code), f"a file of {mib} MiB is answered {status} {code} ({got} {got_code})")
+
+
+def cmd_fills() -> None:
+    half = b"x" * (15 * MIB)
+    go = Path("/tmp/go")
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=180)
+    conn.putrequest("POST", f"/v1/extract?{QUERY}")
+    conn.putheader("Authorization", f"Bearer {os.environ['EXTRACTOR_SECRET']}")
+    conn.putheader("X-Knotebook-Mime", "text/plain")
+    conn.putheader("Content-Length", str(2 * len(half)))
+    conn.endheaders()
+    conn.send(half)
+    deadline = time.monotonic() + 50
+    while not go.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    conn.send(half)
+    resp = conn.getresponse()
+    code = json.loads(resp.read()).get("error", {}).get("code")
+    check((resp.status, code) == (503, "busy"), f"a disk that fills while the file is written is answered 503 busy ({resp.status} {code})")
+
+
 def cmd_office() -> None:
     directory = _Dirs().mktemp("hostile")
     for name, path in hostile_files(directory).items():
@@ -147,6 +179,9 @@ COMMANDS = {
     "outbound": cmd_outbound,
     "health": cmd_health,
     "text": small_text_works,
+    "limit": cmd_limit,
+    "size": cmd_size,
+    "fills": cmd_fills,
     "office": cmd_office,
     "blank-scan": cmd_blank_scan,
     "slow": cmd_slow,

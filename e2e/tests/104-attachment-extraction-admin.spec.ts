@@ -90,8 +90,8 @@ test("104-3 an uploaded text attachment is extracted by the stub and counted on 
 const READING = "Reading the text in this file. You can search it once this is done.";
 const OVER_1_MB = "This file is larger than 1 MB, the most this site reads text from, so you can't search its text. The file itself is fine.";
 
-async function setExtractFileMaxBytes(page: Page, value: number | null): Promise<void> {
-  const res = await page.request.patch("/api/admin/limits", { data: { set: { extractFileMaxBytes: value } } });
+async function setExtractFileMaxMib(page: Page, value: number | null): Promise<void> {
+  const res = await page.request.patch("/api/admin/limits", { data: { set: { extractFileMaxMib: value } } });
   expect(res.status(), `PATCH /api/admin/limits → HTTP ${res.status()} ${await res.text()}`).toBe(200);
 }
 
@@ -126,7 +126,7 @@ test("104-4 a file being read has a spinner that goes by itself; one over the si
       await expect(block.locator(".bn-file-name")).toHaveText("agenda.txt");
     });
 
-    await setExtractFileMaxBytes(page, 1_048_576);
+    await setExtractFileMaxMib(page, 1);
     await test.step("a reference over the limit shows the warning, its reason on hover and the same sentence in the viewer", async () => {
       await page.getByTestId("references-bubble").click();
       const files = page.getByTestId("references-panel").getByTestId("references-category-file");
@@ -167,6 +167,58 @@ test("104-4 a file being read has a spinner that goes by itself; one over the si
       }
     });
   } finally {
-    await setExtractFileMaxBytes(page, null);
+    await setExtractFileMaxMib(page, null);
+  }
+});
+
+// The stub reports 16 MiB, less than the site's default of 128 MiB.
+const BODY_LIMIT = "The extractor accepts files up to 16 MiB, so that is the limit in effect. To raise it, change the extractor's own settings.";
+
+test("104-5 the largest file to extract says when the extractor accepts less, while typing and after a reload", async ({ page }) => {
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await setExtractFileMaxMib(page, null);
+  try {
+    await expect.poll(async () => (await extractionStatus(page.request)).sidecar?.maxBodyBytes, { timeout: 60_000 }).toBe(16 * 1_048_576);
+    const region = await openPlugins(page);
+    const row = region.getByRole("group", { name: "Largest file to extract", exact: true });
+    const input = row.getByRole("textbox");
+    const note = row.getByText(BODY_LIMIT);
+    const save = async () => {
+      const saved = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/admin/limits" && r.request().method() === "PATCH");
+      await region.getByRole("button", { name: "Save", exact: true }).click();
+      expect((await saved).status()).toBe(200);
+    };
+
+    await test.step("the default is above what the extractor accepts, so the note is there and belongs to the input", async () => {
+      await expect(input).toHaveValue("128");
+      await expect(row.getByText("Default 128 MiB · Recommended 16 MiB–1 GiB", { exact: true })).toBeVisible();
+      await expect(note).toBeVisible();
+      await expect(input).toHaveAccessibleDescription(new RegExp("The extractor accepts files up to 16 MiB"));
+      await expect(note.getByRole("link", { name: "Setup guide" })).toHaveAttribute("href", /self-hosting\.md#larger-files$/);
+    });
+
+    await test.step("it goes at the extractor's own limit and comes back above it, without saving", async () => {
+      await input.fill("16");
+      await expect(note).toHaveCount(0);
+      await input.fill("17");
+      await expect(note).toBeVisible();
+    });
+
+    await test.step("a value above the maximum isn't saved and names both ends", async () => {
+      await input.fill("4097");
+      await region.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(row.getByRole("alert")).toHaveText("Enter a whole number from 1 to 4096.");
+    });
+
+    await test.step("a saved value within the extractor's limit stays without the note after a reload", async () => {
+      await input.fill("16");
+      await save();
+      await expect(row.getByText("Adjusted")).toBeVisible();
+      await page.reload();
+      await expect(input).toHaveValue("16");
+      await expect(note).toHaveCount(0);
+    });
+  } finally {
+    await setExtractFileMaxMib(page, null);
   }
 });

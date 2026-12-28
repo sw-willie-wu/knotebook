@@ -5,6 +5,7 @@ import type { SiteLimits } from "../site-limits/store.js";
 import { uploadFilePath } from "../uploads/service.js";
 import type { ExtractorClient, ExtractOutcome } from "./client.js";
 import type { ExtractorTool } from "./contract.js";
+import { effectiveMaxBytes } from "./effective-limit.js";
 import type { HealthSnapshot, RoundEnd } from "./health.js";
 import type { AttachmentOcrMode } from "./settings.js";
 import { claimFileId, type Claim } from "./tx/claim.js";
@@ -71,7 +72,7 @@ export async function processClaim(deps: ProcessDeps, claim: Claim): Promise<Pro
   const healthVersion = versionOf(cached);
   const limits = deps.siteLimits;
 
-  if (claim.size > limits.get("extractFileMaxBytes")) {
+  if (claim.size > effectiveMaxBytes(limits, deps.health)) {
     return { write: { kind: "final_failure", claim, status: "failed", errorCode: "too_large", version: healthVersion }, endRound: null, code: "too_large" };
   }
   const opened = await openStored(deps.uploadsDir, claim);

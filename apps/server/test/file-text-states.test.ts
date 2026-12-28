@@ -264,10 +264,36 @@ describe("file text states: what they say", () => {
     const answers = async () => [(await s.states([id])).get(id), stateByItem(await s.referencesOf(s.alice.id))[item], stateByItem(await s.libraryOf())[item]];
     const everywhere = (state: FileTextStateDto) => [state, state, state];
     expect(await answers()).toEqual(everywhere({ state: "failed", reason: "too_large_before" }));
-    await s.setLimits({ extractFileMaxBytes: 2 * MIB });
+    await s.setLimits({ extractFileMaxMib: 2 });
     expect(await answers()).toEqual(everywhere({ state: "failed", reason: "too_large", limitBytes: 2 * MIB }));
-    await s.setLimits({ extractFileMaxBytes: 3 * MIB });
+    await s.setLimits({ extractFileMaxMib: 3 });
     expect(await answers()).toEqual(everywhere({ state: "failed", reason: "too_large_before" }));
+  });
+
+  it("the size limit in the answer is the smaller of the site's and the extractor's; the extractor's counts once it has answered, also after it went away", async () => {
+    const s = await scene({ connect: false });
+    s.fake.health.limits.max_body_bytes = 2 * MIB;
+    const id = await s.attachment({ status: "failed", errorCode: "too_large" }, { size: 5 * MIB });
+    const state = async () => (await s.states([id])).get(id);
+    const over = (mib: number): FileTextStateDto => ({ state: "failed", reason: "too_large", limitBytes: mib * MIB });
+    await s.setLimits({ extractFileMaxMib: 4 });
+    expect(await state()).toEqual(over(4));
+    await s.app.extraction.health()!.checkNow();
+    expect(await state()).toEqual(over(2));
+    await s.setLimits({ extractFileMaxMib: 1 });
+    expect(await state()).toEqual(over(1));
+    await s.setLimits({ extractFileMaxMib: 128 });
+    await s.fake.close();
+    expect((await s.app.extraction.health()!.checkNow()).status).toBe("unreachable");
+    expect(await state()).toEqual(over(2));
+  });
+
+  it("a file whose reading was stopped part of the way says so", async () => {
+    const s = await scene();
+    const id = await s.attachment({ status: "partial", pageCount: 3, segments: [{ number: 1, source: "text_layer" }, { number: 2, source: "none" }] });
+    expect(await s.states([id])).toEqual(new Map<string, FileTextStateDto>([
+      [id, { state: "partial", reason: "stopped", readPages: 2, pageCount: 3, unrecognizedPages: 1 }],
+    ]));
   });
 
   it("recognising scanned pages again turns a finished file back to pending", async () => {

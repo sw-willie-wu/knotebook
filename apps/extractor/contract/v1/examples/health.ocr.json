@@ -16,5 +16,5 @@
     "ocr": true,
     "render": true
   },
-  "limits": { "max_body_bytes": 16777216, "max_render_pages": 10 }
+  "limits": { "max_body_bytes": 4294967296, "max_render_pages": 10 }
 }

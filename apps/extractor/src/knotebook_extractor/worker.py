@@ -12,11 +12,21 @@ import threading
 import time
 import traceback
 import warnings
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
+
+from .segments import (
+    ExtractError,
+    ExtractResult,
+    Progress,
+    Segment,
+    Truncation,
+    to_response,
+)
 
 DEFAULT_TARGET = "knotebook_extractor.worker:run_job"
 START_TIMEOUT_S = 120.0
 MAX_RESULT_BYTES = 256 * 1024 * 1024
+MAX_PAGE_BYTES = 1024 * 1024
 
 WORKER_KILLED = {"error": {"status": 422, "code": "worker_killed"}}
 INTERNAL = {"error": {"status": 500, "code": "internal"}}
@@ -49,9 +59,15 @@ def _send(sock: socket.socket, header: dict, payload: bytes = b"") -> None:
         sock.sendall(payload)
 
 
-def _recv_exact(sock: socket.socket, n: int) -> bytes:
+def _recv_exact(sock: socket.socket, n: int, deadline: float | None = None) -> bytes:
     buf = bytearray()
     while len(buf) < n:
+        if deadline is not None:
+            # Set again for every chunk: a socket timeout starts over with each recv().
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError
+            sock.settimeout(left)
         chunk = sock.recv(min(n - len(buf), 1024 * 1024))
         if not chunk:
             raise EOFError
@@ -59,12 +75,54 @@ def _recv_exact(sock: socket.socket, n: int) -> bytes:
     return bytes(buf)
 
 
-def _recv(sock: socket.socket, max_payload: int) -> tuple[dict, bytes]:
-    head_len, payload_len = _FRAME.unpack(_recv_exact(sock, _FRAME.size))
+def _recv(sock: socket.socket, max_payload: int, deadline: float | None = None) -> tuple[dict, bytes]:
+    head_len, payload_len = _FRAME.unpack(_recv_exact(sock, _FRAME.size, deadline))
     if head_len > 64 * 1024 or payload_len > max_payload:
         raise EOFError
-    header = json.loads(_recv_exact(sock, head_len))
-    return header, _recv_exact(sock, payload_len) if payload_len else b""
+    header = json.loads(_recv_exact(sock, head_len, deadline))
+    return header, _recv_exact(sock, payload_len, deadline) if payload_len else b""
+
+
+@dataclass
+class _PagesRead:
+    received_bytes: int = 0
+    page_count: int = 0
+    pages: dict[int, Segment] = field(default_factory=dict)
+    without_text: list[int] = field(default_factory=list)
+    next_page: int | None = None
+    truncations: list[Truncation] = field(default_factory=list)
+    warnings: list[tuple[str, str]] = field(default_factory=list)
+
+    def add(self, progress: dict) -> None:
+        page = Segment(**progress["page"])
+        # A page is reported a second time by the OCR pass, which only gets pages without a text layer.
+        if page.source == "none" and page.number not in self.pages:
+            self.without_text.append(page.number)
+        self.pages[page.number] = page
+        self.page_count = progress["page_count"]
+        self.next_page = progress["next_page"]
+        self.truncations = [Truncation(**t) for t in progress["truncations"]]
+        self.warnings += [(code, message) for code, message in progress["warnings"]]
+
+    def answer(self, *, timed_out: bool) -> dict:
+        if not any(p.text.strip() for p in self.pages.values()):
+            return WORKER_KILLED
+        truncations, warnings = self.truncations, self.warnings
+        # With no page left to read, this is the answer the worker was about to send.
+        if self.next_page is not None and timed_out:
+            truncations = [*truncations, Truncation("time", "page", self.next_page)]
+        elif self.next_page is not None:
+            truncations = []
+            # First, because only the first MAX_WARNINGS are sent.
+            warnings = [("worker_stopped", f"the worker process stopped before page {self.next_page} was read"), *warnings]
+        result = ExtractResult(
+            page_count=self.page_count,
+            segments=list(self.pages.values()),
+            pages_without_text=self.without_text,
+            truncations=truncations,
+            warnings=warnings,
+        )
+        return {"ok": _encode(to_response(result))}
 
 
 @dataclass
@@ -140,45 +198,61 @@ class WorkerPool:
 
     def _exchange(self, child: _Child, job: dict, hard_timeout_s: float, watch: socket.socket | None) -> dict:
         deadline = time.monotonic() + hard_timeout_s
+        read = _PagesRead()
         try:
             _send(child.sock, {"job": job})
         except OSError:
-            return self._lost()
+            return self._stopped(read)
         with selectors.DefaultSelector() as sel:
             sel.register(child.sock, selectors.EVENT_READ)
             if watch is not None:
                 sel.register(watch, selectors.EVENT_READ)
             while True:
                 left = deadline - time.monotonic()
-                if left <= 0:
-                    return WORKER_KILLED
-                events = sel.select(left)
-                if not events:
-                    return WORKER_KILLED
-                if any(key.fileobj is child.sock for key, _ in events):
-                    return self._result(child, deadline)
-                if _peer_closed(watch):
-                    return CLIENT_GONE
-                # The client sent bytes past its body; stop watching rather than spin on them.
-                sel.unregister(watch)
-                watch = None
+                ready = [key.fileobj for key, _ in sel.select(left)] if left > 0 else []
+                if not ready:
+                    return self._stopped(read, timed_out=True)
+                if child.sock in ready:
+                    result = self._receive(child, deadline, read)
+                    if result is not None:
+                        return result
+                # Looked at after every page too: a child that reports pages without a pause is always ready.
+                if watch in ready:
+                    if _peer_closed(watch):
+                        return CLIENT_GONE
+                    # The client sent bytes past its body; stop watching rather than spin on them.
+                    sel.unregister(watch)
+                    watch = None
 
-    def _result(self, child: _Child, deadline: float) -> dict:
+    def _receive(self, child: _Child, deadline: float, read: _PagesRead) -> dict | None:
+        """Returns None after a page, when the child goes on."""
         # A child that stalls half-way through its answer is still bound by the hard deadline.
-        child.sock.settimeout(max(0.001, deadline - time.monotonic()))
         try:
-            header, payload = _recv(child.sock, MAX_RESULT_BYTES)
+            header, payload = _recv(child.sock, MAX_RESULT_BYTES, deadline)
+        except TimeoutError:
+            return self._stopped(read, timed_out=True)
         except (EOFError, OSError, ValueError):
-            return self._lost()
+            return self._stopped(read)
+        if header.get("kind") == "progress":
+            read.received_bytes += len(payload)
+            if len(payload) > MAX_PAGE_BYTES or read.received_bytes > MAX_RESULT_BYTES:
+                return self._stopped(read)
+            try:
+                read.add(json.loads(payload))
+            except (KeyError, RecursionError, TypeError, ValueError):
+                return self._stopped(read)
+            return None
         if "error" in header:
             err = header["error"]
+            if err["code"] == "worker_killed":
+                return self._stopped(read)
             return {"error": {"status": int(err["status"]), "code": str(err["code"])}}
         if header.get("kind") == "bytes":
             return {"ok": payload}
         return {"ok": json.loads(payload)}
 
-    def _lost(self) -> dict:
-        return CLOSED if self._closed else WORKER_KILLED
+    def _stopped(self, read: _PagesRead, *, timed_out: bool = False) -> dict:
+        return CLOSED if self._closed else read.answer(timed_out=timed_out)
 
     def _ensure_standby(self) -> _Child:
         if self._standby is not None and self._standby.proc.poll() is None:
@@ -256,7 +330,16 @@ def _peer_closed(sock: socket.socket | None) -> bool:
         return True
 
 
+_CHILD_SOCKET: socket.socket | None = None
+
+
+def report_progress(progress: Progress) -> None:
+    if _CHILD_SOCKET is not None:
+        _send(_CHILD_SOCKET, {"kind": "progress"}, json.dumps(asdict(progress)).encode())
+
+
 def child_main() -> None:
+    global _CHILD_SOCKET
     sock = socket.socket(fileno=int(sys.argv[1]))
     try:
         init, _ = _recv(sock, 0)
@@ -287,6 +370,7 @@ def child_main() -> None:
         header, _ = _recv(sock, 0)
     except (EOFError, OSError, ValueError):
         os._exit(0)
+    _CHILD_SOCKET = sock
     reply, payload = _outcome(func, header["job"])
     try:
         _send(sock, reply, payload)
@@ -295,8 +379,6 @@ def child_main() -> None:
 
 
 def _outcome(func, job: dict) -> tuple[dict, bytes]:
-    from .segments import ExtractError
-
     try:
         value = func(job)
         if isinstance(value, bytes):
@@ -343,13 +425,15 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def run_job(job: dict) -> bytes:
-    from .segments import Deadline, ExtractOptions, to_response
+    from .segments import Deadline, ExtractOptions
 
     if job["kind"] == "render":
         return _render(job)
     # The time limit counts from here, when this child starts on the file, not from when the request arrived.
     deadline = Deadline(job["timeout_ms"])
-    opts = ExtractOptions(ocr=job["ocr"], max_pages=job["max_pages"], max_chars=job["max_chars"], deadline=deadline)
+    opts = ExtractOptions(
+        ocr=job["ocr"], max_pages=job["max_pages"], max_chars=job["max_chars"], deadline=deadline, report=report_progress
+    )
     return _encode(to_response(_extract(job["path"], job["mime"], opts)))
 
 

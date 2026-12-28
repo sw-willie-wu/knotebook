@@ -10,6 +10,8 @@ if TYPE_CHECKING:
 # EXTRACTOR_TASK_MEMORY_MB was sized for OCR input of at most A4 at 200 dpi; larger renders run out of address space.
 MAX_OCR_DPI = 200
 MAX_OCR_PIXELS = 1654 * 2339
+# Each thread takes address space: 16 of them run out of EXTRACTOR_TASK_MEMORY_MB, and 12 are already slower than 8.
+MAX_OCR_THREADS = 8
 
 
 class OcrEngine(Protocol):
@@ -71,7 +73,7 @@ def load_engine() -> OcrEngine | None:
     engine = RapidOCR(
         params={
             "Global.log_level": "warning",
-            "EngineConfig.onnxruntime.intra_op_num_threads": cpu_quota(),
+            "EngineConfig.onnxruntime.intra_op_num_threads": min(cpu_quota(), MAX_OCR_THREADS),
             "EngineConfig.onnxruntime.inter_op_num_threads": 1,
         }
     )

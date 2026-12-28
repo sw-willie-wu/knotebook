@@ -627,9 +627,9 @@ describe("ChatPage: the References bubble", () => {
 describe("ChatPage: the conversation's width", () => {
   const KEY = `conversation.width.${CID}`;
   const toggle = () => screen.getByRole("button", { name: /^Width:/, hidden: true });
-  // hidden: an open menu marks the rest of the page aria-hidden.
+  // An open menu marks the rest of the page aria-hidden, and the list itself rather than a parent, as its parents hold a live region: a role query then computes no name for it.
   const columns = () =>
-    [screen.getByRole("region", { name: "Chat", hidden: true }), screen.getByRole("textbox", { name: "Ask a question…", hidden: true }).closest(".shrink-0")!].map(
+    [screen.getByLabelText("Chat", { selector: '[role="region"]' }), screen.getByRole("textbox", { name: "Ask a question…", hidden: true }).closest(".shrink-0")!].map(
       (el) => el.firstElementChild!.className,
     );
   const all = (width: "standard" | "wide" | "full") => [conversationColumn(width), conversationColumn(width)];
