@@ -13,6 +13,7 @@ export function loadExample(name: string): unknown {
 
 export type FakeBehavior =
   | { json: { status: number; body: unknown; delayMs?: number } }
+  | { answer: (query: URLSearchParams) => unknown }
   | { respondEarlyWithoutDrain: { status: number; body: unknown; delayMs?: number } }
   | { partialBody: { status: number; bytes: number } }
   | { destroyAfterBody: true }
@@ -136,6 +137,8 @@ export async function startFakeExtractor(opts: { secret?: string; health?: Extra
         const { status, body, delayMs } = behavior.json;
         if (delayMs) later(delayMs, () => sendJson(res, status, body));
         else sendJson(res, status, body);
+      } else if ("answer" in behavior) {
+        sendJson(res, 200, behavior.answer(record.query));
       } else if ("partialBody" in behavior) {
         const full = Buffer.from(JSON.stringify(exampleFor(behavior.partialBody.status)), "utf8");
         if (behavior.partialBody.bytes >= full.length) throw new Error("partialBody.bytes must be shorter than the body");

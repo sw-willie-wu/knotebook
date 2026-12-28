@@ -65,6 +65,12 @@ describe("extract: classification", () => {
     expect(Object.fromEntries(r!.query)).toEqual({ ocr: "off", max_pages: "7", max_chars: "65536", timeout_ms: "30000" });
   });
 
+  it("`from_page` is sent only when a page is given", async () => {
+    await client().extract(request(10, { fromPage: 42 }));
+    await client().extract(request(10));
+    expect(extracts().map(r => r.query.get("from_page"))).toEqual(["42", null]);
+  });
+
   it.each([413, 415, 422] as const)("%i with tool -> final with the code and tool", async status => {
     const example = loadExample(`error.${status}`) as { tool: unknown; error: { code: string } };
     fake.enqueue({ json: { status, body: example } });

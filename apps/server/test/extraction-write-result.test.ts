@@ -6,6 +6,7 @@ import { noteSearchState } from "../src/db/schema.js";
 import type { ExtractSegment, ExtractSuccess } from "../src/extraction/contract.js";
 import type { Claim } from "../src/extraction/tx/claim.js";
 import type { ResultInput, VersionInput, WriteOutcome } from "../src/extraction/tx/write-result.js";
+import { syncNoteAttachmentIndexInTx } from "../src/notes/attachment-index.js";
 import { backfillSearchIndex, bumpSearchIndexVersion, writeSearchIndex } from "../src/notes/search-index.js";
 import { searchNotesForUser } from "../src/notes/search-query.js";
 import { SEARCH_EXTRACTOR_VERSION } from "../src/notes/search-text.js";
@@ -320,7 +321,7 @@ describe("writeExtractionResultInTx: replace the whole result or keep the old on
     expect(await isLater(r.s.pool, r.row.extracted_at, r.s.before)).toBe(true);
   });
 
-  it("row version differs from the response version → always replaced", async () => {
+  it("row version differs from the response version, the response is complete → always replaced", async () => {
     const r = await rerun(
       [{ number: 1, source: "text_layer" }, { number: 2, source: "ocr" }],
       successBody([seg(1, "text_layer"), seg(2, "none")], { extractorVersion: 2 }),
@@ -379,6 +380,28 @@ describe("writeExtractionResultInTx: the note's attachment search rows", () => {
     expect(await writeResult(s.db, { kind: "success", claim: s.claim, body })).toBe("replaced");
     expect(await rowsOf(s.db, s.note.id)).toEqual([[s.other, "other file"]]);
     expect(await stateRow(s.db, s.note.id)).toEqual({ ...before, attachmentsDirty: true });
+  });
+
+  it("a result from a later page on drops only the rows of the pages it replaces", async () => {
+    const s = await indexedScene({
+      targetRows: false,
+      prior: {
+        status: "partial", truncatedReason: "time", pageCount: 12, reextract: true,
+        segments: [{ number: 1, source: "ocr", text: "first" }, { number: 2, source: "ocr", text: "second" }, ...Array.from({ length: 9 }, (_, i) => ({ number: i + 3, source: "none" as const })), { number: 12, source: "text_layer", text: "last" }],
+      },
+    });
+    await insertAttachmentIndexRows(s.db, s.note.id, s.target, [{ sectionId: "p1", ord: 0, body: "first" }, { sectionId: "p2", ord: 1, body: "second" }, { sectionId: "p12", ord: 11, body: "last" }]);
+    const body = successBody([seg(2, "ocr", "second in full"), seg(3, "ocr", "third"), ...Array.from({ length: 8 }, (_, i) => seg(i + 4, "none")), seg(12, "text_layer", "last")], { page_count: 12, flavor: "ocr" });
+    expect(await writeResult(s.db, { kind: "success", claim: s.claim, body, fromPage: 2 })).toBe("replaced");
+    const rows = await rowsOf(s.db, s.note.id);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([[s.target, "first"], [s.other, "other file"]]));
+    expect(await stateRow(s.db, s.note.id)).toMatchObject({ attachmentsDirty: true });
+
+    expect(await s.db.transaction(tx => syncNoteAttachmentIndexInTx(tx, s.note.id))).toMatchObject({ outcome: "synced" });
+    expect((await attachmentIndexRows(s.db, s.note.id)).filter(r => r.sourceId === s.target).map(r => [r.sectionId, r.ord, r.body])).toEqual([
+      ["p1", 0, "first"], ["p2", 1, "second in full"], ["p3", 2, "third"], ["p12", 11, "last"],
+    ]);
   });
 
   it("first success marks the note dirty when the upload is linked", async () => {

@@ -10,7 +10,7 @@ describe("v1 contract examples", () => {
   it("the example set is the one both sides test against", () => {
     expect(readdirSync(EXAMPLES_DIR).sort()).toEqual([
       "error.400.json", "error.401.json", "error.413.json", "error.415.json", "error.422.json", "error.500.json", "error.503.json",
-      "extract.done.json", "extract.huge-params.json", "extract.partial.json", "health.ocr.json", "health.standard.json", "render.json",
+      "extract.done.json", "extract.from-page.json", "extract.huge-params.json", "extract.partial.json", "health.ocr.json", "health.standard.json", "render.json",
     ]);
   });
 
@@ -18,7 +18,15 @@ describe("v1 contract examples", () => {
     expect(healthSchema.safeParse(loadExample(name)).success).toBe(true);
   });
 
-  it.each(["extract.done", "extract.partial", "extract.huge-params"])("%s passes extractSuccessSchema", name => {
+  it("`resume` may be left out", () => {
+    const { resume, ...capabilities } = (loadExample("health.ocr") as { capabilities: Record<string, unknown> }).capabilities;
+    expect(resume).toBe(true);
+    const health = healthSchema.parse(loadExample("health.ocr"));
+    expect(health.capabilities.resume).toBe(true);
+    expect(healthSchema.parse({ ...health, capabilities }).capabilities.resume).toBeUndefined();
+  });
+
+  it.each(["extract.done", "extract.partial", "extract.huge-params", "extract.from-page"])("%s passes extractSuccessSchema", name => {
     expect(extractSuccessSchema.safeParse(loadExample(name)).success).toBe(true);
   });
 

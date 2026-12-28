@@ -31,6 +31,8 @@ export interface ExtractRequest {
   ocr: "auto" | "off";
   maxPages: number;
   maxChars: number;
+  /** Only for an extractor that offers `capabilities.resume`. */
+  fromPage?: number;
   timeoutMs: number;
   signal: AbortSignal;
 }
@@ -257,6 +259,7 @@ export function createExtractorClient(cfg: { url: URL; secret: string }, opts: E
       url.searchParams.set("max_pages", String(req.maxPages));
       url.searchParams.set("max_chars", String(req.maxChars));
       url.searchParams.set("timeout_ms", String(req.timeoutMs));
+      if (req.fromPage !== undefined) url.searchParams.set("from_page", String(req.fromPage));
       const r = await exchange({
         url, method: "POST", body: req.body, signal: req.signal,
         headers: {
