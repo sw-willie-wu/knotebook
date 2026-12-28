@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 
 import pypdfium2 as pdfium
@@ -12,15 +13,20 @@ from .segments import (
     ExtractError,
     ExtractOptions,
     ExtractResult,
+    Progress,
     Segment,
     Truncation,
     truncate_utf16,
     utf16_len,
 )
 
-# The worker is killed at the full time limit and the whole file is lost, so a page is not started
+# The worker is killed at the full time limit and the page it is on is lost, so a page is not started
 # when less time is left than this many times the slowest page of the same pass.
 SLOW_PAGE_MARGIN = 1.5
+
+# PDFium keeps what it read of every page until the document is closed, even after the page is.
+REOPEN_PAGES = 50
+REOPEN_GROWTH = 128 * 1024 * 1024
 
 
 def open_pdf(path: str) -> pdfium.PdfDocument:
@@ -32,11 +38,64 @@ def open_pdf(path: str) -> pdfium.PdfDocument:
         raise ExtractError(422, "unreadable", "the file could not be opened as a PDF") from None
 
 
+def _resident_bytes() -> int:
+    with open("/proc/self/statm") as f:
+        return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+
+class _ReopeningPdf:
+    def __init__(self, path: str):
+        self._path = path
+        self._open()
+
+    def _open(self) -> None:
+        self._doc = open_pdf(self._path)
+        self._pages = 0
+        self._resident = _resident_bytes()
+
+    def __len__(self) -> int:
+        return len(self._doc)
+
+    def for_next_page(self) -> pdfium.PdfDocument:
+        if self._pages >= REOPEN_PAGES or _resident_bytes() - self._resident >= REOPEN_GROWTH:
+            self._doc.close()
+            try:
+                self._open()
+            # The file was readable a moment ago, so this says nothing about the file: answer as if the worker had
+            # died, which keeps the pages already reported.
+            except Exception:  # noqa: BLE001
+                raise ExtractError(422, "worker_killed", "the PDF could not be opened again") from None
+        self._pages += 1
+        return self._doc
+
+    def close(self) -> None:
+        self._doc.close()
+
+
 @dataclass
 class _Page:
     number: int
     source: str
     text: str
+
+    def segment(self) -> Segment:
+        return Segment("page", self.number, "", "text", self.source, self.text)
+
+
+class _Reporter:
+    def __init__(self, opts: ExtractOptions, page_count: int, truncations: list[Truncation], warnings: list[tuple[str, str]]):
+        self._report = opts.report
+        self._page_count = page_count
+        self._truncations = truncations
+        self._warnings = warnings
+        self._warnings_sent = 0
+
+    def page_read(self, page: _Page, next_page: int | None) -> None:
+        if self._report is None:
+            return
+        new = self._warnings[self._warnings_sent :]
+        self._warnings_sent = len(self._warnings)
+        self._report(Progress(page.segment(), self._page_count, next_page, list(self._truncations), new))
 
 
 class _Pacer:
@@ -58,14 +117,14 @@ class _Pacer:
 
 
 def extract_pdf(path: str, opts: ExtractOptions, engine: OcrEngine | None) -> ExtractResult:
-    doc = open_pdf(path)
+    doc = _ReopeningPdf(path)
     try:
         return _extract(doc, opts, engine)
     finally:
         doc.close()
 
 
-def _extract(doc: pdfium.PdfDocument, opts: ExtractOptions, engine: OcrEngine | None) -> ExtractResult:
+def _extract(doc: _ReopeningPdf, opts: ExtractOptions, engine: OcrEngine | None) -> ExtractResult:
     page_count = len(doc)
     truncations: list[Truncation] = []
     warnings: list[tuple[str, str]] = []
@@ -78,9 +137,11 @@ def _extract(doc: pdfium.PdfDocument, opts: ExtractOptions, engine: OcrEngine | 
     pages: list[_Page] = []
     without_text: list[_Page] = []
     pacer = _Pacer(opts.deadline)
+    reporter = _Reporter(opts, page_count, truncations, warnings)
     stopped = False
     loaded_any = False
-    for index in range(min(page_count, opts.max_pages, MAX_SEGMENTS)):
+    last = min(page_count, opts.max_pages, MAX_SEGMENTS)
+    for index in range(last):
         number = index + 1
         if not pacer.may_start():
             if not pages:
@@ -88,20 +149,27 @@ def _extract(doc: pdfium.PdfDocument, opts: ExtractOptions, engine: OcrEngine | 
             truncations.append(Truncation("time", "page", number))
             stopped = True
             break
-        raw = _text_layer(doc, index)
+        raw = _text_layer(doc.for_next_page(), index)
         loaded_any = loaded_any or raw is not None
         text = normalize_text(raw or "", mode="layout")
         pacer.finished()
-        if not _has_text(text):
+        if _has_text(text):
+            text, stopped = budget.take(_cap(text, number, warnings))
+            page = _Page(number, "text_layer", text)
+            if stopped:
+                truncations.append(Truncation("max_chars", "page", number, partial=True))
+        else:
             page = _Page(number, "none", "")
-            pages.append(page)
             without_text.append(page)
-            continue
-        text, cut = budget.take(_cap(text, number, warnings))
-        pages.append(_Page(number, "text_layer", text))
-        if cut:
-            truncations.append(Truncation("max_chars", "page", number, partial=True))
-            stopped = True
+        pages.append(page)
+        if stopped:
+            next_page = None
+        elif number < last:
+            next_page = number + 1
+        else:
+            next_page = without_text[0].number if without_text and opts.ocr == "auto" and engine is not None else None
+        reporter.page_read(page, next_page)
+        if stopped:
             break
     # Pages that load without text are a scan; pages that do not load at all are not a usable PDF.
     if pages and not loaded_any:
@@ -112,11 +180,11 @@ def _extract(doc: pdfium.PdfDocument, opts: ExtractOptions, engine: OcrEngine | 
         if engine is None:
             warnings.append(("ocr_unavailable", "OCR was requested but this extractor has no OCR engine"))
         else:
-            _ocr_pass(doc, without_text, engine, budget, opts.deadline, truncations, warnings)
+            _ocr_pass(doc, without_text, engine, budget, opts.deadline, truncations, warnings, reporter)
 
     return ExtractResult(
         page_count=page_count,
-        segments=[Segment("page", p.number, "", "text", p.source, p.text) for p in pages],
+        segments=[p.segment() for p in pages],
         pages_without_text=[p.number for p in without_text],
         truncations=truncations,
         warnings=warnings,
@@ -124,16 +192,18 @@ def _extract(doc: pdfium.PdfDocument, opts: ExtractOptions, engine: OcrEngine | 
 
 
 def _ocr_pass(
-    doc: pdfium.PdfDocument,
+    doc: _ReopeningPdf,
     pages: list[_Page],
     engine: OcrEngine,
     budget: Budget,
     deadline: Deadline,
     truncations: list[Truncation],
     warnings: list[tuple[str, str]],
+    reporter: _Reporter,
 ) -> None:
     pacer = _Pacer(deadline)
-    for page in pages:
+    for i, page in enumerate(pages):
+        next_page = pages[i + 1].number if i + 1 < len(pages) else None
         # Checked before the engine runs: a page started with nothing left would be stored as an empty OCR page.
         if budget.exhausted:
             truncations.append(Truncation("max_chars", "page", page.number))
@@ -141,12 +211,15 @@ def _ocr_pass(
         if not pacer.may_start():
             truncations.append(Truncation("time", "page", page.number))
             return
+        # Outside the try below: a failure to reopen the file must not be taken for a failed page.
+        pdf = doc.for_next_page()
         try:
-            raw = _recognize(doc, page.number - 1, engine)
+            raw = _recognize(pdf, page.number - 1, engine)
         # Any engine failure fails only this page, including running out of address space under RLIMIT_AS,
         # which onnxruntime raises as an exception rather than the process being killed.
         except Exception as e:  # noqa: BLE001
             warnings.append(("ocr_page_failed", f"OCR failed on page {page.number} ({type(e).__name__})"))
+            reporter.page_read(page, next_page)
             continue
         finally:
             pacer.finished()
@@ -155,6 +228,8 @@ def _ocr_pass(
         page.text = text
         if cut:
             truncations.append(Truncation("max_chars", "page", page.number, partial=True))
+        reporter.page_read(page, None if cut else next_page)
+        if cut:
             return
 
 

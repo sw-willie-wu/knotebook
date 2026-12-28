@@ -202,11 +202,13 @@ test("a text file uploaded in the conversation's references is read by chat, and
 
   await ask(page, "E2E-FILE what does the brief say?");
   const chat = chatRegion(page);
-  const steps = chat.getByRole("log").last();
+  const record = chat.getByRole("button", { name: "Looked things up 2 times", exact: true }).last();
+  await record.click();
+  const steps = page.locator(`[id="${await record.getAttribute("aria-controls")}"]`);
   await expect(steps).toContainText("Read this conversation's references: 1 file.");
   await expect(steps).toContainText(`Read the file “${FIRST_FILE}” in this conversation's references`);
   await expect(chat).toContainText(`File text: The ${MARKER} report`);
-  await expect(chat.getByText("AI-generated; may contain mistakes", { exact: true })).toBeVisible();
+  await expect(page.getByText("AI-generated; may contain mistakes", { exact: true })).toBeVisible();
   await expect(chat).not.toContainText("can't read");
   await expect(chat).not.toContainText("can't be read");
 });
@@ -313,10 +315,12 @@ test("a file whose text extraction failed is shown in the step list as unreadabl
 
   await ask(page, "E2E-FILE read the scan");
   const chat = chatRegion(page);
-  const steps = chat.getByRole("log").last();
+  await expect(chat).toContainText("File not read: not_extracted");
+  const record = chat.getByRole("button", { name: "Looked things up 2 times", exact: true }).last();
+  await record.click();
+  const steps = page.locator(`[id="${await record.getAttribute("aria-controls")}"]`);
   await expect(steps).toContainText("Read this conversation's references: 1 file; 1 link, address and title only.");
   await expect(steps).toContainText(`The text of the file “${PDF_FILE}” can't be read (extraction failed)`);
-  await expect(chat).toContainText("File not read: not_extracted");
   await expect(steps).not.toContainText(`Read the file “${PDF_FILE}”`);
 });
 

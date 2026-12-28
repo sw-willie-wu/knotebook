@@ -1070,7 +1070,7 @@ test("on the chat page a new conversation's title field shows New chat as its pl
     await expect(conversationLink(panel, "New chat")).toBeVisible();
 
     await chatMore(page).click();
-    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["References (0)", "Delete conversation"]);
+    await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["Width", "References (0)", "Delete conversation"]);
     await page.keyboard.press("Escape");
     await expect(chatMore(page)).toBeFocused();
 

@@ -24,6 +24,7 @@ cd "$root"
 
 # The checks of what runs by default must not see the caller's profile, .env or secret.
 unset COMPOSE_PROFILES COMPOSE_FILE COMPOSE_PROJECT_NAME
+unset EXTRACTOR_CPUS EXTRACTOR_MEMORY EXTRACTOR_TASK_MEMORY_MB EXTRACTOR_MAX_BODY_BYTES
 export KNOTEBOOK_VERSION EXTRACTOR_IMAGE_SUFFIX="$suffix"
 EXTRACTOR_SECRET=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 export EXTRACTOR_SECRET
@@ -31,6 +32,9 @@ export EXTRACTOR_SECRET
 project="knotebook-extractor-test-$flavor-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
 compose=(docker compose --env-file /dev/null -p "$project" -f docker-compose.yml -f apps/extractor/tests/container/compose.probe.yml)
 image="ghcr.io/sw-willie-wu/knotebook-extractor:$KNOTEBOOK_VERSION$suffix"
+probe_image="knotebook-extractor-test:$KNOTEBOOK_VERSION"
+volume="${project}_extractor_work"
+own="$project-own"
 
 passed=0
 failed=0
@@ -54,10 +58,14 @@ on_exit() {
           echo "-- last log lines of $service"
           "${compose[@]}" --profile extractor logs --no-color --tail 40 "$service"
         done
+        if docker inspect "$own" >/dev/null 2>&1; then echo "-- last log lines of $own"; docker logs --tail 40 "$own"; fi
       } 2>&1 | redact || true
     fi
   fi
-  if [ "$started_up" = 1 ]; then "${compose[@]}" --profile extractor down -v --remove-orphans >/dev/null 2>&1 || true; fi
+  if [ "$started_up" = 1 ]; then
+    docker rm -f "$own" >/dev/null 2>&1 || true
+    "${compose[@]}" --profile extractor down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
   if [ -n "$out" ]; then rm -f "$out"; fi
   echo "== $flavor: $passed checks passed, $failed failed"
   [ "$failed" = 0 ] || exit 1
@@ -83,7 +91,10 @@ request_lines_only() {
   [ -z "$rest" ] || ! grep -Evq '^[0-9-]+ [0-9:,]+ [A-Z]+ [a-z]+ [0-9]{3} [0-9]+ms [a-z_-]+$' <<<"$rest"
 }
 in_extractor() { "${compose[@]}" exec -T extractor "$@"; }
-probe() { "${compose[@]}" exec -T probe python -m tests.container.probe "$@"; }
+in_probe() { "${compose[@]}" exec -T probe "$@"; }
+probe() { in_probe python -m tests.container.probe "$@"; }
+in_own() { docker exec "$own" "$@"; }
+probe_own() { "${compose[@]}" exec -T -e EXTRACTOR_HOST=own probe python -m tests.container.probe "$@"; }
 counted() {
   local got status=0
   got=$("$@") || status=$?
@@ -92,7 +103,7 @@ counted() {
   [ "$status" = 0 ] || failed=$((failed + 1))
 }
 
-for img in "$image" "knotebook-extractor-test:$KNOTEBOOK_VERSION"; do
+for img in "$image" "$probe_image"; do
   docker image inspect "$img" >/dev/null 2>&1 || fail "image $img is missing; build it first"
 done
 
@@ -104,6 +115,8 @@ default_config=$("${compose[@]}" config --format json)
 expect "app does not depend on the extractor" json '.services.app.depends_on | keys == ["db"]' "$default_config"
 expect "app is on the default and extractor networks" json '.services.app.networks | keys == ["default", "extractor"]' "$default_config"
 
+expect "no volume is defined for the extractor" json '.volumes | keys == ["db_data", "uploads"]' "$default_config"
+
 echo "== the extractor service as configured"
 config=$("${compose[@]}" --profile extractor config --format json)
 # Every setting of the service, so that an added one fails as surely as a changed one. pull_policy comes from the
@@ -114,10 +127,12 @@ want=$(jq -n --arg image "$image" --arg context "$root/apps/extractor" '{
   image: $image,
   build: {context: $context, dockerfile: "Dockerfile", args: {FLAVOR: "standard"}},
   pull_policy: "never",
-  environment: {EXTRACTOR_SECRET: "(the secret of this run)"},
+  environment: {EXTRACTOR_SECRET: "(the secret of this run)", EXTRACTOR_WORK_DIR: "/work", EXTRACTOR_TASK_MEMORY_MB: "",
+    EXTRACTOR_MAX_BODY_BYTES: ""},
   networks: {extractor: null},
   read_only: true,
   tmpfs: ["/tmp:size=256m"],
+  volumes: [{type: "volume", source: "extractor_work", target: "/work"}],
   cap_drop: ["ALL"],
   security_opt: ["no-new-privileges:true"],
   deploy: {resources: {limits: {cpus: "1", memory: "2147483648", pids: "256"}}},
@@ -139,9 +154,18 @@ differs=$(jq -r --argjson want "$want" --arg secret "$EXTRACTOR_SECRET" '
 expect "the extractor service has exactly the expected settings (differs: ${differs:-none})" none "$differs"
 expect "the extractor network is internal and has no other settings" json \
   "(.networks.extractor | with_entries(select(.value != {} and .value != null))) == {name: \"${project}_extractor\", internal: true}" "$config"
+changed=$(EXTRACTOR_CPUS=2.5 EXTRACTOR_MEMORY=3584m EXTRACTOR_TASK_MEMORY_MB=3072 EXTRACTOR_MAX_BODY_BYTES=1073741824 \
+  "${compose[@]}" --profile extractor config --format json)
+expect "CPUs, memory and the largest file come from .env" json '.services.extractor
+  | (.deploy.resources.limits | (.cpus | tostring) == "2.5" and (.memory | tostring) == "3758096384" and (.pids | tostring) == "256")
+    and .environment.EXTRACTOR_TASK_MEMORY_MB == "3072" and .environment.EXTRACTOR_MAX_BODY_BYTES == "1073741824"' "$changed"
 
 echo "== start ($image, project $project)"
 started_up=1
+# An image without /work leaves an empty volume that belongs to root, as after a start with an older extractor.
+docker volume create --label "com.docker.compose.project=$project" --label com.docker.compose.volume=extractor_work "$volume" >/dev/null
+before=$(docker run --rm --network none -v "$volume:/work" "$probe_image" stat -c '%u %a' /work)
+expect "the volume belonged to root before the first start ($before)" test "$before" = "0 755"
 "${compose[@]}" --profile extractor up -d --no-build --wait --wait-timeout 180 extractor probe
 cid=$("${compose[@]}" ps -q extractor)
 [ -n "$cid" ] || fail "no extractor container"
@@ -154,8 +178,8 @@ expect "the image's own HEALTHCHECK is used (healthcheck)" inspect \
   ".[0].Config.Healthcheck == $image_health and .[0].Config.Healthcheck.Test == [\"CMD\", \"python\", \"-m\", \"knotebook_extractor.healthcheck\"]"
 expect "the root filesystem is read-only (read_only)" inspect '.[0].HostConfig.ReadonlyRootfs == true'
 expect "/tmp is a 256 MiB tmpfs (tmpfs)" inspect '.[0].HostConfig.Tmpfs == {"/tmp": "size=256m"}'
-expect "nothing else is mounted: no binds or volumes (volumes)" inspect \
-  '.[0].Mounts == [] and (.[0].HostConfig.Binds // []) == [] and (.[0].HostConfig.Mounts // []) == []'
+expect "the only other mount is the extractor_work volume (volumes)" inspect \
+  "(.[0].Mounts | map({Type, Name, Destination, RW})) == [{Type: \"volume\", Name: \"$volume\", Destination: \"/work\", RW: true}]"
 expect "all capabilities are dropped (cap_drop)" inspect '.[0].HostConfig.CapDrop == ["ALL"]'
 expect "no capability is added (cap_add)" inspect '(.[0].HostConfig.CapAdd // []) == []'
 expect "the container is not privileged (privileged)" inspect '.[0].HostConfig.Privileged == false'
@@ -181,6 +205,10 @@ expect "PID 1 has no effective and no bounding capabilities" test \
   "$(in_extractor grep -Ec '^Cap(Eff|Bnd):[[:space:]]+0+$' /proc/1/status)" = 2
 expect "the root filesystem is mounted read-only" in_extractor grep -Eq '^[^ ]+ / [^ ]+ ro[, ]' /proc/mounts
 expect "/tmp is writable" in_extractor sh -c 'touch /tmp/write-check && rm /tmp/write-check'
+expect "/work belongs to uid 10001 alone" test "$(in_extractor stat -c '%u %a' /work)" = "10001 700"
+expect "/work is writable" in_extractor sh -c 'touch /work/write-check && rm /work/write-check'
+expect "nothing of the extractor is in /tmp" in_extractor sh -c '! ls -d /tmp/knotebook-extractor-* /tmp/.lock 2>/dev/null'
+expect "the log names the largest file and the folder" grep -Eq 'largest file [0-9]+ bytes, work folder /work$' <<<"$(docker logs "$cid" 2>&1)"
 expect "the image environment caps threads and arenas" in_extractor sh -c \
   'test "$MALLOC_ARENA_MAX" = 2 && test "$OMP_NUM_THREADS" = 1 && test "$OPENBLAS_NUM_THREADS" = 1 && test "$ORT_DISABLE_TELEMETRY" = 1'
 expect "a TCP connection to an outside address fails" in_extractor python -c '
@@ -202,6 +230,10 @@ echo "== from the probe"
 counted probe outbound
 counted probe health "$flavor"
 counted probe text
+counted probe limit "$(in_extractor python -c '
+import shutil
+total = shutil.disk_usage("/work").total
+print(min(4 << 30, total - min(1 << 30, total // 32)))')"
 
 if [ "$flavor" = ocr ]; then
   echo "== a blank scanned page in the OCR image"
@@ -221,6 +253,91 @@ expect "the container was not restarted" inspect '.[0].RestartCount == 0'
 expect "no process was killed by the cgroup OOM killer" inspect '.[0].State.OOMKilled == false'
 expect "it is still healthy" inspect '.[0].State.Health.Status == "healthy"'
 
+# The upload sits in the server's work folder until its job ends.
+copies() { in_extractor sh -c 'ls /work/knotebook-extractor-*/ 2>/dev/null | wc -l'; }
+
+echo "== killed during a job"
+in_extractor sh -c 'mkdir /work/other && touch /work/other/keep'
+out=$(mktemp)
+probe slow >"$out" 2>&1 &
+slow=$!
+uploads=0
+for _ in $(seq 1 120); do
+  uploads=$(copies)
+  [ "$uploads" -ge 1 ] && break
+  sleep 0.5
+done
+expect "the file being read is on the volume ($uploads)" test "$uploads" = 1
+docker kill "$cid" >/dev/null
+wait "$slow" || true
+slow=""
+rm -f "$out"
+out=""
+in_volume() { docker run --rm --network none -v "$volume:/work" "$probe_image" "$@"; }
+expect "the kill left the copy behind" test "$(in_volume sh -c 'ls /work/knotebook-extractor-*/ | wc -l')" = 1
+"${compose[@]}" --profile extractor up -d --no-build --wait --wait-timeout 180 extractor
+expect "the same container was started again" test "$("${compose[@]}" ps -q extractor)" = "$cid"
+expect "the copy is gone after the restart" test "$(copies)" = 0
+expect "only the new folder of the extractor is there" in_extractor sh -c 'test "$(ls -d /work/knotebook-extractor-* | wc -l)" = 1'
+expect "other files on the volume are left alone" in_extractor test -f /work/other/keep
+counted probe text
+
+echo "== a second extractor on the same volume"
+second=0
+second_out=$(docker run --rm --network none --read-only --tmpfs /tmp -v "$volume:/work" -e EXTRACTOR_WORK_DIR=/work -e EXTRACTOR_SECRET "$image" 2>&1) || second=$?
+expect "it exits 1 and says why ($second_out)" test "$second $second_out" = "1 knotebook-extractor: another extractor is using /work"
+counted probe text
+
+echo "== a compose file of one's own, without the volume and EXTRACTOR_WORK_DIR"
+docker run -d --name "$own" --network "${project}_extractor" --network-alias own --read-only --tmpfs /tmp:size=256m \
+  --cap-drop ALL --security-opt no-new-privileges --cpus 1 --memory 2g --pids-limit 256 -e EXTRACTOR_SECRET "$image" >/dev/null
+for _ in $(seq 1 120); do
+  [ "$(docker inspect -f '{{.State.Health.Status}}' "$own")" = healthy ] && break
+  sleep 0.5
+done
+expect "it starts" test "$(docker inspect -f '{{.State.Health.Status}} {{.RestartCount}}' "$own")" = "healthy 0"
+counted probe_own limit $((248 * 1024 * 1024))
+counted probe_own text
+own_copies() { in_own sh -c 'ls /tmp/knotebook-extractor-*/ | wc -l'; }
+
+echo "== a disk that is full"
+in_own sh -c 'head -c 250m /dev/zero > /tmp/fill'
+counted probe_own size 1 503 busy
+in_own sh -c 'head -c 238m /dev/zero > /tmp/fill'
+counted probe_own size 12 413 too_large
+counted probe_own text
+in_own rm /tmp/fill
+out=$(mktemp)
+probe_own fills >"$out" 2>&1 &
+slow=$!
+for _ in $(seq 1 120); do
+  [ -n "$(in_own find /tmp -path '/tmp/knotebook-extractor-*' -type f -size +14M)" ] && break
+  sleep 0.5
+done
+in_own sh -c 'head -c 300m /dev/zero > /tmp/fill' 2>/dev/null || true
+expect "the disk is full" in_own sh -c '! (echo x > /tmp/one-more) 2>/dev/null'
+in_probe touch /tmp/go
+slow_status=0
+wait "$slow" || slow_status=$?
+slow=""
+result=$(cat "$out")
+rm -f "$out"
+out=""
+printf '%s\n' "$result"
+passed=$((passed + $(grep -c '^ok: ' <<<"$result" || true)))
+[ "$slow_status" = 0 ] || failed=$((failed + 1))
+expect "the part that was written is gone" test "$(own_copies)" = 0
+in_own rm -f /tmp/fill /tmp/one-more
+counted probe_own text
+in_own sh -c 'mkdir -p /tmp/full/knotebook-extractor-old && head -c 300m /dev/zero > /tmp/full/knotebook-extractor-old/copy' 2>/dev/null || true
+expect "a start on a disk filled by an old copy deletes it" in_own python -c '
+import os
+from knotebook_extractor.server import WorkFolder
+folder = WorkFolder("/tmp/full")
+assert sorted(os.listdir("/tmp/full")) == sorted([".lock", os.path.basename(folder.job_dir)])'
+docker logs "$own" 2>&1 | grep -E 'no room|cannot store' || true
+docker rm -f "$own" >/dev/null
+
 echo "== SIGTERM during a job"
 # Children of PID 1 that are not zombies: a finished job's child can linger until it is reaped. A docker exec process
 # has PPID 0, so the check does not count itself.
@@ -235,8 +352,7 @@ probe slow >"$out" 2>&1 &
 slow=$!
 children=0
 for _ in $(seq 1 120); do
-  # The upload sits in the server's temp directory until its job ends.
-  uploads=$(in_extractor sh -c 'ls /tmp/knotebook-extractor-*/ 2>/dev/null | wc -l')
+  uploads=$(copies)
   children=$(in_extractor sh -c "$live_children" | wc -l)
   [ "$uploads" -ge 1 ] && [ "$children" -ge 2 ] && break
   sleep 0.5
@@ -262,3 +378,4 @@ passed=$((passed + $(grep -c '^ok: ' <<<"$result" || true)))
 echo "stopped in ${stopped_ms} ms"
 expect "the container exited 0" inspect '.[0].State.ExitCode == 0'
 expect "it stopped before Docker's default 10 s kill timeout" test "$stopped_ms" -lt 10000
+expect "nothing of the extractor is left on the volume" test "$(in_volume ls -A /work | sort | tr '\n' ' ')" = ".lock other "

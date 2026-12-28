@@ -452,9 +452,9 @@
           "label": "Idle limit while sending",
           "description": "Longest the server waits for a client that stopped reading a finished download before cutting the connection."
         },
-        "extractFileMaxBytes": {
+        "extractFileMaxMib": {
           "label": "Largest file to extract",
-          "description": "Files larger than this are stored as usual, but their text isn't extracted: search doesn't look inside them, and AI chat and the MCP tool read_note_attachment can't read them. They count as Failed. 16 MiB is the most the extractor takes at once. Raising it lets larger files be read, but each can keep the extractor busy for longer, and it reads one file at a time. Lowering it leaves more files without text. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again."
+          "description": "Files larger than this are stored as usual, but their text isn't extracted: search doesn't look inside them, and AI chat and the MCP tool read_note_attachment can't read them. They count as Failed. Raising it lets larger PDFs and text files be read. Word, PowerPoint and Excel files stay limited to 256 MiB, and a large one can need more memory than the extractor may use. While a file is read, a copy of it takes disk space where the extractor runs, and all other files wait. Lowering it leaves more files without text. A change applies from the next file to be extracted; files already extracted, and files skipped earlier for being too large, are not extracted again on their own."
         },
         "extractMaxPages": {
           "label": "Most pages per file",
@@ -530,7 +530,7 @@
         },
         "aiChatListNotesLimit": {
           "label": "Notes per list",
-          "description": "The most notes one note list returns; at most 5, because a cut list can't be continued. Lower needs more calls."
+          "description": "The most notes one note list returns; the model can ask for the next ones. More has an effect only while the notes fit in the characters per list (about 14 to 31 notes in 8,000), so raise that too, and a longer list uses more of the characters read per question at once. Lower needs more calls to go through many notes, and each call uses one of the reads per question."
         },
         "aiChatConversationsPerUser": {
           "label": "Conversations per person",
@@ -627,7 +627,10 @@
           "runaway": "Faulty scripts and leaked tokens: this limit is what stops them. The higher it is, the more they do first.",
           "modelCost": "Model cost: this limit is what caps how much of the model service one person can use.",
           "packing": "Waiting time: nothing is sent until packing is done, and 3000 notes can already take over a minute. A reverse proxy's read timeout must be longer than that, and other downloads can reach the longest queue wait.",
-          "archive": "Disk use: the whole archive stays in the server's temporary directory until it is sent, and the database keeps a record of every downloaded note for up to 30 days after it was last used."
+          "archive": "Disk use: the whole archive stays in the server's temporary directory until it is sent, and the database keeps a record of every downloaded note for up to 30 days after it was last used.",
+          "extractorDisk": "Disk space: the extractor keeps a copy of the file it is reading, so its disk needs room for the largest file plus 1 GiB. With too little room the file fails or extraction pauses.",
+          "extractorTime": "Time: a scan with many pages uses up the whole extraction time limit and is read only in part.",
+          "extractorQueue": "Waiting: files are read one at a time, so every other file waits while a large one is read."
         }
       },
       "machine_one": "This server: {{count}} CPU, {{memory}} GiB memory ({{source}})",
@@ -677,6 +680,7 @@
         },
         "notConfigured": "To extract text from attachments and library files, run the extractor next to this server and set EXTRACTOR_URL and EXTRACTOR_SECRET.",
         "docsLink": "Setup guide",
+        "bodyLimit": "The extractor accepts files up to {{size}}, so that is the limit in effect. To raise it, change the extractor's own settings.",
         "progress": {
           "title": "Extraction progress",
           "pending": "Not yet extracted: {{number}}",

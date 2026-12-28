@@ -182,9 +182,10 @@ describe("ChatInput", () => {
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(box()).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
-    expect(screen.getByText("Sending…")).toBeInTheDocument();
+    const live = screen.getByTestId("run-progress").querySelector("[aria-live]")!;
+    expect(live).toHaveTextContent("Sending…");
     await act(async () => calls[0]!.emit({ type: "conversation", data: { id: CID, title: "Q", userMessageId: "u1" } }));
-    expect(screen.queryByText("Sending…")).not.toBeInTheDocument();
+    expect(live).toHaveTextContent("");
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledTimes(1);
     expect(box()).toBeEnabled();
@@ -197,10 +198,41 @@ describe("ChatInput", () => {
     expect(screen.getByRole("status")).toHaveTextContent("is still being answered");
   });
 
-  it("while this conversation's question is being sent the line under the field says so", () => {
+  it("one line below the field says answers are AI-generated, before any question and while one runs, also when chat can't answer", () => {
+    const { store, unmount } = setup();
+    const note = () => screen.getByText("AI-generated; may contain mistakes");
+    const first = note();
+    expect(first).toHaveClass("truncate");
+    expect(screen.getByTestId("run-progress").nextElementSibling!.nextElementSibling).toBe(first);
+    act(() => store.ask(CID, "Q"));
+    expect(note()).toBe(first);
+    unmount();
+    setup({ available: false, reason: "no_model" });
+    expect(note()).toBeInTheDocument();
+  });
+
+  it("the progress line sits right above the field, keeps its place when nothing runs, and ignores other conversations", () => {
+    const { store } = setup();
+    const line = screen.getByTestId("run-progress");
+    expect(line).toHaveClass("min-h-5");
+    expect(line.nextElementSibling).toContainElement(box());
+    act(() => store.ask(OTHER, "elsewhere"));
+    expect(line).toHaveTextContent("");
+    act(() => store.ask(CID, "Q"));
+    expect(screen.getByTestId("run-progress")).toBe(line);
+    expect(line).toHaveTextContent("Sending…");
+    act(() => store.stop(CID));
+    expect(line).toHaveTextContent("");
+  });
+
+  it("while this conversation's question is being sent the line above the field says so", () => {
     const { store } = setup();
     act(() => store.ask(CID, "Q"));
-    expect(screen.getByRole("status")).toHaveTextContent("Sending…");
+    const [live, line] = screen.getAllByText("Sending…");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(line!.closest("[aria-live]")).toBeNull();
+    expect(screen.getByTestId("run-progress")).toContainElement(line!);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("the field is a rounded composer with an icon-only Send inside the form", () => {

@@ -57,8 +57,9 @@ async function loop(handler: (body: ChatRequestBody, n: number) => unknown[] | "
   const events: unknown[] = [];
   const input = base(up.baseUrl, { emit: e => events.push(e), ...over });
   const result = await runChatLoop(input);
-  return { result, requests: up.requests, raw: up.raw, events, exec: input.executor as MockExecutor };
+  return { result, requests: up.requests, raw: up.raw, events: events.filter(e => !isActivity(e)), exec: input.executor as MockExecutor };
 }
+const isActivity = (e: unknown) => (e as { type: string }).type === "activity";
 const lastMessage = (b: ChatRequestBody) => b.messages[b.messages.length - 1];
 const closingCount = (b: ChatRequestBody) => b.messages.filter(m => m.role === "user" && m.content === CLOSING_MESSAGE).length;
 
@@ -436,7 +437,7 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
     expect(result).toMatchObject({ status: "stopped", code: "idle_timeout", answer: "half" });
   });
 
-  it("a stall after only whitespace stores an empty answer and sends no event", async () => {
+  it("a stall after only whitespace stores an empty answer and sends no delta", async () => {
     const events: unknown[] = [];
     const up = await startFakeUpstream((_b, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -444,7 +445,7 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
     });
     const result = await runChatLoop(base(up.baseUrl, { emit: e => events.push(e), limits: { ...LIMITS, idleMs: 200, timeoutMs: 5_000 } }));
     expect(result).toMatchObject({ status: "stopped", code: "idle_timeout", answer: "" });
-    expect(events).toEqual([]);
+    expect(events.filter(e => !isActivity(e))).toEqual([]);
   });
 
   it("a stall after a tool call has started → idle_timeout with an empty answer, the tool not run", async () => {
@@ -604,7 +605,7 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
     await vi.waitFor(() => expect(exec.run).toHaveBeenCalledTimes(1));
     release();
     expect(await running).toMatchObject({ status: "stopped", code: "aborted", answer: "", toolChars: 0, sourceNoteIds: [] });
-    expect(events).toEqual([]);
+    expect(events.filter(e => !isActivity(e))).toEqual([]);
     expect(up.requests).toHaveLength(1);
   });
 
@@ -639,7 +640,10 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
   it("client abort while text streams: no further request, the streamed text is kept", async () => {
     const client = new AbortController();
     const up = await startFakeUpstream((_b, res) => opening(res, "so far"));
-    const result = await runChatLoop(base(up.baseUrl, { signal: client.signal, emit: () => client.abort() }));
+    const emit = (e: { type: string }) => {
+      if (e.type === "delta") client.abort();
+    };
+    const result = await runChatLoop(base(up.baseUrl, { signal: client.signal, emit }));
     expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "so far" });
     expect(up.requests).toHaveLength(1);
   });
@@ -671,7 +675,10 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
       res.write(callStart());
       res.write(`data: ${JSON.stringify(c({ content: "text after the call" }))}\n\n`);
     });
-    const result = await runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit: () => client.abort() }));
+    const emit = (e: { type: string }) => {
+      if (e.type === "delta") client.abort();
+    };
+    const result = await runChatLoop(base(up.baseUrl, { executor: exec, signal: client.signal, emit }));
     expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "" });
     expect(exec.run).not.toHaveBeenCalled();
     expect(up.requests).toHaveLength(1);
@@ -746,7 +753,7 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
       const sent: unknown[] = [];
       const input = base(up.baseUrl, { emit: e => sent.push(e) });
       const result = await runChatLoop(input);
-      return { result, up, sent, exec: input.executor as MockExecutor };
+      return { result, up, sent: sent.filter(e => !isActivity(e)), exec: input.executor as MockExecutor };
     };
     const expectUpstreamError = ({ result, up }: Awaited<ReturnType<typeof run>>) => {
       expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "", steps: 1 });
@@ -790,7 +797,7 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
       expect(result).toMatchObject({ status: "error", code: "upstream_error", answer: "" });
       expect(result.upstreamFailure).toMatchObject({ status: 200, bodyLength: JSON.stringify(doc).length });
       expect(up.requests).toHaveLength(1);
-      expect(sent).toEqual([{ type: "delta", step: 1, text: "partial" }]);
+      expect(sent.filter(e => !isActivity(e))).toEqual([{ type: "delta", step: 1, text: "partial" }]);
       expect(JSON.stringify({ ...result, upstreamFailure: { ...result.upstreamFailure, error: undefined } })).not.toContain("Rate limit exceeded");
     });
 
@@ -962,7 +969,7 @@ describe("runChatLoop: failures of our own, and what a stop leaves behind", () =
     client.abort();
     release();
     expect(await running).toMatchObject({ status: "stopped", code: "time_limit", answer: "", toolChars: 0, sourceNoteIds: [] });
-    expect(events).toEqual([]);
+    expect(events.filter(e => !isActivity(e))).toEqual([]);
     expect(up.requests).toHaveLength(1);
   });
 });
@@ -977,7 +984,7 @@ describe("runChatLoop: every exit clears its timers and the caller's abort liste
     "complete after a tool step": { handler: (res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")) },
     time_limit: { handler: res => void res.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders(), limits: { timeoutMs: 301 }, code: "time_limit" },
     idle_timeout: { handler: res => void res.writeHead(200, { "content-type": "text/event-stream" }).flushHeaders(), limits: { idleMs: 151 }, code: "idle_timeout" },
-    "aborted while streaming": { handler: res => writeSse(res, textReply("x"), { done: false, keepOpen: true }), over: client => ({ emit: () => client.abort() }), code: "aborted" },
+    "aborted while streaming": { handler: res => writeSse(res, textReply("x"), { done: false, keepOpen: true }), over: client => ({ emit: e => void (e.type === "delta" && client.abort()) }), code: "aborted" },
     "aborted while a tool runs": {
       handler: res => writeSse(res, callReply("list_notes", {})),
       over: client => ({

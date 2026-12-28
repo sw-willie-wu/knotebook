@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatFailedReason, ChatToolDisplay } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
-import { cleanStepValue, stepSentence } from "./step-text";
+import { cleanStepValue, stepSentence, stepText } from "./step-text";
 
 const en = i18n.getFixedT("en");
 const zh = i18n.getFixedT("zh-TW");
@@ -182,6 +182,16 @@ describe("stepSentence", () => {
     const odd = `${String.fromCharCode(0xe000)}0${String.fromCharCode(0xe001)}`;
     const p = shown({ kind: "outline", noteId: NOTE, title: odd });
     expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual([odd]);
+  });
+});
+
+describe("stepText", () => {
+  it("is the same sentence as plain text, each value cleaned and isolated", () => {
+    expect(stepText({ kind: "attachment", noteId: NOTE, title: "Pl\nan", fileName: "a\u202E.pdf", readable: true }, en)).toBe(
+      "Read the attachment “\u2068a.pdf\u2069” in ‹\u2068Plan\u2069›",
+    );
+    expect(stepText({ kind: "list", count: 12 }, en)).toBe("Listed notes — 12");
+    expect(stepText({ kind: "no_references" }, en)).toBeNull();
   });
 });
 

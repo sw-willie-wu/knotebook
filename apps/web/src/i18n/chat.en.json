@@ -79,6 +79,16 @@
       "atLimit": "{{titles}} are still being answered. Wait for one to finish, or stop one there.",
       "titleInList": "‹{{title}}›"
     },
+    "progress": {
+      "waiting": "Waiting for the model…",
+      "thinking": "Thinking…",
+      "reading": "Looking through notes and files…",
+      "writing": "Writing the answer…",
+      "silent": "No response from the model for {{time}}. The answer stops if this goes on.",
+      "silentBrief": "The model isn't responding. The answer stops if this goes on.",
+      "seconds": "{{seconds}} s",
+      "minutes": "{{minutes}} min {{seconds}} s"
+    },
     "reason": {
       "no_model": "AI isn't set up on this site. Ask the site admin.",
       "anthropic_only": "Chat works only with an OpenAI-compatible model service, and this site's models aren't one. Ask the site admin.",
@@ -86,6 +96,8 @@
       "reading_unavailable": "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin."
     },
     "step": {
+      "record_one": "Looked things up {{count}} time",
+      "record_other": "Looked things up {{count}} times",
       "conversationReferences": "Read this conversation's references: {{parts}}.",
       "references": "Read the references of ‹{{title}}›: {{parts}}.",
       "referencesNone": "Read the references of ‹{{title}}›: none.",
@@ -133,6 +145,7 @@
       }
     },
     "answer": {
+      "start": "Answer",
       "label": "AI-generated; may contain mistakes",
       "withoutReferences": "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.",
       "read": "Read for this answer",

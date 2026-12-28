@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { getNoteWidth, setNoteWidth, subscribeNoteWidth, useNoteWidth } from "./note-width";
+import { getNoteWidth, setNoteWidth, subscribeNoteWidth, useContentWidth, useNoteWidth } from "./note-width";
 
 /** #297: in-site width - the module-level Map is the truth within one tab, localStorage is written best-effort, and the `storage` event syncs other tabs. */
 describe("note-width (per-note width in the site)", () => {
@@ -118,6 +118,36 @@ describe("note-width (per-note width in the site)", () => {
     } finally {
       un2();
     }
+  });
+
+  it("a conversation and a note with the same id keep separate widths, under separate keys", () => {
+    const note = renderHook(() => useNoteWidth("same"));
+    const conversation = renderHook(() => useContentWidth({ conversationId: "SAME" }));
+    act(() => conversation.result.current[1]("full"));
+    expect(localStorage.getItem("conversation.width.same")).toBe("full");
+    expect(localStorage.getItem("note.width.same")).toBeNull();
+    expect(note.result.current[0]).toBe("standard");
+    act(() => note.result.current[1]("wide"));
+    expect(conversation.result.current[0]).toBe("full");
+  });
+
+  it("another tab's change to a conversation reaches that conversation, not the note with the same id", () => {
+    const note = renderHook(() => useNoteWidth("same"));
+    const conversation = renderHook(() => useContentWidth({ conversationId: "same" }));
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "conversation.width.same", newValue: "wide" })));
+    expect(conversation.result.current[0]).toBe("wide");
+    expect(note.result.current[0]).toBe("standard");
+  });
+
+  it("the same hook moved to another conversation reads, follows and writes that one only", () => {
+    const { result, rerender } = renderHook(({ id }) => useContentWidth({ conversationId: id }), { initialProps: { id: "a" } });
+    act(() => result.current[1]("full"));
+    rerender({ id: "b" });
+    expect(result.current[0]).toBe("standard");
+    act(() => result.current[1]("wide"));
+    expect(result.current[0]).toBe("wide");
+    expect(localStorage.getItem("conversation.width.a")).toBe("full");
+    expect(localStorage.getItem("conversation.width.b")).toBe("wide");
   });
 
   it("sets X to wide", () => {

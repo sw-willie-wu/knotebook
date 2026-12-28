@@ -169,6 +169,14 @@ describe("extract: classification", () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(140);
   });
 
+  it("a larger file is waited for longer: 1 s more for every 10 MiB", async () => {
+    fake.enqueue({ hang: true });
+    const c = createExtractorClient({ url: fake.url, secret: fake.secret }, { graceMs: 50 });
+    const started = Date.now();
+    expect(await c.extract(request(5 * MiB, { timeoutMs: 100 }))).toEqual({ kind: "fault", reason: "timeout" });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(640);
+  });
+
   it("the caller's signal -> aborted", async () => {
     fake.enqueue({ hang: true });
     const ac = new AbortController();

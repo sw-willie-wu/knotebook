@@ -1,8 +1,9 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
 import { CornerStack } from "@/components/CornerStack";
-import { CONVERSATION_COLUMN } from "@/components/ui/article-column";
+import { useContentWidth } from "@/components/note-width";
+import { conversationColumn } from "@/components/ui/article-column";
 import { Button } from "@/components/ui/button";
 import { ABOVE_BACKLINKS_ROW } from "@/components/ui/rows";
 import { FLOATING_PANEL_BOTTOM_ROW } from "@/components/versions/versions-panel-width";
@@ -62,22 +63,25 @@ const RunItem = memo(function RunItem({
   question,
   stored,
   linkState,
+  onRecordToggle,
 }: {
   run: ChatRun;
   question: string;
   stored: ChatMessageDto | null;
   linkState: OpenChatState | undefined;
+  onRecordToggle: () => void;
 }) {
   const answer = answerStep(run.steps);
-  // A stored empty answer replaces the streamed one, so text streamed in that last step is grey, as after a reload.
-  const greySteps = answer !== null && stored?.text !== "" ? run.steps.filter((s) => s !== answer) : run.steps;
+  // A stored empty answer replaces the streamed one, so text streamed in that last step isn't the answer, as after a reload.
+  const readSteps = answer !== null && stored?.text !== "" ? run.steps.filter((s) => s !== answer) : run.steps;
+  const text = stored !== null ? stored.text : (answer?.text ?? "");
   const end = stored ?? run.end;
   return (
     <li className="space-y-3">
       <ChatQuestion text={question} />
       <ChatAnswer
-        steps={<RunSteps steps={greySteps} status={end?.status ?? null} />}
-        text={stored !== null ? stored.text : (answer?.text ?? "")}
+        steps={<RunSteps steps={readSteps} status={end?.status ?? null} answering={text.trim() !== ""} onToggle={onRecordToggle} />}
+        text={text}
         status={end?.status ?? null}
         code={end?.code}
         sources={stored?.sources ?? []}
@@ -124,6 +128,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   const referencesShown = references.mode !== null;
   const panelFloats = usePanelFloats() && references.panelOpen;
   const confirmAdds = placement === "panel" || !referencesShown;
+  const [width] = useContentWidth(placement === "page" ? { conversationId } : null);
 
   useEffect(() => {
     if (!(autoFocus ?? placement === "page")) return;
@@ -136,6 +141,8 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
 
   const followRef = useRef(true);
   const countRef = useRef(0);
+  const topRef = useRef(0);
+  const observedWidthRef = useRef(0);
 
   useLayoutEffect(() => {
     followRef.current = true;
@@ -149,13 +156,43 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     if (items.length !== countRef.current) followRef.current = true;
     countRef.current = items.length;
     if (followRef.current) list.scrollTop = list.scrollHeight;
-    // The notice above the box, and a box narrowed beside the panel, take height from the list.
-  }, [items, nothingToRead, panelFloats]);
+    // The notice above the box, and a box narrowed beside the panel, take height from the list; another width wraps its text anew.
+  }, [items, nothingToRead, panelFloats, width]);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list === null || typeof ResizeObserver === "undefined") return;
+    // The formatted answer is drawn a moment after its text arrives, and the lines around the question box can wrap: neither is a new item.
+    const observer = new ResizeObserver(() => {
+      observedWidthRef.current = list.clientWidth;
+      if (followRef.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+    observer.observe(list.firstElementChild!);
+    return () => observer.disconnect();
+  }, []);
 
   const onScroll = () => {
     const list = listRef.current;
-    if (list !== null) followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+    if (list === null) return;
+    // At a new width the browser's scroll anchoring moves the list before the observer above has run: the person didn't scroll, and the observer goes to the end.
+    if (followRef.current && list.clientWidth !== observedWidthRef.current) {
+      topRef.current = list.scrollTop;
+      return;
+    }
+    const left = list.scrollHeight - list.scrollTop - list.clientHeight;
+    // Any step up stops following, however small: the next piece of text would otherwise undo a slow scroll before it gets 32 px away. A list that got shorter moves up too, but stays at its end.
+    followRef.current = left < 1 || (left < 32 && list.scrollTop >= topRef.current);
+    topRef.current = list.scrollTop;
   };
+
+  const onRecordToggle = useCallback(() => {
+    const list = listRef.current;
+    if (list === null) return;
+    // Rows opened at the end of the list are what the person wants to see now: following would push them up out of view.
+    followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 1;
+    topRef.current = list.scrollTop;
+  }, []);
 
   const fillExample = (text: string) => {
     store.setDraft(conversationId, text);
@@ -164,7 +201,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
 
   const page = placement === "page";
   // The page scrolls at the card's edge, so its column sits inside the scroll area; the box below leaves the same gutter to line up with it.
-  const column = page ? CONVERSATION_COLUMN : undefined;
+  const column = page ? conversationColumn(width) : undefined;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
@@ -173,8 +210,9 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
         tabIndex={-1}
         role="region"
         aria-label={t("sidebar.chat")}
+        data-note-text={page || undefined}
         onScroll={onScroll}
-        className={cn("min-h-0 flex-1 overflow-y-auto py-4 outline-none", page ? "sm:[scrollbar-gutter:stable]" : "px-3")}
+        className={cn("min-h-0 flex-1 overflow-y-auto pt-4 pb-1 outline-none", page ? "sm:[scrollbar-gutter:stable]" : "px-3")}
       >
         <div className={column}>
           {content.isPending && items.length === 0 && <p className="text-sm text-muted-foreground">{t("app.loading")}</p>}
@@ -206,7 +244,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
             <ol className="space-y-6">
               {items.map((item) =>
                 item.kind === "run" ? (
-                  <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} />
+                  <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} onRecordToggle={onRecordToggle} />
                 ) : item.message.role === "user" ? (
                   <li key={item.message.id}>
                     <ChatQuestion text={item.message.text} />
@@ -230,7 +268,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
           )}
         </div>
       </div>
-      <div className={cn("shrink-0 pt-2", page ? "pb-4" : "px-3 pb-3", page && (panelFloats ? FLOATING_PANEL_BOTTOM_ROW : "sm:pr-[var(--scrollbar-size)]"))}>
+      <div className={cn("shrink-0", page ? "pb-2" : "px-3 pb-2", page && (panelFloats ? FLOATING_PANEL_BOTTOM_ROW : "sm:pr-[var(--scrollbar-size)]"))}>
         <div className={page && panelFloats ? "px-4" : column}>
           {/* Keyed so a queued upload never goes to the next conversation the panel shows. */}
           <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} scope={scope} />

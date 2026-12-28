@@ -371,7 +371,11 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             signal: clientGone.signal,
             ...(withoutReferences ? { closingMessage: CLOSING_WITHOUT_REFERENCES } : {}),
             chargeStep: () => deps.limiters.aiChat.consume(userId),
-            emit: e => (e.type === "delta" ? send(AI_CHAT_SSE_EVENTS.delta, { step: e.step, text: e.text }) : send(AI_CHAT_SSE_EVENTS.tool, { step: e.step, display: e.display })),
+            emit: e => {
+              if (e.type === "delta") send(AI_CHAT_SSE_EVENTS.delta, { step: e.step, text: e.text });
+              else if (e.type === "tool") send(AI_CHAT_SSE_EVENTS.tool, { step: e.step, display: e.display });
+              else send(AI_CHAT_SSE_EVENTS.activity, { state: e.state });
+            },
           });
 
           const answer = {

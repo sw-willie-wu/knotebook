@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -97,6 +98,20 @@ def test_ratio_file_count_and_total_limits(guard_dir, monkeypatch):
         # Past the size rule the forged header is what refuses it: the entry really holds 2 MiB.
         m.setattr(contract, "ZIP_MAX_UNCOMPRESSED", 300 * fx.MIB)
         assert refused(total) == (422, "unreadable")
+
+
+def test_a_file_over_the_unpacked_limit_is_refused_without_being_read(tmp_path, monkeypatch):
+    path = tmp_path / "sparse.docx"
+    path.touch()
+    os.truncate(path, contract.ZIP_MAX_UNCOMPRESSED)
+    assert refused(path) == (422, "unreadable")
+    os.truncate(path, contract.ZIP_MAX_UNCOMPRESSED + 1)
+
+    def no_open(*_args):
+        raise AssertionError("the file was opened")
+
+    monkeypatch.setattr(ooxml_guard, "open", no_open, raising=False)
+    assert refused(path) == (422, "limits_exceeded")
 
 
 def test_compression_other_than_stored_or_deflated_rejected(guard_dir):

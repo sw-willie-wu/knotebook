@@ -1,7 +1,7 @@
 import "@/i18n/comment-toolbar-strings";
 import { useTranslation } from "react-i18next";
 import { useBlockNoteEditor, useComponentsContext } from "@blocknote/react";
-import { MessageSquare } from "@/components/ui/icons";
+import { StickyNote } from "@/components/ui/icons";
 import { useComments } from "@/lib/comments-context";
 import { passageOf } from "./passage";
 
@@ -16,7 +16,7 @@ export function PassageCommentButton({ range }: { range: () => { from: number; t
     <Components.FormattingToolbar.Button
       mainTooltip={label}
       label={label}
-      icon={<MessageSquare aria-hidden="true" className="h-4 w-4" />}
+      icon={<StickyNote aria-hidden="true" className="h-4 w-4" />}
       onClick={() => {
         const current = range();
         const passage = current === null ? null : passageOf(editor.prosemirrorState.doc, current.from, current.to);

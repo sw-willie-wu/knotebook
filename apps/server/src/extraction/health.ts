@@ -9,6 +9,7 @@ export interface HealthSnapshot {
   checkedAt: Date | null;
   tool: ExtractorTool | null;
   capabilities: ExtractorHealth["capabilities"] | null;
+  maxBodyBytes: number | null;
   confirming: boolean;
 }
 
@@ -67,6 +68,7 @@ export function createHealthMonitor(deps: {
   let checkedAt: Date | null = null;
   let tool: ExtractorTool | null = null;
   let capabilities: ExtractorHealth["capabilities"] | null = null;
+  let maxBodyBytes: number | null = null;
   let confirming = false;
   // A 400 carries no tool, so the only sign the extractor was fixed is a tool different from the one cached when it rejected us.
   let rejectedBy: { tool: ExtractorTool | null } | null = null;
@@ -84,7 +86,7 @@ export function createHealthMonitor(deps: {
 
   const canRun = (): boolean => status === "connected" && !confirming;
 
-  const snapshot = (): HealthSnapshot => ({ status, checkedAt, tool, capabilities, confirming });
+  const snapshot = (): HealthSnapshot => ({ status, checkedAt, tool, capabilities, maxBodyBytes, confirming });
 
   // A logger that throws must not cost the next check: every log call here runs before a timer is armed.
   function log(level: "info" | "warn" | "error", fields: object, msg: string): void {
@@ -140,6 +142,7 @@ export function createHealthMonitor(deps: {
       const reported = outcome.health.tool;
       tool = reported;
       capabilities = outcome.health.capabilities;
+      maxBodyBytes = outcome.health.limits.max_body_bytes;
       confirming = false;
       if (rejectedBy && (rejectedBy.tool === null || !sameTool(rejectedBy.tool, reported))) rejectedBy = null;
       if (rejectedBy) {

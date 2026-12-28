@@ -8,7 +8,7 @@ import {
   ARTICLE_COLUMN_PADDING,
   ARTICLE_COLUMN_PIN_MOTION,
   ARTICLE_TEXT_INSET,
-  CONVERSATION_COLUMN,
+  conversationColumn,
   BN_EDITOR_INLINE_PADDING_PX,
   articleColumn,
   articleColumnState,
@@ -72,8 +72,6 @@ describe("article column guard (#115 header/footer span the full card width; #29
   it("constant literals are fixed", () => {
     expect(ARTICLE_COLUMN).toBe("mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)]");
     expect(ARTICLE_COLUMN_PADDING).toBe("px-4 max-md:px-0");
-    // From 640 up, 56px on each side plus the column's own 16px is more than the corner stack's 18px + 48px.
-    expect(CONVERSATION_COLUMN).toBe("mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)] sm:max-w-[min(clamp(42.5rem,85%,66rem),calc(100%_-_7rem))] px-4");
     expect(ARTICLE_COLUMN_MAX).toEqual({
       standard: "max-w-[clamp(42.5rem,85%,66rem)]",
       wide: "max-w-[clamp(42.5rem,92.5%,88rem)]",
@@ -187,6 +185,16 @@ describe("article column guard (#115 header/footer span the full card width; #29
     // Same breakpoint as the column padding, or between the two the row and the text would disagree.
     expect(ARTICLE_COLUMN_PADDING).toContain("max-md:");
     expect(small!.startsWith("max-md:")).toBe(true);
+  });
+
+  it("a conversation has a note's column at each width, and from 640 up its text starts where a note's does and ends before the corner stack", () => {
+    const inset = " px-4 sm:px-[calc(1rem_+_54px)]";
+    for (const width of ["standard", "wide", "full"] as const) expect(conversationColumn(width)).toBe(articleColumn(width) + inset);
+
+    const [, rem, px] = /sm:px-\[calc\(([\d.]+)rem_\+_(\d+)px\)\]$/.exec(conversationColumn("standard"))!;
+    expect(Number(rem) * 4, "the note column's own padding").toBe(Number(/^px-(\d+) /.exec(ARTICLE_COLUMN_PADDING)![1]));
+    expect(Number(px), "the editor's padding").toBe(BN_EDITOR_INLINE_PADDING_PX);
+    expect(Number(rem) * 16 + Number(px), "18px + 3rem of round buttons").toBeGreaterThan(18 + 48);
   });
 
   it("the reserved width when pinned is tied to the outline constants", () => {

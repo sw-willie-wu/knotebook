@@ -16,6 +16,7 @@
       "pagesUnknownTotal": "頁數太多，只有前 {{read}} 頁可以搜尋。",
       "length": "文字太多，只有一部分可以搜尋。",
       "time": "讀取內文的時間過長，只有時間內讀完的部分可以搜尋。",
+      "stopped": "這個檔案沒辦法全部讀完，{{total}} 頁中只讀了 {{read}} 頁，其餘的頁搜尋不到。",
       "unrecognized_one": "有 {{count}} 頁辨識不出文字，搜尋不到這幾頁的內容。",
       "unrecognized_other": "有 {{count}} 頁辨識不出文字，搜尋不到這幾頁的內容。"
     },

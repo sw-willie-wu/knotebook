@@ -75,6 +75,16 @@
       "atLimit": "{{titles}}還在回答，請等其中一條結束或到那裡停止。",
       "titleInList": "〈{{title}}〉"
     },
+    "progress": {
+      "waiting": "等待模型回應…",
+      "thinking": "思考中…",
+      "reading": "查找筆記與檔案中…",
+      "writing": "撰寫回答中…",
+      "silent": "模型服務已 {{time}}沒有回應，太久會自動停止。",
+      "silentBrief": "模型服務沒有回應，太久會自動停止。",
+      "seconds": "{{seconds}} 秒",
+      "minutes": "{{minutes}} 分 {{seconds}} 秒"
+    },
     "reason": {
       "no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",
       "anthropic_only": "對話功能目前只支援 OpenAI 相容的模型服務，這個站台設定的模型不是這一類，請洽站台管理員。",
@@ -82,6 +92,7 @@
       "reading_unavailable": "這個站台的伺服器沒有開啟筆記編輯服務，對話讀不到筆記，請洽站台管理員。"
     },
     "step": {
+      "record_other": "查找了 {{count}} 次",
       "conversationReferences": "讀取這條對話的參考資料：{{parts}}。",
       "references": "讀取〈{{title}}〉的參考資料：{{parts}}。",
       "referencesNone": "讀取〈{{title}}〉的參考資料：沒有任何項目。",
@@ -122,6 +133,7 @@
       }
     },
     "answer": {
+      "start": "回答",
       "label": "AI 產生，可能有誤",
       "withoutReferences": "提問時沒有可讀的參考資料，所以沒有讀任何筆記或檔案；這是依模型本身的知識回答的。",
       "read": "這次讀了",

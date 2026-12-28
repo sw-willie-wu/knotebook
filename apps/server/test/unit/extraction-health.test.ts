@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HealthOutcome } from "../../src/extraction/client.js";
 import type { ExtractorHealth, ExtractorTool } from "../../src/extraction/contract.js";
+import { abandonAfterMs, effectiveMaxBytes, sendAllowanceMs } from "../../src/extraction/effective-limit.js";
 import { createHealthMonitor, type Timers } from "../../src/extraction/health.js";
+import type { SiteLimits } from "../../src/site-limits/store.js";
 
 const START = Date.UTC(2030, 0, 1);
 
@@ -77,17 +79,41 @@ function setup(first: HealthOutcome = ok(), serverRelease = TOOL.release) {
   return { timers, health, log, monitor };
 }
 
+describe("limits in effect", () => {
+  const MIB = 1_048_576;
+  const site = (extractFileMaxMib: number, extractTimeoutMs = 600_000) =>
+    ({ get: (key: string) => ({ extractFileMaxMib, extractTimeoutMs })[key] }) as unknown as SiteLimits;
+
+  it.each([
+    ["the extractor's when it is smaller", 128, 16 * MIB, 16 * MIB],
+    ["the site's when it is smaller", 16, 128 * MIB, 16 * MIB],
+    ["the site's before the extractor has answered", 128, null, 128 * MIB],
+    ["at the largest site limit", 4_096, 4_096 * MIB, 4_294_967_296],
+  ])("file size: %s", (_name, mib, maxBodyBytes, expected) => {
+    expect(effectiveMaxBytes(site(mib), { maxBodyBytes })).toBe(expected);
+  });
+
+  it("sending is allowed 1 s for every 10 MiB", () => {
+    expect([0, 1024, 10 * MIB, 25 * MIB, 4_096 * MIB].map(sendAllowanceMs)).toEqual([0, 1, 1_000, 2_500, 409_600]);
+  });
+
+  it("a claim is abandoned after the time limit, a minute, and the time to send the largest file allowed", () => {
+    expect(abandonAfterMs(site(4_096), { maxBodyBytes: 4_096 * MIB })).toBe(600_000 + 60_000 + 409_600);
+    expect(abandonAfterMs(site(4_096, 30_000), { maxBodyBytes: 10 * MIB })).toBe(30_000 + 60_000 + 1_000);
+  });
+});
+
 describe("extractor health monitor", () => {
   it("starts with one check and then every 60 s while connected", async () => {
     const { timers, health, monitor } = setup();
-    expect(monitor.snapshot()).toEqual({ status: "unreachable", checkedAt: null, tool: null, capabilities: null, confirming: false });
+    expect(monitor.snapshot()).toEqual({ status: "unreachable", checkedAt: null, tool: null, capabilities: null, maxBodyBytes: null, confirming: false });
     expect(monitor.canRun()).toBe(false);
 
     monitor.start();
     await flush();
     expect(health).toHaveBeenCalledTimes(1);
     expect(monitor.snapshot()).toEqual({
-      status: "connected", checkedAt: new Date(START), tool: TOOL, capabilities: healthBody().capabilities, confirming: false,
+      status: "connected", checkedAt: new Date(START), tool: TOOL, capabilities: healthBody().capabilities, maxBodyBytes: 16_777_216, confirming: false,
     });
     expect(monitor.canRun()).toBe(true);
     expect(timers.pendingDelays()).toEqual([60_000]);
@@ -129,16 +155,17 @@ describe("extractor health monitor", () => {
   it("unauthorized and incompatible map from the client outcome", async () => {
     const { health, monitor } = setup();
     await monitor.checkNow();
-    const capabilities = healthBody().capabilities;
+    const { capabilities, limits } = healthBody();
 
     for (const kind of ["unauthorized", "incompatible", "unreachable"] as const) {
       health.mockResolvedValueOnce({ kind });
       const snap = await monitor.checkNow();
       expect(snap.status).toBe(kind);
       expect(monitor.canRun()).toBe(false);
-      // The last good tool and capabilities stay visible while the extractor is failing.
+      // The last good tool, capabilities and size limit stay visible while the extractor is failing.
       expect(snap.tool).toEqual(TOOL);
       expect(snap.capabilities).toEqual(capabilities);
+      expect(snap.maxBodyBytes).toBe(limits.max_body_bytes);
     }
 
     expect((await monitor.checkNow()).status).toBe("connected");
@@ -471,6 +498,13 @@ describe("extractor health monitor", () => {
     await flush();
     expect(monitor.snapshot().status).toBe("unreachable");
     expect(timers.pendingDelays()).toEqual([]);
+  });
+
+  it("the size limit follows the last good answer", async () => {
+    const { health, monitor } = setup();
+    expect((await monitor.checkNow()).maxBodyBytes).toBe(16_777_216);
+    health.mockResolvedValue({ kind: "ok", health: { ...healthBody(), limits: { max_body_bytes: 4_294_967_296, max_render_pages: 10 } } });
+    expect((await monitor.checkNow()).maxBodyBytes).toBe(4_294_967_296);
   });
 
   it("checkNow replaces the scheduled check, and concurrent calls share one request", async () => {

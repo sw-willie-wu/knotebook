@@ -4,6 +4,21 @@ A note can list what it draws on: other notes of the same space, files and web l
 
 A reference only points at its target. Removing one takes it off that note and deletes nothing: not the other note, not the file, not the link.
 
+## Files in the text and files in the references
+
+A file can sit in a note's text (an attachment) or in its references. They are kept differently:
+
+| | In the note's text | In the references |
+|---|---|---|
+| Belongs to | That note | The space's library |
+| Used by | That note only (a block pasted into another note still [points at this note's file](./known-limitations/uploads.md)) | Any note of the space |
+| When the note moves | Moves with it | Stays in its space's library; you can have it copied along (see [After a note moves](#after-a-note-moves-or-is-copied)) |
+| When the note is permanently deleted | Deleted with it | Stays in the library |
+| When the note is copied | The copy gets its own copy of the file | The copy references the same file, unless you copy the note to another space and have the file copied too |
+| Who can open it | Everyone who can open the note, including anyone with its [public link](./sharing.md) | The library's members, and people with access to a note of the same space that references it; never through a public link |
+
+Put a file only one note needs in its text, and a file several notes use in the references. An empty **Files** group in the References panel of a note says the same, to people who can edit the note. In an [AI chat](./ai.md) conversation's references there is no note text, so it doesn't.
+
 ## The References panel
 
 **Opening it.** A note you can read has a **References** button in its lower-right corner, in the same stack as **Comments** and **Version history**, and **Chat** while [AI chat](./ai.md) is on (the arrow button below them hides or shows the stack). On a phone, choose **References** in the note's `⋮` menu. The panel opens in the same place as the others and only one of them is open at a time; its width can be dragged like theirs. See [Comments](./comments.md#in-the-web-app) and [Version history](./versions.md).

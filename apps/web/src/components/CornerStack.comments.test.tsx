@@ -70,6 +70,7 @@ describe("CornerStack comments bubble", () => {
     expect(Array.from(screen.getByTestId("corner-bubbles").children).map((el) => el.getAttribute("data-testid"))).toEqual(["versions-bubble", "comments-bubble"]);
     expect(stack).toHaveClass("flex-col-reverse");
     expect(screen.getByTestId("comments-bubble")).toHaveAttribute("aria-label", "Comments");
+    expect(screen.getByTestId("comments-bubble").querySelector("svg")).toHaveAttribute("data-icon", "sticky-note");
   });
 
   it("viewer (no version history): only the comments bubble, with this note's unread count; 9+ above nine", async () => {

@@ -51,8 +51,8 @@ export const SITE_LIMITS = {
   exportQueueMax: { type: "int", unit: "count", default: 20, min: 1, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
   exportQueueWaitMs: { type: "int", unit: "ms", default: 45_000, min: 10_000, max: 86_400_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
   exportIdleMs: { type: "int", unit: "ms", default: 60_000, min: 10_000, max: 600_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
-  // Max equals the extractor's request body limit (DEFAULT_MAX_BODY in apps/extractor): it would refuse a larger file.
-  extractFileMaxBytes: { type: "int", unit: "bytes", default: 16_777_216, min: 1_048_576, max: 16_777_216, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
+  // PDFium can't read a PDF with a cross-reference stream whose offsets pass 4 GiB.
+  extractFileMaxMib: { type: "int", unit: "mib", default: 128, min: 1, max: 4_096, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
   extractMaxPages: { type: "int", unit: "count", default: 1_000, min: 10, max: 5_000, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
   // UTF-16 code units.
   extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
@@ -74,7 +74,7 @@ export const SITE_LIMITS = {
   aiChatListChars: { type: "int", unit: "count", default: 8_000, min: 8_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
   aiChatReferencesListChars: { type: "int", unit: "count", default: 8_000, min: 4_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
   aiChatSearchLimit: { type: "int", unit: "count", default: 10, min: 1, max: 50, category: "aiChatReading", input: { unit: "count", step: 1 } },
-  aiChatListNotesLimit: { type: "int", unit: "count", default: 5, min: 1, max: 5, category: "aiChatReading", input: { unit: "count", step: 1 } },
+  aiChatListNotesLimit: { type: "int", unit: "count", default: 30, min: 1, max: 50, category: "aiChatReading", input: { unit: "count", step: 1 } },
   aiChatConversationsPerUser: { type: "int", unit: "count", default: 200, min: 10, max: 2_000, category: "aiChatStorage", input: { unit: "count", step: 1 } },
   aiChatMessagesPerConversation: { type: "int", unit: "count", default: 200, min: 20, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },
   aiChatReferencesPerConversation: { type: "int", unit: "count", default: 200, min: 10, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },

@@ -213,7 +213,7 @@ describe("extraction error classification", () => {
     ];
     for (const c of cases) {
       const s = await extractionScene();
-      expect(s.siteLimits.get("extractFileMaxBytes")).toBe(SIZE);
+      await s.siteLimits.update(s.alice.id, { extractFileMaxMib: 16 });
       const id = await insertUpload(s.db, s.note.id, s.alice.id, { size: SIZE });
       writeFileSync(uploadFilePath(s.uploadsDir, id), pdfOfSize(SIZE));
       await s.service.health()!.checkNow();

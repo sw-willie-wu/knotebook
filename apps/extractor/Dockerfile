@@ -58,6 +58,8 @@ RUN --network=none python -c "import pypdfium2, markitdown, openpyxl, defusedxml
     if [ "$FLAVOR" = ocr ]; then python -c "from rapidocr import RapidOCR; RapidOCR()"; fi
 ARG RELEASE=0.0.0-dev
 ENV EXTRACTOR_RELEASE=$RELEASE
+# A new named volume mounted here gets this owner and mode; without the folder it would belong to root.
+RUN install -d -o 10001 -g 10001 -m 700 /work
 USER 10001
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

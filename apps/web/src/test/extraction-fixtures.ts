@@ -10,6 +10,7 @@ export function extractionSidecar(o: Partial<Sidecar> = {}): Sidecar {
     ocr: true,
     render: true,
     formats: ["application/pdf", "text/plain"],
+    maxBodyBytes: 4 * 1024 ** 3,
     ...o,
   };
 }

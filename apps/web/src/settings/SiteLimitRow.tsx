@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { SITE_LIMITS, siteLimitDef, type SiteLimitItemDto, type SiteLimitKey } from "@knotebook/shared";
@@ -10,12 +10,13 @@ import "@/i18n/management-strings";
 /** Keys with a "consequences of lowering" note (copy at `admin.limits.consequences.<key>`). */
 const CONSEQUENCE_KEYS: ReadonlySet<SiteLimitKey> = new Set(["parseTimeoutMs", "parseWorkerMemoryMb", "parseQueueWaitMs"]);
 
-type Risk = "disk" | "proxy" | "restart" | "temp" | "load" | "runaway" | "modelCost" | "packing" | "archive";
+type Risk = "disk" | "proxy" | "restart" | "temp" | "load" | "runaway" | "modelCost" | "packing" | "archive" | "extractorDisk" | "extractorTime" | "extractorQueue";
 
-/** In API units. These rows never show the registry maximum: it is far above any value worth aiming for. */
+/** In API units. These rows never show the registry maximum: it is far above any value worth aiming for (exceptions: `REAL_MAXIMUM_KEYS`). */
 export const RECOMMENDED: Partial<Record<SiteLimitKey, { min: number; max: number; risks: readonly Risk[] }>> = {
   uploadMaxMib: { min: 10, max: 1_024, risks: ["disk", "proxy", "restart", "temp"] },
   uploadMediaMaxMib: { min: 100, max: 1_024, risks: ["disk", "proxy", "restart", "temp"] },
+  extractFileMaxMib: { min: 16, max: 1_024, risks: ["extractorDisk", "extractorTime", "extractorQueue"] },
   rateTokenRead: { min: 30, max: 3_000, risks: ["load", "runaway"] },
   rateTokenWrite: { min: 6, max: 600, risks: ["load", "runaway"] },
   rateContentRead: { min: 12, max: 1_200, risks: ["load", "runaway"] },
@@ -28,6 +29,9 @@ export const RECOMMENDED: Partial<Record<SiteLimitKey, { min: number; max: numbe
   rateAiChat: { min: 32, max: 1_200, risks: ["modelCost"] },
   exportMaxNotes: { min: 100, max: 10_000, risks: ["packing", "archive"] },
 };
+
+/** Rows with a recommended range whose maximum is a real bound (the extractor can't read every PDF above 4 GiB), so the error for an out-of-range value names it. */
+export const REAL_MAXIMUM_KEYS: ReadonlySet<SiteLimitKey> = new Set(["extractFileMaxMib"]);
 
 /** Change-log entries may carry keys that are no longer in the registry. */
 export function isSiteLimitKey(key: string): key is SiteLimitKey {
@@ -136,6 +140,12 @@ function hintText(t: TFunction, key: SiteLimitKey): string {
   return t("admin.limits.defaultAndRange", values);
 }
 
+/** A limit from outside the registry, in API units; `note` shows while the row's value is above it. */
+export interface SiteLimitCap {
+  value: number;
+  note: ReactNode;
+}
+
 export interface SiteLimitRowProps {
   item: SiteLimitItemDto;
   draft: string;
@@ -143,9 +153,10 @@ export interface SiteLimitRowProps {
   onReset(): void;
   disabled: boolean;
   error?: string | null;
+  cap?: SiteLimitCap;
 }
 
-export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }: SiteLimitRowProps) {
+export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error, cap }: SiteLimitRowProps) {
   const { t } = useTranslation();
   const baseId = useId();
   const labelId = `${baseId}-label`;
@@ -156,6 +167,7 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
   const descriptionId = `${baseId}-description`;
   const consequenceId = `${baseId}-consequence`;
   const recommendedId = `${baseId}-recommended`;
+  const capId = `${baseId}-cap`;
   const { key } = item;
   const def = siteLimitDef(key);
   const autoCapable = def.default === "auto";
@@ -186,14 +198,15 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
         : t("admin.limits.status.autoPlain", { value: limitValueText(t, key, item.autoValue) });
   }
 
-  // The draft when it parses, else the saved value, so the size and the warning follow typing.
+  // The draft when it parses, else the saved value, so the size, the warning and the cap note follow typing.
   const recommended = RECOMMENDED[key];
   let current = item.value;
-  if (recommended !== undefined && !locked) {
+  if (!locked) {
     const parsed = fromInput(key, draft);
     if (parsed.ok) current = parsed.value;
   }
   const aboveRecommended = recommended !== undefined && current > recommended.max;
+  const aboveCap = cap !== undefined && current > cap.value;
   const showSize = recommended !== undefined && def.unit === "mib";
 
   const noteId = (index: number) => `${baseId}-note-${index}`;
@@ -203,6 +216,7 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
     ...(CONSEQUENCE_KEYS.has(key) ? [consequenceId] : []),
     ...(autoLabel !== null ? [autoId] : []),
     ...(showSize || aboveRecommended ? [recommendedId] : []),
+    ...(aboveCap ? [capId] : []),
     ...notes.map((_, index) => noteId(index)),
     ...(error ? [errorId] : []),
   ].join(" ");
@@ -253,6 +267,11 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
             </>
           )}
         </div>
+      )}
+      {aboveCap && (
+        <p id={capId} className="text-xs text-muted-foreground">
+          {cap.note}
+        </p>
       )}
       {autoLabel !== null && (
         <p id={autoId} className="text-xs text-muted-foreground">

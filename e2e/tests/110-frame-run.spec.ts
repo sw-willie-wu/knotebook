@@ -2,7 +2,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, request as pwRequest, test, type APIRequestContext, type Browser, type BrowserContext, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, adminNav, editorLocator, loginAs, openSiteAdmin, solidPng, waitForEditorSelection } from "./helpers.js";
+import { ADMIN, adminNav, clickEndOfParagraph, editorLocator, loginAs, openSiteAdmin, solidPng } from "./helpers.js";
 import { apiCreateNote, createAccount, openNote, PASSWORD, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -214,9 +214,7 @@ function paragraph(page: Page, text: string): Locator {
 }
 
 async function typeAtEndOf(page: Page, text: string, typed: string): Promise<void> {
-  await paragraph(page, text).locator(".bn-inline-content").click();
-  await page.keyboard.press("End");
-  await waitForEditorSelection(page);
+  await clickEndOfParagraph(page, paragraph(page, text).locator(".bn-inline-content"));
   await page.keyboard.type(typed);
 }
 

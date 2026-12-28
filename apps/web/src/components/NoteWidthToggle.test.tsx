@@ -72,6 +72,21 @@ describe("NoteWidthToggle (header width button, #297)", () => {
     expect(widthButton()).toHaveClass("hidden", "@min-[43.5rem]:inline-flex", "shrink-0");
   });
 
+  it("for a conversation: the same button, saved for the conversation, and not a stop of the tour of a note's header", () => {
+    const note = render(<NoteWidthToggle noteId={ID} />);
+    const className = widthButton().className;
+    expect(className).toContain("@min-[43.5rem]:inline-flex");
+    expect(widthButton()).toHaveAttribute("data-kb-tour-target", "noteWidth");
+    note.unmount();
+    render(<NoteWidthToggle conversationId={ID} />);
+    expect(widthButton().className).toBe(className);
+    expect(widthButton()).not.toHaveAttribute("data-kb-tour-target");
+    fireEvent.click(widthButton());
+    expect(localStorage.getItem(`conversation.width.${ID}`)).toBe("wide");
+    expect(localStorage.getItem(`note.width.${ID}`)).toBeNull();
+    expect(widthButton()).toHaveAccessibleName("Width: Wide — click for Full width");
+  });
+
   it("zh-TW: button name and title are the Chinese label", async () => {
     await i18n.changeLanguage("zh-TW");
     render(<NoteWidthToggle noteId={ID} />);

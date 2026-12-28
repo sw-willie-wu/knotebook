@@ -28,7 +28,7 @@ const DESCRIPTION =
 const GENERIC_REASON = "The extractor could not read this file.";
 const REASONS: Array<[string, string]> = [
   ["file_missing", "The file is missing from the server's storage."],
-  ["too_large", "The file is larger than the site's limit for text extraction."],
+  ["too_large", "The file is larger than this site can extract text from."],
   ["sidecar_error", "The extractor could not process this file after several tries."],
   ["unreadable", "The file could not be parsed."],
   ["encrypted", "The file is password protected."],

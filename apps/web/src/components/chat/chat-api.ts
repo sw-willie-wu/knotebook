@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   AI_CHAT_SSE_EVENTS,
+  type ChatActivityEvent,
+  type ChatActivityState,
   type ChatConversationDto,
   type ChatConversationEvent,
   type ChatConversationsDeleteResultDto,
@@ -186,6 +188,7 @@ export type ChatStreamEvent =
   | { type: "conversation"; data: ChatConversationEvent }
   | { type: "delta"; data: ChatDeltaEvent }
   | { type: "tool"; data: ChatToolEvent }
+  | { type: "activity"; data: ChatActivityEvent }
   | { type: "end"; data: ChatEndEvent };
 
 export interface ChatAnswering {
@@ -200,6 +203,7 @@ export class ChatSendFail extends ApiFail {
 }
 
 const STATUS_REASONS: ReadonlySet<string> = new Set<NonNullable<ChatStatusDto["reason"]>>(["no_model", "anthropic_only", "not_checked", "reading_unavailable"]);
+const ACTIVITY_STATES: ReadonlySet<string> = new Set<ChatActivityState>(["waiting", "thinking", "reading"]);
 const MESSAGE_STATUSES: ReadonlySet<string> = new Set<ChatMessageStatus>(["complete", "stopped", "error"]);
 const END_CODES: ReadonlySet<string> = new Set<ChatEndCode>([
   "step_limit",
@@ -304,6 +308,8 @@ function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
       return isCount(d.step) && isStr(d.text) ? { type: "delta", data: { step: d.step, text: d.text } } : null;
     case AI_CHAT_SSE_EVENTS.tool:
       return isCount(d.step) && isToolDisplay(d.display) ? { type: "tool", data: { step: d.step, display: d.display } } : null;
+    case AI_CHAT_SSE_EVENTS.activity:
+      return isStr(d.state) && ACTIVITY_STATES.has(d.state) ? { type: "activity", data: { state: d.state as ChatActivityState } } : null;
     case AI_CHAT_SSE_EVENTS.end: {
       // `code` is left out, never null, when the answer is complete.
       if (!(d.messageId === null || isStr(d.messageId)) || !isStr(d.status) || !MESSAGE_STATUSES.has(d.status)) return null;
