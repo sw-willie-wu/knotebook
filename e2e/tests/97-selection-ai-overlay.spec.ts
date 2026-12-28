@@ -89,7 +89,37 @@ test("create provider (/fast, Default model ticked) and set apply mode to previe
   }
 });
 
-test("preview appears in place after the anchored blocks, blocks dimmed, doc unchanged until Apply; Discard restores everything", async ({ browser }) => {
+test("outside media in the result, also in a list item and a details block, reaches neither the preview nor the note, and nothing off the site is requested", async ({ browser }) => {
+  const context = await browser.newContext();
+  const offSite: string[] = [];
+  context.on("request", (request) => {
+    const url = new URL(request.url());
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.origin !== E2E_ORIGIN) offSite.push(request.url());
+  });
+  try {
+    const page = await context.newPage();
+    await loginAs(page, ADMIN.email, ADMIN.password);
+    await createNote(page, `E2E overlay ${RUN_ID} outside`);
+    const paragraph = "E2E-OUTSIDE-IMAGE paragraph to shorten."; // e2e/stubs/ai-stub.mjs adds outside media to its answer for this word
+    await writeParagraphs(page, [paragraph]);
+    await selectBlocks(page, paragraph, 1);
+    const box = await openBox(page);
+    await run(page, box);
+    await expect(box.getByTestId("selection-ai-left-out")).toHaveText("3 outside images or media files the AI added were left out.");
+    await expect(preview(page).locator("img, video")).toHaveCount(0);
+    await box.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(box).toBeHidden();
+    await expect.poll(() => noteBlocks(page)).toContain(REWRITTEN_TEXT);
+    await expect(editorLocator(page)).toContainText("item");
+    await expect(editorLocator(page)).toContainText("more");
+    await expect(editorLocator(page).locator("img, video")).toHaveCount(0);
+    expect(offSite).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("preview appears in place after the anchored blocks, blocks dimmed, doc unchanged until Apply; Cancel restores everything", async ({ browser }) => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -119,8 +149,8 @@ test("preview appears in place after the anchored blocks, blocks dimmed, doc unc
     expect(await noteBlocks(page)).toEqual(before);
     expect(await noteBlocks(page)).not.toContain(REWRITTEN_TEXT);
 
-    // Discard: everything back, no leftover decoration.
-    await box.getByRole("button", { name: "Discard", exact: true }).click();
+    // Cancel: everything back, no leftover decoration.
+    await box.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(box).toBeHidden();
     await expect(host(page)).toHaveCount(0);
     await expect(editorLocator(page).locator(".kb-ai-overlay-target")).toHaveCount(0);
@@ -335,7 +365,7 @@ for (const [label, viewport, colorScheme] of [
       expect(r.x + r.width).toBeLessThanOrEqual(viewport.width + 1);
       const br = (await box.boundingBox())!;
       expect(br.x + br.width).toBeLessThanOrEqual(viewport.width + 1);
-      await box.getByRole("button", { name: "Discard", exact: true }).click();
+      await box.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(host(page)).toHaveCount(0);
     } finally {
       await context.close();

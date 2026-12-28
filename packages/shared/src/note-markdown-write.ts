@@ -5,10 +5,10 @@
 // Uses global `document` (server: EditingRuntime.installGlobals()); importing this file doesn't touch the DOM.
 import { markdownToHTML } from "@blocknote/core";
 import { COLUMNS_OPEN_TAG, COLUMNS_STYLE, COLUMN_LIST_TYPE, COLUMN_TYPE, COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, COLUMNS_MAX, COLUMNS_MIN } from "./columns.js";
-import { INLINE_IMAGE_TYPE } from "./inline-image.js";
-import { isSafeMediaUrl } from "./media-url.js";
+import { isSafeMediaUrl, siteUploadPath } from "./media-url.js";
 import { SIZE_PX_MAX, SIZE_PX_MIN, isSizePx } from "./note-sizes.js";
 import { fenceDisplayMath } from "./display-math.js";
+import { isInlineImage, isRec, mapTableCellInlines, tableCellInlines } from "./table-cells.js";
 
 export type MarkdownPlacement = "top" | "nested";
 export type MarkdownShapeError = "unsupported_columns" | "unsupported_size";
@@ -157,7 +157,6 @@ export function checkNoteMarkdownSyntax(input: string, placement: MarkdownPlacem
 }
 
 type Rec = Record<string, unknown>;
-const isRec = (x: unknown): x is Rec => x !== null && typeof x === "object" && !Array.isArray(x);
 
 // Copy-on-write: `fix` returns its input unchanged to mean "no change"; an untouched tree returns the same array.
 export function mapBlocksCow<B>(blocks: B[], fix: (b: Rec) => Rec): B[] {
@@ -203,52 +202,16 @@ export function normalizeTableWidths<B>(blocks: B[]): B[] {
   });
 }
 
-const UPLOAD_PATH_RE = /^\/api\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function siteUploadPath(url: string, baseOrigin: string): string | null {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return null;
-  }
-  if (u.origin !== baseOrigin || u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "" || !UPLOAD_PATH_RE.test(u.pathname)) return null;
-  return u.pathname;
-}
-
-const isInlineImage = (n: unknown): n is Rec => isRec(n) && n.type === INLINE_IMAGE_TYPE;
-// A table cell is either its inline content array or { type: "tableCell", content }.
-const cellInline = (cell: unknown): unknown[] | null => (Array.isArray(cell) ? cell : isRec(cell) && Array.isArray(cell.content) ? cell.content : null);
-
-const tableRows = (b: Rec): unknown[] | null =>
-  b.type === "table" && isRec(b.content) && b.content.type === "tableContent" && Array.isArray(b.content.rows) ? b.content.rows : null;
-
-const tableCellInlines = (b: Rec): unknown[][] =>
-  (tableRows(b) ?? []).flatMap(row => (isRec(row) && Array.isArray(row.cells) ? row.cells.map(cellInline).filter((c): c is unknown[] => c !== null) : []));
-
-// Copy-on-write like mapBlocksCow: no cell image changed returns `b` itself.
 function relativizeCellImages(b: Rec, baseOrigin: string): Rec {
-  const before = tableRows(b);
-  if (before === null) return b;
-  let rows: unknown[] | undefined;
-  for (const [ri, row] of before.entries()) {
-    if (!isRec(row) || !Array.isArray(row.cells)) continue;
-    const rowCells: unknown[] = row.cells;
-    let cells: unknown[] | undefined;
-    for (const [ci, cell] of rowCells.entries()) {
-      const inline = cellInline(cell);
-      if (inline === null) continue;
-      let next: unknown[] | undefined;
-      for (const [i, n] of inline.entries()) {
-        if (!isInlineImage(n) || !isRec(n.props) || typeof n.props.url !== "string") continue;
-        const url = siteUploadPath(n.props.url, baseOrigin);
-        if (url !== null) (next ??= inline.slice())[i] = { ...n, props: { ...n.props, url } };
-      }
-      if (next !== undefined) (cells ??= rowCells.slice())[ci] = isRec(cell) ? { ...cell, content: next } : next;
+  return mapTableCellInlines(b, inline => {
+    let next: unknown[] | undefined;
+    for (const [i, n] of inline.entries()) {
+      if (!isInlineImage(n) || !isRec(n.props) || typeof n.props.url !== "string") continue;
+      const url = siteUploadPath(n.props.url, baseOrigin);
+      if (url !== null) (next ??= inline.slice())[i] = { ...n, props: { ...n.props, url } };
     }
-    if (cells !== undefined) (rows ??= before.slice())[ri] = { ...row, cells };
-  }
-  return rows === undefined ? b : { ...b, content: { ...(b.content as Rec), rows } };
+    return next ?? inline;
+  });
 }
 
 // core makes upload URLs absolute while parsing. Checked on the parsed URL with the same path rule as the server's copy-doc.ts.

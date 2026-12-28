@@ -242,6 +242,10 @@ export function AiSessionProvider(props: {
     const members = { handleOf: requestHandlesRef.current.get(request) ?? new Map<string, string>(), idOf };
     const knowledge = aiKnowledgeContext(ed, noteIdRef.current, target.anchor.blockIds, fieldsReady ? fields.view : knowledgeStatusOnlyView(), members);
     const prepared = finishAiResult(parsed, knowledge);
+    if ("empty" in prepared) {
+      setState({ phase: "error", target, request, code: "empty_result" });
+      return;
+    }
     if ("invalid" in prepared) {
       setState({ phase: "error", target, request, code: prepared.invalid });
       return;
@@ -278,12 +282,14 @@ export function AiSessionProvider(props: {
     // Enter done before toasting: the revert entry lives in done, and a later throw must not turn it into error.
     setState({ phase: "done", target, request, prepared, preview, applied, layoutNotice });
     if (notice !== null) toast({ title: tRef.current(notice) });
+    if (applied !== null && prepared.leftOut > 0) toast({ title: tRef.current("ai.box.leftOut", { count: prepared.leftOut }) });
   }, []);
 
   const finish = useCallback((target: AiTarget, request: AiRequest, raw: string) => {
     const ed = editorRef.current;
     const markdown = stripTextWrapper(raw);
-    const result = parseAiResult(ed, markdown, { notes: notesRef.current, placement: anchorPlacement(ed, target.anchor.blockIds) });
+    const original = target.anchor.blockIds.map((id) => ed.getBlock(id)).filter((b): b is AnyBlock => b !== undefined);
+    const result = parseAiResult(ed, markdown, { notes: notesRef.current, placement: anchorPlacement(ed, target.anchor.blockIds), replaced: original });
     if ("empty" in result) {
       setState({ phase: "error", target, request, code: "empty_result" });
       return;
@@ -293,7 +299,6 @@ export function AiSessionProvider(props: {
       return;
     }
     // Before knowledge is resolved: it only reads top-level headings, so it has to see the rebuilt rows.
-    const original = target.anchor.blockIds.map((id) => ed.getBlock(id)).filter((b): b is AnyBlock => b !== undefined);
     const layout = restoreLayout(original, result.blocks, { actionId: request.actionId });
     const parsed: ParsedAiResult = { ...result, blocks: layout.blocks };
     // Every request is built by start(), which records its settings.

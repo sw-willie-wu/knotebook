@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { BlockNoteEditor, markdownToHTML } from "@blocknote/core";
-import { DEFAULT_KNOWLEDGE_FIELD_VIEW, FRAME_HTML_MAX_BYTES, type SiteLinkCandidate } from "@knotebook/shared";
+import { DEFAULT_KNOWLEDGE_FIELD_VIEW, FRAME_HTML_MAX_BYTES, syntaxCheckRoot, withoutOutsideLoads, type SiteLinkCandidate } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { noteSchema } from "@/collab/schema";
 import { replaceBlocksKeepColumns } from "@/collab/columns/keep-columns";
@@ -11,6 +11,7 @@ import { createTestEditor } from "@/test/ai-host";
 import { IMG, P, integrity, row, shape, withChildren, type PartialBlockLike } from "@/test/columns-fixtures";
 import { diffBlocks, markOf } from "@/lib/version-diff";
 import { blockSnapshot, captureAnchor, verifyAnchor } from "./anchor";
+import { aiMarkdownOf } from "./note-markdown";
 import { buildPreview } from "./preview";
 import { anchorPlacement, applyAiResult, finishAiResult, hasNonTextBlock, prepareAiResult, revertAiResult, type AiKnowledgeContext, type PreparedResult } from "./apply";
 
@@ -360,16 +361,18 @@ describe("AI apply chain", () => {
     expect(ws[2]).toBe(80);
   });
 
-  it("on-site uploaded image under a collapsed heading -> url restored to relative form; same-shape external URL left as is", () => {
+  it("on-site uploaded image under a collapsed heading -> url restored to relative form; a same-shape external URL of the selection is left as is", () => {
     const editor = mountedEditor([{ type: "paragraph", content: "別動我" }]);
     const md = golden("G2-img-in-toggle-heading");
+    const external = "https://other.example/api/uploads/00000000-0000-4000-8000-000000000001";
+    const replaced = [{ type: "image", props: { url: external } }] as unknown as AiKnowledgeContext["replaced"];
+    const knowledge: AiKnowledgeContext = { noteId: "n1", replaced, current: new Map(), fields: DEFAULT_KNOWLEDGE_FIELD_VIEW };
     const urlOf = (markdown: string): unknown => {
-      const p = prepareAiResult(editor, markdown, { notes: [], placement: "top" });
+      const p = prepareAiResult(editor, markdown, { notes: [], placement: "top", knowledge });
       if ("empty" in p || "invalid" in p) throw new Error("預期 PreparedResult");
       return p.blocks[0]!.children[0]!.props.url;
     };
     expect(urlOf(md)).toBe("/api/uploads/00000000-0000-4000-8000-000000000001");
-    const external = "https://other.example/api/uploads/00000000-0000-4000-8000-000000000001";
     expect(urlOf(md.replace('src="/api/uploads/', 'src="https://other.example/api/uploads/'))).toBe(external);
   });
 
@@ -673,7 +676,7 @@ describe("HTML frames in AI results", () => {
   });
 
   it("over-cap frame block is rejected with frame_too_large", () => {
-    const parsed = { blocks: [{ id: "n", type: "frame", props: { html: OVER_CAP }, children: [] }] as never, unboundCount: 0, placement: "top" as const, hasComments: false, unknownKeys: [] };
+    const parsed = { blocks: [{ id: "n", type: "frame", props: { html: OVER_CAP }, children: [] }] as never, unboundCount: 0, placement: "top" as const, hasComments: false, unknownKeys: [], removedCellImages: 0 };
     expect(finishAiResult(parsed, undefined)).toEqual({ invalid: "frame_too_large" });
   });
 
@@ -685,7 +688,7 @@ describe("HTML frames in AI results", () => {
   it("nested placement with an over-cap frame is rejected", () => {
     const editor = mountedEditor([P("p", "p1")]);
     expect(prepared(editor, fence(OVER_CAP), "nested")).toEqual({ invalid: "frame_too_large" });
-    const parsed = { blocks: [{ id: "n", type: "frame", props: { html: OVER_CAP }, children: [] }] as never, unboundCount: 0, placement: "nested" as const, hasComments: false, unknownKeys: [] };
+    const parsed = { blocks: [{ id: "n", type: "frame", props: { html: OVER_CAP }, children: [] }] as never, unboundCount: 0, placement: "nested" as const, hasComments: false, unknownKeys: [], removedCellImages: 0 };
     expect(finishAiResult(parsed, undefined)).toEqual({ invalid: "frame_too_large" });
   });
 
@@ -696,6 +699,7 @@ describe("HTML frames in AI results", () => {
       placement: "top" as const,
       hasComments: false,
       unknownKeys: [],
+      removedCellImages: 0,
     };
     expect(finishAiResult(parsed, undefined)).toEqual({ invalid: "frame_too_large" });
   });
@@ -710,5 +714,198 @@ describe("HTML frames in AI results", () => {
     const result = prepared(editor, fence(AT_CAP), "top");
     if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
     expect(framesOf(result.blocks).map((f) => f.html)).toEqual([AT_CAP]);
+  });
+});
+
+describe("outside media in AI results", () => {
+  const UPLOAD = "/api/uploads/0f8e1c9a-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+  const contextOf = (replaced: readonly unknown[]): AiKnowledgeContext => ({
+    noteId: "n1",
+    replaced: replaced as AiKnowledgeContext["replaced"],
+    current: new Map(),
+    fields: DEFAULT_KNOWLEDGE_FIELD_VIEW,
+  });
+  const cell = (inline: unknown[]) => ({ type: "tableCell", content: inline });
+  const tableWith = (url: string) => ({
+    type: "table",
+    content: { type: "tableContent", rows: [{ cells: ["a", cell([{ type: "inlineImage", props: { url, name: "", width: 200 } }])] }] },
+  });
+  const finish = (markdown: string, original: unknown[] = [P("old", "p1")], placement: "top" | "nested" = "top") => {
+    const editor = mountedEditor(original);
+    return prepareAiResult(editor, markdown, { notes: [], placement, knowledge: contextOf(editor.document) });
+  };
+  const ok = (result: ReturnType<typeof finish>): PreparedResult => {
+    if ("empty" in result || "invalid" in result) throw new Error(`expected a prepared result, got ${JSON.stringify(result)}`);
+    return result;
+  };
+
+  it.each([
+    ["a Markdown image", "![x](https://img.example/a.png)"],
+    ["a reference image", "![x][r]\n\n[r]: https://img.example/a.png"],
+    ["an <img>", '<img src="//img.example/a.png">'],
+    ["a <video>", '<video src="https://img.example/a.mp4" poster="https://img.example/p.png"></video>'],
+    ["an <audio>", '<audio src="https://img.example/a.mp3"></audio>'],
+    ["an <embed>", '<embed src="https://img.example/a.pdf">'],
+    ["an image in a list item", "- one\n\n  ![x](https://img.example/a.png)"],
+    ["an image in a table cell", '| a |\n| --- |\n| <img src="https://img.example/a.png" width="200"> |'],
+  ])("%s has no address outside the site afterwards, in both placements", (_name, media) => {
+    for (const placement of ["top", "nested"] as const) {
+      const result = ok(finish(`new text\n\n${media}`, undefined, placement));
+      expect(JSON.stringify(result.blocks)).not.toMatch(/"url":"[^"]*img\.example/);
+      expect(JSON.stringify(result.blocks)).toContain("new text");
+    }
+  });
+
+  it("an uploaded image stays and isn't counted", () => {
+    const result = ok(finish(`new\n\n![x](${UPLOAD})\n\n![y](https://img.example/a.png)`));
+    expect(result.blocks.filter((b) => b.type === "image").map((b) => (b.props as { url: string }).url)).toEqual([UPLOAD]);
+    expect(result.leftOut).toBe(1);
+  });
+
+  it.each([
+    ["Chinese characters", "https://img.example/圖片.png"],
+    ["an upper-case host", "https://IMG.Example/a.png"],
+    ["a quote", "https://img.example/a\"b'c.png"],
+    ["parentheses and a query", "https://img.example/a(1).png?x=1&y=<2>"],
+  ])("outside media of the selection whose address has %s stays through a real round trip", (_name, url) => {
+    const original = [
+      { id: "i", type: "image", props: { url } },
+      { id: "v", type: "video", props: { url: `${url}#v` } },
+      { id: "t", ...tableWith(`${url}#t`) },
+    ];
+    const editor = mountedEditor(original);
+    const markdown = aiMarkdownOf(editor.document, () => undefined);
+    const result = ok(prepareAiResult(editor, `new\n\n${markdown}`, { notes: [], placement: "top", knowledge: contextOf(editor.document) }));
+    expect(result.leftOut).toBe(0);
+    expect(result.blocks.map((b) => b.type)).toEqual(["paragraph", "image", "video", "table"]);
+    expect(JSON.stringify(result.blocks[3])).toContain("inlineImage");
+    // Without the selection the same text loses all three.
+    const alone = ok(prepareAiResult(editor, `new\n\n${markdown}`, { notes: [], placement: "top" }));
+    expect(alone.leftOut).toBe(3);
+    expect(JSON.stringify(alone.blocks)).not.toContain("inlineImage");
+  });
+
+  it("only the replaced blocks lend their addresses", () => {
+    const editor = mountedEditor([P("old", "p1"), { id: "i", type: "image", props: { url: "https://img.example/a.png" } }]);
+    const result = prepareAiResult(editor, "new\n\n![x](https://img.example/a.png)", {
+      notes: [], placement: "top", knowledge: contextOf([editor.getBlock("p1")]),
+    });
+    expect(ok(result).leftOut).toBe(1);
+  });
+
+  it.each([
+    "![x](https://img.example/a.png)",
+    "![x](https://img.example/a.png) ![y](https://img.example/b.png)",
+    "![x](https://img.example/a.png)\n\n<p></p>\n\n<p></p>",
+    "![]()",
+  ])("%j alone is an empty result, in both placements", (markdown) => {
+    expect(finish(markdown)).toEqual({ empty: true });
+    expect(finish(markdown, undefined, "nested")).toEqual({ empty: true });
+  });
+
+  it("a diagram that can load an address becomes a text code block, unless the selection had it", () => {
+    const code = 'flowchart TD\n  A@{ img: "https://img.example/a.png" }';
+    const fence = `\`\`\`mermaid\n${code}\n\`\`\``;
+    const added = ok(finish(`new\n\n${fence}`));
+    expect(added.blocks[1]).toMatchObject({ type: "codeBlock", props: { language: "text" }, content: [{ text: code }] });
+    const editor = mountedEditor([{ id: "m", type: "mermaid", props: { code } }]);
+    const own = `new\n\n${aiMarkdownOf(editor.document, () => undefined)}`;
+    expect(ok(prepareAiResult(editor, own, { notes: [], placement: "top", knowledge: contextOf(editor.document) })).blocks[1]!.type).toBe("mermaid");
+  });
+
+  it("the converted diagram can be previewed and applied", () => {
+    const editor = mountedEditor([P("old", "p1")]);
+    const result = ok(prepareAiResult(editor, "```mermaid\n%%{init: {}}%%\ngraph TD\n```", { notes: [], placement: "top", knowledge: contextOf(editor.document) }));
+    expect(buildPreview(editor, ["p1"], result.blocks, false).after).toEqual(result.blocks);
+    expect(applyAiResult(editor, captureAnchor(editor, "note-1", ["p1"]), result).ok).toBe(true);
+    expect(editor.document[0]).toMatchObject({ type: "codeBlock", props: { language: "text" } });
+  });
+
+  // What the parser is given is what a browser can request: it moves list items and `<details>` into the live document.
+  const parserInput = (markdown: string, original: unknown[] = [P("old", "p1")]) => {
+    const editor = mountedEditor(original);
+    const parse = vi.spyOn(editor, "tryParseHTMLToBlocks");
+    const result = prepareAiResult(editor, markdown, { notes: [], placement: "top", knowledge: contextOf(editor.document) });
+    return { html: parse.mock.calls.map(([html]) => html as string).join("\n"), result };
+  };
+  const PLACES: [string, (media: string) => string][] = [
+    ["a list item", (m) => `- one ${m}`],
+    ["a nested list item", (m) => `- one\n  - two\n    1. three ${m}`],
+    ["details", (m) => `<details><summary>more ${m}</summary><p>text</p>${m}</details>`],
+    ["a table cell", (m) => `| a |\n| --- |\n| x ${m} |`],
+    ["a paragraph", (m) => `text ${m}`],
+  ];
+  const HOST = "img.example";
+  it.each(
+    PLACES.flatMap(([place, wrap]) =>
+      [
+        `<img src="https://${HOST}/a.png">`,
+        `<img src="//${HOST}/a.png" srcset="https://${HOST}/b.png 2x">`,
+        `<picture><source srcset="https://${HOST}/a.png"><img src="https://${HOST}/b.png"></picture>`,
+        `<video src="https://${HOST}/a.mp4" poster="https://${HOST}/a.png"><source src="https://${HOST}/b.mp4"><track src="https://${HOST}/c.vtt"></video>`,
+        `<audio src="https://${HOST}/a.mp3"><source src="https://${HOST}/b.mp3"></audio>`,
+        `<embed src="https://${HOST}/a.pdf">`,
+        `<object data="https://${HOST}/a.pdf"></object>`,
+        `<iframe src="https://${HOST}/"></iframe>`,
+        `<input type="image" src="https://${HOST}/a.png">`,
+        `<link rel="stylesheet" href="https://${HOST}/a.css">`,
+        `<svg><image href="https://${HOST}/a.png"/><use xlink:href="https://${HOST}/a.svg#x"/><rect fill="url(https://${HOST}/a.svg#x)"/></svg>`,
+        `<span style="background: url(https://${HOST}/a.png)">s</span>`,
+        `<span background="https://${HOST}/a.png">s</span>`,
+      ].map((media) => [place, media, wrap(media)] as const),
+    ),
+  )("in %s, %s doesn't reach the parser with its address", (_place, _media, markdown) => {
+    const { html, result } = parserInput(`new text\n\n${markdown}`);
+    if (!("invalid" in result)) expect(html).toContain("new text");
+    expect(html).not.toContain(HOST);
+  });
+
+  it.each([
+    ["a list item", "- one\n\n  IMG"],
+    ["a nested list item", "- one\n  - two\n\n    IMG"],
+    ["details", "<details><summary>more</summary><p>text</p>IMG</details>"],
+    ["a table cell", "| a |\n| --- |\n| x IMG |"],
+  ])("an outside image in %s is still counted, and the text around it stays", (_place, markdown) => {
+    const result = ok(parserInput(`new text\n\n${markdown.replace("IMG", `<img src="https://${HOST}/a.png">`)}`).result);
+    expect(result.leftOut).toBe(1);
+    expect(JSON.stringify(result.blocks)).toContain("new text");
+    expect(JSON.stringify(result.blocks)).not.toMatch(/about:blank|"type":"(image|inlineImage)"/);
+  });
+
+  it.each(PLACES)("in %s, an outside image of the selection and an uploaded one stay, and links aren't touched", (_place, wrap) => {
+    const markdown = wrap(`<img src="https://IMG.example/圖.png"> <img src="${UPLOAD}"> <a href="https://${HOST}/page">x</a>`);
+    const { html, result } = parserInput(markdown, [{ id: "i", type: "image", props: { url: "https://img.example/%E5%9C%96.png" } }]);
+    expect(html).toContain('src="https://IMG.example/圖.png"');
+    expect(html).toContain(`src="${UPLOAD}"`);
+    expect(html).toContain(`href="https://${HOST}/page"`);
+    expect(ok(result).leftOut).toBe(0);
+  });
+
+  it("a Markdown image in a list item doesn't reach the parser with its address", () => {
+    const { html, result } = parserInput(`- ![x](https://${HOST}/a.png)`);
+    expect(html).not.toContain(HOST);
+    expect(ok(result).leftOut).toBe(1);
+  });
+
+  it("HTML that turns into another tree when parsed again is checked again", () => {
+    const base = document.baseURI;
+    const html = `<form><math><mtext></form><form><mglyph><style></math><img src="https://${HOST}/a.png"></style></mglyph></form></mtext></math><img src="https://${HOST}/b.png">`;
+    const once = syntaxCheckRoot(syntaxCheckRoot(html).innerHTML);
+    expect(syntaxCheckRoot(html).querySelectorAll("img")).toHaveLength(1);
+    expect(once.querySelectorAll("img")).toHaveLength(2);
+    const out = withoutOutsideLoads(html, base, new Set());
+    expect(out).not.toBeNull();
+    expect(syntaxCheckRoot(out!.html).querySelectorAll(`img[src*="${HOST}"]`)).toHaveLength(0);
+    const plain = `<img src="https://${HOST}/a.png"><plaintext>x`;
+    expect(withoutOutsideLoads(plain, base, new Set())).toBeNull();
+  });
+
+  it("HTML without outside media comes back as it was", () => {
+    const html = `<pre>\n\nx</pre><p style="color:red">a</p><img src="${UPLOAD}"><input type="checkbox">`;
+    expect(withoutOutsideLoads(html, document.baseURI, new Set())).toEqual({ html, removedCellImages: 0 });
+  });
+
+  it("a frame of the AI is left as it is", () => {
+    expect(ok(finish("```frame\n<img src=x>\n```")).blocks[0]!.type).toBe("frame");
   });
 });

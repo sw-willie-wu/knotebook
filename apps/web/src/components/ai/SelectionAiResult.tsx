@@ -38,7 +38,7 @@ function usePreviewKey(preview: AiPreview): number {
 /**
  * `previewReady` is derived from the child's `onReady`, not reset in an effect: child effects run before the parent's,
  * so with a cached module the parent would clear the flag for good. Apply stays disabled until ready (you can't apply
- * what you haven't seen), and also on a boundary error, leaving discard. `onReady` is
+ * what you haven't seen), and also on a boundary error, leaving Cancel. `onReady` is
  * `setReadyFor` itself (stable); an inline arrow would rerun child cleanup/ready on every parent render.
  */
 export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; anchorOk: boolean; run: RunWithFocus }) {
@@ -81,6 +81,11 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
           {t(LAYOUT_NOTICE_KEYS[state.layoutNotice])}
         </p>
       )}
+      {state.applied === null && state.prepared.leftOut > 0 && (
+        <p data-testid="selection-ai-left-out" className="px-3 pt-2 text-xs text-muted-foreground">
+          {t("ai.box.leftOut", { count: state.prepared.leftOut })}
+        </p>
+      )}
       {overlayHost === null ? preview : createPortal(preview, overlayHost)}
       {state.prepared.ignoredKnowledge.length > 0 && <SelectionAiIgnored items={state.prepared.ignoredKnowledge} />}
       <div className="flex flex-wrap justify-end gap-2 border-t border-border px-3 py-2">
@@ -109,14 +114,14 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
                 {t("ai.box.apply")}
               </Button>
             )}
+            {anchorOk && (
+              <Button type="button" variant="outline" size="sm" onClick={() => run(() => session.retry(), "cancel")}>
+                {t("ai.box.regenerate")}
+              </Button>
+            )}
             <Button type="button" variant="ghost" size="sm" onClick={() => run(() => session.close(), "editor")}>
               {t("ai.box.discard")}
             </Button>
-            {anchorOk && (
-              <Button type="button" variant="outline" size="sm" onClick={() => run(() => session.retry(), "cancel")}>
-                {t("ai.box.retry")}
-              </Button>
-            )}
           </>
         )}
       </div>

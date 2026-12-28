@@ -23,7 +23,7 @@ function setup(doc: PartialBlockLike[]): { editor: AnyEditor; original: LayoutBl
 }
 
 function parse(editor: AnyEditor, markdown: string): LayoutBlock[] {
-  const parsed = parseAiResult(editor, markdown, { notes: [], placement: "top" });
+  const parsed = parseAiResult(editor, markdown, { notes: [], placement: "top", replaced: editor.document });
   if ("empty" in parsed || "invalid" in parsed) throw new Error(`parse failed: ${JSON.stringify(parsed)}`);
   return parsed.blocks as LayoutBlock[];
 }
@@ -255,7 +255,7 @@ describe("restoreLayout: re-wrapping columns", () => {
       const out = restoreLayout(original, parse(editor, "A\n\nB\n\nQ"), REWRITE);
       expect(out.rewrapped).toBe(true);
       const anchor = captureAnchor(editor, "note-1", ["r"]);
-      const prepared = { blocks: out.blocks as never[], unboundCount: 0, ignoredKnowledge: [] };
+      const prepared = { blocks: out.blocks as never[], unboundCount: 0, ignoredKnowledge: [], leftOut: 0 };
       const applied = applyAiResult(editor, anchor, prepared);
       if (!applied.ok) throw new Error(applied.reason);
       expect(applied.insertedIds).toEqual(["r"]);
