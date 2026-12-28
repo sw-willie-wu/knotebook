@@ -265,7 +265,12 @@ export async function clickStartOfParagraph(page: Page, target: Locator, timeout
 }
 
 async function clickToParagraphEdge(page: Page, target: Locator, edge: "start" | "end", timeout: number): Promise<void> {
-  const expected = (await target.textContent()) ?? "";
+  // Another person's cursor label is inside the paragraph element but not in the document.
+  const expected = await target.evaluate((el) => {
+    const copy = el.cloneNode(true) as Element;
+    copy.querySelectorAll(".ProseMirror-widget").forEach((widget) => widget.remove());
+    return copy.textContent ?? "";
+  });
   await expect(async () => {
     await target.click();
     await page.keyboard.press(edge === "end" ? "End" : "Home");
