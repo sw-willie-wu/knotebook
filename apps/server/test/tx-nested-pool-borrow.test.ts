@@ -18,10 +18,17 @@ import { UserGate } from "../src/auth/session.js";
 import { buildTestApp, freshDb, openAllConnections } from "./helpers.js";
 import { cookieOf, seedGroup, seedNote, seedRedirect, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 
+function createTestPool(opts: Parameters<typeof createPool>[0]): ReturnType<typeof createPool> {
+  const pool = createPool(opts);
+  // DROP DATABASE … WITH (FORCE) sends 57P01 to leftover connections; without a listener vitest fails the run (as in helpers.ts close()).
+  pool.on("error", () => {});
+  return pool;
+}
+
 describe("PATCH short transactions do not deadlock on a small pool", () => {
   it("max=3, 4 concurrent custom renames -> all 200, redirects all deleted; GET /api/notes works afterwards", async () => {
     const target = await freshDb();
-    const pool = createPool({ databaseUrl: target.url, databasePoolMax: 3, databasePoolConnectionTimeoutMs: 2_000 });
+    const pool = createTestPool({ databaseUrl: target.url, databasePoolMax: 3, databasePoolConnectionTimeoutMs: 2_000 });
     await openAllConnections(pool);
     const db = createDb(pool);
     let arrived = 0;
@@ -90,7 +97,7 @@ describe("deleting a group (delete mode) does not deadlock on a small pool", () 
 
   it("max=3, 4 concurrent delete-alls (four groups of 2 notes) -> all 204, notes deleted; GET /api/notes works afterwards", async () => {
     const target = await freshDb();
-    const pool = createPool({ databaseUrl: target.url, ...POOL_OPTS });
+    const pool = createTestPool({ databaseUrl: target.url, ...POOL_OPTS });
     await openAllConnections(pool);
     const db = createDb(pool);
     const groupOfNote = new Map<string, string>();
@@ -134,7 +141,7 @@ describe("deleting a group (delete mode) does not deadlock on a small pool", () 
 
   it("max=3, 4 concurrent delete-alls on the same group -> exactly one 204, three 404 not_found; the gates opened by the 404 requests are all released; GET /api/notes works afterwards", async () => {
     const target = await freshDb();
-    const pool = createPool({ databaseUrl: target.url, ...POOL_OPTS });
+    const pool = createTestPool({ databaseUrl: target.url, ...POOL_OPTS });
     await openAllConnections(pool);
     const db = createDb(pool);
     const gate = makeGate(db, new Map(), 0);
@@ -168,7 +175,7 @@ describe("deleting a group (delete mode) does not deadlock on a small pool", () 
   // (a `select 1` on the small pool) drains the pool; without the protection the previous cases and this one all fail with 500.
   it("max=3, 1 delete-all plus 3 note creations in that group (sent only while the delete-all holds the lock) -> delete-all 204, creations all 404 group_not_found; fine afterwards", async () => {
     const target = await freshDb();
-    const pool = createPool({ databaseUrl: target.url, ...POOL_OPTS });
+    const pool = createTestPool({ databaseUrl: target.url, ...POOL_OPTS });
     await openAllConnections(pool);
     const db = createDb(pool);
     const gate = makeGate(db, new Map(), 0);
