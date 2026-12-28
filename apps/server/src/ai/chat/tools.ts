@@ -12,6 +12,7 @@ import { UPLOAD_ID } from "../../mcp/tools/read-note-image.js";
 import { noNul } from "../../notes/schemas.js";
 import { SEARCH_MATCHES_PER_NOTE } from "../../notes/search-sql.js";
 import type { ChatToolDef } from "../upstream.js";
+import { chatToolNames, type ChatScope } from "./scope.js";
 import { INVALID_ARGUMENTS_MESSAGE, SECTION_ID_INVALID_MESSAGE } from "./strings.js";
 
 export const CHAT_TOOL_NAMES = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"] as const;
@@ -63,23 +64,27 @@ export function chatToolSchemas(l: ChatToolLimits) {
   } satisfies Record<ChatToolName, z.AnyZodObject>;
 }
 
-export function chatToolDescriptions(l: ChatToolLimits, o: { hasExtractor: boolean }): Record<ChatToolName, string> {
+export function chatToolDescriptions(l: ChatToolLimits, o: { hasExtractor: boolean; limited: boolean }): Record<ChatToolName, string> {
+  const which = o.limited ? "in this conversation's references" : "the user can read";
+  const libraryFiles = o.limited
+    ? ""
+    : " For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`.";
   return {
-    search_notes: `Search the notes the user can read by keywords in titles and body text. Returns up to ${l.searchLimit} notes, each with up to ${SEARCH_MATCHES_PER_NOTE} matching sections (sectionId, heading, a short excerpt). There is no next page: if more notes matched than were sent, search again with more specific keywords.`,
-    list_notes: `List the notes the user can read, most recently updated first, up to ${l.listNotesLimit} per call. Pass \`nextCursor\` back as \`cursor\` for more.`,
+    search_notes: `Search the notes ${which} by keywords in titles and body text. Returns up to ${l.searchLimit} notes, each with up to ${SEARCH_MATCHES_PER_NOTE} matching sections (sectionId, heading, a short excerpt). There is no next page: if more notes matched than were sent, search again with more specific keywords.`,
+    list_notes: `List the notes ${which}, most recently updated first, up to ${l.listNotesLimit} per call. Pass \`nextCursor\` back as \`cursor\` for more.`,
     read_note_outline: `Read a note's outline: its title and its sections' headings, each with a sectionId and its size in characters. Call this before read_note_section. Up to ${MCP_PAGE_MAX} sections per call; while \`truncated\` is true, pass \`nextSectionOffset\` as \`section_offset\`.`,
     read_note_section: READ_NOTE_SECTION_DESCRIPTION,
     list_note_references: o.hasExtractor
       ? "List the references a note cites: other notes (read them with read_note_outline), library files (read their extracted text with read_note_attachment, passing this note's id as `note_id` and the file's `itemId` as `space_item_id`) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more."
       : "List the references a note cites: other notes (read them with read_note_outline), library files (only the name is known; their content can't be read here) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.",
-    read_note_attachment: `Read the text the site extracted from a file, one part (page, slide, sheet or section) at a time, up to ${MCP_SECTION_CHARS} characters per call. For a file attached in a note's body (the /api/uploads/<id> in a file block, or \`attachment.uploadId\` of a search_notes match), pass \`note_id\` and \`upload_id\`. For a library file a note references (\`itemId\` from list_note_references, or \`reference.itemId\` of a search_notes match), pass \`note_id\` and \`space_item_id\`. For a library file in the reference list before the question, pass only \`space_item_id\`. Omit section_id to start at the first part, then follow \`nextSectionId\`; while \`truncated\` is true, pass \`nextOffset\` as \`offset\`.`,
+    read_note_attachment: `Read the text the site extracted from a file, one part (page, slide, sheet or section) at a time, up to ${MCP_SECTION_CHARS} characters per call. For a file attached in a note's body (the /api/uploads/<id> in a file block, or \`attachment.uploadId\` of a search_notes match), pass \`note_id\` and \`upload_id\`.${libraryFiles} For a library file in the reference list before the question, pass only \`space_item_id\`. Omit section_id to start at the first part, then follow \`nextSectionId\`; while \`truncated\` is true, pass \`nextOffset\` as \`offset\`.`,
   };
 }
 
-export function buildChatTools(l: ChatToolLimits, opts: { hasExtractor: boolean }): ChatToolDef[] {
+export function buildChatTools(l: ChatToolLimits, opts: { hasExtractor: boolean; scope: ChatScope | null }): ChatToolDef[] {
   const schemas = chatToolSchemas(l);
-  const descriptions = chatToolDescriptions(l, opts);
-  return CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment" || opts.hasExtractor).map(name => {
+  const descriptions = chatToolDescriptions(l, { hasExtractor: opts.hasExtractor, limited: opts.scope !== null });
+  return chatToolNames(opts).map(name => {
     const parameters = toJsonSchemaCompat(schemas[name]) as Record<string, unknown>;
     // The converter adds a draft-07 `$schema` key that the tool definitions sent to models never carried.
     delete parameters.$schema;

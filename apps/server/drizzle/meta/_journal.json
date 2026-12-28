@@ -498,6 +498,13 @@
       "when": 1798368271256,
       "tag": "0070_upload-limit-mib",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798428636881,
+      "tag": "0071_chat-references-only",
+      "breakpoints": true
     }
   ]
 }

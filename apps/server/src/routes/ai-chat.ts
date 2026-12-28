@@ -7,9 +7,9 @@ import {
   canonicalNotePath,
   SITE_LIMITS,
   type ChatConversationDto,
-  type ChatConversationRenameDto,
   type ChatConversationsDeleteResultDto,
   type ChatConversationSummaryDto,
+  type ChatConversationUpdateDto,
   type ChatEndCode,
   type ChatMessageDto,
   type ChatMessageStatus,
@@ -18,7 +18,7 @@ import {
 } from "@knotebook/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/index.js";
-import { aiConversationReferences, aiConversations, aiMessages, notes, siteSettings, spaceItems } from "../db/schema.js";
+import { aiConversationReferences, aiConversations, aiMessages, notes, siteSettings, spaceItems, users } from "../db/schema.js";
 import { foreignKeyViolationConstraint, isLockTimeout } from "../db/pg-errors.js";
 import { AiKeyDecryptError, decryptApiKey } from "../ai/crypto.js";
 import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
@@ -30,7 +30,8 @@ import { chatQuestionLimits } from "../ai/chat/limits.js";
 import { normalizeConversationTitle, TITLE_MAX } from "../ai/chat/title.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
 import type { RunningChatQuestions } from "../ai/chat/running.js";
-import { buildChatStrings } from "../ai/chat/strings.js";
+import { chatScopeOf, chatToolNames } from "../ai/chat/scope.js";
+import { buildChatStrings, CLOSING_WITHOUT_REFERENCES } from "../ai/chat/strings.js";
 import { buildChatTools } from "../ai/chat/tools.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
 import { sendError } from "../http/errors.js";
@@ -69,7 +70,7 @@ export interface AiChatRouteDeps {
   chatBeforeTakeTestHook?: () => Promise<void>;
 }
 
-const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.string() }).strict();
+const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.string(), references_only: z.boolean().optional() }).strict();
 
 const NO_ROUTE_MESSAGE = "No endpoint matches this method and path.";
 const AI_UNAVAILABLE_MESSAGE = "This AI service is unavailable right now. Contact the site admin.";
@@ -84,8 +85,12 @@ const ANSWERING_LIMIT_MESSAGE = "You already have the most conversations being a
 const CONVERSATION_REFERENCE_NOTE_FK = "ai_conversation_references_target_note_id_notes_id_fk";
 
 const listQuery = z.object({ note: z.string().optional() }).strict();
-const createBody = z.object({ note_id: z.string().uuid().optional() }).strict();
-const renameBody = z.object({ title: z.string() }).strict();
+const createBody = z.object({ note_id: z.string().uuid().optional(), references_only: z.boolean().optional() }).strict();
+const updateBody = z
+  .object({ title: z.string().optional(), references_only: z.boolean().optional() })
+  .strict()
+  .refine(b => b.title !== undefined || b.references_only !== undefined, "Give `title`, `references_only` or both.");
+const preferencesBody = z.object({ references_only_by_default: z.boolean() }).strict();
 const deleteBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(SITE_LIMITS.aiChatConversationsPerUser.max) }).strict();
 const INVALID_TITLE_MESSAGE = `A title must be 1 to ${TITLE_MAX} characters after trimming, on one line, with no NUL or unpaired surrogate.`;
 const referencesBody = z
@@ -153,13 +158,25 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
     // Reading sections needs both; without editing, readNoteSection would throw only after authorizeNoteRead charged contentRead.
     const canRead = deps.mcp.collab !== undefined && deps.mcp.editing !== undefined;
 
-    app.get("/api/ai/chat/status", { preHandler: app.authenticate }, async (): Promise<ChatStatusDto> => {
+    app.get("/api/ai/chat/status", { preHandler: app.authenticate }, async (request): Promise<ChatStatusDto> => {
       const questionMaxChars = deps.siteLimits.get("aiChatQuestionChars");
       const answeringMax = deps.siteLimits.get("aiChatAnsweringPerUser");
       const enabled = await chatEnabled(deps.db);
-      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", questionMaxChars, answeringMax };
+      const [own] = await deps.db.select({ referencesOnly: users.chatReferencesOnly }).from(users).where(eq(users.id, request.user!.id));
+      const common = { questionMaxChars, answeringMax, ...(own?.referencesOnly === true ? { referencesOnlyByDefault: true as const } : {}) };
+      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", ...common };
       const resolved = resolveChatModel(await loadAiSnapshot(deps.db));
-      return resolved.ok ? { enabled, available: true, questionMaxChars, answeringMax } : { enabled, available: false, reason: resolved.reason, questionMaxChars, answeringMax };
+      return resolved.ok ? { enabled, available: true, ...common } : { enabled, available: false, reason: resolved.reason, ...common };
+    });
+
+    app.patch("/api/ai/chat/preferences", { preHandler: app.authenticate }, async (request, reply) => {
+      const parsed = preferencesBody.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      const userId = request.user!.id;
+      if (!deps.limiters.edit.consume(userId)) return sendError(reply, 429, "too_many_requests", TOO_MANY_REQUESTS_MESSAGE);
+      const referencesOnlyByDefault = parsed.data.references_only_by_default;
+      await deps.db.update(users).set({ chatReferencesOnly: referencesOnlyByDefault }).where(eq(users.id, userId));
+      return { referencesOnlyByDefault };
     });
 
     if (!canRead) return;
@@ -218,9 +235,9 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (slot.kind === "limit") return reply.code(409).send({ error: { code: "chat_answering_limit", message: ANSWERING_LIMIT_MESSAGE, answering: await answeringTitles(deps.db, userId, slot.answering) } });
       try {
         // Counted while holding the conversation, so no other question of it can add messages between this count and the insert.
-        const [stored] = await deps.db.select({ n: count() }).from(aiMessages).where(eq(aiMessages.conversationId, conversationId));
+        const [messages] = await deps.db.select({ n: count() }).from(aiMessages).where(eq(aiMessages.conversationId, conversationId));
         // This question adds two messages: the question and its answer.
-        if (stored!.n >= deps.siteLimits.get("aiChatMessagesPerConversation") - 1) {
+        if (messages!.n >= deps.siteLimits.get("aiChatMessagesPerConversation") - 1) {
           return sendError(reply, 409, "conversation_full", "This conversation can't take more questions. Start a new conversation.");
         }
         if (!deps.limiters.aiChat.consume(userId)) {
@@ -228,14 +245,17 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         }
         const text = question;
         const title = truncateCodeUnits(question, TITLE_MAX).text;
-        let userMessageId: string;
+        let stored: { id: string; referencesOnly: boolean };
         try {
-          userMessageId = await deps.db.transaction(tx => insertUserMessageInTx(tx, { conversationId, text, title }));
+          stored = await deps.db.transaction(tx => insertUserMessageInTx(tx, { conversationId, text, title }));
         } catch (err) {
           // Deleted from another tab, or by retention, after the lookup above.
           if (errorSummaryFields(err).code === "23503") return sendError(reply, 404, "not_found", CONVERSATION_NOT_FOUND_MESSAGE);
           throw err;
         }
+        const userMessageId = stored.id;
+        // Settled here for the whole question: a switch pressed from now on counts from the next one.
+        const limited = parsed.data.references_only ?? stored.referencesOnly;
         // Read once: a change saved while this question runs applies from the next question.
         const q = chatQuestionLimits(deps.siteLimits);
         const started = Date.now();
@@ -283,10 +303,12 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
 
         // Set before the first try, so a throw after a failed save neither stores a second answer nor sends a second end.
         let answerTried = false;
+        // A limited question whose references hold nothing to read; stored with the answer, also when an internal error ends it.
+        let withoutReferences = false;
         const saveAnswer = async (a: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[] }): Promise<string | null> => {
           answerTried = true;
           try {
-            return await deps.db.transaction(tx => insertAssistantMessageInTx(tx, a));
+            return await deps.db.transaction(tx => insertAssistantMessageInTx(tx, { ...a, withoutReferences }));
           } catch (err) {
             request.log.error({ userId, conversationId, ...errorSummaryFields(err) }, "AI chat answer could not be saved");
             return null;
@@ -310,14 +332,19 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           const refs = await conversationReferences(deps.db, userId, conversationId);
           const readable = refs.filter(r => r.accessible).map(referenceForModel);
           const inaccessible = refs.length - readable.length;
-          const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars });
+          // Taken from the same rows as the list the model gets, and fixed until the answer ends.
+          const scope = limited ? chatScopeOf(refs) : null;
+          withoutReferences = scope !== null && chatToolNames({ hasExtractor, scope }).length === 0;
+          const stringScope = scope === null ? "all" : withoutReferences ? "nothing" : "limited";
+          const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars, limited: stringScope === "limited" });
           if (block !== null) {
             const sentOf = (kind: NoteReferenceDto["kind"]) => block.sent.filter(r => r.kind === kind).length;
             send(AI_CHAT_SSE_EVENTS.tool, { step: 0, display: { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more } });
           }
+          if (withoutReferences) send(AI_CHAT_SSE_EVENTS.tool, { step: 0, display: { kind: "no_references" } });
 
           // conversationId was loaded above by id and asker; reading a file of its references relies on that and doesn't compare user_id.
-          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId });
+          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId, scope });
           const hook = deps.chatExecutorTestHook;
           const executor: ChatToolExecutor =
             hook === undefined
@@ -332,14 +359,15 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
 
           const result: ChatLoopResult = await runChatLoop({
             upstream: { baseUrl: provider.baseUrl, apiKey, model: model.modelId, hasStoredKey: provider.apiKeyEncrypted !== null },
-            system: buildChatStrings({ hasExtractor }).system,
+            system: buildChatStrings({ hasExtractor, scope: stringScope }).system,
             history,
             user: step0UserMessage(block, question),
             preloadedToolChars: block?.chars ?? 0,
-            tools: buildChatTools(q.tools, { hasExtractor }),
+            tools: buildChatTools(q.tools, { hasExtractor, scope }),
             executor,
             limits: q.loop,
             signal: clientGone.signal,
+            ...(withoutReferences ? { closingMessage: CLOSING_WITHOUT_REFERENCES } : {}),
             chargeStep: () => deps.limiters.aiChat.consume(userId),
             emit: e => (e.type === "delta" ? send(AI_CHAT_SSE_EVENTS.delta, { step: e.step, text: e.text }) : send(AI_CHAT_SSE_EVENTS.tool, { step: e.step, display: e.display })),
           });
@@ -466,7 +494,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const noteId = parsed.data.note_id?.toLowerCase() ?? null;
       let out;
       try {
-        out = await deps.db.transaction(tx => createAiConversationInTx(tx, { userId, limit, lockTimeoutMs, noteId }));
+        out = await deps.db.transaction(tx => createAiConversationInTx(tx, { userId, limit, lockTimeoutMs, noteId, referencesOnly: parsed.data.references_only }));
       } catch (err) {
         if (isLockTimeout(err)) return sendError(reply, 409, "server_busy", SERVER_BUSY_MESSAGE);
         // The note was deleted for good after the readable check; the conversation is rolled back with the reference.
@@ -482,10 +510,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const id = idParam((request.params as { id: string }).id);
       if (id === null) return notFound(reply);
       const userId = request.user!.id;
-      const [conversation] = await deps.db.select({ id: aiConversations.id, title: aiConversations.title }).from(aiConversations).where(and(eq(aiConversations.id, id), eq(aiConversations.userId, userId))).limit(1);
+      const [conversation] = await deps.db.select({ id: aiConversations.id, title: aiConversations.title, referencesOnly: aiConversations.referencesOnly }).from(aiConversations).where(and(eq(aiConversations.id, id), eq(aiConversations.userId, userId))).limit(1);
       if (conversation === undefined) return notFound(reply);
       const rows = await deps.db
-        .select({ id: aiMessages.id, role: aiMessages.role, text: aiMessages.text, status: aiMessages.status, code: aiMessages.code, createdAt: aiMessages.createdAt, sourceNoteIds: aiMessages.sourceNoteIds })
+        .select({ id: aiMessages.id, role: aiMessages.role, text: aiMessages.text, status: aiMessages.status, code: aiMessages.code, createdAt: aiMessages.createdAt, sourceNoteIds: aiMessages.sourceNoteIds, withoutReferences: aiMessages.withoutReferences })
         .from(aiMessages)
         .where(eq(aiMessages.conversationId, id))
         .orderBy(asc(aiMessages.seq));
@@ -507,9 +535,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           createdAt: r.createdAt.toISOString(),
           sources,
           unavailableSources: r.sourceNoteIds.length - sources.length,
+          ...(r.withoutReferences ? { withoutReferences: true as const } : {}),
         };
       });
-      return { id: conversation.id, title: conversation.title, messages } satisfies ChatConversationDto;
+      return { id: conversation.id, title: conversation.title, referencesOnly: conversation.referencesOnly, messages } satisfies ChatConversationDto;
     });
 
     app.post("/api/ai/chat/conversations/delete", { preHandler: app.authenticate }, async (request, reply) => {
@@ -539,21 +568,21 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
     app.patch("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {
       const id = idParam((request.params as { id: string }).id);
       if (id === null) return notFound(reply);
-      const parsed = renameBody.safeParse(request.body);
+      const parsed = updateBody.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
-      const title = normalizeConversationTitle(parsed.data.title);
+      const title = parsed.data.title === undefined ? undefined : normalizeConversationTitle(parsed.data.title);
       if (title === null) return sendError(reply, 400, "invalid_body", INVALID_TITLE_MESSAGE);
       if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
       const userId = request.user!.id;
       if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
-      // No updated_at: renaming isn't activity, and retention and the list order go by it.
-      const [renamed] = await deps.db
+      // No updated_at: neither change is activity, and retention and the list order go by it.
+      const [updated] = await deps.db
         .update(aiConversations)
-        .set({ title })
+        .set({ title, referencesOnly: parsed.data.references_only })
         .where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id)))
-        .returning({ id: aiConversations.id, title: aiConversations.title });
-      if (renamed === undefined) return notFound(reply);
-      return { id: renamed.id, title: renamed.title! } satisfies ChatConversationRenameDto;
+        .returning({ id: aiConversations.id, title: aiConversations.title, referencesOnly: aiConversations.referencesOnly });
+      if (updated === undefined) return notFound(reply);
+      return updated satisfies ChatConversationUpdateDto;
     });
 
     app.delete("/api/ai/chat/conversations/:id", { preHandler: app.authenticate }, async (request, reply) => {

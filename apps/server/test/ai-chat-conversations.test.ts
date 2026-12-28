@@ -327,7 +327,7 @@ describe("renaming a conversation", () => {
   const rename = (s: Scene, u: SeededUser, id: string, payload: unknown) => s.call(u, "PATCH", `/api/ai/chat/conversations/${id}`, payload);
   const rowOf = async (s: Scene, id: string) => (await s.ctx.db.select().from(aiConversations).where(eq(aiConversations.id, id)))[0]!;
 
-  it("stores the trimmed title, answers {id, title}, and leaves updatedAt alone", async () => {
+  it("stores the trimmed title, answers {id, title, referencesOnly}, and leaves updatedAt alone", async () => {
     const s = await chatApp();
     const alice = await seedUser(s.ctx.db);
     const conv = await s.create(alice);
@@ -335,7 +335,7 @@ describe("renaming a conversation", () => {
     await s.setUpdatedAt(conv, stamp);
     const res = await rename(s, alice, conv.toUpperCase(), { title: "  Trip plan  " });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ id: conv, title: "Trip plan" });
+    expect(res.json()).toEqual({ id: conv, title: "Trip plan", referencesOnly: false });
     const row = await rowOf(s, conv);
     expect(row.title).toBe("Trip plan");
     expect(row.updatedAt).toEqual(stamp);

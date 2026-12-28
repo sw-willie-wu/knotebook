@@ -5,7 +5,7 @@
  * semantics live only in `notes/list-query.ts`.
  * ORDER BY on a set operation accepts only output column names, so rank is aliased first.
  */
-import { desc, sql, type SQL } from "drizzle-orm";
+import { and, desc, inArray, sql, type SQL } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { Db } from "../db/index.js";
 import { notes } from "../db/schema.js";
@@ -28,7 +28,7 @@ const updatedAtMsExpr = sql`date_trunc('milliseconds', ${notes.updatedAt})`.mapW
 
 export function buildNoteListQuery(
   db: Db,
-  opts: { userId: string; cursor: NoteListCursor | null; limit: number }
+  opts: { userId: string; cursor: NoteListCursor | null; limit: number; noteIds?: readonly string[] }
 ) {
   // A tuple comparison (an AND of two conditions would drop rows at equal timestamps); the left side needs the sort key's precision.
   const keyset: SQL | undefined =
@@ -37,7 +37,7 @@ export function buildNoteListQuery(
       : sql`(${updatedAtMsExpr}, ${notes.id}) < (${opts.cursor.updatedAt}, ${opts.cursor.id})`;
   const updatedAtMs = updatedAtMsExpr.as("updated_at_ms");
   const { owned, shared, grouped } = visibleNoteBranches(db, opts.userId, {
-    extraWhere: keyset,
+    extraWhere: and(keyset, opts.noteIds === undefined ? undefined : inArray(notes.id, [...opts.noteIds])),
     extra: { updatedAtMs },
   });
   // Row `limit + 1` only decides `nextCursor`.
