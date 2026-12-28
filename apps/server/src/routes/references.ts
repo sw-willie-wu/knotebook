@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { MAX_NOTE_REFERENCES, type AddLinkReferenceResultDto, type SpaceFileUploadResultDto } from "@knotebook/shared";
+import { MAX_NOTE_REFERENCES, MAX_REFERENCE_PREVIEW_NOTES, type AddLinkReferenceResultDto, type SpaceFileUploadResultDto } from "@knotebook/shared";
 import { currentAgentLabel } from "../auth/agent-label.js";
 import { consumeTransferToken } from "../auth/consume-transfer-token.js";
 import type { UserGate } from "../auth/session.js";
@@ -17,12 +17,15 @@ import { createTransferAuth, TRANSFER_OTHER_NOTE_MESSAGE } from "../auth/transfe
 import type { Db } from "../db/index.js";
 import type { ExtractionService } from "../extraction/sweep.js";
 import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
+import { GROUP_NOT_FOUND_MESSAGE } from "../groups/queries.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError } from "../http/errors.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { noNul } from "../notes/schemas.js";
 import { resolveNoteAccess, UUID_RE } from "../notes/service.js";
+import { libraryAccess } from "../references/access.js";
+import { LIBRARY_ADD_FORBIDDEN_MESSAGE, previewReferenceCopies } from "../references/copy-preview.js";
 import { parseLinkInput } from "../references/link-input.js";
 import {
   INVALID_CURSOR_MESSAGE,
@@ -90,6 +93,14 @@ const candidatesQuerySchema = z
   })
   .strict();
 const eventsQuerySchema = z.object({ cursor: z.string().optional() }).strict();
+const previewBodySchema = z
+  .object({
+    noteIds: z.array(z.string().uuid()).min(1).max(MAX_REFERENCE_PREVIEW_NOTES),
+    action: z.enum(["move", "copy"]),
+    groupId: z.string().uuid().optional(),
+  })
+  .strict()
+  .refine(b => b.action === "copy" || b.groupId !== undefined);
 
 const INVALID_BODY = "Invalid request body.";
 const INVALID_QUERY = "Invalid query parameters.";
@@ -187,6 +198,19 @@ export function referencesRoutes(deps: ReferencesRouteDeps) {
         alreadyReferenced: out.value.alreadyReferenced,
       };
       return reply.code(out.value.alreadyReferenced ? 200 : 201).send(result);
+    });
+
+    // A group that isn't visible and one that doesn't exist answer alike, and nothing is read for notes the person can't read.
+    app.post("/api/notes/reference-copy-preview", { preHandler: app.authenticate }, async (request, reply) => {
+      const body = previewBodySchema.safeParse(request.body ?? {});
+      if (!body.success) return sendError(reply, 400, "invalid_body", INVALID_BODY);
+      const userId = request.user!.id;
+      const target = body.data.groupId === undefined ? { kind: "user" as const, id: userId } : { kind: "group" as const, id: body.data.groupId.toLowerCase() };
+      const access = await libraryAccess(deps.db, userId, target);
+      if (access === "not_found") return sendError(reply, 404, "group_not_found", GROUP_NOT_FOUND_MESSAGE);
+      if (access === "forbidden") return sendError(reply, 403, "forbidden", LIBRARY_ADD_FORBIDDEN_MESSAGE);
+      if (!allowRead(request, reply)) return reply;
+      return reply.send(await previewReferenceCopies(deps.db, { userId, noteIds: body.data.noteIds, action: body.data.action, target }));
     });
 
     const transferAuth = createTransferAuth({ db: deps.db, gate: deps.gate, authenticate: app.authenticate, limiters: { bearerMiss: deps.limiters.bearerMiss } });

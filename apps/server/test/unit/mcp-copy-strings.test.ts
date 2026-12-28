@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { UPLOAD_LIMIT } from "../../src/http/rate-limit.js";
 import { copyUploadLimitMessage, copyQuotaVisibleMessage } from "../../src/mcp/tools/copy-note.js";
+import { moveUploadLimitMessage } from "../../src/mcp/tools/move-note-to-group.js";
 
 describe("copy_note string interpolation", () => {
   it("the number in the upload-limit sentence equals the limit passed in (#397: the limiter as read at that moment)", () => {
@@ -21,6 +22,14 @@ describe("copy_note string interpolation", () => {
     expect(copyQuotaVisibleMessage({ kind: "user", id: "u" }, used, G, null)).toBe(
       "Your storage space has no room for this note's files (1.5 GB of 2 GB used), so the note was not copied. " +
         "A site admin can assign a larger storage plan; deleting notes that have files also frees space."
+    );
+  });
+});
+
+describe("move_note_to_group string interpolation", () => {
+  it("the upload-limit sentence names the limit passed in and the window of UPLOAD_LIMIT, and says nothing was moved", () => {
+    expect(moveUploadLimitMessage(12)).toBe(
+      "Copying this note's library files would go over your upload limit (12 files per 10 minutes, copies included), so nothing was moved. Wait a few minutes and try again."
     );
   });
 });
