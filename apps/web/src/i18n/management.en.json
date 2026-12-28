@@ -370,63 +370,63 @@
         },
         "noteMaxBytes": {
           "label": "Note size limit",
-          "description": "Largest size of one note's content. Applies to the next write."
+          "description": "Largest size of one note's content. Lowering it refuses writes over the API and MCP, pastes and AI results that would add to a note over the new size; typing in the editor isn't blocked, and those notes still open and can be shortened. This page goes no higher than 5 MiB, because the server sizes its live-editing connections for this maximum when it starts; NOTE_MAX_BYTES in the server's .env file can set more. Applies to the next write."
         },
         "parseWorkers": {
           "label": "Number of parse workers",
-          "description": "How many workers, at the same time, turn Markdown written over the API or MCP into note content and turn notes into Markdown for reading. Leave empty to size it automatically from this server."
+          "description": "How many workers, at the same time, turn Markdown written over the API or MCP into note content and turn notes into Markdown for reading. Raising it lets more people's reads and writes run at once, but each worker can keep one CPU core busy and needs its own memory, so more workers than cores don't help. Lowering it makes requests wait in line sooner. Leave empty to size it automatically from this server."
         },
         "parseWorkerMemoryMb": {
           "label": "Memory per worker",
-          "description": "Memory each worker may use. A worker that grows past half of this is replaced."
+          "description": "Memory each worker may use. A worker that grows past half of this is replaced. Raising it lets larger notes and denser formatting through, but every worker can take this much; when that is more than the machine has, the whole server can be stopped. When the number of workers is automatic, raising this can mean fewer workers."
         },
         "parseTimeoutMs": {
           "label": "Parse time limit",
-          "description": "Longest time one conversion may run before it is stopped."
+          "description": "Longest time one conversion may run before it is stopped. Raising it lets larger notes and denser formatting through on a slow CPU, but one person's heavy content then holds a worker longer while others wait. One request can take several times this long, so a reverse proxy's read timeout (often 60 seconds) may have to go up too; otherwise the person gets an error for a change that is still saved."
         },
         "parseQueueWaitMs": {
           "label": "Longest wait for a worker",
-          "description": "Longest a request waits for a free worker before getting a busy error. Leave empty to set it automatically from the time limit."
+          "description": "Longest a request waits for a free worker before getting a busy error. Raising it gives fewer busy errors, but people wait longer, and a reverse proxy may give up before the server answers. Lowering it answers sooner, with an error. Leave empty to set it automatically from the time limit."
         },
         "rateTokenRead": {
           "label": "API and MCP reads",
-          "description": "Read requests allowed per person with an API token or MCP."
+          "description": "Read requests allowed per person with an API token or MCP. Raising it lets scripts and AI agents work without pausing, but one of them can then put more load on the server and the database. Lowering it makes them get a too-many-requests error sooner. The web app isn't affected."
         },
         "rateTokenWrite": {
           "label": "API and MCP writes",
-          "description": "Write requests allowed per person with an API token or MCP."
+          "description": "Write requests allowed per person with an API token or MCP. Raising it lets an AI agent make many changes in a row, but a faulty script or a leaked token can also change more before it is stopped. Lowering it makes long jobs pause sooner. The web app isn't affected."
         },
         "rateContentRead": {
           "label": "Note content reads",
-          "description": "Note content reads allowed per person."
+          "description": "Note content reads allowed per person. The API, MCP, AI chat and the web app's reference lists share them. Raising it lets an AI agent or AI chat read more in a row, but a read can take up a parse worker, so other people may wait longer. Lowering it makes agents, and chat questions that read a lot, run into the limit sooner."
         },
         "rateEdit": {
           "label": "Note content writes",
-          "description": "Note content writes allowed per person. Creating a note with content, copying a note, MCP delete and restore, and saving or restoring a version also count against this budget."
+          "description": "Note content writes allowed per person. Creating a note with content, copying a note, MCP delete and restore, and saving or restoring a version also count against this budget; typing in the editor doesn't. Raising it lets agents, and people copying many notes, finish sooner, but each write costs CPU time and can take up a parse worker. Lowering it makes them pause sooner."
         },
         "rateSearch": {
           "label": "Searches",
-          "description": "Full-text searches allowed per person."
+          "description": "Full-text searches allowed per person, in the sidebar, over the API and MCP, and in AI chat together. Raising it lets agents search more, but each search makes the database look through the text of the notes. Lowering it can leave a person's own sidebar search refused while an agent of theirs is searching."
         },
         "rateUpload": {
           "label": "Uploads and copies",
-          "description": "Files uploaded per person. Copying a note counts each attached file it copies; a copy with no attachments doesn't count."
+          "description": "Files uploaded per person. Copying a note counts each attached file it copies; a copy with no attachments doesn't count. Raising it lets people add many files in one go, but one person can use up disk space faster, up to the storage limit of the space. Lowering it makes a large batch stop partway."
         },
         "rateAi": {
           "label": "AI actions",
-          "description": "In-app AI requests allowed per person."
+          "description": "In-app AI requests allowed per person. Raising it lets one person send more in a row, and the cost and load fall on the site's model service. Lowering it makes people wait sooner."
         },
         "rateTransferExport": {
           "label": "Bulk downloads",
-          "description": "How many times each person can download a whole range. Fetching a single note again doesn't count."
+          "description": "How many times each person can download a whole range. Fetching a single note again doesn't count. Raising it lets agents fetch fresh copies more often, but packing takes CPU time and makes other downloads wait. Lowering it makes them work longer from the copy they have."
         },
         "rateTransferWrite": {
           "label": "Bulk write-backs",
-          "description": "Bulk write-back requests allowed per person."
+          "description": "Bulk write-back requests allowed per person, one for each changed file. Raising it lets an agent send back many files quickly, but each one can take up a parse worker, and a faulty agent changes more notes before it is stopped. Lowering it makes sending back many files take longer."
         },
         "rateAiChat": {
           "label": "AI chat",
-          "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer."
+          "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer. It can't be lower than the steps per question."
         },
         "exportConcurrency": {
           "label": "Simultaneous packings",
@@ -434,7 +434,7 @@
         },
         "exportMaxNotes": {
           "label": "Notes per download",
-          "description": "Most notes one download may contain. A larger range is refused; ask for a smaller one."
+          "description": "Most notes one download may contain. A larger range is refused; ask for a smaller one. Raising it lets a large space be downloaded in one go, but packing takes longer, nothing is sent until it is done, and other downloads wait meanwhile. Lowering it means a large space has to be downloaded folder by folder."
         },
         "exportPerUser": {
           "label": "Downloads per person",
@@ -470,23 +470,23 @@
         },
         "sessionTtlSeconds": {
           "label": "Web sign-in lasts",
-          "description": "How long a web sign-in stays valid. Only affects people who sign in afterwards."
+          "description": "How long a web sign-in stays valid. Raising it means signing in less often, but a lost or shared device stays signed in longer. Lowering it means signing in more often. Only affects people who sign in afterwards. At most 9600 hours (400 days), because Chrome keeps a cookie no longer than that."
         },
         "apiTokensPerUser": {
           "label": "Active API tokens per person",
-          "description": "Most active API tokens one person can hold. Lowering it does not revoke existing tokens."
+          "description": "Most active API tokens one person can hold, connected apps included. Raising it lets a person connect more apps and devices, but each token is one more key that can leak, and Settings lists them all on one page. Lowering it does not revoke existing tokens; someone at or over the new number can't add another until they are below it."
         },
         "aiChatMaxSteps": {
           "label": "Steps per question",
-          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 10,000 at 32). The total read stays within the characters read per question."
+          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 30,000 at 100). Fewer steps mean the model answers from less reading. The total read stays within the characters read per question. When raising this, also raise the reads per question (at the default 24, a model that reads one item per step stops reading after 24 steps) and the time per question. It can't be higher than the AI chat rate limit."
         },
         "aiChatTimeoutMs": {
           "label": "Time per question",
-          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer holds the connection and the person's one question for longer; shorter leaves questions that read a lot without an answer."
+          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer suits slow models and long answers, but the question holds its connection, the model service and one of the person's places for answering for longer; shorter leaves questions that read a lot without an answer."
         },
         "aiChatIdleMs": {
           "label": "Idle limit per step",
-          "description": "How long the model may send nothing before the question stops. Longer lets models that start slowly, or think for a long time without sending anything, get through, but a stuck connection takes longer to end; shorter can stop a step with a large input before the model sends anything, because the model reads the whole input first; it can't be longer than the time per question."
+          "description": "How long the model may send nothing before the question stops. Longer lets models that start slowly, or think for a long time without sending anything, get through, but a stuck connection takes longer to end; shorter can stop a step with a large input before the model sends anything, because the model reads the whole input first; it can't be longer than the time per question. At most 300 seconds, because the server's connection to the model service gives up after that long without data."
         },
         "aiChatQuestionChars": {
           "label": "Question length",
@@ -494,7 +494,7 @@
         },
         "aiChatStepTextChars": {
           "label": "Text per step",
-          "description": "The most characters the model writes in one step; past this the question stops, so lower cuts long drafts short. What it writes must also fit in the model's context: 40,000 characters are about 35,000 tokens in Chinese and 12,000 in English, and when less context is left the model service may cut the answer first."
+          "description": "The most characters the model writes in one step; past this the question stops, so lower cuts long drafts short. At most 40,000, because the database stores no more of an answer. What it writes must also fit in the model's context: 40,000 characters are about 35,000 tokens in Chinese and 12,000 in English, and when less context is left the model service may cut the answer first."
         },
         "aiChatResponseBytes": {
           "label": "Response size per step",
@@ -502,7 +502,7 @@
         },
         "aiChatHistoryChars": {
           "label": "History sent with a question",
-          "description": "How many characters of earlier questions and answers in the conversation go with each new question; more keeps more context. The model's context must hold them: 12,000 characters are about 10,500 tokens in Chinese and 3,600 in English, and 200,000 are about 175,000 and 60,000."
+          "description": "How many characters of earlier questions and answers in the conversation go with each new question. More keeps more context, but every step sends all of it again, which takes longer and costs more; less makes the model forget sooner. The model's context must hold them: 12,000 characters are about 10,500 tokens in Chinese and 3,600 in English, 200,000 are about 175,000 and 60,000, and 1,000,000 are about 875,000 and 300,000."
         },
         "aiChatAnsweringPerUser": {
           "label": "Conversations answering at once per person",
@@ -514,7 +514,7 @@
         },
         "aiChatToolResultChars": {
           "label": "Characters read per question",
-          "description": "Total characters of read results sent to the model in one question, including the conversation's reference list; more reads more notes but is slower. The model's context must hold them: the default 40,000 characters are about 35,000 tokens for Chinese notes and 12,000 for English, and 200,000 are about 175,000 and 60,000."
+          "description": "Total characters of read results sent to the model in one question, including the conversation's reference list. More reads more notes but is slower and costs more, because every step sends what was read so far again; less makes the model answer from fewer notes. One read brings at most 4,000 characters of note text, so also raise the reads per question: the default 24 bring about 96,000, the most, 120, about 480,000. The model's context must hold them: the default 40,000 characters are about 35,000 tokens for Chinese notes and 12,000 for English, 200,000 are about 175,000 and 60,000, and 1,000,000 are about 875,000 and 300,000."
         },
         "aiChatListChars": {
           "label": "Characters per list",
@@ -611,8 +611,9 @@
         "parseWorkerMemoryMb": "Lowering this may reject densely formatted content (measured at 640–768 MiB) and deeply nested formatting, and reading large notes can fail for lack of memory. Workers are also replaced more often, which can slow processing.",
         "parseQueueWaitMs": "If this is shorter than 4 × the parse time limit + 5 seconds, a request queued behind a slow job can get a busy error first."
       },
-      "media": {
+      "recommended": {
         "hint": "Default {{default}} · Recommended {{min}}–{{max}}",
+        "hintWindow": "Default {{default}} · Recommended {{min}}–{{max}} · per {{window}}",
         "current": "That is {{size}}",
         "tooSmall": "Enter a whole number of at least {{min}}.",
         "tooLarge": "That is more than this setting can hold.",
@@ -621,7 +622,12 @@
           "disk": "Disk use: every file is stored in full in the uploads volume and counts against the space's storage limit.",
           "proxy": "A reverse proxy in front of the server may cap the request body size and the time a request may take; raise both or large uploads will be cut off.",
           "restart": "After a dropped connection, the upload has to start again from the beginning.",
-          "temp": "While a file is being received it also takes temporary disk space, up to the full file size per upload in progress."
+          "temp": "While a file is being received it also takes temporary disk space, up to the full file size per upload in progress.",
+          "load": "Load: one person, or a script with their token, can put much more work on the database and the server, and other people may wait longer.",
+          "runaway": "Faulty scripts and leaked tokens: this limit is what stops them. The higher it is, the more they do first.",
+          "modelCost": "Model cost: this limit is what caps how much of the model service one person can use.",
+          "packing": "Waiting time: nothing is sent until packing is done, and 3000 notes can already take over a minute. A reverse proxy's read timeout must be longer than that, and other downloads can reach the longest queue wait.",
+          "archive": "Disk use: the whole archive stays in the server's temporary directory until it is sent, and the database keeps a record of every downloaded note for up to 30 days after it was last used."
         }
       },
       "machine_one": "This server: {{count}} CPU, {{memory}} GiB memory ({{source}})",

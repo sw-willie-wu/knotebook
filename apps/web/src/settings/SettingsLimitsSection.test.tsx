@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { SITE_LIMIT_KEYS, type SiteLimitChangeDto, type SiteLimitsDto } from "@knotebook/shared";
+import { SITE_LIMIT_KEYS, siteLimitDef, type SiteLimitChangeDto, type SiteLimitItemDto, type SiteLimitKey, type SiteLimitsDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { SITE_LIMITS_QUERY_KEY } from "@/api/siteLimits";
 import { siteLimitsDto } from "@/test/site-limits-fixtures";
 import { categoryKeys, PAGE_CATEGORIES, SettingsLimitsSection } from "./SettingsLimitsSection";
 import { EXTRACTION_LIMIT_CATEGORY } from "./SettingsPluginsSection";
+import { RECOMMENDED } from "./SiteLimitRow";
 
 const URL_ = "/api/admin/limits";
 const GiB = 1024 ** 3;
@@ -135,7 +136,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(field("Response size per step")).toHaveValue("16");
     expect(row("Response size per step").getByText("MiB")).toBeInTheDocument();
     expect(row("Response size per step").getByText("Default 16 MiB · Range 4–64 MiB")).toBeInTheDocument();
-    expect(row("AI chat").getByText("Default 120 steps · Range 32–600 steps · per 10 minutes")).toBeInTheDocument();
+    expect(row("AI chat").getByText("Default 120 steps · Recommended 32–1200 steps · per 10 minutes")).toBeInTheDocument();
     for (const [label, unit] of [
       ["Question length", "chars"],
       ["Text per step", "chars"],
@@ -160,13 +161,13 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     setup({ data: dto() });
     await screen.findByLabelText("筆記大小上限", { selector: "input" });
     const zhRow = (name: string) => within(screen.getByRole("group", { name }));
-    expect(zhRow("每題步數").getByText("預設 16 步 · 範圍 2–32 步")).toBeInTheDocument();
-    expect(zhRow("AI 對話").getByText("預設 120 步 · 範圍 32–600 步 · 每 10 分鐘")).toBeInTheDocument();
+    expect(zhRow("每題步數").getByText("預設 16 步 · 範圍 2–100 步")).toBeInTheDocument();
+    expect(zhRow("AI 對話").getByText("預設 120 步 · 建議 32–1200 步 · 每 10 分鐘")).toBeInTheDocument();
     expect(zhRow("每題讀取次數").getByText("預設 24 次 · 範圍 2–120 次")).toBeInTheDocument();
     expect(zhRow("題目長度").getByText("預設 4000 字 · 範圍 1000–8000 字")).toBeInTheDocument();
     expect(zhRow("每次搜尋的篇數").getByText("預設 10 篇 · 範圍 1–50 篇")).toBeInTheDocument();
     expect(zhRow("每人同時回答的對話數").getByText("預設 3 條 · 範圍 1–5 條")).toBeInTheDocument();
-    expect(zhRow("每人對話數").getByText("預設 200 條 · 範圍 10–500 條")).toBeInTheDocument();
+    expect(zhRow("每人對話數").getByText("預設 200 條 · 範圍 10–2000 條")).toBeInTheDocument();
     expect(zhRow("每條對話的訊息數").getByText("預設 200 則 · 範圍 20–200 則")).toBeInTheDocument();
     expect(zhRow("每條對話的參考資料").getByText("預設 200 項 · 範圍 10–200 項")).toBeInTheDocument();
   });
@@ -185,15 +186,34 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(block("Rate limits").queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("every row shows its default and range; rate-limit rows add the window (per minute / per 10 minutes / per hour)", async () => {
+  it.each([
+    { section: "Rate limits", other: "AI chat: model calls", name: "AI chat", value: "32" },
+    { section: "AI chat: model calls", other: "Rate limits", name: "Steps per question", value: "100" },
+  ])("server returns 409 limit_relation_chat_rate -> the sentence shows once, at the top of the saved section: $section", async ({ section, other, name, value }) => {
+    setup({
+      data: dto(),
+      patch: () => res(409, { error: { code: "limit_relation_chat_rate", message: "relation" } }),
+    });
+    await loaded();
+    fireEvent.change(field(name), { target: { value } });
+    fireEvent.click(block(section).getByRole("button", { name: "Save" }));
+    const alert = await block(section).findByRole("alert");
+    expect(alert.textContent).toBe(
+      "The AI chat rate limit can't be lower than the steps per question. The two are in different sections: save the rate limit first when raising both, and the steps first when lowering both.",
+    );
+    expect(row(name).queryByRole("alert")).not.toBeInTheDocument();
+    expect(block(other).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("every row shows its default and its range, or its recommended range; rate-limit rows add the window (per minute / per 10 minutes / per hour)", async () => {
     setup({ data: dto() });
     await loaded();
     expect(row("Note size limit").getByText("Default 5 MiB · Range 1–5 MiB")).toBeInTheDocument();
-    expect(row("Parse time limit").getByText("Default 10 seconds · Range 4–10 seconds")).toBeInTheDocument();
-    expect(row("Number of parse workers").getByText("Default auto · Range 1–4 workers")).toBeInTheDocument();
-    expect(row("API and MCP reads").getByText("Default 300 times · Range 30–300 times · per minute")).toBeInTheDocument();
-    expect(row("API and MCP writes").getByText("Default 60 times · Range 6–60 times · per 10 minutes")).toBeInTheDocument();
-    expect(row("Bulk downloads").getByText("Default 10 times · Range 1–10 times · per hour")).toBeInTheDocument();
+    expect(row("Parse time limit").getByText("Default 10 seconds · Range 4–600 seconds")).toBeInTheDocument();
+    expect(row("Number of parse workers").getByText("Default auto · Range 1–32 workers")).toBeInTheDocument();
+    expect(row("API and MCP reads").getByText("Default 300 times · Recommended 30–3000 times · per minute")).toBeInTheDocument();
+    expect(row("API and MCP writes").getByText("Default 60 times · Recommended 6–600 times · per 10 minutes")).toBeInTheDocument();
+    expect(row("Bulk downloads").getByText("Default 10 times · Recommended 1–100 times · per hour")).toBeInTheDocument();
   });
 
   describe.each([
@@ -256,13 +276,169 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     });
   });
 
+  describe.each([
+    {
+      key: "rateTokenRead",
+      name: "API and MCP reads",
+      zhName: "API／MCP 讀取次數",
+      section: "Rate limits",
+      hint: "Default 300 times · Recommended 30–3000 times · per minute",
+      zhHint: "預設 300 次 · 建議 30–3000 次 · 每 1 分鐘",
+      recommendedMax: 3_000,
+      riskTitle: "Above 3000 times, check these first:",
+      belowMin: "29",
+      min: "30",
+      max: 1_000_000,
+      maxPrinted: /1[ ,]?000[ ,]?000/,
+    },
+    {
+      key: "rateAiChat",
+      name: "AI chat",
+      zhName: "AI 對話",
+      section: "Rate limits",
+      hint: "Default 120 steps · Recommended 32–1200 steps · per 10 minutes",
+      zhHint: "預設 120 步 · 建議 32–1200 步 · 每 10 分鐘",
+      recommendedMax: 1_200,
+      riskTitle: "Above 1200 steps, check these first:",
+      belowMin: "31",
+      min: "32",
+      max: 1_000_000,
+      maxPrinted: /1[ ,]?000[ ,]?000/,
+    },
+    {
+      key: "exportMaxNotes",
+      name: "Notes per download",
+      zhName: "每包篇數上限",
+      section: "Bulk transfer",
+      hint: "Default 3000 notes · Recommended 100–10000 notes",
+      zhHint: "預設 3000 篇 · 建議 100–10000 篇",
+      recommendedMax: 10_000,
+      riskTitle: "Above 10000 notes, check these first:",
+      belowMin: "99",
+      min: "100",
+      max: 100_000,
+      maxPrinted: /100[ ,]?000/,
+    },
+  ] as const)("count row with a recommended range: $name", ({ key, name, zhName, section, hint, zhHint, recommendedMax, riskTitle, belowMin, min, max, maxPrinted }) => {
+    const saved = (value: number) => dto({ [key]: { value, source: "admin", stored: value } });
+    const save = () => fireEvent.click(block(section).getByRole("button", { name: "Save" }));
+    const describedByIds = () => (field(name).getAttribute("aria-describedby") ?? "").split(" ");
+
+    it("the hint gives the recommended range in both languages", async () => {
+      setup({ data: dto() });
+      await loaded();
+      expect(row(name).getByText(hint)).toBeInTheDocument();
+      await i18n.changeLanguage("zh-TW");
+      expect(await within(screen.getByRole("group", { name: zhName })).findByText(zhHint)).toBeInTheDocument();
+    });
+
+    it("no risks at the recommended maximum, risks one above it, and the input is described by them only then", async () => {
+      setup({ data: dto() });
+      await loaded();
+      fireEvent.change(field(name), { target: { value: String(recommendedMax) } });
+      expect(row(name).queryByText(riskTitle)).not.toBeInTheDocument();
+      expect(row(name).queryByRole("list")).not.toBeInTheDocument();
+      for (const id of describedByIds()) expect(document.getElementById(id), id).not.toBeNull();
+      fireEvent.change(field(name), { target: { value: String(recommendedMax + 1) } });
+      expect(row(name).getByText(riskTitle)).toBeInTheDocument();
+      expect(row(name).getAllByRole("listitem").length).toBeGreaterThan(0);
+      expect(field(name)).toHaveAccessibleDescription(new RegExp(riskTitle));
+      for (const id of describedByIds()) expect(document.getElementById(id), id).not.toBeNull();
+      expect(row(name).queryByText(/^That is/)).not.toBeInTheDocument();
+    });
+
+    it("while the draft isn't a valid value, the warning stays that of the saved value", async () => {
+      setup({ data: saved(recommendedMax + 1) });
+      await loaded();
+      for (const draft of ["", "1.5", belowMin, String(max + 1)]) {
+        fireEvent.change(field(name), { target: { value: draft } });
+        expect(row(name).getByText(riskTitle), draft).toBeInTheDocument();
+      }
+      fireEvent.change(field(name), { target: { value: min } });
+      expect(row(name).queryByText(riskTitle)).not.toBeInTheDocument();
+    });
+
+    it("an invalid draft over a saved value within the recommended range shows no warning", async () => {
+      setup({ data: dto() });
+      await loaded();
+      fireEvent.change(field(name), { target: { value: String(max + 1) } });
+      expect(row(name).queryByText(riskTitle)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [belowMin, `Enter a whole number of at least ${min}.`],
+      [String(max + 1), "That is more than this setting can hold."],
+    ])("draft %s is refused with its own message, and the row never prints the maximum", async (draft, message) => {
+      const { patches } = setup({ data: dto() });
+      await loaded();
+      fireEvent.change(field(name), { target: { value: draft } });
+      save();
+      expect((await row(name).findByRole("alert")).textContent).toBe(message);
+      expect(screen.getByRole("group", { name }).textContent).not.toMatch(maxPrinted);
+      await tick();
+      expect(patches()).toEqual([]);
+    });
+
+    it("the maximum itself is saved as typed", async () => {
+      const { patches } = setup({ data: dto() });
+      await loaded();
+      fireEvent.change(field(name), { target: { value: String(max) } });
+      expect(screen.getByRole("group", { name }).textContent).not.toMatch(maxPrinted);
+      save();
+      await waitFor(() => expect(patches()).toEqual([{ set: { [key]: max } }]));
+    });
+  });
+
+  it("each count row with a recommended range has its own range and its own risks", async () => {
+    const LOAD = /^Load: /;
+    const RUNAWAY = /^Faulty scripts and leaked tokens: /;
+    const rows: [SiteLimitKey, string, number, RegExp[]][] = [
+      ["rateTokenRead", "30–3000 times", 3_000, [LOAD, RUNAWAY]],
+      ["rateTokenWrite", "6–600 times", 600, [LOAD, RUNAWAY]],
+      ["rateContentRead", "12–1200 times", 1_200, [LOAD, RUNAWAY]],
+      ["rateEdit", "3–300 times", 300, [LOAD, RUNAWAY]],
+      ["rateSearch", "6–600 times", 600, [LOAD, RUNAWAY]],
+      ["rateUpload", "12–1200 times", 1_200, [/^Disk use: every file is stored/, RUNAWAY]],
+      ["rateAi", "3–300 times", 300, [/^Model cost: /]],
+      ["rateTransferExport", "1–100 times", 100, [LOAD, RUNAWAY]],
+      ["rateTransferWrite", "3–300 times", 300, [LOAD, RUNAWAY]],
+      ["rateAiChat", "32–1200 steps", 1_200, [/^Model cost: /]],
+      ["exportMaxNotes", "100–10000 notes", 10_000, [/^Waiting time: /, /^Disk use: the whole archive/]],
+    ];
+    const patch: Partial<Record<SiteLimitKey, Partial<SiteLimitItemDto>>> = {};
+    for (const [key, , max] of rows) patch[key] = { value: max + 1, source: "admin", stored: max + 1 };
+    setup({ data: dto(patch) });
+    await loaded();
+    for (const [key, range, , risks] of rows) {
+      const group = row(i18n.t(`admin.limits.items.${key}.label`));
+      expect(group.getByText(/^Default /), key).toHaveTextContent(`· Recommended ${range}`);
+      const texts = group.getAllByRole("listitem").map((li) => li.textContent ?? "");
+      expect(texts, key).toHaveLength(risks.length);
+      risks.forEach((risk, index) => expect(texts[index], key).toMatch(risk));
+    }
+    expect(Object.keys(RECOMMENDED).sort()).toEqual(["uploadMaxMib", "uploadMediaMaxMib", ...rows.map(([key]) => key)].sort());
+  });
+
+  it("every recommended range lies inside the registry range, below its maximum, and contains the default", () => {
+    const entries = Object.entries(RECOMMENDED);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const [key, { min, max }] of entries) {
+      const def = siteLimitDef(key as SiteLimitKey);
+      expect(min, key).toBeGreaterThanOrEqual(def.min);
+      expect(max, key).toBeGreaterThan(min);
+      expect(max, key).toBeLessThanOrEqual(def.max);
+      expect(def.default, key).toBeGreaterThanOrEqual(min);
+      expect(def.default, key).toBeLessThanOrEqual(max);
+    }
+  });
+
   it("Chinese: the default / range text and the \"every N minutes\" wording", async () => {
     await i18n.changeLanguage("zh-TW");
     setup({ data: dto() });
     await screen.findByLabelText("筆記大小上限", { selector: "input" });
     expect(within(screen.getByRole("group", { name: "筆記大小上限" })).getByText("預設 5 MiB · 範圍 1–5 MiB")).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "API／MCP 寫入次數" })).getByText("預設 60 次 · 範圍 6–60 次 · 每 10 分鐘")).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "解析 worker 數" })).getByText("預設 自動 · 範圍 1–4 個")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "API／MCP 寫入次數" })).getByText("預設 60 次 · 建議 6–600 次 · 每 10 分鐘")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "解析 worker 數" })).getByText("預設 自動 · 範圍 1–32 個")).toBeInTheDocument();
   });
 
   it("env item: the input is disabled with the .env note; a value in range but not aligned is shown as bytes as-is, not marked out of range", async () => {
@@ -302,13 +478,12 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(row("Note size limit").getByText("Outside the range this page can set.")).toBeInTheDocument();
   });
 
-  it("env worker count 8 (env may give it, beyond the admin page's range) -> shows 8, unit is workers, marked out of range", async () => {
-    setup({ data: dto({ parseWorkers: { value: 8, source: "env", locked: true } }) });
+  it("env worker memory 256 MiB (env may give it, below the admin page's range) -> shows 256, unit is MiB, marked out of range", async () => {
+    setup({ data: dto({ parseWorkerMemoryMb: { value: 256, source: "env", locked: true } }) });
     await loaded();
-    expect(field("Number of parse workers")).toHaveValue("8");
-    expect(row("Number of parse workers").getByText("workers")).toBeInTheDocument();
-    expect(row("Number of parse workers").queryByText("times")).not.toBeInTheDocument();
-    expect(row("Number of parse workers").getByText("Outside the range this page can set.")).toBeInTheDocument();
+    expect(field("Memory per worker")).toHaveValue("256");
+    expect(row("Memory per worker").getByText("MiB")).toBeInTheDocument();
+    expect(row("Memory per worker").getByText("Outside the range this page can set.")).toBeInTheDocument();
   });
 
   it("units are singular/plural: when the value is 1 the label beside the box is singular", async () => {

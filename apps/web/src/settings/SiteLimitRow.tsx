@@ -10,12 +10,24 @@ import "@/i18n/management-strings";
 /** Keys with a "consequences of lowering" note (copy at `admin.limits.consequences.<key>`). */
 const CONSEQUENCE_KEYS: ReadonlySet<SiteLimitKey> = new Set(["parseTimeoutMs", "parseWorkerMemoryMb", "parseQueueWaitMs"]);
 
-/** The upload limits' recommended range in MiB. Above it the admin page warns about what a very large upload costs; the registry maximum is never shown. */
-export const RECOMMENDED_UPLOAD_MIB: Partial<Record<SiteLimitKey, { min: number; max: number }>> = {
-  uploadMaxMib: { min: 10, max: 1024 },
-  uploadMediaMaxMib: { min: 100, max: 1024 },
+type Risk = "disk" | "proxy" | "restart" | "temp" | "load" | "runaway" | "modelCost" | "packing" | "archive";
+
+/** In API units. These rows never show the registry maximum: it is far above any value worth aiming for. */
+export const RECOMMENDED: Partial<Record<SiteLimitKey, { min: number; max: number; risks: readonly Risk[] }>> = {
+  uploadMaxMib: { min: 10, max: 1_024, risks: ["disk", "proxy", "restart", "temp"] },
+  uploadMediaMaxMib: { min: 100, max: 1_024, risks: ["disk", "proxy", "restart", "temp"] },
+  rateTokenRead: { min: 30, max: 3_000, risks: ["load", "runaway"] },
+  rateTokenWrite: { min: 6, max: 600, risks: ["load", "runaway"] },
+  rateContentRead: { min: 12, max: 1_200, risks: ["load", "runaway"] },
+  rateEdit: { min: 3, max: 300, risks: ["load", "runaway"] },
+  rateSearch: { min: 6, max: 600, risks: ["load", "runaway"] },
+  rateUpload: { min: 12, max: 1_200, risks: ["disk", "runaway"] },
+  rateAi: { min: 3, max: 300, risks: ["modelCost"] },
+  rateTransferExport: { min: 1, max: 100, risks: ["load", "runaway"] },
+  rateTransferWrite: { min: 3, max: 300, risks: ["load", "runaway"] },
+  rateAiChat: { min: 32, max: 1_200, risks: ["modelCost"] },
+  exportMaxNotes: { min: 100, max: 10_000, risks: ["packing", "archive"] },
 };
-const UPLOAD_RISK_KEYS = ["disk", "proxy", "restart", "temp"] as const;
 
 /** Change-log entries may carry keys that are no longer in the registry. */
 export function isSiteLimitKey(key: string): key is SiteLimitKey {
@@ -67,6 +79,12 @@ export function limitValueText(t: TFunction, key: SiteLimitKey, apiValue: number
   return `${n} ${inputUnitLabel(t, key, n)}`;
 }
 
+export function recommendedValueText(t: TFunction, key: SiteLimitKey, apiValue: number, withUnit = true): string {
+  // Always with its unit: a range can start in MiB and end in GiB.
+  if (siteLimitDef(key).unit === "mib") return formatMib(apiValue);
+  return withUnit ? limitValueText(t, key, apiValue) : String(apiValue);
+}
+
 function outOfPageRange(key: SiteLimitKey, apiValue: number): boolean {
   const def = siteLimitDef(key);
   return apiValue < def.min || apiValue > def.max;
@@ -99,9 +117,15 @@ function windowText(t: TFunction, windowMs: number): string {
 
 function hintText(t: TFunction, key: SiteLimitKey): string {
   const def = siteLimitDef(key);
-  const recommended = RECOMMENDED_UPLOAD_MIB[key];
+  const recommended = RECOMMENDED[key];
   if (recommended !== undefined) {
-    return t("admin.limits.media.hint", { default: formatMib(def.default as number), min: formatMib(recommended.min), max: formatMib(recommended.max) });
+    const values = {
+      default: recommendedValueText(t, key, def.default as number),
+      min: recommendedValueText(t, key, recommended.min, false),
+      max: recommendedValueText(t, key, recommended.max),
+    };
+    if (def.windowMs !== undefined) return t("admin.limits.recommended.hintWindow", { ...values, window: windowText(t, def.windowMs) });
+    return t("admin.limits.recommended.hint", values);
   }
   const values = {
     default: def.default === "auto" ? t("admin.limits.defaultAuto") : limitValueText(t, key, def.default),
@@ -131,7 +155,7 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
   const autoId = `${baseId}-auto`;
   const descriptionId = `${baseId}-description`;
   const consequenceId = `${baseId}-consequence`;
-  const uploadSizeId = `${baseId}-upload-size`;
+  const recommendedId = `${baseId}-recommended`;
   const { key } = item;
   const def = siteLimitDef(key);
   const autoCapable = def.default === "auto";
@@ -163,12 +187,14 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
   }
 
   // The draft when it parses, else the saved value, so the size and the warning follow typing.
-  const recommended = RECOMMENDED_UPLOAD_MIB[key];
-  let uploadMib = item.value;
+  const recommended = RECOMMENDED[key];
+  let current = item.value;
   if (recommended !== undefined && !locked) {
     const parsed = fromInput(key, draft);
-    if (parsed.ok) uploadMib = parsed.value;
+    if (parsed.ok) current = parsed.value;
   }
+  const aboveRecommended = recommended !== undefined && current > recommended.max;
+  const showSize = recommended !== undefined && def.unit === "mib";
 
   const noteId = (index: number) => `${baseId}-note-${index}`;
   const describedBy = [
@@ -176,7 +202,7 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
     hintId,
     ...(CONSEQUENCE_KEYS.has(key) ? [consequenceId] : []),
     ...(autoLabel !== null ? [autoId] : []),
-    ...(recommended !== undefined ? [uploadSizeId] : []),
+    ...(showSize || aboveRecommended ? [recommendedId] : []),
     ...notes.map((_, index) => noteId(index)),
     ...(error ? [errorId] : []),
   ].join(" ");
@@ -213,15 +239,15 @@ export function SiteLimitRow({ item, draft, onDraft, onReset, disabled, error }:
           {t(`admin.limits.consequences.${key}`)}
         </p>
       )}
-      {recommended !== undefined && (
-        <div id={uploadSizeId} className="space-y-1 text-xs text-muted-foreground">
-          <p>{t("admin.limits.media.current", { size: formatMib(uploadMib) })}</p>
-          {uploadMib > recommended.max && (
+      {(showSize || aboveRecommended) && (
+        <div id={recommendedId} className="space-y-1 text-xs text-muted-foreground">
+          {showSize && <p>{t("admin.limits.recommended.current", { size: formatMib(current) })}</p>}
+          {aboveRecommended && (
             <>
-              <p className="font-medium text-foreground">{t("admin.limits.media.riskTitle", { size: formatMib(recommended.max) })}</p>
+              <p className="font-medium text-foreground">{t("admin.limits.recommended.riskTitle", { size: recommendedValueText(t, key, recommended.max) })}</p>
               <ul className="list-disc space-y-0.5 pl-5">
-                {UPLOAD_RISK_KEYS.map((risk) => (
-                  <li key={risk}>{t(`admin.limits.media.risk.${risk}`)}</li>
+                {recommended.risks.map((risk) => (
+                  <li key={risk}>{t(`admin.limits.recommended.risk.${risk}`)}</li>
                 ))}
               </ul>
             </>

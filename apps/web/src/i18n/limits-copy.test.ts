@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SITE_LIMIT_KEYS, SITE_LIMITS } from "@knotebook/shared";
+import { SITE_LIMIT_KEYS, SITE_LIMITS, type SiteLimitKey } from "@knotebook/shared";
 import enRaw from "./en.json?raw";
 import zhTWRaw from "./zh-TW.json?raw";
 import managementEn from "./management.en.json";
@@ -79,6 +79,15 @@ describe("main file", () => {
     expect(get(JSON.parse(enRaw), "errors.limit_relation")).toBe("The idle limit for a step can't be longer than the time per question.");
     expect(get(JSON.parse(zhTWRaw), "errors.limit_relation")).toBe("每步閒置時限不能比每題總時間長。");
   });
+
+  it("errors.limit_relation_chat_rate verbatim", () => {
+    expect(get(JSON.parse(enRaw), "errors.limit_relation_chat_rate")).toBe(
+      "The AI chat rate limit can't be lower than the steps per question. The two are in different sections: save the rate limit first when raising both, and the steps first when lowering both.",
+    );
+    expect(get(JSON.parse(zhTWRaw), "errors.limit_relation_chat_rate")).toBe(
+      "「AI 對話」速率限制不能低於「每題步數」。這兩項在不同區塊：一起調高時先存速率限制，一起調低時先存每題步數。",
+    );
+  });
 });
 
 const LABELS: Record<string, [string, string]> = {
@@ -135,7 +144,7 @@ const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
   uploadMediaMaxMib: ["audio", "音訊"],
   noteMaxBytes: ["note's", "單篇"],
   parseWorkers: ["same time", "Markdown"],
-  parseWorkerMemoryMb: ["Memory each worker", "記憶體"],
+  parseWorkerMemoryMb: ["Memory each worker", "每個 worker 可用的記憶體"],
   parseTimeoutMs: ["conversion may run", "轉換"],
   parseQueueWaitMs: ["free worker", "空閒"],
   rateTokenRead: ["Read requests", "MCP 讀取"],
@@ -216,24 +225,66 @@ describe("names and descriptions pinned per entry", () => {
     );
   });
 
-  it.each(["uploadMaxMib", "extractFileMaxBytes"])("%s: the description says what raising and lowering it do", key => {
+  const BOTH_WAYS: SiteLimitKey[] = [
+    "uploadMaxMib",
+    "extractFileMaxBytes",
+    "parseWorkers",
+    "parseQueueWaitMs",
+    "rateTokenRead",
+    "rateTokenWrite",
+    "rateContentRead",
+    "rateEdit",
+    "rateSearch",
+    "rateUpload",
+    "rateAi",
+    "rateTransferExport",
+    "rateTransferWrite",
+    "exportMaxNotes",
+    "sessionTtlSeconds",
+    "apiTokensPerUser",
+  ];
+  it.each(BOTH_WAYS)("%s: the description says what raising and lowering it do", (key) => {
     const path = `admin.limits.items.${key}.description`;
     for (const word of ["Raising", "Lowering"]) expect(get(managementEn, path)).toContain(word);
     for (const word of ["調高", "調低"]) expect(get(managementZhTW, path)).toContain(word);
   });
 
-  it("upload limit rows copy: every key exists in both languages", () => {
+  // The other direction is said in different words, or in the row's "consequences" note.
+  it.each<[SiteLimitKey, string[], string[]]>([
+    ["noteMaxBytes", ["Lowering"], ["調低"]],
+    ["parseWorkerMemoryMb", ["Raising"], ["調高"]],
+    ["parseTimeoutMs", ["Raising"], ["調高"]],
+    ["rateAiChat", ["More", "Less"], ["調高", "調低"]],
+    ["aiChatMaxSteps", ["When raising this", "Fewer steps"], ["調高", "步數較少時"]],
+    ["aiChatTimeoutMs", ["Longer", "shorter"], ["調長", "調短"]],
+    ["aiChatIdleMs", ["Longer", "shorter"], ["調長", "調短"]],
+    ["aiChatStepTextChars", ["lower"], ["調低"]],
+    ["aiChatHistoryChars", ["More", "less"], ["調高", "調低"]],
+    ["aiChatToolResultChars", ["More", "less"], ["調高", "調低"]],
+  ])("%s: the description names the direction it is about", (key, en, zhTW) => {
+    const path = `admin.limits.items.${key}.description`;
+    for (const word of en) expect(get(managementEn, path)).toContain(word);
+    for (const word of zhTW) expect(get(managementZhTW, path)).toContain(word);
+  });
+
+  it("copy of the rows with a recommended range: every key exists in both languages", () => {
     for (const bundle of [managementEn, managementZhTW]) {
       for (const path of [
-        "admin.limits.media.hint",
-        "admin.limits.media.current",
-        "admin.limits.media.tooSmall",
-        "admin.limits.media.tooLarge",
-        "admin.limits.media.riskTitle",
-        "admin.limits.media.risk.disk",
-        "admin.limits.media.risk.proxy",
-        "admin.limits.media.risk.restart",
-        "admin.limits.media.risk.temp",
+        "admin.limits.recommended.hint",
+        "admin.limits.recommended.hintWindow",
+        "admin.limits.recommended.current",
+        "admin.limits.recommended.tooSmall",
+        "admin.limits.recommended.tooLarge",
+        "admin.limits.recommended.riskTitle",
+        "admin.limits.recommended.risk.disk",
+        "admin.limits.recommended.risk.proxy",
+        "admin.limits.recommended.risk.restart",
+        "admin.limits.recommended.risk.temp",
+        "admin.limits.recommended.risk.load",
+        "admin.limits.recommended.risk.runaway",
+        "admin.limits.recommended.risk.modelCost",
+        "admin.limits.recommended.risk.packing",
+        "admin.limits.recommended.risk.archive",
       ]) {
         expect(typeof get(bundle, path), path).toBe("string");
       }
@@ -243,5 +294,7 @@ describe("names and descriptions pinned per entry", () => {
   it("the separator in the range hint is ' · '", () => {
     expect(get(managementZhTW, "admin.limits.defaultAndRange")).toBe("預設 {{default}} · 範圍 {{min}}–{{max}}");
     expect(get(managementZhTW, "admin.limits.defaultAndRangeWindow")).toBe("預設 {{default}} · 範圍 {{min}}–{{max}} · 每 {{window}}");
+    expect(get(managementEn, "admin.limits.recommended.hintWindow")).toBe("Default {{default}} · Recommended {{min}}–{{max}} · per {{window}}");
+    expect(get(managementZhTW, "admin.limits.recommended.hintWindow")).toBe("預設 {{default}} · 建議 {{min}}–{{max}} · 每 {{window}}");
   });
 });
