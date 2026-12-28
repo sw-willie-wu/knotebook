@@ -516,6 +516,7 @@
     "chat_reference_not_added": "已存進你個人的空間資料庫，但沒有加進這條對話；可以用「從空間資料庫選取」把它加進來。",
     "chat_saved_not_started": "已存進你個人的空間資料庫，但無法開始新對話。",
     "limit_relation": "每步閒置時限不能比每題總時間長。",
+    "limit_relation_chat_rate": "「AI 對話」速率限制不能低於「每題步數」。這兩項在不同區塊：一起調高時先存速率限制，一起調低時先存每題步數。",
     "fallback": "發生未預期的錯誤。"
   },
   "split": {

@@ -177,6 +177,59 @@ describe("idle vs total", () => {
   });
 });
 
+describe("AI chat rate limit vs steps per question", () => {
+  const storedRows = async (db: Db) => new Map((await db.select().from(siteLimits)).map(r => [r.key, r.value]));
+
+  it("steps above the saved rate limit are rejected and nothing is written; steps equal to it pass", async () => {
+    const { db, admin, s } = await setup();
+    await s.update(admin.id, { rateAiChat: 32 });
+    const before = await countRows(db);
+    const e = await caught(s.update(admin.id, { aiChatMaxSteps: 33 }));
+    expect(e).toBeInstanceOf(LimitRelationError);
+    expect((e as LimitRelationError).code).toBe("limit_relation_chat_rate");
+    expect((e as Error).message).toBe("The AI chat rate limit can't be lower than the steps per question.");
+    expect(s.get("aiChatMaxSteps")).toBe(16);
+    expect(await countRows(db)).toEqual(before);
+    await s.update(admin.id, { aiChatMaxSteps: 32 });
+    expect(await storedRows(db)).toEqual(new Map([["rateAiChat", 32], ["aiChatMaxSteps", 32]]));
+  });
+
+  it("a rate limit below the saved steps is rejected; one equal to them passes", async () => {
+    const { db, admin, s } = await setup();
+    await s.update(admin.id, { aiChatMaxSteps: 100 });
+    const before = await countRows(db);
+    const e = await caught(s.update(admin.id, { rateAiChat: 99 }));
+    expect(e).toBeInstanceOf(LimitRelationError);
+    expect((e as LimitRelationError).code).toBe("limit_relation_chat_rate");
+    expect(s.get("rateAiChat")).toBe(120);
+    expect(await countRows(db)).toEqual(before);
+    await s.update(admin.id, { rateAiChat: 100 });
+    expect(s.get("rateAiChat")).toBe(100);
+  });
+
+  it("raising both in one save passes", async () => {
+    const { db, admin, s } = await setup();
+    await s.update(admin.id, { rateAiChat: 32 });
+    await s.update(admin.id, { rateAiChat: 100, aiChatMaxSteps: 100 });
+    expect(await storedRows(db)).toEqual(new Map([["rateAiChat", 100], ["aiChatMaxSteps", 100]]));
+  });
+
+  it("an already-inconsistent stored pair doesn't block saving other keys", async () => {
+    const { db } = await freshDb();
+    const admin = await insertAdmin(db);
+    await db.insert(siteLimits).values([
+      { key: "rateAiChat", value: 32 },
+      { key: "aiChatMaxSteps", value: 100 },
+    ]);
+    const { log } = makeLog();
+    const s = await SiteLimits.load(db, { limitEnv: {}, machine: testConfig.machine, log });
+    expect(s.get("rateAiChat")).toBe(32);
+    expect(s.get("aiChatMaxSteps")).toBe(100);
+    await s.update(admin.id, { rateEdit: 10 });
+    expect((await storedRows(db)).get("rateEdit")).toBe(10);
+  });
+});
+
 describe("SiteLimits.update writes and change log", () => {
   it("write plus log entry", async () => {
     const { db, admin, s } = await setup();

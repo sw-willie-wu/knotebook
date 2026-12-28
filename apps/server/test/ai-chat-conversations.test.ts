@@ -131,6 +131,16 @@ describe("a conversation belongs to its owner only", () => {
 });
 
 describe("creating and listing", () => {
+  it("the list returns all 2 000 at the highest limit", async () => {
+    const s = await chatApp();
+    const alice = await seedUser(s.ctx.db);
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatConversationsPerUser: 2_000 });
+    await s.ctx.db.$client.query("insert into ai_conversations (user_id) select $1::uuid from generate_series(1, 2000)", [alice.id]);
+    const res = await s.call(alice, "GET", "/api/ai/chat/conversations");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().conversations).toHaveLength(2_000);
+  });
+
   it("stops at aiChatConversationsPerUser, counts only the creator's own, and keeps rows above a lowered limit", async () => {
     const s = await chatApp();
     const alice = await seedUser(s.ctx.db);
@@ -517,23 +527,23 @@ describe("deleting several conversations", () => {
     expect((await s.call(alice, "PATCH", "/api/ai/chat/conversations/delete", { title: "x" })).statusCode).toBe(404);
   });
 
-  it("refuses a bad body with 400, deletes nothing, and doesn't charge the write budget; 500 ids pass and 501 don't", async () => {
+  it("refuses a bad body with 400, deletes nothing, and doesn't charge the write budget; 2 000 ids pass and 2 001 don't", async () => {
     const s = await chatApp({ limiters: { edit: new FixedWindowLimiter({ limit: 5, windowMs: 60_000 }) } });
     const alice = await seedUser(s.ctx.db);
     const [a, b, c] = [await s.create(alice), await s.create(alice), await s.create(alice)] as [string, string, string];
     const ids = (n: number) => Array.from({ length: n }, () => randomUUID());
-    const bad: unknown[] = [undefined, {}, { ids: [] }, { ids: a }, { ids: [a, 5] }, { ids: ["not-a-uuid"] }, { ids: [a], extra: 1 }, { ids: ids(501) }, [a], { ids: null }];
+    const bad: unknown[] = [undefined, {}, { ids: [] }, { ids: a }, { ids: [a, 5] }, { ids: ["not-a-uuid"] }, { ids: [a], extra: 1 }, { ids: ids(2_001) }, [a], { ids: null }];
     for (const payload of bad) {
       const res = await s.call(alice, "POST", BATCH, payload);
       expect(res.statusCode, JSON.stringify(payload)?.slice(0, 40)).toBe(400);
       expect(res.json().error.code).toBe("invalid_body");
     }
     expect((await snapshot(s)).conversations).toBe(3);
-    // Two ids are one charge (3 creates + 1), then 500 unknown ids are one more (5).
+    // Two ids are one charge (3 creates + 1), then 2 000 unknown ids are one more (5).
     expect((await del(s, alice, [a, b])).json().deleted).toEqual([a, b]);
-    const five = await del(s, alice, ids(500));
+    const five = await del(s, alice, ids(2_000));
     expect(five.statusCode).toBe(200);
-    expect(five.json().skipped).toHaveLength(500);
+    expect(five.json().skipped).toHaveLength(2_000);
     const over = await del(s, alice, [c]);
     expect(over.statusCode).toBe(429);
     expect(over.json().error.code).toBe("too_many_requests");

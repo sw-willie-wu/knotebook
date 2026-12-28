@@ -661,7 +661,7 @@ describe("sign-in period and token group", () => {
     const g = await group();
     fireEvent.change(g.input("Web sign-in lasts"), { target: { value: "0" } });
     fireEvent.click(g.getByRole("button", { name: "Save" }));
-    expect(await g.findByRole("alert")).toHaveTextContent(/Enter a whole number from 1 to 720/);
+    expect(await g.findByRole("alert")).toHaveTextContent(/Enter a whole number from 1 to 9600/);
     expect(patches(server)).toHaveLength(0);
   });
 

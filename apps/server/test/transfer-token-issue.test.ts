@@ -18,6 +18,7 @@ import type { Db } from "../src/db/index.js";
 import { freshDb } from "./helpers.js";
 import { seedNote } from "./group-helpers.js";
 import { expireToken, issueDirect, ownerWithPat } from "./transfer-helpers.js";
+import { issueBulkDirect } from "./bulk-transfer-helpers.js";
 
 function issue(db: Db, parentTokenId: string, noteId: string, purpose: TransferPurpose) {
   return db.transaction(tx =>
@@ -138,6 +139,22 @@ describe("deleteExpiredTransferTokens", () => {
     await deleteExpiredTransferTokens(db);
     const ids = (await db.select({ id: transferTokens.id }).from(transferTokens)).map(r => r.id);
     expect(ids).toEqual([live.id]);
+  });
+
+  it("a bulk token's row stays for two days after it expires; rows of other purposes go at once", async () => {
+    const { db } = await freshDb();
+    const o = await ownerWithPat(db);
+    const recent = await issueBulkDirect(db, o.patId);
+    const old = await issueBulkDirect(db, o.patId);
+    const download = await issueDirect(db, o.patId, o.noteId, "download");
+    const expire = (id: string, ago: string) =>
+      db.update(transferTokens).set({ createdAt: sql`now() - interval '4 days'`, expiresAt: sql`now() - ${ago}::interval` }).where(eq(transferTokens.id, id));
+    await expire(recent.id, "47 hours 30 minutes");
+    await expire(old.id, "49 hours");
+    await expire(download.id, "1 hour");
+    await deleteExpiredTransferTokens(db);
+    const ids = (await db.select({ id: transferTokens.id }).from(transferTokens)).map(r => r.id);
+    expect(ids).toEqual([recent.id]);
   });
 
   it("skip locked: expired rows locked by another transaction are skipped, cleanup does not wait for the lock, the rest are deleted", async () => {

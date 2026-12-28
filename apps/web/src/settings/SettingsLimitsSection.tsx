@@ -16,8 +16,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
-import { initialDraft, isSiteLimitKey, limitValueText, RECOMMENDED_UPLOAD_MIB, SiteLimitRow } from "./SiteLimitRow";
-import { effectiveWorkers, estimateParseMemoryMb, formatMib, fromInput, toInput } from "./site-limit-format";
+import { initialDraft, isSiteLimitKey, limitValueText, RECOMMENDED, recommendedValueText, SiteLimitRow } from "./SiteLimitRow";
+import { effectiveWorkers, estimateParseMemoryMb, fromInput, toInput } from "./site-limit-format";
 import "@/i18n/management-strings";
 
 /** `signIn` lives on the sign-in tab and `attachmentExtraction` on the plugins page; categories with no registry items aren't drawn. */
@@ -102,9 +102,10 @@ export function SiteLimitsForm({
   function validationMessage(key: SiteLimitKey, reason: "notInteger" | "range", draft: string): string {
     if (reason === "notInteger") return t("admin.limits.validation.notInteger");
     const def = SITE_LIMITS[key];
-    if (RECOMMENDED_UPLOAD_MIB[key] !== undefined) {
-      // The registry maximum (a storage ceiling, not a recommendation) is never printed.
-      return Number(draft.trim()) > def.max ? t("admin.limits.media.tooLarge") : t("admin.limits.media.tooSmall", { min: formatMib(def.min) });
+    if (RECOMMENDED[key] !== undefined) {
+      return Number(draft.trim()) > def.max
+        ? t("admin.limits.recommended.tooLarge")
+        : t("admin.limits.recommended.tooSmall", { min: recommendedValueText(t, key, def.min, false) });
     }
     const inInputUnits = (v: number) => String(toInput(key, v) ?? v);
     return t("admin.limits.validation.outOfRange", { min: inInputUnits(def.min), max: inInputUnits(def.max) });

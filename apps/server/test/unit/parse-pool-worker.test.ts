@@ -82,6 +82,22 @@ describe("time limit, memory cap, main thread not blocked", () => {
       await w.terminate();
     }
   });
+  it("a worker with 16,384 MiB starts, reports that limit and parses", async () => {
+    let worker: import("node:worker_threads").Worker | undefined;
+    const pool = new ParsePool({
+      baseUrl: BASE, workers: 1, workerMemoryMb: 16_384, timeoutMs: 30_000, queueWaitMs: 120_000,
+      spawn: o => {
+        const w = spawnParseWorker(o);
+        worker = w as unknown as import("node:worker_threads").Worker;
+        return w;
+      },
+    });
+    pools.push(pool);
+    await ready(pool);
+    expect(worker!.resourceLimits?.maxOldGenerationSizeMb).toBe(16_384);
+    expect(await pool.parse(req("# ok"))).toMatchObject({ unbound: 0 });
+  }, 180_000);
+
   it("timeout: 2,000 quote paragraphs inside a figcaption (~25 s on the same thread) -> too_complex at the 1.5 s limit and the worker is replaced; the replacement parses normally", async () => {
     const pool = mk({ workers: 1, timeoutMs: 1_500 });
     await ready(pool);

@@ -62,22 +62,22 @@ describe("site limits registry", () => {
     uploadMaxMib: { type: "int", unit: "mib", default: 50, min: 1, max: 1_048_576, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
     uploadMediaMaxMib: { type: "int", unit: "mib", default: 100, min: 10, max: 1_048_576, category: "uploadsNotes", input: { unit: "mib", step: 1 } },
     noteMaxBytes: { type: "int", unit: "bytes", default: 5_242_880, min: 1_048_576, max: 5_242_880, env: "NOTE_MAX_BYTES", category: "uploadsNotes", input: { unit: "mib", step: 1 } },
-    parseWorkers: { type: "int", unit: "count", default: "auto", min: 1, max: 4, env: "PARSE_WORKERS", category: "parseWorkers", input: { unit: "count", step: 1 } },
-    parseWorkerMemoryMb: { type: "int", unit: "mib", default: 1_024, min: 512, max: 3_072, env: "PARSE_WORKER_MEMORY_MB", category: "parseWorkers", input: { unit: "mib", step: 1 } },
-    parseTimeoutMs: { type: "int", unit: "ms", default: 10_000, min: 4_000, max: 10_000, env: "PARSE_TIMEOUT_MS", category: "parseWorkers", input: { unit: "seconds", step: 1 } },
-    parseQueueWaitMs: { type: "int", unit: "ms", default: "auto", min: 5_000, max: 45_000, env: "PARSE_QUEUE_WAIT_MS", category: "parseWorkers", input: { unit: "seconds", step: 1 } },
-    rateTokenRead: { type: "int", unit: "count", default: 300, min: 30, max: 300, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
-    rateTokenWrite: { type: "int", unit: "count", default: 60, min: 6, max: 60, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
-    rateContentRead: { type: "int", unit: "count", default: 120, min: 12, max: 120, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
-    rateEdit: { type: "int", unit: "count", default: 30, min: 3, max: 30, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
-    rateSearch: { type: "int", unit: "count", default: 60, min: 6, max: 60, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
-    rateUpload: { type: "int", unit: "count", default: 120, min: 12, max: 120, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
-    rateAi: { type: "int", unit: "count", default: 30, min: 3, max: 30, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
-    rateTransferExport: { type: "int", unit: "count", default: 10, min: 1, max: 10, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
-    rateTransferWrite: { type: "int", unit: "count", default: 30, min: 3, max: 30, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
-    rateAiChat: { type: "int", unit: "count", default: 120, min: 32, max: 600, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
+    parseWorkers: { type: "int", unit: "count", default: "auto", min: 1, max: 32, env: "PARSE_WORKERS", category: "parseWorkers", input: { unit: "count", step: 1 } },
+    parseWorkerMemoryMb: { type: "int", unit: "mib", default: 1_024, min: 512, max: 16_384, env: "PARSE_WORKER_MEMORY_MB", category: "parseWorkers", input: { unit: "mib", step: 1 } },
+    parseTimeoutMs: { type: "int", unit: "ms", default: 10_000, min: 4_000, max: 600_000, env: "PARSE_TIMEOUT_MS", category: "parseWorkers", input: { unit: "seconds", step: 1 } },
+    parseQueueWaitMs: { type: "int", unit: "ms", default: "auto", min: 5_000, max: 3_600_000, env: "PARSE_QUEUE_WAIT_MS", category: "parseWorkers", input: { unit: "seconds", step: 1 } },
+    rateTokenRead: { type: "int", unit: "count", default: 300, min: 30, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    rateTokenWrite: { type: "int", unit: "count", default: 60, min: 6, max: 1_000_000, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
+    rateContentRead: { type: "int", unit: "count", default: 120, min: 12, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    rateEdit: { type: "int", unit: "count", default: 30, min: 3, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    rateSearch: { type: "int", unit: "count", default: 60, min: 6, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    rateUpload: { type: "int", unit: "count", default: 120, min: 12, max: 1_000_000, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
+    rateAi: { type: "int", unit: "count", default: 30, min: 3, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    rateTransferExport: { type: "int", unit: "count", default: 10, min: 1, max: 1_000_000, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
+    rateTransferWrite: { type: "int", unit: "count", default: 30, min: 3, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
+    rateAiChat: { type: "int", unit: "count", default: 120, min: 32, max: 1_000_000, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
     exportConcurrency: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
-    exportMaxNotes: { type: "int", unit: "count", default: 3_000, min: 100, max: 3_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
+    exportMaxNotes: { type: "int", unit: "count", default: 3_000, min: 100, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportPerUser: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportQueueMax: { type: "int", unit: "count", default: 20, min: 1, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportQueueWaitMs: { type: "int", unit: "ms", default: 45_000, min: 10_000, max: 86_400_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
@@ -86,23 +86,23 @@ describe("site limits registry", () => {
     extractMaxPages: { type: "int", unit: "count", default: 1_000, min: 10, max: 5_000, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 10_000, max: 3_600_000, category: "attachmentExtraction", input: { unit: "seconds", step: 1 } },
-    sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 2_592_000, category: "signIn", input: { unit: "hours", step: 1 } },
-    apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 20, category: "signIn", input: { unit: "count", step: 1 } },
-    aiChatMaxSteps: { type: "int", unit: "count", default: 16, min: 2, max: 32, category: "aiChatModel", input: { unit: "count", step: 1 } },
-    aiChatTimeoutMs: { type: "int", unit: "ms", default: 240_000, min: 30_000, max: 600_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
+    sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 34_560_000, category: "signIn", input: { unit: "hours", step: 1 } },
+    apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 1_000, category: "signIn", input: { unit: "count", step: 1 } },
+    aiChatMaxSteps: { type: "int", unit: "count", default: 16, min: 2, max: 100, category: "aiChatModel", input: { unit: "count", step: 1 } },
+    aiChatTimeoutMs: { type: "int", unit: "ms", default: 240_000, min: 30_000, max: 3_600_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
     aiChatIdleMs: { type: "int", unit: "ms", default: 60_000, min: 30_000, max: 300_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
     aiChatQuestionChars: { type: "int", unit: "count", default: 4_000, min: 1_000, max: 8_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
     aiChatStepTextChars: { type: "int", unit: "count", default: 40_000, min: 4_000, max: 40_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
     aiChatResponseBytes: { type: "int", unit: "bytes", default: 16_777_216, min: 4_194_304, max: 67_108_864, category: "aiChatModel", input: { unit: "mib", step: 1 } },
-    aiChatHistoryChars: { type: "int", unit: "count", default: 12_000, min: 8_000, max: 200_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
+    aiChatHistoryChars: { type: "int", unit: "count", default: 12_000, min: 8_000, max: 1_000_000, category: "aiChatModel", input: { unit: "count", step: 1 } },
     aiChatAnsweringPerUser: { type: "int", unit: "count", default: 3, min: 1, max: 5, category: "aiChatModel", input: { unit: "count", step: 1 } },
     aiChatMaxToolCalls: { type: "int", unit: "count", default: 24, min: 2, max: 120, category: "aiChatReading", input: { unit: "count", step: 1 } },
-    aiChatToolResultChars: { type: "int", unit: "count", default: 40_000, min: 16_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
+    aiChatToolResultChars: { type: "int", unit: "count", default: 40_000, min: 16_000, max: 1_000_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
     aiChatListChars: { type: "int", unit: "count", default: 8_000, min: 8_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
     aiChatReferencesListChars: { type: "int", unit: "count", default: 8_000, min: 4_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
     aiChatSearchLimit: { type: "int", unit: "count", default: 10, min: 1, max: 50, category: "aiChatReading", input: { unit: "count", step: 1 } },
     aiChatListNotesLimit: { type: "int", unit: "count", default: 5, min: 1, max: 5, category: "aiChatReading", input: { unit: "count", step: 1 } },
-    aiChatConversationsPerUser: { type: "int", unit: "count", default: 200, min: 10, max: 500, category: "aiChatStorage", input: { unit: "count", step: 1 } },
+    aiChatConversationsPerUser: { type: "int", unit: "count", default: 200, min: 10, max: 2_000, category: "aiChatStorage", input: { unit: "count", step: 1 } },
     aiChatMessagesPerConversation: { type: "int", unit: "count", default: 200, min: 20, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },
     aiChatReferencesPerConversation: { type: "int", unit: "count", default: 200, min: 10, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },
     };
@@ -117,8 +117,17 @@ describe("site limits registry", () => {
     expect(SITE_LIMITS.aiChatHistoryChars.min).toBe(SITE_LIMITS.aiChatQuestionChars.max);
   });
 
-  it("rateAiChat's minimum is the step cap's maximum, so one question can always finish", () => {
-    expect(SITE_LIMITS.rateAiChat.min).toBe(SITE_LIMITS.aiChatMaxSteps.max);
+  it("restoring either the AI chat rate limit or the steps per question to its default always leaves a valid pair", () => {
+    expect(SITE_LIMITS.rateAiChat.default).toBeGreaterThanOrEqual(SITE_LIMITS.aiChatMaxSteps.max);
+    expect(SITE_LIMITS.rateAiChat.min).toBeGreaterThanOrEqual(SITE_LIMITS.aiChatMaxSteps.default);
+  });
+
+  it("the automatic queue wait at the longest parse time can also be set by hand", () => {
+    expect(4 * SITE_LIMITS.parseTimeoutMs.max + 5_000).toBeLessThanOrEqual(SITE_LIMITS.parseQueueWaitMs.max);
+  });
+
+  it("the idle limit goes no higher than fetch's own 300 s limit without data", () => {
+    expect(SITE_LIMITS.aiChatIdleMs.max).toBe(300_000);
   });
 
   it("the reference list's floor fits one longest link, the list floor fits five worst-case notes", () => {

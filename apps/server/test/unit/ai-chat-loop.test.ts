@@ -81,6 +81,15 @@ describe("runChatLoop: steps and the closing step", () => {
     expect(result).toMatchObject({ status: "complete", answer: "Done." });
   });
 
+  it("a cap of 100 steps gives 99 tool steps and then the closing step", async () => {
+    const exec = executor();
+    const { result, requests } = await loop(b => (b.tools ? callReply("list_notes", {}) : textReply("Done.")), { executor: exec, limits: { ...LIMITS, maxSteps: 100, maxToolCalls: 120, timeoutMs: 60_000 } });
+    expect(exec.run).toHaveBeenCalledTimes(99);
+    expect(requests).toHaveLength(100);
+    expect(lastMessage(requests[99]!)).toEqual({ role: "user", content: CLOSING_MESSAGE });
+    expect(result).toMatchObject({ status: "complete", answer: "Done.", steps: 100 });
+  }, 60_000);
+
   it("tool calls on the step-cap closing step are not executed → stopped step_limit, streamed text kept", async () => {
     const exec = executor();
     const { result } = await loop(() => [c({ content: "partial" }), ...callReply("list_notes", {})], { executor: exec, limits: { ...LIMITS, maxSteps: 3 } });
@@ -316,6 +325,13 @@ describe("runChatLoop: tool execution rules", () => {
     const { result } = await loop((b, n) => (n <= 3 ? callReply("list_notes", {}) : textReply("ok")), { executor: exec, preloadedToolChars: 400, limits: { ...LIMITS, toolResultChars: 1_500, maxSteps: 6 } });
     expect(seen).toEqual([1_100, 500]);
     expect(result.toolChars).toBe(1_000);
+  });
+
+  it("with 1 000 000 characters allowed, a result of 999 000 is sent whole", async () => {
+    const content = "x".repeat(999_000);
+    const { result, requests } = await loop((b, n) => (n === 1 ? callReply("list_notes", {}) : textReply("ok")), { executor: executor(async () => ok(content)), limits: { ...LIMITS, toolResultChars: 1_000_000 } });
+    expect(requests[1]!.messages.find(m => m.role === "tool")!.content === content).toBe(true);
+    expect(result.status).toBe("complete");
   });
 
   it("an executor that throws ends internal, with the thrown value in internalError and no upstreamFailure", async () => {
