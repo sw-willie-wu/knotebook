@@ -1,12 +1,15 @@
 import type { AvatarRef } from "./avatar.js";
 import type { FileTextStateDto } from "./extraction.js";
 import type { GroupRolePermissions } from "./groups.js";
+import type { NoteDto } from "./note-dto.js";
 
 export const MAX_NOTE_REFERENCES = 200;
 export const MAX_SPACE_LINKS = 10_000;
 export const REFERENCE_EVENTS_RETENTION = 500;
 export const LINK_URL_MAX = 2000;
 export const LINK_TITLE_MAX = 200;
+export const MAX_REFERENCE_PREVIEW_NOTES = 5_000;
+export const MAX_REUSE_COPIES = 1_000;
 
 export type ReferenceKind = "note" | "file" | "link";
 
@@ -155,3 +158,31 @@ export interface SpaceLibraryLinkAddResultDto {
   item: SpaceLinkDto;
   created: boolean;
 }
+
+export interface ReferenceCopyPreviewDto {
+  /** Distinct readable files outside the target space. */
+  files: number;
+  fileBytes: number;
+  /** Distinct addresses outside the target space, including ones it already has. */
+  links: number;
+  /** Counts references, not distinct items, so a batch never reveals that two notes share a hidden item. */
+  unreadable: number;
+  notes: number;
+  blocked: "storage" | "links" | null;
+}
+
+export interface CopiedFileRef {
+  fromItemId: string;
+  toItemId: string;
+}
+
+export interface ReferenceCopiesDto {
+  /** Copied now or reused from an earlier copy. */
+  files: CopiedFileRef[];
+  /** Rows in the target space's library. */
+  linkItemIds: string[];
+  /** References still pointing at another space's item. */
+  left: number;
+}
+
+export type NoteTransferResultDto = NoteDto & { referenceCopies?: ReferenceCopiesDto };

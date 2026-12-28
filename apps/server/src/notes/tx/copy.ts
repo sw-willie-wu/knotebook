@@ -4,10 +4,11 @@
  * The source's group is read without a lock, then locked before the source note, and the note lock re-checks that group: a note moved elsewhere in between is a 404. The references of a group note mostly point at other notes of the same group, and the copy KEY SHARE-locks those targets; delete-group goes "groups FOR UPDATE → the group's notes FOR UPDATE ascending", so a copy holding the source note and then asking for a target the deletion already holds would cycle (40P01). Waiting on the groups row first puts both on one queue. No check for "has references" first: that read would be outside the lock.
  * The groups KEY SHARE excludes `lockGroup` (FOR UPDATE: delete/transfer group, member and role changes), so the membership read holds until commit (role changes `lockGroup` first: `groups-v2-roles-race.test.ts`). The same statement returns group name and role flags for the 201 response; the pre-transaction `loadCreateTarget` is only a fast 404. Once held, the group can't be deleted, so the INSERT can't hit FK 23503 (the route's 23503 → 404 is defence in depth).
  * The source's references are read without a lock, then the source and the notes they point at are locked KEY SHARE in one ascending-id statement, then the referenced library items in ascending id, all before the space lock: folder delete and batch trash lock their notes FOR UPDATE in ascending id, and delete-group locks the group's items the same way, so any other order could cycle with them. A reference added after the read isn't copied; targets already gone are left out. References are copied without events and without the per-note limit (the source already respects it).
+ * With `references`, the item lock is `lockReferenceCopiesInTx`: the same statement in the same place, over the items the source references at that moment and the reused copies. The copy's item references then come only from the rows read under that lock.
  * The extraction rows of the source's own attachments are locked FOR SHARE in ascending upload id after the uploads read and before the space lock, and the row copy after the renames takes FOR SHARE again for rows created since: claim and result write take the note's KEY SHARE (the claim also the upload's KEY SHARE; all compatible), the result write then the note's search state row (the copy never takes the source's), and then one extraction row FOR UPDATE, so a copy only ever waits for them and they wait for nothing it takes later; a claim's SKIP LOCKED passes over a row the copy holds.
- * The space lock comes after all the row locks above and before the slug write; afterwards only locks that can't cycle are taken (new row, `users` FK KEY SHARE, rows already held, slug-index insert waits). No space lock when incoming is 0. Tag rows are locked after all of these, and only in the target space. The knowledge index locks come after the full-text index's and touch only the new note's own rows.
+ * The space lock comes after all the row locks above and before the slug write; afterwards only locks that can't cycle are taken (new row, `users` FK KEY SHARE, rows already held, slug-index insert waits). No space lock when incoming is 0 and no library file or link is created. Tag rows are locked after all of these, and only in the target space. The knowledge index locks come after the full-text index's and touch only the new note's own rows.
  * Other paths: move (note FU → groups KS) meets this only on the source row and then needs nothing exclusive from us; PATCH slug/delete lock only the note row; shares PUT (FOR SHARE) and group rename (NO KEY UPDATE) are compatible with KEY SHARE. A group folder's space is pinned by the groups KEY SHARE; a personal folder's space never changes.
- * The caller copies the files to `<new id>.tmp` before this transaction, so no file copy holds these locks or a pool connection; here each temp file is renamed right after the uploads rows are inserted, before the other writes, and the caller deletes both names if the transaction fails. The copy's `updated_at` takes the DB default (this transaction's `now()`, later than the source's; guarded by `test/unit/copy-doc.test.ts`).
+ * The caller copies the files to `<new id>.tmp` before this transaction, so no file copy holds these locks or a pool connection; here each temp file is renamed right after the uploads rows are inserted, before the other writes, and the caller deletes both names if the transaction fails unless it can't tell whether the commit went through. The copy's `updated_at` takes the DB default (this transaction's `now()`, later than the source's; guarded by `test/unit/copy-doc.test.ts`).
  */
 import { rename } from "node:fs/promises";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
@@ -24,8 +25,10 @@ import type { TagSpace } from "../../tags/space.js";
 import { copyNoteTagsInTx } from "../../tags/tx/space-change.js";
 import { uploadFilePath } from "../../uploads/service.js";
 import { copyExtractionsInTx, lockSourceExtractionsInTx } from "../../extraction/tx/copy.js";
+import type { PreparedReferenceCopies } from "../../references/copy-to-space.js";
+import { createItemCopiesInTx, lockReferenceCopiesInTx, type CreatedReferenceCopies } from "../../references/tx/copy-to-space.js";
 import type { StorageSpace } from "../../storage/space.js";
-import { assertSpaceRoomInTx } from "../../storage/tx/quota.js";
+import { assertSpaceRoomInTx, lockSpaceInTx } from "../../storage/tx/quota.js";
 import { rewriteUploadUrls, type CopyDoc } from "../copy-doc.js";
 import { insertNoteWithAutoSlug, type NoteCreateHooks } from "../create.js";
 import type { NoteGroupFlags } from "../service.js";
@@ -50,6 +53,10 @@ export interface CopyNoteInput {
   /** Same as `searchExtract`: `rewriteUploadUrls` only changes `url` attributes, which the knowledge index doesn't read. */
   knowledgeExtract: KnowledgeIndexExtract;
   lockTimeoutMs: number;
+  /** Set when the source's library files and links are copied into the target space. */
+  references?: PreparedReferenceCopies | null;
+  /** Set once only COMMIT is left; the caller then can't tell from a connection error whether the rows are there. */
+  progress?: { written: boolean };
 }
 
 export interface CopyPreparedFile {
@@ -67,6 +74,7 @@ export interface CopyNoteResult {
   target: CopyTargetInTx | null;
   /** Prepared files whose source row was gone by the time the transaction read it; their temp files are still on disk. */
   unusedTempIds: string[];
+  references: CreatedReferenceCopies | null;
 }
 
 async function copyReferencesInTx(tx: Tx, copyId: string, addedBy: string, liveNoteIds: readonly string[], liveItemIds: readonly string[]): Promise<void> {
@@ -136,9 +144,12 @@ export async function copyNoteInTx(tx: Tx, input: CopyNoteInput, hook?: GroupTes
   const src = lockedNotes.find(n => n.id === input.sourceId && n.trashedAt === null && (peek.groupId === null || n.groupId === peek.groupId));
   if (!src) throw new TxAbort(404, "not_found", "No note with that id.");
   const liveNoteIds = lockedNotes.filter(n => n.id !== input.sourceId).map(n => n.id);
-  const liveItemIds = wantedItems.length === 0
-    ? []
-    : (await tx.select({ id: spaceItems.id }).from(spaceItems).where(inArray(spaceItems.id, wantedItems)).orderBy(asc(spaceItems.id)).for("key share")).map(i => i.id);
+  const copies = input.references ? await lockReferenceCopiesInTx(tx, { noteId: input.sourceId, userId: input.userId, prepared: input.references }) : null;
+  const liveItemIds = copies !== null
+    ? copies.liveItemIds
+    : wantedItems.length === 0
+      ? []
+      : (await tx.select({ id: spaceItems.id }).from(spaceItems).where(inArray(spaceItems.id, wantedItems)).orderBy(asc(spaceItems.id)).for("key share")).map(i => i.id);
   await hook?.("note-copy-locked", { noteId: input.sourceId });
 
   const preparedByOld = new Map(input.prepared.map(p => [p.oldId, p]));
@@ -149,13 +160,16 @@ export async function copyNoteInTx(tx: Tx, input: CopyNoteInput, hook?: GroupTes
   const copied = owned.map(u => ({ ...u, prepared: preparedByOld.get(u.id)! }));
   await lockSourceExtractionsInTx(tx, owned.map(u => u.id));
 
-  const incoming = copied.reduce((sum, c) => sum + c.size, 0);
+  const incoming = copied.reduce((sum, c) => sum + c.size, 0) + (copies?.incomingBytes ?? 0);
   const targetSpace: StorageSpace = "groupId" in input.scope ? { kind: "group", id: input.scope.groupId } : { kind: "user", id: input.scope.ownerId };
-  await assertSpaceRoomInTx(tx, targetSpace, incoming, {
+  const spaceOpts = {
     lockTimeoutMs: input.lockTimeoutMs,
     hook,
     hookCtx: "groupId" in input.scope ? { noteId: input.sourceId, groupId: input.scope.groupId } : { noteId: input.sourceId },
-  });
+  };
+  await assertSpaceRoomInTx(tx, targetSpace, incoming, spaceOpts);
+  // `assertSpaceRoomInTx` only locks when something is incoming; a new link needs the lock too.
+  if (!(incoming > 0) && copies?.needsSpaceLock === true) await lockSpaceInTx(tx, targetSpace, spaceOpts);
 
   const tagTarget: TagSpace = "groupId" in input.scope ? { kind: "group", groupId: input.scope.groupId } : { kind: "personal", ownerId: input.scope.ownerId };
   const created = await insertNoteWithAutoSlug(tx, { scope: input.scope, folderId: input.folderId }, src.title, createHooks, { inTx: true });
@@ -176,7 +190,10 @@ export async function copyNoteInTx(tx: Tx, input: CopyNoteInput, hook?: GroupTes
   await replaceNoteSearchIndexInTx(tx, { noteId: created.id, sourceVersion: 1, extract: remapSearchExtractUploads(input.searchExtract, mapping) }, searchHooks);
   await replaceNoteKnowledgeIndexInTx(tx, { noteId: created.id, sourceVersion: 1, extract: input.knowledgeExtract }, knowledgeHooks);
   await copyNoteTagsInTx(tx, { sourceNoteId: src.id, targetNoteId: created.id, target: tagTarget, createdBy: input.userId });
-  await copyReferencesInTx(tx, created.id, input.userId, liveNoteIds, liveItemIds);
+  const references = copies === null ? null : await createItemCopiesInTx(tx, copies, input.userId);
+  const itemIds = references === null ? liveItemIds : [...new Set(liveItemIds.map(id => references.map.get(id) ?? id))];
+  await copyReferencesInTx(tx, created.id, input.userId, liveNoteIds, itemIds);
   const used = new Set(copied.map(c => c.prepared.newId));
-  return { note: created, target, unusedTempIds: input.prepared.filter(p => !used.has(p.newId)).map(p => p.newId) };
+  if (input.progress) input.progress.written = true;
+  return { note: created, target, unusedTempIds: input.prepared.filter(p => !used.has(p.newId)).map(p => p.newId), references };
 }
