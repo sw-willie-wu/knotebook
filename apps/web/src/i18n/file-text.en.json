@@ -3,13 +3,13 @@
     "pending": "Reading the text in this file. You can search it once this is done.",
     "failed": {
       "tooLarge": "This file is larger than {{limit}}, the most this site reads text from, so you can't search its text. The file itself is fine.",
-      "tooLargeBefore": "This file was over the size limit for reading text when it was checked, so you can't search its text. The file itself is fine. To have it checked again, upload it again.",
+      "tooLargeBefore": "This file was too large for the site to read when it was checked, so you can't search its text. You can try to have it read again. The file itself is fine.",
       "encrypted": "This file is protected by a password, so its text can't be read or searched.",
       "timeout": "Reading the text in this file took too long and was stopped, so you can't search it.",
       "tooComplex": "This file is too large or complex inside for this site to read, so you can't search its text.",
       "unreadable": "The text in this file couldn't be read, so you can't search it. The file may be damaged or in a form this site can't read.",
       "noText": "No text was found in this file, for example because its pages are scans that weren't recognised, so there is nothing to search.",
-      "other": "Something went wrong while reading the text in this file, so you can't search it. To try again, upload the file again."
+      "other": "Something went wrong while reading the text in this file, so you can't search it."
     },
     "partial": {
       "pages": "This file has too many pages: only the first {{read}} of {{total}} can be searched.",
@@ -20,6 +20,8 @@
       "unrecognized_one": "{{count}} page in this file couldn't be recognised, so you can't search it.",
       "unrecognized_other": "{{count}} pages in this file couldn't be recognised, so you can't search them."
     },
+    "retry": "Retry",
+    "retryNamed": "Read the text again: {{name}}",
     "announce": {
       "done": "Finished reading the text in {{name}}.",
       "problem": "{{name}}: {{text}}"

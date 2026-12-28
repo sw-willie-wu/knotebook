@@ -117,6 +117,7 @@ const LABELS: Record<string, [string, string]> = {
   extractMaxPages: ["Most pages per file", "每份檔案的頁數上限"],
   extractTextMaxChars: ["Most extracted text per file", "每份檔案抽出的文字上限"],
   extractTimeoutMs: ["Extraction time limit", "抽取時間上限"],
+  rateExtractionRetry: ["Text retries", "重新讀取內文次數"],
   sessionTtlSeconds: ["Web sign-in lasts", "網頁登入有效期"],
   apiTokensPerUser: ["Active API tokens per person", "每人有效 API token 上限"],
   rateAiChat: ["AI chat", "AI 對話"],
@@ -166,6 +167,7 @@ const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
   extractMaxPages: ["Pages past", "頁數"],
   extractTextMaxChars: ["Text past", "文字不保留"],
   extractTimeoutMs: ["works on one file", "最久花多少時間"],
+  rateExtractionRetry: ["read again", "重新讀取檔案內文"],
   sessionTtlSeconds: ["sign-in", "網頁登入"],
   apiTokensPerUser: ["revoke", "撤銷"],
   rateAiChat: ["Model steps", "模型步數"],
@@ -239,6 +241,7 @@ describe("names and descriptions pinned per entry", () => {
     "rateAi",
     "rateTransferExport",
     "rateTransferWrite",
+    "rateExtractionRetry",
     "exportMaxNotes",
     "sessionTtlSeconds",
     "apiTokensPerUser",
@@ -265,6 +268,12 @@ describe("names and descriptions pinned per entry", () => {
     const path = `admin.limits.items.${key}.description`;
     for (const word of en) expect(get(managementEn, path)).toContain(word);
     for (const word of zhTW) expect(get(managementZhTW, path)).toContain(word);
+  });
+
+  it.each<SiteLimitKey>(["extractFileMaxMib", "extractMaxPages", "extractTextMaxChars", "extractTimeoutMs"])("%s: files already extracted aren't extracted again on their own", (key) => {
+    const path = `admin.limits.items.${key}.description`;
+    expect(get(managementEn, path)).toMatch(/are not extracted again on their own\.$/);
+    expect(get(managementZhTW, path)).toMatch(/不會自動重新抽取。$/);
   });
 
   it("copy of the rows with a recommended range: every key exists in both languages", () => {

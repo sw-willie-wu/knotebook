@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { FileTextStateDto, NoteFileTextStatesDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { registerFileTextSlot } from "@/collab/file-text-slots";
+import { loadFilePreview } from "@/components/file-preview/file-preview-chunk";
 import { NoteFileLayer } from "./NoteFileLayer";
 
 // The default hands out an answer in a timer of its own, a fake millisecond later.
@@ -238,5 +239,62 @@ describe("NoteFileLayer", () => {
     expect(markIn(first.el)).not.toBeNull();
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
+  });
+});
+
+describe("NoteFileLayer: having a file's text read again from the file viewer", () => {
+  async function open(editable: boolean, post = json({ textState: PENDING })) {
+    vi.useRealTimers();
+    states = { [A]: ENCRYPTED };
+    const posts: Array<{ url: string; body: unknown }> = [];
+    const answered = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (init?.method === "POST") {
+        posts.push({ url: String(input), body: init.body });
+        if (post.ok) states[A] = PENDING;
+        return Promise.resolve(post);
+      }
+      if (String(input).startsWith("/api/uploads/")) return Promise.resolve(new Response("a,1", { status: 206, headers: { "content-type": "text/plain; charset=utf-8", "content-range": "bytes 0-2/3" } }));
+      return answered(input, init);
+    });
+    await loadFilePreview();
+    const editor = {};
+    const container = document.createElement("div");
+    container.dataset.testSlot = "";
+    container.innerHTML = `<div class="bn-block-content" data-content-type="file"><div class="bn-file-name"><a href="/api/uploads/${A}">data.csv</a></div></div>`;
+    const el = document.createElement("span");
+    container.append(el);
+    document.body.append(container);
+    registerFileTextSlot(editor, { el, id: A, name: "data.csv" });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NoteFileLayer editor={editor} noteId={NOTE} container={container} editable={editable} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(markIn(el)).not.toBeNull());
+    fireEvent.click(container.querySelector("a")!, { button: 0 });
+    const dialog = await screen.findByRole("dialog", { name: "data.csv" });
+    expect(dialog).toHaveTextContent(i18n.t("fileText.failed.encrypted"));
+    return { posts, dialog, retry: () => within(dialog).queryByRole("button", { name: "Retry" }) };
+  }
+
+  it("in a note the person can edit: sends it, asks for the states again and shows the file as being read", async () => {
+    const { posts, dialog, retry } = await open(true);
+    fireEvent.click(retry()!);
+    await waitFor(() => expect(dialog).toHaveTextContent(i18n.t("fileText.pending")));
+    expect(posts).toEqual([{ url: `/api/uploads/${A}/text-retry`, body: undefined }]);
+    expect(asked).toEqual([[A], [A]]);
+    expect(retry()).toBeNull();
+  });
+
+  it("a refused retry asks for the states too", async () => {
+    const { retry } = await open(true, json({ error: { code: "text_retry_unavailable", message: "x" } }, 409));
+    fireEvent.click(retry()!);
+    await waitFor(() => expect(asked).toEqual([[A], [A]]));
+  });
+
+  it("has no button in a read-only note", async () => {
+    const { retry } = await open(false);
+    expect(retry()).toBeNull();
   });
 });

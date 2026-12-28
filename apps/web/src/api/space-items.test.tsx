@@ -76,6 +76,19 @@ describe("space items api", () => {
     expect(calls[1]!.url).toBe("/api/spaces/me/items?kind=file&sort=size&q=x&type=image&cursor=c1");
   });
 
+  it("asks for the files whose text wasn't read in full, apart from the unfiltered list", async () => {
+    const { wrapper } = setup();
+    const calls = stubFetch(200, { items: [], nextCursor: null });
+    const { result, rerender } = renderHook(({ text }: { text?: "unread" }) => useSpaceItems({ kind: "user" }, { kind: "file", q: "x", text, sort: "created" }, true), {
+      wrapper,
+      initialProps: {},
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    rerender({ text: "unread" });
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls.map((c) => c.url)).toEqual(["/api/spaces/me/items?kind=file&sort=created&q=x", "/api/spaces/me/items?kind=file&sort=created&q=x&text=unread"]);
+  });
+
   it("lists a group library under the group path", async () => {
     const { wrapper } = setup();
     const calls = stubFetch(200, { items: [], nextCursor: null });

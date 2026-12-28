@@ -14,6 +14,11 @@ const FAILED_KEYS: Record<Exclude<FailedReason, "too_large">, string> = {
   other: "fileText.failed.other",
 };
 
+/** Not a file still over the limit: its sentence already says why trying again wouldn't help. */
+export function canRetryFileText(state: FileTextStateDto | undefined): boolean {
+  return state?.state === "partial" || (state?.state === "failed" && state.reason !== "too_large");
+}
+
 /** null when the text was read in full: there is nothing to say then. */
 export function fileTextSentence(t: TFunction, state: FileTextStateDto): string | null {
   if (state.state === "done") return null;

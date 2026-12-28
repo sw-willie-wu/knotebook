@@ -507,6 +507,8 @@
     "cannot_restore": "無法加回被移除的參考：項目已不存在或不在這個空間、你沒有權限、這篇已參考它，或已達 {{maxNoteReferences}} 筆參考。",
     "ocr_unavailable": "無法辨識掃描頁：OCR 已關閉，或抽取工具的映像沒有 OCR。",
     "not_extracted": "這個檔案沒有可用的抽取文字。",
+    "text_retry_too_large": "這個檔案仍然超過站台讀取內文的大小上限。",
+    "text_retry_unavailable": "目前無法重新讀取這個檔案的內文。",
     "ai_chat_unavailable": "這個站台目前不能使用對話，請洽站台管理員。",
     "chat_busy": "這條對話還在回答，請等它結束或先停止。",
     "chat_answering_limit": "你同時在回答的對話已達上限，請等其中一條結束或先停止一條。",

@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import type { SpaceFileDto, SpaceItemDto, SpaceLinkDto } from "@knotebook/shared";
+import type { FileTextStateDto, SpaceFileDto, SpaceItemDto, SpaceLinkDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { chooseOption } from "@/test/ui-select";
-import { dismissAllToasts } from "@/components/ui/toast";
+import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { SpaceLibrarySection } from "./SpaceLibrarySection";
 
 function fileItem(over: Partial<SpaceFileDto> = {}): SpaceFileDto {
@@ -386,5 +386,202 @@ describe("SpaceLibrarySection: whether a file's text can be searched", () => {
     expect(aborted).not.toHaveBeenCalled();
     release();
     expect(await screen.findByText("second.pdf")).toBeInTheDocument();
+  });
+});
+
+const partial: FileTextStateDto = { state: "partial", reason: "time", readPages: 3, pageCount: 9, unrecognizedPages: 0 };
+const encrypted: FileTextStateDto = { state: "failed", reason: "encrypted" };
+const PENDING: FileTextStateDto = { state: "pending" };
+
+describe("SpaceLibrarySection: the Text filter", () => {
+  const textFilter = () => screen.queryByRole("combobox", { name: "Text" });
+
+  it("isn't there on a site without an extractor", async () => {
+    stub((c) => (c.url.startsWith("/api/spaces/me/items?") ? list([fileItem()]) : null));
+    renderSection();
+    await screen.findByText("plan.pdf");
+    expect(textFilter()).toBeNull();
+  });
+
+  it("lists only the files whose text wasn't read in full, together with a search", async () => {
+    const release: Array<() => void> = [];
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        urls.push(url);
+        if (!url.includes("text=unread")) return json(200, { items: [fileItem()], nextCursor: null, textStates: true });
+        await new Promise<void>((resolve) => release.push(resolve));
+        return json(200, { items: url.includes("q=") ? [] : [fileItem({ id: "f2", fileName: "scan.pdf", textState: partial })], nextCursor: null, textStates: true });
+      }),
+    );
+    renderSection();
+    await screen.findByText("plan.pdf");
+    await chooseOption(textFilter()!, "Text not fully read");
+    await waitFor(() => expect(urls).toContain("/api/spaces/me/items?kind=file&sort=created&text=unread"));
+    // The filter stays while its own list is still loading.
+    expect(textFilter()).toHaveTextContent("Text not fully read");
+    release.shift()!();
+    expect(await screen.findByText("scan.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("plan.pdf")).toBeNull();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search files" }), { target: { value: "x" } });
+    await waitFor(() => expect(urls).toContain("/api/spaces/me/items?kind=file&sort=created&q=x&text=unread"));
+    release.shift()!();
+    expect(await screen.findByText("No files match.")).toBeInTheDocument();
+  });
+
+  it("says that nothing matches, not that the library is empty, when every file was read", async () => {
+    stub((c) => (c.url.startsWith("/api/spaces/me/items?") ? json(200, { items: c.url.includes("text=unread") ? [] : [fileItem()], nextCursor: null, textStates: true }) : null));
+    renderSection();
+    await screen.findByText("plan.pdf");
+    await chooseOption(textFilter()!, "Text not fully read");
+    expect(await screen.findByText("No files match.")).toBeInTheDocument();
+  });
+
+  it("no longer filters once the site has no extractor", async () => {
+    const calls = stub((c) => {
+      if (!c.url.startsWith("/api/spaces/me/items?")) return null;
+      return c.url.includes("text=unread") ? list([]) : json(200, { items: [fileItem()], nextCursor: null, textStates: true });
+    });
+    const { queryClient } = renderSection();
+    await screen.findByText("plan.pdf");
+    await chooseOption(textFilter()!, "Text not fully read");
+    await waitFor(() => expect(calls.some((c) => c.url.includes("text=unread"))).toBe(true));
+    expect(await screen.findByText("plan.pdf")).toBeInTheDocument();
+    queryClient.clear();
+  });
+});
+
+describe("SpaceLibrarySection: having a file's text read again", () => {
+  const POST = "/api/space-items/f1/text-retry";
+  const retryButton = () => screen.queryByRole("button", { name: "Read the text again: plan.pdf" });
+  const posts = (calls: Call[]) => calls.filter((c) => c.method === "POST");
+  const lists = (calls: Call[]) => calls.filter((c) => c.url.startsWith("/api/spaces/me/items?"));
+
+  function setup(first: FileTextStateDto | undefined, answer: () => Response | Promise<Response>, after: FileTextStateDto = PENDING) {
+    let state = first;
+    const calls: Call[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const call: Call = { method: init?.method ?? "GET", url: String(input), body: init?.body };
+        calls.push(call);
+        if (call.method === "GET") return list([fileItem({ textState: state })]);
+        const response = await answer();
+        if (response.ok) state = after;
+        return response;
+      }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <SpaceLibrarySection space={{ kind: "user" }} />
+          <Toaster />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return { calls, set: (next: FileTextStateDto) => (state = next) };
+  }
+  const accepted = () => json(200, { textState: PENDING });
+
+  it.each<[string, FileTextStateDto | undefined, boolean]>([
+    ["partly read", partial, true],
+    ["too large before, no longer", { state: "failed", reason: "too_large_before" }, true],
+    ["encrypted", encrypted, true],
+    ["failed for another reason", { state: "failed", reason: "other" }, true],
+    ["still too large", { state: "failed", reason: "too_large", limitBytes: 1024 }, false],
+    ["being read", PENDING, false],
+    ["read", { state: "done" }, false],
+    ["no state", undefined, false],
+  ])("%s: %j has a button: %s", async (_name, state, shown) => {
+    setup(state, accepted);
+    await screen.findByText("plan.pdf");
+    expect(retryButton() !== null).toBe(shown);
+  });
+
+  it("two presses send one request; the list is asked for again and the focus moves to the spinner", async () => {
+    let release = () => {};
+    const { calls } = setup(encrypted, () => new Promise((resolve) => (release = () => resolve(accepted()))));
+    await screen.findByText("plan.pdf");
+    const button = retryButton()!;
+    act(() => button.focus());
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button);
+    expect(posts(calls)).toEqual([{ method: "POST", url: POST, body: undefined }]);
+    expect(lists(calls)).toHaveLength(1);
+    await act(async () => release());
+    const spinner = await screen.findByRole("button", { name: i18n.t("fileText.pending") });
+    expect(retryButton()).toBeNull();
+    expect(lists(calls)).toHaveLength(2);
+    expect(spinner).toHaveFocus();
+    expect(posts(calls)).toHaveLength(1);
+  });
+
+  it("the focus goes to the file's name when the text was read at once", async () => {
+    setup(encrypted, accepted, { state: "done" });
+    await screen.findByText("plan.pdf");
+    act(() => retryButton()!.focus());
+    fireEvent.click(retryButton()!);
+    await waitFor(() => expect(retryButton()).toBeNull());
+    expect(screen.getByRole("link", { name: "plan.pdf" })).toHaveFocus();
+  });
+
+  it("leaves the focus where the person has moved it", async () => {
+    let release = () => {};
+    setup(encrypted, () => new Promise((resolve) => (release = () => resolve(accepted()))));
+    await screen.findByText("plan.pdf");
+    act(() => retryButton()!.focus());
+    fireEvent.click(retryButton()!);
+    const search = screen.getByRole("searchbox", { name: "Search files" });
+    act(() => search.focus());
+    await act(async () => release());
+    await waitFor(() => expect(retryButton()).toBeNull());
+    expect(search).toHaveFocus();
+  });
+
+  it.each([
+    [409, "text_retry_too_large", "This file is still larger than the site reads text from."],
+    [409, "text_retry_unavailable", "The text of this file can't be read again right now."],
+    [429, "too_many_requests", "Too many requests. Please slow down."],
+  ])("%i %s is said in a toast, and the button can be pressed again", async (status, code, text) => {
+    const { calls } = setup(partial, () => json(status, { error: { code, message: "x" } }));
+    await screen.findByText("plan.pdf");
+    fireEvent.click(retryButton()!);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    await waitFor(() => expect(retryButton()).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(retryButton()!);
+    await waitFor(() => expect(posts(calls)).toHaveLength(2));
+  });
+
+  it("a refused retry shows what has become of the file meanwhile", async () => {
+    const { set } = setup(partial, () => json(409, { error: { code: "text_retry_unavailable", message: "x" } }));
+    await screen.findByText("plan.pdf");
+    set({ state: "done" });
+    fireEvent.click(retryButton()!);
+    await waitFor(() => expect(retryButton()).toBeNull());
+  });
+
+  it("asks 4 s after the press how it went", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { calls, set } = setup(encrypted, accepted);
+      await screen.findByText("plan.pdf");
+      fireEvent.click(retryButton()!);
+      await screen.findByRole("button", { name: i18n.t("fileText.pending") });
+      set({ state: "done" });
+      const before = lists(calls).length;
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(lists(calls)).toHaveLength(before + 1);
+      expect(screen.getAllByRole("status")[0]).toHaveTextContent("Finished reading the text in plan.pdf.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

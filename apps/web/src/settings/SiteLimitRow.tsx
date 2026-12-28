@@ -26,6 +26,7 @@ export const RECOMMENDED: Partial<Record<SiteLimitKey, { min: number; max: numbe
   rateAi: { min: 3, max: 300, risks: ["modelCost"] },
   rateTransferExport: { min: 1, max: 100, risks: ["load", "runaway"] },
   rateTransferWrite: { min: 3, max: 300, risks: ["load", "runaway"] },
+  rateExtractionRetry: { min: 3, max: 300, risks: ["extractorQueue"] },
   rateAiChat: { min: 32, max: 1_200, risks: ["modelCost"] },
   exportMaxNotes: { min: 100, max: 10_000, risks: ["packing", "archive"] },
 };

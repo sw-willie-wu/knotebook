@@ -458,15 +458,19 @@
         },
         "extractMaxPages": {
           "label": "Most pages per file",
-          "description": "Pages past this limit are not extracted. A change applies from the next file to be extracted; files already extracted, including those cut short at the old page limit, are not extracted again."
+          "description": "Pages past this limit are not extracted. A change applies from the next file to be extracted; files already extracted, including those cut short at the old page limit, are not extracted again on their own."
         },
         "extractTextMaxChars": {
           "label": "Most extracted text per file",
-          "description": "Text past this limit is not kept. A change applies from the next file to be extracted; files already extracted, including those cut short at the old limit, are not extracted again."
+          "description": "Text past this limit is not kept. A change applies from the next file to be extracted; files already extracted, including those cut short at the old limit, are not extracted again on their own."
         },
         "extractTimeoutMs": {
           "label": "Extraction time limit",
-          "description": "Longest the extractor works on one file; the text extracted by then is kept. A change applies from the next file to be extracted; files already extracted, including those cut short by the old time limit, are not extracted again."
+          "description": "Longest the extractor works on one file; the text extracted by then is kept. A change applies from the next file to be extracted; files already extracted, including those cut short by the old time limit, are not extracted again on their own."
+        },
+        "rateExtractionRetry": {
+          "label": "Text retries",
+          "description": "How often a person can have the text of a file read again. Raising it lets someone retry many files in one go, but each can keep the extractor busy up to the extraction time limit. Lowering it makes people wait sooner."
         },
         "sessionTtlSeconds": {
           "label": "Web sign-in lasts",

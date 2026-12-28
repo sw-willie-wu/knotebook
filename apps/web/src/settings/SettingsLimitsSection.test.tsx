@@ -416,7 +416,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       expect(texts, key).toHaveLength(risks.length);
       risks.forEach((risk, index) => expect(texts[index], key).toMatch(risk));
     }
-    expect(Object.keys(RECOMMENDED).sort()).toEqual(["uploadMaxMib", "uploadMediaMaxMib", "extractFileMaxMib", ...rows.map(([key]) => key)].sort());
+    expect(Object.keys(RECOMMENDED).sort()).toEqual(["uploadMaxMib", "uploadMediaMaxMib", "extractFileMaxMib", "rateExtractionRetry", ...rows.map(([key]) => key)].sort());
   });
 
   it("every recommended range lies inside the registry range, below its maximum, and contains the default", () => {

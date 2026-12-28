@@ -12,16 +12,19 @@ import {
   useDeleteSpaceItem,
   useItemReferrers,
   useRenameLink,
+  useRetryItemText,
   useSpaceItems,
   type SpaceRef,
 } from "@/api/space-items";
 import { FileTextMark } from "@/components/file-text/FileTextMark";
 import { FileTextWatch } from "@/components/file-text/FileTextWatch";
+import { useTextRetry } from "@/components/file-text/use-text-retry";
 import { useGroupOutlet } from "@/components/groups/group-outlet";
 import { useSpaceFileUploads } from "@/components/references/use-space-file-uploads";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash, X } from "@/components/ui/icons";
+import { RotateCw } from "@/components/ui/icons-extra";
 import { Input } from "@/components/ui/input";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { Select } from "@/components/ui/select";
@@ -31,6 +34,7 @@ import { trashPreviewPath } from "@/lib/phone-list";
 import { cn } from "@/lib/utils";
 import { createPrecheckCtxProvider } from "@/uploads/precheck";
 import { SettingsPage } from "./SettingsLayout";
+import "@/i18n/file-text-strings";
 import "@/i18n/space-library-strings";
 
 type Tab = "files" | "links";
@@ -167,20 +171,70 @@ function MoreButton({ query }: { query: { hasNextPage: boolean; isFetchingNextPa
 }
 
 const TYPE_VALUES = ["all", "document", "image", "media", "other"] as const;
+const TEXT_VALUES = ["all", "unread"] as const;
 
 type Uploads = ReturnType<typeof useSpaceFileUploads>;
+
+function FileRow({ file, retryText }: { file: SpaceFileDto; retryText: (itemId: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const markRef = useRef<HTMLButtonElement>(null);
+  const { canRetry, sending, retry } = useTextRetry(file.textState, () => retryText(file.id), () => markRef.current ?? linkRef.current);
+  const name = file.fileName ?? t("spaceLibrary.files.unnamed");
+  return (
+    <ItemRow
+      itemId={file.id}
+      name={name}
+      canDelete={file.canDelete}
+      main={
+        <>
+          <div className="flex items-center gap-1">
+            <a
+              ref={linkRef}
+              href={spaceItemFileUrl(file.id, null)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={t("spaceLibrary.item.openNewTab")}
+              className={cn("min-w-0 truncate text-sm font-medium underline-offset-2 hover:underline", (!file.textState || file.textState.state === "done") && "flex-1")}
+            >
+              {name}
+            </a>
+            <FileTextMark ref={markRef} state={file.textState} />
+          </div>
+          <p className="truncate text-xs text-muted-foreground">
+            {[formatBytes(file.size), file.createdByHandle, new Date(file.createdAt).toLocaleDateString()].filter(Boolean).join(" · ")}
+          </p>
+        </>
+      }
+      actions={
+        canRetry && (
+          <RowIconButton label={t("fileText.retryNamed", { name })} icon={<RotateCw className="size-4" />} softDisabled={sending} onClick={retry} />
+        )
+      }
+    />
+  );
+}
 
 function FilesTab({ space, uploads }: { space: SpaceRef; uploads: Uploads }) {
   const { t } = useTranslation();
   const { text, setText, q } = useDebouncedSearch();
   const [type, setType] = useState<(typeof TYPE_VALUES)[number]>("all");
   const [sort, setSort] = useState<"created" | "size">("created");
+  const [textFilter, setTextFilter] = useState<(typeof TEXT_VALUES)[number]>("all");
+  const [hasTextStates, setHasTextStates] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const items = useSpaceItems(space, { kind: "file", q, type: type === "all" ? undefined : type, sort }, true);
+  const items = useSpaceItems(space, { kind: "file", q, type: type === "all" ? undefined : type, text: textFilter === "all" ? undefined : textFilter, sort }, true);
+  const retryText = useRetryItemText(space);
   const pages = items.data?.pages;
+  // Kept in state: another filter's list has no data while it loads, and the select must not go then.
+  const answered = pages && pages[0]?.textStates === true;
+  if (answered !== undefined && answered !== hasTextStates) {
+    setHasTextStates(answered);
+    if (!answered) setTextFilter("all");
+  }
   const files = useMemo(() => (pages?.flatMap((p) => p.items) ?? []).filter((i): i is SpaceFileDto => i.kind === "file"), [pages]);
   const watched = useMemo(() => files.map((file) => ({ id: file.id, name: file.fileName ?? t("spaceLibrary.files.unnamed"), state: file.textState })), [files, t]);
-  const filtered = q !== "" || type !== "all";
+  const filtered = q !== "" || type !== "all" || textFilter !== "all";
 
   return (
     <div className="space-y-3">
@@ -219,6 +273,16 @@ function FilesTab({ space, uploads }: { space: SpaceRef; uploads: Uploads }) {
           className="w-36"
           options={TYPE_VALUES.map((v) => ({ value: v, label: t(`spaceLibrary.files.types.${v}`) }))}
         />
+        {hasTextStates && (
+          <Select
+            variant="field"
+            value={textFilter}
+            onValueChange={(v) => setTextFilter(v as (typeof TEXT_VALUES)[number])}
+            aria-label={t("spaceLibrary.files.textLabel")}
+            className="w-48 sm:w-44"
+            options={TEXT_VALUES.map((v) => ({ value: v, label: t(`spaceLibrary.files.texts.${v}`) }))}
+          />
+        )}
         <Select
           variant="field"
           value={sort}
@@ -257,36 +321,9 @@ function FilesTab({ space, uploads }: { space: SpaceRef; uploads: Uploads }) {
         <p className="py-4 text-sm text-muted-foreground">{filtered ? t("spaceLibrary.files.noMatch") : t("spaceLibrary.files.empty")}</p>
       ) : (
         <ul className="divide-y divide-border">
-          {files.map((file) => {
-            const name = file.fileName ?? t("spaceLibrary.files.unnamed");
-            return (
-              <ItemRow
-                key={file.id}
-                itemId={file.id}
-                name={name}
-                canDelete={file.canDelete}
-                main={
-                  <>
-                    <div className="flex items-center gap-1">
-                      <a
-                        href={spaceItemFileUrl(file.id, null)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={t("spaceLibrary.item.openNewTab")}
-                        className={cn("min-w-0 truncate text-sm font-medium underline-offset-2 hover:underline", (!file.textState || file.textState.state === "done") && "flex-1")}
-                      >
-                        {name}
-                      </a>
-                      <FileTextMark state={file.textState} />
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {[formatBytes(file.size), file.createdByHandle, new Date(file.createdAt).toLocaleDateString()].filter(Boolean).join(" · ")}
-                    </p>
-                  </>
-                }
-              />
-            );
-          })}
+          {files.map((file) => (
+            <FileRow key={file.id} file={file} retryText={retryText} />
+          ))}
         </ul>
       )}
       <MoreButton query={items} />

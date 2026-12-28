@@ -29,6 +29,11 @@
       "sorts": {
         "created": "Newest first",
         "size": "Largest first"
+      },
+      "textLabel": "Text",
+      "texts": {
+        "all": "All files",
+        "unread": "Text not fully read"
       }
     },
     "links": {
