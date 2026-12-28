@@ -950,9 +950,9 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 1. **A saved limit stays**, 16 MiB included; to get the new default of 128 MiB instead, press **Restore default**. A stored value the page couldn't have set was never applied and is removed. A site that saved none goes from 16 MiB to 128 MiB. Files skipped earlier for being too large aren't extracted by themselves (see [What extracts a file again](#what-extracts-a-file-again)).
 2. **In the API, the limit's key is `extractFileMaxMib`, in MiB, instead of `extractFileMaxBytes`.** `PATCH /api/admin/limits` refuses the old key with `400 invalid_body` and saves nothing. Reload a Plugins page that was open during the upgrade.
 3. **A compose file of your own** needs the volume described under [Larger files](#larger-files); without it, files are limited by the size of the extractor's `/tmp`.
+4. **Rolling back:** the previous version ignores the converted value and uses 16 MiB, the most it can allow; a lower limit has to be saved there again. After upgrading again, the value from before the rollback applies, and one saved during it is ignored.
 
 **What an AI chat answer read (migration 0073).** The migration only adds the column `read_record` to `ai_messages`, empty for every existing row, and a check that allows it only on an answer and limits it to 220 entries and 100,000 characters; the table isn't rewritten. Answers stored before the upgrade show no record of what they read. A record is deleted with its conversation, so the retention period covers it. It takes a few kilobytes for an ordinary answer, and doesn't count toward storage quotas. **Rolling back:** the previous version doesn't read the column, which stays; answers given while it runs have no record.
-4. **Rolling back:** the previous version ignores the converted value and uses 16 MiB, the most it can allow; a lower limit has to be saved there again. After upgrading again, the value from before the rollback applies, and one saved during it is ignored.
 
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
 
