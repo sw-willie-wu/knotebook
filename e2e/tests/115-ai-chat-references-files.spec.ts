@@ -72,6 +72,8 @@ function listedRow(scope: Locator, name: string): Locator {
 async function ask(page: Page, question: string): Promise<void> {
   const input = chatInput(page);
   await input.fill(question);
+  // Send stays off until the conversation has loaded, and Enter does nothing while it is.
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await input.press("Enter");
 }
 

@@ -408,11 +408,31 @@ describe("ConversationView: focus", () => {
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
 
-  it("sending from the input moves the focus to Stop", () => {
+  it("sending from the input moves the focus to Stop", async () => {
     setup();
     fireEvent.change(box(), { target: { value: "Q" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
+  });
+
+  it.each(["page", "panel"] as const)("%s: after a failed load Send stays off and the text stays; Try again loads the conversation, and Send comes on by itself", async (placement) => {
+    let fail = true;
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      fail && String(input) === `/api/ai/chat/conversations/${CID}` ? Promise.resolve(new Response("{}", { status: 400 })) : real(input, init),
+    );
+    const v = setup({ placement });
+    fireEvent.change(box(), { target: { value: "Q" } });
+    const again = await screen.findByRole("button", { name: "Try again" });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(v.calls).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fail = false;
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+    expect(box()).toHaveValue("Q");
+    expect(v.calls).toHaveLength(0);
   });
 
   it("in the panel with autoFocus while the conversations being answered elsewhere reach the limit the focus goes to the message list", () => {

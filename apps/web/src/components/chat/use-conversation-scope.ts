@@ -13,12 +13,12 @@ export interface ConversationScope {
   nothingToRead: boolean;
 }
 
-export function useConversationScope(conversationId: string, options: { enabled?: boolean } = {}): ConversationScope {
+export function useConversationScope(conversationId: string): ConversationScope {
   const { t } = useTranslation();
   const { store, snapshot } = useChatStore();
   const userId = useChatHolder().userId ?? "";
-  const content = useConversationQuery(userId, conversationId, options);
-  const references = useConversationReferencesQuery(userId, conversationId, options);
+  const content = useConversationQuery(userId, conversationId);
+  const references = useConversationReferencesQuery(userId, conversationId);
   const shownRef = useRef<string | null>(null);
   useEffect(() => {
     shownRef.current = conversationId;

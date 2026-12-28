@@ -371,15 +371,16 @@ describe("ChatPage: the top bar", () => {
     await titleIs("First line second line");
   });
 
-  it("after the title field come the scope switch, the width button and the menu, in that order", async () => {
+  it("after the title field come the width button and the menu, in that order; where answers look is chosen in the question box", async () => {
     renderPage();
     const field = await titleField();
     const header = field.closest("header")!;
     const after = within(header)
       .getAllByRole("button")
       .filter((b) => field.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(after).toEqual([screen.getByRole("button", { name: "Looking in: All notes" }), screen.getByRole("button", { name: /^Width:/ }), moreButton()]);
+    expect(after).toEqual([screen.getByRole("button", { name: /^Width:/ }), moreButton()]);
     expect(within(header).queryByRole("heading")).toBeNull();
+    expect(box().closest("form")).toContainElement(screen.getByRole("button", { name: "Looking in: All notes" }));
   });
 
   it("an edit not yet saved is saved for its own conversation when another opens, and does not carry over to it", async () => {
@@ -733,19 +734,37 @@ describe("ChatPage: where answers look", () => {
   const all = () => screen.getByRole("button", { name: "Looking in: All notes" });
   const limited = () => screen.getByRole("button", { name: "Looking in: References only" });
 
-  it("isn't drawn until the conversation has loaded; then it has the accent colour, in both states, and the menu button's icon size", async () => {
+  it("is there, disabled, before the conversation has loaded, and the question box has the same children after", async () => {
+    conversations.set(CID, { id: CID, title: "Weekly plan", referencesOnly: true, messages: [] });
     const gate = deferred();
     contentHold = gate.promise;
     renderPage();
     await screen.findByRole("button", { name: "More" });
-    expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
+    const children = () => [...box().closest("form")!.querySelectorAll("button, textarea")];
+    const before = children();
+    expect(before).toEqual([screen.getByRole("button", { name: "Add references" }), box(), all(), screen.getByRole("button", { name: "Send" })]);
+    expect(all()).toBeDisabled();
     await act(async () => gate.resolve());
     await titleField();
-    expect(all().querySelector("svg")!.getAttribute("class")).toBe(moreButton().querySelector("svg")!.getAttribute("class"));
-    const looks = [all().className];
-    fireEvent.click(all());
-    looks.push(limited().className);
-    expect(looks).toEqual(Array(2).fill(expect.stringMatching(/(^| )text-brand hover:text-brand( |$)/)));
+    expect(limited()).toBeEnabled();
+    expect(children()).toEqual(before);
+  });
+
+  it("a question can't be sent before it is known where answers look; what was typed is sent after", async () => {
+    conversations.set(CID, { id: CID, title: "Weekly plan", referencesOnly: true, messages: [] });
+    const gate = deferred();
+    contentHold = gate.promise;
+    renderPage();
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask a question…" }), { target: { value: "What changed?" } });
+    expect(all()).toBeDisabled();
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(asked).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await act(async () => gate.resolve());
+    await titleField();
+    expect(limited()).toBeEnabled();
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(asked).toHaveLength(1));
   });
 
   it("changes at once, saves, says from when it counts, and keeps the new state after a reread", async () => {

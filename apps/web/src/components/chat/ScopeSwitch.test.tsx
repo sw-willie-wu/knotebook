@@ -23,7 +23,7 @@ describe("ScopeSwitch", () => {
     [false, ALL, "funnel-off"],
     [true, REFERENCES, "funnel"],
   ])("references only %s: named %s, drawn as %s, with no visible text, title or pressed state", (referencesOnly, name, drawn) => {
-    render(<ScopeSwitch referencesOnly={referencesOnly} onChange={() => {}} className="" />);
+    render(<ScopeSwitch referencesOnly={referencesOnly} onChange={() => {}} />);
     expect(button()).toHaveAccessibleName(name);
     expect(icon()).toBe(drawn);
     expect(button()).toHaveTextContent(/^$/);
@@ -35,9 +35,9 @@ describe("ScopeSwitch", () => {
 
   it("in Traditional Chinese", async () => {
     await i18n.changeLanguage("zh-TW");
-    const view = render(<ScopeSwitch referencesOnly={false} onChange={() => {}} className="" />);
+    const view = render(<ScopeSwitch referencesOnly={false} onChange={() => {}} />);
     expect(button()).toHaveAccessibleName("查找範圍：所有筆記");
-    view.rerender(<ScopeSwitch referencesOnly onChange={() => {}} className="" />);
+    view.rerender(<ScopeSwitch referencesOnly onChange={() => {}} />);
     expect(button()).toHaveAccessibleName("查找範圍：只查參考資料");
   });
 
@@ -45,7 +45,7 @@ describe("ScopeSwitch", () => {
     [false, ALL_HINT],
     [true, REFERENCES_HINT],
   ])("references only %s: keyboard focus shows the tooltip, which describes the button", async (referencesOnly, hint) => {
-    render(<ScopeSwitch referencesOnly={referencesOnly} onChange={() => {}} className="" />);
+    render(<ScopeSwitch referencesOnly={referencesOnly} onChange={() => {}} />);
     expect(screen.queryByRole("tooltip")).toBeNull();
     act(() => button().focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(hint);
@@ -53,16 +53,16 @@ describe("ScopeSwitch", () => {
   });
 
   it("the pointer resting on it shows the tooltip", async () => {
-    render(<ScopeSwitch referencesOnly={false} onChange={() => {}} className="" />);
+    render(<ScopeSwitch referencesOnly={false} onChange={() => {}} />);
     fireEvent.pointerMove(button(), { pointerType: "mouse" });
     expect(await screen.findByRole("tooltip")).toHaveTextContent(ALL_HINT);
   });
 
-  it("a press asks for the other state, both ways; its size classes stay the same", () => {
+  it("a press asks for the other state, both ways; it looks the same", () => {
     const onChange = vi.fn();
     function Host() {
       const [value, setValue] = useState(false);
-      return <ScopeSwitch referencesOnly={value} onChange={(next) => (onChange(next), setValue(next))} className="shrink-0" />;
+      return <ScopeSwitch referencesOnly={value} onChange={(next) => (onChange(next), setValue(next))} />;
     }
     render(<Host />);
     const before = button().className;
@@ -73,15 +73,27 @@ describe("ScopeSwitch", () => {
     expect(onChange.mock.calls).toEqual([[true], [false]]);
   });
 
-  it("plain carries only the given classes", () => {
-    render(<ScopeSwitch plain referencesOnly={false} onChange={() => {}} className="rounded-sm p-1" />);
-    expect(button().className).toBe("rounded-sm p-1");
-  });
-
-  it.each([true, false])("keepFocus %s decides whether the press may move the focus", (keepFocus) => {
-    render(<ScopeSwitch keepFocus={keepFocus} referencesOnly={false} onChange={() => {}} className="" />);
+  it("pressing it leaves the focus where it is", () => {
+    render(<ScopeSwitch referencesOnly={false} onChange={() => {}} />);
     const down = createEvent.pointerDown(button());
     fireEvent(button(), down);
-    expect(down.defaultPrevented).toBe(keepFocus);
+    expect(down.defaultPrevented).toBe(true);
+  });
+
+  it("until it is known it is drawn as all notes, disabled, and is the same button afterwards", () => {
+    const onChange = vi.fn();
+    const view = render(<ScopeSwitch referencesOnly={undefined} onChange={onChange} />);
+    const before = button();
+    expect(button()).toHaveAttribute("type", "button");
+    expect(before).toHaveAccessibleName(ALL);
+    expect(icon()).toBe("funnel-off");
+    expect(before).toBeDisabled();
+    const look = before.className;
+    view.rerender(<ScopeSwitch referencesOnly onChange={onChange} />);
+    expect(button()).toBe(before);
+    expect(button()).toBeEnabled();
+    expect(button().className).toBe(look);
+    view.rerender(<ScopeSwitch referencesOnly onChange={onChange} disabled />);
+    expect(button()).toBeDisabled();
   });
 });

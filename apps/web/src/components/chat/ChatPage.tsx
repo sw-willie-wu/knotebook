@@ -30,10 +30,8 @@ import { ConversationTitleInput } from "./ConversationTitleInput";
 import { ConversationView } from "./ConversationView";
 import { DeleteConversationDialog } from "./DeleteConversationDialog";
 import { singleLineTitle } from "./relative-title";
-import { ScopeSwitch } from "./ScopeSwitch";
 import { getChatStore } from "./store";
 import { useChatReferencesDismiss } from "./use-chat-references-dismiss";
-import { useConversationScope } from "./use-conversation-scope";
 import { useDeleteConversation } from "./use-delete-conversation";
 
 const CARD = cn(cardSurface, "min-w-0 flex-1 overflow-y-auto max-sm:rounded-none max-sm:border-0 max-sm:pb-[env(safe-area-inset-bottom)]");
@@ -101,7 +99,6 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
   const referenceList = useConversationReferencesQuery(userId, id);
   // A reread that answers 404 keeps the old data next to the error, so the data can't be what decides.
   const notFound = content.error?.status === 404;
-  const scope = useConversationScope(id);
   const references = useChatReferencesController(id, referenceList.data?.length);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const focusBubble = useFocusCornerBubble();
@@ -151,9 +148,6 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
               <div className="flex-1" />
             ) : (
               <ConversationTitleInput key={id} userId={userId} conversationId={id} title={content.data.title} />
-            )}
-            {content.data !== undefined && scope.referencesOnly !== undefined && (
-              <ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} className={cn("shrink-0 text-brand hover:text-brand", HEADER_ICON_HIT)} />
             )}
             {content.data !== undefined && <NoteWidthToggle conversationId={id} />}
             <DropdownMenu

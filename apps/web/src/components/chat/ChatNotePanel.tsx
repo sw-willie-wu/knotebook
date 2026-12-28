@@ -26,9 +26,7 @@ import { useAddConversationReferencesMutation, useConversationQuery, useConversa
 import { ChatNoteList } from "./ChatNoteList";
 import { ConversationView } from "./ConversationView";
 import { singleLineTitle } from "./relative-title";
-import { ScopeSwitch } from "./ScopeSwitch";
 import { getChatStore } from "./store";
-import { useConversationScope } from "./use-conversation-scope";
 import { chatErrorText } from "./use-delete-conversation";
 import { sentenceNoteTitle, sentenceWithValue } from "./value-sentence";
 import { PanelOwnerLabel } from "@/components/split/panel-owner";
@@ -104,7 +102,6 @@ export function ChatNotePanel({
   const ready = status.data !== undefined && status.data.reason !== "reading_unavailable";
   const enabled = ready && conversationId !== null;
   const content = useConversationQuery(userId, conversationId ?? "", { enabled });
-  const answerScope = useConversationScope(conversationId ?? "", { enabled });
   // A reread that answers 404 keeps the old data next to the error, so the data can't be what decides.
   const notFound = conversationId !== null && content.error?.status === 404;
   const { asideRef, shownWidth, handleWidthChange } = useSharedPanelWidth(width, onWidthChange);
@@ -192,9 +189,6 @@ export function ChatNotePanel({
           <div className="flex shrink-0 items-center gap-1">
             {conversationId !== null && (
               <>
-                {content.data !== undefined && answerScope.referencesOnly !== undefined && (
-                  <ScopeSwitch plain referencesOnly={answerScope.referencesOnly} onChange={answerScope.set} className={HEADER_BUTTON} />
-                )}
                 <button type="button" aria-label={t("chat.panel.backToList")} title={t("chat.panel.backToList")} onClick={backToList} className={HEADER_BUTTON}>
                   <ArrowLeft aria-hidden="true" className="h-4 w-4" />
                 </button>

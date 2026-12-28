@@ -14,6 +14,7 @@ import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type Com
 import { runningName, runningSentence } from "./running-sentence";
 import { RunProgress } from "./RunProgress";
 import { ScopeNotice } from "./ScopeNotice";
+import { ScopeSwitch } from "./ScopeSwitch";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
 import type { ConversationScope } from "./use-conversation-scope";
@@ -70,7 +71,7 @@ interface ChatInputProps {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** A toast confirms each add from "+": the conversation's references list isn't on screen. Read when the add succeeds. */
   confirmAdds?: boolean;
-  scope?: Pick<ConversationScope, "nothingToRead" | "set">;
+  scope: ConversationScope;
 }
 
 export function ChatInput({ conversationId, status, inputRef, confirmAdds = true, scope }: ChatInputProps) {
@@ -171,7 +172,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   const draft = snapshot.drafts[conversationId] ?? "";
   const length = draft.trim().length;
   const over = length > status.questionMaxChars;
-  const canSend = !mine && !atLimit && length > 0 && !over;
+  const canSend = !mine && !atLimit && length > 0 && !over && scope.referencesOnly !== undefined;
 
   const send = () => {
     if (canSend) store.ask(conversationId, draft.trim());
@@ -183,7 +184,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   };
   const lookInAllNotes = () => {
     add.triggerRef.current?.focus();
-    scope?.set(false);
+    scope.set(false);
   };
   const hint = atLimit
     ? runningSentence(t, i18n.language, snapshot.runningIds.map((id) => nameOf(id)))
@@ -197,7 +198,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
 
   return (
     <>
-      {scope?.nothingToRead === true && <ScopeNotice onPickNotes={pickNotes} onUseAll={lookInAllNotes} />}
+      {scope.nothingToRead && <ScopeNotice onPickNotes={pickNotes} onUseAll={lookInAllNotes} />}
       <RunProgress run={running} />
       <Composer
         value={draft}
@@ -210,6 +211,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
         hint={hint}
         error={errorText}
         add={<ComposerAddMenu control={add} side="top" />}
+        tools={<ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} />}
         attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
         inputRef={inputRef}
       />

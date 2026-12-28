@@ -535,12 +535,12 @@ describe("PhoneAskBar: the raised question box", () => {
     expect(JSON.stringify(posts("/api/ai/chat/questions")[0]!.body)).toContain("What did we decide on the budget?");
   });
 
-  it("references only as the default: the raised box has the switch beside + and the line, pressing it keeps the keyboard, and Send passes the choice", async () => {
+  it("references only as the default: the raised box has the switch before Send and the line, pressing it keeps the keyboard, and Send passes the choice", async () => {
     await renderBar({ status: { ...ON, referencesOnlyByDefault: true } });
     await chunkSettled();
     await raise();
     const scope = () => screen.getByRole("button", { name: /^Looking in/ });
-    expect(plus().nextElementSibling).toBe(scope());
+    expect(within(field().closest("form")!).getAllByRole("button")).toEqual([plus(), scope(), screen.getByRole("button", { name: "Send" })]);
     expect(screen.getByRole("status")).toHaveTextContent("The new conversation looks only in its references.");
     expect(field()).toHaveFocus();
     // Not cancelled, the browser's default for this moves the focus to the button.
@@ -579,12 +579,19 @@ describe("PhoneAskBar: the raised question box", () => {
     await act(async () => created());
   });
 
-  it("default off: the raised box has no switch and no line", async () => {
+  it("default off: the raised box's switch starts at all notes, without the line; pressed, the line appears and Send passes the choice", async () => {
     await renderBar();
     await chunkSettled();
     await raise();
-    expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
+    const scope = screen.getByRole("button", { name: "Looking in: All notes" });
     expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(scope);
+    expect(scope).toHaveAccessibleName("Looking in: References only");
+    expect(screen.getByRole("status")).toHaveTextContent("The new conversation looks only in its references.");
+    fireEvent.change(field(), { target: { value: "Q" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(posts("/api/ai/chat/conversations").map((c) => c.body)).toEqual([{ references_only: true }]));
+    await waitFor(() => expect(posts("/api/ai/chat/questions")).toHaveLength(1));
   });
 
   it("below the answering limit, a second Send runs alongside the question still being answered, in a conversation of its own (#738)", async () => {

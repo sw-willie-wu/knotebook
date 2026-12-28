@@ -157,14 +157,42 @@ describe("Composer shell", () => {
     expect(plus.compareDocumentPosition(field()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(chip.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+  it("the order is +, the field, the tools, Send, and Stop in Send's place; the tools have an element of their own", () => {
+    const tools = (
+      <>
+        <button type="button">first tool</button>
+        <button type="button">last tool</button>
+      </>
+    );
+    const { rerender } = setup({ add: <button type="button">plus</button>, tools });
+    const order = () => [...field().closest("form")!.querySelectorAll("button, textarea")].map((el) => el.getAttribute("aria-label") ?? el.textContent);
+    expect(order()).toEqual(["plus", "Ask a question…", "first tool", "last tool", "Send"]);
+    expect(screen.getByText("last tool").parentElement!.lastElementChild).toBe(screen.getByText("last tool"));
+    rerender({ running: { onStop: () => {}, stopRef: createRef(), label: "Stop" } });
+    expect(order()).toEqual(["plus", "Ask a question…", "first tool", "last tool", "Stop"]);
+  });
+  it("only a box with tools has a second row when it is narrow", () => {
+    const secondRow = () => [...field().closest("form")!.querySelectorAll("*")].filter((el) => el.getAttribute("class")?.includes("@max-[480px]:"));
+    const { rerender } = setup({ add: <button type="button">plus</button> });
+    expect(secondRow()).toEqual([]);
+    rerender({ tools: <button type="button">tool</button> });
+    expect(secondRow()).toEqual([
+      screen.getByText("plus").parentElement,
+      field(),
+      screen.getByText("tool").parentElement,
+      screen.getByRole("button", { name: "Send" }),
+    ]);
+    expect(field().closest("form")!.parentElement).toHaveClass("@container");
+  });
   it("the field is a single row that sizes itself", () => {
     setup();
     expect(field()).toHaveAttribute("rows", "1");
     expect(field().className).toContain("field-sizing-content");
   });
   it("a plain button in a slot does not submit the question", () => {
-    const { onSubmit } = setup({ add: <button type="button">plus</button>, attachment: <button type="button">cancel</button> });
+    const { onSubmit } = setup({ add: <button type="button">plus</button>, tools: <button type="button">tool</button>, attachment: <button type="button">cancel</button> });
     fireEvent.click(screen.getByText("plus"));
+    fireEvent.click(screen.getByText("tool"));
     fireEvent.click(screen.getByText("cancel"));
     expect(onSubmit).not.toHaveBeenCalled();
   });

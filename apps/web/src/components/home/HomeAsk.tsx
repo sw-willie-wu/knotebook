@@ -44,21 +44,8 @@ export function HomeAsk({ maxChars, newNote }: HomeAskProps) {
             overBy={over ? length - maxChars : null}
             hint={hint}
             error={ask.message}
-            add={
-              <>
-                <ComposerAddMenu control={add.control} side="bottom" disabled={!idle} />
-                {ask.offersScope && (
-                  <ScopeSwitch
-                    referencesOnly={ask.referencesOnly === true}
-                    onChange={ask.setReferencesOnly}
-                    className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
-                    iconClassName="h-5 w-5"
-                    disabled={!idle}
-                    keepFocus
-                  />
-                )}
-              </>
-            }
+            add={<ComposerAddMenu control={add.control} side="bottom" disabled={!idle} />}
+            tools={<ScopeSwitch referencesOnly={ask.referencesOnly} onChange={ask.setReferencesOnly} disabled={!idle} />}
             attachment={<UploadChips rows={add.upload === null ? [] : [add.upload]} onDismiss={add.cancelUpload} />}
             inputRef={inputRef}
             autoFocus={focusOnArrival}
