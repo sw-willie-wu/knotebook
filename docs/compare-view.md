@@ -45,7 +45,7 @@ A note too low for its corner buttons shows only the arrow button in its corner;
 
 ## Working in two notes
 
-- **The mouse wheel.** It scrolls the note under the pointer, without a click, also when the other note is still moving from the wheel before.
+- **The mouse wheel.** It scrolls the note under the pointer. In Chrome and Edge, a note that is still moving from the wheel before keeps the wheel until it stands still; click in the other note to scroll that one at once.
 - **Shortcuts.** Ctrl+S (⌘S on a Mac) to save a version, Esc to end a version preview and Ctrl+Z (⌘Z) while the focus isn't in the text act on the note you last clicked or moved the keyboard focus into; the panel counts as part of its note.
 - **Links.** A link in a note, or in its panel, opens its note in that note's place, and Back goes back. A link to the note open in the other place moves the focus there instead of opening it twice.
 - **The sidebar.** The first note is the one highlighted. Clicking another note opens it in the first place and keeps the second; clicking the second note's row moves the focus to it. A search result in one of the two notes scrolls that note to the result.
