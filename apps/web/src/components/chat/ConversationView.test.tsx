@@ -493,6 +493,31 @@ describe("ConversationView: questions asked here line up with the stored message
 });
 
 describe("ConversationView: scrolling", () => {
+  it("a new width is not the person scrolling: the list goes on following the answer", async () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} unobserve() {} disconnect() {} });
+    const v = setup();
+    const list = screen.getByRole("region", { name: "Chat" });
+    const sizes = { width: 900, height: 1000 };
+    let top = 0;
+    Object.defineProperty(list, "clientWidth", { configurable: true, get: () => sizes.width });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 200 });
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => sizes.height });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (n: number) => { top = Math.min(n, sizes.height - 200); } });
+    await ask("What changed?");
+    act(() => observers.forEach((cb) => cb()));
+    await v.emit(conversationEvent(), delta(1, "Part"));
+    expect(top).toBe(800);
+    // The text wraps into more lines, and the browser moves the list and reports it before the observer runs.
+    sizes.width = 500;
+    sizes.height = 1600;
+    top = 900;
+    fireEvent.scroll(list);
+    act(() => observers.forEach((cb) => cb()));
+    expect(top).toBe(1400);
+    vi.unstubAllGlobals();
+  });
+
   it("follows a streaming answer, and stops following once the person scrolls up", async () => {
     const v = setup();
     const list = v.container.querySelector<HTMLElement>('[tabindex="-1"]')!;

@@ -142,6 +142,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   const followRef = useRef(true);
   const countRef = useRef(0);
   const topRef = useRef(0);
+  const observedWidthRef = useRef(0);
 
   useLayoutEffect(() => {
     followRef.current = true;
@@ -163,6 +164,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     if (list === null || typeof ResizeObserver === "undefined") return;
     // The formatted answer is drawn a moment after its text arrives, and the lines around the question box can wrap: neither is a new item.
     const observer = new ResizeObserver(() => {
+      observedWidthRef.current = list.clientWidth;
       if (followRef.current) list.scrollTop = list.scrollHeight;
     });
     observer.observe(list);
@@ -173,6 +175,11 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   const onScroll = () => {
     const list = listRef.current;
     if (list === null) return;
+    // At a new width the browser's scroll anchoring moves the list before the observer above has run: the person didn't scroll, and the observer goes to the end.
+    if (followRef.current && list.clientWidth !== observedWidthRef.current) {
+      topRef.current = list.scrollTop;
+      return;
+    }
     const left = list.scrollHeight - list.scrollTop - list.clientHeight;
     // Any step up stops following, however small: the next piece of text would otherwise undo a slow scroll before it gets 32 px away. A list that got shorter moves up too, but stays at its end.
     followRef.current = left < 1 || (left < 32 && list.scrollTop >= topRef.current);
