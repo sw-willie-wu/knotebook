@@ -16,7 +16,7 @@ import { agentNotificationReads, aiConversationReferences, aiConversations, aiMe
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0072_snapshot.json";
+const SNAPSHOT_FILE = "meta/0073_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -1501,7 +1501,7 @@ describe("0009_api-tokens", () => {
       ],
       space_item_segments: ["item_id", "ord", "kind", "number", "label", "format", "source", "text"],
       ai_conversations: ["id", "user_id", "title", "created_at", "updated_at", "unread", "references_only"],
-      ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at", "without_references"],
+      ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at", "without_references", "read_record"],
       ai_conversation_references: ["id", "conversation_id", "target_note_id", "target_item_id", "added_at"],
     };
 
@@ -5423,6 +5423,22 @@ describe("ai-chat migration", () => {
     await expect(pool.query(`insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 1000, 'assistant', 'a', 'complete')`, [conversation])).rejects.toMatchObject({ code: "23505", constraint: "ai_messages_conversation_seq_idx" });
   });
 
+  it("ai_messages: a record is kept only on an answer, as an object with at most 220 rows and 100,000 characters", async () => {
+    const { pool } = await freshDb();
+    const conversation = await addConversation(pool, await addUser(pool, "chatter"));
+    let seq = 0;
+    const insert = (record: unknown, role = "assistant") =>
+      pool.query(`insert into ai_messages (conversation_id, seq, role, text, status, read_record) values ($1, $2, $3, 'a', 'complete', $4::jsonb)`, [conversation, seq++, role, record === null ? null : JSON.stringify(record)]);
+    const rows = (n: number) => ({ rows: Array.from({ length: n }, () => ({ step: 1, kind: "list", count: 1 })) });
+    const chars = (n: number) => ({ rows: [{ text: "x".repeat(n - `{"rows": [{"text": ""}]}`.length) }] });
+    await insert(null);
+    await insert(null, "user");
+    await insert(rows(220));
+    await insert(chars(100_000));
+    for (const bad of [rows(221), chars(100_001), {}, [], "x", { rows: {} }, { rows: null }]) await expect(insert(bad), JSON.stringify(bad).slice(0, 40)).rejects.toMatchObject(refused("ai_messages_read_record_chk"));
+    await expect(insert(rows(1), "user")).rejects.toMatchObject(refused("ai_messages_read_record_chk"));
+  });
+
   it("ai_conversation_references: exactly one target, each note or item once per conversation", async () => {
     const { pool } = await freshDb();
     const user = await addUser(pool, "chatter");
@@ -5710,7 +5726,7 @@ describe("0071_chat-references-only", () => {
     expect(before.messages).toHaveLength(2);
     expect(await rows("users")).toEqual(before.users.map(r => ({ ...r, chat_references_only: false })));
     expect(await rows("ai_conversations")).toEqual(before.conversations.map(r => ({ ...r, references_only: false })));
-    expect(await rows("ai_messages")).toEqual(before.messages.map(r => ({ ...r, without_references: false })));
+    expect(await rows("ai_messages")).toEqual(before.messages.map(r => ({ ...r, without_references: false, read_record: null })));
   });
 });
 
@@ -5802,5 +5818,29 @@ describe("0072_extract-limit-mib", () => {
     for (const statement of readFileSync(path.join(drizzleDirForTest, `${TAG}.sql`), "utf8").split("--> statement-breakpoint")) await pool.query(statement);
     expect(await history()).toEqual(after);
     expect(await limits()).toEqual([["extractFileMaxMib", 5, AT]]);
+  });
+});
+
+describe("0073_chat-read-record", () => {
+  const TAG = "0073_chat-read-record";
+  const PREV_TAG = "0072_extract-limit-mib";
+
+  it("earlier messages have no record, nothing else about them changes, and the table isn't rewritten", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const userId = (await pool.query(`insert into users (email, display_name) values ('alice-rr@example.com', 'A') returning id`)).rows[0].id as string;
+    const conversationId = (await pool.query(`insert into ai_conversations (user_id, title) values ($1, 'Trip') returning id`, [userId])).rows[0].id as string;
+    await pool.query(`insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 1, 'user', 'q', 'complete'), ($1, 2, 'assistant', 'a', 'complete')`, [conversationId]);
+    const messages = async () => (await pool.query(`select * from ai_messages order by id`)).rows as Array<Record<string, unknown>>;
+    const file = async () => (await pool.query(`select pg_relation_filenode('ai_messages') as node`)).rows[0].node as number;
+    const before = await messages();
+    const node = await file();
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(before).toHaveLength(2);
+    expect(await messages()).toEqual(before.map(r => ({ ...r, read_record: null })));
+    expect(await file()).toBe(node);
+    // What the previous version writes, after a rollback.
+    await pool.query(`insert into ai_messages (conversation_id, seq, role, text, status, source_note_ids, without_references) values ($1, 3, 'assistant', 'b', 'complete', '{}', false)`, [conversationId]);
   });
 });

@@ -54,6 +54,15 @@ describe("stepSentence", () => {
     expect(text({ kind: "attachment", noteId: NOTE, title: "", fileName: "a.pdf", readable: true }, zh)).toBe("讀取〈無標題〉的附件「a.pdf」");
   });
 
+  it("a note or file that can't be opened now has no name to show", () => {
+    expect(text({ kind: "unavailable", target: "note", readable: true })).toBe("Read a note you can't open now");
+    expect(text({ kind: "unavailable", target: "file", readable: true })).toBe("Read a file you can't open now");
+    expect(text({ kind: "unavailable", target: "file", readable: false })).toBe("The text of a file you can't open now couldn't be read");
+    expect(text({ kind: "unavailable", target: "note", readable: true }, zh)).toBe("讀取一篇目前無法存取的筆記");
+    expect(text({ kind: "unavailable", target: "file", readable: true }, zh)).toBe("讀取一個目前無法存取的檔案");
+    expect(text({ kind: "unavailable", target: "file", readable: false }, zh)).toBe("一個目前無法存取的檔案，內文當時無法讀取");
+  });
+
   it("search and list", () => {
     expect(text({ kind: "search", query: "budget", count: 1 })).toBe("Searched “budget” — 1 note");
     expect(text({ kind: "search", query: "budget", count: 7 })).toBe("Searched “budget” — 7 notes");

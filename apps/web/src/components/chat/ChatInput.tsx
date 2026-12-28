@@ -158,7 +158,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
     useAddLink: () => confirming(references.useAddLink(), onAdded),
   };
 
-  const aiNote = <p className="mt-1 truncate px-[18px] text-xs leading-4 text-muted-foreground">{t("chat.answer.label")}</p>;
+  const aiNote = <p className="mt-1 px-[18px] text-xs leading-4 break-words text-muted-foreground">{t("chat.answer.label")}</p>;
   if (!status.available) {
     return (
       <>

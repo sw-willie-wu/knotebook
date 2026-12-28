@@ -203,6 +203,64 @@ describe("ConversationView: the steps of a running question", () => {
     expect(button).toHaveAccessibleName("Looked things up 2 times");
   });
 
+  it("the stored record takes over in place: the same rows in the same opened list, with the names of now", async () => {
+    const outline = (title: string): ChatToolDisplay => ({ kind: "outline", noteId: NOTE, title });
+    const v = setup();
+    await ask("What changed?");
+    await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Let me look."), tool(1, outline("Old name")), tool(1, SEARCH), delta(2, "Final answer."));
+    expect(recordRows()).toEqual([LIST_ROW, "Let me look.", "Read the outline of ‹Old name›", SEARCH_ROW]);
+    const button = record()!;
+    const list = document.getElementById(button.getAttribute("aria-controls")!)!;
+    const before = [...list.children];
+    const stored = (...tools: ChatToolDisplay[]) => ({ steps: [{ step: 0, text: "", tools: [LIST] }, { step: 1, text: "Let me look.", tools }] });
+    server = conversation([message(UMID, "user", "What changed?"), { ...message(AMID, "assistant", "Final answer."), record: stored(outline("New name"), SEARCH) }]);
+    await v.emit(endEvent("complete"));
+    expect(await screen.findByText("New name", { selector: "bdi" })).toBeInTheDocument();
+    expect(record()).toBe(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button).toHaveAccessibleName("Looked things up 3 times");
+    expect([...list.children]).toEqual(before);
+    expect(list.isConnected).toBe(true);
+    expect(screen.getAllByText("Let me look.")).toHaveLength(1);
+
+    server = conversation([server.messages[0]!, { ...server.messages[1]!, record: { ...stored({ kind: "unavailable", target: "note", readable: true }, SEARCH), cut: { reads: 2 } } }]);
+    await v.rereadContent();
+    expect(await screen.findByText("Read a note you can't open now")).toBeInTheDocument();
+    expect(screen.queryByText("New name")).toBeNull();
+    expect(button).toHaveAccessibleName("Looked things up 5 times");
+  });
+
+  it("after a stop, a later copy of the answer wins over the one fetched right after it", async () => {
+    const stored = (display: ChatToolDisplay): ChatMessageDto => ({ ...message(AMID, "assistant", "Part", "stopped", "aborted"), record: { steps: [{ step: 0, text: "", tools: [display] }] } });
+    const v = setup();
+    await ask("What changed?");
+    await v.emit(conversationEvent(), tool(0, SEARCH), delta(1, "Part"));
+    server = conversation([message(UMID, "user", "What changed?"), stored({ kind: "outline", noteId: NOTE, title: "Plan" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.conversation(USER, CID))).toEqual(server));
+    expect(recordRows()).toEqual(["Read the outline of ‹Plan›"]);
+    server = conversation([server.messages[0]!, stored({ kind: "unavailable", target: "note", readable: true })]);
+    await v.rereadContent();
+    expect(await screen.findByText("Read a note you can't open now")).toBeInTheDocument();
+    expect(screen.queryByText("Plan")).toBeNull();
+  });
+
+  it("an answer read from the server has its record, closed; one without a record has no line", async () => {
+    server = conversation([
+      message("u1", "user", "One"),
+      message("a1", "assistant", "Before records."),
+      message("u2", "user", "Two"),
+      { ...message("a2", "assistant", "With a record."), record: { steps: [{ step: 0, text: "", tools: [LIST] }, { step: 1, text: "Let me look.", tools: [SEARCH] }] } },
+    ]);
+    setup();
+    const answer = await screen.findByText("With a record.");
+    expect(screen.getAllByRole("button", { name: /^Looked things up/ })).toHaveLength(1);
+    expect(record()!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(record()).toHaveAccessibleName("Looked things up 2 times");
+    expect(recordRows()).toEqual([LIST_ROW, "Let me look.", SEARCH_ROW]);
+    expect(screen.queryByRole("log")).toBeNull();
+  });
+
   it("one line per tool event in a polite log; the streaming answer is outside every live region", async () => {
     const v = setup();
     await ask("What changed?");
@@ -670,6 +728,24 @@ describe("ConversationView: opening the record", () => {
     page.grow(700);
     await v.emit(delta(1, " two"));
     expect(list.scrollTop).toBe(400);
+  });
+});
+
+describe("ConversationView: opening the record of an answer read from the server", () => {
+  it("leaves the list where it is when something is drawn later", async () => {
+    let resized!: () => void;
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
+    server = conversation([message("u1", "user", "One"), { ...message("a1", "assistant", "Answer."), record: { steps: [{ step: 0, text: "", tools: [LIST] }] } }]);
+    setup();
+    await screen.findByText("Answer.");
+    const list = screen.getByRole("region", { name: "Chat" });
+    const height = () => (record()!.getAttribute("aria-expanded") === "true" ? 1200 : 1000);
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: height });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 300 });
+    list.scrollTop = 700;
+    fireEvent.click(record()!);
+    act(() => resized());
+    expect(list.scrollTop).toBe(700);
   });
 });
 

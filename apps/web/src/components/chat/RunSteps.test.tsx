@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
-import { answerStep, RunSteps } from "./RunSteps";
+import { answerStep, RunSteps, StoredRecord } from "./RunSteps";
 import type { ChatRunStep } from "./store";
 
 const NOTE = "22222222-2222-4222-8222-222222222222";
@@ -180,6 +180,38 @@ describe("RunSteps: the record", () => {
     await i18n.changeLanguage("zh-TW");
     render(ui({ steps: [{ step: 0, text: "", tools: [SEARCH, OUTLINE] }], status: "complete" }));
     expect(screen.getByRole("button")).toHaveAccessibleName("查找了 2 次");
+  });
+});
+
+describe("StoredRecord", () => {
+  const steps: ChatRunStep[] = [
+    { step: 0, text: "", tools: [SEARCH] },
+    { step: 1, text: "Now the outline.", tools: [OUTLINE] },
+  ];
+
+  it("is the same closed line and rows, and nothing is read out", () => {
+    const onToggle = vi.fn();
+    render(<StoredRecord record={{ steps }} onToggle={onToggle} />, { wrapper: MemoryRouter });
+    expect(record()).toHaveAccessibleName("Looked things up 2 times");
+    expect(record()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("log")).toBeNull();
+    open();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(texts()).toEqual([SEARCH_ROW, "Now the outline.", "Read the outline of ‹Roadmap›"]);
+  });
+
+  it("a cut record counts what it left out and says so at its end", () => {
+    render(<StoredRecord record={{ steps, cut: { reads: 5 } }} />, { wrapper: MemoryRouter });
+    expect(record()).toHaveAccessibleName("Looked things up 7 times");
+    open();
+    expect(texts().at(-1)).toBe("This record was too long to keep whole. The rest isn't shown.");
+    expect(rows()).toHaveLength(4);
+  });
+
+  it("text without any read is in view, grey, with no line", () => {
+    render(<StoredRecord record={{ steps: [{ step: 1, text: "Half a thought", tools: [] }] }} />, { wrapper: MemoryRouter });
+    expect(record()).toBeNull();
+    expect(screen.getByText("Half a thought")).toHaveClass("text-muted-foreground");
   });
 });
 

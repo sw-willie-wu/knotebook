@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { useConversationQuery } from "./chat-api";
 import { ChatInput } from "./ChatInput";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
-import { answerStep, RunSteps } from "./RunSteps";
+import { answerStep, RunSteps, StoredRecord } from "./RunSteps";
 import type { ChatRun } from "./store";
 import { useChatStore } from "./use-chat-store";
 import { useConversationScope } from "./use-conversation-scope";
@@ -50,7 +50,7 @@ export function conversationItems(messages: readonly ChatMessageDto[], runs: rea
     const answer = after?.role === "assistant" ? after : null;
     if (answer !== null) i++;
     placed.add(r);
-    items.push({ kind: "run", run, key: `run:${r}`, question: message.text, stored: run.stored ?? answer });
+    items.push({ kind: "run", run, key: `run:${r}`, question: message.text, stored: answer ?? run.stored });
   }
   runs.forEach((run, r) => {
     if (!placed.has(r)) items.push({ kind: "run", run, key: `run:${r}`, question: run.question, stored: run.stored });
@@ -72,6 +72,7 @@ const RunItem = memo(function RunItem({
   onRecordToggle: () => void;
 }) {
   const answer = answerStep(run.steps);
+  const record = stored?.record;
   // A stored empty answer replaces the streamed one, so text streamed in that last step isn't the answer, as after a reload.
   const readSteps = answer !== null && stored?.text !== "" ? run.steps.filter((s) => s !== answer) : run.steps;
   const text = stored !== null ? stored.text : (answer?.text ?? "");
@@ -80,7 +81,7 @@ const RunItem = memo(function RunItem({
     <li className="space-y-3">
       <ChatQuestion text={question} />
       <ChatAnswer
-        steps={<RunSteps steps={readSteps} status={end?.status ?? null} answering={text.trim() !== ""} onToggle={onRecordToggle} />}
+        steps={<RunSteps steps={record?.steps ?? readSteps} cut={record?.cut} status={end?.status ?? null} answering={text.trim() !== ""} onToggle={onRecordToggle} />}
         text={text}
         status={end?.status ?? null}
         code={end?.code}
@@ -88,6 +89,32 @@ const RunItem = memo(function RunItem({
         unavailableSources={stored?.unavailableSources ?? 0}
         withoutReferences={(stored ?? run).withoutReferences}
         streaming={stored === null && run.phase !== "done"}
+        linkState={linkState}
+      />
+    </li>
+  );
+});
+
+const StoredAnswer = memo(function StoredAnswer({
+  message,
+  linkState,
+  onRecordToggle,
+}: {
+  message: ChatMessageDto;
+  linkState: OpenChatState | undefined;
+  onRecordToggle: () => void;
+}) {
+  return (
+    <li>
+      <ChatAnswer
+        steps={message.record && <StoredRecord record={message.record} onToggle={onRecordToggle} />}
+        text={message.text}
+        status={message.status}
+        code={message.code}
+        sources={message.sources}
+        unavailableSources={message.unavailableSources}
+        withoutReferences={message.withoutReferences}
+        streaming={false}
         linkState={linkState}
       />
     </li>
@@ -250,18 +277,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
                     <ChatQuestion text={item.message.text} />
                   </li>
                 ) : (
-                  <li key={item.message.id}>
-                    <ChatAnswer
-                      text={item.message.text}
-                      status={item.message.status}
-                      code={item.message.code}
-                      sources={item.message.sources}
-                      unavailableSources={item.message.unavailableSources}
-                      withoutReferences={item.message.withoutReferences}
-                      streaming={false}
-                      linkState={linkState}
-                    />
-                  </li>
+                  <StoredAnswer key={item.message.id} message={item.message} linkState={linkState} onRecordToggle={onRecordToggle} />
                 ),
               )}
             </ol>

@@ -113,7 +113,8 @@ async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args,
   if (projected === "budget_exhausted") return { kind: "budget_exhausted" };
   const display = await displayFor(o.ctx, tool, filled, structured, projected.content, signal);
   // Sources are notes only, and a file read from the conversation's references came through none.
-  return { kind: "ok", content: projected.content, display, ...(tool === "search_notes" || tool === "list_notes" || filled.note_id === undefined ? {} : { sourceNoteId: filled.note_id as string }) };
+  const fileId = (filled.upload_id ?? filled.space_item_id) as string | undefined;
+  return { kind: "ok", content: projected.content, display, ...(fileId === undefined ? {} : { fileId }), ...(tool === "search_notes" || tool === "list_notes" || filled.note_id === undefined ? {} : { sourceNoteId: filled.note_id as string }) };
 }
 
 async function readSectionsCall(ctx: McpToolCtx, args: ReadSectionsArgs, budget: ChatToolBudget, listChars: number, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
@@ -140,10 +141,10 @@ async function refusedFromToolError(ctx: McpToolCtx, filled: Args, result: CallT
   throwIfStopped(signal);
   if (filled.upload_id !== undefined) {
     const fileName = await fileNameOf(ctx, filled.upload_id as string);
-    return { kind: "refused", content, display: { kind: "attachment", noteId: noteId!, title: title!, fileName, readable: false, ...reason } };
+    return { kind: "refused", content, fileId: filled.upload_id as string, display: { kind: "attachment", noteId: noteId!, title: title!, fileName, readable: false, ...reason } };
   }
   const fileName = await itemFileNameOf(ctx, filled.space_item_id as string);
-  return { kind: "refused", content, display: { kind: "reference_file", noteId: noteId ?? null, title, fileName, readable: false, ...reason } };
+  return { kind: "refused", content, fileId: filled.space_item_id as string, display: { kind: "reference_file", noteId: noteId ?? null, title, fileName, readable: false, ...reason } };
 }
 
 async function displayFor(ctx: McpToolCtx, tool: OnePageTool, filled: Args, structured: Args, content: string, signal: AbortSignal): Promise<ChatToolDisplay> {

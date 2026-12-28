@@ -5,6 +5,7 @@ import type { NoteWidth, TagColor } from "@knotebook/shared";
 import type { EncryptedApiKey } from "../ai/crypto.js";
 import type { EncryptedSecret } from "../lib/sealed-secret.js";
 import type { BulkRange } from "../auth/transfer-token.js";
+import type { StoredReadRecord } from "../ai/chat/record.js";
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 // Declared before `users`: `users`/`groups`/`site_settings` FKs reference `storagePlans.id` directly (TDZ). `quota_bytes` NULL = unlimited.
@@ -948,12 +949,16 @@ export const aiMessages = pgTable("ai_messages", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   // Stored because the references can change afterwards: it can't be worked out from the conversation later.
   withoutReferences: boolean("without_references").notNull().default(false),
+  /** Null: nothing to show, or an answer from before records were stored. */
+  readRecord: jsonb("read_record").$type<StoredReadRecord>(),
 }, t => [
   uniqueIndex("ai_messages_conversation_seq_idx").on(t.conversationId, t.seq),
   check("ai_messages_role_chk", sql`${t.role} in ('user','assistant')`),
   check("ai_messages_text_chk", sql`(${t.role} = 'user' and char_length(${t.text}) between 1 and 8000) or (${t.role} = 'assistant' and char_length(${t.text}) <= 40000)`),
   check("ai_messages_status_chk", sql`${t.status} in ('complete','stopped','error')`),
   check("ai_messages_sources_chk", sql`cardinality(${t.sourceNoteIds}) <= 120`),
+  // CASE, because AND doesn't promise its order and jsonb_array_length fails on anything but an array.
+  check("ai_messages_read_record_chk", sql`${t.readRecord} is null or (${t.role} = 'assistant' and case when jsonb_typeof(${t.readRecord}->'rows') = 'array' then jsonb_array_length(${t.readRecord}->'rows') <= 220 and char_length(${t.readRecord}::text) <= 100000 else false end)`),
 ]);
 
 export const aiConversationReferences = pgTable("ai_conversation_references", {

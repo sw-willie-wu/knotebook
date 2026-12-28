@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PgDialect, getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { SITE_LIMITS } from "@knotebook/shared";
+import { RECORD_JSON_MAX, RECORD_ROWS_MAX } from "../../src/ai/chat/record.js";
 import { aiMessages } from "../../src/db/schema.js";
 
 const drizzleDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../drizzle");
@@ -43,6 +44,8 @@ describe("ai_messages CHECKs match the site-limit range maxima", () => {
     ["ai_messages_text_chk", `between 1 and ${SITE_LIMITS.aiChatQuestionChars.max}`],
     ["ai_messages_text_chk", `<= ${SITE_LIMITS.aiChatStepTextChars.max}`],
     ["ai_messages_sources_chk", `<= ${SITE_LIMITS.aiChatMaxToolCalls.max}`],
+    ["ai_messages_read_record_chk", `<= ${RECORD_ROWS_MAX}`],
+    ["ai_messages_read_record_chk", `<= ${RECORD_JSON_MAX}`],
   ])("%s contains %s in schema.ts and in the migration", (name, fragment) => {
     const bounded = new RegExp(`${fragment}(?!\\d)`);
     expect(schemaCheckSql(aiMessages, name)).toMatch(bounded);

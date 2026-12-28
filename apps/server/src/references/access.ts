@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { isSpaceLibraryMember } from "@knotebook/shared";
 import type { DbOrTx } from "../db/tx.js";
 import { groupMembers, groupRoles, noteReferences, notes, spaceItems } from "../db/schema.js";
@@ -10,10 +10,12 @@ export type ItemReadResult = "ok" | "forbidden" | "not_found";
 
 type SpaceItemRow = typeof spaceItems.$inferSelect;
 
+const roleFlags = { read: groupRoles.canRead, edit: groupRoles.canEdit, delete: groupRoles.canDelete, manageGroup: groupRoles.canManageGroup };
+
 /** Only the role's own flags count: a site admin who is not a member is never a library member. */
 async function memberRole(db: DbOrTx, groupId: string, userId: string) {
   const [role] = await db
-    .select({ read: groupRoles.canRead, edit: groupRoles.canEdit, delete: groupRoles.canDelete, manageGroup: groupRoles.canManageGroup })
+    .select(roleFlags)
     .from(groupMembers)
     .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
     .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, userId)))
@@ -29,10 +31,13 @@ export async function librarySpaceKeys(db: DbOrTx, userId: string, spaces: reado
       if (s.id.toLowerCase() === userId.toLowerCase()) out.add(spaceLockKey(s));
     } else groupIds.add(s.id.toLowerCase());
   }
-  for (const groupId of groupIds) {
-    const role = await memberRole(db, groupId, userId);
-    if (role !== undefined && isSpaceLibraryMember(role)) out.add(spaceLockKey({ kind: "group", id: groupId }));
-  }
+  if (groupIds.size === 0) return out;
+  const roles = await db
+    .select({ groupId: groupMembers.groupId, ...roleFlags })
+    .from(groupMembers)
+    .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
+    .where(and(sql`${groupMembers.groupId} = any(${sql.param([...groupIds])}::uuid[])`, eq(groupMembers.userId, userId)));
+  for (const { groupId, ...role } of roles) if (isSpaceLibraryMember(role)) out.add(spaceLockKey({ kind: "group", id: groupId }));
   return out;
 }
 
