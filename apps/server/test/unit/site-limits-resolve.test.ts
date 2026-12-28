@@ -83,6 +83,14 @@ describe("resolveSnapshot auto items", () => {
     expect(c.autoValue.parseQueueWaitMs).toBe(45000);
   });
 
+  it("at the longest parse time the automatic queue wait is 2 405 s, which can also be saved by hand", () => {
+    const s = resolveSnapshot(new Map([["parseTimeoutMs", 600_000]]), {}, machine);
+    expect(s.values.parseTimeoutMs).toBe(600_000);
+    expect(s.values.parseQueueWaitMs).toBe(2_405_000);
+    expect(s.source.parseQueueWaitMs).toBe("auto");
+    expect(checkStorable("parseQueueWaitMs", 2_405_000)).toBe("ok");
+  });
+
   it("an ignored parseQueueWaitMs row falls back to auto", () => {
     const s = resolveSnapshot(new Map([["parseQueueWaitMs", 4500]]), {}, machine);
     expect(s.values.parseQueueWaitMs).toBe(45000);
@@ -114,8 +122,8 @@ describe("checkStorable", () => {
     expect(checkStorable("noteMaxBytes", 1048575)).toBe("range");
     expect(checkStorable("noteMaxBytes", 1048577)).toBe("step");
     expect(checkStorable("noteMaxBytes", 1048576)).toBe("ok");
-    expect(checkStorable("parseWorkers", 4)).toBe("ok");
-    expect(checkStorable("parseWorkers", 5)).toBe("range");
+    expect(checkStorable("parseWorkers", 32)).toBe("ok");
+    expect(checkStorable("parseWorkers", 33)).toBe("range");
     expect(checkStorable("parseWorkers", 2.5)).toBe("range");
   });
 });

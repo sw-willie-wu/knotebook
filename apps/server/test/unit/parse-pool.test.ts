@@ -219,6 +219,43 @@ describe("ParsePool (fake workers)", () => {
     await expect(r).resolves.toEqual(TOO_COMPLEX);
   });
 
+  it("configure to 32 workers opens all 32", () => {
+    const pool = mk({ workers: 1 });
+    pool.configure({ workers: 32 });
+    expect(spawned).toHaveLength(32);
+    expect(pool.stats().workers).toBe(32);
+  });
+
+  it("a 600 s limit is used in full: a parse is stopped at 600 s, a doc job given four times that at 2 400 s", async () => {
+    const pool = mk({ workers: 1, timeoutMs: 600_000 });
+    spawned[0]!.ready();
+    const parse = pool.parse(req("u"));
+    vi.advanceTimersByTime(599_999);
+    expect(spawned[0]!.terminated).toBe(false);
+    vi.advanceTimersByTime(1);
+    await expect(parse).resolves.toEqual(TOO_COMPLEX);
+    spawned[1]!.ready();
+    const doc = pool.runDoc("u", { kind: "outline", state: new Uint8Array(1) }, async () => null, 4 * pool.timeoutMs());
+    vi.advanceTimersByTime(2_399_999);
+    expect(spawned[1]!.terminated).toBe(false);
+    vi.advanceTimersByTime(1);
+    await expect(doc).resolves.toBe("too_complex");
+  });
+
+  it("a 3 600 s queue wait is used in full", async () => {
+    const pool = mk({ workers: 1, queueWaitMs: 3_600_000 });
+    let rejected: unknown = null;
+    const waiting = pool.parse(req("u")).catch((e: unknown) => {
+      rejected = e;
+    });
+    vi.advanceTimersByTime(3_599_999);
+    await flush();
+    expect(rejected).toBeNull();
+    vi.advanceTimersByTime(1);
+    await waiting;
+    expect(rejected).toBeInstanceOf(ParserBusyError);
+  });
+
   it("configure changing the memory cap -> all idle workers replaced, new ones use the new cap", () => {
     const pool = mk({ workers: 2, workerMemoryMb: 1024 });
     for (const w of spawned) w.ready();

@@ -38,15 +38,18 @@ describe("permissions", () => {
 });
 
 describe("out of range", () => {
-  const cases: Array<[SiteLimitKey, string]> = [
-    ["uploadMaxMib", "mib"],
-    ["uploadMediaMaxMib", "mib"],
-    ["parseTimeoutMs", "ms"],
-    ["rateEdit", "count"],
-    ["sessionTtlSeconds", "seconds"],
+  const cases: SiteLimitKey[] = [
+    "uploadMaxMib", "uploadMediaMaxMib",
+    "parseWorkers", "parseWorkerMemoryMb", "parseTimeoutMs", "parseQueueWaitMs",
+    "rateTokenRead", "rateTokenWrite", "rateContentRead", "rateEdit", "rateSearch", "rateUpload", "rateAi", "rateTransferExport", "rateTransferWrite", "rateAiChat",
+    "exportMaxNotes", "sessionTtlSeconds", "apiTokensPerUser",
+    "aiChatMaxSteps", "aiChatTimeoutMs", "aiChatHistoryChars", "aiChatToolResultChars", "aiChatConversationsPerUser",
   ];
-  it.each(cases)("%s (%s): min-step, max+step -> 400; min, max -> 200", async key => {
+  it.each(cases)("%s: min-step, max+step -> 400; min, max -> 200", async key => {
     const b = await adminApp();
+    // The smallest time per question is below the default idle limit, which would answer 409.
+    if (key === "aiChatTimeoutMs") expect((await patch(b, { set: { aiChatIdleMs: 30_000 } })).statusCode).toBe(200);
+    const before = await counts(b);
     const { min, max } = SITE_LIMITS[key];
     const step = siteLimitStep(key);
     for (const bad of [min - step, max + step]) {
@@ -54,7 +57,7 @@ describe("out of range", () => {
       expect(res.statusCode, res.body).toBe(400);
       expect(res.json().error.code).toBe("invalid_body");
       expect(res.json().error.message).toContain("must be a whole number from");
-      expect(await counts(b)).toEqual({ limits: 0, changes: 0 });
+      expect(await counts(b)).toEqual(before);
     }
     for (const ok of [min, max]) {
       const res = await patch(b, { set: { [key]: ok } });
@@ -118,9 +121,17 @@ describe("AI chat limits", () => {
     expect(await counts(b)).toEqual({ limits: 0, changes: 0 });
   });
 
+  it("a rate limit below the steps per question -> 409 limit_relation_chat_rate, nothing written", async () => {
+    const b = await adminApp();
+    const res = await patch(b, { set: { rateAiChat: 32, aiChatMaxSteps: 33 } });
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json().error).toEqual({ code: "limit_relation_chat_rate", message: "The AI chat rate limit can't be lower than the steps per question." });
+    expect(await counts(b)).toEqual({ limits: 0, changes: 0 });
+  });
+
   it("rateAiChat above its maximum -> 400 invalid_body", async () => {
     const b = await adminApp();
-    const res = await patch(b, { set: { rateAiChat: 601 } });
+    const res = await patch(b, { set: { rateAiChat: 1_000_001 } });
     expect(res.statusCode, res.body).toBe(400);
     expect(res.json().error.code).toBe("invalid_body");
   });

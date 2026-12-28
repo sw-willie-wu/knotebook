@@ -173,6 +173,17 @@ describe("each parent credential has at most 3 unexpired ones", () => {
   });
 });
 
+describe("expired tokens whose rows are still in the table", () => {
+  it("three of them don't stop the credential from getting three new tokens", async () => {
+    const ctx = await buildCollabTestApp({ config });
+    const u = await seedUser(ctx.db);
+    const a = await seedTokenForUser(ctx.db, u.id, RO);
+    for (let i = 0; i < 3; i++) await expireToken(ctx.db, (await issueBulkDirect(ctx.db, a.tokenId)).id);
+    for (let i = 0; i < 3; i++) expect((await callTool(ctx.app, a.token, TOOL, {})).isError, `#${i + 1}`).toBeUndefined();
+    expect(await bulkCount(ctx.db, a.tokenId)).toBe(6);
+  });
+});
+
 describe("TTL", () => {
   it("expiresAt - DB now is within [29:50, 30:10]; a parent credential expiring in 5 minutes -> capped at the parent's expiry", async () => {
     const ctx = await buildCollabTestApp({ config });
@@ -366,13 +377,16 @@ describe("RW credential end to end (sign -> export -> edit one note -> write -> 
 });
 
 describe("expired rows are cleaned after signing", () => {
-  it("an expired row -> gone after a successful signing; an unexpired one stays", async () => {
+  it("a row expired three days ago -> gone after a successful signing; an unexpired one stays", async () => {
     const ctx = await buildCollabTestApp({ config });
     const u = await seedUser(ctx.db);
     const a = await seedTokenForUser(ctx.db, u.id, RO);
     const dead = await issueBulkDirect(ctx.db, a.tokenId);
     const live = await issueBulkDirect(ctx.db, a.tokenId);
-    await expireToken(ctx.db, dead.id);
+    await ctx.db
+      .update(transferTokens)
+      .set({ createdAt: sql`now() - interval '4 days'`, expiresAt: sql`now() - interval '3 days'` })
+      .where(eq(transferTokens.id, dead.id));
     expect((await callTool(ctx.app, a.token, TOOL, {})).isError).toBeUndefined();
     await vi.waitFor(
       async () => {

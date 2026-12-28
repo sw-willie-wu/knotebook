@@ -98,7 +98,7 @@ export class SiteLimits {
     return { items, machine: { ...this.machine } };
   }
 
-  /** Env lock, range and step are checked before the lock, first failure wins; the idle/total relation is checked inside it because it needs the merged values. None of them writes anything; on a throw the snapshot is untouched and `finally` releases the lock so the next update isn't stuck. */
+  /** Env lock, range and step are checked before the lock, first failure wins; the idle/total and rate/steps relations are checked inside it because they need the merged values. None of them writes anything; on a throw the snapshot is untouched and `finally` releases the lock so the next update isn't stuck. */
   async update(actorUserId: string, changes: Changes): Promise<SiteLimitsView> {
     if (this.db === null) throw new Error("SiteLimits.defaults() is read-only");
     const set = this.validate(changes);
@@ -114,7 +114,8 @@ export class SiteLimits {
       const before = resolveSnapshot(this.rows, this.limitEnv, this.machine);
       const after = resolveSnapshot(next, this.limitEnv, this.machine);
       // Checked on the merged values, so raising both in one save passes; only when this save touches either key, so an already-inconsistent pair doesn't block other saves.
-      if (("aiChatIdleMs" in set || "aiChatTimeoutMs" in set) && after.values.aiChatIdleMs > after.values.aiChatTimeoutMs) throw new LimitRelationError();
+      if (("aiChatIdleMs" in set || "aiChatTimeoutMs" in set) && after.values.aiChatIdleMs > after.values.aiChatTimeoutMs) throw new LimitRelationError("limit_relation");
+      if (("rateAiChat" in set || "aiChatMaxSteps" in set) && after.values.rateAiChat < after.values.aiChatMaxSteps) throw new LimitRelationError("limit_relation_chat_rate");
       const effective: UpdateSiteLimitsInput["effective"] = {};
       for (const key of Object.keys(set) as SiteLimitKey[]) effective[key] = { old: before.values[key], new: after.values[key] };
       const input: UpdateSiteLimitsInput = { actorUserId, set, effective };

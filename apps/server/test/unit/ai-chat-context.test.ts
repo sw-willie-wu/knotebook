@@ -114,6 +114,14 @@ describe("history sent with a follow-up", () => {
     expect(out).toHaveLength(4);
   });
 
+  it("at 1 000 000 characters, 100 pairs of 10 000 go in whole, and one character more drops the oldest pair", () => {
+    const pair = (i: number, extra = "") => [u(`q${i}`.padEnd(2_000, ".")), a(`a${i}${extra}`.padEnd(8_000 + extra.length, "."))];
+    const turns = Array.from({ length: 100 }, (_, i) => pair(i)).flat();
+    expect(buildChatHistory(turns, 1_000_000)).toEqual(turns.map(t => ({ role: t.role, content: t.text })));
+    const over = [...pair(0, "x"), ...turns.slice(2)];
+    expect(buildChatHistory(over, 1_000_000)).toEqual(turns.slice(2).map(t => ({ role: t.role, content: t.text })));
+  });
+
   it("the trimmed answer never starts with half a surrogate pair, and an answer with no room left is not sent empty", () => {
     const out = buildChatHistory([u("q".repeat(2_000)), a(`${"x".repeat(4)}\u{1F600}${"y".repeat(9_999)}`)], 12_000);
     const first = out[1]!.content!.charCodeAt(0);

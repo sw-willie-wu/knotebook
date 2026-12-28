@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { BULK_TRANSFER_INVALID_MESSAGE, BULK_TRANSFER_PAT_MESSAGE, BULK_TRANSFER_REQUIRED_MESSAGE } from "../src/auth/transfer-auth.js";
-import { apiTokens, users } from "../src/db/schema.js";
+import { deleteExpiredTransferTokens } from "../src/auth/transfer-cleanup.js";
+import { apiTokens, transferTokens, users } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { buildCollabTestApp } from "./helpers.js";
 import { seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedNote, seedUser } from "./group-helpers.js";
 import { expireToken, issueDirect } from "./transfer-helpers.js";
-import { bulkDelete, bulkGet, issueBulkDirect, seedMd } from "./bulk-transfer-helpers.js";
+import { bulkDelete, bulkGet, bulkPut, downloadNote, issueBulkDirect, seedMd } from "./bulk-transfer-helpers.js";
 
 async function scene(opts: { bearerMiss?: FixedWindowLimiter } = {}) {
   const ctx = await buildCollabTestApp(opts.bearerMiss ? { limiters: { bearerMiss: opts.bearerMiss } } : {});
@@ -84,6 +85,35 @@ describe("requireBulk: matrix (GET /api/transfer/notes/:id)", () => {
     expect(r6.statusCode).toBe(401);
     msgs.push(errOf(r6));
     for (const m of msgs) expect(m).toEqual({ code: "unauthorized", message: BULK_TRANSFER_INVALID_MESSAGE });
+  });
+
+  it("an expired bulk token whose row is still in the table -> 401 on all four routes, and the revoke call leaves the row", async () => {
+    const ctx = await buildCollabTestApp();
+    const u = await seedUser(ctx.db);
+    const pat = await seedTokenForUser(ctx.db, u.id, "notes:read notes:write");
+    const note = await seedNote(ctx.db, { ownerId: u.id }, { title: "A" });
+    await seedMd(ctx.db, note.id, "hello bulk");
+    const bulk = await issueBulkDirect(ctx.db, pat.tokenId, { access: "write" });
+    const { text } = await downloadNote(ctx.app, bulk.token, note.id);
+    await ctx.db
+      .update(transferTokens)
+      .set({ createdAt: sql`now() - interval '2 hours'`, expiresAt: sql`now() - interval '1 hour'` })
+      .where(eq(transferTokens.id, bulk.id));
+    await deleteExpiredTransferTokens(ctx.db);
+    const rows = async () => (await ctx.db.select({ id: transferTokens.id }).from(transferTokens)).map(r => r.id);
+    expect(await rows()).toEqual([bulk.id]);
+    const calls = {
+      revoke: () => bulkDelete(ctx.app, bulk.token),
+      export: () => bulkGet(ctx.app, "/api/transfer/export", bulk.token),
+      "one note": () => bulkGet(ctx.app, `/api/transfer/notes/${note.id}`, bulk.token),
+      "write-back": () => bulkPut(ctx.app, bulk.token, text),
+    };
+    for (const [route, call] of Object.entries(calls)) {
+      const r = await call();
+      expect(r.statusCode, route).toBe(401);
+      expect(errOf(r), route).toEqual({ code: "unauthorized", message: BULK_TRANSFER_INVALID_MESSAGE });
+    }
+    expect(await rows()).toEqual([bulk.id]);
   });
 
   it("user suspended / must change password -> 401 same shape", async () => {

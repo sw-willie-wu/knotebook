@@ -28,15 +28,14 @@ export function pruneBases(db: Db, log: FastifyBaseLogger, userId: string, noteI
       sql`delete from ${transferBases} where ${transferBases.key} in (select ${transferBases.key} from ${transferBases} where ${transferBases.lastUsedAt} < now() - make_interval(days => ${BASE_RETENTION_DAYS}::int) for update skip locked)`,
     );
     if (noteIds.length === 0) return;
-    const ids = sql.join(noteIds.map(id => sql`${id}::uuid`), sql`, `);
+    // Ids and keys go as one array parameter each: PostgreSQL takes at most 65 535 parameters per statement.
     const extra = await db.execute<{ key: string }>(
-      sql`select t.key from (select ${transferBases.key} as key, row_number() over (partition by ${transferBases.noteId} order by ${transferBases.createdAt} desc, ${transferBases.key} desc) as rn from ${transferBases} where ${transferBases.userId} = ${userId} and ${transferBases.noteId} in (${ids})) t where t.rn > ${BASES_PER_NOTE}`,
+      sql`select t.key from (select ${transferBases.key} as key, row_number() over (partition by ${transferBases.noteId} order by ${transferBases.createdAt} desc, ${transferBases.key} desc) as rn from ${transferBases} where ${transferBases.userId} = ${userId} and ${transferBases.noteId} = any(${sql.param(noteIds)}::uuid[])) t where t.rn > ${BASES_PER_NOTE}`,
     );
     const keys = extra.rows.map(r => r.key);
     if (keys.length === 0) return;
-    const ks = sql.join(keys.map(k => sql`${k}`), sql`, `);
     await db.execute(
-      sql`delete from ${transferBases} where ${transferBases.key} in (select ${transferBases.key} from ${transferBases} where ${transferBases.key} in (${ks}) for update skip locked)`,
+      sql`delete from ${transferBases} where ${transferBases.key} in (select ${transferBases.key} from ${transferBases} where ${transferBases.key} = any(${sql.param(keys)}::text[]) for update skip locked)`,
     );
   })().catch((err: unknown) => {
     log.warn({ ...pgErrorSummary(err) }, "清理 transfer 基底失敗");

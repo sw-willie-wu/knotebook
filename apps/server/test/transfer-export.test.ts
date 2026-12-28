@@ -2,14 +2,17 @@ import http from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import type { FastifyBaseLogger } from "fastify";
 import { ERROR_CODES } from "@knotebook/shared";
 import { groupMembers, noteReferences, notes, transferBases, users } from "../src/db/schema.js";
+import { deleteExpiredTransferTokens } from "../src/auth/transfer-cleanup.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { RANGE_GONE_MESSAGE, TOO_MANY_NOTES_MESSAGE, exportRateLimitedMessage } from "../src/routes/transfer.js";
 import { MANIFEST_REFERENCES_BUDGET, TRANSFER_EXPORT_MAX_NOTES, type ExportOutcome, type ExportTestHooks } from "../src/transfer/export-stream.js";
+import { BASES_PER_NOTE, pruneBases } from "../src/transfer/bases.js";
 import { presenceClientId } from "../src/notes/editing/presence.js";
 import { TRANSFER_WRITE_BODY_LIMIT } from "../src/http/body-limits.js";
-import { buildCollabTestApp, testConfig } from "./helpers.js";
+import { buildCollabTestApp, freshDb, testConfig } from "./helpers.js";
 import { seedContent, seedTokenForUser } from "./editing-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
 import { seedFolder, seedManyNotesInFolder, seedPlacement, setNoteFolder } from "./folder-helpers.js";
@@ -236,6 +239,24 @@ describe("413, bucket", () => {
     expect(ok.status).toBe(200);
   }, 120_000);
 
+  it("with the limit raised to 100 000, 3 001 notes in scope start packing", async () => {
+    let started = false;
+    const ctx = await buildCollabTestApp({
+      transferTestHooks: {
+        beforeBatch: async () => {
+          started = true;
+          throw new Error("far enough");
+        },
+      },
+    });
+    await ctx.siteLimits.update((await seedUser(ctx.db)).id, { exportMaxNotes: 100_000 });
+    const { u, b } = await userWithBulk(ctx);
+    await manyOwned(ctx, u.id, TRANSFER_EXPORT_MAX_NOTES + 1);
+    const r = await exportRaw(ctx.baseUrl, b.token).catch(() => null);
+    expect(started, `status ${r?.status}`).toBe(true);
+    expect(r === null || !r.complete).toBe(true);
+  }, 120_000);
+
   it("transferExport limit 1 -> second request 429 + Retry-After >= 1 + message gives minutes (window just opened: 60 minutes)", async () => {
     const ends: ExportOutcome[] = [];
     const ctx = await buildCollabTestApp({
@@ -367,7 +388,7 @@ describe("changes midway, checkpoints, abort, bases", () => {
     return manyOwned(ctx, userId, 51);
   }
 
-  it("expires midway (beforeBatch(1) expires the token) -> completes as usual (>= 51 notes, beforeBatch(1) really called)", async () => {
+  it("expires midway and the clean-up of expired tokens runs (beforeBatch(1)) -> completes as usual (>= 51 notes, beforeBatch(1) really called)", async () => {
     let onB1: (() => Promise<void>) | null = null;
     let called1 = false;
     const ctx = await buildCollabTestApp({ transferTestHooks: { beforeBatch: async i => { if (i === 1) { called1 = true; await onB1?.(); } } } });
@@ -375,6 +396,7 @@ describe("changes midway, checkpoints, abort, bases", () => {
     await fiftyOne(ctx, u.id);
     onB1 = async () => {
       await ctx.db.execute(sql`update transfer_tokens set created_at = now() - interval '40 minutes', expires_at = now() - interval '1 minute' where id = ${b.id}`);
+      await deleteExpiredTransferTokens(ctx.db);
     };
     const r = await exportRaw(ctx.baseUrl, b.token);
     expect(called1).toBe(true);
@@ -483,6 +505,26 @@ describe("changes midway, checkpoints, abort, bases", () => {
     }
     expect((await basesOf(ctx.db, { userId: u.id })).length).toBe(50);
   });
+});
+
+describe("pruning bases", () => {
+  it("70 000 note ids, one of them with 70 000 bases -> exactly the newest 10 stay and nothing is logged", async () => {
+    const { db } = await freshDb();
+    const u = await seedUser(db);
+    const n = await seedNote(db, { ownerId: u.id });
+    await db.$client.query(
+      `insert into transfer_bases (key, user_id, note_id, salt, key_id, body_sha, title_sha, line_hashes, line_kinds, created_at)
+       select 'base-' || g, $1::uuid, $2::uuid, ''::bytea, 'k', ''::bytea, ''::bytea, ''::bytea, ''::bytea, now() - make_interval(secs => g)
+       from generate_series(1, 70000) g`,
+      [u.id, n.id],
+    );
+    const warnings: unknown[] = [];
+    pruneBases(db, { warn: (o: unknown) => void warnings.push(o) } as unknown as FastifyBaseLogger, u.id, [n.id, ...Array.from({ length: 69_999 }, () => randomUUID())]);
+    const keys = async () => (await db.select({ key: transferBases.key }).from(transferBases)).map(r => r.key);
+    await vi.waitFor(async () => expect(warnings.length > 0 || (await keys()).length <= BASES_PER_NOTE).toBe(true), { timeout: 60_000, interval: 200 });
+    expect(warnings).toEqual([]);
+    expect((await keys()).sort()).toEqual(Array.from({ length: BASES_PER_NOTE }, (_, i) => `base-${i + 1}`).sort());
+  }, 120_000);
 });
 
 describe("not mergeable, headers, presence, live", () => {

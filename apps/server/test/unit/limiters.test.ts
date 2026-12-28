@@ -56,6 +56,13 @@ describe("tunable limiters", () => {
     expect(rateKeys).toHaveLength(10);
     expect(Object.keys(adj).sort()).toEqual([...ADJUSTABLE_LIMITER_KEYS].sort());
   });
+  it.each(ADJUSTABLE_LIMITER_KEYS)("%s lets exactly 1 000 000 through when the limit says so", name => {
+    const adj = buildAdjustableLimiters({ get: () => 1_000_000 } as unknown as SiteLimits);
+    // One short of the limit: consumeMany clamps its count to the limit, so the whole limit would pass at any limit.
+    expect(adj[name].consumeMany("k", 999_999)).toBe(true);
+    expect(adj[name].consume("k")).toBe(true);
+    expect(adj[name].consume("k")).toBe(false);
+  });
   it("the mapping from limiter name to registry key is pinned one by one (stub siteLimits returns a different value for each key)", () => {
     const stub = { get: (k: SiteLimitKey) => SITE_LIMIT_KEYS.indexOf(k) + 1000 } as unknown as SiteLimits;
     const adj = buildAdjustableLimiters(stub);

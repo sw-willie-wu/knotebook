@@ -28,7 +28,7 @@ export function createAiChatPurger(deps: AiChatPurgerDeps): AiChatPurger {
 
   /**
    * Oldest first, so the subquery walks `ai_conversations(updated_at)` and stops at the batch size. A question sets `updated_at` to now
-   * before it calls the model, and retention is at least a day while a question runs at most 600 s, so a conversation being answered is
+   * before it calls the model, and retention is at least a day while a question runs at most an hour, so a conversation being answered is
    * never old enough; messages and references go by cascade.
    */
   async function deleteBatch(retentionDays: number): Promise<number> {

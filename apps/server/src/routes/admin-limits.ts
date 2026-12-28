@@ -65,7 +65,7 @@ export function adminLimitsRoutes(deps: { db: Db; siteLimits: SiteLimits }) {
       } catch (err) {
         if (err instanceof LimitLockedError) return sendError(reply, 409, "limit_locked_by_env", err.message);
         if (err instanceof LimitRangeError || err instanceof LimitStepError) return sendError(reply, 400, "invalid_body", err.message);
-        if (err instanceof LimitRelationError) return sendError(reply, 409, "limit_relation", err.message);
+        if (err instanceof LimitRelationError) return sendError(reply, 409, err.code, err.message);
         throw err;
       }
       return reply.send(await body());

@@ -22,10 +22,15 @@ export class LimitRangeError extends Error {
   }
 }
 
-/** → 409 limit_relation */
+const RELATION_MESSAGES = {
+  limit_relation: "The idle limit for a step can't be longer than the time per question.",
+  limit_relation_chat_rate: "The AI chat rate limit can't be lower than the steps per question.",
+} as const;
+
+/** → 409 with `code` */
 export class LimitRelationError extends Error {
-  constructor() {
-    super("The idle limit for a step can't be longer than the time per question.");
+  constructor(readonly code: "limit_relation" | "limit_relation_chat_rate") {
+    super(RELATION_MESSAGES[code]);
     this.name = "LimitRelationError";
   }
 }

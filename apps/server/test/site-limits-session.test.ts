@@ -68,6 +68,15 @@ describe("sessionTtlSeconds takes effect immediately", () => {
     expect(await me(app, earlierJwt)).toBe(200);
   });
 
+  it("at the maximum of 400 days all three values of a password login are 34560000", async () => {
+    const { app, db, siteLimits, close } = await buildTestApp();
+    onTestFinished(close);
+    const admin = await seedUser(db, { isAdmin: true });
+    const u = await insertPasswordUser(db);
+    await siteLimits.update(admin.id, { sessionTtlSeconds: 34_560_000 });
+    await expectIssuedWithTtl(app, db, await login(app, u.email), 34_560_000);
+  });
+
   it("change password: the re-issued session has all three values 3600", async () => {
     const { app, db, siteLimits, close } = await buildTestApp();
     onTestFinished(close);

@@ -174,5 +174,6 @@ export const ERROR_CODES = [
   // Made by the web app, never sent by the server: a library item was created but adding it to the conversation failed.
   "chat_reference_not_added",
   "limit_relation",
+  "limit_relation_chat_rate",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
