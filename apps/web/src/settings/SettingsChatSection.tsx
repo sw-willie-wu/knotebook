@@ -120,16 +120,18 @@ function WritingSettings({ writing, userId }: { writing: ChatWritingDto; userId:
                       onChange={(newGroupNote) => save({ newGroupNote })}
                     />
                   </div>
-                  <div className="pb-3 pt-2">
-                    {groupsLocked ? (
-                      <p className="flex items-start gap-2 text-sm text-muted-foreground">
-                        <Lock className="mt-0.5 size-4 shrink-0" />
-                        {t("settings.chat.writing.locked")}
-                      </p>
-                    ) : (
-                      caution && cautionNote
-                    )}
-                  </div>
+                  {(groupsLocked || caution) && (
+                    <div className="pb-3 pt-2">
+                      {groupsLocked ? (
+                        <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                          <Lock className="mt-0.5 size-4 shrink-0" />
+                          {t("settings.chat.writing.locked")}
+                        </p>
+                      ) : (
+                        cautionNote
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
