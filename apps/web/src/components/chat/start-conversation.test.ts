@@ -81,9 +81,9 @@ function setup(userId = "alice") {
     steps.push(`setDraft ${id} ${text}`);
     setDraft(id, text);
   };
-  store.ask = (id, question) => {
+  store.ask = (id, question, writeMode) => {
     steps.push(`ask ${id} ${question}`);
-    ask(id, question);
+    ask(id, question, writeMode);
   };
   navigate = vi.fn((to: unknown) => {
     steps.push(`navigate ${String(to)}`);
@@ -146,6 +146,32 @@ describe("createAndOpenConversation", () => {
     expect(await start({ question: "What changed?" })).toEqual({ ok: true, id: C1, opened: true });
     expect(steps).toEqual([`POST ${LIST}`, `setDraft ${C1} What changed?`, `ask ${C1} What changed?`, `navigate /chat/${C1}`]);
     expect(store.getSnapshot().runningIds).toEqual([C1]);
+  });
+
+  it.each([
+    ["the chosen mode", "auto", { write_mode: "auto" }, "auto"],
+    ["without a choice, the server's default, which the question names itself", undefined, {}, "custom"],
+  ] as const)("the first question can write a note before the conversation is loaded: %s", async (_name, writeMode, created, asked) => {
+    stubServer();
+    queryClient.setQueryData<ChatStatusDto>(chatKeys.status("alice"), {
+      enabled: true,
+      available: true,
+      questionMaxChars: 4000,
+      answeringMax: 3,
+      writing: { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true },
+    });
+    await start({ question: "Q", writeMode });
+    expect(posts(LIST).map((c) => c.body)).toEqual([created]);
+    expect(store.getSnapshot().runningById[C1]?.writeMode).toBe(asked);
+  });
+
+  it("a server that can't write notes is sent no mode", async () => {
+    stubServer();
+    cacheStatus(3);
+    await start({ question: "Q" });
+    expect(posts(LIST).map((c) => c.body)).toEqual([{}]);
+    expect(store.getSnapshot().runningById[C1]).toBeDefined();
+    expect(store.getSnapshot().runningById[C1]?.writeMode).toBeUndefined();
   });
 
   it("with a draft only sets it and asks nothing", async () => {

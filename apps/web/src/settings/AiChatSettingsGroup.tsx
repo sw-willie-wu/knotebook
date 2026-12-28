@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import type { AiChatSettingsDto } from "@knotebook/shared";
 import { useAdminAiChatSettings, usePatchAiChatSettings } from "@/api/adminAi";
 import { ApiFail } from "@/api/client";
 import { Button } from "@/components/ui/button";
@@ -101,9 +102,9 @@ export function AiChatSettingsGroup() {
   const patch = usePatchAiChatSettings();
   const title = t("settings.ai.chat.title");
 
-  async function handleToggle(enabled: boolean): Promise<void> {
+  async function handleToggle(change: Partial<AiChatSettingsDto>): Promise<void> {
     try {
-      await patch.mutateAsync({ enabled });
+      await patch.mutateAsync(change);
     } catch (err) {
       toast({ title: errorMessage(t, err), variant: "destructive" });
     }
@@ -133,7 +134,7 @@ export function AiChatSettingsGroup() {
             <Switch
               id="ai-chat-enabled"
               checked={query.data.enabled}
-              onCheckedChange={(checked) => void handleToggle(checked)}
+              onCheckedChange={(checked) => void handleToggle({ enabled: checked })}
               disabled={patch.isPending}
             />
             <label htmlFor="ai-chat-enabled" className="text-sm font-medium">
@@ -142,6 +143,25 @@ export function AiChatSettingsGroup() {
           </div>
           <p className="text-sm text-muted-foreground">{t("settings.ai.chat.dataFlow")}</p>
         </div>
+        {query.data.autoGroupWrites !== undefined && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <Switch
+                id="ai-chat-auto-group"
+                aria-describedby="ai-chat-auto-group-help"
+                checked={query.data.autoGroupWrites}
+                onCheckedChange={(autoGroupWrites) => void handleToggle({ autoGroupWrites })}
+                disabled={patch.isPending}
+              />
+              <label htmlFor="ai-chat-auto-group" className="text-sm font-medium">
+                {t("settings.ai.chat.autoGroup")}
+              </label>
+            </div>
+            <p id="ai-chat-auto-group-help" className="text-sm text-muted-foreground">
+              {t("settings.ai.chat.autoGroupHelp")}
+            </p>
+          </div>
+        )}
         <RetentionForm current={query.data.retentionDays} />
       </div>
     </SettingsGroup>

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { ComposerAddHost, ComposerAddMenu, UploadChips } from "@/components/chat/ComposerAddMenu";
 import { ScopeSwitch } from "@/components/chat/ScopeSwitch";
+import { WriteModeMenu } from "@/components/chat/WriteModeMenu";
 import { Composer } from "@/components/composer/Composer";
 import { Button } from "@/components/ui/button";
 import { Plus } from "@/components/ui/icons";
@@ -52,7 +53,14 @@ export function HomeAsk({ maxChars, newNote, typedRef }: HomeAskProps) {
             hint={hint}
             error={ask.message}
             add={<ComposerAddMenu control={add.control} side="bottom" disabled={!idle} />}
-            tools={<ScopeSwitch referencesOnly={ask.referencesOnly} onChange={ask.setReferencesOnly} disabled={!idle} />}
+            tools={
+              <>
+                <ScopeSwitch referencesOnly={ask.referencesOnly} onChange={ask.setReferencesOnly} disabled={!idle} />
+                {ask.writing !== undefined && (
+                  <WriteModeMenu mode={ask.writeMode} groupsAutomatic={ask.writing.groupsAutomatic} onChange={ask.setWriteMode} side="bottom" disabled={!idle} />
+                )}
+              </>
+            }
             attachment={<UploadChips rows={add.upload === null ? [] : [add.upload]} onDismiss={add.cancelUpload} />}
             inputRef={inputRef}
             autoFocus={focusOnArrival}

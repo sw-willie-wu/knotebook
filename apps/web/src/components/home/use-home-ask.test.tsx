@@ -13,7 +13,7 @@ import { useHomeAsk, type HomeAskOutcome, type HomeAskRun } from "./use-home-ask
 const mocks = vi.hoisted(() => ({ create: vi.fn(), load: vi.fn() }));
 vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: mocks.load, prefetchChatChunk: () => undefined }));
 
-type Options = { question: string; referencesOnly?: boolean; stillWanted: () => boolean };
+type Options = { question: string; referencesOnly?: boolean; writeMode?: string; stillWanted: () => boolean };
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;
@@ -235,6 +235,36 @@ describe("useHomeAsk: where the new conversation looks", () => {
     expect(result.current.ask.referencesOnly).toBe(false);
     await sendOne(result);
     expect(result.current.ask.referencesOnly).toBe(true);
+  });
+});
+
+describe("useHomeAsk: how the new conversation writes notes", () => {
+  const WRITING: ChatStatusDto = { ...ALL_BY_DEFAULT, writing: { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true } };
+  const sendOne = async (result: ReturnType<typeof setup>["result"]) => {
+    act(() => result.current.ask.setText("Q"));
+    act(() => result.current.ask.send());
+    await act(async () => {});
+  };
+
+  it("starts at the person's default; a choice counts for the next start, survives a failed one and is forgotten after", async () => {
+    const { result } = setup("/", WRITING);
+    expect(result.current.ask.writeMode).toBe("custom");
+    act(() => result.current.ask.setWriteMode("auto"));
+    mocks.create.mockResolvedValueOnce({ ok: false, code: "internal", message: "No." });
+    await sendOne(result);
+    expect(result.current.ask.writeMode).toBe("auto");
+    await sendOne(result);
+    expect(result.current.ask.writeMode).toBe("custom");
+    await sendOne(result);
+    expect([0, 1, 2].map((i) => options(i).writeMode)).toEqual(["auto", "auto", "custom"]);
+  });
+
+  it("a server that can't write notes gets no mode", async () => {
+    const { result } = setup();
+    act(() => result.current.ask.setWriteMode("auto"));
+    expect(result.current.ask.writeMode).toBeUndefined();
+    await sendOne(result);
+    expect(options().writeMode).toBeUndefined();
   });
 });
 

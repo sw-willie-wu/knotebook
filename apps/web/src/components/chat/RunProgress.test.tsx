@@ -33,8 +33,8 @@ function show(first: Partial<ChatRun> = {}) {
   let current = run(first);
   const view = render(<RunProgress run={current} />);
   return {
-    say(state: ChatRunActivity["state"]) {
-      current = { ...current, activity: at(state) };
+    say(state: ChatRunActivity["state"], title?: string) {
+      current = { ...current, activity: { ...at(state), title } };
       view.rerender(<RunProgress run={current} />);
     },
     reads(...steps: ChatRunStep[]) {
@@ -70,6 +70,34 @@ describe("RunProgress", () => {
   it.each(["drafting", "preparing"] as const)("%s has the pencil", (state) => {
     show({ activity: at(state) });
     expect(icon()).toHaveAttribute("data-icon", "pencil");
+  });
+
+  it("a note being written says so, and a note being created is named", async () => {
+    const view = show({ activity: at("drafting") });
+    expect(line()).toBe("Writing the note…");
+    pass(800);
+    view.say("preparing");
+    expect(line()).toBe("Preparing the note…");
+    pass(800);
+    view.say("preparing", "Last\n week\u202e's meetings");
+    expect(line()).toBe("Creating ‹Last week's meetings›…");
+    expect(box().querySelector("bdi")).toHaveTextContent("Last week's meetings");
+    expect(box().querySelector("p[title]")).toHaveAttribute("title", "Creating ‹\u2068Last week's meetings\u2069›…");
+    expect(icon()).toHaveAttribute("data-icon", "pencil");
+    await act(() => i18n.changeLanguage("zh-TW"));
+    expect(line()).toBe("正在建立筆記〈Last week's meetings〉…");
+  });
+
+  it("the server's work on a note isn't the model being silent; the model writing it can be", () => {
+    const view = show({ activity: at("preparing") });
+    pass(20_000);
+    expect(line()).toBe("Preparing the note…20 s");
+    view.say("preparing", "Plan");
+    pass(20_000);
+    expect(line()).toBe("Creating ‹Plan›…40 s");
+    view.say("drafting");
+    pass(16_000);
+    expect(line()).toBe("No response from the model for 16 s. The answer stops if this goes on.");
   });
 
   it("the time since the question shows from 5 s, in minutes from 60 s", () => {
@@ -228,6 +256,16 @@ describe("RunProgress", () => {
       const v = show({ activity: at("thinking") });
       v.reads(step(1, [SEARCH, { kind: "no_references" }]), step(2, [], "Words"));
       expect(read()).toHaveTextContent(SEARCHED);
+    });
+
+    it.each([
+      ["drafting", undefined],
+      ["preparing", undefined],
+      ["preparing", "Plan"],
+    ] as const)("isn't shown beside the sentence about the note being written (%s, titled %s)", (state, title) => {
+      show({ steps: [step(1, [SEARCH])], activity: { ...at(state), title } });
+      expect(read()).toBeNull();
+      expect(line()).toMatch(/note…$|Plan›…$/);
     });
 
     it("gives way to the sentence about silence", () => {

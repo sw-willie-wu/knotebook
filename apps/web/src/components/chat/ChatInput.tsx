@@ -17,7 +17,9 @@ import { ScopeNotice } from "./ScopeNotice";
 import { ScopeSwitch } from "./ScopeSwitch";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
+import { useConversationWriteMode } from "./use-conversation-write-mode";
 import type { ConversationScope } from "./use-conversation-scope";
+import { WriteModeMenu } from "./WriteModeMenu";
 
 type AddMutation<TData, TVariables> = Pick<UseMutationResult<TData, ApiFail, TVariables>, "mutate" | "isPending">;
 
@@ -77,6 +79,7 @@ interface ChatInputProps {
 export function ChatInput({ conversationId, status, inputRef, confirmAdds = true, scope }: ChatInputProps) {
   const { t, i18n } = useTranslation();
   const { store, snapshot } = useChatStore();
+  const writeMode = useConversationWriteMode(conversationId);
   const stopRef = useRef<HTMLButtonElement>(null);
   const mine = conversationId in snapshot.runningById;
   const running = mine ? snapshot.runningById[conversationId]! : null;
@@ -213,7 +216,14 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
         hint={hint}
         error={errorText}
         add={<ComposerAddMenu control={add} side="top" disabled={unavailable} />}
-        tools={<ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} disabled={unavailable} />}
+        tools={
+          <>
+            <ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} disabled={unavailable} />
+            {status.writing !== undefined && (
+              <WriteModeMenu mode={writeMode.mode} groupsAutomatic={status.writing.groupsAutomatic} onChange={writeMode.set} side="top" disabled={unavailable} />
+            )}
+          </>
+        }
         attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
         inputRef={inputRef}
       />
