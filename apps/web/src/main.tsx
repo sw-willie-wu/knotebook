@@ -26,6 +26,9 @@ installPublicPageInstallPromptGuard();
 // Installed-app tabs can sit in the background for days; check for a new version on returning to the foreground.
 installUpdateCheck({ onUpdate: () => showUpdateAvailableToast() });
 
+// Without this chunk the wheel works as the browser has it.
+void import("./lib/wheel-handoff").then((m) => m.installWheelHandoff(), () => undefined);
+
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("#root element not found");
 
