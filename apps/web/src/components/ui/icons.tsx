@@ -276,6 +276,17 @@ export function MessageSquare(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Adapted from lucide `sticky-note` (ISC), with two text lines. */
+export function StickyNote(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="sticky-note" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M15 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10z" />
+      <path d="M15 21v-4a2 2 0 0 1 2-2h4" />
+      <path d="M7.5 8h9M7.5 12h5" />
+    </svg>
+  );
+}
+
 /** Adapted from lucide `messages-square` (ISC). */
 export function MessagesSquare(props: SVGProps<SVGSVGElement>) {
   return (
@@ -440,6 +451,20 @@ export function Library(props: SVGProps<SVGSVGElement>) {
       <path d="M12 6v14" />
       <path d="M8 8v12" />
       <path d="M4 4v16" />
+    </svg>
+  );
+}
+
+/** Adapted from lucide `layout-list` (ISC). */
+export function LayoutList(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="layout-list" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect width="7" height="7" x="3" y="3" rx="1" />
+      <rect width="7" height="7" x="3" y="14" rx="1" />
+      <path d="M14 4h7" />
+      <path d="M14 9h7" />
+      <path d="M14 15h7" />
+      <path d="M14 20h7" />
     </svg>
   );
 }

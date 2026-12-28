@@ -22,6 +22,7 @@
     "openInNewTab": "在新分頁開啟",
     "remove": "移除參考（不刪除）",
     "emptyCategory": "尚未參考",
+    "emptyFilesHint": "放在這裡的檔案屬於空間，多篇筆記可以共用；只有這篇要用的，直接放進內文。",
     "noReferences": "這篇沒有參考資料",
     "inaccessibleNote": "無法存取的筆記",
     "inaccessibleFile": "無法存取的資料",

@@ -428,7 +428,9 @@ describe("ChatPage: the top bar", () => {
     renderPage();
     await titleField();
     let menu = await openMenu();
-    fireEvent.click(await within(menu).findByRole("menuitem", { name: "References (1)" }));
+    const item = await within(menu).findByRole("menuitem", { name: "References (1)" });
+    expect(item.querySelector("svg")).toHaveAttribute("data-icon", "library");
+    fireEvent.click(item);
     const panel = await screen.findByTestId("references-panel");
     expect(await within(panel).findByText("One")).toBeInTheDocument();
     expect(screen.queryByRole("menu")).toBeNull();

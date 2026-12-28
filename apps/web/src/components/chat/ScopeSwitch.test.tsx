@@ -3,7 +3,7 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
-import { BookMarked } from "@/components/ui/icon-book-marked";
+import { Library } from "@/components/ui/icons";
 import { ScopeSwitch } from "./ScopeSwitch";
 
 const ALL = "Looking in: All notes";
@@ -29,7 +29,7 @@ describe("ScopeSwitch", () => {
     expect(button()).toHaveTextContent(/^$/);
     expect(button()).not.toHaveAttribute("title");
     expect(button()).not.toHaveAttribute("aria-pressed");
-    const bubbleIcon = render(<BookMarked />).container.querySelector("svg")!;
+    const bubbleIcon = render(<Library />).container.querySelector("svg")!;
     expect(button().querySelector("svg")!.innerHTML).not.toBe(bubbleIcon.innerHTML);
   });
 

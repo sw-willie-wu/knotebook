@@ -34,7 +34,7 @@ export function ReferenceCategory({
   children,
 }: {
   kind: ReferenceKind;
-  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel" | "noteLinkState">;
+  owner: Pick<ReferencesOwner, "fileHref" | "pickNotesLabel" | "noteLinkState" | "fileEmptyHint">;
   rows: NoteReferenceDto[];
   canEdit: boolean;
   isLibraryMember: boolean;
@@ -90,7 +90,12 @@ export function ReferenceCategory({
         <>
           {children}
           {rows.length === 0 ? (
-            canEdit && <p className="py-1.5 pl-[34px] pr-2 text-[13px] text-muted-foreground">{t("references.emptyCategory")}</p>
+            canEdit && (
+              <>
+                <p className="py-1.5 pl-[34px] pr-2 text-[13px] text-muted-foreground">{t("references.emptyCategory")}</p>
+                {kind === "file" && owner.fileEmptyHint && <p className="pb-1.5 pl-[34px] pr-2 text-[13px] text-muted-foreground">{t("references.emptyFilesHint")}</p>}
+              </>
+            )
           ) : (
             <ul className="m-0 list-none py-0.5 pl-0">
               {rows.map((reference) => (

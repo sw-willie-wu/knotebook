@@ -69,6 +69,7 @@ describe("CornerStack references bubble", () => {
     expect(ids).toEqual(["versions-bubble", "comments-bubble", "references-bubble"]);
     expect(screen.getByTestId("corner-stack")).toHaveClass("flex-col-reverse");
     expect(bubble).toBe(screen.getByTestId("references-bubble"));
+    expect(bubble.querySelector("svg")).toHaveAttribute("data-icon", "library");
     expect(bubble.querySelector("[data-testid]")).toBeNull();
     expect(screen.queryByTestId("corner-unread-dot")).toBeNull();
   });

@@ -9,6 +9,8 @@ import {
   FolderPlus,
   History,
   House,
+  LayoutList,
+  Library,
   ListTree,
   LogOut,
   MessagesSquare,
@@ -17,6 +19,7 @@ import {
   Pin,
   SquareCheck,
   Star,
+  StickyNote,
   Users,
 } from "./icons";
 import {
@@ -76,6 +79,9 @@ describe("icons", () => {
     ["download", Download],
     ["sigma", Sigma],
     ["messages-square", MessagesSquare],
+    ["sticky-note", StickyNote],
+    ["layout-list", LayoutList],
+    ["library", Library],
     ["funnel", Funnel],
     ["funnel-off", FunnelOff],
   ] as const)("icon %s: carries data-icon, is aria-hidden by default and accepts className", (name, Icon) => {

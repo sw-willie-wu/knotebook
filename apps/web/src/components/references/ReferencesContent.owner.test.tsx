@@ -205,6 +205,17 @@ describe("ReferencesContent: nothing under a category's header", () => {
     expect(paragraphs("file")).toEqual([]);
     expect(paragraphs("link")).toEqual([i18n.t("references.emptyCategory")]);
   });
+
+  it("an owner with fileEmptyHint says under an empty Files group that files belong to the space; a conversation's owner and a Files group with rows do not", () => {
+    const empty = { references: [noteRef], canEdit: true, isLibraryMember: true };
+    const paragraphs = () => Array.from(category("file").querySelectorAll("p")).map((p) => p.textContent);
+    const { rerenderWith } = renderContent(threeKinds({ fileEmptyHint: true, list: { data: empty, isError: false, refetch: noRefetch } }));
+    expect(paragraphs()).toEqual([i18n.t("references.emptyCategory"), i18n.t("references.emptyFilesHint")]);
+    rerenderWith(threeKinds({ list: { data: empty, isError: false, refetch: noRefetch } }));
+    expect(paragraphs()).toEqual([i18n.t("references.emptyCategory")]);
+    rerenderWith(threeKinds({ fileEmptyHint: true }));
+    expect(paragraphs()).toEqual([]);
+  });
 });
 
 describe("ReferencesContent: whether a file's text can be searched", () => {
