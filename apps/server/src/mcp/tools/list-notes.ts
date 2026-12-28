@@ -13,6 +13,7 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { UUID_RE } from "../../notes/service.js";
 import { noNul } from "../../notes/schemas.js";
+import type { NotesWithin } from "../../notes/search-sql.js";
 import { noteSummariesForModel, noteSummarySchema } from "../dto.js";
 import { BAD_CURSOR_MESSAGE, BASE64URL_RE, parseCursorTimestamp } from "../keyset-cursor.js";
 import { MCP_PAGE_MAX } from "../limits.js";
@@ -89,7 +90,8 @@ function decodeCursor(raw: string): NoteListCursor | null {
   return { updatedAt, id };
 }
 
-export async function listNotes(args: ListNotesArgs, ctx: McpToolCtx): Promise<CallToolResult> {
+/** `within` is only for AI chat; registration never passes it. */
+export async function listNotes(args: ListNotesArgs, ctx: McpToolCtx, within?: NotesWithin): Promise<CallToolResult> {
   const limit = args.limit ?? DEFAULT_LIMIT;
   let cursor: NoteListCursor | null = null;
   if (args.cursor !== undefined) {
@@ -99,7 +101,7 @@ export async function listNotes(args: ListNotesArgs, ctx: McpToolCtx): Promise<C
     }
   }
 
-  const rows = await buildNoteListQuery(ctx.db, { userId: ctx.userId, cursor, limit });
+  const rows = await buildNoteListQuery(ctx.db, { userId: ctx.userId, cursor, limit, noteIds: within?.noteIds });
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const summaries = await noteSummariesForModel(ctx.db, page);

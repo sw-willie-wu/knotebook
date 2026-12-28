@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import type { NoteReferenceDto } from "@knotebook/shared";
+import type { ChatStatusDto, NoteReferenceDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
@@ -78,8 +78,11 @@ function LocationProbe({ onNavigate }: { onNavigate: (go: ReturnType<typeof useN
   );
 }
 
-function renderHome() {
+const ALL_BY_DEFAULT: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+
+function renderHome(status = ALL_BY_DEFAULT) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  queryClient.setQueryData(chatKeys.status("alice"), status);
   const holder: ChatHolder = createChatHolder("alice");
   let navigate!: ReturnType<typeof useNavigate>;
   const ui = (shown: boolean) => (
@@ -154,6 +157,68 @@ describe("HomeAsk: the + menu", () => {
   });
 });
 
+describe("HomeAsk: references only as the default", () => {
+  const LIMITED_BY_DEFAULT: ChatStatusDto = { ...ALL_BY_DEFAULT, referencesOnlyByDefault: true };
+  const scope = () => screen.getByRole("button", { name: /^Looking in/ });
+  const USUAL = i18n.getFixedT("en")("home.ask.description");
+  const LIMITED = "The new conversation looks only in its references.";
+
+  it("with the default off there is no switch and the description is the usual one", () => {
+    renderHome();
+    expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
+    expect(within(pill()).getAllByRole("button")).toEqual([plus(), send()]);
+    expect(screen.getByText(USUAL)).toBeInTheDocument();
+    expect(screen.queryByText(LIMITED)).toBeNull();
+  });
+
+  it("the switch stands beside + in its style, and the description follows it", () => {
+    renderHome(LIMITED_BY_DEFAULT);
+    expect(plus().nextElementSibling).toBe(scope());
+    expect(scope()).toHaveAccessibleName("Looking in: References only");
+    for (const c of ["h-9", "w-9", "shrink-0", "rounded-full", "text-muted-foreground"]) {
+      expect(plus()).toHaveClass(c);
+      expect(scope()).toHaveClass(c);
+    }
+    expect(screen.getByText(LIMITED)).toBeInTheDocument();
+    expect(screen.queryByText(USUAL)).toBeNull();
+    fireEvent.click(scope());
+    expect(scope()).toHaveAccessibleName("Looking in: All notes");
+    expect(screen.getByText(USUAL)).toBeInTheDocument();
+  });
+
+  it.each([true, false])("Send asks at once and creates the conversation with references_only %s", async (referencesOnly) => {
+    renderHome(LIMITED_BY_DEFAULT);
+    if (!referencesOnly) fireEvent.click(scope());
+    fireEvent.change(field(), { target: { value: "What is a funnel?" } });
+    fireEvent.click(send());
+    await waitFor(() => expect(location()).toHaveTextContent(`/chat/${CID}`));
+    expect(posts(CONVERSATIONS).map((c) => c.body)).toEqual([{ references_only: referencesOnly }]);
+    await waitFor(() => expect(posts("/api/ai/chat/questions").map((c) => (c.body as { question: string }).question)).toEqual(["What is a funnel?"]));
+  });
+
+  it("a default changed while a file uploads counts for the conversation it starts", async () => {
+    const pending = deferredUploads();
+    const { queryClient } = renderHome();
+    choose([new File(["a"], "a.pdf")]);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    act(() => void queryClient.setQueryData(chatKeys.status("alice"), LIMITED_BY_DEFAULT));
+    await waitFor(() => expect(scope()).toHaveAccessibleName("Looking in: References only"));
+    await act(async () => pending[0]!.resolve());
+    await waitFor(() => expect(posts(CONVERSATIONS).map((c) => c.body)).toEqual([{ references_only: true }]));
+  });
+
+  it("+ passes it on, and the switch is disabled while + is", async () => {
+    const pending = deferredUploads();
+    renderHome(LIMITED_BY_DEFAULT);
+    choose([new File(["a"], "a.pdf")]);
+    await waitFor(() => expect(pending).toHaveLength(1));
+    expect(plus()).toBeDisabled();
+    expect(scope()).toBeDisabled();
+    await act(async () => pending[0]!.resolve());
+    await waitFor(() => expect(posts(CONVERSATIONS).map((c) => c.body)).toEqual([{ references_only: true }]));
+  });
+});
+
 describe("HomeAsk: uploading a file from +", () => {
   it("while the file is sent it is a chip in the pill with its progress, the box says what happens next, and nothing else can start", async () => {
     const pending = deferredUploads();
@@ -197,7 +262,7 @@ describe("HomeAsk: uploading a file from +", () => {
     await act(async () => pending[0]!.resolve());
     await waitFor(() => expect(location()).toHaveTextContent(`/chat/${CID}`));
     expect(location()).toHaveAttribute("data-state", JSON.stringify({ openReferences: true }));
-    expect(posts(CONVERSATIONS)).toEqual([{ url: CONVERSATIONS, method: "POST", body: {} }]);
+    expect(posts(CONVERSATIONS)).toEqual([{ url: CONVERSATIONS, method: "POST", body: { references_only: false } }]);
     expect(posts(REFS)).toEqual([{ url: REFS, method: "POST", body: { targets: [{ kind: "item", itemId: fileItem.id }] } }]);
     expect(draftOf(holder)).toBe("What is in it?");
     expect((holder.store as ChatStore).getSnapshot().runningIds).toEqual([]);
@@ -376,7 +441,7 @@ describe("HomeAsk: picking from + starts the conversation with the picks", () =>
     fireEvent.click(screen.getByRole("button", { name: "Add (1)" }));
     await waitFor(() => expect(location()).toHaveTextContent(`/chat/${CID}`));
     expect(location()).toHaveAttribute("data-state", JSON.stringify({ openReferences: true }));
-    expect(posts(CONVERSATIONS)).toEqual([{ url: CONVERSATIONS, method: "POST", body: {} }]);
+    expect(posts(CONVERSATIONS)).toEqual([{ url: CONVERSATIONS, method: "POST", body: { references_only: false } }]);
     expect(posts(REFS)).toEqual([{ url: REFS, method: "POST", body: { targets: [{ kind: "item", itemId: fileItem.id }] } }]);
     expect(draftOf(holder)).toBe("Compare them");
     expect(field()).toHaveValue("");
@@ -407,7 +472,7 @@ describe("HomeAsk: picking from + starts the conversation with the picks", () =>
     fireEvent.click(await screen.findByRole("checkbox", { name: /Beta/ }));
     fireEvent.click(screen.getByRole("button", { name: "Add (1)" }));
     await waitFor(() => expect(location()).toHaveTextContent(`/chat/${CID}`));
-    expect(posts(CONVERSATIONS)).toEqual([{ url: CONVERSATIONS, method: "POST", body: { note_id: "n-beta" } }]);
+    expect(posts(CONVERSATIONS)).toEqual([{ url: CONVERSATIONS, method: "POST", body: { note_id: "n-beta", references_only: false } }]);
     expect(posts(REFS)).toHaveLength(0);
     expect(draftOf(holder)).toBe("Summarize it");
   });

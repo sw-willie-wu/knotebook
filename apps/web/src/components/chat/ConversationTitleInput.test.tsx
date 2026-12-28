@@ -48,7 +48,7 @@ function ui(title: string | null) {
 
 function renderField(title: string | null = "Old title") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const dto: ChatConversationDto = { id: CID, title, messages: [] };
+  const dto: ChatConversationDto = { id: CID, title, referencesOnly: false, messages: [] };
   queryClient.setQueryData(chatKeys.conversation("u1", CID), dto);
   const view = render(
     <QueryClientProvider client={queryClient}>

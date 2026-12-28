@@ -29,6 +29,8 @@ interface ChatAnswerProps {
   code?: ChatEndCode;
   sources: ChatMessageDto["sources"];
   unavailableSources: number;
+  /** The question was limited to references, and there was nothing in them to read. */
+  withoutReferences?: boolean;
   streaming: boolean;
   /** The step rows of a question asked in this tab; answers read from the server have none. */
   steps?: ReactNode;
@@ -81,7 +83,7 @@ function sourceTitle(title: string, t: TFunction): string {
 
 const NO_TITLES: ReadonlyMap<string, string> = new Map();
 
-export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, streaming, steps, linkState }: ChatAnswerProps) {
+export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, linkState }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const { onNavigate, onSourceClick, link } = useNoteLinks(linkState);
@@ -108,6 +110,7 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
     <div className="space-y-2">
       {steps}
       {hasText && <p className="text-xs text-muted-foreground">{t("chat.answer.label")}</p>}
+      {hasText && withoutReferences === true && <p className="text-xs text-muted-foreground">{t("chat.answer.withoutReferences")}</p>}
       {text !== "" &&
         (tree === null ? (
           <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} noteTitles={noteTitles} />

@@ -69,6 +69,9 @@ const PersonalReferencesSection = lazy(() =>
 const PersonalAiActionsSection = lazy(() =>
   import("./settings/PersonalAiActionsSection").then(m => ({ default: m.PersonalAiActionsSection })),
 );
+const SettingsChatSection = lazy(() =>
+  import("./settings/SettingsChatSection").then(m => ({ default: m.SettingsChatSection })),
+);
 const SettingsGroupsOverview = lazy(() =>
   import("./settings/SettingsGroupsOverview").then(m => ({ default: m.SettingsGroupsOverview })),
 );
@@ -327,6 +330,7 @@ export function AppRoutes() {
               <Route path="/settings/storage" element={<SettingsStorageUsageSection />} />
               <Route path="/settings/tags" element={<PersonalTagsSection />} />
               <Route path="/settings/ai-actions" element={<PersonalAiActionsSection />} />
+              <Route path="/settings/chat" element={<SettingsChatSection />} />
               <Route path="/settings/references" element={<PersonalReferencesSection />} />
               {/* Read-only, any logged-in user. */}
               <Route path="/settings/groups" element={<SettingsGroupsOverview />} />

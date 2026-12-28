@@ -19,6 +19,9 @@ import { SidebarDrawerContext } from "@/lib/sidebar-drawer";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { pressTrigger } from "@/test/menu-trigger";
 import { TITLE_DEBOUNCE_MS } from "@/components/TitleInput";
+import { Toaster, dismissAllToasts } from "@/components/ui/toast";
+import { __resetCornerStackForTests, CORNER_STACK_COLLAPSED_STORAGE_KEY } from "@/components/corner-stack-state";
+import { CONVERSATION_COLUMN } from "@/components/ui/article-column";
 import { ChatPage } from "./ChatPage";
 import { ChatTabPanel } from "./ChatTabPanel";
 import { getChatStore, type ChatStore } from "./store";
@@ -56,6 +59,8 @@ let contentHold: Promise<void> | null;
 let asked: Asked[];
 let requests: { method: string; url: string }[];
 let visits: string[];
+/** One entry per scope change the server got; it answers when `answer` is called. */
+let scopeSaves: { value: boolean; answer(ok?: boolean): Promise<void> }[];
 
 const contentReads = (id = CID) => requests.filter((r) => r.method === "GET" && r.url === `/api/ai/chat/conversations/${id}`).length;
 const deletes = () => requests.filter((r) => r.method === "DELETE").length;
@@ -112,6 +117,20 @@ function stubServer() {
           if (!conversations.delete(id)) return notFound();
           return new Response(null, { status: 204 });
         }
+        const change = method === "PATCH" ? (JSON.parse(String(init!.body)) as { references_only?: boolean }).references_only : undefined;
+        if (change !== undefined) {
+          return new Promise<Response>((resolve) => {
+            scopeSaves.push({
+              value: change,
+              answer: (ok = true) =>
+                act(async () => {
+                  if (ok) conversations.set(id, { ...conversations.get(id)!, referencesOnly: change });
+                  resolve(ok ? json({ id, title: conversations.get(id)!.title, referencesOnly: change }) : json({ error: { code: "internal", message: "boom" } }, 500));
+                  await new Promise((r) => setTimeout(r, 0));
+                }),
+            });
+          });
+        }
         if (contentHold) await contentHold;
         const found = conversations.get(id);
         return found ? json(found) : notFound();
@@ -162,6 +181,7 @@ function renderPage(path: string | { pathname: string; search?: string; hash?: s
                 <Route path="*" element={<p>home</p>} />
               </Routes>
             </main>
+            <Toaster />
           </MemoryRouter>
         </SidebarDrawerContext.Provider>
       </ChatHolderContext.Provider>
@@ -180,6 +200,7 @@ async function openMenu(): Promise<HTMLElement> {
   return screen.findByRole("menu");
 }
 
+const bubble = () => screen.getByTestId("references-bubble");
 const box = () => screen.getByRole("textbox", { name: "Ask a question…" });
 const sidebar = () => screen.getByTestId("sidebar");
 const page = () => screen.getByTestId("page");
@@ -204,13 +225,16 @@ const end = (data: Record<string, unknown>) => frame(AI_CHAT_SSE_EVENTS.end, dat
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   status = ON;
-  conversations = new Map([[CID, { id: CID, title: "Weekly plan", messages: [] }]]);
+  conversations = new Map([[CID, { id: CID, title: "Weekly plan", referencesOnly: false, messages: [] }]]);
   references = [];
   referencesHold = null;
   contentHold = null;
   asked = [];
   requests = [];
   visits = [];
+  scopeSaves = [];
+  __resetCornerStackForTests();
+  dismissAllToasts();
   stubServer();
 });
 
@@ -266,7 +290,7 @@ describe("ChatPage: not found", () => {
   });
 
   it("a reread that answers 404 after the content showed replaces it with not found", async () => {
-    conversations.set(CID, { id: CID, title: "Weekly plan", messages: [message(UMID, "user", "Old question"), message(AMID, "assistant", "Old answer")] });
+    conversations.set(CID, { id: CID, title: "Weekly plan", referencesOnly: false, messages: [message(UMID, "user", "Old question"), message(AMID, "assistant", "Old answer")] });
     const { queryClient, store } = renderPage();
     expect(await screen.findByText("Old answer")).toBeInTheDocument();
     const forget = vi.spyOn(store, "forgetConversation");
@@ -341,24 +365,24 @@ describe("ChatPage: not found", () => {
 
 describe("ChatPage: the top bar", () => {
   it("a title with line breaks is shown on one line", async () => {
-    conversations.set(CID, { id: CID, title: "First line\nsecond line", messages: [] });
+    conversations.set(CID, { id: CID, title: "First line\nsecond line", referencesOnly: false, messages: [] });
     renderPage();
     await titleIs("First line second line");
   });
 
-  it("after the title field there is one button, the menu's", async () => {
+  it("after the title field come the scope switch and the menu, in that order", async () => {
     renderPage();
     const field = await titleField();
     const header = field.closest("header")!;
     const after = within(header)
       .getAllByRole("button")
       .filter((b) => field.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(after).toEqual([moreButton()]);
+    expect(after).toEqual([screen.getByRole("button", { name: "Looking in: All notes" }), moreButton()]);
     expect(within(header).queryByRole("heading")).toBeNull();
   });
 
   it("an edit not yet saved is saved for its own conversation when another opens, and does not carry over to it", async () => {
-    conversations.set(C2, { id: C2, title: "Second chat", messages: [] });
+    conversations.set(C2, { id: C2, title: "Second chat", referencesOnly: false, messages: [] });
     renderPage();
     await titleIs("Weekly plan");
     fireEvent.click(await within(sidebar()).findByRole("link", { name: /Second chat/ }));
@@ -373,7 +397,7 @@ describe("ChatPage: the top bar", () => {
   });
 
   it("a conversation with no title shows the placeholder, not a title", async () => {
-    conversations.set(CID, { id: CID, title: null, messages: [] });
+    conversations.set(CID, { id: CID, title: null, referencesOnly: false, messages: [] });
     renderPage();
     const field = await titleField();
     expect(field).toHaveValue("");
@@ -422,7 +446,7 @@ describe("ChatPage: the top bar", () => {
     await waitFor(() => expect(panel).toHaveFocus());
   });
 
-  it("640–1279: Esc inside the references panel closes it and focus goes back to the menu button", async () => {
+  it("640–1279: Esc inside the references panel closes it and focus goes to the References bubble", async () => {
     stubLayoutTier("overlay");
     references = [{ id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" }];
     renderPage();
@@ -433,7 +457,7 @@ describe("ChatPage: the top bar", () => {
     await within(panel).findByText("One");
     fireEvent.keyDown(panel, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("references-panel")).toBeNull());
-    expect(moreButton()).toHaveFocus();
+    expect(bubble()).toHaveFocus();
   });
 
   it("closing the menu without choosing returns focus to the menu button", async () => {
@@ -516,6 +540,186 @@ describe("ChatPage: the top bar", () => {
   });
 });
 
+const ONE_REF: NoteReferenceDto = { id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" };
+
+describe("ChatPage: the References bubble", () => {
+  beforeEach(() => {
+    references = [ONE_REF, { id: "r-two", kind: "note", accessible: false }];
+  });
+
+  const loadedBubble = () => screen.findByRole("button", { name: "References (2)" });
+
+  it("carries the conversation's count and is the only button besides the arrow", async () => {
+    renderPage();
+    expect(await loadedBubble()).toBe(bubble());
+    expect(within(screen.getByTestId("corner-stack")).getAllByRole("button")).toEqual([screen.getByTestId("corner-toggle"), bubble()]);
+    expect(screen.getByRole("button", { name: "Panel buttons" })).toBe(screen.getByTestId("corner-toggle"));
+  });
+
+  it("opens the panel, is pressed while it is open, and closes it", async () => {
+    renderPage();
+    fireEvent.click(await loadedBubble());
+    expect(await screen.findByTestId("references-panel")).toBeInTheDocument();
+    expect(bubble()).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(bubble());
+    await waitFor(() => expect(screen.queryByTestId("references-panel")).toBeNull());
+    expect(bubble()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  async function closeWith(way: "x" | "esc") {
+    const panel = await screen.findByTestId("references-panel");
+    await within(panel).findByText("One");
+    if (way === "x") fireEvent.click(within(panel).getByRole("button", { name: "Close references" }));
+    else fireEvent.keyDown(panel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("references-panel")).toBeNull());
+  }
+
+  it.each(["x", "esc"] as const)("640–1279: closing the panel (%s) gives the bubble the focus, or the arrow while collapsed", async (way) => {
+    stubLayoutTier("overlay");
+    renderPage();
+    fireEvent.click(await loadedBubble());
+    await closeWith(way);
+    await waitFor(() => expect(bubble()).toHaveFocus());
+    fireEvent.click(bubble());
+    await screen.findByTestId("references-panel");
+    fireEvent.click(screen.getByTestId("corner-toggle"));
+    await closeWith(way);
+    await waitFor(() => expect(screen.getByTestId("corner-toggle")).toHaveFocus());
+  });
+
+  it("collapsed on a note means collapsed here, and the menu still opens the references", async () => {
+    localStorage.setItem(CORNER_STACK_COLLAPSED_STORAGE_KEY, "1");
+    renderPage();
+    await titleField();
+    expect(screen.getByTestId("corner-toggle")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("references-bubble")).toBeNull();
+    fireEvent.click(await within(await openMenu()).findByRole("menuitem", { name: "References (2)" }));
+    expect(await screen.findByTestId("references-panel")).toBeInTheDocument();
+  });
+
+  it("phone: no stack, and the menu opens the sheet", async () => {
+    stubLayoutTier("phone");
+    renderPage();
+    await titleField();
+    expect(screen.queryByTestId("corner-stack")).toBeNull();
+    fireEvent.click(await within(await openMenu()).findByRole("menuitem", { name: "References (2)" }));
+    expect(await screen.findByTestId("references-sheet")).toBeInTheDocument();
+  });
+
+  it("the column is the same with the stack expanded, collapsed, and without references", async () => {
+    const columns = () => [list(), box().closest(".shrink-0")!].map((el) => el.firstElementChild!.className);
+    const first = renderPage();
+    await loadedBubble();
+    expect(columns()).toEqual([CONVERSATION_COLUMN, CONVERSATION_COLUMN]);
+    fireEvent.click(screen.getByTestId("corner-toggle"));
+    expect(columns()).toEqual([CONVERSATION_COLUMN, CONVERSATION_COLUMN]);
+    first.unmount();
+    references = [];
+    renderPage();
+    await titleField();
+    expect(columns()).toEqual([CONVERSATION_COLUMN, CONVERSATION_COLUMN]);
+  });
+});
+
+describe("ChatPage: where answers look", () => {
+  const all = () => screen.getByRole("button", { name: "Looking in: All notes" });
+  const limited = () => screen.getByRole("button", { name: "Looking in: References only" });
+
+  it("isn't drawn until the conversation has loaded; then it looks like the menu button beside it", async () => {
+    const gate = deferred();
+    contentHold = gate.promise;
+    renderPage();
+    await screen.findByRole("button", { name: "More" });
+    expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
+    await act(async () => gate.resolve());
+    await titleField();
+    expect(all().className).toBe(moreButton().className);
+    expect(all().querySelector("svg")!.getAttribute("class")).toBe(moreButton().querySelector("svg")!.getAttribute("class"));
+  });
+
+  it("changes at once, saves, says from when it counts, and keeps the new state after a reread", async () => {
+    const { queryClient } = renderPage();
+    await titleField();
+    fireEvent.click(all());
+    expect(limited()).toBeInTheDocument();
+    await waitFor(() => expect(scopeSaves.map((s) => s.value)).toEqual([true]));
+    expect(screen.queryByText(i18n.t("chat.scope.nowReferences"))).toBeNull();
+    await scopeSaves[0]!.answer();
+    expect(await screen.findByText("From the next question, answers look only in this conversation's references.")).toBeInTheDocument();
+    await act(async () => queryClient.invalidateQueries({ queryKey: chatKeys.conversation(USER, CID) }));
+    expect(limited()).toBeInTheDocument();
+    fireEvent.click(limited());
+    await waitFor(() => expect(scopeSaves).toHaveLength(2));
+    await scopeSaves[1]!.answer();
+    expect(await screen.findByText("From the next question, answers look in every note you can read.")).toBeInTheDocument();
+  });
+
+  it("a reread while a save is under way doesn't flip it back", async () => {
+    const { queryClient } = renderPage();
+    await titleField();
+    fireEvent.click(all());
+    await act(async () => queryClient.invalidateQueries({ queryKey: chatKeys.conversation(USER, CID) }));
+    expect(queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(USER, CID))!.referencesOnly).toBe(false);
+    expect(limited()).toBeInTheDocument();
+  });
+
+  it("a save that fails puts it back and says so", async () => {
+    renderPage();
+    await titleField();
+    fireEvent.click(all());
+    await waitFor(() => expect(scopeSaves).toHaveLength(1));
+    await scopeSaves[0]!.answer(false);
+    expect(all()).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't change where this conversation looks. Try again.")).toBeInTheDocument();
+  });
+
+  it("three quick presses are saved one after another and only the last one is announced", async () => {
+    renderPage();
+    await titleField();
+    fireEvent.click(all());
+    fireEvent.click(limited());
+    fireEvent.click(all());
+    await waitFor(() => expect(scopeSaves).toHaveLength(1));
+    await scopeSaves[0]!.answer();
+    expect(screen.queryByText(i18n.t("chat.scope.nowReferences"))).toBeNull();
+    await waitFor(() => expect(scopeSaves).toHaveLength(2));
+    await scopeSaves[1]!.answer();
+    await waitFor(() => expect(scopeSaves).toHaveLength(3));
+    expect(limited()).toBeInTheDocument();
+    await scopeSaves[2]!.answer();
+    expect(scopeSaves.map((s) => s.value)).toEqual([true, false, true]);
+    expect(limited()).toBeInTheDocument();
+    expect(await screen.findByText(i18n.t("chat.scope.nowReferences"))).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("chat.scope.nowAll"))).toBeNull();
+  });
+
+  it.each([
+    ["saved", true, "chat.scope.nowReferences"],
+    ["not saved", false, "chat.scope.failed"],
+  ] as const)("%s after another conversation was opened, nothing is announced there", async (_name, ok, sentence) => {
+    conversations.set(C2, { id: C2, title: "Second chat", referencesOnly: false, messages: [] });
+    renderPage();
+    await titleIs("Weekly plan");
+    fireEvent.click(all());
+    await waitFor(() => expect(scopeSaves).toHaveLength(1));
+    fireEvent.click(await within(sidebar()).findByRole("link", { name: /Second chat/ }));
+    await titleIs("Second chat");
+    await scopeSaves[0]!.answer(ok);
+    expect(all()).toBeInTheDocument();
+    expect(screen.queryByText(i18n.t(sentence))).toBeNull();
+  });
+
+  it("works while an answer is being written", async () => {
+    renderPage();
+    const run = await ask("What changed?");
+    await run.send(conversationEvent(), delta(1, "Text"));
+    expect(all()).toBeEnabled();
+    fireEvent.click(all());
+    await waitFor(() => expect(scopeSaves).toHaveLength(1));
+    expect(run.signal.aborted).toBe(false);
+  });
+});
+
 describe("ChatPage: an upper-case id in the address", () => {
   it("is read as the lower-case id: the sidebar marks its row, and deleting that row leaves the page", async () => {
     renderPage(`/chat/${CID.toUpperCase()}`);
@@ -551,6 +755,7 @@ describe("ChatPage: a question through the page", () => {
     conversations.set(CID, {
       id: CID,
       title: "What changed?",
+      referencesOnly: false,
       messages: [message(UMID, "user", "What changed?"), message(AMID, "assistant", "Stored answer", { status: "stopped", code: "step_limit" })],
     });
     await run.send(end({ messageId: AMID, status: "stopped", code: "step_limit" }));
@@ -588,6 +793,7 @@ describe("ChatPage: a question through the page", () => {
     conversations.set(CID, {
       id: CID,
       title: "What changed?",
+      referencesOnly: false,
       messages: [message(UMID, "user", "What changed?"), message(AMID, "assistant", "Saved after the stop", { status: "stopped", code: "aborted" })],
     });
     const gate = deferred();
@@ -602,12 +808,13 @@ describe("ChatPage: a question through the page", () => {
   });
 
   it("another conversation opens with its own empty input and no steps from the last one", async () => {
-    conversations.set(C2, { id: C2, title: "Second chat", messages: [] });
+    conversations.set(C2, { id: C2, title: "Second chat", referencesOnly: false, messages: [] });
     renderPage();
     const run = await ask("What changed?");
     conversations.set(CID, {
       id: CID,
       title: "What changed?",
+      referencesOnly: false,
       messages: [message(UMID, "user", "What changed?"), message(AMID, "assistant", "First answer")],
     });
     await run.send(conversationEvent(), search(0), delta(1, "First answer"), end({ messageId: AMID, status: "complete" }));
@@ -624,7 +831,7 @@ describe("ChatPage: a question through the page", () => {
   });
 
   it("a question still answering in one conversation keeps going while another is open, and is there on return", async () => {
-    conversations.set(C2, { id: C2, title: "Second chat", messages: [] });
+    conversations.set(C2, { id: C2, title: "Second chat", referencesOnly: false, messages: [] });
     renderPage();
     const run = await ask("What changed?");
     await run.send(conversationEvent(), delta(1, "Early words"));

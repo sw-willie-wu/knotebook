@@ -1,17 +1,24 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
+import { CornerStack } from "@/components/CornerStack";
+import { CONVERSATION_COLUMN } from "@/components/ui/article-column";
 import { Button } from "@/components/ui/button";
+import { ABOVE_BACKLINKS_ROW } from "@/components/ui/rows";
+import { FLOATING_PANEL_BOTTOM_ROW } from "@/components/versions/versions-panel-width";
 import { useChatHolder } from "@/lib/chat-holder";
 import { useIsPhone } from "@/lib/layout-tiers";
+import { usePanelFloats } from "@/lib/panel-placement";
 import { useReferences } from "@/lib/references-context";
 import type { OpenChatState } from "@/lib/note-page-controls";
+import { cn } from "@/lib/utils";
 import { useConversationQuery } from "./chat-api";
 import { ChatInput } from "./ChatInput";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
 import { answerStep, RunSteps } from "./RunSteps";
 import type { ChatRun } from "./store";
 import { useChatStore } from "./use-chat-store";
+import { useConversationScope } from "./use-conversation-scope";
 import { useMarkRead } from "./use-mark-read";
 
 export type ConversationItem =
@@ -75,6 +82,7 @@ const RunItem = memo(function RunItem({
         code={end?.code}
         sources={stored?.sources ?? []}
         unavailableSources={stored?.unavailableSources ?? 0}
+        withoutReferences={(stored ?? run).withoutReferences}
         streaming={stored === null && run.phase !== "done"}
         linkState={linkState}
       />
@@ -109,9 +117,12 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   const phone = useIsPhone();
   // On a phone a note has no chat panel, so a link only opens the note.
   const linkState = useMemo<OpenChatState | undefined>(() => (phone ? undefined : { openChat: conversationId }), [phone, conversationId]);
-  const inset = placement === "panel" ? "px-3" : "px-4";
+  const scope = useConversationScope(conversationId);
+  const { nothingToRead } = scope;
   // The panel beside a note never lists the conversation's references; the page does while its references panel or sheet is open.
-  const referencesShown = useReferences().mode !== null;
+  const references = useReferences();
+  const referencesShown = references.mode !== null;
+  const panelFloats = usePanelFloats() && references.panelOpen;
   const confirmAdds = placement === "panel" || !referencesShown;
 
   useEffect(() => {
@@ -138,7 +149,8 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     if (items.length !== countRef.current) followRef.current = true;
     countRef.current = items.length;
     if (followRef.current) list.scrollTop = list.scrollHeight;
-  }, [items]);
+    // The notice above the box, and a box narrowed beside the panel, take height from the list.
+  }, [items, nothingToRead, panelFloats]);
 
   const onScroll = () => {
     const list = listRef.current;
@@ -150,64 +162,85 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     inputRef.current?.focus();
   };
 
+  const page = placement === "page";
+  // The page scrolls at the card's edge, so its column sits inside the scroll area; the box below leaves the same gutter to line up with it.
+  const column = page ? CONVERSATION_COLUMN : undefined;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div ref={listRef} tabIndex={-1} role="region" aria-label={t("sidebar.chat")} onScroll={onScroll} className={`min-h-0 flex-1 overflow-y-auto ${inset} py-4 outline-none`}>
-        {content.isPending && items.length === 0 && <p className="text-sm text-muted-foreground">{t("app.loading")}</p>}
-        {content.isError && content.data === undefined && (
-          <div className="space-y-2 text-sm">
-            <p>{content.error.status === 404 ? t("chat.page.notFound") : t("errors.fallback")}</p>
-            {content.error.status !== 404 && (
-              <Button type="button" variant="outline" size="sm" onClick={() => void content.refetch()}>
-                {t("app.retry")}
-              </Button>
-            )}
-          </div>
-        )}
-        {content.isSuccess && items.length === 0 && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">{t("chat.page.empty")}</p>
-            {status.available && (
-              <div className="flex flex-col items-start gap-2">
-                {EXAMPLE_KEYS.map((key) => (
-                  <Button key={key} type="button" variant="outline" size="sm" className="h-auto whitespace-normal py-1.5 text-left" onClick={() => fillExample(t(key))}>
-                    {t(key)}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {items.length > 0 && (
-          <ol className="space-y-6">
-            {items.map((item) =>
-              item.kind === "run" ? (
-                <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} />
-              ) : item.message.role === "user" ? (
-                <li key={item.message.id}>
-                  <ChatQuestion text={item.message.text} />
-                </li>
-              ) : (
-                <li key={item.message.id}>
-                  <ChatAnswer
-                    text={item.message.text}
-                    status={item.message.status}
-                    code={item.message.code}
-                    sources={item.message.sources}
-                    unavailableSources={item.message.unavailableSources}
-                    streaming={false}
-                    linkState={linkState}
-                  />
-                </li>
-              ),
-            )}
-          </ol>
-        )}
+    <div className="relative flex h-full min-h-0 flex-col">
+      <div
+        ref={listRef}
+        tabIndex={-1}
+        role="region"
+        aria-label={t("sidebar.chat")}
+        onScroll={onScroll}
+        className={cn("min-h-0 flex-1 overflow-y-auto py-4 outline-none", page ? "sm:[scrollbar-gutter:stable]" : "px-3")}
+      >
+        <div className={column}>
+          {content.isPending && items.length === 0 && <p className="text-sm text-muted-foreground">{t("app.loading")}</p>}
+          {content.isError && content.data === undefined && (
+            <div className="space-y-2 text-sm">
+              <p>{content.error.status === 404 ? t("chat.page.notFound") : t("errors.fallback")}</p>
+              {content.error.status !== 404 && (
+                <Button type="button" variant="outline" size="sm" onClick={() => void content.refetch()}>
+                  {t("app.retry")}
+                </Button>
+              )}
+            </div>
+          )}
+          {content.isSuccess && items.length === 0 && (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">{t(scope.referencesOnly === true ? "chat.page.emptyReferencesOnly" : "chat.page.empty")}</p>
+              {status.available && (
+                <div className="flex flex-col items-start gap-2">
+                  {EXAMPLE_KEYS.map((key) => (
+                    <Button key={key} type="button" variant="outline" size="sm" className="h-auto whitespace-normal py-1.5 text-left" onClick={() => fillExample(t(key))}>
+                      {t(key)}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {items.length > 0 && (
+            <ol className="space-y-6">
+              {items.map((item) =>
+                item.kind === "run" ? (
+                  <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} />
+                ) : item.message.role === "user" ? (
+                  <li key={item.message.id}>
+                    <ChatQuestion text={item.message.text} />
+                  </li>
+                ) : (
+                  <li key={item.message.id}>
+                    <ChatAnswer
+                      text={item.message.text}
+                      status={item.message.status}
+                      code={item.message.code}
+                      sources={item.message.sources}
+                      unavailableSources={item.message.unavailableSources}
+                      withoutReferences={item.message.withoutReferences}
+                      streaming={false}
+                      linkState={linkState}
+                    />
+                  </li>
+                ),
+              )}
+            </ol>
+          )}
+        </div>
       </div>
-      <div className={`shrink-0 ${inset} ${placement === "panel" ? "pb-3" : "pb-4"} pt-2`}>
-        {/* Keyed so a queued upload never goes to the next conversation the panel shows. */}
-        <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} />
+      <div className={cn("shrink-0 pt-2", page ? "pb-4" : "px-3 pb-3", page && (panelFloats ? FLOATING_PANEL_BOTTOM_ROW : "sm:pr-[var(--scrollbar-size)]"))}>
+        <div className={page && panelFloats ? "px-4" : column}>
+          {/* Keyed so a queued upload never goes to the next conversation the panel shows. */}
+          <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} scope={scope} />
+        </div>
       </div>
+      {page && (
+        <div className={cn("absolute inset-x-0", ABOVE_BACKLINKS_ROW)}>
+          <CornerStack scrollRef={listRef} toggleLabel={t("chat.page.cornerToggle")} />
+        </div>
+      )}
     </div>
   );
 }

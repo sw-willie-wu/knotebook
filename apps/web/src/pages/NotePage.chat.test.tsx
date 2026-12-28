@@ -214,8 +214,8 @@ beforeEach(async () => {
   statusGate = null;
   statusFails = false;
   for (const id of Object.keys(conversations)) delete conversations[id];
-  conversations[C1] = { id: C1, title: "Trip", messages: [] };
-  conversations[C2] = { id: C2, title: "Budget", messages: [] };
+  conversations[C1] = { id: C1, title: "Trip", referencesOnly: false, messages: [] };
+  conversations[C2] = { id: C2, title: "Budget", referencesOnly: false, messages: [] };
   collab.doc = new Y.Doc();
   collab.state = { phase: "connected", role: "owner" };
   collab.provider = Object.assign(createLiveSource(), { synced: true, awareness: null });

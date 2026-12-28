@@ -140,6 +140,15 @@ describe("stepSentence", () => {
     expect(shownEn).not.toMatch(/[a-z]+_[a-z]+/);
   });
 
+  it("a read outside the conversation's references", () => {
+    expect(text({ kind: "failed", reason: "out_of_scope" })).toBe("A note or file that isn't in this conversation's references");
+    expect(text({ kind: "failed", reason: "out_of_scope" }, zh)).toBe("不在這條對話參考資料裡的筆記或檔案");
+  });
+
+  it("nothing to read gives no sentence: the answer's own line says it", () => {
+    expect(stepSentence({ kind: "no_references" }, en)).toBeNull();
+  });
+
   it("a kind or failure reason this client doesn't know gives no sentence and doesn't throw", () => {
     expect(stepSentence({ kind: "read_file", fileId: "x" } as unknown as ChatToolDisplay, en)).toBeNull();
     expect(stepSentence({ kind: "failed", reason: "new_reason" } as unknown as ChatToolDisplay, en)).toBeNull();

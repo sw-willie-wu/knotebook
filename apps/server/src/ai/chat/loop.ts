@@ -35,6 +35,8 @@ export interface ChatLoopInput {
   executor: ChatToolExecutor;
   limits: ChatLoopLimits;
   signal: AbortSignal;
+  /** Sent instead of CLOSING_MESSAGE when the model has to answer without tools. */
+  closingMessage?: string;
   chargeStep(): boolean;
   emit(e: ChatLoopEvent): void;
 }
@@ -53,8 +55,8 @@ export interface ChatLoopResult {
   internalError?: unknown;
 }
 
-export function closingStepMessages(messages: readonly ChatWireMessage[]): ChatWireMessage[] {
-  return [...messages, { role: "user", content: CLOSING_MESSAGE }];
+export function closingStepMessages(messages: readonly ChatWireMessage[], text = CLOSING_MESSAGE): ChatWireMessage[] {
+  return [...messages, { role: "user", content: text }];
 }
 
 export function assistantToolCallMessage(r: ChatStepResult): ChatWireMessage {
@@ -135,7 +137,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       const afterEmpty = closingAfter === "empty";
       const body = buildChatRequestBody({
         model: input.upstream.model,
-        messages: closing ? closingStepMessages(messages) : messages,
+        messages: closing ? closingStepMessages(messages, input.closingMessage) : messages,
         tools: closing ? undefined : input.tools,
       });
       requestChars = body.length;

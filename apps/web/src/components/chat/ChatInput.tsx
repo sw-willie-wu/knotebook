@@ -12,8 +12,10 @@ import type { ChatSendError } from "./store";
 import { useChatHolder } from "@/lib/chat-holder";
 import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type ComposerAddOwner } from "./ComposerAddMenu";
 import { runningName, runningSentence } from "./running-sentence";
+import { ScopeNotice } from "./ScopeNotice";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
+import type { ConversationScope } from "./use-conversation-scope";
 
 type AddMutation<TData, TVariables> = Pick<UseMutationResult<TData, ApiFail, TVariables>, "mutate" | "isPending">;
 
@@ -67,9 +69,10 @@ interface ChatInputProps {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** A toast confirms each add from "+": the conversation's references list isn't on screen. Read when the add succeeds. */
   confirmAdds?: boolean;
+  scope?: Pick<ConversationScope, "nothingToRead" | "set">;
 }
 
-export function ChatInput({ conversationId, status, inputRef, confirmAdds = true }: ChatInputProps) {
+export function ChatInput({ conversationId, status, inputRef, confirmAdds = true, scope }: ChatInputProps) {
   const { t, i18n } = useTranslation();
   const { store, snapshot } = useChatStore();
   const stopRef = useRef<HTMLButtonElement>(null);
@@ -164,6 +167,15 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   const send = () => {
     if (canSend) store.ask(conversationId, draft.trim());
   };
+  // The notice goes away with the button that was pressed, so "+" takes the focus first.
+  const pickNotes = () => {
+    add.triggerRef.current?.focus();
+    add.setDialog("notes");
+  };
+  const lookInAllNotes = () => {
+    add.triggerRef.current?.focus();
+    scope?.set(false);
+  };
   const hint = atLimit
     ? runningSentence(t, i18n.language, snapshot.runningIds.map((id) => nameOf(id)))
     : running?.phase === "sending"
@@ -178,6 +190,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
 
   return (
     <>
+      {scope?.nothingToRead === true && <ScopeNotice onPickNotes={pickNotes} onUseAll={lookInAllNotes} />}
       <Composer
         value={draft}
         onChange={(value) => store.setDraft(conversationId, value)}

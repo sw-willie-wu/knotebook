@@ -15,6 +15,7 @@ type StreamOptions = Parameters<typeof streamChatQuestion>[0];
 interface StreamCall {
   conversationId: string;
   question: string;
+  referencesOnly: boolean | undefined;
   signal: AbortSignal;
   emit(event: ChatStreamEvent): void;
   finish(result?: "ended" | "closed"): void;
@@ -30,6 +31,7 @@ function fakeStream() {
         calls.push({
           conversationId: o.conversationId,
           question: o.question,
+          referencesOnly: o.referencesOnly,
           signal: o.signal,
           emit: (event) => o.onEvent(event),
           finish: (result = "ended") => resolve(result),
@@ -54,7 +56,7 @@ function message(id: string, role: "user" | "assistant", text: string, status: C
 }
 
 function conversation(messages: ChatMessageDto[]): ChatConversationDto {
-  return { id: CID, title: "Q", messages };
+  return { id: CID, title: "Q", referencesOnly: false, messages };
 }
 
 const STORED = message(AMID, "assistant", "Stored part", "stopped");
@@ -829,7 +831,7 @@ describe("drafts and send errors", () => {
     await settle();
     store.forgetConversation(CID);
     store.forgetConversation(OTHER);
-    expect(store.getSnapshot()).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} });
+    expect(store.getSnapshot()).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {} });
   });
 
   it("a read still pending for a forgotten conversation doesn't put it back in the cache", async () => {
@@ -881,6 +883,162 @@ describe("drafts and send errors", () => {
     expect(calls[0]!.signal.aborted).toBe(true);
     expect(store.getSnapshot().runningIds).toEqual([]);
     expect(store.getSnapshot().runs[CID]).toBeUndefined();
+  });
+});
+
+describe("where a conversation looks", () => {
+  interface Save {
+    url: string;
+    value: boolean;
+    succeed(): Promise<void>;
+    fail(): Promise<void>;
+  }
+  let saves: Save[];
+
+  beforeEach(() => {
+    saves = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((resolve) => {
+            const { references_only: value } = JSON.parse(String(init!.body)) as { references_only: boolean };
+            const answer = async (status: number, body: unknown) => {
+              resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+              await settle();
+            };
+            saves.push({
+              url: `${init!.method} ${String(input)}`,
+              value,
+              succeed: () => answer(200, { id: CID, title: "Q", referencesOnly: value }),
+              fail: () => answer(500, { error: { code: "internal", message: "boom" } }),
+            });
+          }),
+      ),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const loaded = (referencesOnly: boolean): ChatConversationDto => ({ ...conversation([]), referencesOnly });
+  const key = chatKeys.conversation("u1", CID);
+  const override = (store: ReturnType<typeof setup>["store"]) => store.getSnapshot().referencesOnly;
+
+  it("the change shows at once and wins until saved; then the loaded conversation has it and is reread", async () => {
+    const { store, queryClient, invalidatedKeys } = setup();
+    queryClient.setQueryData(key, loaded(false));
+    const done = store.setReferencesOnly(CID, true);
+    expect(override(store)).toEqual({ [CID]: true });
+    await settle();
+    expect(saves.map((s) => [s.url, s.value])).toEqual([[`PATCH /api/ai/chat/conversations/${CID}`, true]]);
+    queryClient.setQueryData(key, loaded(false));
+    expect(override(store)).toEqual({ [CID]: true });
+    expect(invalidatedKeys()).toEqual([]);
+    await saves[0]!.succeed();
+    await done;
+    expect(override(store)).toEqual({});
+    expect(queryClient.getQueryData<ChatConversationDto>(key)?.referencesOnly).toBe(true);
+    expect(invalidatedKeys()).toEqual([key]);
+  });
+
+  it("a failed save rejects, drops the change and rereads", async () => {
+    const { store, queryClient, invalidatedKeys } = setup();
+    queryClient.setQueryData(key, loaded(false));
+    const failed = store.setReferencesOnly(CID, true).catch((err: unknown) => err);
+    await settle();
+    await saves[0]!.fail();
+    expect(await failed).toMatchObject({ status: 500 });
+    expect(override(store)).toEqual({});
+    expect(queryClient.getQueryData<ChatConversationDto>(key)?.referencesOnly).toBe(false);
+    expect(invalidatedKeys()).toEqual([key]);
+  });
+
+  it("saves of one conversation wait for each other, also after a failure; another conversation doesn't wait", async () => {
+    const { store } = setup();
+    void store.setReferencesOnly(CID, true).catch(() => undefined);
+    void store.setReferencesOnly(CID, false);
+    void store.setReferencesOnly(OTHER, true);
+    await settle();
+    expect(saves.map((s) => s.value)).toEqual([true, true]);
+    expect(saves[1]!.url).toContain(OTHER);
+    await saves[0]!.fail();
+    expect(override(store)[CID]).toBe(false);
+    expect(saves).toHaveLength(3);
+    expect(saves[2]!.value).toBe(false);
+    await saves[2]!.succeed();
+    expect(override(store)).toEqual({ [OTHER]: true });
+  });
+
+  it("a question carries what the screen shows: the loaded value, or the change being saved", async () => {
+    const { store, queryClient, calls } = setup();
+    queryClient.setQueryData(key, loaded(true));
+    store.ask(CID, "One");
+    await settle();
+    expect(calls[0]!.referencesOnly).toBe(true);
+    store.stop(CID);
+    void store.setReferencesOnly(CID, false);
+    store.ask(CID, "Two");
+    await settle();
+    expect(saves).toHaveLength(1);
+    expect(calls[1]!.referencesOnly).toBe(false);
+  });
+
+  it("after a failed save the question carries the old value again", async () => {
+    const { store, queryClient, calls } = setup();
+    queryClient.setQueryData(key, loaded(false));
+    void store.setReferencesOnly(CID, true).catch(() => undefined);
+    await settle();
+    await saves[0]!.fail();
+    store.ask(CID, "Q");
+    await settle();
+    expect(calls[0]!.referencesOnly).toBe(false);
+  });
+
+  it("a conversation that isn't loaded: the question carries nothing", async () => {
+    const { store, calls } = setup();
+    store.ask(CID, "Q");
+    await settle();
+    expect(calls[0]!.referencesOnly).toBeUndefined();
+  });
+
+  it("every retry sends the value of the moment it was asked, whatever is pressed meanwhile", async () => {
+    const { store, queryClient, calls } = setup();
+    queryClient.setQueryData(key, loaded(true));
+    store.ask(CID, "One");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    store.stop(CID);
+    store.ask(CID, "Two");
+    void store.setReferencesOnly(CID, false);
+    await settle();
+    await saves[0]!.succeed();
+    calls[1]!.fail(busy());
+    await vi.advanceTimersByTimeAsync(1000);
+    calls[2]!.fail(busy());
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => [c.question, c.referencesOnly])).toEqual([
+      ["One", true],
+      ["Two", true],
+      ["Two", true],
+      ["Two", true],
+    ]);
+  });
+
+  it("the run remembers that there was nothing to read", async () => {
+    const { store, calls } = setup();
+    store.ask(CID, "Q");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    expect(store.getSnapshot().runs[CID]![0]!.withoutReferences).toBeUndefined();
+    calls[0]!.emit(tool(0, { kind: "no_references" }));
+    calls[0]!.emit(delta(1, "A"));
+    expect(store.getSnapshot().runs[CID]![0]!.withoutReferences).toBe(true);
+  });
+
+  it("forgetting the conversation drops its change", async () => {
+    const { store } = setup();
+    void store.setReferencesOnly(CID, true).catch(() => undefined);
+    store.forgetConversation(CID);
+    expect(override(store)).toEqual({});
   });
 });
 

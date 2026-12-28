@@ -39,7 +39,7 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 const summary = (id: string, title: string | null): ChatConversationSummaryDto => ({ id, title, updatedAt: new Date(Date.now() - 60_000).toISOString(), unread: false });
-const conversation = (id: string, title: string | null): ChatConversationDto => ({ id, title, messages: [] });
+const conversation = (id: string, title: string | null): ChatConversationDto => ({ id, title, referencesOnly: false, messages: [] });
 const noteRef = (noteId: string): NoteReferenceDto => ({ id: `r-${noteId}`, kind: "note", accessible: true, noteId, title: "T", path: `/notes/${noteId}` });
 
 interface Call {
@@ -204,6 +204,22 @@ describe("ChatNotePanel: list and conversation", () => {
     expect(heading()).toHaveFocus();
     expect(await row(/Second/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Ask a question…" })).toBeNull();
+  });
+
+  it("the switch for where answers look is the header's first button with a conversation open, like the others there, and not on the list", async () => {
+    const v = setup();
+    await row(/First/);
+    expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
+    fireEvent.click(await row(/First/));
+    const scope = await screen.findByRole("button", { name: "Looking in: All notes" });
+    const buttons = within(heading().parentElement!).getAllByRole("button");
+    expect(buttons[0]).toBe(scope);
+    expect(new Set(buttons.map((b) => b.className)).size).toBe(1);
+    override = (call) => (call.method === "PATCH" ? json({ id: C1, title: "First", referencesOnly: true }) : undefined);
+    fireEvent.click(scope);
+    expect(screen.getByRole("button", { name: "Looking in: References only" })).toBeInTheDocument();
+    await waitFor(() => expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([JSON.stringify({ references_only: true })]));
+    expect(v.container.querySelector("[data-testid=corner-anchor]")).toBeNull();
   });
 
   it("in the compare view the header names the note the panel belongs to", async () => {

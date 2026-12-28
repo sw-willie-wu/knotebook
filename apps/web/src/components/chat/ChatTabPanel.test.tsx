@@ -909,7 +909,7 @@ describe("ChatTabPanel select mode", () => {
       store.setDraft(C2, "another half");
       store.setDraft(C3, "kept");
     });
-    queryClient.setQueryData(chatKeys.conversation("alice", C2), { id: C2, title: "Second", messages: [] });
+    queryClient.setQueryData(chatKeys.conversation("alice", C2), { id: C2, title: "Second", referencesOnly: false, messages: [] });
     fireEvent.click(box(C1));
     fireEvent.click(box(C2));
     fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));

@@ -42,6 +42,15 @@ Each row can show **Referenced by**, the notes that cite it (notes you can't rea
 
 **Storage.** Library files count toward the space's storage plan and show on the **Storage** pages as their own **Space files** row. Links have no size and count nothing.
 
+## Whether a file's text can be searched
+
+On a site with [attachment text extraction](./self-hosting.md#attachment-text-extraction-optional), a file whose text can be searched looks like any other. An icon after the name marks the rest, in the note's file blocks, in the References panel of a note or a conversation, and in the space library:
+
+- **A spinner**: the text is waiting to be read or being read. Files are read one at a time, so on a busy site, or after the extractor is first turned on, this can take a while.
+- **A warning icon**: the text couldn't be read, or only part of it. Hover over the icon, focus it or tap it for the reason, for example that the file is larger than the site reads, has a password or has too many pages. The file itself can still be opened and downloaded.
+
+The file viewer shows the same sentence under the file's name. Everyone who can see the file sees its state. Images, audio, video and other types the site doesn't read have no icon. To have a failed file read again, upload it again.
+
 ## After a note moves or is copied
 
 - **Moving a note** to another space keeps its references, but they still point into the old space's library. The move dialog reminds you of this.

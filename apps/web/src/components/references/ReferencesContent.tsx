@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { NoteReferenceDto, ReferenceKind } from "@knotebook/shared";
 import { FilePreviewLayer } from "@/components/file-preview/FilePreviewLayer";
 import { hasPendingFileTarget, onPendingFileTarget } from "@/components/file-preview/pending-target";
+import { FileTextWatch } from "@/components/file-text/FileTextWatch";
 import { toast } from "@/components/ui/toast";
 import { useReferences } from "@/lib/references-context";
 import { setCategoryCollapsed } from "./collapse-state";
@@ -49,6 +50,12 @@ export function ReferencesContent({ owner, onPickNotes, onPickFromLibrary, onUpl
   }, [parked, owner.pendingFor, showList]);
 
   const data = owner.list.data;
+  const references = data?.references;
+  const files = useMemo(
+    () => (references ?? []).flatMap((r) => (r.accessible && r.kind === "file" ? [{ id: r.itemId, name: r.fileName ?? t("references.unnamedFile"), state: r.textState }] : [])),
+    [references, t],
+  );
+  const textStates = useMemo(() => new Map(files.flatMap(({ id, state }) => (state ? [[id, state] as const] : []))), [files]);
   if (data === undefined) {
     return owner.list.isError ? <p className="px-3 py-3 text-xs text-muted-foreground">{t("references.loadFailed")}</p> : null;
   }
@@ -63,7 +70,7 @@ export function ReferencesContent({ owner, onPickNotes, onPickFromLibrary, onUpl
   // relative: the row flash is placed in here, so it scrolls with the list and is clipped by it.
   return (
     <div ref={setContainer} className="relative min-h-0 flex-1 overflow-y-auto pb-3">
-      <FilePreviewLayer container={container} pendingFor={parked || owner.pendingFor === null ? undefined : owner.pendingFor} pendingWhich="item" onPendingTake={revealFiles} />
+      <FilePreviewLayer container={container} pendingFor={parked || owner.pendingFor === null ? undefined : owner.pendingFor} pendingWhich="item" onPendingTake={revealFiles} textStates={textStates} />
       {visible.length === 0 && <p className="px-3 py-4 text-sm text-muted-foreground">{t("references.noReferences")}</p>}
       {visible.map((kind) => (
         <ReferenceCategory
@@ -97,6 +104,7 @@ export function ReferencesContent({ owner, onPickNotes, onPickFromLibrary, onUpl
           onDropFiles={kind === "file" && data.canEdit && mode === "panel" ? uploads.enqueue : undefined}
         >
           {kind === "file" && <UploadRows rows={uploads.rows} onDismiss={uploads.dismiss} />}
+          {kind === "file" && !parked && <FileTextWatch files={files} refetch={owner.list.refetch} />}
           {kind === "link" && addingHere && <AddLinkForm owner={owner} onClose={() => setAdding(null)} />}
         </ReferenceCategory>
       ))}

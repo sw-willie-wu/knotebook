@@ -21,7 +21,7 @@ export interface ReferencesOwner {
   key: string;
   kinds: readonly ReferenceKind[];
   space: SpaceRef | null;
-  list: { data?: { references: NoteReferenceDto[]; canEdit: boolean; isLibraryMember: boolean }; isError: boolean };
+  list: { data?: { references: NoteReferenceDto[]; canEdit: boolean; isLibraryMember: boolean }; isError: boolean; refetch: (options?: { cancelRefetch?: boolean }) => Promise<unknown> };
   remove: OwnerMutation<unknown, string>;
   /**
    * Called unconditionally at the top of the picker and of the link form, never above them: a request still pending when one of them

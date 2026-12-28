@@ -13,12 +13,14 @@ import { ReferencesContent } from "./ReferencesContent";
 const noteRef: NoteReferenceDto = { id: "r-note", kind: "note", accessible: true, noteId: "n-alpha", title: "Alpha", path: "/@alice/alpha" };
 const fileRef: NoteReferenceDto = { id: "r-file", kind: "file", accessible: true, itemId: "item-1", fileName: "plan.pdf", mime: "application/pdf", size: 10 };
 
+const noRefetch = () => Promise.resolve();
+
 function fakeOwner(over: Partial<ReferencesOwner> = {}): ReferencesOwner {
   return {
     key: "c1",
     kinds: ["note"],
     space: null,
-    list: { data: { references: [noteRef], canEdit: true, isLibraryMember: true }, isError: false },
+    list: { data: { references: [noteRef], canEdit: true, isLibraryMember: true }, isError: false, refetch: noRefetch },
     remove: { mutate: vi.fn(), isPending: false },
     useAdd: () => ({ mutate: vi.fn(), isPending: false }),
     useAddLink: () => ({ mutate: vi.fn(), isPending: false }),
@@ -72,7 +74,7 @@ describe("ReferencesContent with a non-note owner", () => {
       fakeOwner({
         kinds: ["note", "file", "link"],
         pendingFor: null,
-        list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false },
+        list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false, refetch: noRefetch },
         fileHref: (itemId) => `/api/space-items/${itemId}/file?note=n-host`,
       }),
       { noteId: "n-host" },
@@ -91,7 +93,7 @@ describe("ReferencesContent with a non-note owner", () => {
       fakeOwner({
         kinds: ["note", "file", "link"],
         pendingFor: null,
-        list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false },
+        list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false, refetch: noRefetch },
         fileHref: (itemId) => `/api/space-items/${itemId}/file?note=n-host`,
       }),
       { noteId: "n-host", view: "log", showList },
@@ -111,7 +113,7 @@ describe("ReferencesContent with a non-note owner", () => {
   it("a file row opens the owner's file address", () => {
     renderContent(fakeOwner({
       kinds: ["note", "file", "link"],
-      list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false },
+      list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false, refetch: noRefetch },
     }));
     const fileRow = screen.getByText("plan.pdf").closest("li")!;
     expect(within(fileRow).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/fake-files/item-1");
@@ -193,7 +195,7 @@ describe("ReferencesContent with a non-note owner", () => {
 
 describe("ReferencesContent: nothing under a category's header", () => {
   const threeKinds = (over: Partial<ReferencesOwner> = {}) =>
-    fakeOwner({ kinds: ["note", "file", "link"], list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false }, ...over });
+    fakeOwner({ kinds: ["note", "file", "link"], list: { data: { references: [noteRef, fileRef], canEdit: true, isLibraryMember: true }, isError: false, refetch: noRefetch }, ...over });
   const category = (kind: string) => screen.getByTestId(`references-category-${kind}`);
 
   it("draws no paragraph under the headers of an expanded category except the empty-category line", () => {
@@ -202,5 +204,59 @@ describe("ReferencesContent: nothing under a category's header", () => {
     expect(paragraphs("note")).toEqual([]);
     expect(paragraphs("file")).toEqual([]);
     expect(paragraphs("link")).toEqual([i18n.t("references.emptyCategory")]);
+  });
+});
+
+describe("ReferencesContent: whether a file's text can be searched", () => {
+  const pendingFile: NoteReferenceDto = { ...fileRef, textState: { state: "pending" } };
+  const withFiles = (files: NoteReferenceDto[], over: Partial<ReferencesOwner> = {}) => {
+    const refetch = vi.fn(() => Promise.resolve());
+    return { refetch, owner: fakeOwner({ kinds: ["note", "file", "link"], list: { data: { references: files, canEdit: true, isLibraryMember: true }, isError: false, refetch }, ...over }) };
+  };
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("marks a file's row after its name; other rows have none", () => {
+    const { owner } = withFiles([
+      noteRef,
+      { ...fileRef, textState: { state: "failed", reason: "encrypted" } },
+      { ...fileRef, id: "r-read", itemId: "item-2", fileName: "read.pdf", textState: { state: "done" } },
+      { id: "r-hidden", kind: "file", accessible: false },
+    ]);
+    renderContent(owner);
+    const marks = document.querySelectorAll("[data-file-text-state]");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveAccessibleName(i18n.t("fileText.failed.encrypted"));
+    expect(marks[0]!.previousElementSibling).toHaveTextContent("plan.pdf");
+    expect(marks[0]!.previousElementSibling).toHaveClass("truncate");
+  });
+
+  it("asks for the list again while a file is pending, and says how it ended", async () => {
+    const { owner, refetch } = withFiles([pendingFile]);
+    const { rerenderWith } = renderContent(owner);
+    await pass(4000);
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledWith({ cancelRefetch: false });
+    rerenderWith(withFiles([{ ...fileRef, textState: { state: "done" } }]).owner);
+    expect(screen.getByRole("status")).toHaveTextContent("Finished reading the text in plan.pdf.");
+  });
+
+  it("folding Files stops the polling", async () => {
+    const { owner, refetch } = withFiles([pendingFile]);
+    renderContent(owner);
+    fireEvent.click(screen.getByRole("button", { name: /^Files/ }));
+    await pass(300_000);
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it("a note's change log stops the polling; a conversation inside that note goes on", async () => {
+    const parked = withFiles([pendingFile], { pendingFor: "n-host" });
+    renderContent(parked.owner, { noteId: "n-host", view: "log" });
+    const conversation = withFiles([pendingFile]);
+    renderContent(conversation.owner, { noteId: "n-host", view: "log" });
+    await pass(4000);
+    expect(parked.refetch).not.toHaveBeenCalled();
+    expect(conversation.refetch).toHaveBeenCalledTimes(1);
   });
 });

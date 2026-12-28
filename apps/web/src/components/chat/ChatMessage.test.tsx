@@ -63,6 +63,23 @@ describe("ChatAnswer", () => {
     expect(screen.queryByText("Error")).not.toBeInTheDocument();
   });
 
+  const WITHOUT = "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.";
+
+  it("an answer without references says so between the AI-generated line and the text", () => {
+    answer({ withoutReferences: true });
+    const line = screen.getByText(WITHOUT);
+    expect(screen.getByText("AI-generated; may contain mistakes").compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(screen.getByText("An answer.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("no such line without text, nor on another answer", () => {
+    const { unmount } = answer({ withoutReferences: true, text: " " });
+    expect(screen.queryByText(WITHOUT)).toBeNull();
+    unmount();
+    answer();
+    expect(screen.queryByText(WITHOUT)).toBeNull();
+  });
+
   it("nothing but the steps while a question has neither text nor an end yet", () => {
     answer({ text: "", status: null, streaming: true, steps: <p>steps here</p> });
     expect(screen.getByText("steps here")).toBeInTheDocument();
