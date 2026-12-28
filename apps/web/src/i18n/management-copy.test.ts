@@ -213,7 +213,7 @@ describe("settings for how AI writes notes, word for word", () => {
     "settings.chat.writing.locked": "這個站台沒有開放自動寫入群組筆記，所以這一項固定是「詢問」。",
     "settings.ai.chat.autoGroup": "允許 AI 自動寫入群組筆記",
     "settings.ai.chat.autoGroupHelp":
-      "打開時（預設），選了「自動」的使用者在問題裡提到群組名字時，AI 會直接在群組建立筆記，成員馬上看得到；筆記裡的文字也可能誤導 AI。關閉後，群組筆記一律先給使用者看。已建立的筆記不受影響。",
+      "打開時（預設），選了「自動」（包括在「自訂」裡選）的使用者在問題裡提到群組名字時，AI 會直接在群組建立筆記，成員馬上看得到；筆記裡的文字也可能誤導 AI。關閉後，群組筆記一律先給使用者看。已建立的筆記不受影響。",
     "settings.ai.chat.dataFlow":
       "開啟後，模型供應商會收到使用者的提問、同一條對話裡先前的提問與回答（包含對話在其中寫的筆記），以及對話為了回答而讀取的內容：提問者讀得到的任何筆記的段落——包含別人分享給他的與群組的筆記——搜尋摘錄、對話參考資料的標題、檔名與連結網址，以及附件與空間資料庫檔案抽出的文字。",
   };
@@ -235,7 +235,7 @@ describe("settings for how AI writes notes, word for word", () => {
     "settings.chat.writing.locked": "This site doesn't allow writing group notes automatically, so this stays on Ask.",
     "settings.ai.chat.autoGroup": "Allow AI to write group notes automatically",
     "settings.ai.chat.autoGroupHelp":
-      "On (the default): for people who chose Automatic, chat creates a group note at once when their question names the group. Members see it at once, and text in notes can mislead the AI. Off: every group note is shown to the person first. Notes already created stay.",
+      "On (the default): for people who chose Automatic, also under Custom, chat creates a group note at once when their question names the group. Members see it at once, and text in notes can mislead the AI. Off: every group note is shown to the person first. Notes already created stay.",
     "settings.ai.chat.dataFlow":
       "When chat is on, the AI provider receives the questions people ask, their earlier questions and answers in the same conversation, including the notes chat wrote there, and the text that chat reads to answer: parts of any note the person asking can read — including notes others shared with them and group notes — search excerpts, the titles, file names and link addresses in the conversation's references, and the extracted text of attachments and library files.",
   };

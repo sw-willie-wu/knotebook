@@ -213,6 +213,13 @@ const NAMED: { file: string; const?: string; literal?: string; why: string }[] =
   { file: "routes/oauth.ts", const: "UNKNOWN_CLIENT_MESSAGE", why: "/oauth/authorize 給人看的純文字頁，刻意中英雙語（不是 message 欄位）" },
   { file: "routes/oauth.ts", const: "T1_MESSAGE", why: "同上" },
   { file: "routes/oauth.ts", const: "RATE_LIMITED_MESSAGE", why: "同上" },
+  { file: "ai/chat/notes/content.ts", literal: '"整理自："', why: "資料：寫進中文筆記的來源行" },
+  { file: "ai/chat/notes/content.ts", literal: '"、"', why: "資料：中文筆記來源行的分隔符" },
+  {
+    file: "ai/chat/notes/place.ts",
+    literal: '"all any as at be by do for go he here in is it me my new no note notes now of on one or our so that them these this those to up us we you 筆記 笔记 ノート"',
+    why: "資料：拿來和使用者輸入比對的詞表",
+  },
 ];
 
 function excludedBy(file: string, lit: CjkLiteral): string | null {
@@ -284,8 +291,14 @@ describe("#372: HTTP response messages are always English", () => {
     expect(offenders([{ file: "routes/oauth.ts", src }])).toEqual(['routes/oauth.ts:3 "錯"']);
   });
 
+  it("a named literal exempts only that literal: another Chinese message in the same file still fails", () => {
+    const src = 'const a = text(chinese ? "、" : ", ");\nreturn sendError(reply, 400, "invalid_body", "錯");';
+    expect(offenders([{ file: "ai/chat/notes/content.ts", src }])).toEqual(['ai/chat/notes/content.ts:2 "錯"']);
+    expect(offenders([{ file: "ai/chat/notes/other.ts", src: 'const a = text(chinese ? "、" : ", ");' }])).toHaveLength(1);
+  });
+
   it.each([
-    ["pino log", 'request.log.warn({ err }, "記錄");'],
+    ["pino log",'request.log.warn({ err }, "記錄");'],
     ["pino log multi-line", 'deps.log?.error(\n  { noteId },\n  "多行記錄"\n);'],
     ["new Error", 'throw new Error(`不變量被打破：${x}`);'],
     ["redactDbError", 'throw redactDbError(request.log, err, "建立");'],

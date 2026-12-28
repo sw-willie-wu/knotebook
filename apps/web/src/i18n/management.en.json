@@ -1151,7 +1151,7 @@
         "save": "Save",
         "retentionSaved": "Chat retention saved",
         "autoGroup": "Allow AI to write group notes automatically",
-        "autoGroupHelp": "On (the default): for people who chose Automatic, chat creates a group note at once when their question names the group. Members see it at once, and text in notes can mislead the AI. Off: every group note is shown to the person first. Notes already created stay."
+        "autoGroupHelp": "On (the default): for people who chose Automatic, also under Custom, chat creates a group note at once when their question names the group. Members see it at once, and text in notes can mislead the AI. Off: every group note is shown to the person first. Notes already created stay."
       }
     },
     "chat": {
