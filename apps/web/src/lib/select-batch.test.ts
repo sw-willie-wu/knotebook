@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
-import type { FavoriteDto, NoteDto } from "@knotebook/shared";
+import { MAX_REUSE_COPIES, type CopiedFileRef, type FavoriteDto, type NoteDto, type ReferenceCopiesDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import type { PublicLinkDto } from "@/api/public-link";
 import { folderDto } from "@/test/folder-fixtures";
@@ -178,8 +178,8 @@ describe("runSequential (execution)", () => {
     const qc = newClient();
     const empty = { done: [], skipped: 0, skippedDetail: [], stopped: null };
     expect(await deleteTargetsInOrder([], { queryClient: qc })).toEqual(empty);
-    expect(await moveNotesInOrder([], { groupId: "g1", keepHistory: false }, { queryClient: qc })).toEqual(empty);
-    expect(await copyNotesInOrder([], PERSONAL_ROOT, { queryClient: qc })).toEqual(empty);
+    expect(await moveNotesInOrder([], { groupId: "g1", keepHistory: false }, { queryClient: qc })).toEqual({ ...empty, referenceCopies: [] });
+    expect(await copyNotesInOrder([], PERSONAL_ROOT, { queryClient: qc })).toEqual({ ...empty, referenceCopies: [] });
     expect(await runSequential([], () => ({ kind: "note", id: "x" }), () => Promise.resolve(1))).toEqual(empty);
     expect(calls).toHaveLength(0);
   });
@@ -265,6 +265,99 @@ describe("copyNotesInOrder", () => {
     const out3 = await copyNotesInOrder([a, b], PERSONAL_ROOT, { queryClient: qc2 });
     expect(out3.stopped).not.toBeNull();
     expect(keys2).toContain(k("notes"));
+  });
+});
+
+describe("copyReferences", () => {
+  const pair = (from: string, to: string): CopiedFileRef => ({ fromItemId: from, toItemId: to });
+  const copied = (...files: CopiedFileRef[]): ReferenceCopiesDto => ({ files, linkItemIds: [], left: 0 });
+  const body = { groupId: "g1", keepHistory: false };
+
+  it("move: each request carries the pairs of the earlier replies; replies are collected and not cached with the note", async () => {
+    const [a, b, c] = notes("a", "b", "c");
+    const first = copied(pair("f1", "t1"));
+    const second = copied(pair("f1", "t1"), pair("f2", "t2"));
+    const calls = stubFetch({
+      [move("a")]: () => ok({ ...a, groupId: "g1", referenceCopies: first }),
+      [move("b")]: () => ok({ ...b, groupId: "g1", referenceCopies: second }),
+      [move("c")]: () => ok({ ...c, groupId: "g1", referenceCopies: copied() }),
+    });
+    const qc = newClient();
+    const keys = spyInvalidations(qc);
+    const out = await moveNotesInOrder([a, b, c], body, { queryClient: qc, copyReferences: true });
+    expect(calls.map((x) => x.body)).toEqual([
+      { ...body, copyReferences: true },
+      { ...body, copyReferences: true, reuseCopies: [pair("f1", "t1")] },
+      { ...body, copyReferences: true, reuseCopies: [pair("f1", "t1"), pair("f2", "t2")] },
+    ]);
+    expect(out.referenceCopies).toEqual([first, second, copied()]);
+    expect(out.done).toEqual([a, b, c].map((note) => ({ ...note, groupId: "g1" })));
+    expect(qc.getQueryData(["note", "a"])).toEqual({ ...a, groupId: "g1" });
+    expect(keys).toEqual(expect.arrayContaining([k("space-items"), k("groups", "g1", "storage")]));
+  });
+
+  it("copy: the same, also past a skipped note; the target library's usage is refetched", async () => {
+    const [a, b, c] = notes("a", "b", "c");
+    const copyOf = (id: string) => personalNote({ id: `c${id}`, title: id });
+    const calls = stubFetch({
+      [copy("a")]: () => ok({ ...copyOf("a"), referenceCopies: copied(pair("f1", "t1")) }),
+      [copy("b")]: () => fail(403, "forbidden"),
+      [copy("c")]: () => ok({ ...copyOf("c"), referenceCopies: copied(pair("f1", "t1")) }),
+    });
+    const qc = newClient();
+    const keys = spyInvalidations(qc);
+    const out = await copyNotesInOrder([a, b, c], PERSONAL_ROOT, { queryClient: qc, copyReferences: true });
+    expect(calls.map((x) => x.body)).toEqual([
+      { copyReferences: true },
+      { copyReferences: true, reuseCopies: [pair("f1", "t1")] },
+      { copyReferences: true, reuseCopies: [pair("f1", "t1")] },
+    ]);
+    expect(out.skipped).toBe(1);
+    expect(qc.getQueryData(["note", "ca"])).toEqual(copyOf("a"));
+    expect(keys).toEqual(expect.arrayContaining([k("space-items"), k("storage")]));
+  });
+
+  it("off: neither field is sent, even if a reply lists copies", async () => {
+    const [a, b] = notes("a", "b");
+    const calls = stubFetch({
+      [move("a")]: () => ok({ ...a, referenceCopies: copied(pair("f1", "t1")) }),
+      [move("b")]: () => ok(b),
+    });
+    await moveNotesInOrder([a, b], body, { queryClient: newClient(), copyReferences: false });
+    expect(calls.map((x) => x.body)).toEqual([body, body]);
+  });
+
+  it("make a copy never sends the field", async () => {
+    const [a] = notes("a");
+    const calls = stubFetch({ [copy("a")]: () => ok(personalNote({ id: "ca", title: "a" })) });
+    await copyNotesInOrder([a], { kind: "makeCopy" }, { queryClient: newClient(), copyReferences: true });
+    expect(calls[0]!.body).toEqual({});
+  });
+
+  it("stopped by a 429: what was copied so far is kept in the outcome", async () => {
+    const [a, b] = notes("a", "b");
+    stubFetch({
+      [move("a")]: () => ok({ ...a, referenceCopies: copied(pair("f1", "t1")) }),
+      [move("b")]: () => fail(429, "too_many_requests"),
+    });
+    const out = await moveNotesInOrder([a, b], body, { queryClient: newClient(), copyReferences: true });
+    expect(out.stopped?.remaining).toEqual([{ kind: "note", id: "b" }]);
+    expect(out.referenceCopies).toEqual([copied(pair("f1", "t1"))]);
+  });
+
+  it("only the newest pairs are sent, and a pair used again counts as new", async () => {
+    const [a, b, c] = notes("a", "b", "c");
+    const many = Array.from({ length: MAX_REUSE_COPIES }, (_, i) => pair(`f${i}`, `t${i}`));
+    const calls = stubFetch({
+      [move("a")]: () => ok({ ...a, referenceCopies: copied(...many) }),
+      [move("b")]: () => ok({ ...b, referenceCopies: copied(pair("f0", "t0"), pair("new", "tn")) }),
+      [move("c")]: () => ok(c),
+    });
+    await moveNotesInOrder([a, b, c], body, { queryClient: newClient(), copyReferences: true });
+    const sent = (calls[2]!.body as { reuseCopies: CopiedFileRef[] }).reuseCopies;
+    expect(sent).toHaveLength(MAX_REUSE_COPIES);
+    expect(sent.slice(-2)).toEqual([pair("f0", "t0"), pair("new", "tn")]);
+    expect(sent[0]).toEqual(pair("f2", "t2"));
   });
 });
 

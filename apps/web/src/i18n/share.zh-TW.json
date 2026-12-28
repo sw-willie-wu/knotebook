@@ -21,7 +21,34 @@
       "moveSubmit": "移進群組",
       "copySubmit": "複製到群組",
       "copyHereSubmit": "建立副本",
-      "copyPersonalSubmit": "複製到我的筆記"
+      "copyPersonalSubmit": "複製到我的筆記",
+      "references": {
+        "loading": "正在檢查參考資料…",
+        "failed": "無法檢查參考資料。繼續的話，檔案和連結會留在原本的空間。",
+        "retry": "重試",
+        "files_one": "{{count}} 個檔案（{{size}}）",
+        "files_other": "{{count}} 個檔案（{{size}}）",
+        "filesPlain_one": "{{count}} 個檔案",
+        "filesPlain_other": "{{count}} 個檔案",
+        "links_one": "{{count}} 個連結",
+        "links_other": "{{count}} 個連結",
+        "both": "{{files}}和 {{links}}",
+        "labelGroup": "把 {{items}}複製到這個群組",
+        "labelPersonal": "把 {{items}}複製到你的空間資料庫",
+        "audienceGroup_one": "複製後，讀得到筆記的人和這個群組空間資料庫的成員都看得到這些項目。",
+        "audienceGroup_other": "複製後，讀得到筆記的人和這個群組空間資料庫的成員都看得到這些項目。",
+        "audiencePersonal": "複製後只有你看得到；之後把副本分享給誰，誰就看得到。",
+        "unticked": "不複製的話，參考照舊指向原本空間的項目，不是那個空間資料庫成員的人看不到。",
+        "unreadable_one": "有 {{count}} 項你無法存取，不會複製，參考維持原樣。",
+        "unreadable_other": "有 {{count}} 項你無法存取，不會複製，參考維持原樣。",
+        "notes_one": "參考的 {{count}} 篇筆記不會跟著複製。",
+        "notes_other": "參考的 {{count}} 篇筆記不會跟著複製。",
+        "noRoomGroup": "這個群組的儲存空間放不下這些檔案。可以取消勾選、不複製這些檔案，或請網站管理員加大空間。",
+        "noRoomPersonal": "你的儲存空間放不下這些檔案。可以取消勾選、不複製這些檔案，或請網站管理員加大空間。",
+        "linkLimit": "空間資料庫最多 {{max}} 個連結，放不下這些連結。取消勾選就能繼續。",
+        "doneGroup": "已把 {{items}}複製到群組的空間資料庫。",
+        "donePersonal": "已把 {{items}}複製到你的空間資料庫。"
+      }
     }
   }
 }

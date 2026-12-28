@@ -292,6 +292,40 @@ describe("useCopyNote", () => {
   });
 });
 
+describe("copyReferences", () => {
+  const copies = { files: [{ fromItemId: "f", toItemId: "t" }], linkItemIds: [], left: 0 };
+
+  it("move: sent only when true; the copies are returned to the caller but not cached with the note", async () => {
+    const moved = noteDto({ groupId: GID });
+    const f = setupFetch({ [`POST ${NOTE_URL}/move`]: () => fakeResponse(200, { ...moved, referenceCopies: copies }) });
+    const client = makeClient();
+    const invSpy = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useMoveNoteToGroup(ID), { wrapper: wrapperFor(client) });
+    const got = await result.current.mutateAsync({ groupId: GID, keepHistory: false, copyReferences: true });
+    expect(got.referenceCopies).toEqual(copies);
+    expect(client.getQueryData(["note", ID])).toEqual(moved);
+    expect(keysOf(invSpy as never)).toEqual(expect.arrayContaining([["space-items"], ["groups", GID, "storage"]]));
+    await result.current.mutateAsync({ groupId: GID, keepHistory: false, copyReferences: false });
+    expect(f.calls.map(c => JSON.parse(c.body!))).toEqual([
+      { groupId: GID, keepHistory: false, copyReferences: true },
+      { groupId: GID, keepHistory: false },
+    ]);
+  });
+
+  it("copy to my notes: sent only when true; the copies aren't cached, my usage is refetched", async () => {
+    const copy = noteDto({ id: "44444444-4444-4444-4444-444444444444" });
+    const f = setupFetch({ [`POST ${NOTE_URL}/copy`]: () => fakeResponse(201, { ...copy, referenceCopies: copies }) });
+    const client = makeClient();
+    const invSpy = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useCopyNote(ID), { wrapper: wrapperFor(client) });
+    await result.current.mutateAsync({ copyReferences: true });
+    expect(client.getQueryData(["note", copy.id])).toEqual(copy);
+    expect(keysOf(invSpy as never)).toEqual(expect.arrayContaining([["space-items"], ["storage"]]));
+    await result.current.mutateAsync({ copyReferences: false });
+    expect(f.calls.map(c => JSON.parse(c.body!))).toEqual([{ copyReferences: true }, {}]);
+  });
+});
+
 describe("useConfirmNoteStillPersonal", () => {
   it("pre-submit check: still my personal note -> true, no cache write", async () => {
     setupFetch({ ...baseHandlers, [`GET ${NOTE_URL}`]: () => fakeResponse(200, noteDto({})) });

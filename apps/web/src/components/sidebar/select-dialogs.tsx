@@ -2,6 +2,8 @@ import "@/i18n/select-strings";
 import "@/i18n/share-strings";
 import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
+import { useReferenceCopy } from "@/api/reference-copy";
+import { ReferenceCopyOption } from "@/components/share/ReferenceCopyOption";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { DestTarget } from "./destination-level";
@@ -23,6 +25,11 @@ interface ConfirmProps {
   onCloseAutoFocus?: (event: Event) => void;
   contentRef?: Ref<HTMLDivElement>;
 }
+
+type TransferConfirmProps = Omit<ConfirmProps, "count" | "onConfirm"> & {
+  noteIds: string[];
+  onConfirm: (copyReferences: boolean) => void;
+};
 
 function ProgressNote({ progress }: { progress: SelectProgress }) {
   const { t } = useTranslation();
@@ -58,20 +65,32 @@ function SelectConfirm({
   );
 }
 
+/** Mount one per opening (a new `key`): the preview and the box start over with the component. */
 export function MoveConfirmDialog({
-  count,
+  noteIds,
+  groupId,
   groupName,
   keepHistory,
   onKeepHistoryChange,
+  onConfirm,
   ...rest
-}: ConfirmProps & { groupName: string; keepHistory: boolean; onKeepHistoryChange: (keep: boolean) => void }) {
+}: TransferConfirmProps & {
+  groupId: string;
+  groupName: string;
+  keepHistory: boolean;
+  onKeepHistoryChange: (keep: boolean) => void;
+}) {
   const { t } = useTranslation();
+  const count = noteIds.length;
+  const references = useReferenceCopy({ noteIds, action: "move", groupId, enabled: true });
   return (
     <SelectConfirm
       {...rest}
       title={t("share.move.moveSubmit")}
       description={t("select.moveLead", { count, group: groupName })}
       confirmLabel={t("share.move.moveSubmit")}
+      confirmDisabled={references.confirmDisabled}
+      onConfirm={() => onConfirm(references.send)}
       variant="destructive"
     >
       <ul className="list-disc space-y-1 pl-5 text-sm">
@@ -82,6 +101,7 @@ export function MoveConfirmDialog({
         <li>{t("select.moveOwnership")}</li>
         <li>{keepHistory ? t("select.moveKeepVersionsHint") : t("select.moveClearsVersions")}</li>
       </ul>
+      <ReferenceCopyOption copy={references} target="group" noteCount={count} disabled={rest.progress !== null} />
       <div className="flex items-center gap-2">
         <Checkbox
           id="select-move-keep-versions"
@@ -104,11 +124,36 @@ function copyCopy(t: (key: string, options?: Record<string, unknown>) => string,
   return { label: t("share.move.copyPersonalSubmit"), lead };
 }
 
-export function CopyConfirmDialog({ count, target, pathLabel, ...rest }: ConfirmProps & { target: DestTarget; pathLabel: string }) {
+/** Mount one per opening, as `MoveConfirmDialog`. */
+export function CopyConfirmDialog({
+  noteIds,
+  target,
+  pathLabel,
+  onConfirm,
+  ...rest
+}: TransferConfirmProps & { target: DestTarget; pathLabel: string }) {
   const { t } = useTranslation();
+  const count = noteIds.length;
   const { label, lead } = copyCopy(t, count, target, pathLabel);
+  const groupId = target.kind === "place" && target.space.kind === "group" ? target.space.groupId : null;
+  const references = useReferenceCopy({ noteIds, action: "copy", groupId, enabled: target.kind === "place" });
   return (
-    <SelectConfirm {...rest} title={label} description={lead} confirmLabel={label} variant="outline" />
+    <SelectConfirm
+      {...rest}
+      title={label}
+      description={lead}
+      confirmLabel={label}
+      confirmDisabled={references.confirmDisabled}
+      onConfirm={() => onConfirm(references.send)}
+      variant="outline"
+    >
+      <ReferenceCopyOption
+        copy={references}
+        target={groupId === null ? "personal" : "group"}
+        noteCount={count}
+        disabled={rest.progress !== null}
+      />
+    </SelectConfirm>
   );
 }
 

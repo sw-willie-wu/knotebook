@@ -1,15 +1,19 @@
 /** Cases without collab use `buildTestApp` (it returns `uploadsDir`, so disk files can be counted); the live-doc case needs `buildCollabTestApp`. Model-facing strings are written as literals. */
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { noteAiEdits, noteShares, notes, uploads } from "../src/db/schema.js";
+import { MAX_SPACE_LINKS } from "@knotebook/shared";
+import { noteAiEdits, noteReferenceEvents, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
+import { uploadFilePath } from "../src/uploads/service.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { Db } from "../src/db/index.js";
 import { buildCollabTestApp, buildTestApp, freshLimiters } from "./helpers.js";
 import { docText, seedContent, seedTokenForUser } from "./editing-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
-import { seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
+import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
+import { seedFolder } from "./folder-helpers.js";
 import { imageDoc, loadDoc, seedDoc, xmlOf } from "./copy-helpers.js";
 import { filesIn, giveGroupQuota, giveUserQuota, seedAttachment } from "./storage-helpers.js";
 import { searchDoc } from "./search-doc.js";
@@ -394,8 +398,8 @@ describe("#180 copy_note", () => {
     const DESC =
       "Copy a note you can read into a new note — yours, or in one of your groups when you pass `group_id`. The copy gets the note's " +
       "title and its current content, and usually its own copies of the files uploaded to that note; from then on the two notes change " +
-      "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even when " +
-      "the copy is in another space. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
+      "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even " +
+      "in another space, unless you pass `copy_references`. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
       "note's history. The reply is the new note in the shape list_notes returns; in a group, its `role` can be `viewer`.";
     const GID =
       "The id of one of your groups where your role lets you create notes; the copy then belongs to the group. Leave it out to copy " +
@@ -406,7 +410,7 @@ describe("#180 copy_note", () => {
     expect(tool.inputSchema.properties.group_id!.description).toBe(GID);
     expect(tool.inputSchema.properties.note_id!.description).toBe(NID);
     expect(tool.outputSchema.properties.note!.description).toBe(OUT);
-    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(["folder_id", "group_id", "note_id"]); // folders: one more key, folder_id
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(["copy_references", "folder_id", "group_id", "note_id"]); // folders: one more key, folder_id
     for (const s of [DESC, GID, OUT]) expect(res.body).toContain(JSON.stringify(s).slice(1, -1));
   });
 
@@ -435,5 +439,148 @@ describe("#180 copy_note", () => {
     const { token } = await seedTokenForUser(db, me.id, RW);
     const r = await call(app, token, "copy_note", { note_id: randomUUID(), group_id: g.id });
     expect(r.structuredContent).toEqual({ code: "insufficient_scope", message: COPY_NEEDS_MOVE_MESSAGE });
+  });
+});
+
+const COPY_LIBRARY_FORBIDDEN =
+  "Your role in this group can't add to its library, so nothing was copied. Leave out copy_references to copy the note without its files and links.";
+const FOLDER_NEEDS_EDIT =
+  "Your role in that group can create notes but not edit them, so it can't put a note in one of the group's folders. Leave out `folder_id` to put it at the group's top level.";
+
+type LibSpace = { ownerId: string } | { groupId: string };
+
+async function seedLibFile(ctx: { db: Db; uploadsDir: string }, space: LibSpace, fileName = "a.pdf", size = 10): Promise<string> {
+  const [r] = await ctx.db.insert(spaceItems).values({ ...space, kind: "file", fileName, mime: "application/pdf", size }).returning({ id: spaceItems.id });
+  await writeFile(uploadFilePath(ctx.uploadsDir, r!.id), `bytes of ${r!.id}`);
+  return r!.id;
+}
+async function seedLibLink(db: Db, space: LibSpace, url: string, title: string | null = null): Promise<string> {
+  const [r] = await db.insert(spaceItems).values({ ...space, kind: "link", url, title }).returning({ id: spaceItems.id });
+  return r!.id;
+}
+async function referTo(db: Db, noteId: string, itemId: string): Promise<void> {
+  await db.insert(noteReferences).values({ noteId, targetItemId: itemId });
+}
+const referencedItems = async (db: Db, noteId: string) =>
+  (await db.select({ id: noteReferences.targetItemId }).from(noteReferences).where(eq(noteReferences.noteId, noteId))).map(r => r.id!).sort();
+
+async function refScene(over: Parameters<typeof buildTestApp>[0] = {}) {
+  const ctx = await buildTestApp(over);
+  const [owner, mate] = await Promise.all([seedUser(ctx.db), seedUser(ctx.db)]);
+  const g = await seedGroup(ctx.db, "Team", [{ userId: owner.id, role: "member" }, { userId: mate.id, role: "member" }]);
+  const note = await seedNote(ctx.db, { ownerId: owner.id }, { title: "Mine" });
+  const file = await seedLibFile(ctx, { ownerId: owner.id }, "spec.pdf", 12);
+  const link = await seedLibLink(ctx.db, { ownerId: owner.id }, "https://docs.example/a", "Docs");
+  await referTo(ctx.db, note.id, file);
+  await referTo(ctx.db, note.id, link);
+  const { token } = await seedTokenForUser(ctx.db, owner.id, RWM);
+  return { ...ctx, owner, mate, g, note, file, link, token };
+}
+
+describe("#773 copy_note copy_references", () => {
+  it("left out or false: the copy points at the same items and no library row is added; the reply is the same shape", async () => {
+    const s = await refScene();
+    for (const extra of [{}, { copy_references: false }]) {
+      const copy = await copied(s.app, s.token, { note_id: s.note.id, group_id: s.g.id, ...extra });
+      expect(await referencedItems(s.db, copy.id)).toEqual([s.file, s.link].sort());
+    }
+    expect(await s.db.select().from(spaceItems).where(eq(spaceItems.groupId, s.g.id))).toEqual([]);
+    const r = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(Object.keys(r.structuredContent!)).toEqual(["note"]);
+  });
+
+  it("true into a group: the copy points at new rows in the group's library, a member opens the file, the original note and the originals are untouched", async () => {
+    const s = await refScene();
+    const copy = await copied(s.app, s.token, { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+
+    const library = await s.db.select().from(spaceItems).where(eq(spaceItems.groupId, s.g.id));
+    expect(library.map(i => [i.kind, i.fileName, i.url, i.title, i.createdBy]).sort()).toEqual([
+      ["file", "spec.pdf", null, null, s.owner.id],
+      ["link", null, "https://docs.example/a", "Docs", s.owner.id],
+    ]);
+    expect(await referencedItems(s.db, copy.id)).toEqual(library.map(i => i.id).sort());
+    expect(await referencedItems(s.db, s.note.id)).toEqual([s.file, s.link].sort());
+    const read = await s.app.inject({ method: "GET", url: `/api/space-items/${library.find(i => i.kind === "file")!.id}/file`, cookies: await cookieOf(s.mate.id) });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.body).toBe(`bytes of ${s.file}`);
+    expect(await s.db.select().from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, copy.id))).toEqual([]);
+  });
+
+  it("true without group_id: a group note's files and links come into the caller's own library", async () => {
+    const s = await refScene();
+    const groupNote = await seedNote(s.db, { groupId: s.g.id }, { title: "Shared" });
+    const groupFile = await seedLibFile(s, { groupId: s.g.id }, "team.pdf", 7);
+    await referTo(s.db, groupNote.id, groupFile);
+
+    const copy = await copied(s.app, s.token, { note_id: groupNote.id, copy_references: true });
+    const mine = await s.db.select().from(spaceItems).where(eq(spaceItems.ownerId, s.owner.id));
+    const added = mine.filter(i => i.id !== s.file && i.id !== s.link);
+    expect(added.map(i => [i.fileName, i.createdBy])).toEqual([["team.pdf", s.owner.id]]);
+    expect(await referencedItems(s.db, copy.id)).toEqual([added[0]!.id]);
+  });
+
+  it("a role that can create notes but not add to the library: forbidden, nothing copied; the same call without the flag, or into a folder, answers as before", async () => {
+    const s = await refScene();
+    await setMemberRole(s.db, s.g.id, s.owner.id, await seedRole(s.db, s.g.id, "Creator", { canRead: true, canCreate: true }));
+    const folder = await seedFolder(s.db, { group: s.g.id });
+    const before = await noteCount(s.db);
+
+    const refused = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(refused.structuredContent).toEqual({ code: "forbidden", message: COPY_LIBRARY_FORBIDDEN });
+    const inFolder = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id: s.g.id, folder_id: folder.id, copy_references: true });
+    expect(inFolder.structuredContent).toEqual({ code: "forbidden", message: FOLDER_NEEDS_EDIT });
+    expect(await noteCount(s.db)).toBe(before);
+    expect(await s.db.select().from(spaceItems).where(eq(spaceItems.groupId, s.g.id))).toEqual([]);
+
+    expect((await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id: s.g.id })).isError).toBeUndefined();
+  });
+
+  it("an unknown group, or one the person isn't in, answers group_not_found with the flag exactly as without it", async () => {
+    const s = await refScene();
+    const other = await seedUser(s.db);
+    const foreign = await seedGroup(s.db, "Foreign", [{ userId: other.id, role: "member" }]);
+    for (const group_id of [randomUUID(), foreign.id]) {
+      const without = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id });
+      const withFlag = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id, copy_references: true });
+      expect(without.structuredContent).toEqual({ code: "group_not_found", message: GROUP_NO_CREATE });
+      expect(withFlag.structuredContent).toEqual(without.structuredContent);
+    }
+  });
+
+  it("the library has no room for the files: storage_quota_exceeded, no copy, no file left over", async () => {
+    const s = await refScene();
+    await giveGroupQuota(s.db, s.g.id, 5);
+    const files = await filesIn(s.uploadsDir);
+    const before = await noteCount(s.db);
+    const r = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.structuredContent).toMatchObject({ code: "storage_quota_exceeded" });
+    expect(r.structuredContent!.message).toContain("no room for this note's files");
+    expect(await noteCount(s.db)).toBe(before);
+    expect(await filesIn(s.uploadsDir)).toEqual(files);
+  });
+
+  it("the library already holds the most links: link_limit_reached with the flag's advice, no copy", async () => {
+    const s = await refScene();
+    await s.db.insert(spaceItems).values(Array.from({ length: MAX_SPACE_LINKS }, (_, i) => ({ groupId: s.g.id, kind: "link", url: `https://filler.example/${i}` })));
+    const before = await noteCount(s.db);
+    const r = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.structuredContent).toEqual({
+      code: "link_limit_reached",
+      message: "The library the copy goes to can't take this many more links (the limit is 10,000), so nothing was copied. Leave out copy_references to copy the note without its files and links.",
+    });
+    expect(await noteCount(s.db)).toBe(before);
+  });
+
+  it("copying the files would go over the upload limit: too_many_requests, no copy", async () => {
+    const upload = new FixedWindowLimiter({ limit: 1, windowMs: 600_000 });
+    const s = await refScene({ limiters: freshLimiters({ upload }) });
+    // A request larger than the limit passes while the window is unused, so use part of it first.
+    expect(upload.consume(s.owner.id)).toBe(true);
+    await referTo(s.db, s.note.id, await seedLibFile(s, { ownerId: s.owner.id }, "b.pdf"));
+    const before = await noteCount(s.db);
+    const r = await call(s.app, s.token, "copy_note", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.structuredContent).toEqual({ code: "too_many_requests", message: UPLOAD_LIMIT_MSG });
+    expect(await noteCount(s.db)).toBe(before);
+    expect(await s.db.select().from(spaceItems).where(eq(spaceItems.groupId, s.g.id))).toEqual([]);
   });
 });

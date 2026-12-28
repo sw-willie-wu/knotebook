@@ -152,6 +152,7 @@ describe("transaction structure guard (#175)", () => {
         "references/tx/write.ts",
         "references/tx/events.ts",
         "references/tx/revert.ts",
+        "references/tx/copy-to-space.ts",
         "space-items/tx/links.ts",
         "space-items/tx/insert-file.ts",
         "space-items/tx/library.ts",

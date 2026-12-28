@@ -1,7 +1,9 @@
 /** Outside the collab gate (`loadNoteDoc` reads `note_states` without collab). Limiters in order: `tokenWrite` (`requireMoveScope` with `group_id`) → `edit` → `upload` (per copied attachment). `isAdmin` is read only on rejection (ctx doesn't carry it), like `create-transfer-token.ts`. */
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { formatBytes } from "@knotebook/shared";
+import { formatBytes, MAX_SPACE_LINKS } from "@knotebook/shared";
+import { REVOKED_MESSAGE } from "../../auth/api-token.js";
 import { users } from "../../db/schema.js";
 import { UPLOAD_LIMIT } from "../../http/rate-limit.js";
 import { resolveFolderAccess } from "../../folders/queries.js";
@@ -18,17 +20,19 @@ import { FOLDER_ID } from "../folder-fields.js";
 import { FOLDER_NEEDS_EDIT_MESSAGE, FOLDER_NOT_FOUND_MESSAGE, NEW_NOTE_FOLDER_CROSS_SPACE_MESSAGE } from "../folder-messages.js";
 import { NOTE_NOT_FOUND_MESSAGE } from "../note-read.js";
 import { insertedRow } from "../note-rows.js";
+import { COPY_REFERENCES_DESCRIBE } from "./move-note-to-group.js";
 import { toolError, toolResult } from "../tool-result.js";
 import { GROUP_NO_CREATE_MESSAGE, WRITE_RATE_LIMITED_MESSAGE } from "../write-messages.js";
+import { mcpReferenceActor } from "../reference-write.js";
 import { requireMoveScope, requireWriteScope } from "../write-scope.js";
 import type { McpToolCtx } from "../context.js";
 
-// References are copied without a space filter (`copyReferencesInTx`), so a copy in another space still points at the source space's library.
+// Without `copy_references`, references are copied without a space filter (`copyReferencesInTx`), so a copy in another space still points at the source space's library.
 export const COPY_NOTE_DESCRIPTION =
   "Copy a note you can read into a new note — yours, or in one of your groups when you pass `group_id`. The copy gets the note's " +
   "title and its current content, and usually its own copies of the files uploaded to that note; from then on the two notes change " +
-  "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even when " +
-  "the copy is in another space. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
+  "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even " +
+  "in another space, unless you pass `copy_references`. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
   "note's history. The reply is the new note in the shape list_notes returns; in a group, its `role` can be `viewer`.";
 
 export const COPY_GROUP_ID_DESCRIBE =
@@ -45,14 +49,15 @@ export const copyNoteInput = {
   note_id: NOTE_ID.describe("The note's id, as returned by list_notes or search_notes."),
   group_id: GROUP_ID.optional().describe(COPY_GROUP_ID_DESCRIBE),
   folder_id: FOLDER_ID.optional().describe(COPY_FOLDER_ID_DESCRIBE),
+  copy_references: z.boolean().optional().describe(COPY_REFERENCES_DESCRIBE),
 };
 
 /** No "this credential doesn't have it": after an upgrade a client that cached this version would show a false sentence. */
 export const COPY_NOTE_DESCRIPTION_NO_MOVE =
   "Copy a note you can read into a new note of your own; copying into a group needs the notes:move scope (see `group_id`). The copy gets the note's " +
   "title and its current content, and usually its own copies of the files uploaded to that note; from then on the two notes change " +
-  "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even when " +
-  "the copy is in another space. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
+  "separately. It keeps the note's references to notes, files and links that still exist, pointing at the same ones even " +
+  "in another space, unless you pass `copy_references`. Per-person shares, the public link and the edit history are not copied, and making the copy isn't recorded in any " +
   "note's history. The reply is the new note in the shape list_notes returns.";
 
 export const COPY_GROUP_ID_DESCRIBE_NO_MOVE =
@@ -79,6 +84,11 @@ export function copyUploadLimitMessage(limit: number): string {
     "copies included), so nothing was copied. Wait a few minutes and try again."
   );
 }
+export const COPY_LIBRARY_FORBIDDEN_MESSAGE =
+  "Your role in this group can't add to its library, so nothing was copied. Leave out copy_references to copy the note without its files and links.";
+export const COPY_LINK_LIMIT_MESSAGE =
+  `The library the copy goes to can't take this many more links (the limit is ${MAX_SPACE_LINKS.toLocaleString("en-US")}), so nothing was copied. ` +
+  "Leave out copy_references to copy the note without its files and links.";
 export const COPY_BUSY_MESSAGE = "The server was busy, so no copy was made. Try again in a moment.";
 /** Only a group space can be invisible (a personal space is always visible to its owner). */
 export const COPY_QUOTA_HIDDEN_MESSAGE =
@@ -109,6 +119,7 @@ export interface CopyNoteArgs {
   note_id: string;
   group_id?: string;
   folder_id?: string;
+  copy_references?: boolean;
 }
 
 export async function copyNoteTool(args: CopyNoteArgs, ctx: McpToolCtx): Promise<CallToolResult> {
@@ -134,6 +145,7 @@ export async function copyNoteTool(args: CopyNoteArgs, ctx: McpToolCtx): Promise
       userId: ctx.userId,
       ...(args.group_id === undefined ? {} : { groupId: args.group_id }),
       ...(args.folder_id === undefined ? {} : { folderId: args.folder_id }),
+      ...(args.copy_references === true ? { copyReferences: { reuse: [], actor: await mcpReferenceActor(ctx) } } : {}),
     },
   );
   switch (out.kind) {
@@ -155,7 +167,10 @@ export async function copyNoteTool(args: CopyNoteArgs, ctx: McpToolCtx): Promise
       if (err.errCode === "group_not_found") return toolError("group_not_found", GROUP_NO_CREATE_MESSAGE);
       if (err.errCode === "folder_not_found") return toolError("not_found", FOLDER_NOT_FOUND_MESSAGE);
       if (err.errCode === "folder_cross_space") return toolError("invalid_body", NEW_NOTE_FOLDER_CROSS_SPACE_MESSAGE);
-      if (err.errCode === "forbidden") return toolError("forbidden", FOLDER_NEEDS_EDIT_MESSAGE);
+      // The folder check comes before preparing, so a role that reaches the library right without a folder_id is refused only for the library.
+      if (err.errCode === "forbidden") return toolError("forbidden", args.copy_references === true && args.folder_id === undefined ? COPY_LIBRARY_FORBIDDEN_MESSAGE : FOLDER_NEEDS_EDIT_MESSAGE);
+      if (err.errCode === "link_limit_reached") return toolError("link_limit_reached", COPY_LINK_LIMIT_MESSAGE);
+      if (err.errCode === "unauthorized") return toolError("unauthorized", REVOKED_MESSAGE);
       throw err; // An unlisted code is a wiring bug; leave it to runTool's internal.
     }
     case "busy":
