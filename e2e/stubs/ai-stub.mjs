@@ -15,6 +15,8 @@
 // otherwise acts like `/fast`.
 // On `/chat`, `E2E-FILE` (used by 115-ai-chat-references-files) calls read_note_attachment on the first file of the
 // references listed before the question, then answers with the first 60 characters of the text read, or the error code.
+// `E2E-READ <note id>` (used by 113-ai-chat) calls read_note_outline on that id, whether or not it is in the references, then
+// answers `Read: <note title>`, or `Not read: <code>` when the call was refused.
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -114,6 +116,12 @@ async function chatStep(res, body) {
 
   const search = /E2E-SEARCH\s+(\S+)/.exec(question);
   if (search) return result ? answer(searchAnswer(result.content)) : streamToolCall(res, "search_notes", { query: search[1] });
+  const read = /E2E-READ\s+([0-9a-f-]{36})/.exec(question);
+  if (read) {
+    if (!result) return streamToolCall(res, "read_note_outline", { note_id: read[1] });
+    const outline = parseJson(result.content);
+    return answer(typeof outline?.note?.title === "string" ? `Read: ${outline.note.title}` : `Not read: ${outline?.code ?? "unknown"}`);
+  }
   const noteId = /"noteId":"([0-9a-f-]{36})"/.exec(question)?.[1];
   if (question.includes("E2E-REFS") && noteId) {
     return result ? answer(outlineAnswer(result.content, noteId)) : streamToolCall(res, "read_note_outline", { note_id: noteId });

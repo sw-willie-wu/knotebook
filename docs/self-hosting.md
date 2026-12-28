@@ -926,6 +926,8 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 4. **In the API, the limit's key is `uploadMaxMib`, in MiB, instead of `uploadMaxBytes`.** `PATCH /api/admin/limits` refuses the old key with `400 invalid_body` and saves nothing. Reload a Site limits page that was open during the upgrade.
 5. **Rolling back:** the previous version ignores the converted value and allows 10 MiB for documents, the most it can allow; a lower limit has to be saved there again. Larger files already stored stay readable. After upgrading again, the value from before the rollback applies, and one saved during it is ignored.
 
+**Conversations limited to their references (migration 0071).** The migration only adds the columns `references_only` to `ai_conversations`, `without_references` to `ai_messages` and `chat_references_only` to `users`, `false` for every existing row. **Rolling back:** the previous version doesn't read them; the columns stay, and count again after the next upgrade.
+
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
 
 1. **Back up the database first.** Migrations 0054–0059 run automatically when the new server starts, and change no existing value. 0054 adds two tables and a column for browser notifications (see **Browser notifications** above). 0055–0058 add three tables for references and libraries, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 adds an index on `note_ai_edits` (see **References and space libraries** above).
