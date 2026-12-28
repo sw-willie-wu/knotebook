@@ -4,6 +4,7 @@ import type { Db } from "../db/index.js";
 import { errorSummary } from "../notes/link-conversion.js";
 import type { SiteLimits } from "../site-limits/store.js";
 import { createExtractorClient, type ExtractorClient } from "./client.js";
+import { abandonAfterMs } from "./effective-limit.js";
 import { createHealthMonitor, type HealthMonitor, type HealthSnapshot, type RoundEnd, type Timers } from "./health.js";
 import { processClaim, versionOf, type ProcessOutcome } from "./process-one.js";
 import { readOcrMode } from "./settings.js";
@@ -43,8 +44,6 @@ export interface ExtractionServiceDeps {
 
 export const EXTRACTION_ROUND_INTERVAL_MS = 30_000;
 export const EXTRACTION_KICK_DEBOUNCE_MS = 2_000;
-// A claim older than the request deadline plus this is taken to belong to a process that died.
-export const EXTRACTION_ABANDON_GRACE_MS = 60_000;
 
 const realTimers: Timers = {
   setTimeout(fn, ms) {
@@ -61,7 +60,7 @@ const realTimers: Timers = {
 function notConfigured(): ExtractionService {
   return {
     configured: false,
-    status: () => ({ status: "not_configured", checkedAt: null, tool: null, capabilities: null, confirming: false }),
+    status: () => ({ status: "not_configured", checkedAt: null, tool: null, capabilities: null, maxBodyBytes: null, confirming: false }),
     kick() {},
     start() {},
     stop: async () => {},
@@ -143,8 +142,9 @@ export function createExtractionService(deps: ExtractionServiceDeps): Extraction
 
       let claim: Claim | null;
       try {
-        const abandonAfterMs = deps.siteLimits.get("extractTimeoutMs") + EXTRACTION_ABANDON_GRACE_MS;
-        const params = { formats: snapshot.capabilities.formats, extractorVersion: snapshot.tool.extractor_version, abandonAfterMs };
+        const params = {
+          formats: snapshot.capabilities.formats, extractorVersion: snapshot.tool.extractor_version, abandonAfterMs: abandonAfterMs(deps.siteLimits, snapshot),
+        };
         claim = await deps.db.transaction(tx => claimNextInTx(tx, params, deps.txHooks));
       } catch (err) {
         log("error", { err: errorSummary(err) }, "extraction: claiming the next file failed");

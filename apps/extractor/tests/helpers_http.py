@@ -1,6 +1,7 @@
 import json
 import os
 import socket
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -79,6 +80,7 @@ class Live:
     def __init__(self, srv: server.ExtractorServer):
         self.srv = srv
         self.port = srv.server_address[1]
+        self.work_dir = Path(srv.folder.path)
 
     def extract(self, body: bytes, mime: str = "text/plain", query: str = QUERY, **kw) -> Resp:
         return exchange(self.port, request_head("POST", f"/v1/extract?{query}", extract_headers(body, mime, **kw)), body)
@@ -91,15 +93,20 @@ class Live:
 
     def no_leftovers(self) -> None:
         deadline = time.monotonic() + WAIT_S
-        while self.srv.busy.locked() or os.listdir(self.srv.tmp_dir):
-            assert time.monotonic() < deadline, os.listdir(self.srv.tmp_dir)
+        while self.srv.busy.locked() or os.listdir(self.srv.folder.job_dir):
+            assert time.monotonic() < deadline, os.listdir(self.srv.folder.job_dir)
             time.sleep(0.01)
 
 
 def start(target: str = DEFAULT_TARGET, *, max_body: int = 16 * MIB, memory_mb: int = 1536) -> Live:
-    srv = server.make_server("127.0.0.1", 0, secret=SECRET, max_body=max_body, pool=WorkerPool(target, memory_mb))
+    # A folder for each, because only one extractor at a time may use a folder.
+    own = tempfile.TemporaryDirectory(prefix="extractor-tests-")
+    folder = server.WorkFolder(own.name, max_body)
+    srv = server.make_server("127.0.0.1", 0, secret=SECRET, folder=folder, pool=WorkerPool(target, memory_mb))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return Live(srv)
+    live = Live(srv)
+    live.own = own
+    return live
 
 
 class Running:

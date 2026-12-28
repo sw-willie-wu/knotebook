@@ -44,7 +44,7 @@ describe("extraction re-extract rules", () => {
     const s = await extractionScene();
     s.fake.health.tool.extractor_version = 3;
     await s.service.health()!.checkNow();
-    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 1_048_576 });
+    await s.siteLimits.update(s.alice.id, { extractFileMaxMib: 1 });
     const big = await s.upload(pdfOfSize(1_048_577));
     const gone = await s.upload(pdfOfSize(7_002));
     unlinkSync(uploadFilePath(s.uploadsDir, gone));
@@ -59,7 +59,7 @@ describe("extraction re-extract rules", () => {
   it("after a 413, and after raising the site limit, nothing is re-picked", async () => {
     const s = await extractionScene();
     await s.service.health()!.checkNow();
-    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 1_048_576 });
+    await s.siteLimits.update(s.alice.id, { extractFileMaxMib: 1 });
     const tooBigHere = await s.upload(pdfOfSize(1_048_577));
     const tooBigThere = await s.upload(pdfOfSize(7_003));
     s.fake.enqueue({ json: { status: 413, body: loadExample("error.413") } });
@@ -67,9 +67,23 @@ describe("extraction re-extract rules", () => {
     expect(await extractionRow(s.pool, tooBigThere)).toMatchObject({ status: "failed", error_code: "too_large" });
     expect(await extractionRow(s.pool, tooBigHere)).toMatchObject({ status: "failed", error_code: "too_large" });
 
-    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 16 * 1_048_576 });
+    await s.siteLimits.update(s.alice.id, { extractFileMaxMib: 16 });
     expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
     expect(s.extractRequests()).toHaveLength(1);
+  });
+
+  it("after the extractor raised its own limit, a file that was over it is not re-picked", async () => {
+    const s = await extractionScene();
+    s.fake.health.limits.max_body_bytes = 1_048_576;
+    await s.service.health()!.checkNow();
+    const big = await s.upload(pdfOfSize(1_048_577));
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
+    expect(await extractionRow(s.pool, big)).toMatchObject({ status: "failed", error_code: "too_large" });
+
+    s.fake.health.limits.max_body_bytes = 4_294_967_296;
+    await s.service.health()!.checkNow();
+    expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
+    expect(s.extractRequests()).toHaveLength(0);
   });
 
   it("switching to the OCR image or changing the OCR mode re-picks nothing", async () => {

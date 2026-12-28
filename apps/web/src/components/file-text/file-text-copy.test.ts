@@ -25,6 +25,7 @@ const CASES: Array<[FileTextStateDto, string]> = [
   [{ ...partial, reason: "pages", pageCount: null }, "This file has too many pages: only the first 300 can be searched."],
   [{ ...partial, reason: "length" }, "This file has too much text: only part of it can be searched."],
   [{ ...partial, reason: "time" }, "Reading the text in this file took too long: only the part read in time can be searched."],
+  [{ ...partial, reason: "stopped" }, "This file couldn't be read in full: only 300 of 812 pages were read, and the rest can't be searched."],
   [{ ...partial, reason: "unrecognized" }, "3 pages in this file couldn't be recognised, so you can't search them."],
   [{ ...partial, reason: "unrecognized", unrecognizedPages: 1 }, "1 page in this file couldn't be recognised, so you can't search it."],
 ];
@@ -45,6 +46,11 @@ describe("fileTextSentence", () => {
       expect(sentence).toMatch(/[\u4e00-\u9fff]/);
       expect(sentence).not.toMatch(/\{\{|fileText|_/);
     }
+  });
+
+  it("Traditional Chinese: a file whose reading was stopped names the pages read and the total", async () => {
+    await i18n.changeLanguage("zh-TW");
+    expect(fileTextSentence(i18n.t, { ...partial, reason: "stopped" })).toBe("這個檔案沒辦法全部讀完，812 頁中只讀了 300 頁，其餘的頁搜尋不到。");
   });
 
   it("names the limit the site has now", () => {

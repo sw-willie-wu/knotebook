@@ -7,9 +7,10 @@ import { SITE_SETTINGS_MISSING_MESSAGE } from "../auth/tx/admin-site-settings.js
 import type { Db } from "../db/index.js";
 import { siteSettings } from "../db/schema.js";
 import { extractionCounts, rerecognizeCounts } from "../extraction/admin-queries.js";
+import { abandonAfterMs } from "../extraction/effective-limit.js";
 import type { HealthSnapshot } from "../extraction/health.js";
 import { readOcrMode, type AttachmentOcrMode } from "../extraction/settings.js";
-import { EXTRACTION_ABANDON_GRACE_MS, type ExtractionService } from "../extraction/sweep.js";
+import type { ExtractionService } from "../extraction/sweep.js";
 import { queueRerecognizeInTx } from "../extraction/tx/rerecognize.js";
 import { sendError } from "../http/errors.js";
 import type { SiteLimits } from "../site-limits/store.js";
@@ -21,17 +22,15 @@ const effectiveOcr = (mode: AttachmentOcrMode, health: HealthSnapshot): Extracti
   mode === "sidecar" && health.capabilities?.ocr === true ? "sidecar" : "off";
 
 export function adminExtractionRoutes(deps: { db: Db; siteLimits: SiteLimits; extraction: Pick<ExtractionService, "status" | "kick"> }) {
-  const abandonAfterMs = () => deps.siteLimits.get("extractTimeoutMs") + EXTRACTION_ABANDON_GRACE_MS;
-
   async function body(): Promise<ExtractionStatusDto> {
     const health = deps.extraction.status();
-    const { tool, capabilities } = health;
+    const { tool, capabilities, maxBodyBytes } = health;
     const ocrMode = await readOcrMode(deps.db);
     return {
       status: health.status,
       checkedAt: health.checkedAt?.toISOString() ?? null,
       sidecar:
-        tool === null || capabilities === null
+        tool === null || capabilities === null || maxBodyBytes === null
           ? null
           : {
               release: tool.release,
@@ -40,11 +39,12 @@ export function adminExtractionRoutes(deps: { db: Db; siteLimits: SiteLimits; ex
               ocr: capabilities.ocr,
               render: capabilities.render,
               formats: capabilities.formats,
+              maxBodyBytes,
             },
       ocrMode,
       effectiveOcr: effectiveOcr(ocrMode, health),
       counts: await extractionCounts(deps.db, capabilities?.formats ?? null),
-      rerecognize: await rerecognizeCounts(deps.db, abandonAfterMs()),
+      rerecognize: await rerecognizeCounts(deps.db, abandonAfterMs(deps.siteLimits, health)),
     };
   }
 
@@ -67,10 +67,11 @@ export function adminExtractionRoutes(deps: { db: Db; siteLimits: SiteLimits; ex
     });
 
     app.post("/api/admin/extraction/rerecognize", { preHandler: app.requireAdmin }, async (request, reply) => {
-      if (effectiveOcr(await readOcrMode(deps.db), deps.extraction.status()) !== "sidecar") {
+      const health = deps.extraction.status();
+      if (effectiveOcr(await readOcrMode(deps.db), health) !== "sidecar") {
         return sendError(reply, 409, "ocr_unavailable", "OCR is off, or the extractor image has no OCR.");
       }
-      const abandonAfter = abandonAfterMs();
+      const abandonAfter = abandonAfterMs(deps.siteLimits, health);
       const queued = await deps.db.transaction(tx => queueRerecognizeInTx(tx, abandonAfter));
       // No general admin action log exists; site_limit_changes is for site limits only.
       request.log.info({ userId: request.user!.id, queued }, "extraction: queued files to recognise scanned pages again");
