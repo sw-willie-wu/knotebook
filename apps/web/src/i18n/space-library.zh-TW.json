@@ -29,6 +29,11 @@
       "sorts": {
         "created": "最新的在前",
         "size": "最大的在前"
+      },
+      "textLabel": "內文",
+      "texts": {
+        "all": "所有檔案",
+        "unread": "內文沒有讀完"
       }
     },
     "links": {

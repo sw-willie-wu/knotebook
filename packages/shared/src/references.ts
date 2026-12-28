@@ -101,6 +101,8 @@ export type SpaceItemDto = SpaceFileDto | SpaceLinkDto;
 export interface SpaceItemsPageDto {
   items: SpaceItemDto[];
   nextCursor: string | null;
+  /** Only when the site has an extractor set up; without one no file carries a `textState`. */
+  textStates?: true;
 }
 
 export interface SpaceItemReferrersDto {

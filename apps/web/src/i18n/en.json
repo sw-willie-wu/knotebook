@@ -507,6 +507,8 @@
     "cannot_restore": "Can't add the removed reference back: the item is gone or in another space, you don't have access, the note already references it, or it already has {{maxNoteReferences}} references.",
     "ocr_unavailable": "Scanned pages can't be recognised: OCR is turned off, or the extractor image has no OCR.",
     "not_extracted": "No extracted text is available for this file.",
+    "text_retry_too_large": "This file is still larger than the site reads text from.",
+    "text_retry_unavailable": "The text of this file can't be read again right now.",
     "ai_chat_unavailable": "Chat isn't available on this site right now. Contact the site admin.",
     "chat_busy": "This conversation is still being answered. Wait for it to finish, or stop it first.",
     "chat_answering_limit": "Too many of your conversations are being answered at once. Wait for one to finish, or stop one.",

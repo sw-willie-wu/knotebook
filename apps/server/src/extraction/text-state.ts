@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { FileTextStateDto, NoteFileTextStatesDto, NoteReferenceDto, SpaceItemDto } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import {
@@ -77,12 +77,23 @@ export function textStateOf({ mime, size, extraction: row }: FileTextRow, ctx: F
   return { state: "partial", reason: partialReason(row.truncatedReason, row.pageCount), ...counts };
 }
 
+/**
+ * Over `space_items`: the files `textStateOf` calls partial or failed. A file queued again still counts, so that it doesn't leave the list before it
+ * has been read in full. Keep it in step with `textStateOf`.
+ */
+export function itemTextUnreadSql(): SQL {
+  const e = spaceItemExtractions;
+  return sql`exists (select 1 from ${e} where ${e.itemId} = ${spaceItems.id} and (${e.status} in ('failed', 'partial') or (${e.status} = 'done' and ${e.chars} = 0)))`;
+}
+
 const TABLES = {
   upload: { files: uploads, fileKey: uploads.id, rows: attachmentExtractions, rowKey: attachmentExtractions.uploadId, segs: attachmentSegments, segKey: attachmentSegments.uploadId },
   item: { files: spaceItems, fileKey: spaceItems.id, rows: spaceItemExtractions, rowKey: spaceItemExtractions.itemId, segs: spaceItemSegments, segKey: spaceItemSegments.itemId },
 } as const;
 
 export interface FileTextStates {
+  /** null: no extractor is set up. */
+  context(): FileTextContext | null;
   /** For library files the caller may already see: no access check here. */
   forItems(itemIds: readonly string[]): Promise<ReadonlyMap<string, FileTextStateDto>>;
   /**
@@ -93,9 +104,20 @@ export interface FileTextStates {
 }
 
 export function createFileTextStates(deps: { db: Db; siteLimits: SiteLimits; extraction: Pick<ExtractionService, "configured" | "status"> }): FileTextStates {
+  function context(): FileTextContext | null {
+    if (!deps.extraction.configured) return null;
+    const health = deps.extraction.status();
+    return {
+      formats: health.capabilities?.formats ?? null,
+      extractorVersion: health.tool?.extractor_version ?? null,
+      maxBytes: effectiveMaxBytes(deps.siteLimits, health),
+    };
+  }
+
   async function read(source: keyof typeof TABLES, ids: readonly string[], noteId?: string): Promise<Map<string, FileTextStateDto>> {
     const states = new Map<string, FileTextStateDto>();
-    if (!deps.extraction.configured || ids.length === 0) return states;
+    const ctx = context();
+    if (ctx === null || ids.length === 0) return states;
     const t = TABLES[source];
     const countSegments = (where = sql``) =>
       sql<number>`case when ${t.rows.status} = 'partial' then (select count(*)::int from ${t.segs} where ${t.segKey} = ${t.fileKey}${where}) else 0 end`;
@@ -109,12 +131,6 @@ export function createFileTextStates(deps: { db: Db; siteLimits: SiteLimits; ext
       .from(t.files)
       .leftJoin(t.rows, eq(t.rowKey, t.fileKey))
       .where(and(inArray(t.fileKey, [...ids]), noteId === undefined ? undefined : eq(uploads.noteId, noteId)));
-    const health = deps.extraction.status();
-    const ctx: FileTextContext = {
-      formats: health.capabilities?.formats ?? null,
-      extractorVersion: health.tool?.extractor_version ?? null,
-      maxBytes: effectiveMaxBytes(deps.siteLimits, health),
-    };
     for (const { id, mime, size, status, chars, ...rest } of rows) {
       // A link in the library has neither.
       if (mime === null || size === null) continue;
@@ -125,6 +141,7 @@ export function createFileTextStates(deps: { db: Db; siteLimits: SiteLimits; ext
   }
 
   return {
+    context,
     forItems: ids => read("item", ids),
     forNote: async (noteId, uploadIds) => Array.from(await read("upload", uploadIds, noteId), ([uploadId, textState]) => ({ uploadId, textState })),
   };

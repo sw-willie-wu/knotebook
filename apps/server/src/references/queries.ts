@@ -21,6 +21,7 @@ import { escapeLike } from "../db/like.js";
 import { isOutOfRangeCast } from "../db/pg-errors.js";
 import type { Db } from "../db/index.js";
 import { apiTokens, groupMembers, groupRoles, noteReferenceEvents, noteReferences, noteShares, notes, spaceItems, users } from "../db/schema.js";
+import { itemTextUnreadSql } from "../extraction/text-state.js";
 import { visibleNoteTargets } from "../notes/editing/candidates.js";
 import { visibleNoteBranches } from "../notes/list-query.js";
 import { UUID_RE, trashRightFromRow } from "../notes/service.js";
@@ -228,6 +229,7 @@ export interface ListSpaceItemsOptions {
   cursor?: string;
   limit: number;
   referencedBy?: string;
+  text?: "unread";
 }
 
 export async function listSpaceItems(db: Db, viewerId: string, space: StorageSpace, opts: ListSpaceItemsOptions): Promise<SpaceItemsPageDto> {
@@ -262,6 +264,7 @@ export async function listSpaceItemsWithCursors(
   if (opts.referencedBy !== undefined) {
     conds.push(sql`exists (select 1 from ${noteReferences} where ${noteReferences.noteId} = ${opts.referencedBy}::uuid and ${noteReferences.targetItemId} = ${spaceItems.id})`);
   }
+  if (opts.text === "unread") conds.push(itemTextUnreadSql());
   const descending = opts.sort !== "title";
   const sortExpr = opts.sort === "created"
     ? sql`${spaceItems.createdAt}`

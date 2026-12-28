@@ -9,6 +9,7 @@ import { createDb, type Db } from "../src/db/index.js";
 import { noteReferences, spaceItems } from "../src/db/schema.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import { uploadFilePath } from "../src/uploads/service.js";
+import { extractionScene, insertLibraryFile, seedItemExtraction, type SeedRow } from "./extraction-helpers.js";
 import { cookieOf, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole } from "./group-helpers.js";
 import { buildTestApp, freshDb, freshLimiters } from "./helpers.js";
 import { filesIn, pngOf, QUOTA_BOUNDARY } from "./storage-helpers.js";
@@ -157,6 +158,120 @@ describe("GET /api/spaces/…/items", () => {
     }
     expect(new Set(bodies).size).toBe(1);
     expect(JSON.parse(bodies[0]!)).toEqual({ error: { code: "not_found", message: "No note with that id." } });
+  });
+});
+
+describe("GET /api/spaces/…/items?text=unread", () => {
+  const PAGE = { number: 1, source: "text_layer" } as const;
+  const FAILED: SeedRow = { status: "failed", errorCode: "encrypted" };
+  /** Every state a stored row can be in, by whether its text was read in full. */
+  const ROWS: Array<[name: string, unread: boolean, row: SeedRow | null, mime?: string]> = [
+    ["never read yet", false, null],
+    ["a type that isn't read", false, null, "image/png"],
+    ["pending", false, { status: "pending" }],
+    ["done", false, { status: "done", segments: [PAGE] }],
+    ["done, with the code of a later failed retry", false, { status: "done", segments: [PAGE], errorCode: "timeout" }],
+    ["unsupported", false, { status: "unsupported", errorCode: "unsupported_type" }],
+    ["done without any text", true, { status: "done", segments: [{ number: 1, source: "none" }] }],
+    ["failed", true, FAILED],
+    ["too large", true, { status: "failed", errorCode: "too_large" }],
+    ["partial at the page limit", true, { status: "partial", segments: [PAGE], pageCount: 9, truncatedReason: "max_pages" }],
+    ["partial, stopped", true, { status: "partial", segments: [PAGE], pageCount: 9 }],
+    ["partial, a page without text", true, { status: "partial", segments: [PAGE, { number: 2, source: "none" }], pageCount: 2 }],
+    ["partial without any text", true, { status: "partial", segments: [{ number: 1, source: "none" }], pageCount: 1 }],
+  ];
+
+  async function scene() {
+    const s = await extractionScene();
+    await s.service.health()!.checkNow();
+    const seed = async (row: SeedRow | null, o: Parameters<typeof insertLibraryFile>[2] = {}) => {
+      const id = await insertLibraryFile(s.db, { ownerId: s.alice.id }, o);
+      if (row !== null) await seedItemExtraction(s.db, id, row);
+      return id;
+    };
+    const list = async (query: string) => {
+      const res = await call(s.app, s.alice.id, "GET", `/api/spaces/me/items?kind=file&${query}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res;
+    };
+    return { ...s, seed, list };
+  }
+
+  it("lists exactly the files whose text state is failed or partial", async () => {
+    const s = await scene();
+    const names = new Map<string, string>();
+    for (const [name, , row, mime] of ROWS) names.set(await s.seed(row, mime === undefined ? {} : { mime }), name);
+    const all = (await s.list("limit=100")).json().items as Array<{ id: string; textState?: { state: string } }>;
+    expect(all).toHaveLength(ROWS.length);
+    const warned = all.filter(i => i.textState?.state === "failed" || i.textState?.state === "partial").map(i => names.get(i.id));
+    const listed = ids(await s.list("text=unread&limit=100")).map(id => names.get(id));
+    expect(listed).toEqual(warned);
+    expect([...listed].sort()).toEqual(ROWS.filter(([, unread]) => unread).map(([name]) => name).sort());
+  });
+
+  it("a file queued again stays listed", async () => {
+    const s = await scene();
+    const names = new Map<string, string>();
+    for (const [name, , row] of ROWS) if (row !== null) names.set(await s.seed({ ...row, reextract: true }), name);
+    const res = await s.list("text=unread&limit=100");
+    expect(ids(res).map(id => names.get(id)).sort()).toEqual(ROWS.filter(([, unread]) => unread).map(([name]) => name).sort());
+    for (const i of res.json().items) expect(i.textState).toEqual({ state: "pending" });
+  });
+
+  it("combines with search, type and space", async () => {
+    const s = await scene();
+    const g = await seedGroup(s.db, "G", [{ userId: s.alice.id, role: "admin" }]);
+    const plan = await s.seed(FAILED, { fileName: "plan.pdf" });
+    const sheet = await s.seed(FAILED, { fileName: "plan.csv", mime: "image/png" });
+    await s.seed(FAILED, { fileName: "other.pdf" });
+    await s.seed({ status: "done", segments: [PAGE] }, { fileName: "plan-read.pdf" });
+    const grouped = await insertLibraryFile(s.db, { groupId: g.id }, { fileName: "plan.pdf" });
+    await seedItemExtraction(s.db, grouped, FAILED);
+    expect(ids(await s.list("text=unread&q=plan")).sort()).toEqual([plan, sheet].sort());
+    expect(ids(await s.list("text=unread&q=plan&type=document"))).toEqual([plan]);
+    expect(ids(await s.list("text=unread&q=plan&type=image"))).toEqual([sheet]);
+    expect(ids(await call(s.app, s.alice.id, "GET", `/api/spaces/groups/${g.id}/items?kind=file&text=unread`))).toEqual([grouped]);
+  });
+
+  it.each(["created", "size"])("sorted by %s, a cursor goes on after files that were retried meanwhile", async sort => {
+    const s = await scene();
+    const expected: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      expected.push(await s.seed(FAILED, { ageSeconds: 100 * i, size: 1000 - i }));
+      await s.seed({ status: "done", segments: [PAGE] }, { ageSeconds: 100 * i + 50, size: 1000 - i });
+    }
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 3; page++) {
+      const res = await s.list(`text=unread&sort=${sort}&limit=2${cursor === null ? "" : `&cursor=${cursor}`}`);
+      seen.push(...ids(res));
+      cursor = res.json().nextCursor;
+      for (const id of expected.slice(2 * page, 2 * page + 3)) expect((await call(s.app, s.alice.id, "POST", `/api/space-items/${id}/text-retry`)).statusCode).toBe(200);
+    }
+    expect(seen).toEqual(expected);
+    expect(cursor).toBeNull();
+  });
+
+  it("any other value is 400", async () => {
+    const { app, db } = await buildTestApp();
+    const alice = await seedUser(db);
+    for (const q of ["text=other", "text=", "text=unread&text=unread"]) {
+      const res = await call(app, alice.id, "GET", `/api/spaces/me/items?kind=file&${q}`);
+      expect(res.statusCode, q).toBe(400);
+      expect(res.json().error.code).toBe("invalid_body");
+    }
+  });
+
+  it("the page says `textStates` only where an extractor is set up, also before it has answered and for an empty filtered list", async () => {
+    const { app, db } = await buildTestApp();
+    const without = await call(app, (await seedUser(db)).id, "GET", "/api/spaces/me/items?kind=file");
+    expect(without.json()).toEqual({ items: [], nextCursor: null });
+    const s = await extractionScene();
+    await insertLibraryFile(s.db, { ownerId: s.alice.id });
+    const all = (await call(s.app, s.alice.id, "GET", "/api/spaces/me/items?kind=file")).json();
+    expect(all).toMatchObject({ textStates: true });
+    expect(all.items).toHaveLength(1);
+    expect((await call(s.app, s.alice.id, "GET", "/api/spaces/me/items?kind=file&text=unread")).json()).toEqual({ items: [], nextCursor: null, textStates: true });
   });
 });
 

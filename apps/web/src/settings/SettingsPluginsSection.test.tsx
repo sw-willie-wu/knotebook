@@ -71,7 +71,7 @@ describe("SettingsPluginsSection (site admin plugins page)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("one entry, attachment text extraction: progress, OCR switch and recognise-again rows, then the four limits in the same list", async () => {
+  it("one entry, attachment text extraction: progress, OCR switch and recognise-again rows, then the five limits in the same list", async () => {
     setup({ status: extractionStatusDto(), limits: siteLimitsDto() });
     expect(await screen.findByRole("heading", { level: 1, name: "Plugins" })).toBeInTheDocument();
     expect(screen.getByText(/Optional services this site can connect to/)).toBeInTheDocument();
@@ -89,6 +89,7 @@ describe("SettingsPluginsSection (site admin plugins page)", () => {
       "extractMaxPages",
       "extractTextMaxChars",
       "extractTimeoutMs",
+      "rateExtractionRetry",
     ]);
     expect(within(rows[1]!).getByRole("switch")).toBeInTheDocument();
     expect(within(rows[2]!).getByRole("button", { name: "Recognise again" })).toBeInTheDocument();
@@ -108,6 +109,15 @@ describe("SettingsPluginsSection (site admin plugins page)", () => {
     for (const name of ["Most pages per file", "Most extracted text per file"]) {
       expect(row(name).queryByText(/\btimes?\b/)).not.toBeInTheDocument();
     }
+  });
+
+  it("text retries: per person per hour, with the wait for other files as the one risk above the recommended range", async () => {
+    setup({ status: extractionStatusDto(), limits: siteLimitsDto({ rateExtractionRetry: { value: 301, source: "admin", stored: 301 } }) });
+    await limitsLoaded();
+    expect(row("Text retries").getByText("Default 30 times · Recommended 3–300 times · per hour")).toBeInTheDocument();
+    const risks = row("Text retries").getAllByRole("listitem");
+    expect(risks).toHaveLength(1);
+    expect(risks[0]).toHaveTextContent(/^Waiting: files are read one at a time/);
   });
 
   describe("largest file to extract", () => {

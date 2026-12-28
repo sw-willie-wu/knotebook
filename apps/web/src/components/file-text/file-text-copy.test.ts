@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { FileTextStateDto } from "@knotebook/shared";
 import i18n from "@/i18n";
-import { fileTextSentence } from "./file-text-copy";
+import { canRetryFileText, fileTextSentence } from "./file-text-copy";
 
 const partial = { state: "partial", readPages: 300, pageCount: 812, unrecognizedPages: 3 } as const;
 
@@ -10,7 +10,7 @@ const CASES: Array<[FileTextStateDto, string]> = [
   [{ state: "failed", reason: "too_large", limitBytes: 16 * 1024 * 1024 }, "This file is larger than 16 MB, the most this site reads text from, so you can't search its text. The file itself is fine."],
   [
     { state: "failed", reason: "too_large_before" },
-    "This file was over the size limit for reading text when it was checked, so you can't search its text. The file itself is fine. To have it checked again, upload it again.",
+    "This file was too large for the site to read when it was checked, so you can't search its text. You can try to have it read again. The file itself is fine.",
   ],
   [{ state: "failed", reason: "encrypted" }, "This file is protected by a password, so its text can't be read or searched."],
   [{ state: "failed", reason: "timeout" }, "Reading the text in this file took too long and was stopped, so you can't search it."],
@@ -20,7 +20,7 @@ const CASES: Array<[FileTextStateDto, string]> = [
     { state: "failed", reason: "no_text" },
     "No text was found in this file, for example because its pages are scans that weren't recognised, so there is nothing to search.",
   ],
-  [{ state: "failed", reason: "other" }, "Something went wrong while reading the text in this file, so you can't search it. To try again, upload the file again."],
+  [{ state: "failed", reason: "other" }, "Something went wrong while reading the text in this file, so you can't search it."],
   [{ ...partial, reason: "pages" }, "This file has too many pages: only the first 300 of 812 can be searched."],
   [{ ...partial, reason: "pages", pageCount: null }, "This file has too many pages: only the first 300 can be searched."],
   [{ ...partial, reason: "length" }, "This file has too much text: only part of it can be searched."],
@@ -53,6 +53,14 @@ describe("fileTextSentence", () => {
     expect(fileTextSentence(i18n.t, { ...partial, reason: "stopped" })).toBe("這個檔案沒辦法全部讀完，812 頁中只讀了 300 頁，其餘的頁搜尋不到。");
   });
 
+  it("Traditional Chinese: a file that was too large before, and one that failed for another reason", async () => {
+    await i18n.changeLanguage("zh-TW");
+    expect(fileTextSentence(i18n.t, { state: "failed", reason: "too_large_before" })).toBe(
+      "檢查時站台無法讀取這麼大的檔案，所以搜尋不到裡面的文字。可以試著重新讀取。檔案本身沒有問題。",
+    );
+    expect(fileTextSentence(i18n.t, { state: "failed", reason: "other" })).toBe("讀取內文時發生錯誤，所以搜尋不到裡面的文字。");
+  });
+
   it("names the limit the site has now", () => {
     const at = (mib: number) => fileTextSentence(i18n.t, { state: "failed", reason: "too_large", limitBytes: mib * 1024 * 1024 });
     expect(at(1)).toContain("1 MB");
@@ -61,5 +69,16 @@ describe("fileTextSentence", () => {
 
   it("says nothing for a file that was read", () => {
     expect(fileTextSentence(i18n.t, { state: "done" })).toBeNull();
+  });
+});
+
+describe("canRetryFileText", () => {
+  it.each(CASES.map(([state]) => state))("%j", (state) => {
+    expect(canRetryFileText(state)).toBe(state.state === "partial" || (state.state === "failed" && state.reason !== "too_large"));
+  });
+
+  it("not for a file that was read, or that has no state", () => {
+    expect(canRetryFileText({ state: "done" })).toBe(false);
+    expect(canRetryFileText(undefined)).toBe(false);
   });
 });

@@ -865,7 +865,7 @@ export function NoteEditor({
                 {editable && <CellImagePanel editor={editor} noteId={noteId} precheckCtx={readPrecheckCtx} />}
               </MediaZoomProvider>
               {/* `editable` flips on the first sync and the view is rebuilt: a jump made before that is undone when the old view's DOM goes. */}
-              <NoteFileLayer editor={editor} noteId={noteId} container={columnEl} pendingFor={synced ? noteId : undefined} />
+              <NoteFileLayer editor={editor} noteId={noteId} container={columnEl} pendingFor={synced ? noteId : undefined} editable={editable} />
               {/* nothing to resize when read-only */}
               {editable && <ColumnDividers container={columnEl} editor={editor} />}
               {mobileToolbar && !footerInScroll && <MobileToolbarSpacer />}
