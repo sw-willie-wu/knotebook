@@ -12,6 +12,7 @@ import {
 } from "../db/schema.js";
 import type { SiteLimits } from "../site-limits/store.js";
 import { mimeInScope } from "./candidates.js";
+import { effectiveMaxBytes } from "./effective-limit.js";
 import type { ExtractionService } from "./sweep.js";
 
 export interface FileTextRow {
@@ -68,6 +69,8 @@ export function textStateOf({ mime, size, extraction: row }: FileTextRow, ctx: F
   // Only here: a failed retry of a file that kept its text also leaves an error code on the row.
   if (row.status === "failed") return failedState(size, row.errorCode, ctx.maxBytes);
   const counts = { readPages: row.segments, pageCount: row.pageCount, unrecognizedPages: row.emptySegments };
+  // The extractor gives no reason when its worker was stopped (`worker_stopped` is only a warning); the missing pages are the one trace.
+  if (row.status === "partial" && row.truncatedReason === null && row.pageCount !== null && row.segments < row.pageCount) return { state: "partial", reason: "stopped", ...counts };
   if (row.status === "partial" && row.truncatedReason === null && row.emptySegments > 0) return { state: "partial", reason: "unrecognized", ...counts };
   if (row.chars === 0) return { state: "failed", reason: "no_text" };
   if (row.status === "done") return { state: "done" };
@@ -106,11 +109,11 @@ export function createFileTextStates(deps: { db: Db; siteLimits: SiteLimits; ext
       .from(t.files)
       .leftJoin(t.rows, eq(t.rowKey, t.fileKey))
       .where(and(inArray(t.fileKey, [...ids]), noteId === undefined ? undefined : eq(uploads.noteId, noteId)));
-    const { tool, capabilities } = deps.extraction.status();
+    const health = deps.extraction.status();
     const ctx: FileTextContext = {
-      formats: capabilities?.formats ?? null,
-      extractorVersion: tool?.extractor_version ?? null,
-      maxBytes: deps.siteLimits.get("extractFileMaxBytes"),
+      formats: health.capabilities?.formats ?? null,
+      extractorVersion: health.tool?.extractor_version ?? null,
+      maxBytes: effectiveMaxBytes(deps.siteLimits, health),
     };
     for (const { id, mime, size, status, chars, ...rest } of rows) {
       // A link in the library has neither.

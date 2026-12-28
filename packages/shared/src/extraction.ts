@@ -7,7 +7,7 @@ export interface ExtractionStatusDto {
   /** null before the first health check: show "not checked yet", not "unreachable". */
   checkedAt: string | null;
   /** From the last successful health check, kept while the extractor is unreachable. */
-  sidecar: { release: string; extractorVersion: number; flavor: "standard" | "ocr"; ocr: boolean; render: boolean; formats: string[] } | null;
+  sidecar: { release: string; extractorVersion: number; flavor: "standard" | "ocr"; ocr: boolean; render: boolean; formats: string[]; maxBodyBytes: number } | null;
   ocrMode: AttachmentOcrModeDto;
   effectiveOcr: "off" | "sidecar";
   /** Attachments and library files together; attachments of notes in the trash are left out; `pending` also counts files in scope that have no row yet. */
@@ -29,7 +29,7 @@ export type FileTextStateDto =
   | { state: "done" }
   | { state: "failed"; reason: "too_large"; limitBytes: number }
   | { state: "failed"; reason: "too_large_before" | "encrypted" | "timeout" | "too_complex" | "unreadable" | "no_text" | "other" }
-  | { state: "partial"; reason: "pages" | "length" | "time" | "unrecognized"; readPages: number; pageCount: number | null; unrecognizedPages: number };
+  | { state: "partial"; reason: "pages" | "length" | "time" | "stopped" | "unrecognized"; readPages: number; pageCount: number | null; unrecognizedPages: number };
 
 export interface NoteFileTextStatesDto {
   files: Array<{ uploadId: string; textState: FileTextStateDto }>;

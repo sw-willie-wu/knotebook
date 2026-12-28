@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "@/components/management/SettingsTable";
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
-import { initialDraft, isSiteLimitKey, limitValueText, RECOMMENDED, recommendedValueText, SiteLimitRow } from "./SiteLimitRow";
+import { initialDraft, isSiteLimitKey, limitValueText, REAL_MAXIMUM_KEYS, RECOMMENDED, recommendedValueText, SiteLimitRow, type SiteLimitCap } from "./SiteLimitRow";
 import { effectiveWorkers, estimateParseMemoryMb, fromInput, toInput } from "./site-limit-format";
 import "@/i18n/management-strings";
 
@@ -86,10 +86,12 @@ export function SiteLimitsForm({
   keys,
   data,
   header,
+  caps,
 }: {
   keys: readonly SiteLimitKey[];
   data: SiteLimitsDto;
   header?: (draftOf: (item: SiteLimitItemDto) => string) => ReactNode;
+  caps?: Partial<Record<SiteLimitKey, SiteLimitCap>>;
 }) {
   const { t } = useTranslation();
   const update = useUpdateSiteLimits();
@@ -102,7 +104,7 @@ export function SiteLimitsForm({
   function validationMessage(key: SiteLimitKey, reason: "notInteger" | "range", draft: string): string {
     if (reason === "notInteger") return t("admin.limits.validation.notInteger");
     const def = SITE_LIMITS[key];
-    if (RECOMMENDED[key] !== undefined) {
+    if (RECOMMENDED[key] !== undefined && !REAL_MAXIMUM_KEYS.has(key)) {
       return Number(draft.trim()) > def.max
         ? t("admin.limits.recommended.tooLarge")
         : t("admin.limits.recommended.tooSmall", { min: recommendedValueText(t, key, def.min, false) });
@@ -172,6 +174,7 @@ export function SiteLimitsForm({
             draft={draftOf(item)}
             disabled={update.isPending}
             error={errors[item.key] ?? null}
+            cap={caps?.[item.key]}
             onDraft={(text) => {
               setDrafts((prev) => ({ ...prev, [item.key]: text }));
               setErrors((prev) => {

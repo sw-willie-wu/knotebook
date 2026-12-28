@@ -82,7 +82,7 @@ describe("site limits registry", () => {
     exportQueueMax: { type: "int", unit: "count", default: 20, min: 1, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportQueueWaitMs: { type: "int", unit: "ms", default: 45_000, min: 10_000, max: 86_400_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
     exportIdleMs: { type: "int", unit: "ms", default: 60_000, min: 10_000, max: 600_000, category: "bulkTransfer", input: { unit: "seconds", step: 1 } },
-    extractFileMaxBytes: { type: "int", unit: "bytes", default: 16_777_216, min: 1_048_576, max: 16_777_216, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
+    extractFileMaxMib: { type: "int", unit: "mib", default: 128, min: 1, max: 4_096, category: "attachmentExtraction", input: { unit: "mib", step: 1 } },
     extractMaxPages: { type: "int", unit: "count", default: 1_000, min: 10, max: 5_000, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 10_000, max: 3_600_000, category: "attachmentExtraction", input: { unit: "seconds", step: 1 } },

@@ -16,7 +16,7 @@ const URL_ = "/api/admin/extraction";
 const RERECOGNIZE_URL = "/api/admin/extraction/rerecognize";
 const ocrHealth = () => loadExample("health.ocr") as ExtractorHealth;
 const standardHealth = () => loadExample("health.standard") as ExtractorHealth;
-// Past the default extractTimeoutMs (600 s) plus the 60 s grace.
+// Past the default extractTimeoutMs (600 s), the 60 s grace and the 12.8 s for sending 128 MiB.
 const ABANDONED_SECONDS = 700;
 
 async function scene(opts: ExtractionSceneOptions = {}) {
@@ -103,7 +103,7 @@ describe("admin extraction API: status", () => {
     expect(body).toEqual({
       status: "connected",
       checkedAt: s.timers.now().toISOString(),
-      sidecar: { release: "0.22.0", extractorVersion: 1, flavor: "ocr", ocr: true, render: true, formats: ocrHealth().capabilities.formats },
+      sidecar: { release: "0.22.0", extractorVersion: 1, flavor: "ocr", ocr: true, render: true, formats: ocrHealth().capabilities.formats, maxBodyBytes: 4_294_967_296 },
       ocrMode: "sidecar",
       effectiveOcr: "sidecar",
       counts: { pending: 5, done: 1, partial: 1, failed: 1, unsupported: 1 },
@@ -234,13 +234,28 @@ describe("admin extraction API: recognise scanned pages again", () => {
     await s.service.health()!.checkNow();
     const withinGrace = await s.settled(s.note.id, SCANNED);
     const pastGrace = await s.settled(s.note.id, SCANNED);
-    // The default extractTimeoutMs is 600 s, so a claim is abandoned after 660 s.
+    // The default extractTimeoutMs is 600 s and the default size limit 128 MiB, so a claim is abandoned after 672.8 s.
     await s.claim(withinGrace, 630);
     await s.claim(pastGrace, 690);
     expect((await s.get()).rerecognize).toEqual({ eligible: 1, queued: 0 });
     expect((await s.rerecognize()).json()).toEqual({ queued: 1 });
     expect(await s.flagged(withinGrace)).toBe(false);
     expect(await s.flagged(pastGrace)).toBe(true);
+  });
+
+  it("a claim is given the time to send the largest file allowed, which the extractor's own limit can lower", async () => {
+    const s = await scene({ health: ocrHealth() });
+    await s.siteLimits.update(s.admin.id, { extractFileMaxMib: 4_096 });
+    await s.service.health()!.checkNow();
+    await s.claim(await s.settled(s.note.id, SCANNED), 1_040);
+    // 600 s + 60 s + 409.6 s for 4 GiB.
+    expect((await s.get()).rerecognize).toEqual({ eligible: 0, queued: 0 });
+    expect((await s.rerecognize()).json()).toEqual({ queued: 0 });
+    s.fake.health.limits.max_body_bytes = 16_777_216;
+    await s.service.health()!.checkNow();
+    expect((await s.get()).sidecar!.maxBodyBytes).toBe(16_777_216);
+    expect((await s.get()).rerecognize).toEqual({ eligible: 1, queued: 0 });
+    expect((await s.rerecognize()).json()).toEqual({ queued: 1 });
   });
 
   it("rerecognize returns 409 ocr_unavailable when OCR is off or the image has none, and queues nothing", async () => {

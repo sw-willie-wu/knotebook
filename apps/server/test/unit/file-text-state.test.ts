@@ -21,8 +21,8 @@ const failed = (errorCode: string | null, over: Partial<Extraction> = {}): Parti
 const PENDING = { state: "pending" } as const;
 const NO_TEXT = { state: "failed", reason: "no_text" } as const;
 const readPart = (
-  reason: "pages" | "length" | "time" | "unrecognized",
-  over: { pageCount?: number | null; unrecognizedPages?: number } = {},
+  reason: "pages" | "length" | "time" | "stopped" | "unrecognized",
+  over: { readPages?: number; pageCount?: number | null; unrecognizedPages?: number } = {},
 ): FileTextStateDto => ({ state: "partial", reason, readPages: 10, pageCount: 12, unrecognizedPages: 0, ...over });
 
 describe("textStateOf: waiting files", () => {
@@ -51,11 +51,14 @@ describe("textStateOf: settled files", () => {
     ["partial at the segment limit, a file with pages", file(partial({ truncatedReason: "max_segments" })), readPart("pages")],
     ["partial at the segment limit, a file without pages", file(partial({ truncatedReason: "max_segments", pageCount: null })), readPart("length", { pageCount: null })],
     ["partial at the text limit", file(partial({ truncatedReason: "max_chars" })), readPart("length")],
-    ["partial, no reason, no empty page", file(partial()), readPart("length")],
+    ["partial, no reason, all pages there and none empty", file(partial({ pageCount: 10 })), readPart("length", { pageCount: 10 })],
+    ["partial, no reason, a file without pages", file(partial({ pageCount: null })), readPart("length", { pageCount: null })],
+    ["partial, no reason, pages missing", file(partial({ segments: 40, pageCount: 60 })), readPart("stopped", { readPages: 40, pageCount: 60 })],
+    ["partial, no reason, pages missing and some empty", file(partial({ segments: 40, pageCount: 60, emptySegments: 3 })), readPart("stopped", { readPages: 40, pageCount: 60, unrecognizedPages: 3 })],
     ["partial at the time limit", file(partial({ truncatedReason: "time" })), readPart("time")],
     ["partial, with the code of a later failed retry", file(partial({ truncatedReason: "time", errorCode: "encrypted" })), readPart("time")],
-    ["partial, no reason, with empty pages", file(partial({ emptySegments: 3 })), readPart("unrecognized", { unrecognizedPages: 3 })],
-    ["partial, no reason, with empty pages and no text", file(partial({ emptySegments: 10, chars: 0 })), readPart("unrecognized", { unrecognizedPages: 10 })],
+    ["partial, no reason, with empty pages", file(partial({ pageCount: 10, emptySegments: 1 })), readPart("unrecognized", { pageCount: 10, unrecognizedPages: 1 })],
+    ["partial, no reason, with empty pages and no text", file(partial({ pageCount: 10, emptySegments: 10, chars: 0 })), readPart("unrecognized", { pageCount: 10, unrecognizedPages: 10 })],
     ["too large, one byte over the limit now", file(failed("too_large"), { size: LIMIT + 1 }), { state: "failed", reason: "too_large", limitBytes: LIMIT }],
     ["too large, exactly at the limit now", file(failed("too_large"), { size: LIMIT }), { state: "failed", reason: "too_large_before" }],
     ["encrypted", file(failed("encrypted")), { state: "failed", reason: "encrypted" }],

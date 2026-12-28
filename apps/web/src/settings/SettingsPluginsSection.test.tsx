@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ExtractionStatusDto, SiteLimitsDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { siteLimitsDto } from "@/test/site-limits-fixtures";
-import { EXTRACTION_NOT_CONFIGURED, extractionStatusDto } from "@/test/extraction-fixtures";
+import { EXTRACTION_NOT_CONFIGURED, extractionSidecar, extractionStatusDto } from "@/test/extraction-fixtures";
 import { docsPageUrl } from "./about-links";
 import { SettingsPluginsSection } from "./SettingsPluginsSection";
 
@@ -85,7 +85,7 @@ describe("SettingsPluginsSection (site admin plugins page)", () => {
       "Extraction progress",
       "Recognise scanned pages (OCR)",
       "Recognise scanned pages again",
-      "extractFileMaxBytes",
+      "extractFileMaxMib",
       "extractMaxPages",
       "extractTextMaxChars",
       "extractTimeoutMs",
@@ -108,6 +108,102 @@ describe("SettingsPluginsSection (site admin plugins page)", () => {
     for (const name of ["Most pages per file", "Most extracted text per file"]) {
       expect(row(name).queryByText(/\btimes?\b/)).not.toBeInTheDocument();
     }
+  });
+
+  describe("largest file to extract", () => {
+    const LABEL = "Largest file to extract";
+    const NOTE = /The extractor accepts files up to/;
+    const RISKS = [/^Disk space: the extractor keeps a copy/, /^Time: a scan with many pages/, /^Waiting: files are read one at a time/];
+    const MiB = 1024 * 1024;
+    const field = () => screen.getByLabelText(LABEL, { selector: "input" });
+    const type = (value: string) => fireEvent.change(field(), { target: { value } });
+    const status = (maxBodyBytes: number, o: Partial<ExtractionStatusDto> = {}) => extractionStatusDto({ sidecar: extractionSidecar({ maxBodyBytes }), ...o });
+    const saved = (value: number) => siteLimitsDto({ extractFileMaxMib: { value, source: "admin", stored: value } });
+
+    it("shows the default and the recommended range", async () => {
+      setup({ status: extractionStatusDto(), limits: siteLimitsDto() });
+      await limitsLoaded();
+      expect(row(LABEL).getByText("Default 128 MiB · Recommended 16 MiB–1 GiB")).toBeInTheDocument();
+      expect(row(LABEL).getByText("That is 128 MiB")).toBeInTheDocument();
+    });
+
+    it.each(["0", "4097"])("%s is refused with both ends of the range", async (draft) => {
+      const { patches } = setup({ status: extractionStatusDto(), limits: siteLimitsDto() });
+      await limitsLoaded();
+      type(draft);
+      fireEvent.click(card().getByRole("button", { name: "Save" }));
+      expect(await row(LABEL).findByRole("alert")).toHaveTextContent("Enter a whole number from 1 to 4096.");
+      await tick();
+      expect(patches()).toEqual([]);
+    });
+
+    it("the three risks show above 1 GiB, not at it", async () => {
+      setup({ status: extractionStatusDto(), limits: siteLimitsDto() });
+      await limitsLoaded();
+      type("1024");
+      expect(row(LABEL).queryAllByRole("listitem")).toHaveLength(0);
+      type("1025");
+      const texts = row(LABEL).getAllByRole("listitem").map((li) => li.textContent ?? "");
+      expect(texts).toHaveLength(RISKS.length);
+      RISKS.forEach((risk, index) => expect(texts[index]).toMatch(risk));
+    });
+
+    it("above the extractor's own limit a note names it and links to the guide; it follows typing", async () => {
+      setup({ status: status(248 * MiB), limits: siteLimitsDto() });
+      await limitsLoaded();
+      expect(card().queryByText(NOTE)).not.toBeInTheDocument();
+      type("248");
+      expect(card().queryByText(NOTE)).not.toBeInTheDocument();
+      expect(field()).not.toHaveAccessibleDescription(NOTE);
+      type("249");
+      expect(row(LABEL).getByText(NOTE)).toHaveTextContent(
+        "The extractor accepts files up to 248 MiB, so that is the limit in effect. To raise it, change the extractor's own settings. Setup guide",
+      );
+      expect(row(LABEL).getByRole("link", { name: "Setup guide" })).toHaveAttribute("href", docsPageUrl("self-hosting.md#larger-files"));
+      expect(field()).toHaveAccessibleDescription(NOTE);
+      expect(card().getAllByText(NOTE)).toHaveLength(1);
+      type("248");
+      expect(card().queryByText(NOTE)).not.toBeInTheDocument();
+    });
+
+    it("a saved value above the extractor's limit shows the note at once, also while the draft isn't a valid value or the extractor is unreachable", async () => {
+      setup({ status: status(248 * MiB, { status: "unreachable" }), limits: saved(249) });
+      await limitsLoaded();
+      expect(row(LABEL).getByText(NOTE)).toBeInTheDocument();
+      type("");
+      expect(row(LABEL).getByText(NOTE)).toBeInTheDocument();
+      type("100");
+      expect(row(LABEL).queryByText(NOTE)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [16.5 * MiB, "16 MiB"],
+      [2048 * MiB, "2 GiB"],
+      [512 * 1024, "512 KB"],
+    ])("an extractor limit of %d bytes is shown as %s", async (bytes, size) => {
+      setup({ status: status(bytes), limits: saved(4096) });
+      await limitsLoaded();
+      expect(row(LABEL).getByText(NOTE)).toHaveTextContent(`files up to ${size}, so`);
+    });
+
+    it("no note before the extractor has answered, nor when the status can't be loaded", async () => {
+      setup({ status: extractionStatusDto({ status: "unreachable", checkedAt: null, sidecar: null }), limits: saved(4096) });
+      await limitsLoaded();
+      expect(card().queryByText(NOTE)).not.toBeInTheDocument();
+      cleanup();
+      setup({ status: extractionStatusDto(), limits: saved(4096), statusGet: () => fail(500, "internal") });
+      await limitsLoaded();
+      expect(card().queryByText(NOTE)).not.toBeInTheDocument();
+    });
+
+    it("zh-TW: the note", async () => {
+      await i18n.changeLanguage("zh-TW");
+      setup({ status: status(248 * MiB), limits: saved(249) });
+      await screen.findByLabelText("每份檔案的頁數上限", { selector: "input" });
+      expect(row("抽取的檔案大小上限").getByText(/抽取工具最多只收/)).toHaveTextContent(
+        "抽取工具最多只收 248 MiB 的檔案，所以實際上限是這個大小。要調高，請修改抽取工具本身的設定。 設定說明",
+      );
+    });
   });
 
   it("the largest-file limit says it applies to files, not only attachments", async () => {
