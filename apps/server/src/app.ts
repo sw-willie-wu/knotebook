@@ -68,6 +68,8 @@ import { oidcPendingRoutes } from "./routes/oidc-pending.js";
 import { oidcLinkRoutes } from "./routes/oidc-link.js";
 import { mcpRoutes, type McpRouteDeps } from "./routes/mcp.js";
 import { aiChatRoutes } from "./routes/ai-chat.js";
+import { aiChatNoteRoutes } from "./routes/ai-chat-notes.js";
+import type { CreatingNotes } from "./ai/chat/notes/create.js";
 import { createRunningChatQuestions, withChatStop } from "./ai/chat/running.js";
 import type { McpTestHooks } from "./mcp/hooks.js";
 import { apiTokensRoutes } from "./routes/api-tokens.js";
@@ -854,6 +856,8 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       chatBeforeTakeTestHook: deps.chatBeforeTakeTestHook,
     })
   );
+  const creatingNotes: CreatingNotes = new Set();
+  void app.register(aiChatNoteRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit }, creating: creatingNotes }));
 
   // Export needs live docs and mounts, so only with collab and editing.
   if (deps.collab && editing) {
