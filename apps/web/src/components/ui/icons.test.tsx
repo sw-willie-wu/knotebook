@@ -29,6 +29,7 @@ import {
   ExternalLink,
   Funnel,
   FunnelOff,
+  Hand,
   ImageIcon,
   Sigma,
   KeyRound,
@@ -37,7 +38,9 @@ import {
   Plug,
   RotateCcw,
   Rows3,
+  Sliders,
   StarOff,
+  Zap,
 } from "./icons-extra";
 
 describe("icons", () => {
@@ -84,6 +87,9 @@ describe("icons", () => {
     ["library", Library],
     ["funnel", Funnel],
     ["funnel-off", FunnelOff],
+    ["hand", Hand],
+    ["zap", Zap],
+    ["sliders", Sliders],
   ] as const)("icon %s: carries data-icon, is aria-hidden by default and accepts className", (name, Icon) => {
     const { container } = render(<Icon className="h-4 w-4" />);
     const svg = container.querySelector("svg");

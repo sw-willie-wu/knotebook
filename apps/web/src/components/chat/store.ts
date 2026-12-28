@@ -6,6 +6,7 @@ import type {
   ChatEndCode,
   ChatMessageDto,
   ChatMessageStatus,
+  ChatNoteDto,
   ChatRecordStepDto,
   ChatStatusDto,
 } from "@knotebook/shared";
@@ -48,6 +49,8 @@ export interface ChatRun {
   end: ChatRunEnd | null;
   /** The stored assistant message that replaced the streamed one (refetch after a non-complete end or a stop). */
   stored: ChatMessageDto | null;
+  /** From the `end` event: the note this answer made or proposed, shown before the conversation is read again. */
+  note?: ChatNoteDto;
 }
 
 export interface ChatSendError {
