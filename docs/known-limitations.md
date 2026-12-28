@@ -2,7 +2,7 @@
 
 This is the complete reference: every known rough edge and deliberate trade-off, down to small details of layout, timing and individual endpoints, on one page per topic. If you are deciding whether to deploy Knotebook or trust it with your notes, read [Limitations worth knowing](./limitations.md) first; it collects the ones that matter for that and links to the pages here.
 
-Per-person rate figures in these pages for API and MCP reads and writes, note content reads and writes, searches, uploads and copies, AI actions, bulk downloads and bulk write-backs are the defaults; a site admin can lower each of them in Site admin → Site limits (see [Site limits](./self-hosting.md#site-limits)). The AI chat rate limit is a default too, and can also be raised there. The other rate limits are fixed.
+Per-person rate figures in these pages for API and MCP reads and writes, note content reads and writes, searches, uploads and copies, AI actions, bulk downloads and bulk write-backs are the defaults; a site admin can lower or raise each of them in Site admin → Site limits (see [Site limits](./self-hosting.md#site-limits)), the AI chat rate limit included. The other rate limits are fixed.
 
 Each section below names one page and lists the bold headings of its entries; follow a heading to the page that holds the entry.
 
@@ -701,7 +701,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [When the AI box's preview is taller than the box, a scrollbar can make its lines wrap differently than in the note.](./known-limitations/ai.md)
 - [In the AI box's preview, code blocks show no coloured bar for added, removed or changed blocks.](./known-limitations/ai.md)
 - [The AI box's instruction field grows with its text, up to four lines, in browsers that support CSS `field-sizing: content`.](./known-limitations/ai.md)
-- [AI quick-action requests are rate-limited to 30 per user per minute by default (a site admin can lower it), in-memory.](./known-limitations/ai.md)
+- [AI quick-action requests are rate-limited to 30 per user per minute by default (a site admin can change it), in-memory.](./known-limitations/ai.md)
 - [AI quick actions round-trip your note content through Markdown, which can lose fidelity.](./known-limitations/ai.md)
 - [Anthropic responses are capped at 4096 output tokens (`max_tokens`), with no error on truncation.](./known-limitations/ai.md)
 - [A saved AI action's name can be made only of invisible characters.](./known-limitations/ai.md)
