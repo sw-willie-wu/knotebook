@@ -780,6 +780,19 @@ test("a conversation limited to its references finds and reads only them, answer
 
 const questionForm = (page: Page) => page.locator("form").filter({ has: chatInput(page) });
 const scopeButton = (page: Page) => questionForm(page).getByRole("button", { name: /^Looking in: / });
+const modeButton = (page: Page) => questionForm(page).getByRole("button", { name: /^Writing notes: / });
+
+type WriteMode = "Ask" | "Automatic" | "Custom";
+
+async function chooseMode(page: Page, mode: WriteMode): Promise<void> {
+  const now = questionForm(page).getByRole("button", { name: `Writing notes: ${mode}`, exact: true });
+  if ((await now.count()) === 1) return;
+  await modeButton(page).click();
+  // Its name is the mode alone; the hint is its description.
+  await page.getByRole("menuitemradio", { name: mode, exact: true }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(now).toBeEnabled();
+}
 
 async function newConversation(page: Page, data: { note_id?: string } = {}): Promise<string> {
   const created = await page.request.post("/api/ai/chat/conversations", { data });
@@ -835,6 +848,7 @@ test("the question box and its buttons stay where they are while the conversatio
         const form = questionForm(page);
         await expect(chatInput(page)).toBeVisible({ timeout: 15_000 });
         await expect(scopeButton(page)).toBeDisabled();
+        await expect(modeButton(page)).toBeDisabled();
         const box = (await form.boundingBox())!;
         expect(box.height, "one row in a wide box, two in a narrow one").toBeCloseTo(where === "page" ? 50 : 84, 0);
 
@@ -873,6 +887,7 @@ test("the question box and its buttons stay where they are while the conversatio
         load();
         await expect(send).toBeEnabled();
         await expect(scopeButton(page)).toBeEnabled();
+        await expect(modeButton(page)).toBeEnabled();
         await expect(chatInput(page)).toHaveValue("a");
         await expect(chatRegion(page).getByRole("listitem")).toHaveCount(0);
         expect(await shapes(), "after loading").toHaveLength(1);
@@ -951,11 +966,12 @@ async function drawnBox(page: Page, reader: Page, scale: number) {
     },
     { png, drawn: parts.drawn, scale, clip },
   );
-  const [plus, funnel, send] = ink as [(typeof ink)[number], (typeof ink)[number], (typeof ink)[number]];
-  return { ...parts, plus, funnel, send };
+  type Ink = (typeof ink)[number];
+  const [plus, funnel, mode, send] = ink as [Ink, Ink, Ink, Ink];
+  return { ...parts, plus, funnel, mode, send };
 }
 
-test("the question box's icons are drawn at even distances and their tap areas touch without overlapping, in one row and in two, with Send and with Stop", async ({ browser }) => {
+test("the question box's icons are drawn at even distances and their tap areas touch without overlapping, in one row and in two, with Send and with Stop, in every mode for writing notes", async ({ browser }) => {
   test.setTimeout(180_000);
   const scale = 8;
   const { context, page } = await openAs(browser, alice, { viewport: DESKTOP, deviceScaleFactor: scale });
@@ -964,37 +980,52 @@ test("the question box's icons are drawn at even distances and their tap areas t
   await page.bringToFront();
   const near = (actual: number, expected: number, what: string) => expect(Math.abs(actual - expected), `${what}: ${actual}, not ${expected}`).toBeLessThanOrEqual(0.5);
 
-  const check = async (where: string, oneRow: boolean) => {
+  // The hand is drawn wider than the lightning and the sliders, inside an icon of the same size.
+  const modes: Record<WriteMode, { fromFunnel: number; toCircle: number }> = {
+    Ask: { fromFunnel: 16.3, toCircle: 16.6 },
+    Automatic: { fromFunnel: 16.9, toCircle: 17.3 },
+    Custom: { fromFunnel: 16.9, toCircle: 17.3 },
+  };
+
+  const check = async (surface: string, writeMode: WriteMode, oneRow: boolean) => {
+    const where = `${surface}, ${writeMode}`;
     const drawn = await drawnBox(page, reader, scale);
-    const { plus, funnel, send } = drawn;
+    const { plus, funnel, mode, send } = drawn;
     expect(drawn.sideBySide, where).toBe(oneRow);
     near(plus.left - drawn.edges.left, 18.3, `${where}: + from the box's left edge`);
     if (oneRow) near(drawn.textStart - plus.right, 15.3, `${where}: + to where the text starts`);
     else near(drawn.textStart - drawn.edges.left, 17, `${where}: where the text starts`);
-    near(send.left - funnel.right, 16.6, `${where}: funnel to the circle`);
+    near(mode.left - funnel.right, modes[writeMode].fromFunnel, `${where}: funnel to mode`);
+    near(send.left - mode.right, modes[writeMode].toCircle, `${where}: mode to the circle`);
     near(send.right - send.left, 36, `${where}: the circle`);
     near(drawn.edges.right - send.right, 7, `${where}: the circle to the box's right edge`);
-    for (const icon of [plus, funnel]) near(icon.middle, send.middle, `${where}: an icon's middle`);
+    for (const icon of [plus, funnel, mode]) near(icon.middle, send.middle, `${where}: an icon's middle`);
 
-    const [add, field, scope, last] = (await boxControls(questionForm(page))) as [BoxControl, BoxControl, BoxControl, BoxControl];
-    for (const button of [add, scope, last]) near(button.tap.bottom - button.tap.top, 44, `${where}: height of a tap area`);
+    const [add, field, scope, write, last] = (await boxControls(questionForm(page))) as [BoxControl, BoxControl, BoxControl, BoxControl, BoxControl];
+    for (const button of [add, scope, write, last]) near(button.tap.bottom - button.tap.top, 44, `${where}: height of a tap area`);
     near(add.right - add.left, 40, `${where}: +`);
     near(scope.right - scope.left, 40, `${where}: funnel`);
     near(last.tap.right - last.tap.left, 42, `${where}: Send's tap area`);
-    near(last.tap.left, scope.tap.right, `${where}: the funnel's tap area ends where Send's begins`);
+    near(write.right - write.left, 40, `${where}: mode`);
+    near(write.tap.left, scope.tap.right, `${where}: the funnel's tap area ends where the mode's begins`);
+    near(last.tap.left, write.tap.right, `${where}: the mode's tap area ends where Send's begins`);
     expect(add.tap.right, where).toBeLessThanOrEqual(scope.tap.left);
     if (oneRow) {
       near(field.left, add.tap.right, `${where}: the field begins where the tap area of + ends`);
       near(field.right, scope.tap.left, `${where}: the field ends where the funnel's tap area begins`);
     } else {
-      expect(field.bottom, where).toBeLessThanOrEqual(Math.min(add.top, scope.top, last.top) + 0.5);
+      expect(field.bottom, where).toBeLessThanOrEqual(Math.min(add.top, scope.top, write.top, last.top) + 0.5);
     }
   };
 
   try {
     await page.goto("/");
     await chatInput(page).fill("What is left to do?");
-    await check("home page", true);
+    for (const mode of ["Ask", "Automatic", "Custom"] as const) {
+      await chooseMode(page, mode);
+      await chatInput(page).focus();
+      await check("home page", mode, true);
+    }
 
     const questions = "**/api/ai/chat/questions";
     for (const where of ["page", "phone", "panel"] as const) {
@@ -1005,28 +1036,31 @@ test("the question box's icons are drawn at even distances and their tap areas t
         expect((await page.getByTestId("chat-panel").boundingBox())!.width).toBeCloseTo(320, 0);
       } else await page.goto(`/chat/${id}`);
       await expect(scopeButton(page)).toBeEnabled({ timeout: 15_000 });
-      await chatInput(page).fill("What is left to do?");
-      await check(`${where}, Send`, where === "page");
-      let answer!: () => void;
-      const held = new Promise<void>((resolve) => (answer = resolve));
-      await page.route(questions, async (route) => {
-        await held;
-        await route.abort().catch(() => undefined);
-      });
-      await chatInput(page).press("Enter");
-      // Stop has the focus now, and its ring would be measured as part of the circle.
-      await questionForm(page).getByRole("button", { name: "Stop", exact: true }).blur();
-      await check(`${where}, Stop`, where === "page");
-      answer();
-      await expect(questionForm(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();
-      await page.unroute(questions);
+      for (const mode of ["Ask", "Automatic", "Custom"] as const) {
+        await chooseMode(page, mode);
+        await chatInput(page).fill("What is left to do?");
+        await check(`${where}, Send`, mode, where === "page");
+        let answer!: () => void;
+        const held = new Promise<void>((resolve) => (answer = resolve));
+        await page.route(questions, async (route) => {
+          await held;
+          await route.abort().catch(() => undefined);
+        });
+        await chatInput(page).press("Enter");
+        // Stop has the focus now, and its ring would be measured as part of the circle.
+        await questionForm(page).getByRole("button", { name: "Stop", exact: true }).blur();
+        await check(`${where}, Stop`, mode, where === "page");
+        answer();
+        await expect(questionForm(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();
+        await page.unroute(questions);
+      }
     }
   } finally {
     await context.close();
   }
 });
 
-test("the circle behind + and the funnel is centred on the icon and shows only under the pointer and with keyboard focus, not while the menu is open", async ({ browser }) => {
+test("the circle behind +, the funnel and the mode is centred on the icon and shows only under the pointer and with keyboard focus, not while the menu is open", async ({ browser }) => {
   const { context, page } = await openAs(browser, alice, { viewport: DESKTOP });
   recordOffSite(context);
   try {
@@ -1034,6 +1068,7 @@ test("the circle behind + and the funnel is centred on the icon and shows only u
     // The open menu hides the rest of the page from assistive technology.
     const plus = page.getByRole("button", { name: "Add references", exact: true, includeHidden: true });
     const funnel = scopeButton(page);
+    const mode = page.getByRole("button", { name: /^Writing notes: /, includeHidden: true });
     await expect(funnel).toBeEnabled({ timeout: 15_000 });
     const circle = (button: Locator) =>
       button.evaluate((el) => {
@@ -1048,7 +1083,7 @@ test("the circle behind + and the funnel is centred on the icon and shows only u
         };
       });
     const centred = (shown: boolean) => ({ size: 28, shown, offX: 0, offY: 0 });
-    for (const button of [plus, funnel]) {
+    for (const button of [plus, funnel, mode]) {
       await page.mouse.move(0, 0);
       await chatInput(page).focus();
       await expect.poll(() => circle(button)).toEqual(centred(false));
@@ -1060,14 +1095,22 @@ test("the circle behind + and the funnel is centred on the icon and shows only u
     await page.keyboard.press("Tab");
     await expect(funnel).toBeFocused();
     await expect.poll(() => circle(funnel)).toEqual(centred(true));
+    await page.keyboard.press("Tab");
+    await expect(mode).toBeFocused();
+    await expect.poll(() => circle(mode)).toEqual(centred(true));
+    await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Shift+Tab");
     await expect(plus).toBeFocused();
     await expect.poll(() => circle(plus)).toEqual(centred(true));
 
-    await plus.click();
-    await expect(page.getByRole("menu")).toBeVisible();
-    await expect.poll(() => circle(plus)).toEqual(centred(false));
+    for (const button of [plus, mode]) {
+      await button.click();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await expect.poll(() => circle(button)).toEqual(centred(false));
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+    }
   } finally {
     await context.close();
   }
