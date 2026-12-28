@@ -71,6 +71,11 @@ afterEach(() => {
 });
 
 describe("ReferencesPanel content", () => {
+  it("a note's empty Files group says to its editors that files there belong to the space", async () => {
+    await renderPanel(dto([]));
+    expect(within(await screen.findByTestId("references-category-file")).getByText(i18n.t("references.emptyFilesHint"))).toBeInTheDocument();
+  });
+
   it("a waiting library file target expands a folded Files category and opens the file at its page", async () => {
     setCategoryCollapsed("file", true);
     setPendingFileTarget({ noteId: REF_NOTE, file: { item: "item-f1" }, kind: "page", number: 2 });

@@ -12,6 +12,7 @@ import type { ChatSendError } from "./store";
 import { useChatHolder } from "@/lib/chat-holder";
 import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type ComposerAddOwner } from "./ComposerAddMenu";
 import { runningName, runningSentence } from "./running-sentence";
+import { RunProgress } from "./RunProgress";
 import { ScopeNotice } from "./ScopeNotice";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
@@ -157,7 +158,15 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
     useAddLink: () => confirming(references.useAddLink(), onAdded),
   };
 
-  if (!status.available) return <p className="text-sm text-muted-foreground">{chatReasonText(status.reason, t)}</p>;
+  const aiNote = <p className="mt-1 truncate px-[18px] text-xs leading-4 text-muted-foreground">{t("chat.answer.label")}</p>;
+  if (!status.available) {
+    return (
+      <>
+        <p className="mt-4 text-sm text-muted-foreground">{chatReasonText(status.reason, t)}</p>
+        {aiNote}
+      </>
+    );
+  }
 
   const draft = snapshot.drafts[conversationId] ?? "";
   const length = draft.trim().length;
@@ -178,9 +187,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   };
   const hint = atLimit
     ? runningSentence(t, i18n.language, snapshot.runningIds.map((id) => nameOf(id)))
-    : running?.phase === "sending"
-      ? t("chat.input.sending")
-      : null;
+    : null;
   const errorText =
     error === undefined
       ? null
@@ -191,6 +198,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   return (
     <>
       {scope?.nothingToRead === true && <ScopeNotice onPickNotes={pickNotes} onUseAll={lookInAllNotes} />}
+      <RunProgress run={running} />
       <Composer
         value={draft}
         onChange={(value) => store.setDraft(conversationId, value)}
@@ -205,6 +213,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
         attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
         inputRef={inputRef}
       />
+      {aiNote}
       <ComposerAddHost control={add} multiple onFiles={uploads.enqueue} owner={addOwner} addedItemIds={addedItemIds} />
     </>
   );

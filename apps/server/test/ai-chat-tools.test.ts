@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ChatToolDisplay } from "@knotebook/shared";
 import { createChatToolExecutor } from "../src/ai/chat/executor.js";
@@ -27,7 +27,7 @@ import type { McpRouteDeps } from "../src/routes/mcp.js";
 import { seedUpload } from "./copy-helpers.js";
 import { getContent, seedTokenForUser } from "./editing-helpers.js";
 import { PDF, insertLibraryFile, seedExtraction, seedItemExtraction } from "./extraction-helpers.js";
-import { seedGroup, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
+import { seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 import { buildCollabTestApp, freshLimiters, testConfig, testEditingRuntime } from "./helpers.js";
 import { startFakeExtractor } from "./helpers/fake-extractor.js";
 import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
@@ -51,7 +51,7 @@ const FOUR_SECTIONS: Blk[] = [
 ];
 const SECTION_IDS = ["_top", ...H];
 
-async function scene(opts: { contentReadLimit?: number; extractor?: boolean } = {}) {
+async function scene(opts: { contentReadLimit?: number; extractor?: boolean; limits?: Partial<ChatToolLimits> } = {}) {
   const contentRead = new FixedWindowLimiter({ limit: opts.contentReadLimit ?? 1_000, windowMs: 60_000 });
   const consume = vi.spyOn(contentRead, "consume");
   // The site-adjustable limiters aren't in freshLimiters; built here so the app and the chat context hold the same instances.
@@ -84,7 +84,7 @@ async function scene(opts: { contentReadLimit?: number; extractor?: boolean } = 
   const [blank] = await ctx.db.insert(aiConversations).values({ userId: asker.id }).returning({ id: aiConversations.id });
   const as = (u: SeededUser, conversationId = blank!.id) => {
     const mcp = buildMcpToolCtx(ctx.app, deps, publicUrlIssuer(config.publicUrl), { log: ctx.app.log, userId: u.id, userHandle: u.handle, tokenId: null, authKind: "session", tokenScope: null });
-    const exec = createChatToolExecutor({ ctx: mcp, limits: LIMITS, hasExtractor: opts.extractor === true, conversationId, scope: null });
+    const exec = createChatToolExecutor({ ctx: mcp, limits: { ...LIMITS, ...opts.limits }, hasExtractor: opts.extractor === true, conversationId, scope: null });
     const run = (name: string, args: unknown, signal: AbortSignal = new AbortController().signal) => exec.run(name, args, BUDGET, signal);
     return { mcp, exec, run };
   };
@@ -414,6 +414,81 @@ describe("library files", () => {
     const short = { chars: 50, calls: 24 };
     expect(await exec.run("read_note_attachment", { space_item_id: s.p }, short, new AbortController().signal)).toEqual({ kind: "budget_exhausted" });
     expect(await exec.run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f }, short, new AbortController().signal)).toEqual({ kind: "budget_exhausted" });
+  });
+});
+
+describe("a note list cut to fit", () => {
+  const TITLES = ["季度規劃會議紀錄與後續追蹤事項".repeat(20), 'A "quoted" title '.repeat(20), "Short"];
+  type Page = { notes: Array<{ id: string }>; nextCursor: string | null; pageCutShort?: true };
+  const page = (o: ChatToolOutcome) => JSON.parse(ok(o).content) as Page;
+
+  async function longList(count: number, limits: Partial<ChatToolLimits>) {
+    const s = await scene({ limits });
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const n = await seedNote(s.ctx.db, { ownerId: s.asker.id }, { title: `${i} ${TITLES[i % TITLES.length]}` });
+      // Three timestamps for all the notes, and inside each group microseconds that the sort key drops.
+      const at = `2026-01-0${1 + (i % 3)}T00:00:00.123${String(i).padStart(3, "0")}Z`;
+      await s.ctx.db.update(notes).set({ updatedAt: sql`${at}::timestamptz` }).where(eq(notes.id, n.id));
+      ids.push(n.id);
+    }
+    const signal = new AbortController().signal;
+    const { exec, mcp } = s.as(s.asker);
+    return { ids, mcp, list: (args: Record<string, unknown>, chars = BUDGET.chars) => exec.run("list_notes", args, { ...BUDGET, chars }, signal) };
+  }
+
+  it.each([
+    ["characters per list", 8_000, 30, undefined],
+    ["characters left for the question", 200_000, 50, 3_000],
+    ["a limit that ends some pages first", 8_000, 18, undefined],
+  ])("following nextCursor gives every note once, in the order of the uncut list (%s)", async (_n, listChars, listNotesLimit, chars) => {
+    const { ids, mcp, list } = await longList(45, { listChars, listNotesLimit });
+    const expected = (structured(await listNotes({ limit: 100 }, mcp)) as unknown as Page).notes.map(n => n.id);
+    expect([...expected].sort()).toEqual([...ids].sort());
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let cuts = 0;
+    do {
+      const content = ok(await list(cursor === null ? {} : { cursor }, chars)).content;
+      expect(content.length).toBeLessThanOrEqual(chars ?? listChars);
+      const p = JSON.parse(content) as Page;
+      expect(p.notes.length).toBeGreaterThan(0);
+      if (p.pageCutShort) {
+        cuts += 1;
+        expect(p.nextCursor).not.toBeNull();
+        expect(p.notes.length).toBeLessThan(listNotesLimit);
+      }
+      seen.push(...p.notes.map(n => n.id));
+      cursor = p.nextCursor;
+    } while (cursor !== null && seen.length <= ids.length);
+    expect(seen).toEqual(expected);
+    expect(cuts).toBeGreaterThan(0);
+  });
+
+  it("at every size it is cut to, a page fits or not even one note does, also with ignored arguments in the result", async () => {
+    const { list } = await longList(6, { listNotesLimit: 30 });
+    const ignored = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`${i}${"x".repeat(39)}`, 1]));
+    for (const args of [{}, ignored]) {
+      let kept = 0;
+      for (let chars = 200; chars <= 3_500; chars += 23) {
+        const r = await list(args, chars);
+        if (kept === 0 && r.kind === "budget_exhausted") continue;
+        expect(ok(r).content.length, String(chars)).toBeLessThanOrEqual(chars);
+        const n = page(r).notes.length;
+        expect(n, String(chars)).toBeGreaterThanOrEqual(kept);
+        kept = n;
+      }
+      expect(kept).toBeGreaterThan(3);
+    }
+    expect(await list({}, 200)).toEqual({ kind: "budget_exhausted" });
+  });
+
+  it("the MCP tool itself isn't cut at the chat's size", async () => {
+    const { mcp } = await longList(45, {});
+    const p = structured(await listNotes({}, mcp));
+    expect(p.notes).toHaveLength(45);
+    expect(p).not.toHaveProperty("pageCutShort");
+    expect(p.nextCursor).toBeNull();
   });
 });
 

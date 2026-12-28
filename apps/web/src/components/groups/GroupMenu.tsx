@@ -15,7 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { EllipsisVertical, Library, LogOut, Pencil, Trash, Users } from "@/components/ui/icons";
+import { EllipsisVertical, LayoutList, LogOut, Pencil, Trash, Users } from "@/components/ui/icons";
 import { hoverReveal } from "@/components/ui/reveal";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
@@ -122,7 +122,7 @@ export function GroupMenu({ group, size = "default", indexPath }: { group: Group
                 navigate(indexPath);
               }}
             >
-              <Library aria-hidden="true" className="mr-2 h-4 w-4" />
+              <LayoutList aria-hidden="true" className="mr-2 h-4 w-4" />
               {t("groups.menu.openIndex")}
             </DropdownMenuItem>
           )}

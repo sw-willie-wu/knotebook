@@ -16,7 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Check, EllipsisVertical, FilePlus, FolderPlus, Library, Pencil, Trash } from "@/components/ui/icons";
+import { Check, EllipsisVertical, FilePlus, FolderPlus, LayoutList, Pencil, Trash } from "@/components/ui/icons";
 import { hoverReveal } from "@/components/ui/reveal";
 import { cn } from "@/lib/utils";
 import { setFolderSort, useFolderSort, type FolderSort } from "./folder-sort";
@@ -185,7 +185,7 @@ export function FolderMenu({
           />
         )}
         {indexPath !== undefined && (
-          <MenuAction icon={Library} label={t("folders.menu.openIndex")} blockedReason={null} onRun={() => run(() => navigate(indexPath))} />
+          <MenuAction icon={LayoutList} label={t("folders.menu.openIndex")} blockedReason={null} onRun={() => run(() => navigate(indexPath))} />
         )}
         {(showNewNote || showManage || indexPath !== undefined) && <DropdownMenuSeparator />}
         <DropdownMenuLabel id={sortLabelId} className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">

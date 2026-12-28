@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type {
+  ChatActivityState,
   ChatConversationDto,
   ChatConversationSummaryDto,
   ChatEndCode,
@@ -25,6 +26,12 @@ export interface ChatRunEnd {
   messageId: string | null;
 }
 
+/** `at` is when it was last heard of, on the `performance.now()` clock. */
+export interface ChatRunActivity {
+  state: ChatActivityState | "writing";
+  at: number;
+}
+
 export interface ChatRun {
   conversationId: string;
   question: string;
@@ -35,6 +42,12 @@ export interface ChatRun {
   userMessageId: string | null;
   steps: ChatRunStep[];
   phase: "sending" | "streaming" | "done";
+  /** On the `performance.now()` clock. */
+  startedAt: number;
+  /** Null until the server has sent its first request to the model. */
+  activity: ChatRunActivity | null;
+  /** The server sends activity events, so their absence means something. */
+  reportsActivity?: true;
   /** From the `end` event, or { status: "stopped", code: "aborted" } set locally on Stop or on a stream closed without `end`. */
   end: ChatRunEnd | null;
   /** The stored assistant message that replaced the streamed one (refetch after a non-complete end or a stop). */
@@ -297,11 +310,11 @@ export function createChatStore(o: {
     commit({ ...snapshot, runs, ...running });
   }
 
-  function patchStep(ref: RunRef, step: number, change: (s: ChatRunStep) => ChatRunStep): void {
+  function patchStep(ref: RunRef, step: number, change: (s: ChatRunStep) => ChatRunStep, more: Partial<ChatRun> = {}): void {
     const steps = ref.run.steps;
     const i = steps.findIndex((s) => s.step === step);
     const next = i >= 0 ? steps.map((s, k) => (k === i ? change(s) : s)) : [...steps, change({ step, text: "", tools: [] })];
-    update(ref, { steps: next });
+    update(ref, { ...more, steps: next });
   }
 
   /** Resolves early, without error, when the signal aborts; callers check `signal.aborted` after. */
@@ -412,9 +425,12 @@ export function createChatStore(o: {
         return;
       case "delta": {
         const { text } = event.data;
-        patchStep(ref, event.data.step, (s) => ({ ...s, text: s.text + text }));
+        patchStep(ref, event.data.step, (s) => ({ ...s, text: s.text + text }), { activity: { state: "writing", at: performance.now() } });
         return;
       }
+      case "activity":
+        update(ref, { activity: { state: event.data.state, at: performance.now() }, reportsActivity: true });
+        return;
       case "tool": {
         const { display } = event.data;
         if (display.kind === "no_references") update(ref, { withoutReferences: true });
@@ -558,7 +574,7 @@ export function createChatStore(o: {
       withdrawn.get(conversationId)?.abort();
       withdrawn.delete(conversationId);
       const referencesOnly = shownReferencesOnly(conversationId);
-      const run: ChatRun = { conversationId, question, referencesOnly, userMessageId: null, steps: [], phase: "sending", end: null, stored: null };
+      const run: ChatRun = { conversationId, question, referencesOnly, userMessageId: null, steps: [], phase: "sending", startedAt: performance.now(), activity: null, end: null, stored: null };
       commit({
         ...snapshot,
         runningById: { ...snapshot.runningById, [conversationId]: run },

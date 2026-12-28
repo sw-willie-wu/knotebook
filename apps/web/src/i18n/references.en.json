@@ -22,6 +22,7 @@
     "openInNewTab": "Open in new tab",
     "remove": "Remove reference (does not delete)",
     "emptyCategory": "Nothing referenced yet",
+    "emptyFilesHint": "Files here belong to the space, and several notes can share them. A file only this note needs can go straight into its text.",
     "noReferences": "This note has no references",
     "inaccessibleNote": "Note you can't access",
     "inaccessibleFile": "Item you can't access",

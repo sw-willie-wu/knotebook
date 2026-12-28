@@ -9,16 +9,18 @@ import { BackToListButton } from "@/components/BackToListButton";
 import { useFocusCornerBubble } from "@/components/corner-stack-state";
 import { LazyRouteLoading } from "@/components/ErrorBoundary";
 import { NarrowTopBar } from "@/components/NarrowTopBar";
+import { NoteWidthMenuItems } from "@/components/NoteWidthMenuItems";
+import { NoteWidthToggle } from "@/components/NoteWidthToggle";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cardSurface } from "@/components/ui/card";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
-import { BookMarked } from "@/components/ui/icon-book-marked";
-import { EllipsisVertical, Trash } from "@/components/ui/icons";
+import { EllipsisVertical, Library, Trash } from "@/components/ui/icons";
 import { useNoteHeaderHeight } from "@/components/versions/floating-panel";
 import { useVersionsPanelWidth } from "@/components/versions/versions-panel-width";
 import { useChatHolder } from "@/lib/chat-holder";
 import { chatPath } from "@/lib/chat-path";
+import { useIsPhone } from "@/lib/layout-tiers";
 import { ReferencesProvider } from "@/lib/references-context";
 import { useSidebarTabActions } from "@/lib/sidebar-tab";
 import { cn } from "@/lib/utils";
@@ -111,6 +113,8 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
   const { deleteConversation, isPending: deletePending } = useDeleteConversation();
   const [deleteFor, setDeleteFor] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [widthExpanded, setWidthExpanded] = useState(false);
+  const phone = useIsPhone();
   // The sheet and the dialog take focus themselves as the menu closes.
   const handOffFocusRef = useRef(false);
 
@@ -140,7 +144,7 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
         >
           {/* The observer reports the content box, so the measured wrapper has no padding or border. */}
           <div ref={headerRef} className="shrink-0">
-          <header className="flex items-center gap-3 border-b border-border px-5 py-3 max-sm:gap-2 max-sm:px-3 max-sm:pt-[calc(0.75rem+env(safe-area-inset-top))]">
+          <header className="@container flex items-center gap-3 border-b border-border px-5 py-3 max-sm:gap-2 max-sm:px-3 max-sm:pt-[calc(0.75rem+env(safe-area-inset-top))]">
             <BackToListButton />
             <SidebarDrawerButton />
             {content.data === undefined ? (
@@ -151,7 +155,15 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
             {content.data !== undefined && scope.referencesOnly !== undefined && (
               <ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} className={cn("shrink-0", HEADER_ICON_HIT)} />
             )}
-            <DropdownMenu phoneSheet open={menuOpen} onOpenChange={setMenuOpen}>
+            {content.data !== undefined && <NoteWidthToggle conversationId={id} />}
+            <DropdownMenu
+              phoneSheet
+              open={menuOpen}
+              onOpenChange={(open) => {
+                setMenuOpen(open);
+                setWidthExpanded(false);
+              }}
+            >
               <DropdownMenuTrigger asChild>
                 <Button ref={menuButtonRef} type="button" variant="ghost" size="icon" aria-label={t("note.menu.label")} className={cn("shrink-0", HEADER_ICON_HIT)}>
                   <EllipsisVertical className="h-4 w-4" />
@@ -160,12 +172,26 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
               <DropdownMenuContent
                 align="end"
                 sheetTitle={title}
+                onEscapeKeyDown={(event) => {
+                  if (!widthExpanded) return;
+                  event.preventDefault();
+                  setWidthExpanded(false);
+                }}
                 onCloseAutoFocus={(event) => {
                   if (!handOffFocusRef.current) return;
                   handOffFocusRef.current = false;
                   event.preventDefault();
                 }}
               >
+                {/* Not on phones, where the column always has the full width. */}
+                {content.data !== undefined && !phone && (
+                  <NoteWidthMenuItems
+                    conversationId={id}
+                    expanded={widthExpanded}
+                    onExpandedChange={setWidthExpanded}
+                    onModeChange={() => setMenuOpen(false)}
+                  />
+                )}
                 <DropdownMenuItem
                   onSelect={(event) => {
                     event.preventDefault();
@@ -177,7 +203,7 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
                     else references.open();
                   }}
                 >
-                  <BookMarked className="mr-2 h-4 w-4" />
+                  <Library className="mr-2 h-4 w-4" />
                   {referenceList.data === undefined
                     ? t("chat.page.referencesToggleLoading")
                     : t("chat.page.referencesToggle", { count: referenceList.data.length })}

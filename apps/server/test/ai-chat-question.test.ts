@@ -322,8 +322,10 @@ describe("a question", () => {
     expect(res.headers["content-type"]).toBe("text/event-stream");
     expect(res.headers["x-accel-buffering"]).toBe("no");
     expect(events[0]!.event).toBe("conversation");
-    expect(events.slice(1, -1).every(e => e.event === "delta")).toBe(true);
-    expect(events.slice(1, -1).map(e => e.data.text).join("")).toBe("<img src=x onerror=1> **b** \u0000z");
+    expect(events[1]).toEqual({ event: "activity", data: { state: "waiting" } });
+    const middle = events.slice(1, -1).filter(e => e.event !== "activity");
+    expect(middle.every(e => e.event === "delta")).toBe(true);
+    expect(middle.map(e => e.data.text).join("")).toBe("<img src=x onerror=1> **b** \u0000z");
     const { user, answer, end } = await s.saved(conv, events);
     expect(end).toEqual({ messageId: answer.id, status: "complete" });
     expect(events[0]!.data).toEqual({ id: conv, title: "What is in my notes?", userMessageId: user.id });
