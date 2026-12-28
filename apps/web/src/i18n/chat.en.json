@@ -96,6 +96,8 @@
       "reading_unavailable": "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin."
     },
     "step": {
+      "record_one": "Looked things up {{count}} time",
+      "record_other": "Looked things up {{count}} times",
       "conversationReferences": "Read this conversation's references: {{parts}}.",
       "references": "Read the references of ‹{{title}}›: {{parts}}.",
       "referencesNone": "Read the references of ‹{{title}}›: none.",

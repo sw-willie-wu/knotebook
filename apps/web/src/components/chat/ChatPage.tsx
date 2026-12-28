@@ -153,7 +153,7 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
               <ConversationTitleInput key={id} userId={userId} conversationId={id} title={content.data.title} />
             )}
             {content.data !== undefined && scope.referencesOnly !== undefined && (
-              <ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} className={cn("shrink-0", HEADER_ICON_HIT)} />
+              <ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} className={cn("shrink-0 text-brand hover:text-brand", HEADER_ICON_HIT)} />
             )}
             {content.data !== undefined && <NoteWidthToggle conversationId={id} />}
             <DropdownMenu

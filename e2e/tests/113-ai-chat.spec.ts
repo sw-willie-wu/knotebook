@@ -102,6 +102,16 @@ async function ask(page: Page, question: string): Promise<void> {
   await input.press("Enter");
 }
 
+/** Opens the record of what was read for the newest answer. */
+async function openRecord(chat: Locator, name: string): Promise<Locator> {
+  const button = chat.getByRole("button", { name: /^Looked things up/ }).last();
+  await expect(button).toHaveAccessibleName(name);
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  return chat.page().locator(`[id="${await button.getAttribute("aria-controls")}"]`);
+}
+
 async function searchHit(page: Page, q: string, noteId: string): Promise<{ sectionId: string; heading: string } | null> {
   let found: { sectionId: string; heading: string } | null = null;
   await expect
@@ -234,7 +244,6 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
 
   await ask(page, FIRST_QUESTION);
   const chat = chatRegion(page);
-  await expect(chat.getByRole("log").last()).toContainText(`Searched “${KEYWORD}” — 1 note`);
   await expect(chat).toContainText("More at [the guide](https://example.invalid/guide).");
   await expect(page.getByText("AI-generated; may contain mistakes", { exact: true })).toBeVisible();
   const links = chat.locator("a");
@@ -254,6 +263,10 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
   const [outerBox, nestedBox] = [await outerList.boundingBox(), await nestedList.boundingBox()];
   expect(nestedBox!.x).toBeGreaterThan(outerBox!.x);
   await expect(chat).not.toContainText("**");
+  await expect(chat.getByRole("log").last()).toHaveText("Answer complete");
+  await expect(chat.getByText(`Searched “${KEYWORD}” — 1 note`, { exact: true })).toHaveCount(0);
+  const record = await openRecord(chat, "Looked things up 1 time");
+  await expect(record).toHaveText(`Searched “${KEYWORD}” — 1 note`);
   await expect(chat).not.toContainText(REASONING_MARKER);
 });
 
@@ -286,12 +299,13 @@ test("a note from a group added to the conversation's references is read next; i
 
   await ask(page, "E2E-REFS");
   const chat = chatRegion(page);
-  const steps = chat.getByRole("log").last();
-  await expect(steps).toContainText("Read this conversation's references: 1 note.");
-  await expect(steps).toContainText(`Read the outline of ‹${REF_TITLE}›`);
   const source = chat.getByRole("link", { name: "Target section", exact: true });
   await expect(source).toHaveAttribute("href", new RegExp(`^/notes/${refNote.id}#b-[A-Za-z0-9_-]+$`));
   await expect(chat.getByRole("link", { name: REF_TITLE, exact: true })).toHaveAttribute("href", `/notes/${refNote.id}`);
+  const record = await openRecord(chat, "Looked things up 2 times");
+  await expect(record.locator("li")).toHaveText(["Read this conversation's references: 1 note.", `Read the outline of ‹${REF_TITLE}›`]);
+  const textSize = (el: Element) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight];
+  const answerSize = await source.evaluate(textSize);
   const sectionId = (await source.getAttribute("href"))!.split("#b-")[1]!;
 
   await source.click();
@@ -300,6 +314,7 @@ test("a note from a group added to the conversation's references is read next; i
   await expect(target).toContainText("Target section");
   await expect(target).toBeInViewport();
   await expect(editorLocator(page).getByText("Intro", { exact: true })).not.toBeInViewport();
+  expect(answerSize).toEqual(await editorLocator(page).getByText("The plan ends here.", { exact: true }).evaluate(textSize));
 
   await page.goBack();
   await expect(chatInput(page)).toBeVisible();
@@ -673,13 +688,13 @@ test("a conversation limited to its references finds and reads only them, answer
     await ask(page, FIRST_QUESTION);
     await expect(copyButtons).toHaveCount(2);
     await expect(chat.getByText("No note matched.", { exact: true })).toHaveCount(2);
-    await expect(chat.getByRole("log").last()).toContainText(`Searched “${KEYWORD}” — 0 notes`);
+    await expect(await openRecord(chat, "Looked things up 2 times")).toContainText(`Searched “${KEYWORD}” — 0 notes`);
     await expect(withoutReferences).toHaveCount(1);
 
     await ask(page, `E2E-READ ${searchNote.id}`);
     await expect(copyButtons).toHaveCount(3);
     await expect(chat.getByText("Not read: out_of_scope", { exact: true })).toBeVisible();
-    await expect(chat.getByRole("log").last()).toContainText(OUT_OF_SCOPE_STEP);
+    await expect(await openRecord(chat, "Looked things up 2 times")).toContainText(OUT_OF_SCOPE_STEP);
     await expect(chat).not.toContainText(SEARCH_TITLE);
 
     await ask(page, `E2E-READ ${refNote.id}`);

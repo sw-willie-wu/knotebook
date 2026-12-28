@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
@@ -165,9 +166,44 @@ async function ask(text: string) {
 }
 
 const logRows = (log: HTMLElement) => within(log).queryAllByRole("listitem").map((li) => li.textContent);
+const record = () => screen.queryByRole("button", { name: /^Looked things up/ });
+/** Opens the closed record and gives its rows. */
+function recordRows(): (string | null)[] {
+  const button = record()!;
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(button);
+  return [...document.getElementById(button.getAttribute("aria-controls")!)!.children].map((li) => li.textContent);
+}
 
 describe("ConversationView: the steps of a running question", () => {
-  it("one row per tool event in a polite log; the streaming answer is outside every live region", async () => {
+  it("a read is only read out, not drawn in the conversation, until the answer starts", async () => {
+    const v = setup();
+    await ask("What changed?");
+    await v.emit(conversationEvent(), tool(0, LIST), tool(1, SEARCH));
+    expect(record()).toBeNull();
+    expect(screen.getByText(LIST_ROW).closest('[role="log"]')).toHaveClass("sr-only");
+    await v.emit(delta(2, "The answer"));
+    expect(record()).toHaveAccessibleName("Looked things up 2 times");
+    expect(record()!.compareDocumentPosition(screen.getByText("The answer")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recordRows()).toEqual([LIST_ROW, SEARCH_ROW]);
+  });
+
+  it("a record the person opened stays open through more reads, the end and the stored answer", async () => {
+    const v = setup();
+    await ask("What changed?");
+    await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Let me look."));
+    expect(recordRows()).toEqual([LIST_ROW]);
+    const button = record();
+    await v.emit(tool(1, SEARCH), delta(2, "Final answer."));
+    server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "Final answer.")]);
+    await v.emit(endEvent("complete"));
+    await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.conversation(USER, CID))).toEqual(server));
+    expect(record()).toBe(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button).toHaveAccessibleName("Looked things up 2 times");
+  });
+
+  it("one line per tool event in a polite log; the streaming answer is outside every live region", async () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), tool(0, LIST), delta(1, "The answer so far"));
@@ -175,7 +211,7 @@ describe("ConversationView: the steps of a running question", () => {
     expect(log).toHaveAttribute("aria-live", "polite");
     expect(logRows(log)).toEqual([LIST_ROW]);
     await v.emit(tool(1, SEARCH), delta(2, "Streaming text"));
-    expect(logRows(log)).toEqual([LIST_ROW, SEARCH_ROW, "The answer so far"]);
+    expect(logRows(log)).toEqual([LIST_ROW, SEARCH_ROW]);
     const answer = screen.getByText("Streaming text");
     expect(answer.closest(LIVE)).toBeNull();
     expect(log.textContent).not.toContain("Streaming text");
@@ -203,19 +239,21 @@ describe("ConversationView: the steps of a running question", () => {
 });
 
 describe("ConversationView: grey text and the answer", () => {
-  it("text streamed in a step turns grey once that step calls a tool; the answer is only the last step", async () => {
+  it("text streamed in a step moves into the record once that step calls a tool; the answer is only the last step", async () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), delta(1, "Let me check."));
     expect(screen.getByText("Let me check.").closest(LIVE)).toBeNull();
     await v.emit(tool(1, SEARCH));
+    expect(screen.queryByText("Let me check.")).toBeNull();
+    expect(recordRows()).toEqual(["Let me check.", SEARCH_ROW]);
     const grey = screen.getByText("Let me check.");
     expect(grey).toHaveClass("text-muted-foreground");
-    expect(grey.closest('[role="log"]')).not.toBeNull();
-    expect(grey.closest("[aria-live]")).toHaveAttribute("aria-live", "off");
+    expect(grey.closest(LIVE)).toBeNull();
     await v.emit(delta(2, "Final answer."));
     const answer = screen.getByText("Final answer.");
-    expect(answer.closest('[role="log"]')).toBeNull();
+    expect(answer.closest(LIVE)).toBeNull();
+    expect(answer).not.toHaveClass("text-muted-foreground");
     expect(screen.getAllByText(/Let me check\.|Final answer\./)).toHaveLength(2);
   });
 
@@ -225,8 +263,8 @@ describe("ConversationView: grey text and the answer", () => {
     await v.emit(conversationEvent(), delta(1, "Half a thought"));
     server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "", "stopped", "aborted")]);
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(screen.getByText("Half a thought").closest('[role="log"]')).not.toBeNull());
-    expect(screen.getByText("Half a thought")).toHaveClass("text-muted-foreground");
+    await waitFor(() => expect(screen.getByText("Half a thought")).toHaveClass("text-muted-foreground"));
+    expect(record()).toBeNull();
     expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
     expect(screen.getAllByText("What changed?")).toHaveLength(1);
   });
@@ -259,7 +297,7 @@ describe("ConversationView: how a question ends", () => {
     expect(await screen.findByRole("link", { name: "Roadmap" })).toHaveAttribute("href", `/notes/${NOTE}`);
     expect(screen.getByText("Read for this answer")).toBeInTheDocument();
     expect(screen.getByText(/This question took too many steps/)).toBeInTheDocument();
-    expect(logRows(screen.getByRole("log"))).toEqual([LIST_ROW, SEARCH_ROW]);
+    expect(recordRows()).toEqual([LIST_ROW, SEARCH_ROW]);
   });
 });
 
@@ -387,7 +425,7 @@ describe("ConversationView: questions asked here line up with the stored message
     await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.conversation(USER, CID))).toEqual(server));
     expect(screen.getAllByText("Final answer.")).toHaveLength(1);
     expect(screen.getAllByText("What changed?")).toHaveLength(1);
-    expect(logRows(screen.getByRole("log"))).toEqual([LIST_ROW]);
+    expect(recordRows()).toEqual([LIST_ROW]);
   });
 
   it("after a stop, the stored message replaces the streamed one: steps stay and the answer shows once", async () => {
@@ -398,7 +436,7 @@ describe("ConversationView: questions asked here line up with the stored message
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(v.fetchOne).toHaveBeenCalled());
     await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.conversation(USER, CID))).toEqual(server));
-    expect(logRows(screen.getByRole("log"))).toEqual([SEARCH_ROW]);
+    expect(recordRows()).toEqual([SEARCH_ROW]);
     expect(screen.getAllByText("Part")).toHaveLength(1);
     expect(screen.getAllByText("What changed?")).toHaveLength(1);
     expect(screen.getAllByText("Stopped").length).toBeGreaterThan(0);
@@ -455,6 +493,31 @@ describe("ConversationView: questions asked here line up with the stored message
 });
 
 describe("ConversationView: scrolling", () => {
+  it("a new width is not the person scrolling: the list goes on following the answer", async () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} unobserve() {} disconnect() {} });
+    const v = setup();
+    const list = screen.getByRole("region", { name: "Chat" });
+    const sizes = { width: 900, height: 1000 };
+    let top = 0;
+    Object.defineProperty(list, "clientWidth", { configurable: true, get: () => sizes.width });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 200 });
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => sizes.height });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (n: number) => { top = Math.min(n, sizes.height - 200); } });
+    await ask("What changed?");
+    act(() => observers.forEach((cb) => cb()));
+    await v.emit(conversationEvent(), delta(1, "Part"));
+    expect(top).toBe(800);
+    // The text wraps into more lines, and the browser moves the list and reports it before the observer runs.
+    sizes.width = 500;
+    sizes.height = 1600;
+    top = 900;
+    fireEvent.scroll(list);
+    act(() => observers.forEach((cb) => cb()));
+    expect(top).toBe(1400);
+    vi.unstubAllGlobals();
+  });
+
   it("follows a streaming answer, and stops following once the person scrolls up", async () => {
     const v = setup();
     const list = v.container.querySelector<HTMLElement>('[tabindex="-1"]')!;
@@ -526,6 +589,90 @@ describe("ConversationView: scrolling", () => {
   });
 });
 
+describe("ConversationView: the text being written stays in view", () => {
+  /** Text is laid out at `perLine` characters a line of 20 px, and a minimum height set on an element adds to it. */
+  function layout(list: HTMLElement, view: number, perLine: number) {
+    const page = { perLine };
+    let top = 0;
+    const height = () => {
+      const reserved = [...list.querySelectorAll<HTMLElement>("*")].reduce((sum, el) => sum + (parseFloat(el.style.minHeight) || 0), 0);
+      return Math.max(view, reserved, Math.ceil(list.textContent.length / page.perLine) * 20);
+    };
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get(this: HTMLElement) { return Math.ceil(this.textContent.length / page.perLine) * 20; } });
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: height });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => view });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => Math.min(top, height() - view), set: (n: number) => { top = Math.max(0, Math.min(n, height() - view)); } });
+    /** How far the end of the text is above the visible part's end; the text is out of view from `view` on. */
+    return { page, gap: () => list.scrollTop + view - Math.ceil(list.textContent.length / page.perLine) * 20 };
+  }
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+  afterEach(() => {
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+  });
+
+  it("after the list got wider and the text wraps into fewer lines", async () => {
+    const v = setup();
+    const { page, gap } = layout(screen.getByRole("region", { name: "Chat" }), 200, 40);
+    await ask("What changed?");
+    await v.emit(conversationEvent(), delta(1, "word ".repeat(400)));
+    page.perLine = 100;
+    await v.emit(delta(1, "more"));
+    expect(gap()).toBe(0);
+  });
+
+  it("after a tall text moved into the record, in a low window", async () => {
+    const v = setup();
+    const { gap } = layout(screen.getByRole("region", { name: "Chat" }), 200, 40);
+    await ask("What changed?");
+    await v.emit(conversationEvent(), delta(1, "word ".repeat(400)));
+    await v.emit(tool(1, SEARCH), delta(2, "Short final answer. ".repeat(30)));
+    expect(gap()).toBe(0);
+  });
+});
+
+describe("ConversationView: opening the record", () => {
+  /** The open record adds 200 px to a list of `base`; the browser keeps `scrollTop` within it. */
+  function layout(list: HTMLElement, view: number, base: number) {
+    let top = 0;
+    const height = () => Math.max(view, base + (record()?.getAttribute("aria-expanded") === "true" ? 200 : 0));
+    const clamp = (n: number) => Math.max(0, Math.min(n, height() - view));
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: height });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => view });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => (top = clamp(top)), set: (n: number) => { top = clamp(n); } });
+    return { grow: (n: number) => (base += n) };
+  }
+
+  it("at the end of the list leaves the list where it is; closing it goes back to following the answer", async () => {
+    const v = setup();
+    const list = screen.getByRole("region", { name: "Chat" });
+    const page = layout(list, 300, 1000);
+    await ask("What changed?");
+    await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Part"));
+    expect(list.scrollTop).toBe(700);
+    fireEvent.click(record()!);
+    page.grow(50);
+    await v.emit(delta(1, " two"));
+    expect(list.scrollTop).toBe(700);
+    list.scrollTop = 960;
+    fireEvent.click(record()!);
+    page.grow(50);
+    await v.emit(delta(1, " three"));
+    expect(list.scrollTop).toBe(800);
+  });
+
+  it("in a list that still fits keeps following", async () => {
+    const v = setup();
+    const list = screen.getByRole("region", { name: "Chat" });
+    const page = layout(list, 600, 100);
+    await ask("What changed?");
+    await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Part"));
+    fireEvent.click(record()!);
+    page.grow(700);
+    await v.emit(delta(1, " two"));
+    expect(list.scrollTop).toBe(400);
+  });
+});
+
 describe("ConversationView: the text inset", () => {
   const inputFrame = () => box().closest(".shrink-0")!;
 
@@ -578,6 +725,28 @@ describe("ConversationView: the text inset", () => {
       expect(el).toHaveClass("px-3");
       expect(el).not.toHaveClass("px-4");
     }
+  });
+});
+
+describe("ConversationView: the size of the text", () => {
+  const BIG = "in-data-note-text:text-base";
+
+  it.each([
+    ["page", true],
+    ["panel", false],
+  ] as const)("in the %s", async (placement, noteSize) => {
+    server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "The answer.\n\n## Part\n\n| a |\n|---|\n| b |")]);
+    setup({ placement });
+    const answer = await screen.findByText("The answer.");
+    expect(answer.closest("[data-note-text]") !== null).toBe(noteSize);
+    expect(answer.closest(".leading-relaxed")).toHaveClass("text-sm", BIG, "in-data-note-text:leading-normal");
+    for (const el of [screen.getByText("What changed?"), screen.getByText("Part"), screen.getByRole("table")]) expect(el).toHaveClass("text-sm", BIG);
+  });
+
+  it("text-base is still the size BlockNote gives a paragraph", () => {
+    const css = readFileSync(`${process.cwd()}/node_modules/@blocknote/react/dist/style.css`, "utf8");
+    expect(css).toMatch(/\.bn-default-styles\s*\{[^}]*font-size:\s*16px/);
+    expect(css).toMatch(/\.bn-block-outer\s*\{[^}]*line-height:\s*1\.5\b/);
   });
 });
 

@@ -733,7 +733,7 @@ describe("ChatPage: where answers look", () => {
   const all = () => screen.getByRole("button", { name: "Looking in: All notes" });
   const limited = () => screen.getByRole("button", { name: "Looking in: References only" });
 
-  it("isn't drawn until the conversation has loaded; then it looks like the menu button beside it", async () => {
+  it("isn't drawn until the conversation has loaded; then it has the accent colour, in both states, and the menu button's icon size", async () => {
     const gate = deferred();
     contentHold = gate.promise;
     renderPage();
@@ -741,8 +741,11 @@ describe("ChatPage: where answers look", () => {
     expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
     await act(async () => gate.resolve());
     await titleField();
-    expect(all().className).toBe(moreButton().className);
     expect(all().querySelector("svg")!.getAttribute("class")).toBe(moreButton().querySelector("svg")!.getAttribute("class"));
+    const looks = [all().className];
+    fireEvent.click(all());
+    looks.push(limited().className);
+    expect(looks).toEqual(Array(2).fill(expect.stringMatching(/(^| )text-brand hover:text-brand( |$)/)));
   });
 
   it("changes at once, saves, says from when it counts, and keeps the new state after a reread", async () => {
@@ -889,7 +892,7 @@ describe("ChatPage: a question through the page", () => {
       cleanup();
     }
     expect(shown[0]).toContain("Answer text");
-    expect(shown[0]).toContain("Searched “plan” — 2 notes");
+    expect(shown[0]).toContain("Looked things up 1 time");
     expect(shown[1]).toBe(shown[0]);
   });
 

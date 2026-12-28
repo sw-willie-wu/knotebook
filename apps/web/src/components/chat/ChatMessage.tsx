@@ -18,13 +18,14 @@ import type { OpenChatState } from "@/lib/note-page-controls";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatText } from "./ChatText";
 import { copyChatText } from "./chat-text";
+import { ANSWER_TEXT, QUESTION_TEXT } from "./chat-text-size";
 import { endSentence } from "./end-text";
 import { pasteHint } from "./paste-hint";
 import { useAnswerTree } from "./use-answer-tree";
 
 export const ChatQuestion = memo(function ChatQuestion({ text }: { text: string }) {
   return (
-    <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]">{text}</div>
+    <div className={cn("ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 [overflow-wrap:anywhere]", QUESTION_TEXT)}>{text}</div>
   );
 });
 
@@ -37,7 +38,7 @@ interface ChatAnswerProps {
   /** The question was limited to references, and there was nothing in them to read. */
   withoutReferences?: boolean;
   streaming: boolean;
-  /** The step rows of a question asked in this tab; answers read from the server have none. */
+  /** What a question asked in this tab read; answers read from the server have none. */
   steps?: ReactNode;
   /** Navigation state for the answer's links to other notes. */
   linkState?: OpenChatState;
@@ -125,9 +126,9 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
       {hasText && withoutReferences === true && <p className="text-xs text-muted-foreground">{t("chat.answer.withoutReferences")}</p>}
       {text !== "" &&
         (tree === null ? (
-          <ChatText text={text} className="text-sm leading-relaxed" onNavigate={onNavigate} noteTitles={noteTitles} />
+          <ChatText text={text} className={ANSWER_TEXT} onNavigate={onNavigate} noteTitles={noteTitles} />
         ) : (
-          <div className="text-sm leading-relaxed">
+          <div className={ANSWER_TEXT}>
             <ChatMarkdown tree={tree} onNavigate={onNavigate} noteTitles={noteTitles} />
           </div>
         ))}

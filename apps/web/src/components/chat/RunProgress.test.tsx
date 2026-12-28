@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { RunProgress } from "./RunProgress";
-import type { ChatRun, ChatRunActivity } from "./store";
+import type { ChatRun, ChatRunActivity, ChatRunStep } from "./store";
 import css from "./run-progress.css?raw";
 
 const run = (over: Partial<ChatRun> = {}): ChatRun => ({
@@ -35,6 +35,10 @@ function show(first: Partial<ChatRun> = {}) {
   return {
     say(state: ChatRunActivity["state"]) {
       current = { ...current, activity: at(state) };
+      view.rerender(<RunProgress run={current} />);
+    },
+    reads(...steps: ChatRunStep[]) {
+      current = { ...current, steps };
       view.rerender(<RunProgress run={current} />);
     },
     end: () => view.rerender(<RunProgress run={null} />),
@@ -180,6 +184,74 @@ describe("RunProgress", () => {
     expect(live().textContent).toBe(said);
     v.say("thinking");
     expect(live()).toHaveTextContent("");
+  });
+
+  describe("the newest read", () => {
+    const read = () => screen.queryByTestId("newest-read");
+    const step = (n: number, tools: ChatRunStep["tools"], text = ""): ChatRunStep => ({ step: n, text, tools });
+    const SEARCH = { kind: "search", query: "plan", count: 3 } as const;
+    const SEARCHED = "Searched “plan” — 3 notes";
+
+    it("comes after the state, stays while the model is asked and thinks, and goes when the answer is written", () => {
+      const v = show({ activity: at("reading") });
+      expect(line()).toBe("Looking through notes and files…");
+      v.reads(step(1, [SEARCH]));
+      expect(line()).toBe(`Looking through notes and files… · ${SEARCHED}`);
+      pass(800);
+      v.say("waiting");
+      expect(line()).toBe(`Waiting for the model… · ${SEARCHED}`);
+      pass(800);
+      v.say("thinking");
+      expect(line()).toBe(`Thinking… · ${SEARCHED}`);
+      pass(3_400);
+      expect(line()).toBe(`Thinking… · ${SEARCHED}5 s`);
+      v.say("writing");
+      expect(line()).toBe("Writing the answer…5 s");
+      pass(800);
+      v.say("reading");
+      v.reads(step(1, [SEARCH]), step(2, [{ kind: "outline", noteId: "n", title: "Roadmap" }], "Let me check."));
+      expect(line()).toBe("Looking through notes and files… · Read the outline of ‹Roadmap›5 s");
+    });
+
+    it("listed notes show the total of the pages read in a row", () => {
+      const v = show({ activity: at("reading") });
+      v.reads(step(1, [{ kind: "list", count: 30 }]), step(2, [{ kind: "list", count: 16 }]));
+      expect(line()).toContain("Listed notes — 46");
+    });
+
+    it("isn't the model's own text, nor a step without a sentence", () => {
+      const v = show({ activity: at("thinking") });
+      v.reads(step(1, [SEARCH, { kind: "no_references" }]), step(2, [], "Words"));
+      expect(read()).toHaveTextContent(SEARCHED);
+    });
+
+    it("gives way to the sentence about silence", () => {
+      const v = show({ activity: at("thinking") });
+      v.reads(step(1, [SEARCH]));
+      pass(15_000);
+      expect(line()).toBe("No response from the model for 15 s. The answer stops if this goes on.");
+    });
+
+    it("is the part cut when there is no room, with the full text on hover; values are cleaned and isolated", () => {
+      const v = show({ activity: at("reading") });
+      v.reads(step(1, [{ kind: "search", query: "a\n\u202Eb", count: 1 }]));
+      pass(5_000);
+      expect(read()).toHaveClass("min-w-0", "overflow-hidden", "text-ellipsis", "whitespace-pre", "shrink-[9999]");
+      expect(screen.getByTestId("run-progress")).toHaveClass("@container");
+      expect(read()!.parentElement).toHaveAttribute("title", "Looking through notes and files… · Searched “\u2068ab\u2069” — 1 note");
+      expect(read()!.querySelector("bdi")!.textContent).toBe("ab");
+      const [state, , elapsed] = [...read()!.parentElement!.children];
+      expect(state).toHaveClass("min-w-0", "truncate", "@max-[19rem]:max-w-[45%]");
+      expect(elapsed).toHaveTextContent("5 s");
+      expect(elapsed).toHaveClass("shrink-0", "whitespace-nowrap");
+    });
+
+    it("isn't read out here", () => {
+      const v = show({ activity: at("reading") });
+      v.reads(step(1, [SEARCH]));
+      expect(live()).toHaveTextContent("");
+      expect(read()!.closest("[aria-live]")).toBeNull();
+    });
   });
 
   it("in Traditional Chinese", async () => {

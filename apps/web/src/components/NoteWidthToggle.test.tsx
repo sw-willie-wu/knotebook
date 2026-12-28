@@ -79,8 +79,7 @@ describe("NoteWidthToggle (header width button, #297)", () => {
     expect(widthButton()).toHaveAttribute("data-kb-tour-target", "noteWidth");
     note.unmount();
     render(<NoteWidthToggle conversationId={ID} />);
-    // A conversation's three widths are the same column in a wider header than a note's, so its button comes in later.
-    expect(widthButton().className).toBe(className.replace("@min-[43.5rem]:inline-flex", "@min-[47.6875rem]:inline-flex"));
+    expect(widthButton().className).toBe(className);
     expect(widthButton()).not.toHaveAttribute("data-kb-tour-target");
     fireEvent.click(widthButton());
     expect(localStorage.getItem(`conversation.width.${ID}`)).toBe("wide");

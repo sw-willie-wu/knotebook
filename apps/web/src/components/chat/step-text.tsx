@@ -15,8 +15,17 @@ const SLOT_CLOSE = String.fromCharCode(0xe001);
 const slot = (i: number) => `${SLOT_OPEN}${i}${SLOT_CLOSE}`;
 const SLOT_RE = new RegExp(`${SLOT_OPEN}(\\d)${SLOT_CLOSE}`);
 
-function withValues(template: string, values: readonly string[]): ReactNode {
-  return template.split(SLOT_RE).map((part, i) => (i % 2 === 1 ? <bdi key={i}>{cleanStepValue(values[Number(part)] ?? "")}</bdi> : part));
+interface Sentence {
+  template: string;
+  values: readonly string[];
+}
+
+function sentence(template: string, values: readonly string[] = []): Sentence {
+  return { template, values };
+}
+
+function valueAt(s: Sentence, slotIndex: string): string {
+  return cleanStepValue(s.values[Number(slotIndex)] ?? "");
 }
 
 function noteTitle(title: string, t: TFunction): string {
@@ -67,47 +76,64 @@ function has<K extends string>(map: Record<K, string>, key: unknown): key is K {
 }
 
 /** null for a kind or reason this client doesn't know, and for an empty conversation list (the server sends no step for it). */
-export function stepSentence(display: ChatToolDisplay, t: TFunction): ReactNode {
+function sentenceOf(display: ChatToolDisplay, t: TFunction): Sentence | null {
   switch (display.kind) {
     case "conversation_references": {
       const parts = referenceParts(display, t);
       if (parts === "") return null;
-      return t("chat.step.conversationReferences", { parts }) + (display.more ? t("chat.step.more") : "");
+      return sentence(t("chat.step.conversationReferences", { parts }) + (display.more ? t("chat.step.more") : ""));
     }
     case "references": {
       const parts = referenceParts(display, t);
-      if (parts === "") return withValues(t("chat.step.referencesNone", { title: slot(0) }), [noteTitle(display.title, t)]);
-      return withValues(t("chat.step.references", { title: slot(0), parts }) + (display.more ? t("chat.step.more") : ""), [noteTitle(display.title, t)]);
+      if (parts === "") return sentence(t("chat.step.referencesNone", { title: slot(0) }), [noteTitle(display.title, t)]);
+      return sentence(t("chat.step.references", { title: slot(0), parts }) + (display.more ? t("chat.step.more") : ""), [noteTitle(display.title, t)]);
     }
     case "search":
-      return withValues(t("chat.step.search", { query: slot(0), count: display.count }), [display.query]);
+      return sentence(t("chat.step.search", { query: slot(0), count: display.count }), [display.query]);
     case "list":
-      return t("chat.step.list", { count: display.count });
+      return sentence(t("chat.step.list", { count: display.count }));
     case "outline":
-      return withValues(t("chat.step.outline", { title: slot(0) }), [noteTitle(display.title, t)]);
+      return sentence(t("chat.step.outline", { title: slot(0) }), [noteTitle(display.title, t)]);
     case "section":
-      return withValues(t("chat.step.section", { title: slot(0) }), [noteTitle(display.title, t)]);
+      return sentence(t("chat.step.section", { title: slot(0) }), [noteTitle(display.title, t)]);
     case "sections":
-      return withValues(t("chat.step.sections", { title: slot(0), count: display.count }), [noteTitle(display.title, t)]);
+      return sentence(t("chat.step.sections", { title: slot(0), count: display.count }), [noteTitle(display.title, t)]);
     case "attachment": {
-      if (display.readable) return withValues(t("chat.step.attachment", { title: slot(0), fileName: slot(1) }), [noteTitle(display.title, t), display.fileName]);
+      if (display.readable) return sentence(t("chat.step.attachment", { title: slot(0), fileName: slot(1) }), [noteTitle(display.title, t), display.fileName]);
       const key = has(UNREADABLE_KEYS, display.reason) ? UNREADABLE_KEYS[display.reason] : UNREADABLE_KEYS.failed;
-      return withValues(t(key, { fileName: slot(0) }), [display.fileName]);
+      return sentence(t(key, { fileName: slot(0) }), [display.fileName]);
     }
     case "reference_file": {
       if (!display.readable) {
         const key = has(FILE_UNREADABLE_KEYS, display.reason) ? FILE_UNREADABLE_KEYS[display.reason] : FILE_UNREADABLE_KEYS.failed;
-        return withValues(t(key, { fileName: slot(0) }), [display.fileName]);
+        return sentence(t(key, { fileName: slot(0) }), [display.fileName]);
       }
-      if (display.noteId === null) return withValues(t("chat.step.conversationFile", { fileName: slot(0) }), [display.fileName]);
-      return withValues(t("chat.step.referenceFile", { title: slot(0), fileName: slot(1) }), [noteTitle(display.title ?? "", t), display.fileName]);
+      if (display.noteId === null) return sentence(t("chat.step.conversationFile", { fileName: slot(0) }), [display.fileName]);
+      return sentence(t("chat.step.referenceFile", { title: slot(0), fileName: slot(1) }), [noteTitle(display.title ?? "", t), display.fileName]);
     }
     // Said by the fixed line on the answer.
     case "no_references":
       return null;
     case "failed":
-      return has(FAILED_KEYS, display.reason) ? t(FAILED_KEYS[display.reason]) : null;
+      return has(FAILED_KEYS, display.reason) ? sentence(t(FAILED_KEYS[display.reason])) : null;
     default:
       return null;
   }
+}
+
+/** Null when there is no sentence for it. */
+export function stepSentence(display: ChatToolDisplay, t: TFunction): ReactNode {
+  const s = sentenceOf(display, t);
+  if (s === null) return null;
+  return s.template.split(SLOT_RE).map((part, i) => (i % 2 === 1 ? <bdi key={i}>{valueAt(s, part)}</bdi> : part));
+}
+
+/** The same sentence as plain text, each value between U+2068 and U+2069, the plain-text form of `<bdi>`. */
+export function stepText(display: ChatToolDisplay, t: TFunction): string | null {
+  const s = sentenceOf(display, t);
+  if (s === null) return null;
+  return s.template
+    .split(SLOT_RE)
+    .map((part, i) => (i % 2 === 1 ? `\u2068${valueAt(s, part)}\u2069` : part))
+    .join("");
 }
