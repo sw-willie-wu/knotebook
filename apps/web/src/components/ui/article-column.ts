@@ -42,18 +42,9 @@ export function articleColumn(state: ArticleColumnState = "standard", options?: 
 
 export const ARTICLE_COLUMN = articleColumn("standard");
 
-/**
- * A conversation's column. From 640 up, 3.5rem each side plus the column's own 1rem padding clears the corner stack (18px + 3rem) and puts full-width text within 2px of a full-width note's edge.
- * Wide also stops halfway between standard and full (this decides it in scroll areas up to about 1872px): a note's wide column alone would reach the full one in any scroll area under 1493px, and the two would look the same.
- */
-const CONVERSATION_COLUMN_MAX: Record<NoteWidth, string> = {
-  standard: "sm:max-w-[min(clamp(42.5rem,85%,66rem),calc(100%_-_7rem))]",
-  wide: "sm:max-w-[min(clamp(42.5rem,92.5%,88rem),calc((min(clamp(42.5rem,85%,66rem),calc(100%_-_7rem))_+_100%_-_7rem)/2))]",
-  full: "sm:max-w-[calc(100%_-_7rem)]",
-};
-
+/** A note's column with the text at a note's md+ edge (`px-4` + the editor's 54px), which also clears the corner stack (18px + 3rem). From 640, not 768: a note's 20px inset below 768 would put the text and the question box under the stack. */
 export function conversationColumn(width: NoteWidth): string {
-  return `${ARTICLE_COLUMN} ${CONVERSATION_COLUMN_MAX[width]} px-4`;
+  return `${articleColumn(width)} px-4 sm:px-[calc(1rem_+_54px)]`;
 }
 
 /** md+: `px-4` + BlockNote's built-in 54px = text edge at 70px. <md: `px-0` plus the `.bn-editor.bn-editor{padding-inline:1.25rem}` override in index.css = 20px (aligned with header/footer `px-5`). `max-md:` compiles to `@media (width < 48rem)`, the same boundary as that index.css query: both must move together, or between 767–768px the wrapper is px-0 while the 54px remains. */

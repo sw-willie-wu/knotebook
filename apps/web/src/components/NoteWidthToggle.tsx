@@ -8,7 +8,7 @@ import { NoteWidthIcon } from "@/components/ui/icons-extra";
 import { tourTarget } from "@/lib/tour-targets";
 import { cn } from "@/lib/utils";
 
-/** Shown only when the header content box is wide enough (header is an `@container`) for the widths to differ: for a note >= 43.5rem, below which wide equals standard; for an AI chat conversation > 762px, below which `conversationColumn` gives the same column for all three (scroll area 792px = 42.5rem + 7rem; the header box is that plus the 10px scrollbar minus `px-5` twice). When hidden, the ⋮ menu sets the width. */
+/** For a note or an AI chat conversation. Shown only when the header content box is >= 43.5rem (header is an `@container`): below that wide equals standard; when hidden, the ⋮ menu sets the width. */
 export function NoteWidthToggle(owner: WidthOwner) {
   const { t } = useTranslation();
   const [width, setWidth] = useContentWidth(owner);
@@ -23,7 +23,7 @@ export function NoteWidthToggle(owner: WidthOwner) {
       title={name}
       {...("noteId" in owner && tourTarget("noteWidth"))}
       onClick={() => setWidth(next)}
-      className={cn("hidden shrink-0 text-brand hover:text-brand", "noteId" in owner ? "@min-[43.5rem]:inline-flex" : "@min-[47.6875rem]:inline-flex", HEADER_ICON_HIT)}
+      className={cn("hidden shrink-0 text-brand hover:text-brand @min-[43.5rem]:inline-flex", HEADER_ICON_HIT)}
     >
       <NoteWidthIcon width={width} className="h-4 w-4" />
     </Button>
