@@ -24,12 +24,27 @@ export function answerStep(steps: readonly ChatRunStep[]): ChatRunStep | null {
 export function RunSteps({ steps, status }: { steps: readonly ChatRunStep[]; status: ChatMessageStatus | null }) {
   const { t } = useTranslation();
   const rows: ReactNode[] = [];
+  let listed: { row: number; key: string; count: number } | null = null;
   for (const step of steps) {
     step.tools.forEach((display, i) => {
+      if (display.kind === "list" && listed !== null) {
+        listed.count += display.count;
+        // The first page was read out when its row came; the changing count is not.
+        rows[listed.row] = (
+          <li key={listed.key} aria-live="off">
+            {stepSentence({ kind: "list", count: listed.count }, t)}
+          </li>
+        );
+        return;
+      }
       const sentence = stepSentence(display, t);
-      if (sentence != null) rows.push(<li key={`${step.step}:${i}`}>{sentence}</li>);
+      if (sentence == null) return;
+      const key = `${step.step}:${i}`;
+      listed = display.kind === "list" ? { row: rows.length, key, count: display.count } : null;
+      rows.push(<li key={key}>{sentence}</li>);
     });
     if (step.text.trim() !== "") {
+      listed = null;
       // The model's words between reads: shown, but not read out with the steps.
       rows.push(
         <li key={`${step.step}:text`} aria-live="off">

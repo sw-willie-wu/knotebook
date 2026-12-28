@@ -34,6 +34,55 @@ describe("RunSteps", () => {
     ]);
   });
 
+  describe("pages of a note list", () => {
+    const list = (count: number): ChatToolDisplay => ({ kind: "list", count });
+    const rowsOf = () => within(screen.getByRole("log")).getAllByRole("listitem");
+    const texts = () => rowsOf().map((li) => li.textContent);
+
+    it("in a row, also across steps, are one row with the sum, updated in place and not read out again", () => {
+      const ui = (steps: ChatRunStep[]) => (
+        <MemoryRouter>
+          <RunSteps steps={steps} status={null} />
+        </MemoryRouter>
+      );
+      const view = render(ui([{ step: 1, text: "", tools: [list(5)] }]));
+      const row = rowsOf()[0]!;
+      expect(row).toHaveTextContent("Listed notes — 5");
+      expect(row).not.toHaveAttribute("aria-live");
+      view.rerender(
+        ui([
+          { step: 1, text: "", tools: [list(5), list(5)] },
+          { step: 2, text: " ", tools: [list(1)] },
+        ]),
+      );
+      expect(texts()).toEqual(["Listed notes — 11"]);
+      expect(rowsOf()[0]).toBe(row);
+      expect(row).toHaveAttribute("aria-live", "off");
+    });
+
+    it("stay apart when another row or the model's text comes between them", () => {
+      show([
+        { step: 1, text: "", tools: [list(5), SEARCH, list(4)] },
+        { step: 2, text: "Now the rest.", tools: [list(3)] },
+        { step: 3, text: "", tools: [list(2), { kind: "failed", reason: "not_found" }, list(1)] },
+      ]);
+      expect(texts()).toEqual([
+        "Listed notes — 5",
+        "Searched “plan” — 2 notes",
+        "Listed notes — 7",
+        "Now the rest.",
+        "Listed notes — 2",
+        "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from",
+        "Listed notes — 1",
+      ]);
+    });
+
+    it("no other kind is merged", () => {
+      show([{ step: 1, text: "", tools: [SEARCH, SEARCH, OUTLINE, OUTLINE] }]);
+      expect(rowsOf()).toHaveLength(4);
+    });
+  });
+
   it("a file read from the conversation's references has its own row", () => {
     show([{ step: 0, text: "", tools: [{ kind: "reference_file", noteId: null, title: null, fileName: "a.pdf", readable: true }] }]);
     expect(within(screen.getByRole("log")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([

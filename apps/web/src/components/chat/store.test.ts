@@ -94,6 +94,33 @@ afterEach(() => {
 });
 
 describe("events", () => {
+  it("keeps what the model was last heard doing and when: activity and text move it, a finished read doesn't", async () => {
+    const { store, calls } = setup();
+    const running = () => store.getSnapshot().runningById[CID]!;
+    const t0 = performance.now();
+    store.ask(CID, "Q");
+    expect(running()).toMatchObject({ startedAt: t0, activity: null });
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    expect(running().activity).toBeNull();
+    expect(running().reportsActivity).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_000);
+    calls[0]!.emit({ type: "activity", data: { state: "reading" } });
+    expect(running().activity).toEqual({ state: "reading", at: t0 + 2_000 });
+    expect(running().reportsActivity).toBe(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    calls[0]!.emit({ type: "tool", data: { step: 1, display: { kind: "list", count: 5 } } });
+    expect(running().activity).toEqual({ state: "reading", at: t0 + 2_000 });
+    calls[0]!.emit({ type: "activity", data: { state: "thinking" } });
+    calls[0]!.emit({ type: "activity", data: { state: "thinking" } });
+    expect(running().activity).toEqual({ state: "thinking", at: t0 + 3_000 });
+    expect(running().steps).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    calls[0]!.emit(delta(2, "Hi"));
+    expect(running().activity).toEqual({ state: "writing", at: t0 + 4_000 });
+    expect(running().startedAt).toBe(t0);
+  });
+
   it("each event updates the snapshot in order, and the end takes the run out of the running ones", async () => {
     const { store, calls } = setup();
     store.ask(CID, "Q");
@@ -140,7 +167,12 @@ describe("events", () => {
     b.calls[0]!.emit(delta(1, "One "));
     b.calls[0]!.emit(delta(1, "two"));
 
-    expect(a.store.getSnapshot()).toEqual(b.store.getSnapshot());
+    const withoutClock = ({ runningById, runs, ...rest }: ReturnType<typeof a.store.getSnapshot>) => {
+      const { startedAt: _startedAt, activity, ...run } = runningById[CID]!;
+      expect(runs).toEqual({ [CID]: [runningById[CID]] });
+      return { ...rest, ...run, state: activity?.state };
+    };
+    expect(withoutClock(a.store.getSnapshot())).toEqual(withoutClock(b.store.getSnapshot()));
   });
 
   it("a step with a tool is kept apart from the last step, which has none", async () => {

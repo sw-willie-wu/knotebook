@@ -136,6 +136,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
 
   const followRef = useRef(true);
   const countRef = useRef(0);
+  const topRef = useRef(0);
 
   useLayoutEffect(() => {
     followRef.current = true;
@@ -152,9 +153,25 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     // The notice above the box, and a box narrowed beside the panel, take height from the list.
   }, [items, nothingToRead, panelFloats]);
 
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (list === null || typeof ResizeObserver === "undefined") return;
+    // The formatted answer is drawn a moment after its text arrives, and the lines around the question box can wrap: neither is a new item.
+    const observer = new ResizeObserver(() => {
+      if (followRef.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(list);
+    observer.observe(list.firstElementChild!);
+    return () => observer.disconnect();
+  }, []);
+
   const onScroll = () => {
     const list = listRef.current;
-    if (list !== null) followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+    if (list === null) return;
+    const left = list.scrollHeight - list.scrollTop - list.clientHeight;
+    // Any step up stops following, however small: the next piece of text would otherwise undo a slow scroll before it gets 32 px away. A list that got shorter moves up too, but stays at its end.
+    followRef.current = left < 1 || (left < 32 && list.scrollTop >= topRef.current);
+    topRef.current = list.scrollTop;
   };
 
   const fillExample = (text: string) => {
@@ -174,7 +191,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
         role="region"
         aria-label={t("sidebar.chat")}
         onScroll={onScroll}
-        className={cn("min-h-0 flex-1 overflow-y-auto py-4 outline-none", page ? "sm:[scrollbar-gutter:stable]" : "px-3")}
+        className={cn("min-h-0 flex-1 overflow-y-auto pt-4 pb-1 outline-none", page ? "sm:[scrollbar-gutter:stable]" : "px-3")}
       >
         <div className={column}>
           {content.isPending && items.length === 0 && <p className="text-sm text-muted-foreground">{t("app.loading")}</p>}
@@ -230,7 +247,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
           )}
         </div>
       </div>
-      <div className={cn("shrink-0 pt-2", page ? "pb-4" : "px-3 pb-3", page && (panelFloats ? FLOATING_PANEL_BOTTOM_ROW : "sm:pr-[var(--scrollbar-size)]"))}>
+      <div className={cn("shrink-0", page ? "pb-2" : "px-3 pb-2", page && (panelFloats ? FLOATING_PANEL_BOTTOM_ROW : "sm:pr-[var(--scrollbar-size)]"))}>
         <div className={page && panelFloats ? "px-4" : column}>
           {/* Keyed so a queued upload never goes to the next conversation the panel shows. */}
           <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} scope={scope} />
