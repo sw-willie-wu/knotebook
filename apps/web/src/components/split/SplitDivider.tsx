@@ -15,7 +15,6 @@ import { clampSplitRatio, readSplitRatio, SPLIT_NOTE_MIN_SIZE, writeSplitRatio, 
 import { cn } from "@/lib/utils";
 import { swapPanel } from "./split-view-panels";
 import { useSyncScroll } from "./use-sync-scroll";
-import { useWheelHandoff } from "./use-wheel-handoff";
 
 export const SPLIT_DIVIDER_STEP = 16;
 /** Covers the first note's re-resolve after a swap; the arriving editors normally end the hold at once. */
@@ -72,8 +71,6 @@ export function SplitDivider({ ratio, secondId, shown }: { ratio: SplitRatio; se
   const [syncScroll, setSyncScroll] = useState(false);
   const self = useRef<HTMLDivElement>(null);
   useSyncScroll(self, syncScroll && shown);
-  // In sync, both notes move whichever of them the wheel reaches.
-  useWheelHandoff(self, shown && !syncScroll);
   const stacked = ratio.orientation === "stacked";
   const content = Math.max(0, ratio.axisSize - SPLIT_DIVIDER);
   const min = SPLIT_NOTE_MIN_SIZE[ratio.orientation];

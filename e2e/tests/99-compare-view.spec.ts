@@ -953,7 +953,7 @@ test.describe("keyboard, swap and divider", () => {
 });
 
 test.describe("wheel", () => {
-  test("a wheel over one note scrolls that note while the other is still gliding", async ({ playwright }) => {
+  test("after a press in one note the wheel scrolls it, while the other is still gliding", async ({ playwright }) => {
     // Playwright's own wheel jumps without gliding, and Chromium only keeps the wheel on a note that glides: this flag gives the
     // page a wheel gesture with the notches of a mouse.
     const browser = await playwright.chromium.launch({ args: ["--enable-gpu-benchmarking", "--enable-smooth-scrolling"] });
@@ -981,7 +981,7 @@ test.describe("wheel", () => {
         bench.smoothScrollBy(pixels, () => document.body.setAttribute("data-gesture-ended", ""), x, y, bench.MOUSE_INPUT, "down", pixelsPerSecond, precise);
       }, from);
       await expect.poll(async () => (await scrollState(page, "first")).top, { intervals: [20] }).toBeGreaterThan(0);
-      await page.mouse.move(to.x, to.y);
+      await page.mouse.click(to.x, to.y);
       for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 100);
       await expect.poll(async () => (await scrollState(page, "second")).top).toBe(400);
       expect(await page.locator("body").getAttribute("data-gesture-ended"), "the first note was still being scrolled").toBeNull();
