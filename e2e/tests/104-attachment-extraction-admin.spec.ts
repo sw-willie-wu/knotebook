@@ -349,6 +349,76 @@ test("104-6 a file over the limit can be read again once the limit is raised, fr
   }
 });
 
+// The stub cuts the five pages after page 2 on the first read and answers `from_page` with the pages from there on; its echo word
+// carries the page the server asked for into the text, where search finds it.
+test("104-7 Retry goes on with a scan that was cut short at the page where it stopped, and the text of both goes is searchable", async ({ browser, page: adminPage }) => {
+  test.setTimeout(300_000);
+  await loginAs(adminPage, ADMIN.email, ADMIN.password);
+  await expect.poll(async () => (await extractionStatus(adminPage.request)).counts.pending, { timeout: 60_000 }).toBe(0);
+  const password = "e2e-scan-resume-pw";
+  const email = randomEmail();
+  await createUserViaInvite(adminPage, { email, password, displayName: "E2E Resume Alice" });
+  const alice = await (await browser.newContext()).newPage();
+  const stamp = Date.now();
+  const firstWord = `heron${stamp}`;
+  const secondWord = `plover${stamp}`;
+  const echo = `scan${stamp}`;
+  const scan = pdfWithStubPages(
+    [
+      { text: `Opening ${firstWord}`, source: "ocr" },
+      { text: "Second page", source: "ocr" },
+      { text: `Third page ${secondWord}`, source: "ocr" },
+      { text: "Fourth page", source: "ocr" },
+      { text: "Fifth page", source: "ocr" },
+    ],
+    { cutAfter: 2, echo },
+  );
+  try {
+    await loginAs(alice, email, password);
+    await expect(alice).toHaveURL(/\/$/);
+    await createNote(alice, `Scan resume ${stamp}`);
+    const noteId = await noteIdFromUrl(alice);
+
+    await test.step("a library file the stub cuts after page 2 is partly read, and only its first pages are searchable", async () => {
+      await alice.goto("/settings/references");
+      const dialog = alice.getByRole("dialog", { name: "Settings" });
+      await dialog.getByTestId("library-file-input").setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: scan });
+      await expect(dialog.getByRole("link", { name: "scan.pdf", exact: true })).toBeVisible({ timeout: 20_000 });
+      const items = await alice.request.get("/api/spaces/me/items?kind=file");
+      const itemIds = ((await items.json()) as SpaceItemsPageDto).items.filter((i) => i.kind === "file" && i.fileName === "scan.pdf").map((i) => i.id);
+      expect(itemIds).toHaveLength(1);
+      const referenced = await alice.request.post(`/api/notes/${noteId}/references`, { data: { targets: [{ kind: "item", itemId: itemIds[0] }] } });
+      expect(referenced.status(), await referenced.text()).toBe(201);
+
+      await expect
+        .poll(() => libraryFileState(alice, "scan.pdf"), { timeout: 90_000 })
+        .toMatchObject({ state: "partial", reason: "time", readPages: 2, pageCount: 5 });
+      expect(await searchHits(alice, firstWord)).toBe(1);
+      expect(await searchHits(alice, secondWord)).toBe(0);
+    });
+
+    await test.step("Retry reads the pages after the last one read, and the file leaves the list of files not fully read", async () => {
+      await alice.goto("/settings/references");
+      const dialog = alice.getByRole("dialog", { name: "Settings" });
+      await chooseSelectOption(alice, dialog.getByRole("combobox", { name: "Text", exact: true }), "Text not fully read");
+      const retry = dialog.getByRole("button", { name: "Read the text again: scan.pdf", exact: true });
+      await expect(retry).toBeVisible({ timeout: 15_000 });
+      await retry.click();
+      await expect.poll(() => libraryFileState(alice, "scan.pdf"), { timeout: 90_000 }).toEqual({ state: "done" });
+      await expect(dialog.getByRole("link", { name: "scan.pdf", exact: true })).toHaveCount(0, { timeout: 30_000 });
+    });
+
+    await test.step("the request asked for page 3, and the text of the first and of the second go is found", async () => {
+      await expect.poll(() => searchHits(alice, `${echo}from3`), { intervals: [1_000, 2_000], timeout: 60_000 }).toBe(1);
+      for (const wrong of [1, 2, 4]) expect(await searchHits(alice, `${echo}from${wrong}`)).toBe(0);
+      expect(await searchHits(alice, firstWord)).toBe(1);
+      expect(await searchHits(alice, secondWord)).toBe(1);
+    });
+  } finally {
+    await alice.context().close();
+  }
+});
+
 async function openAttachmentViewer(page: Page, notePath: string, fileName: string) {
   await page.goto(notePath);
   const link = editorLocator(page).locator('.bn-block-content[data-content-type="file"] .bn-file-name a');

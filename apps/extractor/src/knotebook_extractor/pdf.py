@@ -139,9 +139,10 @@ def _extract(doc: _ReopeningPdf, opts: ExtractOptions, engine: OcrEngine | None)
     pacer = _Pacer(opts.deadline)
     reporter = _Reporter(opts, page_count, truncations, warnings)
     stopped = False
-    loaded_any = False
+    # Whoever asks for later pages only has text from the ones before, so the PDF is usable even if none of these loads.
+    loaded_any = opts.from_page > 1
     last = min(page_count, opts.max_pages, MAX_SEGMENTS)
-    for index in range(last):
+    for index in range(opts.from_page - 1, last):
         number = index + 1
         if not pacer.may_start():
             if not pages:

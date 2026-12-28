@@ -94,6 +94,13 @@ export async function processClaim(deps: ProcessDeps, claim: Claim): Promise<Pro
   body.on("error", () => {});
   body.once("close", () => file.destroy());
   file.pipe(body);
+  const ocr = deps.ocrMode === "sidecar" && deps.health.capabilities?.ocr === true ? "auto" : "off";
+  const maxPages = limits.get("extractMaxPages");
+  const maxChars = limits.get("extractTextMaxChars");
+  const resume =
+    claim.resume !== null && ocr === "auto" && deps.health.capabilities?.resume === true && claim.resume.fromPage <= maxPages && claim.resume.charsBefore < maxChars
+      ? claim.resume
+      : null;
   let outcome: ExtractOutcome;
   try {
     outcome = await deps.client.extract({
@@ -101,9 +108,10 @@ export async function processClaim(deps: ProcessDeps, claim: Claim): Promise<Pro
       size: claim.size,
       // The stored mime is one of the detector's fixed values; anything client-supplied could hold characters Node refuses in a header.
       mime: claim.mime,
-      ocr: deps.ocrMode === "sidecar" && deps.health.capabilities?.ocr === true ? "auto" : "off",
-      maxPages: limits.get("extractMaxPages"),
-      maxChars: limits.get("extractTextMaxChars"),
+      ocr,
+      maxPages,
+      maxChars: maxChars - (resume?.charsBefore ?? 0),
+      fromPage: resume?.fromPage,
       timeoutMs: limits.get("extractTimeoutMs"),
       signal: deps.signal,
     });
@@ -114,13 +122,18 @@ export async function processClaim(deps: ProcessDeps, claim: Claim): Promise<Pro
   // The client sees a file read error only as a dropped request (or one never sent, if it hit before the connection); blaming the
   // sidecar would mark it unreachable, and "not sent" would retry the file forever without counting.
   if (readError !== null && (outcome.kind === "fault" || outcome.kind === "not_sent")) return readFailed(claim, healthVersion, errnoName(readError));
-  return classify(outcome, claim, cached, healthVersion);
+  // Pages read by another version or without text recognition can't be joined to the stored ones. Counted, so that an extractor whose health answer and
+  // results disagree isn't sent the file forever.
+  if (resume !== null && outcome.kind === "ok" && toolChanged(cached, outcome.body.tool)) {
+    return { write: { kind: "attempt_failed", claim, version: healthVersion }, endRound: "tool_changed", code: "tool_changed" };
+  }
+  return classify(outcome, claim, cached, healthVersion, resume?.fromPage);
 }
 
-function classify(outcome: ExtractOutcome, claim: Claim, cached: ExtractorTool, healthVersion: VersionInput): ProcessOutcome {
+function classify(outcome: ExtractOutcome, claim: Claim, cached: ExtractorTool, healthVersion: VersionInput, fromPage: number | undefined): ProcessOutcome {
   switch (outcome.kind) {
     case "ok":
-      return { write: { kind: "success", claim, body: outcome.body }, endRound: toolChanged(cached, outcome.body.tool) ? "tool_changed" : null, code: null };
+      return { write: { kind: "success", claim, body: outcome.body, fromPage }, endRound: toolChanged(cached, outcome.body.tool) ? "tool_changed" : null, code: null };
     case "final": {
       const [status, errorCode] =
         outcome.status === 413 ? (["failed", "too_large"] as const)

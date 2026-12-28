@@ -101,6 +101,10 @@ def _partial(real, pdfs, _tmp):
     return real.extract(Path(pdfs.mixed("TSSTTT")).read_bytes(), PDF, "ocr=auto&max_pages=3&max_chars=1000000&timeout_ms=60000")
 
 
+def _from_page(real, pdfs, _tmp):
+    return real.extract(Path(pdfs.mixed("TSTTTT")).read_bytes(), PDF, f"{QUERY}&from_page=3")
+
+
 def _huge(real, _pdfs, tmp):
     query = f"ocr=off&max_pages={10**30}&max_chars={10**30}&timeout_ms={10**12}"
     return real.extract(fx.docx_sections(tmp, 2, 4).read_bytes(), DOCX, query)
@@ -134,6 +138,7 @@ def _e422(real, pdfs, _tmp):
 CASES = {
     "extract.done": (_done, 200),
     "extract.partial": (_partial, 200),
+    "extract.from-page": (_from_page, 200),
     "extract.huge-params": (_huge, 200),
     "render": (_render, 200),
     "error.400": (_e400, 400),

@@ -207,6 +207,9 @@ def test_upload_cut_short_leaves_no_file(gated):
         "ocr=off&max_pages=1&max_chars=1",
         "ocr=yes&max_pages=1&max_chars=1&timeout_ms=1",
         "ocr=off&max_pages=1&max_pages=2&max_chars=1&timeout_ms=1",
+        "ocr=off&max_pages=1&max_chars=1&timeout_ms=1&from_page=0",
+        "ocr=off&max_pages=1&max_chars=1&timeout_ms=1&from_page=",
+        "ocr=off&max_pages=1&max_chars=1&timeout_ms=1&from_page=2&from_page=3",
     ],
 )
 def test_bad_query_is_400(gated, tmp_path, query):
@@ -220,6 +223,24 @@ def test_bad_query_is_400(gated, tmp_path, query):
 def test_ocr_defaults_to_off_and_unknown_parameters_are_ignored(gated):
     resp = gated().extract(order(), query="max_pages=3&max_chars=4&timeout_ms=5000&later=1")
     assert resp.json["job"] == {"kind": "extract", "mime": "text/plain", "ocr": "off", "max_pages": 3, "max_chars": 4, "timeout_ms": 5000}
+
+
+def test_from_page_reaches_the_job(gated):
+    resp = gated().extract(order(), query=f"{QUERY}&from_page=7")
+    assert resp.json["job"]["from_page"] == 7
+
+
+def test_from_page_returns_the_pages_from_there_on(real, pdfs):
+    body = Path(pdfs.text_pages(3)).read_bytes()
+    resp = real.extract(body, PDF, f"{QUERY}&from_page=2")
+    assert (resp.status, resp.json["page_count"]) == (200, 3)
+    assert [s["number"] for s in resp.json["segments"]] == [2, 3]
+    assert real.extract(body, PDF, f"{QUERY}&from_page=1").json == real.extract(body, PDF).json
+
+
+def test_from_page_is_ignored_for_files_other_than_pdfs(real, office_dir):
+    body = fx.docx_sections(office_dir, 3, 5).read_bytes()
+    assert real.extract(body, DOCX, f"{QUERY}&from_page=2").json == real.extract(body, DOCX).json
 
 
 def test_huge_params_are_200(real, office_dir):
@@ -353,7 +374,7 @@ def test_health_shape(real):
     assert body["tool"] == tool_info() and body["tool"]["flavor"] == flavor
     assert set(body["engines"]) == {"pdf", "office", "xlsx", "ocr"}
     assert body["engines"]["pdf"].startswith("pypdfium2 ")
-    assert body["capabilities"] == {"formats": list(FORMATS), "ocr": flavor == "ocr", "render": True}
+    assert body["capabilities"] == {"formats": list(FORMATS), "ocr": flavor == "ocr", "render": True, "resume": True}
     if flavor == "ocr":
         assert body["engines"]["ocr"].startswith("rapidocr ")
     else:

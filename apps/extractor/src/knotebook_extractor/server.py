@@ -118,7 +118,7 @@ def parse_extract_query(query: str) -> dict:
     if ocr not in ("auto", "off"):
         raise _BadRequest
     try:
-        return {
+        params = {
             "ocr": ocr,
             "max_pages": _positive_int(q["max_pages"]),
             "max_chars": _positive_int(q["max_chars"]),
@@ -126,6 +126,9 @@ def parse_extract_query(query: str) -> dict:
         }
     except KeyError:
         raise _BadRequest from None
+    if "from_page" in q:
+        params["from_page"] = _positive_int(q["from_page"])
+    return params
 
 
 def parse_render_query(query: str) -> dict:
@@ -244,7 +247,7 @@ class ExtractorServer(ThreadingHTTPServer):
                     "xlsx": f"openpyxl {version('openpyxl')}",
                     "ocr": ocr_label,
                 },
-                "capabilities": {"formats": list(FORMATS), "ocr": tool["flavor"] == "ocr", "render": True},
+                "capabilities": {"formats": list(FORMATS), "ocr": tool["flavor"] == "ocr", "render": True, "resume": True},
                 "limits": {"max_body_bytes": folder.max_body, "max_render_pages": MAX_RENDER_PAGES},
             }
         )

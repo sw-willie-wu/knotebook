@@ -335,6 +335,20 @@ def test_a_child_that_dies_during_ocr_keeps_what_was_recognised(pools, pdfs):
     assert [w["code"] for w in response["warnings"]] == ["worker_stopped"]
 
 
+@pytest.mark.parametrize(
+    ("how", "hard_timeout_s", "truncated", "warnings"),
+    [("sleep", 3, {"reason": "time", "at": {"kind": "page", "number": 7}}, []), ("exit", 60, None, ["worker_stopped"])],
+)
+def test_a_stopped_child_that_started_later_in_the_file_keeps_its_pages(pools, pdfs, how, hard_timeout_s, truncated, warnings):
+    order = pdf_order(pdfs.mixed("SSSSTSS"), ocr="auto", ocr_page=[3, how])
+    order["job"]["from_page"] = 4
+    response = body(pools(PDF_JOB).run(order, hard_timeout_s))
+    assert (response["status"], response["page_count"], response["truncated"]) == ("partial", 7, truncated)
+    assert pages_of(response) == [(4, "ocr", "recognised 1"), *text_pages(5), (6, "ocr", "recognised 2"), (7, "none", "")]
+    assert response["pages_without_text"] == [4, 6, 7]
+    assert [w["code"] for w in response["warnings"]] == warnings
+
+
 def test_that_the_worker_stopped_is_told_before_the_warnings_that_fill_the_list():
     read = worker._PagesRead()
     page = {"kind": "page", "number": 1, "label": "", "format": "text", "source": "text_layer", "text": "a"}
