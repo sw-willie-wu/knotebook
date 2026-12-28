@@ -432,7 +432,12 @@ def run_job(job: dict) -> bytes:
     # The time limit counts from here, when this child starts on the file, not from when the request arrived.
     deadline = Deadline(job["timeout_ms"])
     opts = ExtractOptions(
-        ocr=job["ocr"], max_pages=job["max_pages"], max_chars=job["max_chars"], deadline=deadline, report=report_progress
+        ocr=job["ocr"],
+        max_pages=job["max_pages"],
+        max_chars=job["max_chars"],
+        deadline=deadline,
+        report=report_progress,
+        from_page=job.get("from_page", 1),
     )
     return _encode(to_response(_extract(job["path"], job["mime"], opts)))
 

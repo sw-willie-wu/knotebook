@@ -30,6 +30,7 @@ export const healthSchema = z.object({
     formats: z.array(z.string()),
     ocr: z.boolean(),
     render: z.boolean(),
+    resume: z.boolean().optional(),
   }),
   limits: z.object({
     max_body_bytes: z.number().int().positive(),

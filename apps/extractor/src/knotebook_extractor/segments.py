@@ -118,6 +118,7 @@ class ExtractOptions:
     max_chars: int
     deadline: Deadline
     report: Callable[[Progress], None] | None = None
+    from_page: int = 1
 
 
 _PARAGRAPH_BREAK = re.compile("(\n(?:[ \t\u00a0]*\n)+)")

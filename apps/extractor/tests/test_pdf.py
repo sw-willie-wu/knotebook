@@ -70,13 +70,14 @@ class FakeEngine:
         return self.text(self.calls)
 
 
-def options(*, ocr="auto", max_pages=10_000, max_chars=10_000_000, timeout_ms=600_000, clock=None, report=None):
+def options(*, ocr="auto", max_pages=10_000, max_chars=10_000_000, timeout_ms=600_000, clock=None, report=None, from_page=1):
     return ExtractOptions(
         ocr=ocr,
         max_pages=max_pages,
         max_chars=max_chars,
         deadline=Deadline(timeout_ms, clock or FakeClock()),
         report=report,
+        from_page=from_page,
     )
 
 
@@ -442,6 +443,90 @@ def test_max_pages_truncation(pdfs):
     assert result.page_count == 20
     assert [s.number for s in result.segments] == list(range(1, 11))
     assert truncated(result) == {"reason": "max_pages", "at": {"kind": "page", "number": 11}}
+
+
+def test_a_scan_read_in_three_goes_equals_one_read_at_once(pdfs):
+    path = pdfs.mixed("SSTSSSSTSS")
+    whole = extract_pdf(path, options(), FakeEngine())
+    clock = FakeClock()
+    engine = FakeEngine(clock=clock, seconds=lambda call: 25.0)
+    pages = {}
+    goes = []
+    from_page = 1
+    while from_page is not None:
+        result = extract_pdf(path, options(timeout_ms=100_000, clock=clock, from_page=from_page), engine)
+        assert result.page_count == 10
+        assert [s.number for s in result.segments] == list(range(from_page, 11))
+        assert result.pages_without_text == [n for n in whole.pages_without_text if n >= from_page]
+        pages |= by_number(result)
+        goes.append(from_page)
+        cut = truncated(result)
+        assert cut is None or cut["reason"] == "time"
+        from_page = cut and cut["at"]["number"]
+    assert goes == [1, 5, 9]
+    assert pages == by_number(whole)
+    assert to_response(result)["status"] == "done"
+
+
+def test_only_the_pages_from_the_first_one_asked_for_are_read(pdfs, monkeypatch):
+    path = pdfs.mixed("SSTSTS")
+    layers = advance_text_layer(monkeypatch, FakeClock(), lambda call: 0.0)
+    engine = FakeEngine()
+    result, seen = reports(path, engine, from_page=3)
+    assert layers == [2, 3, 4, 5]
+    assert engine.calls == 2
+    assert [(s.number, s.source) for s in result.segments] == [(3, "text_layer"), (4, "ocr"), (5, "text_layer"), (6, "ocr")]
+    assert [(p.page.number, p.next_page) for p in seen] == [(3, 4), (4, 5), (5, 6), (6, 4), (4, 6), (6, None)]
+
+
+@pytest.mark.parametrize("from_page", [1, 3])
+def test_a_blank_page_that_was_recognised_is_told_from_one_that_was_not_reached(pdfs, from_page):
+    clock = FakeClock()
+    engine = FakeEngine(clock=clock, seconds=lambda call: 50.0, text=lambda call: "")
+    result, seen = reports(pdfs.mixed("SSSSS"), engine, timeout_ms=100_000, clock=clock, from_page=from_page)
+    assert engine.calls == 1
+    pages = [(s.number, s.source, s.text) for s in result.segments]
+    assert pages == [(from_page, "ocr", ""), *((n, "none", "") for n in range(from_page + 1, 6))]
+    assert seen[-1].page == result.segments[0]
+    assert truncated(result) == {"reason": "time", "at": {"kind": "page", "number": from_page + 1}}
+
+
+def test_the_page_limit_counts_from_page_1(pdfs):
+    result = extract_pdf(pdfs.text_pages(20), options(max_pages=10, from_page=8), None)
+    assert result.page_count == 20
+    assert [s.number for s in result.segments] == [8, 9, 10]
+    assert truncated(result) == {"reason": "max_pages", "at": {"kind": "page", "number": 11}}
+
+
+def test_the_segment_cap_counts_from_page_1(pdfs):
+    result = extract_pdf(pdfs.blank_pages(MAX_SEGMENTS + 1), options(ocr="off", from_page=MAX_SEGMENTS - 1), None)
+    assert [s.number for s in result.segments] == [MAX_SEGMENTS - 1, MAX_SEGMENTS]
+    assert truncated(result) == {"reason": "max_segments", "at": {"kind": "page", "number": MAX_SEGMENTS + 1}}
+
+
+def test_the_text_limit_counts_only_the_pages_returned(pdfs):
+    path = pdfs.text_pages(20)
+    lengths = text_lengths(path)
+    result = extract_pdf(path, options(max_chars=lengths[18] + lengths[19] + 3, from_page=18), None)
+    assert [utf16_len(s.text) for s in result.segments] == [lengths[18], lengths[19], 3]
+    assert truncated(result) == {"reason": "max_chars", "at": {"kind": "page", "number": 20}}
+
+
+def test_starting_after_the_last_page_to_read_returns_no_pages(pdfs):
+    result = extract_pdf(pdfs.text_pages(3), options(from_page=10**18), FakeEngine())
+    assert (result.page_count, result.segments, result.pages_without_text) == (3, [], [])
+    assert to_response(result)["status"] == "done"
+    result = extract_pdf(pdfs.text_pages(20), options(max_pages=5, from_page=8), None)
+    assert result.segments == []
+    assert truncated(result) == {"reason": "max_pages", "at": {"kind": "page", "number": 6}}
+
+
+def test_pages_that_cannot_be_loaded_at_the_end_do_not_make_the_pdf_unreadable(pdfs):
+    whole = extract_pdf(pdfs.count_over(), options(), FakeEngine())
+    result = extract_pdf(pdfs.count_over(), options(from_page=3), FakeEngine())
+    assert result.segments == whole.segments[2:]
+    assert [s.source for s in result.segments] == ["none", "none"]
+    assert result.warnings == whole.warnings
 
 
 def test_multiple_truncation_reasons(pdfs):

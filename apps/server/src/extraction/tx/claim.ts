@@ -5,16 +5,26 @@
  * (`delete-notes.ts`), so it waits here instead of crossing these locks.
  * A library file: space_items KEY SHARE → space_item_extractions row, the order a file or group delete takes them in (the item row, then the cascade).
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import type { Tx } from "../../db/tx.js";
 import {
-  attachmentExtractions as ae, notes, spaceItemExtractions as sie, spaceItems, uploads, type ExtractionRowStatus,
+  attachmentExtractions as ae, attachmentSegments, notes, spaceItemExtractions as sie, spaceItems, spaceItemSegments, uploads, type ExtractionRowStatus,
 } from "../../db/schema.js";
 import { candidateConditionSql, itemCandidateConditionSql, nextCandidateSql, type CandidateParams } from "../candidates.js";
+import { mayResume, resumePageOf, type CutRow, type ResumePoint } from "../resume.js";
 import type { ExtractionTxHooks } from "./write-result.js";
 
 export type ClaimedFile = { kind: "upload"; uploadId: string; noteId: string } | { kind: "item"; itemId: string };
-export interface Claim { file: ClaimedFile; mime: string; size: number; claimedAt: Date; priorStatus: ExtractionRowStatus; attempts: number }
+export interface Claim {
+  file: ClaimedFile;
+  mime: string;
+  size: number;
+  claimedAt: Date;
+  priorStatus: ExtractionRowStatus;
+  attempts: number;
+  /** Holds for as long as the claim does: only a result write changes the segments, and it needs the claim. */
+  resume: ResumePoint | null;
+}
 
 /** The stored file's name in the uploads directory. */
 export function claimFileId(claim: Claim): string {
@@ -23,6 +33,22 @@ export function claimFileId(claim: Claim): string {
 
 export function claimLogFields(claim: Claim): { uploadId: string } | { itemId: string } {
   return claim.file.kind === "upload" ? { uploadId: claim.file.uploadId } : { itemId: claim.file.itemId };
+}
+
+const SEGMENTS = {
+  upload: { segs: attachmentSegments, segKey: attachmentSegments.uploadId },
+  item: { segs: spaceItemSegments, segKey: spaceItemSegments.itemId },
+} as const;
+
+/** The caller holds the file's extraction row. */
+async function resumePointInTx(tx: Tx, source: keyof typeof SEGMENTS, id: string, row: CutRow & { mime: string }, extractorVersion: number): Promise<ResumePoint | null> {
+  if (!mayResume(row, row.mime, extractorVersion)) return null;
+  const { segs, segKey } = SEGMENTS[source];
+  const segments = await tx.select({ kind: segs.kind, number: segs.number, source: segs.source }).from(segs).where(eq(segKey, id));
+  const fromPage = resumePageOf(row, segments);
+  if (fromPage === null) return null;
+  const before = await tx.select({ text: segs.text }).from(segs).where(and(eq(segKey, id), lt(segs.number, fromPage)));
+  return { fromPage, charsBefore: before.reduce((n, s) => n + s.text.length, 0) };
 }
 
 /** Returns null both when nothing is a candidate and when the first one was taken meanwhile: retrying would pick the same unlocked candidate again. */
@@ -40,7 +66,10 @@ async function claimUploadInTx(tx: Tx, p: CandidateParams, uploadId: string, not
 
   await tx.insert(ae).values({ uploadId, status: "pending" }).onConflictDoNothing({ target: ae.uploadId });
   const [row] = await tx
-    .select({ status: ae.status, attempts: ae.attempts, noteId: uploads.noteId, mime: uploads.mime, size: uploads.size })
+    .select({
+      status: ae.status, attempts: ae.attempts, noteId: uploads.noteId, mime: uploads.mime, size: uploads.size,
+      extractorVersion: ae.extractorVersion, truncatedReason: ae.truncatedReason, pageCount: ae.pageCount,
+    })
     .from(ae)
     .innerJoin(uploads, eq(uploads.id, ae.uploadId))
     .innerJoin(notes, eq(notes.id, uploads.noteId))
@@ -58,7 +87,7 @@ async function claimUploadInTx(tx: Tx, p: CandidateParams, uploadId: string, not
     .returning({ claimedAt: sql<string>`to_json(${ae.claimedAt})#>>'{}'` });
   return {
     file: { kind: "upload", uploadId, noteId: row.noteId }, mime: row.mime, size: row.size, claimedAt: new Date(claimed!.claimedAt),
-    priorStatus: row.status, attempts: row.attempts,
+    priorStatus: row.status, attempts: row.attempts, resume: await resumePointInTx(tx, "upload", uploadId, row, p.extractorVersion),
   };
 }
 
@@ -70,7 +99,10 @@ async function claimItemInTx(tx: Tx, p: CandidateParams, itemId: string, hooks?:
 
   await tx.insert(sie).values({ itemId, status: "pending" }).onConflictDoNothing({ target: sie.itemId });
   const [row] = await tx
-    .select({ status: sie.status, attempts: sie.attempts, mime: spaceItems.mime, size: spaceItems.size })
+    .select({
+      status: sie.status, attempts: sie.attempts, mime: spaceItems.mime, size: spaceItems.size,
+      extractorVersion: sie.extractorVersion, truncatedReason: sie.truncatedReason, pageCount: sie.pageCount,
+    })
     .from(sie)
     .innerJoin(spaceItems, eq(spaceItems.id, sie.itemId))
     .where(and(eq(sie.itemId, itemId), itemCandidateConditionSql(p)))
@@ -85,5 +117,9 @@ async function claimItemInTx(tx: Tx, p: CandidateParams, itemId: string, hooks?:
     .where(eq(sie.itemId, itemId))
     .returning({ claimedAt: sql<string>`to_json(${sie.claimedAt})#>>'{}'` });
   // Never null here: itemCandidateConditionSql requires kind = 'file', and space_items_file_chk requires both for files.
-  return { file: { kind: "item", itemId }, mime: row.mime!, size: row.size!, claimedAt: new Date(claimed!.claimedAt), priorStatus: row.status, attempts: row.attempts };
+  const mime = row.mime!;
+  return {
+    file: { kind: "item", itemId }, mime, size: row.size!, claimedAt: new Date(claimed!.claimedAt), priorStatus: row.status, attempts: row.attempts,
+    resume: await resumePointInTx(tx, "item", itemId, { ...row, mime }, p.extractorVersion),
+  };
 }
