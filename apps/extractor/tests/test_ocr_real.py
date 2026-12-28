@@ -24,8 +24,8 @@ def engine():
         yield load_engine()
 
 
-def options():
-    return ExtractOptions(ocr="auto", max_pages=1000, max_chars=1_000_000, deadline=Deadline(600_000))
+def options(from_page=1):
+    return ExtractOptions(ocr="auto", max_pages=1000, max_chars=1_000_000, deadline=Deadline(600_000), from_page=from_page)
 
 
 def test_scanned_pages_are_recognised(pdfs, engine):
@@ -35,6 +35,11 @@ def test_scanned_pages_are_recognised(pdfs, engine):
         assert word in segment.text.upper()
     assert result.pages_without_text == [1, 2]
     assert to_response(result)["status"] == "done"
+
+
+def test_a_scan_goes_on_from_a_later_page(pdfs, engine):
+    whole = extract_pdf(pdfs.scanned_2(), options(), engine)
+    assert extract_pdf(pdfs.scanned_2(), options(from_page=2), engine).segments == whole.segments[1:]
 
 
 def test_blank_scanned_page_is_ocr_with_empty_text(pdfs, engine):

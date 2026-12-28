@@ -14,7 +14,8 @@
       "text/markdown"
     ],
     "ocr": true,
-    "render": true
+    "render": true,
+    "resume": true
   },
   "limits": { "max_body_bytes": 4294967296, "max_render_pages": 10 }
 }
