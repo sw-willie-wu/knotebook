@@ -952,6 +952,45 @@ test.describe("keyboard, swap and divider", () => {
   }
 });
 
+test.describe("wheel", () => {
+  test("a wheel over one note scrolls that note while the other is still gliding", async ({ playwright }) => {
+    // Playwright's own wheel jumps without gliding, and Chromium only keeps the wheel on a note that glides: this flag gives the
+    // page a wheel gesture with the notches of a mouse.
+    const browser = await playwright.chromium.launch({ args: ["--enable-gpu-benchmarking", "--enable-smooth-scrolling"] });
+    try {
+      const owner = await newUser(browser, "alice", { baseURL: E2E_ORIGIN });
+      const s = stamp();
+      const lines = (word: string) => Array.from({ length: 150 }, (_, i) => `${word} line ${i + 1}`).join("\n\n");
+      const a = await createNoteFor(owner, `${s} alpha`, lines("alpha"));
+      const b = await createNoteFor(owner, `${s} bravo`, lines("bravo"));
+      const { page } = owner;
+      await openCompare(page, a, b);
+      await expect(editorIn(page, "first")).toContainText("alpha line 150");
+      await expect(editorIn(page, "second")).toContainText("bravo line 150");
+      const middle = async (side: Side) => {
+        const box = await boxOf(sideOf(page, side));
+        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+      };
+      const from = await middle("first");
+      const to = await middle("second");
+
+      // Long enough to be still running after the wheel over the second note.
+      await page.evaluate(({ x, y }) => {
+        const bench = (window as unknown as { chrome: { gpuBenchmarking: { MOUSE_INPUT: number; smoothScrollBy(...args: unknown[]): boolean } } }).chrome.gpuBenchmarking;
+        const [pixels, pixelsPerSecond, precise] = [4000, 1000, false];
+        bench.smoothScrollBy(pixels, () => document.body.setAttribute("data-gesture-ended", ""), x, y, bench.MOUSE_INPUT, "down", pixelsPerSecond, precise);
+      }, from);
+      await expect.poll(async () => (await scrollState(page, "first")).top, { intervals: [20] }).toBeGreaterThan(0);
+      await page.mouse.move(to.x, to.y);
+      for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 100);
+      await expect.poll(async () => (await scrollState(page, "second")).top).toBe(400);
+      expect(await page.locator("body").getAttribute("data-gesture-ended"), "the first note was still being scrolled").toBeNull();
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
 test.describe("small windows", () => {
   test("on a phone ?pane= is dropped, only the first note shows, its ⋮ has no compare item, and a wider window doesn't bring it back", async ({ browser }) => {
     const owner = await newUser(browser, "alice", { viewport: PHONE });
