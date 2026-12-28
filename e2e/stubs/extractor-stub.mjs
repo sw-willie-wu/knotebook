@@ -4,6 +4,10 @@
 // It parses nothing: a PDF answers with the segments written on a `KNOTEBOOK-E2E-SEGMENTS <json array>` line after
 // `%%EOF` (one empty page without it), a `text/*` file comes back as one section, anything else is 415.
 // A text file with a line `KNOTEBOOK-E2E-DELAY-MS <n>` is answered after n milliseconds (at most 15000).
+// A PDF with a line `KNOTEBOOK-E2E-CUT-AFTER <n>` after its segments is cut short after page n when read from its first page
+// (status `partial`, reason `time`); a request with `from_page=<k>` gets the pages from k on, all of them. A line
+// `KNOTEBOOK-E2E-ECHO <word>` adds `<word>from<k>` to the text of the first page returned for such a request, so that the
+// page the server asked for can be found by search.
 // Real extraction is tested by the extractor's own tests; this only lets e2e drive the server through the contract.
 
 import { createServer } from "node:http";
@@ -13,6 +17,8 @@ const SECRET = process.env.EXTRACTOR_SECRET ?? "";
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MARKER = "KNOTEBOOK-E2E-SEGMENTS ";
 const DELAY_MARKER = /^KNOTEBOOK-E2E-DELAY-MS (\d+)$/m;
+const CUT_MARKER = /^KNOTEBOOK-E2E-CUT-AFTER (\d+)$/m;
+const ECHO_MARKER = /^KNOTEBOOK-E2E-ECHO (\w+)$/m;
 const MAX_DELAY_MS = 15_000;
 const TOOL = { name: "knotebook-extractor-e2e-stub", release: "0.0.0-e2e", extractor_version: 1, flavor: "ocr" };
 const FORMATS = ["application/pdf", "text/plain", "text/csv", "text/markdown"];
@@ -22,7 +28,7 @@ const HEALTH = {
   spec_versions: [1],
   tool: TOOL,
   engines: { stub: null },
-  capabilities: { formats: FORMATS, ocr: true, render: false },
+  capabilities: { formats: FORMATS, ocr: true, render: false, resume: true },
   limits: { max_body_bytes: MAX_BODY_BYTES, max_render_pages: 10 },
 };
 
@@ -59,17 +65,39 @@ function pdfSegments(body) {
   return parsed.map((s, i) => ({ ...segment("page", i + 1, "", "text_layer"), ...s }));
 }
 
-function success(segments, pageCount) {
+function success(segments, pageCount, truncated = null) {
   return {
     schema_version: 1,
     tool: TOOL,
-    status: "done",
+    status: truncated === null ? "done" : "partial",
     page_count: pageCount,
     segments,
     pages_without_text: segments.filter(s => s.kind === "page" && s.source !== "text_layer").map(s => s.number),
-    truncated: null,
+    truncated,
     warnings: [],
   };
+}
+
+// The markers are read from what follows the segments line, so a page's text can't carry one.
+function pdfTail(body) {
+  const latin1 = body.toString("latin1");
+  const start = latin1.indexOf(MARKER, latin1.lastIndexOf("%%EOF"));
+  return start === -1 ? "" : body.subarray(start).toString("utf8");
+}
+
+function pdfAnswer(body, fromPage) {
+  const all = pdfSegments(body);
+  const tail = pdfTail(body);
+  const pageCount = Math.max(0, ...all.filter(s => s.kind === "page").map(s => s.number));
+  if (fromPage === null) {
+    const cutAfter = Number(CUT_MARKER.exec(tail)?.[1] ?? 0);
+    if (cutAfter === 0 || cutAfter >= pageCount) return success(all, pageCount);
+    return success(all.filter(s => s.number <= cutAfter), pageCount, { reason: "time", at: { kind: "page", number: cutAfter + 1 } });
+  }
+  const rest = all.filter(s => s.number >= fromPage);
+  const echo = ECHO_MARKER.exec(tail)?.[1];
+  if (echo !== undefined && rest.length > 0) rest[0] = { ...rest[0], text: `${rest[0].text} ${echo}from${fromPage}` };
+  return success(rest, pageCount);
 }
 
 const server = createServer(async (req, res) => {
@@ -85,13 +113,12 @@ const server = createServer(async (req, res) => {
     const mime = (req.headers["x-knotebook-mime"] ?? "").split(";")[0].trim().toLowerCase();
     if (mime === "" || req.headers["content-length"] === undefined) return error(res, 400, "invalid_request");
     if (mime === "application/pdf") {
-      let segments;
+      const asked = new URL(req.url ?? "/", "http://stub").searchParams.get("from_page");
       try {
-        segments = pdfSegments(body);
+        return reply(res, 200, pdfAnswer(body, asked === null ? null : Number(asked)));
       } catch {
         return error(res, 422, "unreadable", true);
       }
-      return reply(res, 200, success(segments, Math.max(0, ...segments.filter(s => s.kind === "page").map(s => s.number))));
     }
     if (mime.startsWith("text/")) {
       const text = new TextDecoder("utf-8").decode(body);

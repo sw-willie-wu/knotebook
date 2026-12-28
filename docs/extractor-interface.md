@@ -34,7 +34,7 @@ The server asks every 60 seconds while it is connected, and otherwise after 15 s
 }
 ```
 
-Every field shown is required, those the server doesn't use included; `engines` values may be `null`. An answer with a field missing shows **Incompatible version**.
+Every field shown is required, those the server doesn't use included (`capabilities.resume` in the table below is optional); `engines` values may be `null`. An answer with a field missing shows **Incompatible version**.
 
 | Field | What the server does with it |
 |---|---|
@@ -46,6 +46,7 @@ Every field shown is required, those the server doesn't use included; `engines` 
 | `capabilities.formats` | The media types you read. The server sends only attachments and library files whose stored type, without parameters, is in this list. The types it stores include `application/pdf`, the Word, PowerPoint and Excel types (`.docx`, `.pptx`, `.xlsx`, and `application/msword`, `application/vnd.ms-excel` and `application/vnd.ms-powerpoint`), the OpenDocument types (`application/vnd.oasis.opendocument.text`, `…spreadsheet`, `…presentation`), and `text/plain`, `text/markdown` and `text/csv`. Text types are sent only when stored as UTF-8. |
 | `capabilities.ocr` | When `true`, and an admin has OCR on, the server asks for OCR (`ocr=auto`). |
 | `limits.max_body_bytes` | The largest file you accept, in bytes. The server doesn't send a larger one: it marks it **Failed** (`too_large`). When this is less than the site's **Largest file to extract**, the Plugins page says that it is the limit in effect. The bundled extractor reports 4 GiB (`EXTRACTOR_MAX_BODY_BYTES`), or less when the file system of its work folder is smaller: that file system's size less a reserve, which is 1 GiB or 1/32 of the size, whichever is smaller. |
+| `capabilities.resume` | Optional; leaving it out means `false`. When `true`, the server may ask you to go on with a scan that was cut short (`from_page`, below). |
 | `capabilities.render`, `limits.max_render_pages` | Read but not used in this release. |
 
 How the server takes the answer:
@@ -75,6 +76,7 @@ The body is the file, as stored.
 - `ocr` is `auto` (recognise pages that have no text, if you can) or `off`.
 - The server doesn't send a file larger than the site's **Largest file to extract** limit or than the `limits.max_body_bytes` of your last health answer: it marks it **Failed** (`too_large`) itself. The site limit is at most 4 GiB (4 294 967 296 bytes).
 - `max_pages`, `max_chars` and `timeout_ms` are the site's limits (see [Site limits for extraction](./self-hosting.md#site-limits-for-extraction)). `max_chars` counts UTF-16 code units over all the text you return; the server doesn't cut text that goes over it. `timeout_ms` is how long you may take. The bundled extractor applies `max_pages` to PDF pages and PowerPoint slides only, not to Word sections, sheets or text files.
+- `from_page=<n>`, a whole number from 1, is left out unless your health answer has `capabilities.resume` `true` and a PDF is read again, with `ocr=auto`, whose text recognition was cut short. Leave out the pages before `n`: the server keeps what it has of them, and ignores them if you return them. `segments`, `pages_without_text`, `status`, `truncated` and `warnings` are then about the pages from `n` on, but `page_count` is still that of the whole file. `max_pages` and the limit of 5000 segments still count from page 1; `max_chars` is only for the pages you return. Return a page you have recognised as `ocr` even when it is blank: pages with `source` `none` after the last `ocr` page count as not read yet. An answer to a request with `from_page` whose `tool` has another `extractor_version` or `flavor` than your last health answer isn't joined to it: the server counts one try, checks health again and asks for the file again. Without `from_page`, read the file from its first page. The bundled extractor ignores the parameter for files other than PDFs. Example: [`extract.from-page.json`](../apps/extractor/contract/v1/examples/extract.from-page.json), the answer to `from_page=3` after [`extract.partial.json`](../apps/extractor/contract/v1/examples/extract.partial.json).
 - The server waits for `timeout_ms` plus 10 seconds and 1 second for every 10 MiB of the file, then gives up. The extra time is for sending the file, so your own clock can start once you have all of it. Stop in time and return what you have, with `truncated.reason` `time`.
 
 ### A successful answer: `200`
@@ -112,7 +114,7 @@ The whole answer may be at most 4 × `max_chars` + 5000 KiB + 1 MiB bytes. An an
 
 The server replaces characters PostgreSQL can't store (NUL and unpaired surrogates) with U+FFFD. Parts whose `source` is `none` are what **Recognise scanned pages again** looks for.
 
-When a file that already has text is extracted again with the same `extractor_version`, the new answer replaces the stored text only if every part that had text before still has text in it (the part named in `truncated.at` doesn't count); otherwise the stored text is kept.
+When a file that already has text is extracted again, and either the `extractor_version` is the same or the new answer is `partial`, the new answer replaces the stored text only if every part that had text before still has text in it (the part named in `truncated.at` doesn't count); otherwise the stored text is kept.
 
 ### Errors
 

@@ -39,8 +39,12 @@ export const pdfBytes = (): Uint8Array =>
   );
 
 /** The e2e extractor stub answers a PDF with the segments written on this line after its `%%EOF`, numbered in order. */
-export function pdfWithStubPages(pages: ReadonlyArray<{ text: string; source: "text_layer" | "ocr" }>): Buffer {
-  return Buffer.concat([Buffer.from(pdfBytes()), Buffer.from(`KNOTEBOOK-E2E-SEGMENTS ${JSON.stringify(pages)}\n`, "utf8")]);
+export function pdfWithStubPages(
+  pages: ReadonlyArray<{ text: string; source: "text_layer" | "ocr" }>,
+  scan?: { cutAfter: number; echo: string },
+): Buffer {
+  const markers = scan === undefined ? "" : `KNOTEBOOK-E2E-CUT-AFTER ${scan.cutAfter}\nKNOTEBOOK-E2E-ECHO ${scan.echo}\n`;
+  return Buffer.concat([Buffer.from(pdfBytes()), Buffer.from(`KNOTEBOOK-E2E-SEGMENTS ${JSON.stringify(pages)}\n${markers}`, "utf8")]);
 }
 
 let crcTable: Uint32Array | undefined;
