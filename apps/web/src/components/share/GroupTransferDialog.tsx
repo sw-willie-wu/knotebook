@@ -4,15 +4,18 @@ import "@/i18n/share-strings";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { canonicalNotePath, type NoteDto } from "@knotebook/shared";
+import { canonicalNotePath, type NoteDto, type NoteTransferResultDto } from "@knotebook/shared";
 import { folderErrorMessage, invalidateFolderRelated, isFolderNotFound } from "@/api/folders";
 import { useConfirmNoteStillPersonal, useCopyNote, useMoveNoteToGroup } from "@/api/note-move";
 import { usePublicLink } from "@/api/public-link";
+import { useReferenceCopy } from "@/api/reference-copy";
 import { useShares } from "@/api/shares";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
+import { referenceCopyDone, type ReferenceCopyTarget } from "@/lib/reference-copy-text";
 import type { GroupTransferPick, TransferTarget } from "./GroupTransfer";
+import { ReferenceCopyOption } from "./ReferenceCopyOption";
 
 /**
  * Split from `GroupTransfer.tsx`: the menu items render synchronously in the open menu, while this is needed only
@@ -58,6 +61,7 @@ function MoveDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
   const confirmStillPersonal = useConfirmNoteStillPersonal(note.id);
   const [submitting, setSubmitting] = useState(false);
   const [keepHistory, setKeepHistory] = useState(false);
+  const references = useReferenceCopy({ noteIds: [note.id], action: "move", groupId: group?.id ?? null, enabled: group !== null });
 
   const busy = submitting || move.isPending;
   const dataKnown = sharesQuery.isSuccess && linkQuery.isSuccess;
@@ -75,10 +79,16 @@ function MoveDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
         return;
       }
       if (group === null) return;
-      await move.mutateAsync(
-        folder === undefined ? { groupId: group.id, keepHistory } : { groupId: group.id, folderId: folder.id, keepHistory },
-      );
-      toast({ title: t("share.move.movedToGroup", { group: destination }) });
+      const { referenceCopies } = await move.mutateAsync({
+        groupId: group.id,
+        folderId: folder?.id,
+        keepHistory,
+        copyReferences: references.send,
+      });
+      toast({
+        title: t("share.move.movedToGroup", { group: destination }),
+        description: referenceCopies && referenceCopyDone(t, "group", [referenceCopies]),
+      });
     } catch (err) {
       toast({ title: folderErrorMessage(t, err), variant: "destructive" });
     } finally {
@@ -97,7 +107,7 @@ function MoveDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
       confirmLabel={t("share.move.moveSubmit")}
       variant="destructive"
       pending={busy}
-      confirmDisabled={!dataKnown}
+      confirmDisabled={!dataKnown || references.confirmDisabled}
       dismissOnOutside={false}
       onConfirm={() => void submit()}
       onCloseAutoFocus={focusReturn(returnFocusRef)}
@@ -110,6 +120,7 @@ function MoveDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
         <li>{t("share.move.moveOwnership")}</li>
         <li>{keepHistory ? t("share.move.keepVersionsHint") : t("share.move.moveClearsVersions")}</li>
       </ul>
+      <ReferenceCopyOption copy={references} target="group" noteCount={1} disabled={busy} />
       <div className="flex items-center gap-2">
         <Checkbox id="move-keep-versions" checked={keepHistory} disabled={busy} onCheckedChange={(value) => setKeepHistory(value === true)} />
         <label htmlFor="move-keep-versions" className="cursor-pointer text-sm">
@@ -142,6 +153,13 @@ function CopyDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
   const queryClient = useQueryClient();
   const copy = useCopyNote(note.id);
   const [submitting, setSubmitting] = useState(false);
+  const library: ReferenceCopyTarget | null = target.type === "group" || target.type === "personal" ? target.type : null;
+  const references = useReferenceCopy({
+    noteIds: [note.id],
+    action: "copy",
+    groupId: target.type === "group" ? target.group.id : null,
+    enabled: library !== null,
+  });
   const busy = submitting || copy.isPending;
   const submitLabel =
     target.type === "group"
@@ -166,10 +184,10 @@ function CopyDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
     setSubmitting(true);
     const request = copyRequest(note, target);
     try {
-      let created: NoteDto;
+      let created: NoteTransferResultDto;
       let atTopLevel = false;
       try {
-        created = await copy.mutateAsync(request.input);
+        created = await copy.mutateAsync({ ...request.input, copyReferences: references.send });
       } catch (err) {
         // Only a stale cached folderId (duplicate) retries at top level; an explicitly picked folder rethrows.
         if (request.fallback === null || !isFolderNotFound(err)) throw err;
@@ -179,6 +197,8 @@ function CopyDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
       }
       toast({
         title: atTopLevel ? t("share.move.copiedAtTopLevel") : copiedTitle,
+        description:
+          library !== null && created.referenceCopies ? referenceCopyDone(t, library, [created.referenceCopies]) : undefined,
         action: {
           label: t("share.move.openCopy"),
           altText: t("share.move.openCopyAlt"),
@@ -204,10 +224,13 @@ function CopyDialog({ note, target, onClose, returnFocusRef }: TransferDialogPro
       confirmLabel={submitLabel}
       variant="outline"
       pending={busy}
+      confirmDisabled={references.confirmDisabled}
       dismissOnOutside={false}
       onConfirm={() => void submit()}
       onCloseAutoFocus={focusReturn(returnFocusRef)}
-    />
+    >
+      {library !== null && <ReferenceCopyOption copy={references} target={library} noteCount={1} disabled={busy} />}
+    </ConfirmDialog>
   );
 }
 

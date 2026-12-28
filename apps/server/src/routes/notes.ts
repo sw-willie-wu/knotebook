@@ -4,10 +4,13 @@ import { and, desc, eq, isNull, type SQL } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import {
   MAX_LINK_TARGETS,
+  MAX_REUSE_COPIES,
   normalizeHandle,
   normalizeSlug,
   type BacklinkDto,
+  type CopiedFileRef,
   type NoteDto,
+  type NoteTransferResultDto,
 } from "@knotebook/shared";
 import { sendError, sendInTrash, sendNoteTooLarge, sendStorageQuotaExceeded } from "../http/errors.js";
 import { parseErrorMessage, sendParserBusy } from "../http/parse-errors.js";
@@ -68,13 +71,24 @@ import { resolveFolderAccess, type FolderAccess } from "../folders/queries.js";
 import { newNoteFolderConsistent } from "../folders/space.js";
 import { StorageQuotaExceeded } from "../storage/tx/quota.js";
 import { precheckDetail, quotaErrorDetail } from "../storage/usage.js";
+import type { CopyReferencesInput } from "../references/copy-to-space.js";
 import { noteContentRoutes } from "./note-content.js";
 import { noteSharingRoutes } from "./note-sharing.js";
 
 
 // A non-UUID id is 404 from the route, byte-identical to a nonexistent one.
-const moveBodySchema = z.object({ groupId: z.string(), folderId: z.string().optional(), keepHistory: z.boolean().optional() }).strict();
-const copyBodySchema = z.object({ groupId: z.string().optional(), folderId: z.string().optional() }).strict();
+const referenceCopyFields = {
+  copyReferences: z.boolean().optional(),
+  reuseCopies: z.array(z.object({ fromItemId: z.string().uuid(), toItemId: z.string().uuid() }).strict()).max(MAX_REUSE_COPIES).optional(),
+};
+type ReferenceCopyFields = { copyReferences?: boolean; reuseCopies?: CopiedFileRef[] };
+const reuseNeedsCopy = (b: ReferenceCopyFields): boolean => b.reuseCopies === undefined || b.copyReferences === true;
+const REUSE_NEEDS_COPY = { message: "reuseCopies needs copyReferences: true." };
+const moveBodySchema = z.object({ groupId: z.string(), folderId: z.string().optional(), keepHistory: z.boolean().optional(), ...referenceCopyFields }).strict().refine(reuseNeedsCopy, REUSE_NEEDS_COPY);
+const copyBodySchema = z.object({ groupId: z.string().optional(), folderId: z.string().optional(), ...referenceCopyFields }).strict().refine(reuseNeedsCopy, REUSE_NEEDS_COPY);
+
+const copyReferencesInput = (b: ReferenceCopyFields, userId: string): { copyReferences?: CopyReferencesInput } =>
+  b.copyReferences === true ? { copyReferences: { reuse: b.reuseCopies ?? [], actor: { userId, tokenId: null, agentLabel: null, source: "web" } } } : {};
 
 // `.max(MAX_LINK_TARGETS * 2)` is only a coarse performance gate before uuid validation; the real limit is in normalizeLinkTargets (after dedup and self-link removal).
 const linksBodySchema = z.object({ link_target_ids: z.array(z.string().uuid()).max(MAX_LINK_TARGETS * 2) });
@@ -523,11 +537,12 @@ export function notesRoutes(deps: NotesRouteDeps) {
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
 
       const out = await moveNoteToGroup(
-        { db: deps.db, collabHooks: deps.collabHooks, collab: deps.collab, notifications: deps.notifications, versions: deps.versions, storageLockTimeoutMs: deps.storageLockTimeoutMs, groupTestHook: deps.groupTestHook },
+        { db: deps.db, collabHooks: deps.collabHooks, collab: deps.collab, notifications: deps.notifications, versions: deps.versions, storageLockTimeoutMs: deps.storageLockTimeoutMs, groupTestHook: deps.groupTestHook, files: { uploadsDir: deps.uploadsDir, log: request.log, uploadLimiter: deps.limiters.upload } },
         {
           noteId: id, userId, userHandle: request.user!.handle, groupId: parsed.data.groupId,
           ...(parsed.data.folderId !== undefined ? { folderId: parsed.data.folderId.toLowerCase() } : {}),
           keepHistory: parsed.data.keepHistory === true,
+          ...copyReferencesInput(parsed.data, userId),
         },
       );
       switch (out.kind) {
@@ -545,7 +560,9 @@ export function notesRoutes(deps: NotesRouteDeps) {
         case "moved": {
           const fresh = await loadNoteWithOwner(id, userId);
           if (!fresh) return noteNotFound(reply);
-          return authorizeRow(reply, userId, fresh);
+          const body: unknown = await authorizeRow(reply, userId, fresh);
+          if (out.referenceCopies === undefined || body === reply) return body;
+          return { ...(body as NoteDto), referenceCopies: out.referenceCopies } satisfies NoteTransferResultDto;
         }
       }
     });
@@ -566,6 +583,7 @@ export function notesRoutes(deps: NotesRouteDeps) {
         {
           sourceId: id, userId, groupId: parsed.data.groupId,
           ...(parsed.data.folderId !== undefined ? { folderId: parsed.data.folderId.toLowerCase() } : {}),
+          ...copyReferencesInput(parsed.data, userId),
         },
       );
       switch (out.kind) {
@@ -594,7 +612,7 @@ export function notesRoutes(deps: NotesRouteDeps) {
           const dto = target === null
             ? toNoteDto({ ...createdNote, ownerHandle: request.user!.handle, editorHandle: null, groupName: null, viewerFolderId: createdNote.folderId }, { role: "owner", permissions: OWNER_PERMISSIONS })
             : toNoteDto({ ...createdNote, ownerHandle: null, editorHandle: null, groupName: target.name, viewerFolderId: createdNote.folderId }, { role: roleFromGroupFlags(target), permissions: groupNotePermissions(target) });
-          return reply.code(201).send(dto);
+          return reply.code(201).send(out.referenceCopies === undefined ? dto : { ...dto, referenceCopies: out.referenceCopies } satisfies NoteTransferResultDto);
         }
       }
     });

@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
-import type { FolderDto, GroupDto, NoteDto, ShareDto } from "@knotebook/shared";
+import type { FolderDto, GroupDto, NoteDto, ReferenceCopiesDto, ShareDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { groupDto, memberRole, OWNER_PERMS, EDITOR_PERMS, VIEWER_PERMS } from "@/test/fixtures";
 import { folderChain, folderDto, groupFolder, sharedFolder } from "@/test/folder-fixtures";
+import { copyPreview, PREVIEW_URL } from "@/test/reference-copy-fixtures";
 import { mockWidePointer } from "@/test/wide-pointer";
 import { NoteMenu } from "@/components/NoteMenu";
 import type { DestSpace } from "@/components/sidebar/destination-level";
@@ -98,6 +99,8 @@ interface Server {
   latest: NoteDto;
   move?: () => Response | Promise<Response>;
   copy?: () => Response | Promise<Response>;
+  /** Reference preview; nothing to copy by default. */
+  preview?: () => Response | Promise<Response>;
   /** GETs of these URLs hang until `release(url, response)`. */
   hold?: Set<string>;
 }
@@ -124,6 +127,7 @@ function stub(init: Partial<Server> = {}) {
       if (method === "GET" && url === URLS.shares) return Promise.resolve(okJson([...server.shares]));
       if (method === "GET" && url === URLS.link) return Promise.resolve(okJson({ token: server.token, slug: null, width: "full" }));
       if (method === "GET" && url === URLS.note) return Promise.resolve(okJson(server.latest));
+      if (method === "POST" && url === PREVIEW_URL) return Promise.resolve(server.preview ? server.preview() : okJson(copyPreview()));
       if (method === "POST" && url === URLS.move) return Promise.resolve(server.move ? server.move() : okJson(MOVED));
       if (method === "POST" && url === URLS.copy) return Promise.resolve(server.copy ? server.copy() : okJson(COPY, 201));
       return Promise.reject(new Error(`unexpected fetch: ${method} ${url}`));
@@ -173,6 +177,13 @@ function renderMenu(note: NoteDto = NOTE) {
 
 function openMenu(): void {
   fireEvent.pointerDown(screen.getByRole("button", { name: "More" }), { button: 0 });
+}
+
+/** The confirm dialog once the reference preview has been answered (until then its submit button is disabled). */
+async function findSettledDialog(): Promise<HTMLElement> {
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(within(dialog).queryByRole("status")).toBeNull());
+  return dialog;
 }
 
 /** Opens the kebab and waits for the group list to load (the trigger item appears). */
@@ -305,7 +316,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub();
     renderMenu();
     await pickFlyout("note-menu-copy-to", "Make a copy");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     expect(within(dialog).getByRole("heading", { name: "Make a copy" })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Make a copy" }));
     await waitFor(() => expect(s.calls.find((c) => c.url === URLS.copy)?.body).toEqual({}));
@@ -322,7 +333,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub();
     renderMenu(GROUP_NOTE);
     await pickFlyout("note-menu-copy-to", "My notes");
-    let dialog = await screen.findByRole("dialog");
+    let dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent("This creates a copy in your own notes; the original stays as it is. AI edit history, version history and backlinks are not copied.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy to my notes" }));
     expect(await screen.findByText("Copied to your notes")).toBeInTheDocument();
@@ -333,7 +344,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s2 = stub();
     renderMenu(GROUP_NOTE);
     await pickFlyout("note-menu-copy-to", "Make a copy");
-    dialog = await screen.findByRole("dialog");
+    dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('next to the original in "Workshop A"');
     expect(dialog).toHaveTextContent("version history and backlinks are not copied");
     fireEvent.click(within(dialog).getByRole("button", { name: "Make a copy" }));
@@ -345,14 +356,14 @@ describe("kebab menu: move/copy to group (#216)", () => {
     renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop A");
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('Move this note into "Workshop A"?');
     await waitFor(() =>
       expect(dialog).toHaveTextContent("Per-person sharing with 2 people is removed: Bob and Carol. Anyone not in the group loses access."),
     );
     expect(dialog).toHaveTextContent("Its public link will be turned off.");
     expect(dialog).toHaveTextContent("Its address changes to /g/…");
-    expect(dialog).toHaveTextContent("If other notes use this note's attachments, people without access after the move can't see them there. The notes, files and links it references don't move with it.");
+    expect(dialog).toHaveTextContent("If other notes use this note's attachments, people without access after the move can't see them there.");
     expect(dialog).toHaveTextContent("You will no longer own it");
     expect(dialog).toHaveTextContent("Its version history and comments are cleared and don't come back.");
     expect(dialog).not.toHaveTextContent("The group's editors will see");
@@ -365,7 +376,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     stub();
     renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop A");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     const box = within(dialog).getByRole("checkbox", { name: "Bring its version history and comments along" });
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(box).not.toBeChecked();
@@ -383,7 +394,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub();
     renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop C");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     const submit = within(dialog).getByRole("button", { name: "Move into group" });
     await waitFor(() => expect(submit).not.toBeDisabled());
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Bring its version history and comments along" }));
@@ -396,7 +407,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub();
     renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop A");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Move into group" })).not.toBeDisabled());
     expect(dialog).not.toHaveTextContent("Per-person sharing");
     expect(dialog).not.toHaveTextContent("public link");
@@ -410,7 +421,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub({ shares: [BOB], token: TOKEN });
     const qc = renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop C");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     const submit = within(dialog).getByRole("button", { name: "Move into group" });
     await waitFor(() => expect(submit).not.toBeDisabled());
     fireEvent.click(submit);
@@ -433,7 +444,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
       const s = stub({ hold: new Set([url]) });
       renderMenu();
       await pickFlyout("note-menu-move-to", "Workshop A");
-      const submit = within(await screen.findByRole("dialog")).getByRole("button", { name: "Move into group" });
+      const submit = within(await findSettledDialog()).getByRole("button", { name: "Move into group" });
       await waitFor(() => expect(s.calls.some((c) => c.url === url)).toBe(true));
       await act(async () => {});
       expect(submit).toBeDisabled();
@@ -449,7 +460,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub();
     renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop A");
-    const submit = within(await screen.findByRole("dialog")).getByRole("button", { name: "Move into group" });
+    const submit = within(await findSettledDialog()).getByRole("button", { name: "Move into group" });
     await waitFor(() => expect(submit).not.toBeDisabled());
     s.server.hold = new Set([URLS.note]);
     fireEvent.click(submit);
@@ -464,7 +475,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub();
     renderMenu(GROUP_NOTE);
     await pickFlyout("note-menu-copy-to", "Workshop C");
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Copy into group" }));
+    fireEvent.click(within(await findSettledDialog()).getByRole("button", { name: "Copy into group" }));
     await waitFor(() => expect(s.calls.some((c) => c.url === URLS.copy)).toBe(true));
     expect(s.calls.filter((c) => c.url === URLS.shares || c.url === URLS.link)).toEqual([]);
   });
@@ -488,7 +499,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     stub();
     renderMenu();
     await pickFlyout("note-menu-copy-to", "Workshop A");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(screen.getByRole("button", { name: "More" })).toHaveFocus());
@@ -499,7 +510,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop A");
     s.server.latest = MOVED;
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     const submit = within(dialog).getByRole("button", { name: "Move into group" });
     await waitFor(() => expect(submit).not.toBeDisabled());
     fireEvent.click(submit);
@@ -512,7 +523,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     stub({ move: () => failJson(409, "conflict") });
     renderMenu();
     await pickFlyout("note-menu-move-to", "Workshop A");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     const submit = within(dialog).getByRole("button", { name: "Move into group" });
     await waitFor(() => expect(submit).not.toBeDisabled());
     fireEvent.click(submit);
@@ -525,7 +536,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     renderMenu();
     await pickFlyout("note-menu-copy-to", "Workshop A");
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('This creates a copy in "Workshop A"; the original stays as it is.');
     expect(dialog).toHaveTextContent("version history and backlinks are not copied");
     const submit = within(dialog).getByRole("button", { name: "Copy into group" });
@@ -549,7 +560,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub();
     renderMenu(GROUP_NOTE);
     await pickFlyout("note-menu-copy-to", "Workshop C");
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy into group" }));
     await waitFor(() => expect(s.calls.find((c) => c.url === URLS.copy)?.body).toEqual({ groupId: GC }));
   });
@@ -558,7 +569,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     const s = stub({ copy: () => new Promise<Response>(() => {}) });
     renderMenu();
     await pickFlyout("note-menu-copy-to", "Workshop A");
-    const submit = within(await screen.findByRole("dialog")).getByRole("button", { name: "Copy into group" });
+    const submit = within(await findSettledDialog()).getByRole("button", { name: "Copy into group" });
     fireEvent.click(submit);
     fireEvent.click(submit);
     await waitFor(() => expect(s.calls.filter((c) => c.url === URLS.copy)).toHaveLength(1));
@@ -572,7 +583,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
     stub({ copy: () => failJson(404, "group_not_found") });
     renderMenu();
     await pickFlyout("note-menu-copy-to", "Workshop A");
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Copy into group" }));
+    fireEvent.click(within(await findSettledDialog()).getByRole("button", { name: "Copy into group" }));
     expect(await screen.findByText("We couldn't find that group.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -651,7 +662,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
       fireEvent.click(await openMenuReady("note-menu-move-to"));
       fireEvent.click(screen.getByRole("menuitem", { name: "Workshop A" }));
 
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await findSettledDialog();
       expect(screen.queryByRole("menu")).toBeNull();
       expect(dialog).toHaveTextContent('Move this note into "Workshop A"?');
       await waitFor(() => expect(dialog).toHaveTextContent("Per-person sharing with Bob is removed"));
@@ -667,7 +678,7 @@ describe("kebab menu: move/copy to group (#216)", () => {
       renderMenu();
       fireEvent.click(await openMenuReady("note-menu-copy-to"));
       fireEvent.click(screen.getByRole("menuitem", { name: "Workshop C" }));
-      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Copy into group" }));
+      fireEvent.click(within(await findSettledDialog()).getByRole("button", { name: "Copy into group" }));
       expect(await screen.findByText('Copied into "Workshop C"')).toBeInTheDocument();
       expect(s.calls.find((c) => c.url === URLS.copy)?.body).toEqual({ groupId: GC });
       expect(screen.getByRole("button", { name: "Open copy" })).toBeInTheDocument();
@@ -753,7 +764,7 @@ describe("GroupTransferDialog: folder destination", () => {
   it("duplicate: note in A -> POST /copy {folderId:A}; note at root -> {}", async () => {
     let s = stub();
     renderDialog(IN_A, { kind: "copy", target: { type: "duplicate" } });
-    let dialog = await screen.findByRole("dialog");
+    let dialog = await findSettledDialog();
     expect(within(dialog).getByRole("heading", { name: "Make a copy" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent("This creates a copy in your own notes; the original stays as it is.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Make a copy" }));
@@ -764,7 +775,7 @@ describe("GroupTransferDialog: folder destination", () => {
 
     s = stub();
     renderDialog(NOTE, { kind: "copy", target: { type: "duplicate" } });
-    dialog = await screen.findByRole("dialog");
+    dialog = await findSettledDialog();
     fireEvent.click(within(dialog).getByRole("button", { name: "Make a copy" }));
     await waitFor(() => expect(copyBodies(s)).toEqual([{}]));
     expect(await screen.findByText("Copied to your notes")).toBeInTheDocument();
@@ -773,7 +784,7 @@ describe("GroupTransferDialog: folder destination", () => {
   it("inPlace: group note in GF -> POST /copy {groupId:G, folderId:GF}", async () => {
     const s = stub();
     renderDialog(GROUP_NOTE_IN_GF, { kind: "copy", target: { type: "inPlace", group: GROUP_G } });
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('next to the original in "G"');
     fireEvent.click(within(dialog).getByRole("button", { name: "Make a copy" }));
     await waitFor(() => expect(copyBodies(s)).toEqual([{ groupId: GG, folderId: "GF" }]));
@@ -782,7 +793,7 @@ describe("GroupTransferDialog: folder destination", () => {
   it('personal with a folder (shared note): {folderId:A}, description contains "My notes › A", button Copy to my notes; without a folder: {} and the description as it is now', async () => {
     let s = stub();
     renderDialog(SHARED_IN_S1, { kind: "copy", target: { type: "personal", folder: { id: "A", path: "My notes › A" } } });
-    let dialog = await screen.findByRole("dialog");
+    let dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('This creates a copy in "My notes › A"; the original stays as it is.');
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy to my notes" }));
     await waitFor(() => expect(copyBodies(s)).toEqual([{ folderId: "A" }]));
@@ -793,7 +804,7 @@ describe("GroupTransferDialog: folder destination", () => {
 
     s = stub();
     renderDialog(SHARED_IN_S1, { kind: "copy", target: { type: "personal" } });
-    dialog = await screen.findByRole("dialog");
+    dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent("This creates a copy in your own notes; the original stays as it is.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy to my notes" }));
     await waitFor(() => expect(copyBodies(s)).toEqual([{}]));
@@ -802,7 +813,7 @@ describe("GroupTransferDialog: folder destination", () => {
   it('group with a folder: {groupId:G, folderId:GF}, description contains "G › GF"; the success toast as it is now (group name)', async () => {
     const s = stub();
     renderDialog(NOTE, { kind: "copy", target: { type: "group", group: GROUP_G, folder: { id: "GF", path: "G › GF" } } });
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('This creates a copy in "G › GF"; the original stays as it is.');
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy into group" }));
     await waitFor(() => expect(copyBodies(s)).toEqual([{ groupId: GG, folderId: "GF" }]));
@@ -813,7 +824,7 @@ describe("GroupTransferDialog: folder destination", () => {
   it('MoveDialog with a folder: description Move this note into "G › GF"?, body {groupId, folderId}, toast Moved into "G › GF"; without a folder: body keys are [groupId, keepHistory]', async () => {
     let s = stub();
     renderDialog(NOTE, { kind: "move", target: { type: "group", group: GROUP_G, folder: { id: "GF", path: "G › GF" } } });
-    let dialog = await screen.findByRole("dialog");
+    let dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('Move this note into "G › GF"?');
     let submit = within(dialog).getByRole("button", { name: "Move into group" });
     await waitFor(() => expect(submit).not.toBeDisabled());
@@ -826,7 +837,7 @@ describe("GroupTransferDialog: folder destination", () => {
 
     s = stub();
     renderDialog(NOTE, { kind: "move", target: { type: "group", group: GROUP_G } });
-    dialog = await screen.findByRole("dialog");
+    dialog = await findSettledDialog();
     expect(dialog).toHaveTextContent('Move this note into "G"?');
     submit = within(dialog).getByRole("button", { name: "Move into group" });
     await waitFor(() => expect(submit).not.toBeDisabled());
@@ -844,7 +855,7 @@ describe("GroupTransferDialog: folder destination", () => {
     async (_name, note, target, first, second) => {
       const s = stub({ copy: copySequence(() => failJson(404, "folder_not_found"), () => okJson(COPY, 201)) });
       const { queryClient } = renderDialog(note, { kind: "copy", target });
-      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make a copy" }));
+      fireEvent.click(within(await findSettledDialog()).getByRole("button", { name: "Make a copy" }));
       expect(await screen.findByText("Copy created at the top level (the original folder is gone)")).toBeInTheDocument();
       expect(copyBodies(s)).toEqual([first, second]);
       expect(screen.getByRole("button", { name: "Open copy" })).toBeInTheDocument();
@@ -855,7 +866,7 @@ describe("GroupTransferDialog: folder destination", () => {
   it("the fallback resend also fails: the current error toast, sent twice in total", async () => {
     const s = stub({ copy: copySequence(() => failJson(404, "folder_not_found"), () => failJson(404, "group_not_found")) });
     renderDialog(IN_A, { kind: "copy", target: { type: "duplicate" } });
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make a copy" }));
+    fireEvent.click(within(await findSettledDialog()).getByRole("button", { name: "Make a copy" }));
     expect(await screen.findByText("We couldn't find that group.")).toBeInTheDocument();
     expect(copyBodies(s)).toEqual([{ folderId: "A" }, {}]);
   });
@@ -866,7 +877,7 @@ describe("GroupTransferDialog: folder destination", () => {
   ])("an explicitly chosen folder (%s) gets 404 folder_not_found: no retry, toast Folder not found., ['folders']/['notes'] are invalidated", async (_name, note, target, button) => {
     const s = stub({ copy: copySequence(() => failJson(404, "folder_not_found"), () => okJson(COPY, 201)) });
     const { queryClient } = renderDialog(note, { kind: "copy", target });
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: button }));
+    fireEvent.click(within(await findSettledDialog()).getByRole("button", { name: button }));
     expect(await screen.findByText("Folder not found.")).toBeInTheDocument();
     await act(async () => {});
     expect(copyBodies(s)).toHaveLength(1);
@@ -879,11 +890,166 @@ describe("GroupTransferDialog: folder destination", () => {
     await i18n.changeLanguage("zh-TW");
     stub({ copy: copySequence(() => failJson(404, "folder_not_found"), () => okJson(COPY, 201)) });
     renderDialog(IN_A, { kind: "copy", target: { type: "duplicate" } });
-    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "建立副本" }));
+    fireEvent.click(within(await findSettledDialog()).getByRole("button", { name: "建立副本" }));
     expect(await screen.findByText("已建立副本（原資料夾已不在，放在最上層）")).toBeInTheDocument();
     expect(i18n.t("folders.movedTo", { name: "我的筆記 › A" })).toBe("已移到「我的筆記 › A」");
     await i18n.changeLanguage("en");
     expect(i18n.t("folders.movedTo", { name: "A" })).toBe("Moved to “A”");
+  });
+});
+
+describe("GroupTransferDialog: files and links the note references", () => {
+  const MOVE_TO_A: GroupTransferPick = { kind: "move", target: { type: "group", group: GROUP_A } };
+  const COPY_TO_A: GroupTransferPick = { kind: "copy", target: { type: "group", group: GROUP_A } };
+  const COPY_TO_ME: GroupTransferPick = { kind: "copy", target: { type: "personal" } };
+  const COPIES: ReferenceCopiesDto = {
+    files: [
+      { fromItemId: "f1", toItemId: "t1" },
+      { fromItemId: "f2", toItemId: "t2" },
+    ],
+    linkItemIds: ["l1"],
+    left: 0,
+  };
+  const FOUND = () => okJson(copyPreview({ files: 2, fileBytes: 2048, links: 1 }));
+  const bodies = (s: ReturnType<typeof stub>, url: string) => s.calls.filter((c) => c.method === "POST" && c.url === url).map((c) => c.body);
+
+  function Host({ note, pick }: { note: NoteDto; pick: GroupTransferPick }) {
+    const [open, setOpen] = useState(true);
+    return open ? <GroupTransferDialog note={note} pick={pick} onClose={() => setOpen(false)} /> : null;
+  }
+
+  function show(note: NoteDto, pick: GroupTransferPick) {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(["space-items", "x"], []);
+    queryClient.setQueryData(["storage"], {});
+    queryClient.setQueryData(["groups", GA, "storage"], {});
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <Host note={note} pick={pick} />
+          <Toaster />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return queryClient;
+  }
+  const stale = (queryClient: QueryClient, key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated;
+
+  async function press(dialog: HTMLElement, name: string) {
+    const submit = within(dialog).getByRole("button", { name });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+  }
+
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    dismissAllToasts();
+  });
+  afterEach(() => {
+    cleanup();
+    act(() => dismissAllToasts());
+    vi.unstubAllGlobals();
+  });
+
+  it("move with the box ticked: asks for the preview, sends copyReferences, says what was copied, and caches the note without the extra key", async () => {
+    const s = stub({ preview: FOUND, move: () => okJson({ ...MOVED, referenceCopies: COPIES }) });
+    const queryClient = show(NOTE, MOVE_TO_A);
+    const dialog = await findSettledDialog();
+    expect(bodies(s, PREVIEW_URL)).toEqual([{ noteIds: [NOTE.id], action: "move", groupId: GA }]);
+    expect(within(dialog).getByRole("checkbox", { name: "Copy 2 files (2 KB) and 1 link into this group" })).toBeChecked();
+    await press(dialog, "Move into group");
+    expect(await screen.findByText("Copied 2 files and 1 link into the group's library.")).toBeInTheDocument();
+    expect(screen.getByText('Moved into "Workshop A"')).toBeInTheDocument();
+    expect(bodies(s, URLS.move)).toEqual([{ groupId: GA, keepHistory: false, copyReferences: true }]);
+    expect(queryClient.getQueryData(["note", NOTE.id])).toEqual(MOVED);
+    expect(stale(queryClient, ["space-items", "x"])).toBe(true);
+    expect(stale(queryClient, ["groups", GA, "storage"])).toBe(true);
+  });
+
+  it("move with the box unticked: no extra field, no extra sentence", async () => {
+    const s = stub({ preview: FOUND });
+    const queryClient = show(NOTE, MOVE_TO_A);
+    const dialog = await findSettledDialog();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Copy 2 files/ }));
+    await press(dialog, "Move into group");
+    expect(await screen.findByText('Moved into "Workshop A"')).toBeInTheDocument();
+    expect(bodies(s, URLS.move)).toEqual([{ groupId: GA, keepHistory: false }]);
+    expect(screen.queryByText(/^Copied/)).toBeNull();
+    expect(stale(queryClient, ["space-items", "x"])).toBe(false);
+  });
+
+  it("copy to a group and to my notes: the field is sent, the sentence names the library, that library's list and usage are refetched", async () => {
+    let s = stub({ preview: FOUND, copy: () => okJson({ ...COPY, referenceCopies: COPIES }, 201) });
+    let queryClient = show(NOTE, COPY_TO_A);
+    await press(await findSettledDialog(), "Copy into group");
+    expect(await screen.findByText("Copied 2 files and 1 link into the group's library.")).toBeInTheDocument();
+    expect(bodies(s, PREVIEW_URL)).toEqual([{ noteIds: [NOTE.id], action: "copy", groupId: GA }]);
+    expect(bodies(s, URLS.copy)).toEqual([{ groupId: GA, copyReferences: true }]);
+    expect(queryClient.getQueryData(["note", COPY.id])).toEqual(COPY);
+    expect(stale(queryClient, ["groups", GA, "storage"])).toBe(true);
+    expect(stale(queryClient, ["storage"])).toBe(false);
+    cleanup();
+    act(() => dismissAllToasts());
+
+    s = stub({ preview: FOUND, copy: () => okJson({ ...COPY, referenceCopies: COPIES }, 201) });
+    queryClient = show(GROUP_NOTE, COPY_TO_ME);
+    const dialog = await findSettledDialog();
+    expect(within(dialog).getByRole("checkbox", { name: "Copy 2 files (2 KB) and 1 link into your library" })).toBeChecked();
+    await press(dialog, "Copy to my notes");
+    expect(await screen.findByText("Copied 2 files and 1 link into your library.")).toBeInTheDocument();
+    expect(bodies(s, PREVIEW_URL)).toEqual([{ noteIds: [NOTE.id], action: "copy" }]);
+    expect(bodies(s, URLS.copy)).toEqual([{ copyReferences: true }]);
+    expect(stale(queryClient, ["space-items", "x"])).toBe(true);
+    expect(stale(queryClient, ["storage"])).toBe(true);
+  });
+
+  it.each([
+    ["duplicate", NOTE, { type: "duplicate" } as TransferTarget],
+    ["inPlace", GROUP_NOTE, { type: "inPlace", group: GROUP_A } as TransferTarget],
+  ])("make a copy (%s): no preview is asked for and no option shown", async (_name, note, target) => {
+    const s = stub({ preview: FOUND });
+    show(note, { kind: "copy", target });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("status")).toBeNull();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await press(dialog, "Make a copy");
+    await waitFor(() => expect(bodies(s, URLS.copy)).toHaveLength(1));
+    expect(bodies(s, URLS.copy)[0]).not.toHaveProperty("copyReferences");
+    expect(bodies(s, PREVIEW_URL)).toEqual([]);
+  });
+
+  it("the submit button waits for the preview; Cancel works meanwhile", async () => {
+    stub({ preview: () => new Promise<Response>(() => {}) });
+    show(NOTE, COPY_TO_A);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Checking the references…");
+    expect(within(dialog).getByRole("button", { name: "Copy into group" })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it.each([
+    ["move", MOVE_TO_A, "Move into group", URLS.move, { groupId: GA, keepHistory: false }],
+    ["copy", COPY_TO_A, "Copy into group", URLS.copy, { groupId: GA }],
+  ])("no room (%s): the submit button is disabled until the box is unticked, then nothing extra is sent", async (_name, pick, button, url, body) => {
+    const s = stub({ preview: () => okJson(copyPreview({ files: 1, fileBytes: 10, blocked: "storage" })) });
+    show(NOTE, pick);
+    const dialog = await findSettledDialog();
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent("This group doesn't have enough storage space"));
+    await act(async () => {});
+    expect(within(dialog).getByRole("button", { name: button })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^Copy 1 file/ }));
+    await press(dialog, button);
+    await waitFor(() => expect(bodies(s, url)).toEqual([body]));
+  });
+
+  it("the preview fails: the note can still be moved, without the field", async () => {
+    const s = stub({ preview: () => failJson(429, "too_many_requests") });
+    show(NOTE, MOVE_TO_A);
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/^Couldn't check the references\./)).toBeInTheDocument();
+    await press(dialog, "Move into group");
+    await waitFor(() => expect(bodies(s, URLS.move)).toEqual([{ groupId: GA, keepHistory: false }]));
   });
 });
 
@@ -975,7 +1141,7 @@ describe("kebab level-by-level submenu", () => {
     const sub = await openFlyout(await openMenuReady("note-menu-copy-to"));
     await waitFor(() => expect(names(sub)).toEqual(["Make a copy", "A", "B", "G", "H"]));
     fireEvent.click(within(sub).getByRole("menuitem", { name: "Make a copy" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await findSettledDialog();
     expect(within(dialog).getByRole("heading", { name: "Make a copy" })).toBeInTheDocument();
   });
 
@@ -1171,7 +1337,7 @@ describe("kebab level-by-level submenu", () => {
       const { group } = await expandMove(["A, open", "B", "G, open", "H"]);
       fireEvent.click(within(group).getByRole("menuitem", { name: "G, open" }));
       fireEvent.click(await screen.findByRole("menuitem", { name: "GF" }));
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await findSettledDialog();
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       fireEvent.click(await openMenuReady("note-menu-move-to"));
@@ -1336,7 +1502,7 @@ describe("kebab level-by-level submenu", () => {
       await waitFor(() => expect(names(g)).toEqual(["Top level", "GF"]));
       expect(haspopup(within(g).getByRole("menuitem", { name: "GF" }))).toBe(true);
       fireEvent.click(within(g).getByRole("menuitem", { name: "Top level" }));
-      let dialog = await screen.findByRole("dialog");
+      let dialog = await findSettledDialog();
       expect(dialog).toHaveTextContent('Move this note into "G"?');
       expect(screen.queryByRole("menu")).toBeNull();
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -1347,7 +1513,7 @@ describe("kebab level-by-level submenu", () => {
       const gf = await openCascade(g, "GF");
       await waitFor(() => expect(names(gf)).toEqual(["Move here", "GF1"]));
       fireEvent.click(within(gf).getByRole("menuitem", { name: "GF1" }));
-      dialog = await screen.findByRole("dialog");
+      dialog = await findSettledDialog();
       expect(dialog).toHaveTextContent('Move this note into "G › GF › GF1"?');
       expect(screen.queryByRole("menu")).toBeNull();
       expect(placeBodies(s)).toEqual([]);

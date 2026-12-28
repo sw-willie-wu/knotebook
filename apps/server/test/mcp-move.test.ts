@@ -1,10 +1,13 @@
 /** Assertions that read the live doc (read_note_outline, edit_note, the byte comparison, version history) use the collab app; the rest use buildTestApp. */
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import type { Pool } from "pg";
-import { groups, noteAiEdits, noteRedirects, notes } from "../src/db/schema.js";
+import { MAX_SPACE_LINKS } from "@knotebook/shared";
+import { groups, noteAiEdits, noteReferenceEvents, noteReferences, noteRedirects, notes, spaceItems } from "../src/db/schema.js";
+import { uploadFilePath } from "../src/uploads/service.js";
 import { EDIT_LIMIT, FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { GroupRacePoint } from "../src/groups/test-hook.js";
 import type { Db } from "../src/db/index.js";
@@ -12,7 +15,8 @@ import { buildCollabTestApp, buildTestApp, freshLimiters } from "./helpers.js";
 import { seedContent, seedTokenForUser, waitFor } from "./editing-helpers.js";
 import { mcpPost, rpc } from "./mcp-helpers.js";
 import { cookieOf, noteState, seedGroup, seedNote, seedRole, seedShare, seedUser, setMemberRole, sharesOf, spyCollabHooks, waitForBlockedOrSettled } from "./group-helpers.js";
-import { seedAttachment, giveGroupQuota } from "./storage-helpers.js";
+import { seedAttachment, giveGroupQuota, filesIn } from "./storage-helpers.js";
+import { seedFolder } from "./folder-helpers.js";
 import { seedDoc } from "./copy-helpers.js";
 import { NO_PENDING, noteBase, paraDoc, pendingOf, versionsOf } from "./version-helpers.js";
 
@@ -308,7 +312,7 @@ describe("#180 move_note_to_group", () => {
     expect(tool.inputSchema.properties.note_id!.description).toBe("The note's id, as returned by list_notes or search_notes.");
     expect(tool.outputSchema.properties.note!.description).toBe(OUT);
     expect(tool.inputSchema.properties.keep_history!.description).toBe(KEEP);
-    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(["folder_id", "group_id", "keep_history", "note_id"]);
+    expect(Object.keys(tool.inputSchema.properties).sort()).toEqual(["copy_references", "folder_id", "group_id", "keep_history", "note_id"]);
     for (const s of [DESC, GID, OUT, KEEP]) expect(res.body).toContain(JSON.stringify(s).slice(1, -1));
   });
 
@@ -400,5 +404,203 @@ describe("#180 move_note_to_group", () => {
     const old = await app.inject({ method: "GET", url: `/api/notes/by-path/${me.handle}/my-custom`, cookies: await cookieOf(me.id) });
     expect(old.statusCode).toBe(200);
     expect(old.json().id).toBe(n.id);
+  });
+});
+
+const COPY_REFERENCES_DESCRIBE_TEXT =
+  "Set true to also copy the library files and links this note references, those you can read, into the target space's library and point the note at the copies; " +
+  "its readers and that library's members can then open them. Leave it out and the references stay as they are. Check with list_note_references afterwards.";
+const LIBRARY_FORBIDDEN =
+  "Your role in this group can't add to its library, so nothing was moved. Leave out copy_references to move the note without its files and links.";
+const LINK_LIMIT =
+  "That group's library can't take this many more links (the limit is 10,000), so nothing was moved. Leave out copy_references to move the note without its files and links.";
+const FOLDER_NEEDS_EDIT =
+  "Your role in that group can create notes but not edit them, so it can't put a note in one of the group's folders. Leave out `folder_id` to put it at the group's top level.";
+
+type LibSpace = { ownerId: string } | { groupId: string };
+
+async function seedLibFile(ctx: { db: Db; uploadsDir: string }, space: LibSpace, fileName = "a.pdf", size = 10): Promise<string> {
+  const [r] = await ctx.db.insert(spaceItems).values({ ...space, kind: "file", fileName, mime: "application/pdf", size }).returning({ id: spaceItems.id });
+  await writeFile(uploadFilePath(ctx.uploadsDir, r!.id), `bytes of ${r!.id}`);
+  return r!.id;
+}
+async function seedLibLink(db: Db, space: LibSpace, url: string, title: string | null = null): Promise<string> {
+  const [r] = await db.insert(spaceItems).values({ ...space, kind: "link", url, title }).returning({ id: spaceItems.id });
+  return r!.id;
+}
+async function referTo(db: Db, noteId: string, itemId: string): Promise<void> {
+  await db.insert(noteReferences).values({ noteId, targetItemId: itemId });
+}
+const referencedItems = async (db: Db, noteId: string) =>
+  (await db.select({ id: noteReferences.targetItemId }).from(noteReferences).where(eq(noteReferences.noteId, noteId))).map(r => r.id!).sort();
+const libraryOf = (db: Db, groupId: string) => db.select().from(spaceItems).where(eq(spaceItems.groupId, groupId));
+
+async function refScene(over: Parameters<typeof buildTestApp>[0] = {}) {
+  const ctx = await buildTestApp(over);
+  const [owner, mate] = await Promise.all([seedUser(ctx.db), seedUser(ctx.db)]);
+  const g = await seedGroup(ctx.db, "Team", [{ userId: owner.id, role: "member" }, { userId: mate.id, role: "member" }]);
+  const note = await seedNote(ctx.db, { ownerId: owner.id }, { title: "Mine" });
+  const file = await seedLibFile(ctx, { ownerId: owner.id }, "spec.pdf", 12);
+  const link = await seedLibLink(ctx.db, { ownerId: owner.id }, "https://docs.example/a", "Docs");
+  await referTo(ctx.db, note.id, file);
+  await referTo(ctx.db, note.id, link);
+  const { token, tokenId } = await seedTokenForUser(ctx.db, owner.id, RWM);
+  return { ...ctx, owner, mate, g, note, file, link, token, tokenId };
+}
+
+describe("#773 move_note_to_group copy_references", () => {
+  it("left out or false: the references stay as they are and nothing is added to the group's library", async () => {
+    const s = await refScene();
+    const second = await seedNote(s.db, { ownerId: s.owner.id });
+    await referTo(s.db, second.id, s.file);
+
+    const plain = await move(s.app, s.token, s.note.id, s.g.id);
+    expect(plain.isError, JSON.stringify(plain.structuredContent)).toBeUndefined();
+    const off = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: second.id, group_id: s.g.id, copy_references: false });
+    expect(off.isError).toBeUndefined();
+
+    expect(Object.keys(plain.structuredContent!)).toEqual(["note"]);
+    expect(await referencedItems(s.db, s.note.id)).toEqual([s.file, s.link].sort());
+    expect(await referencedItems(s.db, second.id)).toEqual([s.file]);
+    expect(await libraryOf(s.db, s.g.id)).toEqual([]);
+    expect(await s.db.select().from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, s.note.id))).toEqual([]);
+  });
+
+  it("true: the file and the link get rows in the group's library, the note points at them, a group member opens them, the originals stay", async () => {
+    const s = await refScene();
+    const r = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.isError, JSON.stringify(r.structuredContent)).toBeUndefined();
+    expect(Object.keys(r.structuredContent!)).toEqual(["note"]);
+
+    const library = await libraryOf(s.db, s.g.id);
+    expect(library.map(i => [i.kind, i.fileName, i.url, i.title, i.createdBy]).sort()).toEqual([
+      ["file", "spec.pdf", null, null, s.owner.id],
+      ["link", null, "https://docs.example/a", "Docs", s.owner.id],
+    ]);
+    expect(await referencedItems(s.db, s.note.id)).toEqual(library.map(i => i.id).sort());
+    expect(await s.db.select().from(spaceItems).where(eq(spaceItems.ownerId, s.owner.id))).toHaveLength(2);
+
+    const copiedFile = library.find(i => i.kind === "file")!;
+    const read = await s.app.inject({ method: "GET", url: `/api/space-items/${copiedFile.id}/file`, cookies: await cookieOf(s.mate.id) });
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.body).toBe(`bytes of ${s.file}`);
+    expect((await s.app.inject({ method: "GET", url: `/api/space-items/${s.file}/file`, cookies: await cookieOf(s.mate.id) })).statusCode).not.toBe(200);
+  });
+
+  it("true: each re-pointed reference is logged as an add by the agent, and the edits list shows them", async () => {
+    const ctx = await buildCollabTestApp();
+    const [owner] = await Promise.all([seedUser(ctx.db)]);
+    const g = await seedGroup(ctx.db, "Team", [{ userId: owner.id, role: "member" }]);
+    const note = await seedNote(ctx.db, { ownerId: owner.id });
+    await referTo(ctx.db, note.id, await seedLibLink(ctx.db, { ownerId: owner.id }, "https://docs.example/a"));
+    await referTo(ctx.db, note.id, await seedLibFile(ctx, { ownerId: owner.id }));
+    const { token, tokenId } = await seedTokenForUser(ctx.db, owner.id, RWM);
+
+    const r = await call(ctx.app, { token }, "move_note_to_group", { note_id: note.id, group_id: g.id, copy_references: true });
+    expect(r.isError, JSON.stringify(r.structuredContent)).toBeUndefined();
+
+    const events = await ctx.db.select().from(noteReferenceEvents).where(eq(noteReferenceEvents.noteId, note.id));
+    expect(events.map(e => [e.action, e.source, e.tokenId, e.userId]).sort()).toEqual([
+      ["add", "mcp", tokenId, owner.id],
+      ["add", "mcp", tokenId, owner.id],
+    ]);
+    const listed = await ctx.app.inject({ method: "GET", url: `/api/notes/${note.id}/edits`, cookies: await cookieOf(owner.id) });
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect((listed.json().edits as Array<{ op: string }>).filter(e => e.op === "add_note_reference")).toHaveLength(2);
+  });
+
+  it("a role that can create notes but not add to the library: forbidden, nothing moved; the same call without the flag, or into a folder, answers as before", async () => {
+    const s = await refScene();
+    const creator = await seedRole(s.db, s.g.id, "Creator", { canRead: true, canCreate: true });
+    await setMemberRole(s.db, s.g.id, s.owner.id, creator);
+    const folder = await seedFolder(s.db, { group: s.g.id });
+
+    const refused = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(refused.structuredContent).toMatchObject({ code: "forbidden", message: LIBRARY_FORBIDDEN });
+    expect((await noteState(s.db.$client, s.note.id)).group_id).toBeNull();
+    expect(await libraryOf(s.db, s.g.id)).toEqual([]);
+
+    const inFolder = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id, folder_id: folder.id, copy_references: true });
+    expect(inFolder.structuredContent).toMatchObject({ code: "forbidden", message: FOLDER_NEEDS_EDIT });
+    expect((await noteState(s.db.$client, s.note.id)).group_id).toBeNull();
+
+    const plain = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id });
+    expect(plain.isError).toBeUndefined();
+  });
+
+  it("an unknown group, or one the person isn't in, answers group_not_found with the flag exactly as without it", async () => {
+    const s = await refScene();
+    const other = await seedUser(s.db);
+    const foreign = await seedGroup(s.db, "Foreign", [{ userId: other.id, role: "member" }]);
+    for (const group_id of [randomUUID(), foreign.id]) {
+      const without = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id });
+      const withFlag = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id, copy_references: true });
+      expect(without.structuredContent).toEqual({ code: "group_not_found", message: GROUP_NO_CREATE });
+      expect(withFlag.structuredContent).toEqual(without.structuredContent);
+    }
+  });
+
+  it("the group's library has no room for the files: storage_quota_exceeded about the note's files, nothing moved, no file left over", async () => {
+    const s = await refScene();
+    await giveGroupQuota(s.db, s.g.id, 5);
+    const before = await filesIn(s.uploadsDir);
+    const r = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.structuredContent).toMatchObject({ code: "storage_quota_exceeded" });
+    expect(r.structuredContent!.message).toContain("no room for this note's files");
+    expect((await noteState(s.db.$client, s.note.id)).group_id).toBeNull();
+    expect(await filesIn(s.uploadsDir)).toEqual(before);
+    expect(await referencedItems(s.db, s.note.id)).toEqual([s.file, s.link].sort());
+  });
+
+  it("the library already holds the most links: link_limit_reached with the flag's advice, nothing moved", async () => {
+    const s = await refScene();
+    await s.db.insert(spaceItems).values(Array.from({ length: MAX_SPACE_LINKS }, (_, i) => ({ groupId: s.g.id, kind: "link", url: `https://filler.example/${i}` })));
+    const r = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.structuredContent).toEqual({ code: "link_limit_reached", message: LINK_LIMIT });
+    expect((await noteState(s.db.$client, s.note.id)).group_id).toBeNull();
+    expect(await referencedItems(s.db, s.note.id)).toEqual([s.file, s.link].sort());
+  });
+
+  it("copying the files would go over the upload limit: too_many_requests with the limit, nothing moved", async () => {
+    const upload = new FixedWindowLimiter({ limit: 1, windowMs: 600_000 });
+    const s = await refScene({ limiters: freshLimiters({ upload }) });
+    // A request larger than the limit passes while the window is unused, so use part of it first.
+    expect(upload.consume(s.owner.id)).toBe(true);
+    const second = await seedLibFile(s, { ownerId: s.owner.id }, "b.pdf");
+    await referTo(s.db, s.note.id, second);
+    const r = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.structuredContent).toEqual({
+      code: "too_many_requests",
+      message: "Copying this note's library files would go over your upload limit (1 files per 10 minutes, copies included), so nothing was moved. Wait a few minutes and try again.",
+    });
+    expect((await noteState(s.db.$client, s.note.id)).group_id).toBeNull();
+    expect(await libraryOf(s.db, s.g.id)).toEqual([]);
+  });
+
+  it("a file referenced after the files were prepared: server_busy, not an internal error, nothing moved, no file left over", async () => {
+    let late: (() => Promise<void>) | null = null;
+    const s = await refScene({ groupTestHook: async point => { if (point === "note-move-authorized") await late?.(); } });
+    late = async () => {
+      await referTo(s.db, s.note.id, await seedLibFile(s, { ownerId: s.owner.id }, "late.pdf"));
+      late = null;
+    };
+    const before = (await filesIn(s.uploadsDir)).length;
+    const r = await call(s.app, { token: s.token }, "move_note_to_group", { note_id: s.note.id, group_id: s.g.id, copy_references: true });
+    expect(r.structuredContent).toEqual({ code: "server_busy", message: BUSY });
+    expect((await noteState(s.db.$client, s.note.id)).group_id).toBeNull();
+    expect(await libraryOf(s.db, s.g.id)).toEqual([]);
+    expect((await filesIn(s.uploadsDir)).length).toBe(before + 1);
+  });
+
+  it("copy_references is on the tool's input with the agreed text", async () => {
+    const { app, db } = await buildTestApp();
+    const me = await seedUser(db);
+    const { token } = await seedTokenForUser(db, me.id, RWM);
+    const res = await mcpPost(app, rpc("tools/list"), { token });
+    const tools = res.json().result.tools as Array<{ name: string; inputSchema: { properties: Record<string, { type?: string; description?: string }> } }>;
+    for (const name of ["move_note_to_group", "copy_note"]) {
+      const prop = tools.find(t => t.name === name)!.inputSchema.properties.copy_references!;
+      expect(prop, name).toEqual({ type: "boolean", description: COPY_REFERENCES_DESCRIBE_TEXT });
+    }
   });
 });
