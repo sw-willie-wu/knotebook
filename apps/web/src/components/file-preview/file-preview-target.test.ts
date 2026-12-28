@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filePreviewKind, isPlainClick, isSiteUploadUrl, isSpaceItemLinkFor, isUploadLinkFor, previewNameOf, withPdfPage } from "./file-preview-target";
+import { filePreviewKind, isPlainClick, isSiteUploadUrl, isSpaceItemLinkFor, isUploadLinkFor, previewNameOf, uploadedFileId, withPdfPage } from "./file-preview-target";
 
 const BASE = "https://notes.example/notes/n1";
 
@@ -128,5 +128,33 @@ describe("withPdfPage", () => {
 
   it("replaces a fragment the address already has", () => {
     expect(withPdfPage("/api/uploads/u1?x=1#zoom=50", 12)).toBe("/api/uploads/u1?x=1#page=12");
+  });
+});
+
+describe("uploadedFileId", () => {
+  const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  it.each([
+    `/api/uploads/${ID}`,
+    `/api/uploads/${ID.toUpperCase()}`,
+    `/api/uploads/${ID}?x=1#page=3`,
+    `https://notes.example/api/uploads/${ID}`,
+    `/api/space-items/${ID}/file`,
+    `/api/space-items/${ID}/file?note=n1`,
+  ])("%s", (href) => {
+    expect(uploadedFileId(href, BASE)).toBe(ID);
+  });
+
+  it.each([
+    "",
+    "https://",
+    `https://files.example/api/uploads/${ID}`,
+    `/api/public/notes/TOKEN/uploads/${ID}`,
+    `/api/trash/n1/uploads/${ID}`,
+    `/api/space-items/${ID}`,
+    `/api/uploads/${ID}/x`,
+    "/api/uploads/not-an-id",
+    `/api/uploads/${"-".repeat(36)}`,
+  ])("%s is none of this site's own files", (href) => {
+    expect(uploadedFileId(href, BASE)).toBeNull();
   });
 });

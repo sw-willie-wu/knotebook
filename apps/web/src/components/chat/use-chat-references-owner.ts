@@ -70,8 +70,9 @@ export function useChatReferencesOwner(conversationId: string): ReferencesOwner 
     () => ({
       data: references.data === undefined ? undefined : { references: references.data, canEdit: true, isLibraryMember: true },
       isError: references.isError,
+      refetch: references.refetch,
     }),
-    [references.data, references.isError],
+    [references.data, references.isError, references.refetch],
   );
 
   return {

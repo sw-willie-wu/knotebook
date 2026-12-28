@@ -174,6 +174,7 @@ export const LAZY_STRING_PACKS = [
   { pack: 'account-strings', json: 'account', path: 'changePassword', marker: 'ssoOnlyNote' },
   { pack: 'tags-strings', json: 'tags', path: 'tags.suggestions', marker: 'meeting' },
   { pack: 'note-content-strings', json: 'note-content', path: 'note.zoom', marker: 'openDiagram' },
+  { pack: 'file-text-strings', json: 'file-text', path: 'fileText.failed', marker: 'tooLargeBefore' },
 ];
 // Lazy chunks that must not reach KaTeX through static imports: KaTeX loads only when a formula is drawn.
 export const KATEX_FREE_CLOSURE_RES = [NOTEPAGE_RE, /^PublicNotePage-[A-Za-z0-9_-]+\.js$/, PRESENTATION_RE];

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type JSX } from "react";
-import { BLOCK_ANCHOR_RE } from "@knotebook/shared";
+import { BLOCK_ANCHOR_RE, type FileTextStateDto } from "@knotebook/shared";
 import { SidebarLazyBoundary } from "@/components/sidebar/SidebarLazyBoundary";
 import { collapsedAncestors } from "@/hooks/block-find";
 import { flashElement, scrollToBlock } from "@/hooks/useBlockAnchor";
@@ -16,6 +16,7 @@ import {
   isUploadLinkFor,
   PREVIEW_LINK_ATTR,
   previewNameOf,
+  uploadedFileId,
   withPdfPage,
   type FilePreviewRequest,
 } from "./file-preview-target";
@@ -154,11 +155,14 @@ export function FilePreviewLayer({
   pendingFor,
   pendingWhich = "upload",
   onPendingTake,
+  textStates,
 }: {
   container: HTMLElement | null;
   pendingFor?: string;
   pendingWhich?: PendingFileWhich;
   onPendingTake?: () => void;
+  /** By `uploadedFileId`. */
+  textStates?: ReadonlyMap<string, FileTextStateDto>;
 }): JSX.Element | null {
   const [request, setRequest] = useState<FilePreviewRequest | null>(null);
   // Read through a ref so a caller's new function identity does not rerun the pending effect and cancel a running scroll.
@@ -235,9 +239,10 @@ export function FilePreviewLayer({
   // Rendered only once the chunk has loaded, so nothing suspends; the boundary is for render errors.
   const Dialog = request === null ? null : loadedFilePreview()?.FilePreviewDialog;
   if (request === null || !Dialog) return null;
+  const fileId = uploadedFileId(request.url);
   return (
     <SidebarLazyBoundary chunk="filePreview" fallback={null} errorClassName="p-2">
-      <Dialog request={request} onClose={() => setRequest(null)} />
+      <Dialog request={request} textState={fileId === null ? undefined : textStates?.get(fileId)} onClose={() => setRequest(null)} />
     </SidebarLazyBoundary>
   );
 }
