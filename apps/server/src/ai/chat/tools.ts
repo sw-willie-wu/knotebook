@@ -71,7 +71,7 @@ export function chatToolDescriptions(l: ChatToolLimits, o: { hasExtractor: boole
     : " For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`.";
   return {
     search_notes: `Search the notes ${which} by keywords in titles and body text. Returns up to ${l.searchLimit} notes, each with up to ${SEARCH_MATCHES_PER_NOTE} matching sections (sectionId, heading, a short excerpt). There is no next page: if more notes matched than were sent, search again with more specific keywords.`,
-    list_notes: `List the notes ${which}, most recently updated first, up to ${l.listNotesLimit} per call. Pass \`nextCursor\` back as \`cursor\` for more.`,
+    list_notes: `List the notes ${which}, most recently updated first, up to ${l.listNotesLimit} per call; a page can hold fewer, to keep the result small. While \`nextCursor\` isn't null there are more: pass it back as \`cursor\`.`,
     read_note_outline: `Read a note's outline: its title and its sections' headings, each with a sectionId and its size in characters. Call this before read_note_section. Up to ${MCP_PAGE_MAX} sections per call; while \`truncated\` is true, pass \`nextSectionOffset\` as \`section_offset\`.`,
     read_note_section: READ_NOTE_SECTION_DESCRIPTION,
     list_note_references: o.hasExtractor
@@ -136,7 +136,6 @@ export function toSectionEntry(s: { section: { id: string; level: number; chars:
 }
 
 export const SEARCH_MORE = (n: number) => `${n} or more matching notes were not sent; search again with more specific keywords.`;
-export const LIST_NOTES_CUT = "The reading budget for this question is nearly used up; more notes were not sent, and this question can't list further.";
 
 /** How many leading items fit when the whole JSON, with the continuation text reserved, must stay within `max`; "none" when not even one item does. */
 export function fitWholeItems<T>(build: (kept: T[], cut: boolean) => unknown, items: readonly T[], max: number): { kept: number } | "none" {
@@ -156,6 +155,14 @@ export type ProjectedResult = { content: string } | "budget_exhausted";
 type Ignored = readonly string[];
 
 const withIgnored = (ignored: Ignored) => (ignored.length > 0 ? { ignoredArguments: ignored } : {});
+
+/** What `ignoredArguments` adds to the length of a result. */
+export const ignoredChars = (ignored: Ignored) => (ignored.length > 0 ? JSON.stringify(withIgnored(ignored)).length - 1 : 0);
+
+function whole(result: object, max: number, ignored: Ignored): ProjectedResult {
+  const content = JSON.stringify({ ...result, ...withIgnored(ignored) });
+  return content.length <= max ? { content } : "budget_exhausted";
+}
 
 /** `body(kept)` is the whole result with the first `kept` items, so what is measured is exactly what is sent. */
 function fitted<T>(items: readonly T[], body: (kept: number) => unknown, max: number): ProjectedResult {
@@ -195,12 +202,9 @@ export function projectReferences(s: ReferencesStructured, args: { note_id: stri
 
 export interface ListNotesStructured { notes: readonly unknown[]; nextCursor: string | null; pageCutShort?: true }
 
-/** A cut here can't be resumed: the tool's cursor encodes the last kept row's sort key, which the projected notes don't carry. */
+/** The tool has already cut the page to fit: only it has the sort key a cut page's cursor is made from. */
 export function projectListNotes(s: ListNotesStructured, _args: { cursor?: string; limit?: number }, max: number, ignored: Ignored = []): ProjectedResult {
-  return fitted(s.notes, kept =>
-    kept < s.notes.length
-      ? { notes: s.notes.slice(0, kept), nextCursor: null, note: LIST_NOTES_CUT, ...withIgnored(ignored) }
-      : { notes: s.notes, nextCursor: s.nextCursor, ...(s.pageCutShort ? { pageCutShort: true } : {}), ...withIgnored(ignored) }, max);
+  return whole(s, max, ignored);
 }
 
 export interface SearchStructured { notes: readonly unknown[]; truncated: boolean; matchesTruncated?: true }
@@ -220,6 +224,5 @@ export function projectSearch(s: SearchStructured, _args: { query: string; keywo
 
 /** One page of text: sent whole or not at all. */
 export function projectAttachment(s: Record<string, unknown>, _args: { note_id?: string; upload_id?: string; space_item_id?: string; section_id?: string; offset?: number }, max: number, ignored: Ignored = []): ProjectedResult {
-  const content = JSON.stringify({ ...s, ...withIgnored(ignored) });
-  return content.length <= max ? { content } : "budget_exhausted";
+  return whole(s, max, ignored);
 }

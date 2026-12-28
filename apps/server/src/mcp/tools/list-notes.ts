@@ -70,6 +70,8 @@ function encodeCursor(row: { updatedAtMs: Date; id: string }): string {
 const CURSOR_PLACEHOLDER = encodeCursor({ updatedAtMs: new Date("2026-01-01T00:00:00.000Z"), id: "00000000-0000-0000-0000-000000000000" });
 export const LIST_BASE_COST = wireCost({ notes: [], nextCursor: CURSOR_PLACEHOLDER }) + PAGE_CUT_RESERVE;
 
+const LIST_BASE_CHARS = JSON.stringify({ notes: [], nextCursor: CURSOR_PLACEHOLDER, pageCutShort: true }).length;
+
 /**
  * Format checks are needed because base64url decoding yields garbage instead of throwing,
  * and garbage reaching the keyset predicate would make pg error → `internal` instead of "bad
@@ -90,8 +92,12 @@ function decodeCursor(raw: string): NoteListCursor | null {
   return { updatedAt, id };
 }
 
-/** `within` is only for AI chat; registration never passes it. */
-export async function listNotes(args: ListNotesArgs, ctx: McpToolCtx, within?: NotesWithin): Promise<CallToolResult> {
+/**
+ * `within` and `maxChars` are only for AI chat; registration never passes them. `maxChars` is the length of
+ * the structured result as JSON, without the mirrored text; a page holds at least one note even when that
+ * is longer, so the caller checks the length.
+ */
+export async function listNotes(args: ListNotesArgs, ctx: McpToolCtx, within?: NotesWithin, maxChars = Infinity): Promise<CallToolResult> {
   const limit = args.limit ?? DEFAULT_LIMIT;
   let cursor: NoteListCursor | null = null;
   if (args.cursor !== undefined) {
@@ -106,7 +112,10 @@ export async function listNotes(args: ListNotesArgs, ctx: McpToolCtx, within?: N
   const page = hasMore ? rows.slice(0, limit) : rows;
   const summaries = await noteSummariesForModel(ctx.db, page);
   // The cursor points at the last kept note (`updatedAtMs`, as in encodeCursor).
-  const kept = countWithinWireBudget(summaries.map(wireCost), LIST_BASE_COST);
+  const kept = Math.min(
+    countWithinWireBudget(summaries.map(wireCost), LIST_BASE_COST),
+    countWithinWireBudget(summaries.map(s => JSON.stringify(s).length), LIST_BASE_CHARS, maxChars),
+  );
   if (kept < page.length) {
     return toolResult({ notes: summaries.slice(0, kept), nextCursor: encodeCursor(page[kept - 1]!), pageCutShort: true });
   }

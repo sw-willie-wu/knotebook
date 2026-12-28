@@ -267,6 +267,26 @@ describe("search and list inside the references", () => {
     const rest = await page(open.nextCursor!);
     expect(rest.notes.map(n => n.id).sort()).toEqual(inside.filter(id => !all.includes(id)).sort());
   });
+
+  it("list_notes cut to fit goes on through the references only, each once", async () => {
+    const s = await scene();
+    const notes: string[] = [];
+    for (let i = 0; i < 40; i += 1) notes.push((await seedNote(s.db, { ownerId: s.alice.id }, { title: `${i} ${"long title ".repeat(20)}` })).id);
+    const inside = notes.filter((_, i) => i % 2 === 0);
+    const conv = await s.limited({ notes: inside });
+    const seen: string[] = [];
+    let cursor: string | null | undefined;
+    let pages = 0;
+    do {
+      const page = found((await s.run(conv, [["list_notes", cursor ? { cursor } : {}]])).results[0]!);
+      seen.push(...page.notes.map(n => n.id));
+      cursor = page.nextCursor;
+      pages += 1;
+    } while (cursor && pages < 10);
+    expect(pages).toBeGreaterThan(1);
+    expect(seen).toHaveLength(inside.length);
+    expect([...seen].sort()).toEqual([...inside].sort());
+  });
 });
 
 describe("the scope belongs to one question", () => {
