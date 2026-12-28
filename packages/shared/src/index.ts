@@ -34,6 +34,7 @@ export * from "./note-markdown-write.js";
 export * from "./note-markdown-guards.js";
 export * from "./outside-media.js";
 export * from "./site-link.js";
+export * from "./chat-text.js";
 export * from "./note-schema-version.js";
 export * from "./group-roles.js";
 export * from "./provider-icon.js";

@@ -161,8 +161,9 @@ export function withoutOutsideLoads(html: string, base: string, keep: ReadonlySe
 }
 
 // Errs on the side of code: image shapes, addresses, init directives, front matter, HTML tags with attributes and escapes in styles can all load something.
+// The front matter part stays on one line: `^\s*` would start again at every blank line, which is quadratic.
 const DIAGRAM_CAN_LOAD =
-  /@\{|\/\/|\b(url|src|image|image-set|cross-fade)\s*\(|%%\{|^\s*---|<\s*(img|image|svg|iframe|a|style)\b|\bimg\b|<[a-z][^\s<>/]*[\s/]+[^\s<>/]|\b(style|classDef|linkStyle)\b.*\\/im;
+  /@\{|\/\/|\b(url|src|image|image-set|cross-fade)\s*\(|%%\{|^[^\S\r\n\u2028\u2029]*---|<\s*(img|image|svg|iframe|a|style)\b|\bimg\b|<[a-z][^\s<>/]*[\s/]+[^\s<>/]|\b(style|classDef|linkStyle)\b.*\\/im;
 
 function toCodeBlock(b: Rec, language: string, source: string): Rec {
   // The id stays: the preview pairs blocks by id.

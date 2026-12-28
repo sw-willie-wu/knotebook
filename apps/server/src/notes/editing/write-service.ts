@@ -61,6 +61,14 @@ export type WriteOutcome<T, C> =
 export type ParserBusy = { ok: false; kind: "parser_busy" };
 export type TooLarge = { ok: false; kind: "too_large"; limitBytes: number };
 
+/** A new note written by a feature of the site for the person, not by a token's client. */
+export interface NewNoteVia {
+  /** Takes the place of the token's label. */
+  agentLabel: string;
+  /** Runs on the parsed blocks, before the knowledge check and before a note row exists; `"empty"` refuses the content as `empty_content`. */
+  rewrite(blocks: ParsedMarkdown["blocks"]): ParsedMarkdown["blocks"] | "empty";
+}
+
 export type PreparedContent = { ok: true; candidates: readonly VisibleNoteTarget[]; agentLabel: string | null; prepared: ParsedMarkdown };
 export type PrepareContentFailure = { ok: false; kind: "parse"; code: ParseError; detail?: ParseDetail; knowledge?: KnowledgeProblem };
 
@@ -678,9 +686,9 @@ export class NoteWriteService {
   }
 
   /** A new note has no knowledge yet, so the knowledge checks run here with nothing to compare against: a malformed id is refused before a note row exists. Bad values are only ignored, by the write itself. */
-  async prepareContent(log: FastifyBaseLogger, input: { userId: string; tokenId: string | null; content: string; scope: SlugScope }): Promise<PreparedContent | PrepareContentFailure | ParserBusy> {
+  async prepareContent(log: FastifyBaseLogger, input: { userId: string; tokenId: string | null; content: string; scope: SlugScope; via?: NewNoteVia }): Promise<PreparedContent | PrepareContentFailure | ParserBusy> {
     const candidates = await visibleNoteTargets(this.deps.db, input.userId);
-    const agentLabel = input.tokenId ? await currentAgentLabel(this.deps.db, input.tokenId) : null;
+    const agentLabel = input.via?.agentLabel ?? (input.tokenId ? await currentAgentLabel(this.deps.db, input.tokenId) : null);
     const editing = this.applyDeps(log).editing;
     let prepared: Awaited<ReturnType<typeof editing.parser.parse>>;
     try {
@@ -690,6 +698,11 @@ export class NoteWriteService {
       throw err;
     }
     if ("error" in prepared) return { ok: false, kind: "parse", code: prepared.error, ...(prepared.detail ? { detail: prepared.detail } : {}), ...(prepared.knowledge ? { knowledge: prepared.knowledge } : {}) };
+    if (input.via !== undefined) {
+      const blocks = input.via.rewrite(prepared.blocks);
+      if (blocks === "empty") return { ok: false, kind: "parse", code: "empty_content" };
+      prepared = { ...prepared, blocks };
+    }
     const shaped = prepared.blocks as unknown as readonly KnowledgeBlockShape[];
     const { problem } = sanitizeKnowledgeForWrite({
       after: resolveKnowledgeForWrite({ before: [], after: shaped, keep: false, taken: new Set() }).blocks,
@@ -717,6 +730,8 @@ export class NoteWriteService {
       folderId?: string | null;
       /** Valid names; the note and its tags are inserted in one transaction, so a refusal leaves no note. Empty or left out: no tags. */
       tags?: readonly string[];
+      /** Has no effect together with `pre`, which already carries its label and blocks. */
+      via?: NewNoteVia;
     },
     pre?: PreparedContent,
   ): Promise<CreateWithContentResult> {

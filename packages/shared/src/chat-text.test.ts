@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyChatText, segmentChatText, type ChatTextSegment } from "./chat-text";
+import { copyChatText, segmentChatText, type ChatTextSegment } from "./chat-text.js";
 
 const ORIGIN = "https://kb.example";
 const L = "1e2d3c4b-5a69-4788-9776-655443322110";
