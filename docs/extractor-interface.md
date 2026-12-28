@@ -10,7 +10,7 @@ The server makes two kinds of request: `GET /v1/health` and `POST /v1/extract`. 
 
 - **Authentication.** Every request, the health check included, carries `Authorization: Bearer <EXTRACTOR_SECRET>`. Answer `401` to anything else.
 - **Connections.** The server opens a new connection for every request and sends one request on it.
-- **Read the whole body before you answer.** When you answer early (`401`, `413`, `415`, `503`), read the rest of the request body first, or discard it. If you close the connection with bytes still unread, the server can see a dropped connection instead of your answer, and counts that as a failed try (see the error table below). The bundled extractor reads and discards the rest of a body up to its largest accepted request size (16 MiB by default) before an early answer. For a larger body it sends the answer, stops sending, and keeps reading until the declared length has arrived or 5 seconds have passed, then closes.
+- **Read the whole body before you answer.** When you answer early (`401`, `413`, `415`, `503`), read the rest of the request body first, or discard it. If you close the connection with bytes still unread, the server can see a dropped connection instead of your answer, and counts that as a failed try (see the error table below). Before an early answer, the bundled extractor reads and discards the rest of the body when that is at most 16 MiB (or at most its own limit, when that is lower). When it is more, it sends the answer first, reads at most 16 MiB of the body, and closes once the server has closed or 5 seconds have passed. The server reads while it sends, so it gets such an answer; a client that sends the whole body before it reads can lose it.
 - **Bodies.** Every answer is JSON with the top-level field `"schema_version": 1`, error answers included.
 - **One file at a time.** The server sends one extraction at a time and waits for its answer before the next. It sends health checks meanwhile, and those must be answered: the bundled extractor answers them without waiting for the file. Files come newest upload first.
 - **Base URL.** `EXTRACTOR_URL` is `http://` or `https://` with a host and an optional port, and no path. The server adds `/v1/health` and `/v1/extract` to it.
@@ -30,7 +30,7 @@ The server asks every 60 seconds while it is connected, and otherwise after 15 s
     "ocr": false,
     "render": false
   },
-  "limits": { "max_body_bytes": 16777216, "max_render_pages": 10 }
+  "limits": { "max_body_bytes": 4294967296, "max_render_pages": 10 }
 }
 ```
 
@@ -45,7 +45,8 @@ Every field shown is required, those the server doesn't use included; `engines` 
 | `engines` | Names and versions of what you use, or `null`. Not shown in this release. |
 | `capabilities.formats` | The media types you read. The server sends only attachments and library files whose stored type, without parameters, is in this list. The types it stores include `application/pdf`, the Word, PowerPoint and Excel types (`.docx`, `.pptx`, `.xlsx`, and `application/msword`, `application/vnd.ms-excel` and `application/vnd.ms-powerpoint`), the OpenDocument types (`application/vnd.oasis.opendocument.text`, `…spreadsheet`, `…presentation`), and `text/plain`, `text/markdown` and `text/csv`. Text types are sent only when stored as UTF-8. |
 | `capabilities.ocr` | When `true`, and an admin has OCR on, the server asks for OCR (`ocr=auto`). |
-| `capabilities.render`, `limits` | Read but not used in this release. |
+| `limits.max_body_bytes` | The largest file you accept, in bytes. The server doesn't send a larger one: it marks it **Failed** (`too_large`). When this is less than the site's **Largest file to extract**, the Plugins page says that it is the limit in effect. The bundled extractor reports 4 GiB (`EXTRACTOR_MAX_BODY_BYTES`), or less when the file system of its work folder is smaller: that file system's size less a reserve, which is 1 GiB or 1/32 of the size, whichever is smaller. |
+| `capabilities.render`, `limits.max_render_pages` | Read but not used in this release. |
 
 How the server takes the answer:
 
@@ -72,9 +73,9 @@ The body is the file, as stored.
 
 - `X-Knotebook-Mime` is the type the server stored for the file, which can carry parameters (`text/plain; charset=utf-8`). Compare it without them.
 - `ocr` is `auto` (recognise pages that have no text, if you can) or `off`.
-- The server doesn't send a file larger than the site's **Largest file to extract** limit: it marks it **Failed** (`too_large`) itself. That limit is at most 16 MiB (16 777 216 bytes).
+- The server doesn't send a file larger than the site's **Largest file to extract** limit or than the `limits.max_body_bytes` of your last health answer: it marks it **Failed** (`too_large`) itself. The site limit is at most 4 GiB (4 294 967 296 bytes).
 - `max_pages`, `max_chars` and `timeout_ms` are the site's limits (see [Site limits for extraction](./self-hosting.md#site-limits-for-extraction)). `max_chars` counts UTF-16 code units over all the text you return; the server doesn't cut text that goes over it. `timeout_ms` is how long you may take. The bundled extractor applies `max_pages` to PDF pages and PowerPoint slides only, not to Word sections, sheets or text files.
-- The server waits for `timeout_ms` plus 10 seconds, then gives up. Stop in time and return what you have, with `truncated.reason` `time`.
+- The server waits for `timeout_ms` plus 10 seconds and 1 second for every 10 MiB of the file, then gives up. The extra time is for sending the file, so your own clock can start once you have all of it. Stop in time and return what you have, with `truncated.reason` `time`.
 
 ### A successful answer: `200`
 
@@ -98,14 +99,14 @@ The body is the file, as stored.
 | Field | Rules |
 |---|---|
 | `tool` | As in the health answer. A result whose `extractor_version` or `flavor` differs from the last health answer makes the server check health again before the next file. |
-| `status` | `done`, or `partial` when the file wasn't extracted in full. |
+| `status` | `done`, or `partial` when the file wasn't extracted in full. When it is `partial`, `truncated` is `null` and there are fewer `segments` than `page_count`, people see that only that many pages could be read. |
 | `page_count` | The file's page count, or `null` when it has none. A whole number from 0. |
 | `segments` | At most 5000. Each is one page, slide, sheet or section (`kind`: `page`, `slide`, `sheet` or `section`) with a `number` from 1, unique per `kind` in the answer. `label` is at most 200 UTF-16 code units (a sheet's name, for example), `text` at most 100,000. `format` is `text` or `markdown`. `source` is `text_layer`, `ocr`, or `none` for a part where no text was found. |
 | `pages_without_text` | Page numbers that had no text layer. Stored as a count. |
 | `truncated` | `null`, or why extraction stopped early (`max_pages`, `max_chars`, `max_segments` or `time`) and `at`, the first part not returned in full. |
 | `warnings` | At most 20, each `{code, message}`. |
 
-The bundled extractor uses `page` for PDFs, `slide` for PowerPoint, `sheet` for Excel, and `section` for Word and text files, with `markdown` for Word and PowerPoint.
+The bundled extractor uses `page` for PDFs, `slide` for PowerPoint, `sheet` for Excel, and `section` for Word and text files, with `markdown` for Word and PowerPoint. When the worker reading a PDF is stopped, it returns the pages read until then as `partial`: with `truncated.reason` `time` when the time limit ran out, or with `truncated` `null` and the warning `worker_stopped` when the worker needed too much memory.
 
 The whole answer may be at most 4 × `max_chars` + 5000 KiB + 1 MiB bytes. An answer that breaks any of these rules is treated like an error (below, "anything else").
 
@@ -129,15 +130,15 @@ An error answer looks like this. For `413`, `415` and `422` it must include `too
 |---|---|---|
 | `400` | The request doesn't follow this interface. | Doesn't count it against the file, shows **Incompatible version** and sends no more files until the health answer names a different tool (name, release, version or flavour). |
 | `401` | Wrong or missing secret. | Doesn't count it, shows **Secret doesn't match**. |
-| `413` | The file is larger than you accept. | Marks the file **Failed** (`too_large`). |
+| `413` | The file is larger than you accept, or your disk can't hold a file of this size. | Marks the file **Failed** (`too_large`) and goes on with the next one. |
 | `415` | You don't read this type. | Marks the file **Unsupported format**. |
 | `422` | You can't extract this file. `error.code` says why. | Marks the file **Failed**, with the first 100 characters of `error.code`. |
-| `503` | You are busy with another request. | Doesn't count it, shows **Can't reach the extractor**, and tries again after the next health check. |
-| anything else | `500`, another status, a broken answer, a dropped connection, or no answer within `timeout_ms` + 10 seconds. | Counts one try against the file, and shows **Can't reach the extractor**. After three tries the file is **Failed** (`sidecar_error`). |
+| `503` | You are busy with another request, or your disk is full for now. | Doesn't count it, shows **Can't reach the extractor**, and tries again after the next health check. |
+| anything else | `500`, another status, a broken answer, a dropped connection, or no answer within `timeout_ms` + 10 seconds + 1 second for every 10 MiB of the file. | Counts one try against the file, and shows **Can't reach the extractor**. After three tries the file is **Failed** (`sidecar_error`). |
 
 A connection that can't be made at all doesn't count against the file. A file marked **Failed** or **Unsupported format** isn't sent again until `extractor_version` changes, or, if it has parts with `source` `none`, an admin presses **Recognise scanned pages again**. A file that had text before keeps it when a later try fails.
 
-The codes the bundled extractor uses for `422` are `unreadable`, `encrypted`, `limits_exceeded`, `timeout` (no text at all before the time limit; Word, PowerPoint, Excel and text files only, and a PDF only when opening it has already used 90 % of the time limit; a PDF whose first page has started ends as `partial` or `worker_killed`) and `worker_killed` (stopped by its memory or time limit).
+The codes the bundled extractor uses for `422` are `unreadable`, `encrypted`, `limits_exceeded`, `timeout` (no text at all before the time limit; Word, PowerPoint, Excel and text files only, and a PDF only when opening it has already used 90 % of the time limit; a PDF whose first page has started ends as `partial`, or as `worker_killed` while no page read so far has text) and `worker_killed` (stopped by its memory or time limit).
 
 ## `POST /v1/render`
 
