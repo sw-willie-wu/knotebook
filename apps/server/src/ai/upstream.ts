@@ -224,7 +224,8 @@ export interface ChatStepOpts {
   signal: AbortSignal;
   maxBytes?: number;
   onText(text: string): void;
-  onToolCall(): void;
+  /** Called when a call starts, with null while its name isn't known, and again once it is. */
+  onToolCall(name: string | null): void;
   onActivity(): void;
   /** Called for a data line without answer text, `[DONE]` apart; `working` when it held a piece of reasoning or of a tool call. */
   onNoText?(working: boolean): void;
@@ -294,16 +295,13 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
       } else if (typeof delta.reasoning === "string") {
         reasoningText += delta.reasoning;
       }
-      if (typeof delta.content === "string" && delta.content.length > 0) {
-        text += delta.content;
-        o.onText(delta.content);
-      } else {
-        const some = (v: unknown): boolean => typeof v === "string" && v.length > 0;
-        o.onNoText?.(some(delta.reasoning_content) || some(delta.reasoning) || (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0));
+      const piece = typeof delta.content === "string" ? delta.content : "";
+      if (piece !== "") {
+        text += piece;
+        o.onText(piece);
       }
       for (const raw of Array.isArray(delta.tool_calls) ? (delta.tool_calls as RawToolCallDelta[]) : []) {
         if (raw === null || typeof raw !== "object") continue;
-        if (calls.length === 0) o.onToolCall();
         const name = typeof raw.function?.name === "string" ? raw.function.name : "";
         const id = typeof raw.id === "string" && raw.id !== "" ? raw.id : undefined;
         let slot = typeof raw.index === "number" ? slotByIndex.get(raw.index) : calls.length > 0 && name === "" && id === undefined ? calls.length - 1 : undefined;
@@ -311,12 +309,19 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
           calls.push({ id, name, args: "" });
           slot = calls.length - 1;
           if (typeof raw.index === "number") slotByIndex.set(raw.index, slot);
+          o.onToolCall(name === "" ? null : name);
         } else if (name !== "" && calls[slot]!.name === "") {
           calls[slot]!.name = name;
+          o.onToolCall(name);
         }
         const a = raw.function?.arguments;
         if (typeof a === "string") calls[slot]!.args += a;
         else if (a !== null && typeof a === "object") calls[slot]!.args += JSON.stringify(a);
+      }
+      // After the calls, so the first piece of a call is already told with its name.
+      if (piece === "") {
+        const some = (v: unknown): boolean => typeof v === "string" && v.length > 0;
+        o.onNoText?.(some(delta.reasoning_content) || some(delta.reasoning) || (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0));
       }
     }
     // The same ids go into the echoed assistant message and the tool results, so the next request stays consistent.

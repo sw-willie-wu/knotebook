@@ -32,8 +32,8 @@ export interface ChatRecorder {
   finish(answer: string): StoredReadRecord | null;
 }
 
-// jsonb takes neither, and a refused record would lose the answer with it.
-const storable = (s: string): string => s.replaceAll("\u0000", "").replace(/\p{Surrogate}/gu, "\uFFFD");
+// Postgres takes neither in jsonb nor U+0000 in text, and a refused write would lose the answer with it.
+export const storable = (s: string): string => s.replaceAll("\u0000", "").replace(/\p{Surrogate}/gu, "\uFFFD");
 
 function storedRead(display: ChatToolDisplay, fileId: string | undefined): StoredRead | null {
   switch (display.kind) {

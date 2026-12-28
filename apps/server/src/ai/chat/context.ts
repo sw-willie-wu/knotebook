@@ -27,11 +27,48 @@ export function step0UserMessage(block: Step0Block | null, question: string): st
   return block === null ? question : `${block.text}\n${QUESTION_LINE}\n${question}`;
 }
 
-export interface StoredTurn { role: "user" | "assistant"; text: string }
+/** `noteId` is null until the note is created, and again once it has been deleted for good. */
+export interface StoredTurnNote { title: string; markdown: string; state: "draft" | "created" | "dropped"; noteId: string | null }
+export interface StoredTurn { role: "user" | "assistant"; text: string; note?: StoredTurnNote }
+
+export const NOTE_CUT_SENTENCE = "Only its end is shown above; say so if you rewrite it.";
+
+function noteStateSentence(note: StoredTurnNote): string {
+  if (note.state === "draft") return "The user has not created it yet.";
+  if (note.state === "dropped") return "The user decided not to keep it.";
+  return note.noteId === null ? "It was created and has since been deleted." : `It was created: /notes/${note.noteId}. The user may have changed it since.`;
+}
+
+export function noteLine(note: StoredTurnNote, cut = false): string {
+  return `(The text above is the note "${note.title}" that you wrote with create_note. ${noteStateSentence(note)}${cut ? ` ${NOTE_CUT_SENTENCE}` : ""})`;
+}
+
+const turnText = (t: StoredTurn): string => (t.note === undefined ? t.text : [t.text, t.note.markdown, noteLine(t.note)].filter(s => s !== "").join("\n\n"));
+
+/** The last `max` characters. */
+function endOf(text: string, max: number): string {
+  let start = Math.max(0, text.length - Math.max(0, max));
+  // Starting on the low half of a surrogate pair would send a lone surrogate, which model servers can't encode as UTF-8.
+  const unit = text.charCodeAt(start);
+  if (start > 0 && unit >= 0xdc00 && unit <= 0xdfff) start += 1;
+  return text.slice(start);
+}
+
+/** Trimmed from the front, but the line about the note is sent whole or not at all: its tail alone would mean nothing. */
+function trimmedAnswer(t: StoredTurn, max: number): string {
+  const full = turnText(t);
+  if (full.length <= max || t.note === undefined) return endOf(full, max);
+  const end = `${t.note.markdown}\n\n${noteLine(t.note)}`;
+  if (end.length <= max) return endOf(full, max);
+  const line = noteLine(t.note, true);
+  if (line.length > max) return "";
+  const kept = endOf(t.note.markdown, max - line.length - 2);
+  return kept === "" ? line : `${kept}\n\n${line}`;
+}
 
 /** Earlier non-empty turns, newest pair always kept (answer trimmed from the front), then older question-and-answer pairs whole, newest first, returned oldest first. */
 export function buildChatHistory(turns: readonly StoredTurn[], historyChars: number): ChatWireMessage[] {
-  const kept = turns.filter(t => t.text !== "");
+  const kept = turns.map(t => ({ role: t.role, text: turnText(t), turn: t })).filter(t => t.text !== "");
   if (kept.length === 0) return [];
   let lastUser = -1;
   for (let i = kept.length - 1; i >= 0; i--) if (kept[i]!.role === "user") { lastUser = i; break; }
@@ -44,11 +81,7 @@ export function buildChatHistory(turns: readonly StoredTurn[], historyChars: num
     out.push(q);
     used += q.text.length;
     if (a !== undefined) {
-      let start = Math.max(0, a.text.length - Math.max(0, historyChars - q.text.length));
-      // Starting on the low half of a surrogate pair would send a lone surrogate, which model servers can't encode as UTF-8.
-      const unit = a.text.charCodeAt(start);
-      if (start > 0 && unit >= 0xdc00 && unit <= 0xdfff) start += 1;
-      const text = a.text.slice(start);
+      const text = trimmedAnswer(a.turn, historyChars - q.text.length);
       if (text !== "") {
         out.push({ role: "assistant", text });
         used += text.length;
