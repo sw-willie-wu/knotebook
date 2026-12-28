@@ -50,7 +50,7 @@ type SegmentRow = Omit<typeof attachmentSegments.$inferInsert, "uploadId">;
 interface ExtractionTarget {
   updateRow(tx: Tx, set: RowSet): Promise<void>;
   /** `fromPage` 1 stands for all segments, whatever their kind: only a file made of pages alone is read from a later one. */
-  textSegmentKeys(tx: Tx, fromPage: number): Promise<Array<{ kind: string; number: number }>>;
+  textSegmentKeys(tx: Tx, fromPage: number): Promise<Array<{ kind: string; number: number; source: string; empty: boolean }>>;
   segmentsBefore(tx: Tx, page: number): Promise<Array<{ ord: number; source: string; text: string }>>;
   replaceSegments(tx: Tx, rows: readonly SegmentRow[], fromPage: number): Promise<void>;
 }
@@ -62,7 +62,7 @@ function uploadTarget(uploadId: string): ExtractionTarget {
     },
     textSegmentKeys: (tx, fromPage) =>
       tx
-        .select({ kind: attachmentSegments.kind, number: attachmentSegments.number })
+        .select({ kind: attachmentSegments.kind, number: attachmentSegments.number, source: attachmentSegments.source, empty: sql<boolean>`${attachmentSegments.text} = ''` })
         .from(attachmentSegments)
         .where(and(eq(attachmentSegments.uploadId, uploadId), ne(attachmentSegments.source, "none"), gte(attachmentSegments.number, fromPage))),
     segmentsBefore: (tx, page) =>
@@ -84,7 +84,7 @@ function itemTarget(itemId: string): ExtractionTarget {
     },
     textSegmentKeys: (tx, fromPage) =>
       tx
-        .select({ kind: spaceItemSegments.kind, number: spaceItemSegments.number })
+        .select({ kind: spaceItemSegments.kind, number: spaceItemSegments.number, source: spaceItemSegments.source, empty: sql<boolean>`${spaceItemSegments.text} = ''` })
         .from(spaceItemSegments)
         .where(and(eq(spaceItemSegments.itemId, itemId), ne(spaceItemSegments.source, "none"), gte(spaceItemSegments.number, fromPage))),
     segmentsBefore: (tx, page) =>
@@ -193,11 +193,19 @@ async function worseThanStored(tx: Tx, target: ExtractionTarget, segments: Extra
   return old.some(s => !fresh.has(segmentKey(s.kind, s.number)));
 }
 
+async function losesRecognisedText(tx: Tx, target: ExtractionTarget, segments: ExtractSuccess["segments"]): Promise<boolean> {
+  const fresh = new Set(segments.filter(s => s.text !== "").map(s => segmentKey(s.kind, s.number)));
+  const old = await target.textSegmentKeys(tx, 1);
+  return old.some(s => s.source === "ocr" && !s.empty && !fresh.has(segmentKey(s.kind, s.number)));
+}
+
 async function settleSuccess(tx: Tx, target: ExtractionTarget, row: LockedRow, body: ExtractSuccess, fromPage: number): Promise<WriteOutcome> {
   const segments = fromPage === 1 ? body.segments : body.segments.filter(s => s.kind === "page" && s.number >= fromPage);
-  // Also for a new version when its answer is partial: a scan read over several tries would otherwise be left with what one try reads.
-  const mayKeep = hasResult(row) && (row.extractorVersion === body.tool.extractor_version || body.status === "partial");
-  if (mayKeep && (await worseThanStored(tx, target, segments, body.truncated, fromPage))) {
+  const keep = hasResult(row) && (row.extractorVersion === body.tool.extractor_version
+    ? await worseThanStored(tx, target, segments, body.truncated, fromPage)
+    // A new version replaces what is stored, but a scan read over several tries would be left with what one try reads.
+    : body.status === "partial" && (await losesRecognisedText(tx, target, segments)));
+  if (keep) {
     await target.updateRow(tx, { ...settled, extractorVersion: body.tool.extractor_version });
     return "kept";
   }

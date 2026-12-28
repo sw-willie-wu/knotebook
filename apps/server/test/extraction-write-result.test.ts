@@ -333,6 +333,44 @@ describe("writeExtractionResultInTx: replace the whole result or keep the old on
     expect(r.segments.map(x => x.source)).toEqual(["text_layer", "none"]);
   });
 
+  describe("a partial answer of a new version", () => {
+    const partial = { status: "partial", truncatedReason: "max_chars", pageCount: 9, reextract: false } as const;
+    const cutAt = (number: number, segments: ExtractSegment[]) =>
+      successBody(segments, {
+        status: "partial", page_count: 9, truncated: { reason: "max_chars", at: { kind: segments[0]!.kind, number } }, extractorVersion: 2, flavor: "ocr",
+      });
+    const page = (number: number, source: SeedSegment["source"], text?: string): SeedSegment => ({ number, source, text });
+
+    it.each<[why: string, old: SeedSegment[], fresh: ExtractSegment[], at: number]>([
+      [
+        "a spreadsheet cut in the same sheet",
+        [{ kind: "sheet", number: 1, source: "text_layer" }, { kind: "sheet", number: 2, source: "text_layer", text: "old pa" }],
+        [seg(1, "text_layer", "better", "sheet"), seg(2, "text_layer", "new p", "sheet")], 2,
+      ],
+      ["a PDF with text, cut earlier than before", [page(1, "text_layer"), page(2, "text_layer"), page(3, "text_layer")], [seg(1, "text_layer", "longer"), seg(2, "text_layer", "cu")], 2],
+      ["a scan cut in the middle of a recognised page", [page(1, "ocr"), page(2, "ocr")], [seg(1, "ocr", "better"), seg(2, "ocr", "new p")], 2],
+      ["a mixed PDF without some pages that have a text layer", [page(1, "ocr"), page(2, "text_layer"), page(3, "text_layer")], [seg(1, "ocr", "better")], 2],
+      ["a recognised page that has a text layer now", [page(1, "ocr"), page(2, "text_layer")], [seg(1, "text_layer", "layer")], 2],
+      ["a recognised page that was blank", [page(1, "ocr"), page(2, "ocr", "")], [seg(1, "ocr", "better")], 2],
+    ])("%s → replaced", async (_why, old, fresh, at) => {
+      const r = await rerun(old, cutAt(at, fresh), partial, 2);
+      expect(r.outcome).toBe("replaced");
+      expect(r.segments.map(x => x.text)).toEqual(fresh.map(x => x.text));
+      expect(r.row).toMatchObject({ status: "partial", extractor_version: 2 });
+    });
+
+    it.each<[why: string, fresh: ExtractSegment[]]>([
+      ["not returned", [seg(1, "ocr", "better")]],
+      ["returned as a page without text", [seg(1, "ocr", "better"), seg(2, "none")]],
+      ["returned empty", [seg(1, "ocr", "better"), seg(2, "ocr", "")]],
+    ])("a recognised page %s → kept, with the new version", async (_why, fresh) => {
+      const r = await rerun([page(1, "ocr"), page(2, "ocr")], cutAt(2, fresh), partial, 2);
+      expect(r.outcome).toBe("kept");
+      expect(r.segments).toEqual(r.oldSegments);
+      expect(r.row).toMatchObject({ status: "partial", truncated_reason: "max_chars", extractor_version: 2 });
+    });
+  });
+
   it("a failed row is replaced by any success", async () => {
     const s = await scene({ extractorVersion: 2, prior: { status: "failed", extractorVersion: 1, errorCode: "timeout" } });
     expect(await writeResult(s.db, { kind: "success", claim: s.claim, body: successBody([seg(1, "none")], { extractorVersion: 2 }) })).toBe("replaced");
