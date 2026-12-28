@@ -533,6 +533,14 @@ describe("streamChatQuestion: the stream", () => {
     expect(events.map((e) => e.type)).toEqual(["end"]);
   });
 
+  it("activity carries only a known state; an unknown one is skipped", async () => {
+    const { events } = await streamAll([sse("activity", { state: "thinking", note: "x" }), sse("activity", { state: "napping" }), sse("activity", {}), sse("end", end)]);
+    expect(events.map((e) => [e.type, e.data])).toEqual([
+      ["activity", { state: "thinking" }],
+      ["end", end],
+    ]);
+  });
+
   it("an unknown event name is skipped", async () => {
     const { events } = await streamAll([sse("progress", { step: 1 }), sse("delta", delta), sse("end", end)]);
     expect(events.map((e) => e.type)).toEqual(["delta", "end"]);

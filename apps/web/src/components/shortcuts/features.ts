@@ -11,7 +11,7 @@ export interface FeatureTopic {
 
 export const FEATURE_TOPICS = [
   { id: "knowledge", guide: "knowledge.md", lines: ["status", "fields", "index", "admin"] },
-  { id: "references", guide: "references.md", lines: ["what", "add", "remove", "library"] },
+  { id: "references", guide: "references.md", lines: ["what", "add", "remove", "library", "files"] },
   { id: "comments", guide: "comments.md", lines: ["thread", "passage", "keys", "notifications"] },
 ] as const satisfies readonly FeatureTopic[];
 

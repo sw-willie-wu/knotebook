@@ -236,7 +236,7 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
   const chat = chatRegion(page);
   await expect(chat.getByRole("log").last()).toContainText(`Searched “${KEYWORD}” — 1 note`);
   await expect(chat).toContainText("More at [the guide](https://example.invalid/guide).");
-  await expect(chat.getByText("AI-generated; may contain mistakes", { exact: true })).toBeVisible();
+  await expect(page.getByText("AI-generated; may contain mistakes", { exact: true })).toBeVisible();
   const links = chat.locator("a");
   await expect(links).toHaveCount(2);
   await expect(chat.getByRole("link", { name: "Harvest", exact: true })).toHaveAttribute("href", `/notes/${searchNote.id}#b-${searchSectionId}`);
@@ -261,7 +261,7 @@ test("Copy puts the answer's text on the clipboard as written, with the bare not
   const page = desk.page;
   const chat = chatRegion(page);
   await chat.getByRole("button", { name: "Copy", exact: true }).click();
-  await expect(chat.getByText(PASTE_HINT, { exact: true })).toBeVisible();
+  await expect(page.getByText(PASTE_HINT, { exact: true })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const path = `/notes/${searchNote.id}`;
   expect(copied).toBe(
@@ -343,6 +343,8 @@ test("an answer keeps streaming while another note is open, and is complete, not
   await ask(page, "E2E-SLOW while away");
   const chat = chatRegion(page);
   await expect(chat).toContainText("s01");
+  const progress = page.getByTestId("run-progress");
+  await expect(progress).toContainText("Writing the answer…");
 
   const notes = await showSidebarTab(page, "My notes", sidebar);
   await notes.getByRole("link", { name: new RegExp(`^${SEARCH_TITLE}`) }).click();
@@ -354,6 +356,7 @@ test("an answer keeps streaming while another note is open, and is complete, not
   expect(new URL(page.url()).pathname).toBe(`/chat/${secondChat}`);
   await expect(chat).toContainText(SLOW_LAST_WORD, { timeout: 20_000 });
   await expect(chat.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  await expect(progress).toHaveText("");
   await expect(chat.getByText("Stopped", { exact: true })).toHaveCount(0);
 });
 

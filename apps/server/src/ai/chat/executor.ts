@@ -22,6 +22,7 @@ import {
   argumentsErrorMessage,
   chatToolSchemas,
   ignoredArguments,
+  ignoredChars,
   projectAttachment,
   projectListNotes,
   projectOutline,
@@ -35,7 +36,7 @@ import {
 type OnePageTool = Exclude<ChatToolName, "read_note_section">;
 type Args = Record<string, unknown>;
 
-const CALL: Record<OnePageTool, (args: never, ctx: McpToolCtx, within?: NotesWithin) => Promise<CallToolResult>> = {
+const CALL: Record<OnePageTool, (args: never, ctx: McpToolCtx, within?: NotesWithin, maxChars?: number) => Promise<CallToolResult>> = {
   search_notes: searchNotes,
   list_notes: listNotes,
   read_note_outline: readNoteOutline,
@@ -101,13 +102,14 @@ const listMax = (tool: OnePageTool, chars: number, listChars: number) => (tool =
 
 async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal): Promise<ChatToolOutcome> {
   throwIfStopped(signal);
+  const max = listMax(tool, budget.chars, o.limits.listChars);
   // Each call goes through the MCP tool function, or readConversationFile for a file of the conversation's references; both authorize as ctx.userId themselves, and nothing is cached between calls.
   const result = tool === "read_note_attachment" && filled.note_id === undefined
     ? await readConversationFile(o.ctx, o.conversationId, filled as { space_item_id: string })
-    : await CALL[tool](filled as never, o.ctx, withinOf(o.scope));
+    : await CALL[tool](filled as never, o.ctx, withinOf(o.scope), max - ignoredChars(ignored));
   if (result.isError) return refusedFromToolError(o.ctx, filled, result, signal);
   const structured = result.structuredContent as Args;
-  const projected = PROJECT[tool](structured as never, filled as never, listMax(tool, budget.chars, o.limits.listChars), ignored);
+  const projected = PROJECT[tool](structured as never, filled as never, max, ignored);
   if (projected === "budget_exhausted") return { kind: "budget_exhausted" };
   const display = await displayFor(o.ctx, tool, filled, structured, projected.content, signal);
   // Sources are notes only, and a file read from the conversation's references came through none.

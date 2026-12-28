@@ -4,8 +4,7 @@ import { useCommentUnreadCount } from "@/api/comments";
 import { useNoteReferences } from "@/api/references";
 import { Button } from "@/components/ui/button";
 import { FROSTED_SURFACE } from "@/components/ui/frosted";
-import { ChevronDown, ChevronUp, History, MessageSquare, MessagesSquare } from "@/components/ui/icons";
-import { BookMarked } from "@/components/ui/icon-book-marked";
+import { ChevronDown, ChevronUp, History, Library, MessagesSquare, StickyNote } from "@/components/ui/icons";
 import { useChatPanel } from "@/lib/chat-panel-context";
 import { useComments } from "@/lib/comments-context";
 import { useIsPhone } from "@/lib/layout-tiers";
@@ -203,7 +202,7 @@ export function CornerStack({ scrollRef, fit, toggleLabel }: { scrollRef?: RefOb
                 onClick={() => (comments.panelOpen ? comments.close() : comments.open())}
                 className={`relative ${BUBBLE} ${BUBBLE_PRESSED}`}
               >
-                <MessageSquare aria-hidden="true" className="h-5 w-5" />
+                <StickyNote aria-hidden="true" className="h-5 w-5" />
                 {unread > 0 && (
                   <span
                     aria-hidden="true"
@@ -228,7 +227,7 @@ export function CornerStack({ scrollRef, fit, toggleLabel }: { scrollRef?: RefOb
                 onClick={() => (references.panelOpen ? references.close() : references.open())}
                 className={`${BUBBLE} ${BUBBLE_PRESSED}`}
               >
-                <BookMarked aria-hidden="true" className="h-5 w-5" />
+                <Library aria-hidden="true" className="h-5 w-5" />
               </Button>
             )}
             {bubbles.chat && (

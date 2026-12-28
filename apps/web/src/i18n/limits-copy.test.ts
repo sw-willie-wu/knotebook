@@ -184,7 +184,7 @@ const DESCRIPTION_MARKERS: Record<string, [string, string]> = {
   aiChatListChars: ["multi-section read", "每次最多送幾個字元"],
   aiChatReferencesListChars: ["at the start of each question", "每題開頭"],
   aiChatSearchLimit: ["one search returns", "一次搜尋"],
-  aiChatListNotesLimit: ["cut list", "接不下去"],
+  aiChatListNotesLimit: ["one note list returns", "列筆記一次"],
   aiChatConversationsPerUser: ["sidebar list", "側欄清單"],
   aiChatMessagesPerConversation: ["start a new one", "開新對話"],
   aiChatReferencesPerConversation: ["as for a note", "和筆記的參考資料相同"],
@@ -264,6 +264,7 @@ describe("names and descriptions pinned per entry", () => {
     ["aiChatStepTextChars", ["lower"], ["調低"]],
     ["aiChatHistoryChars", ["More", "less"], ["調高", "調低"]],
     ["aiChatToolResultChars", ["More", "less"], ["調高", "調低"]],
+    ["aiChatListNotesLimit", ["More", "Lower"], ["調高", "調低"]],
   ])("%s: the description names the direction it is about", (key, en, zhTW) => {
     const path = `admin.limits.items.${key}.description`;
     for (const word of en) expect(get(managementEn, path)).toContain(word);

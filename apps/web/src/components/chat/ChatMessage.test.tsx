@@ -1,15 +1,16 @@
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n/chat-strings";
-import { Toaster } from "@/components/ui/toast";
+import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import { parseAnswerTree } from "./answer-markdown";
 import { HOSTILE_INPUTS } from "./chat-hostile-inputs";
 import { copyChatText } from "./chat-text";
 import { ChatSegments } from "./ChatText";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
+import { pasteHint } from "./paste-hint";
 
 vi.mock("./answer-markdown", async (importOriginal) => {
   const mod = await importOriginal<typeof import("./answer-markdown")>();
@@ -33,6 +34,8 @@ const HINT = "When you paste into a note, the Markdown is converted by the edito
 let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
 
 beforeEach(() => {
+  pasteHint.shown = false;
+  dismissAllToasts();
   writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
 });
@@ -55,9 +58,10 @@ function answer(props: Partial<AnswerProps> = {}) {
 }
 
 describe("ChatAnswer", () => {
-  it("labels the answer as AI-generated and shows no status line when complete", () => {
+  it("marks for screen readers where the answer starts, and shows no status line when complete", () => {
     answer();
-    expect(screen.getByText("AI-generated; may contain mistakes")).toBeInTheDocument();
+    expect(screen.getByText("Answer")).toHaveClass("sr-only");
+    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
     expect(screen.getByText("An answer.")).toBeInTheDocument();
     expect(screen.queryByText("Stopped")).not.toBeInTheDocument();
     expect(screen.queryByText("Error")).not.toBeInTheDocument();
@@ -65,10 +69,10 @@ describe("ChatAnswer", () => {
 
   const WITHOUT = "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.";
 
-  it("an answer without references says so between the AI-generated line and the text", () => {
+  it("an answer without references says so between that mark and the text", () => {
     answer({ withoutReferences: true });
     const line = screen.getByText(WITHOUT);
-    expect(screen.getByText("AI-generated; may contain mistakes").compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Answer").compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(screen.getByText("An answer.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -83,7 +87,7 @@ describe("ChatAnswer", () => {
   it("nothing but the steps while a question has neither text nor an end yet", () => {
     answer({ text: "", status: null, streaming: true, steps: <p>steps here</p> });
     expect(screen.getByText("steps here")).toBeInTheDocument();
-    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Answer")).not.toBeInTheDocument();
   });
 
   it("a save failure keeps the text and says it won't be there after a reload", () => {
@@ -109,26 +113,26 @@ describe("ChatAnswer", () => {
     expect(screen.getByText("Stopped").parentElement).toHaveTextContent("Stopped The answer took too long and was stopped.");
   });
 
-  it("no AI label over an answer with no text after a stop or an error", () => {
+  it("no mark on an answer with no text after a stop or an error", () => {
     const { unmount } = answer({ text: "", status: "stopped", code: "aborted" });
     expect(screen.getByText("Stopped")).toBeInTheDocument();
-    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Answer")).not.toBeInTheDocument();
     unmount();
     const second = answer({ text: " \n", status: "stopped", code: "aborted" });
     expect(screen.getByText("Stopped")).toBeInTheDocument();
-    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Answer")).not.toBeInTheDocument();
     second.unmount();
     answer({ text: "", status: "error", code: "upstream_error" });
     expect(screen.getByText("The call to the model service failed.")).toBeInTheDocument();
-    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Answer")).not.toBeInTheDocument();
   });
 
-  it("the AI label stays over a partial answer that was stopped or failed", () => {
+  it("the mark stays on a partial answer that was stopped or failed", () => {
     const { unmount } = answer({ text: "Part", status: "stopped", code: "aborted" });
-    expect(screen.getByText("AI-generated; may contain mistakes")).toBeInTheDocument();
+    expect(screen.getByText("Answer")).toBeInTheDocument();
     unmount();
     answer({ text: "Part", status: "error", code: "upstream_error" });
-    expect(screen.getByText("AI-generated; may contain mistakes")).toBeInTheDocument();
+    expect(screen.getByText("Answer")).toBeInTheDocument();
   });
 
   it("an error with no sentence for its code shows the status word", () => {
@@ -160,7 +164,7 @@ describe("ChatAnswer", () => {
     expect(screen.queryByText("Read for this answer")).not.toBeInTheDocument();
   });
 
-  it("Copy puts the copy text on the clipboard, says so and shows the paste hint", async () => {
+  it("Copy puts the copy text on the clipboard, says so with a check mark, and the toast holds the paste hint", async () => {
     const text = `See /notes/${NOTE}#b-x1 and ![img](https://img.example/a.png).`;
     answer({ text });
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
@@ -168,7 +172,52 @@ describe("ChatAnswer", () => {
     await screen.findByText("Copied");
     expect(writeText).toHaveBeenCalledWith(copyChatText(text, window.location.origin));
     expect(writeText.mock.calls[0]![0]).toBe(`See [/notes/${NOTE}#b-x1](/notes/${NOTE}#b-x1) and ![img](https://img.example/a.png).`);
-    expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(screen.getByText(HINT).closest("[role=region], ol")).not.toBeNull();
+    const button = screen.getByRole("button", { name: "Copied" });
+    expect(button.querySelector('[data-icon="copy"]')).toBeNull();
+    expect(button.querySelector("svg")).not.toBeNull();
+    expect(button).toHaveClass("opacity-100");
+    expect(await screen.findByRole("button", { name: "Copy" }, { timeout: 3_000 })).toBe(button);
+  });
+
+  it("the copy button is always there for the keyboard and screen readers, and drawn on hover of the whole answer, on focus and on touch", () => {
+    const { container } = answer({ sources: [{ noteId: NOTE, title: "Roadmap" }] });
+    const button = screen.getByRole("button", { name: "Copy" });
+    expect(button).toHaveAttribute("title", "Copy");
+    expect(button).toHaveTextContent("");
+    expect(button).toHaveClass(
+      "opacity-0",
+      "group-hover/answer:opacity-100",
+      "focus-visible:opacity-100",
+      "[@media(hover:none)]:opacity-100",
+      "[@media(pointer:coarse)]:opacity-100",
+      "pointer-coarse:after:-inset-y-1.5",
+    );
+    const whole = button.closest(".group\\/answer")!;
+    expect(whole).toBe(container.firstElementChild);
+    expect(whole).toContainElement(screen.getByText("An answer."));
+    expect(whole).toContainElement(screen.getByRole("link", { name: "Roadmap" }));
+    button.focus();
+    expect(button).toHaveFocus();
+  });
+
+  it("after the first copy the check mark is the sign, and each copy is still read out", async () => {
+    const { container } = answer();
+    const live = container.firstElementChild!.querySelector("[aria-live]")!;
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await screen.findByText(HINT)).toBeInTheDocument();
+    expect(live).toHaveTextContent("");
+    act(() => dismissAllToasts());
+    const button = await screen.findByRole("button", { name: "Copy" }, { timeout: 3_000 });
+    fireEvent.click(button);
+    await waitFor(() => expect(live).toHaveTextContent("Copied"));
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(button).toHaveAccessibleName("Copied");
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+    await waitFor(() => expect(live).toHaveTextContent(""), { timeout: 3_000 });
+    writeText.mockRejectedValue(new Error("denied"));
+    fireEvent.click(button);
+    expect(await screen.findByText("Couldn't copy to the clipboard.")).toBeInTheDocument();
   });
 
   it("a failed copy says so and shows no hint", async () => {
@@ -313,7 +362,8 @@ describe("ChatAnswer", () => {
     const box = answer({ text }).container.firstElementChild!;
     expect(vi.mocked(parseAnswerTree)).toHaveBeenCalledWith(text);
     expect(box.querySelector("[dir=auto]")).not.toBeNull();
-    expect(box.querySelectorAll(RESOURCE_ELEMENTS)).toHaveLength(0);
+    const copyIcon = screen.getByRole("button", { name: "Copy" }).querySelector("svg");
+    expect([...box.querySelectorAll(RESOURCE_ELEMENTS)].filter((el) => el !== copyIcon)).toHaveLength(0);
     expect(box.querySelectorAll("[style]")).toHaveLength(0);
     expect(box.querySelectorAll("a")).toHaveLength(0);
     for (const address of text.match(ADDRESS_RE) ?? []) expect(box.textContent).toContain(address);

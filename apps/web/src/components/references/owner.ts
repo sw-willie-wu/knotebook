@@ -39,4 +39,6 @@ export interface ReferencesOwner {
   pendingFor: string | null;
   /** Replaces the shared picker label for an owner whose note search is not limited to one space. */
   pickNotesLabel?: string;
+  /** Set only for a note's own panel: an empty Files group also says that files here are shared by the space and that a file only this note needs can go into its text. */
+  fileEmptyHint?: boolean;
 }

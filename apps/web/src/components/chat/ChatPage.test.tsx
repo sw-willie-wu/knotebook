@@ -17,11 +17,12 @@ import { ChatHolderContext, createChatHolder, useChatHolder } from "@/lib/chat-h
 import { CHAT_ROUTE } from "@/lib/chat-path";
 import { SidebarDrawerContext } from "@/lib/sidebar-drawer";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { mockWidePointer } from "@/test/wide-pointer";
 import { pressTrigger } from "@/test/menu-trigger";
 import { TITLE_DEBOUNCE_MS } from "@/components/TitleInput";
 import { Toaster, dismissAllToasts } from "@/components/ui/toast";
 import { __resetCornerStackForTests, CORNER_STACK_COLLAPSED_STORAGE_KEY } from "@/components/corner-stack-state";
-import { CONVERSATION_COLUMN } from "@/components/ui/article-column";
+import { conversationColumn } from "@/components/ui/article-column";
 import { ChatPage } from "./ChatPage";
 import { ChatTabPanel } from "./ChatTabPanel";
 import { getChatStore, type ChatStore } from "./store";
@@ -370,14 +371,14 @@ describe("ChatPage: the top bar", () => {
     await titleIs("First line second line");
   });
 
-  it("after the title field come the scope switch and the menu, in that order", async () => {
+  it("after the title field come the scope switch, the width button and the menu, in that order", async () => {
     renderPage();
     const field = await titleField();
     const header = field.closest("header")!;
     const after = within(header)
       .getAllByRole("button")
       .filter((b) => field.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(after).toEqual([screen.getByRole("button", { name: "Looking in: All notes" }), moreButton()]);
+    expect(after).toEqual([screen.getByRole("button", { name: "Looking in: All notes" }), screen.getByRole("button", { name: /^Width:/ }), moreButton()]);
     expect(within(header).queryByRole("heading")).toBeNull();
   });
 
@@ -404,7 +405,7 @@ describe("ChatPage: the top bar", () => {
     expect(field).toHaveAttribute("placeholder", i18n.t("chat.sidebar.untitled"));
   });
 
-  it("the menu lists References and then Delete conversation, and no References count until the list arrives", async () => {
+  it("the menu lists Width, References and then Delete conversation, and no References count until the list arrives", async () => {
     references = [
       { id: "r-one", kind: "note", accessible: true, noteId: "n-one", title: "One", path: "/n/alice/one" },
       { id: "r-two", kind: "note", accessible: false },
@@ -414,12 +415,12 @@ describe("ChatPage: the top bar", () => {
     renderPage();
     await titleField();
     let menu = await openMenu();
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["References", i18n.t("chat.sidebar.delete")]);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Width", "References", i18n.t("chat.sidebar.delete")]);
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await act(async () => gate.resolve());
     menu = await openMenu();
-    await waitFor(() => expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("References (2)"));
+    await waitFor(() => expect(within(menu).getAllByRole("menuitem")[1]).toHaveTextContent("References (2)"));
   });
 
   it("References opens and closes the panel beside the conversation, and the menu closes with it", async () => {
@@ -427,7 +428,9 @@ describe("ChatPage: the top bar", () => {
     renderPage();
     await titleField();
     let menu = await openMenu();
-    fireEvent.click(await within(menu).findByRole("menuitem", { name: "References (1)" }));
+    const item = await within(menu).findByRole("menuitem", { name: "References (1)" });
+    expect(item.querySelector("svg")).toHaveAttribute("data-icon", "library");
+    fireEvent.click(item);
     const panel = await screen.findByTestId("references-panel");
     expect(await within(panel).findByText("One")).toBeInTheDocument();
     expect(screen.queryByRole("menu")).toBeNull();
@@ -610,14 +613,119 @@ describe("ChatPage: the References bubble", () => {
     const columns = () => [list(), box().closest(".shrink-0")!].map((el) => el.firstElementChild!.className);
     const first = renderPage();
     await loadedBubble();
-    expect(columns()).toEqual([CONVERSATION_COLUMN, CONVERSATION_COLUMN]);
+    expect(columns()).toEqual([conversationColumn("standard"), conversationColumn("standard")]);
     fireEvent.click(screen.getByTestId("corner-toggle"));
-    expect(columns()).toEqual([CONVERSATION_COLUMN, CONVERSATION_COLUMN]);
+    expect(columns()).toEqual([conversationColumn("standard"), conversationColumn("standard")]);
     first.unmount();
     references = [];
     renderPage();
     await titleField();
-    expect(columns()).toEqual([CONVERSATION_COLUMN, CONVERSATION_COLUMN]);
+    expect(columns()).toEqual([conversationColumn("standard"), conversationColumn("standard")]);
+  });
+});
+
+describe("ChatPage: the conversation's width", () => {
+  const KEY = `conversation.width.${CID}`;
+  const toggle = () => screen.getByRole("button", { name: /^Width:/, hidden: true });
+  // An open menu marks the rest of the page aria-hidden, and the list itself rather than a parent, as its parents hold a live region: a role query then computes no name for it.
+  const columns = () =>
+    [screen.getByLabelText("Chat", { selector: '[role="region"]' }), screen.getByRole("textbox", { name: "Ask a question…", hidden: true }).closest(".shrink-0")!].map(
+      (el) => el.firstElementChild!.className,
+    );
+  const all = (width: "standard" | "wide" | "full") => [conversationColumn(width), conversationColumn(width)];
+
+  it("the button is in a container header, just before More; each press takes the next width and the messages and the box follow", async () => {
+    renderPage();
+    await titleField();
+    expect(toggle().nextElementSibling).toBe(moreButton());
+    expect(toggle().closest("header")).toHaveClass("@container");
+    expect(columns()).toEqual(all("standard"));
+    fireEvent.click(toggle());
+    expect(localStorage.getItem(KEY)).toBe("wide");
+    expect(columns()).toEqual(all("wide"));
+    fireEvent.click(toggle());
+    expect(columns()).toEqual(all("full"));
+    fireEvent.click(toggle());
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(columns()).toEqual(all("standard"));
+  });
+
+  it("isn't offered until the conversation has loaded", async () => {
+    const gate = deferred();
+    contentHold = gate.promise;
+    renderPage();
+    const menu = await openMenu();
+    expect(screen.queryByRole("button", { name: /^Width:/, hidden: true })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Width" })).toBeNull();
+    await act(async () => gate.resolve());
+    expect(await within(menu).findByRole("menuitem", { name: "Width" })).toBeInTheDocument();
+    expect(toggle()).toBeInTheDocument();
+  });
+
+  it("belongs to one conversation: another one stays standard", async () => {
+    conversations.set(C2, { id: C2, title: "Budget", referencesOnly: false, messages: [] });
+    localStorage.setItem(KEY, "full");
+    const first = renderPage();
+    await titleField();
+    expect(columns()).toEqual(all("full"));
+    first.unmount();
+    renderPage(`/chat/${C2}`);
+    await titleField();
+    expect(columns()).toEqual(all("standard"));
+  });
+
+  it("wide window with a mouse: Width comes first in the menu and opens a submenu", async () => {
+    mockWidePointer(true);
+    renderPage();
+    await titleField();
+    const menu = await openMenu();
+    const item = within(menu).getAllByRole("menuitem")[0]!;
+    expect(item).toHaveTextContent("Width");
+    expect(item).toHaveAttribute("aria-haspopup", "menu");
+    item.focus();
+    fireEvent.keyDown(item, { key: "ArrowRight" });
+    const sub = await screen.findByRole("menu", { name: "Width" });
+    fireEvent.click(within(sub).getByRole("menuitemradio", { name: "Wide" }));
+    expect(localStorage.getItem(KEY)).toBe("wide");
+    expect(columns()).toEqual(all("wide"));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("narrow window or touch: the widths open in place, Esc folds them before it closes the menu, and a reopened menu starts folded", async () => {
+    stubLayoutTier("overlay");
+    renderPage();
+    await titleField();
+    const menu = await openMenu();
+    const item = within(menu).getByRole("menuitem", { name: "Width" });
+    fireEvent.click(item);
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Full width" }));
+    expect(columns()).toEqual(all("full"));
+    fireEvent.keyDown(within(menu).getByRole("menuitemradio", { name: "Full width" }), { key: "Escape" });
+    expect(within(menu).queryByRole("menuitemradio")).toBeNull();
+    expect(item).toBeInTheDocument();
+    fireEvent.click(item);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^References/ }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const again = await openMenu();
+    expect(within(again).getByRole("menuitem", { name: "Width" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("switching between the two menu forms closes the menu", async () => {
+    const pointer = mockWidePointer(false);
+    renderPage();
+    await titleField();
+    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: "Width" }));
+    act(() => pointer.setWide(true));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("phone: no Width in the menu, as on a note", async () => {
+    stubLayoutTier("phone");
+    renderPage();
+    await titleField();
+    const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: /^References/ })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "Width" })).toBeNull();
   });
 });
 

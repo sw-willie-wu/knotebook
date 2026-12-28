@@ -37,7 +37,7 @@ async function loop(up: FakeUpstream, limits: Partial<ChatLoopLimits> = {}) {
     limits: { ...LIMITS, ...limits },
     signal: new AbortController().signal, chargeStep: () => (charged++, true), emit: e => events.push(e),
   });
-  return { result, requests: up.requests, raw: up.raw, exec, events: joinDeltas(events), charged: () => charged };
+  return { result, requests: up.requests, raw: up.raw, exec, events: joinDeltas(events.filter(e => e.type !== "activity")), charged: () => charged };
 }
 /** Step n of the question is the given recorded response; other steps use `rest`. */
 const mixed = (steps: Record<number, [string, number]>, rest: FakeHandler = answerAfter, opts: { gapMs?: number } = {}) =>

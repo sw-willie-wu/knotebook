@@ -1,13 +1,17 @@
-import { memo, useCallback, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus } from "@knotebook/shared";
-import { Button } from "@/components/ui/button";
+import { COPIED_FEEDBACK_MS } from "@/components/block-copy/copy-source";
+import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
+import { Check, Copy } from "@/components/ui/icons";
+import { RowIconButton } from "@/components/ui/row-icon-button";
 import { toast } from "@/components/ui/toast";
 import { isPlainLeftClick, useWikilinkActivate, type WikilinkClickTarget } from "@/components/wikilink/useWikilinkClick";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { copyText } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
 import { sameNoteId } from "@/lib/note-id";
 import { useNoteNavigation } from "@/lib/note-navigation-context";
 import type { OpenChatState } from "@/lib/note-page-controls";
@@ -15,6 +19,7 @@ import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatText } from "./ChatText";
 import { copyChatText } from "./chat-text";
 import { endSentence } from "./end-text";
+import { pasteHint } from "./paste-hint";
 import { useAnswerTree } from "./use-answer-tree";
 
 export const ChatQuestion = memo(function ChatQuestion({ text }: { text: string }) {
@@ -85,7 +90,12 @@ const NO_TITLES: ReadonlyMap<string, string> = new Map();
 
 export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, linkState }: ChatAnswerProps) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<false | "toast" | "quiet">(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const { onNavigate, onSourceClick, link } = useNoteLinks(linkState);
   const hasText = text.trim() !== "";
   const tree = useAnswerTree(text, streaming);
@@ -99,17 +109,19 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
 
   const copy = async () => {
     if (await copyText(copyChatText(text, window.location.origin))) {
-      setCopied(true);
-      toast({ title: t("chat.copy.done") });
+      setCopied(pasteHint.shown ? "quiet" : "toast");
+      if (pasteHint.shown) return;
+      pasteHint.shown = true;
+      toast({ title: t("chat.copy.done"), description: t("chat.copy.pasteRulesHint") });
     } else {
       toast({ title: t("note.blockCopy.failed"), variant: "destructive" });
     }
   };
 
   return (
-    <div className="space-y-2">
+    <div className="group/answer space-y-2">
       {steps}
-      {hasText && <p className="text-xs text-muted-foreground">{t("chat.answer.label")}</p>}
+      {hasText && <p className="sr-only">{t("chat.answer.start")}</p>}
       {hasText && withoutReferences === true && <p className="text-xs text-muted-foreground">{t("chat.answer.withoutReferences")}</p>}
       {text !== "" &&
         (tree === null ? (
@@ -126,13 +138,24 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
           {sentence}
         </p>
       )}
+      {/* Always there, so that a copy without a toast is read out too. */}
       {!streaming && hasText && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={() => void copy()}>
-            {t("chat.copy.button")}
-          </Button>
-          {copied && <p className="text-xs text-muted-foreground">{t("chat.copy.pasteRulesHint")}</p>}
-        </div>
+        <p aria-live="polite" className="sr-only">
+          {copied === "quiet" ? t("chat.copy.done") : null}
+        </p>
+      )}
+      {!streaming && hasText && (
+        <RowIconButton
+          label={t(copied ? "chat.copy.done" : "chat.copy.button")}
+          icon={copied ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}
+          // Only see-through, never removed: it keeps its place, and the keyboard and screen readers reach it at any time.
+          className={cn(
+            "-ml-2 flex transition-opacity focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100",
+            copied !== false ? "opacity-100" : "opacity-0 group-hover/answer:opacity-100",
+            HEADER_ICON_HIT,
+          )}
+          onClick={() => void copy()}
+        />
       )}
       {(sources.length > 0 || unavailableSources > 0) && (
         <div className="text-xs text-muted-foreground">

@@ -336,7 +336,8 @@
             "what": "References list what a note draws on: other notes of the same space, files and web links.",
             "add": "Open References with the button in the note's lower-right corner (on a phone, ⋮ → References). If you can edit the note, pick notes, upload a file or add a link. Members of the space's library (your own, or your group's) can also pick files and links from it.",
             "remove": "Removing a reference only takes it off this note. It never deletes the note, file or link.",
-            "library": "A space's files and links are kept in its library: Settings → References for your own notes, a group's References page for a group. Library files count toward the space's storage."
+            "library": "A space's files and links are kept in its library: Settings → References for your own notes, a group's References page for a group. Library files count toward the space's storage.",
+            "files": "A file in a note's text belongs to that note: it moves with the note and is deleted with it when the note is permanently deleted. A file in the references belongs to the space's library: several notes of the space can share it, and it stays there when a note is deleted or moved. After a move to another space, only members of the old space's library can still open it from the note. A file in the text can be opened by everyone who can open the note, also through its public link. A file only this note needs can go in its text."
           }
         },
         "comments": {

@@ -84,10 +84,13 @@ export type ChatToolDisplay =
   | { kind: "reference_file"; noteId: string | null; title: string | null; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
   | { kind: "failed"; reason: ChatFailedReason };
 
-export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", end: "end" } as const;
+export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", activity: "activity", end: "end" } as const;
 export interface ChatConversationEvent { id: string; title: string | null; userMessageId: string }
 export interface ChatDeltaEvent { step: number; text: string }
 export interface ChatToolEvent { step: number; display: ChatToolDisplay }
+/** `waiting`: a request was just sent to the model. `thinking`: the model is sending something other than answer text. `reading`: the server is running a read. */
+export type ChatActivityState = "waiting" | "thinking" | "reading";
+export interface ChatActivityEvent { state: ChatActivityState }
 /** `messageId` is null only with `save_failed`, when no answer was stored. */
 export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode }
 export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true }

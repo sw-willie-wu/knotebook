@@ -125,6 +125,7 @@ describe("sidebar index entry points", () => {
     renderList("workspace");
     const link = await screen.findByRole("link", { name: "Open the index of Research" });
     expect(link).toHaveAttribute("href", "/knowledge/g/G");
+    expect(link.querySelector("svg")).toHaveAttribute("data-icon", "layout-list");
     expect(before(link, within(row("group", "G")).getByRole("button", { name: "New folder in Research" }))).toBe(true);
     expect(screen.queryByRole("link", { name: "Open the index of Ops" })).toBeNull();
     expect(buttonNames(row("group", "H"))).toEqual(["New folder in Ops", "New note in Ops", "Group actions for Ops"]);
@@ -184,6 +185,7 @@ describe("sidebar index entry points", () => {
     const menu = await screen.findByRole("menu");
     const names = Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]')).map((el) => (el.getAttribute("role") === "separator" ? "—" : (el.textContent ?? "")));
     expect(names.slice(0, 5)).toEqual(["New note", "New subfolder", "Rename", "Open index", "—"]);
+    expect(within(menu).getByRole("menuitem", { name: "Open index" }).querySelector("svg")).toHaveAttribute("data-icon", "layout-list");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Open index" }));
     await waitFor(() => expect(screen.getByTestId("loc").textContent).toBe("/knowledge/f/F1"));
   });

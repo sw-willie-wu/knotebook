@@ -3,7 +3,7 @@ import { SITE_LIMITS, parseSiteNoteHref } from "@knotebook/shared";
 import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
 import { buildChatStrings, CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
 import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
-import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, LIST_NOTES_CUT, NOT_SENT_BUDGET, NOT_SENT_SPLIT, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
+import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
 import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
 import { recordedStrings, startReplay, writeRecorded, startFakeUpstream, type RecordedToolResult } from "./chat-upstream-fake.js";
 import type { SectionEntry } from "../../src/ai/chat/tools.js";
@@ -27,7 +27,7 @@ describe("CHAT_TOOLS allow-list", () => {
   it.each([true, false])("every model-facing string names only allowed tools (extractor %s)", hasExtractor => {
     const all = [
       buildChatStrings({ hasExtractor, scope: "all" }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor, scope: null })),
-      sectionNote("n"), NOT_SENT_SPLIT, NOT_SENT_BUDGET, TRUNCATED_BUDGET, SEARCH_MORE(1), LIST_NOTES_CUT,
+      sectionNote("n"), NOT_SENT_SPLIT, NOT_SENT_BUDGET, TRUNCATED_BUDGET, SEARCH_MORE(1),
       SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
       ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
     ].join("\n");
@@ -54,6 +54,18 @@ const LIST_NOTE_REFERENCES = {
       offset: { type: "integer", minimum: 0, description: "Where to resume, counted in references. Use `nextOffset` from the previous call." },
     },
     required: ["note_id"],
+    additionalProperties: false,
+  },
+};
+const LIST_NOTES = {
+  name: "list_notes",
+  description: "List the notes the user can read, most recently updated first, up to 30 per call; a page can hold fewer, to keep the result small. While `nextCursor` isn't null there are more: pass it back as `cursor`.",
+  parameters: {
+    type: "object",
+    properties: {
+      cursor: { type: "string", minLength: 1, maxLength: 200, description: "Pass `nextCursor` from the previous call for the next notes." },
+      limit: { type: "integer", minimum: 1, maximum: 30, description: "How many notes, 1 to 30. Defaults to 30." },
+    },
     additionalProperties: false,
   },
 };
@@ -96,7 +108,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(b.filter((line, i) => line !== a[i])).toHaveLength(1);
   });
 
-  it("the six tool definitions at the default settings: four = the recorded ones, the two changed since = their copies here", () => {
+  it("the six tool definitions at the default settings: three = the recorded ones, the three changed since = their copies here", () => {
     type Def = { name: string; description: string; parameters: Record<string, unknown> };
     // Constraint keywords come from the MCP field schemas the chat validates with; the recording's tools were written by hand.
     const CONSTRAINTS = ["pattern", "minLength", "maxLength"];
@@ -107,10 +119,11 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
       parameters: { ...t.parameters, properties: Object.fromEntries(Object.entries(t.parameters.properties as Record<string, Record<string, unknown>>).map(([k, p]) => [k, bare(p)])) },
     });
     const built = buildChatTools(DEFAULTS, { hasExtractor: true, scope: null });
-    const CHANGED = ["read_note_attachment", "list_note_references"];
+    const CHANGED = ["read_note_attachment", "list_note_references", "list_notes"];
     expect(built.map(t => t.name)).toEqual(rec.tools.map(t => t.name));
     expect(built.filter(t => !CHANGED.includes(t.name)).map(strip)).toEqual(rec.tools.filter(t => !CHANGED.includes(t.name)).map(strip));
-    expect(built.filter(t => !CHANGED.includes(t.name))).toHaveLength(4);
+    expect(built.filter(t => !CHANGED.includes(t.name))).toHaveLength(3);
+    expect(built.find(t => t.name === "list_notes")).toStrictEqual(LIST_NOTES);
     expect(built.find(t => t.name === "list_note_references")).toStrictEqual(LIST_NOTE_REFERENCES);
     expect(built.find(t => t.name === "read_note_attachment")).toStrictEqual(READ_NOTE_ATTACHMENT);
     expect(JSON.stringify(built)).not.toContain("$schema");
@@ -291,25 +304,24 @@ describe("fitting list results", () => {
     expect(body).not.toHaveProperty("knowledgeFields");
   });
 
-  it("search cut says how many were not sent; list_notes is cut only when the remaining budget is short, then nextCursor is null", () => {
+  it("search cut says how many were not sent; a list_notes page is sent whole or not at all, because only the tool can make the cursor of a cut one", () => {
     const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, title: "t".repeat(700) }));
     const s = projectSearch({ notes, truncated: false }, { query: "a" }, 3_000);
     if (s === "budget_exhausted") throw new Error("unexpected");
     expect(JSON.parse(s.content).note).toMatch(/^\d+ or more matching notes were not sent/);
     const five = { notes: notes.slice(0, 5), nextCursor: "c" };
     expect(JSON.parse((projectListNotes(five, {}, 8_000) as { content: string }).content).nextCursor).toBe("c");
-    const short = projectListNotes(five, {}, 2_000) as { content: string };
-    expect(JSON.parse(short.content)).toMatchObject({ nextCursor: null });
-    expect(short.content.length).toBeLessThanOrEqual(2_000);
+    expect(projectListNotes(five, {}, 2_000)).toBe("budget_exhausted");
+    const cut = { ...five, pageCutShort: true as const };
+    expect(projectListNotes(cut, {}, 8_000)).toEqual({ content: JSON.stringify(cut) });
+    expect(projectListNotes(cut, {}, 8_000, ["ofset"])).toEqual({ content: JSON.stringify({ ...cut, ignoredArguments: ["ofset"] }) });
   });
 
-  it("a cut search says exactly how many were held back and marks the result truncated; a cut list_notes says it can't go on", () => {
+  it("a cut search says exactly how many were held back and marks the result truncated", () => {
     const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, title: "t".repeat(700) }));
     const body = JSON.parse((projectSearch({ notes, truncated: false }, { query: "a" }, 3_000) as { content: string }).content);
     expect(body.notes.length).toBeGreaterThan(0);
     expect(body).toMatchObject({ truncated: true, note: SEARCH_MORE(10 - body.notes.length) });
-    const short = JSON.parse((projectListNotes({ notes: notes.slice(0, 5), nextCursor: "c" }, {}, 2_000) as { content: string }).content);
-    expect(short).toMatchObject({ nextCursor: null, note: LIST_NOTES_CUT });
   });
 
   it("when not even one item fits the result is budget_exhausted, not an empty page to ask for again", () => {

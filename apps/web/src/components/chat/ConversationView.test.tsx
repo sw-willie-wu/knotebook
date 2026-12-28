@@ -4,7 +4,8 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
 import type { ReferencesOwner } from "@/components/references/owner";
-import { CONVERSATION_COLUMN } from "@/components/ui/article-column";
+import { setContentWidth } from "@/components/note-width";
+import { conversationColumn } from "@/components/ui/article-column";
 import { ABOVE_BACKLINKS_ROW } from "@/components/ui/rows";
 import { FLOATING_PANEL_BOTTOM_ROW } from "@/components/versions/versions-panel-width";
 import { Toaster } from "@/components/ui/toast";
@@ -92,6 +93,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 function Where() {
@@ -444,9 +446,9 @@ describe("ConversationView: questions asked here line up with the stored message
     const items = screen.getAllByRole("listitem").filter((li) => li.parentElement?.tagName === "OL");
     expect(items.map((li) => li.textContent)).toEqual([
       "Earlier",
-      "AI-generated; may contain mistakesEarlier answerCopy",
-      expect.stringMatching(/^SecondErrorAI-generated; may contain mistakesStreamedThe answer couldn't be saved/),
-      expect.stringMatching(/^ThirdAnswer completeAI-generated; may contain mistakesThird answerCopy$/),
+      "AnswerEarlier answer",
+      expect.stringMatching(/^SecondErrorAnswerStreamedThe answer couldn't be saved/),
+      expect.stringMatching(/^ThirdAnswer completeAnswerThird answer$/),
     ]);
     expect(screen.getAllByText("Second")).toHaveLength(1);
   });
@@ -472,6 +474,56 @@ describe("ConversationView: scrolling", () => {
     await v.emit(delta(1, " and two"));
     expect(top).toBe(100);
   });
+
+  it("stays at the bottom when the list gets shorter or an answer is drawn later than its text, unless the person scrolled up", async () => {
+    const resized: ResizeObserverCallback[] = [];
+    const observed: Element[] = [];
+    let disconnected = 0;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(el: Element) {
+          if (el.closest('[role="region"]') === null) return;
+          observed.push(el);
+          resized.push(this.callback);
+        }
+        unobserve() {}
+        disconnect() {
+          disconnected++;
+        }
+      },
+    );
+    const { unmount } = setup();
+    const list = screen.getByRole("region", { name: "Chat" });
+    let top = 0;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 200 });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (n: number) => { top = n; } });
+    expect(observed).toEqual([list, list.firstElementChild]);
+    const resize = () => resized.forEach((callback) => callback([], {} as ResizeObserver));
+    resize();
+    expect(top).toBe(1000);
+    top = 100;
+    fireEvent.scroll(list);
+    resize();
+    expect(top).toBe(100);
+    const scrollTo = (n: number) => {
+      top = n;
+      fireEvent.scroll(list);
+    };
+    // A slow scroll up, still close to the end.
+    scrollTo(800);
+    scrollTo(790);
+    resize();
+    expect(top).toBe(790);
+    scrollTo(795);
+    resize();
+    expect(top).toBe(1000);
+    const before = disconnected;
+    unmount();
+    expect(disconnected).toBeGreaterThan(before);
+  });
 });
 
 describe("ConversationView: the text inset", () => {
@@ -483,10 +535,41 @@ describe("ConversationView: the text inset", () => {
     for (const el of [list, inputFrame()]) {
       expect(el).not.toHaveClass("px-3");
       expect(el.children).toHaveLength(1);
-      expect(el.firstElementChild!.className).toBe(CONVERSATION_COLUMN);
+      expect(el.firstElementChild!.className).toBe(conversationColumn("standard"));
     }
     expect(list).toHaveClass("sm:[scrollbar-gutter:stable]");
     expect(inputFrame()).toHaveClass("sm:pr-[var(--scrollbar-size)]");
+  });
+
+  it.each(["wide", "full"] as const)("on the page the list and the box take the conversation's saved width: %s", (width) => {
+    setContentWidth({ conversationId: CID }, width);
+    setup();
+    for (const el of [screen.getByRole("region", { name: "Chat" }), inputFrame()]) {
+      expect(el.firstElementChild!.className).toBe(conversationColumn(width));
+    }
+  });
+
+  it("the panel ignores the conversation's saved width", () => {
+    setContentWidth({ conversationId: CID }, "full");
+    setup({ placement: "panel" });
+    for (const el of [screen.getByRole("region", { name: "Chat" }), inputFrame()]) {
+      expect(el.firstElementChild).not.toHaveAttribute("class");
+    }
+  });
+
+  it.each([
+    ["at its bottom stays there", 800, 1000],
+    ["scrolled up stays put", 100, 100],
+  ])("a list %s when the width changes and its text wraps anew", (_name, from, to) => {
+    setup();
+    const list = screen.getByRole("region", { name: "Chat" });
+    let top = from;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 200 });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (n: number) => (top = n) });
+    fireEvent.scroll(list);
+    act(() => setContentWidth({ conversationId: CID }, "full"));
+    expect(top).toBe(to);
   });
 
   it("is 12 px in the panel, matching the panel headers", () => {
@@ -832,9 +915,9 @@ describe("ConversationView: the corner stack", () => {
     expect(screen.getByTestId("corner-stack")).toBeInTheDocument();
     expect(boxRow().classList.contains(FLOATING_PANEL_BOTTOM_ROW)).toBe(narrowed);
     expect(boxRow().classList.contains("sm:pr-[var(--scrollbar-size)]")).toBe(!narrowed);
-    expect(boxRow().firstElementChild!.className).toBe(narrowed ? "px-4" : CONVERSATION_COLUMN);
+    expect(boxRow().firstElementChild!.className).toBe(narrowed ? "px-4" : conversationColumn("standard"));
     // The panel lies over the list, as over a note.
-    expect(screen.getByRole("region", { name: "Chat" }).firstElementChild!.className).toBe(CONVERSATION_COLUMN);
+    expect(screen.getByRole("region", { name: "Chat" }).firstElementChild!.className).toBe(conversationColumn("standard"));
   });
 
   it.each([

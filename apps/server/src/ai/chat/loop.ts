@@ -1,4 +1,4 @@
-import type { ChatEndCode, ChatFailedReason, ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
+import type { ChatActivityState, ChatEndCode, ChatFailedReason, ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamResponseTooLargeError, type ChatStepCall, type ChatStepResult, type ChatToolDef, type ChatWireMessage } from "../upstream.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
 
@@ -24,7 +24,7 @@ export interface ChatToolExecutor {
   has(name: string): boolean;
   run(name: string, args: unknown, budget: ChatToolBudget, signal: AbortSignal): Promise<ChatToolOutcome>;
 }
-export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay };
+export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay } | { type: "activity"; state: ChatActivityState };
 export interface ChatLoopInput {
   upstream: { baseUrl: string; apiKey?: string; model: string; hasStoredKey: boolean };
   system: string;
@@ -54,6 +54,9 @@ export interface ChatLoopResult {
   /** Log only through errorSummaryFields (lib/redact-db-error.ts): an error's message can carry query parameters. */
   internalError?: unknown;
 }
+
+/** How often the same activity is told again while the model sends no answer text. */
+export const ACTIVITY_REPEAT_MS = 3_000;
 
 export function closingStepMessages(messages: readonly ChatWireMessage[], text = CLOSING_MESSAGE): ChatWireMessage[] {
   return [...messages, { role: "user", content: text }];
@@ -117,6 +120,18 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       throw err;
     }
   };
+  let shown: ChatActivityState | "writing" = "waiting";
+  let shownAt = 0;
+  const activity = (state: ChatActivityState): void => {
+    if (stopCode !== null) return;
+    shown = state;
+    shownAt = performance.now();
+    emit({ type: "activity", state });
+  };
+  const noText = (working: boolean): void => {
+    // Chunks that hold nothing come between texts and at the end of a step, so they never change what is shown while the model is at work.
+    if ((working && shown !== "thinking") || performance.now() - shownAt >= ACTIVITY_REPEAT_MS) activity("thinking");
+  };
   const done = (status: ChatMessageStatus, code: ChatEndCode | undefined, answer: string, extra: Partial<ChatLoopResult> = {}): ChatLoopResult => ({
     status,
     ...(code ? { code } : {}),
@@ -145,6 +160,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       stepSawCall = false;
       streamed = 0;
       const stepNo = steps;
+      activity("waiting");
       kick();
       inStep = true;
       const out = await streamChatStep({
@@ -155,6 +171,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
         signal: abort.signal,
         maxBytes: limits.responseBytes,
         onActivity: kick,
+        onNoText: noText,
         onToolCall: () => {
           stepSawCall = true;
         },
@@ -166,8 +183,10 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
             return;
           }
           stepText += t;
-          // While the step has only whitespace it may still turn out to be an empty step, which sends no events.
-          if (streamed === 0 && t.trim() === "") return;
+          // While the step has only whitespace it may still turn out to be an empty step, which sends no text.
+          if (streamed === 0 && t.trim() === "") return noText(false);
+          shown = "writing";
+          shownAt = performance.now();
           emit({ type: "delta", step: stepNo, text: stepText.slice(streamed) });
           streamed = stepText.length;
         },
@@ -251,6 +270,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       return refused("invalid_arguments", INVALID_JSON_MESSAGE);
     }
     const remaining = limits.toolResultChars - toolChars;
+    if (shown !== "reading") activity("reading");
     // The signal only asks a running tool to stop; the loop still waits for it, so the total time can't end a question before the executor returns.
     const outcome = await input.executor.run(call.name, args, { chars: remaining, calls: limits.maxToolCalls - calls + 1 }, abort.signal);
     if (outcome.kind !== "budget_exhausted" && outcome.calls !== undefined && outcome.calls > 1) calls += outcome.calls - 1;

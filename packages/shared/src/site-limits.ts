@@ -75,7 +75,7 @@ export const SITE_LIMITS = {
   aiChatListChars: { type: "int", unit: "count", default: 8_000, min: 8_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
   aiChatReferencesListChars: { type: "int", unit: "count", default: 8_000, min: 4_000, max: 200_000, category: "aiChatReading", input: { unit: "count", step: 1 } },
   aiChatSearchLimit: { type: "int", unit: "count", default: 10, min: 1, max: 50, category: "aiChatReading", input: { unit: "count", step: 1 } },
-  aiChatListNotesLimit: { type: "int", unit: "count", default: 5, min: 1, max: 5, category: "aiChatReading", input: { unit: "count", step: 1 } },
+  aiChatListNotesLimit: { type: "int", unit: "count", default: 30, min: 1, max: 50, category: "aiChatReading", input: { unit: "count", step: 1 } },
   aiChatConversationsPerUser: { type: "int", unit: "count", default: 200, min: 10, max: 2_000, category: "aiChatStorage", input: { unit: "count", step: 1 } },
   aiChatMessagesPerConversation: { type: "int", unit: "count", default: 200, min: 20, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },
   aiChatReferencesPerConversation: { type: "int", unit: "count", default: 200, min: 10, max: 200, category: "aiChatStorage", input: { unit: "count", step: 1 } },

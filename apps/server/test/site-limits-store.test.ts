@@ -158,6 +158,16 @@ describe("idle vs total", () => {
     expect((await storedRows(db)).get("rateEdit")).toBe(10);
   });
 
+  it.each([1, 5])("notes per list saved as %i, when 5 was the most, is kept as saved", async (value) => {
+    const { db } = await freshDb();
+    await db.insert(siteLimits).values({ key: "aiChatListNotesLimit", value });
+    const { lines, log } = makeLog();
+    const s = await SiteLimits.load(db, { limitEnv: {}, machine: testConfig.machine, log });
+    expect(s.get("aiChatListNotesLimit")).toBe(value);
+    expect(lines).toEqual([]);
+    expect(await storedRows(db)).toEqual(new Map([["aiChatListNotesLimit", value]]));
+  });
+
   it("two saves started together are checked in order, so the second can't pass against the rows before the first", async () => {
     const { db, admin, s } = await setup();
     const [first, second] = await Promise.allSettled([

@@ -534,7 +534,7 @@
         },
         "aiChatListNotesLimit": {
           "label": "Notes per list",
-          "description": "The most notes one note list returns; at most 5, because a cut list can't be continued. Lower needs more calls."
+          "description": "The most notes one note list returns; the model can ask for the next ones. More has an effect only while the notes fit in the characters per list (about 14 to 31 notes in 8,000), so raise that too, and a longer list uses more of the characters read per question at once. Lower needs more calls to go through many notes, and each call uses one of the reads per question."
         },
         "aiChatConversationsPerUser": {
           "label": "Conversations per person",

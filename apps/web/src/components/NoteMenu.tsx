@@ -31,9 +31,8 @@ import {
   DropdownMenuMainLevel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { BookMarked } from "@/components/ui/icon-book-marked";
 import { preloadPresentation } from "@/present/lazy";
-import { EllipsisVertical, History, Link as LinkIcon, ListTree, MessageCircle, MessageSquare, MessagesSquare, PanelLeft, Presentation, Star, Tag, Trash } from "@/components/ui/icons";
+import { EllipsisVertical, History, Link as LinkIcon, Library, ListTree, MessageCircle, MessagesSquare, PanelLeft, Presentation, Star, StickyNote, Tag, Trash } from "@/components/ui/icons";
 import { useOutlineMenu, type OutlineMenuValue } from "@/components/outline/outline-menu-context";
 import { FavoriteRemoveDialog } from "@/components/FavoriteRemoveDialog";
 import { ManualCopyField } from "@/components/ManualCopyField";
@@ -513,7 +512,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
             )}
             {onOpenComments && (
               <PhoneMenuItem
-                icon={<MessageSquare className="mr-2 h-4 w-4" />}
+                icon={<StickyNote className="mr-2 h-4 w-4" />}
                 label={t("note.menu.comments")}
                 onActivate={() => {
                   setMenuOpen(false);
@@ -523,7 +522,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
             )}
             {onOpenReferences && (
               <PhoneMenuItem
-                icon={<BookMarked className="mr-2 h-4 w-4" />}
+                icon={<Library className="mr-2 h-4 w-4" />}
                 label={t("note.menu.references")}
                 onActivate={() => {
                   setMenuOpen(false);

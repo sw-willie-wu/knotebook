@@ -226,6 +226,8 @@ export interface ChatStepOpts {
   onText(text: string): void;
   onToolCall(): void;
   onActivity(): void;
+  /** Called for a data line without answer text, `[DONE]` apart; `working` when it held a piece of reasoning or of a tool call. */
+  onNoText?(working: boolean): void;
 }
 
 interface OpenAiChatChunk {
@@ -269,18 +271,20 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
       if (!line.startsWith("data:")) continue;
       const payload = line.slice("data:".length).trim();
       o.onActivity();
-      if (payload.length === 0) continue;
       if (payload === "[DONE]") break;
-      let chunk: OpenAiChatChunk | null;
+      let chunk: OpenAiChatChunk | null = null;
       try {
         chunk = JSON.parse(payload) as OpenAiChatChunk | null;
       } catch {
-        continue;
+        // A line that isn't JSON holds nothing to use.
       }
       // Gateways can report a failure inside a 200 stream, some alongside a choices entry whose finish reason is "error".
       if (chunk !== null && typeof chunk === "object" && chunk.error != null) throw new UpstreamError(res.status, truncateBody(payload));
       const choice = chunk?.choices?.[0];
-      if (!choice) continue;
+      if (!choice) {
+        o.onNoText?.(false);
+        continue;
+      }
       if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
       const delta = choice.delta ?? {};
       // Some servers send the same thinking text in both fields; reading both would double it.
@@ -293,6 +297,9 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
       if (typeof delta.content === "string" && delta.content.length > 0) {
         text += delta.content;
         o.onText(delta.content);
+      } else {
+        const some = (v: unknown): boolean => typeof v === "string" && v.length > 0;
+        o.onNoText?.(some(delta.reasoning_content) || some(delta.reasoning) || (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0));
       }
       for (const raw of Array.isArray(delta.tool_calls) ? (delta.tool_calls as RawToolCallDelta[]) : []) {
         if (raw === null || typeof raw !== "object") continue;
