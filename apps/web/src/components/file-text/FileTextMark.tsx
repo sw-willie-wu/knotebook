@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { FileTextStateDto } from "@knotebook/shared";
 import { ROW_ICON_HIT } from "@/components/ui/hit-area";
@@ -9,12 +9,13 @@ import { fileTextSentence } from "./file-text-copy";
 
 const DELAY_MS = 300;
 
-function Mark({ state, sentence }: { state: FileTextStateDto["state"]; sentence: string }) {
+function Mark({ state, sentence, ref }: { state: FileTextStateDto["state"]; sentence: string; ref?: Ref<HTMLButtonElement> }) {
   const [open, setOpen] = useState(false);
   return (
     <TooltipProvider delayDuration={DELAY_MS}>
       <Tooltip open={open} onOpenChange={setOpen}>
         <TooltipTrigger
+          ref={ref}
           type="button"
           data-file-text-state={state}
           aria-label={sentence}
@@ -40,8 +41,8 @@ function Mark({ state, sentence }: { state: FileTextStateDto["state"]; sentence:
 }
 
 /** Shows nothing for a file whose text was read, or that has no state. */
-export function FileTextMark({ state }: { state?: FileTextStateDto }) {
+export function FileTextMark({ state, ref }: { state?: FileTextStateDto; ref?: Ref<HTMLButtonElement> }) {
   const { t } = useTranslation();
   const sentence = state && fileTextSentence(t, state);
-  return state && sentence ? <Mark state={state.state} sentence={sentence} /> : null;
+  return state && sentence ? <Mark ref={ref} state={state.state} sentence={sentence} /> : null;
 }

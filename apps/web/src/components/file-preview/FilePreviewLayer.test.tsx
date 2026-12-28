@@ -6,6 +6,8 @@ import { useState } from "react";
 import type { FileTextStateDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { dismissAllToasts, Toaster } from "@/components/ui/toast";
+import { ApiFail } from "@/api/client";
 import { fileTextSentence } from "@/components/file-text/file-text-copy";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { loadFilePreview } from "./file-preview-chunk";
@@ -174,7 +176,7 @@ describe("divider lines", () => {
 describe("mount points", () => {
   // DiffEditor and the trash preview have behavioural tests (VersionPreview.test.tsx, TrashPreviewEditor.test.tsx); the note and public pages render too much to mount here.
   it.each([
-    ["src/components/NoteEditor.tsx", "<NoteFileLayer editor={editor} noteId={noteId} container={columnEl} pendingFor={synced ? noteId : undefined} />"],
+    ["src/components/NoteEditor.tsx", "<NoteFileLayer editor={editor} noteId={noteId} container={columnEl} pendingFor={synced ? noteId : undefined} editable={editable} />"],
     ["src/pages/PublicNotePage.tsx", "<FilePreviewLayer container={columnEl} />"],
     ["src/components/versions/VersionPreview.tsx", "<FilePreviewLayer container={box} />"],
     ["src/components/TrashPreviewEditor.tsx", "<FilePreviewLayer container={box} />"],
@@ -189,6 +191,7 @@ describe("mount points", () => {
     expect(taking).toEqual(["src/components/file-text/NoteFileLayer.tsx", "src/components/references/ReferencesContent.tsx"]);
     expect(users.filter((path) => /<FilePreviewLayer[^>]*\bpendingWhich="item"/.test(source(path)))).toEqual(["src/components/references/ReferencesContent.tsx"]);
     expect(users.filter((path) => /<FilePreviewLayer[^>]*\btextStates=/.test(source(path)))).toEqual(taking);
+    expect(users.filter((path) => source(path).includes("onRetryText"))).toEqual(["src/components/file-text/NoteFileLayer.tsx"]);
   });
 });
 
@@ -474,5 +477,94 @@ describe("whether the text can be searched", () => {
     expect(strip()).toBeNull();
     show({ "11111111-1111-4111-8111-111111111111": { state: "pending" } });
     expect(strip()).toBeNull();
+  });
+
+  describe("Retry", () => {
+    const FAILED: FileTextStateDto = { state: "failed", reason: "other" };
+    const retry = () => screen.queryByRole("button", { name: "Retry" });
+    const onRetryText = vi.fn<(id: string) => Promise<void>>();
+    beforeEach(() => {
+      onRetryText.mockReset().mockResolvedValue(undefined);
+      dismissAllToasts();
+    });
+
+    async function openWith(state: FileTextStateDto, handler: typeof onRetryText | undefined = onRetryText) {
+      textResponse("alpha,1");
+      const container = document.createElement("div");
+      const block = fileBlock("data.csv", `/api/uploads/${ID}`);
+      container.append(block);
+      document.body.append(container);
+      const layer = (next: FileTextStateDto) => (
+        <>
+          <FilePreviewLayer container={container} textStates={new Map([[ID, next]])} onRetryText={handler} />
+          <Toaster />
+        </>
+      );
+      const { rerender } = render(layer(state));
+      click(block.querySelector("a")!);
+      await screen.findByRole("dialog", { name: "data.csv" });
+      return (next: FileTextStateDto) => rerender(layer(next));
+    }
+
+    it.each<[FileTextStateDto, boolean]>([
+      [FAILED, true],
+      [{ state: "failed", reason: "too_large_before" }, true],
+      [{ state: "partial", reason: "length", readPages: 1, pageCount: null, unrecognizedPages: 0 }, true],
+      [{ state: "failed", reason: "too_large", limitBytes: 1024 }, false],
+      [{ state: "pending" }, false],
+    ])("%j has a button at the end of the line: %s", async (state, shown) => {
+      await openWith(state);
+      expect(retry() !== null).toBe(shown);
+      if (shown) expect(strip()!.lastElementChild).toBe(retry());
+    });
+
+    it("isn't there where nothing can be retried", async () => {
+      await open({ [ID]: FAILED });
+      expect(strip()).not.toBeNull();
+      expect(retry()).toBeNull();
+    });
+
+    it("two presses ask once; the focus moves to the line when the file is being read, and to Close when it was read", async () => {
+      let release = () => {};
+      onRetryText.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+      const show = await openWith(FAILED);
+      const button = retry()!;
+      act(() => button.focus());
+      act(() => {
+        button.click();
+        button.click();
+      });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveFocus();
+      fireEvent.click(button);
+      expect(onRetryText.mock.calls).toEqual([[ID]]);
+      show({ state: "pending" });
+      expect(retry()).toBeNull();
+      expect(strip()).toHaveFocus();
+      await act(async () => release());
+      expect(strip()).toHaveFocus();
+      show({ state: "done" });
+      expect(strip()).toBeNull();
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    });
+
+    it("the focus stays in the text when the reading ends while the person is there", async () => {
+      const show = await openWith({ state: "pending" });
+      const body = await waitFor(() => document.querySelector<HTMLElement>("[data-file-preview-body]")!.closest<HTMLElement>("[tabindex]")!);
+      act(() => body.focus());
+      show({ state: "done" });
+      expect(strip()).toBeNull();
+      expect(body).toHaveFocus();
+    });
+
+    it("a refusal is said in a toast, and the button can be pressed again", async () => {
+      onRetryText.mockRejectedValueOnce(new ApiFail(409, "text_retry_unavailable", "x"));
+      await openWith(FAILED);
+      fireEvent.click(retry()!);
+      expect(await screen.findByText("The text of this file can't be read again right now.")).toBeInTheDocument();
+      expect(retry()).not.toHaveAttribute("aria-disabled");
+      fireEvent.click(retry()!);
+      await waitFor(() => expect(onRetryText).toHaveBeenCalledTimes(2));
+    });
   });
 });

@@ -31,6 +31,10 @@ export type FileTextStateDto =
   | { state: "failed"; reason: "too_large_before" | "encrypted" | "timeout" | "too_complex" | "unreadable" | "no_text" | "other" }
   | { state: "partial"; reason: "pages" | "length" | "time" | "stopped" | "unrecognized"; readPages: number; pageCount: number | null; unrecognizedPages: number };
 
+export interface TextRetryResponseDto {
+  textState: Extract<FileTextStateDto, { state: "pending" }>;
+}
+
 export interface NoteFileTextStatesDto {
   files: Array<{ uploadId: string; textState: FileTextStateDto }>;
 }

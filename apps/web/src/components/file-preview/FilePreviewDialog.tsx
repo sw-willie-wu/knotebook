@@ -1,4 +1,5 @@
 import "@/i18n/file-preview-strings";
+import "@/i18n/file-text-strings";
 import "@/i18n/note-content-strings";
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { hideOthers } from "aria-hidden";
@@ -6,8 +7,10 @@ import { useTranslation } from "react-i18next";
 import type { FileTextStateDto } from "@knotebook/shared";
 import { FileTextIcon } from "@/components/file-text/FileTextIcon";
 import { fileTextSentence } from "@/components/file-text/file-text-copy";
+import { useTextRetry } from "@/components/file-text/use-text-retry";
 import { Button } from "@/components/ui/button";
 import { cardSurface } from "@/components/ui/card";
+import { ICON_28_HIT } from "@/components/ui/hit-area";
 import { Dialog, DialogClose, DialogContent, DialogPortal, DialogTitle, dialogOverlayClass } from "@/components/ui/dialog";
 import { managementCardPhone, managementCardPhoneInset, managementTray, panelCloseHit } from "@/components/management/tray";
 import { cn } from "@/lib/utils";
@@ -79,8 +82,20 @@ function TextBody({ url }: { url: string }): JSX.Element {
   );
 }
 
+const NO_RETRY = () => Promise.resolve();
+
 /** Loaded only through `file-preview-chunk.ts`. */
-export function FilePreviewDialog({ request, textState, onClose }: { request: FilePreviewRequest; textState?: FileTextStateDto; onClose: () => void }): JSX.Element {
+export function FilePreviewDialog({
+  request,
+  textState,
+  onRetryText,
+  onClose,
+}: {
+  request: FilePreviewRequest;
+  textState?: FileTextStateDto;
+  onRetryText?: () => Promise<void>;
+  onClose: () => void;
+}): JSX.Element {
   const { t } = useTranslation();
   const textSentence = textState && fileTextSentence(t, textState);
   const { kind, url, name, origin } = request;
@@ -89,6 +104,13 @@ export function FilePreviewDialog({ request, textState, onClose }: { request: Fi
   const [modal] = useState(() => origin.closest('[role="dialog"]') !== null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const textRetry = useTextRetry(textState, onRetryText ?? NO_RETRY, () => stripRef.current ?? closeRef.current);
+  const hasStrip = Boolean(textSentence);
+  // The line that took the focus from the Retry button goes when the text has been read.
+  useLayoutEffect(() => {
+    if (!hasStrip && document.activeElement === document.body) closeRef.current?.focus();
+  }, [hasStrip]);
 
   useEffect(() => (modal || contentNode === null ? undefined : hideOthers(contentNode)), [modal, contentNode]);
   // Layout effect: lock before first paint so the scrollbar doesn't flash.
@@ -147,9 +169,26 @@ export function FilePreviewDialog({ request, textState, onClose }: { request: Fi
               <FileActions url={url} compact />
             </div>
             {textState && textSentence && (
-              <div data-file-preview-text-state="" className="flex shrink-0 items-start gap-2 border-b border-border px-4 py-2 text-sm">
+              <div
+                ref={stripRef}
+                tabIndex={-1}
+                data-file-preview-text-state=""
+                className="flex shrink-0 items-start gap-2 border-b border-border px-4 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
                 <FileTextIcon state={textState.state} className="mt-[3px]" />
-                <span className="min-w-0">{textSentence}</span>
+                <span className="min-w-0 flex-1">{textSentence}</span>
+                {onRetryText && textRetry.canRetry && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-disabled={textRetry.sending || undefined}
+                    className={cn("-my-1 h-7 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50", ICON_28_HIT)}
+                    onClick={textRetry.retry}
+                  >
+                    {t("fileText.retry")}
+                  </Button>
+                )}
               </div>
             )}
             <DialogClose asChild>

@@ -164,6 +164,9 @@ export const TRANSFER_EXPORT_LIMIT = { limit: SITE_LIMITS.rateTransferExport.def
 // One unit, charged inside the queue, only for regions to apply, a rename-only change or a create; zero regions, identical resends and deduped creates charge tokenRead instead.
 export const TRANSFER_WRITE_LIMIT = { limit: SITE_LIMITS.rateTransferWrite.default, windowMs: 60_000 } as const;
 
+// Shared by the retry routes of library files and attachments: both feed the one extraction queue.
+export const EXTRACTION_RETRY_LIMIT = { limit: SITE_LIMITS.rateExtractionRetry.default, windowMs: 3_600_000 } as const;
+
 // Content writes, incl. revert and POST /api/notes with content. Charged after the role check; tighter than reads because every write forks, mounts BlockNote, opens a direct connection and persists.
 export const EDIT_LIMIT = { limit: SITE_LIMITS.rateEdit.default, windowMs: 60_000 } as const;
 

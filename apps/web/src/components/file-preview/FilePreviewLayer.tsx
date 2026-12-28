@@ -156,6 +156,7 @@ export function FilePreviewLayer({
   pendingWhich = "upload",
   onPendingTake,
   textStates,
+  onRetryText,
 }: {
   container: HTMLElement | null;
   pendingFor?: string;
@@ -163,6 +164,8 @@ export function FilePreviewLayer({
   onPendingTake?: () => void;
   /** By `uploadedFileId`. */
   textStates?: ReadonlyMap<string, FileTextStateDto>;
+  /** Only where the person may have a file's text read again. */
+  onRetryText?: (id: string) => Promise<void>;
 }): JSX.Element | null {
   const [request, setRequest] = useState<FilePreviewRequest | null>(null);
   // Read through a ref so a caller's new function identity does not rerun the pending effect and cancel a running scroll.
@@ -242,7 +245,12 @@ export function FilePreviewLayer({
   const fileId = uploadedFileId(request.url);
   return (
     <SidebarLazyBoundary chunk="filePreview" fallback={null} errorClassName="p-2">
-      <Dialog request={request} textState={fileId === null ? undefined : textStates?.get(fileId)} onClose={() => setRequest(null)} />
+      <Dialog
+        request={request}
+        textState={fileId === null ? undefined : textStates?.get(fileId)}
+        onRetryText={fileId === null || onRetryText === undefined ? undefined : () => onRetryText(fileId)}
+        onClose={() => setRequest(null)}
+      />
     </SidebarLazyBoundary>
   );
 }

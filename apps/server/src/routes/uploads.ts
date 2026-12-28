@@ -21,6 +21,7 @@ import {
 } from "@knotebook/shared";
 import { uploads } from "../db/schema.js";
 import type { ExtractionService } from "../extraction/sweep.js";
+import type { TextRetryHandler } from "../extraction/text-retry.js";
 import type { FileTextStates } from "../extraction/text-state.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { resolveNoteAccess, resolveRole, UUID_RE } from "../notes/service.js";
@@ -49,6 +50,7 @@ export interface UploadsRouteDeps {
   notifications?: NotificationHub;
   extraction?: Pick<ExtractionService, "kick">;
   fileTextStates: FileTextStates;
+  retryText: TextRetryHandler;
 }
 
 const finishedBodySchema = z.object({ blockId: z.string() }).strict();
@@ -206,6 +208,17 @@ export function uploadsRoutes(deps: UploadsRouteDeps) {
       if (!deps.limiters.contentRead.consume(userId)) return sendError(reply, 429, "too_many_requests", TOO_MANY_READS_MESSAGE);
       const body: NoteFileTextStatesDto = { files: await deps.fileTextStates.forNote(noteId.toLowerCase(), query.data.ids) };
       return reply.send(body);
+    });
+
+    // Without access to the note 403, as for the download above.
+    app.post("/api/uploads/:id/text-retry", { preHandler: app.authenticate }, async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const [row] = UUID_RE.test(id) ? await deps.db.select({ noteId: uploads.noteId }).from(uploads).where(eq(uploads.id, id)).limit(1) : [];
+      if (!row) return sendError(reply, 404, "not_found", "No file with that id.");
+      const { role } = await resolveNoteAccess(deps.db, request.user!.id, row.noteId);
+      if (role === "none") return sendError(reply, 403, "forbidden", "You don't have access to this file.");
+      if (role === "viewer") return sendError(reply, 403, "forbidden", "You don't have edit access to this note.");
+      return deps.retryText(request, reply, "upload", id);
     });
 
     // Session only, like the bell it feeds. A repeat is a no-op: one notification per upload.

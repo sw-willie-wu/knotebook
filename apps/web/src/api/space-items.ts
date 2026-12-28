@@ -6,6 +6,7 @@ import type {
   SpaceLibraryFileUploadResultDto,
   SpaceLibraryLinkAddResultDto,
   SpaceLinkDto,
+  TextRetryResponseDto,
 } from "@knotebook/shared";
 import { xhrUpload } from "@/uploads/xhr-upload";
 import { useChatQueryRetry } from "./ai-chat-status";
@@ -29,6 +30,7 @@ export interface SpaceItemsQuery {
   kind: "file" | "link";
   q: string;
   type?: string;
+  text?: "unread";
   sort: string;
 }
 
@@ -40,11 +42,12 @@ export function spaceItemFileUrl(itemId: string, noteId: string | null): string 
 export function useSpaceItems(space: SpaceRef, opts: SpaceItemsQuery, enabled: boolean) {
   const retry = useChatQueryRetry();
   return useInfiniteQuery({
-    queryKey: [...spaceItemsKey(space), opts.kind, opts.q, opts.type ?? null, opts.sort] as const,
+    queryKey: [...spaceItemsKey(space), opts.kind, opts.q, opts.type ?? null, opts.text ?? null, opts.sort] as const,
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ kind: opts.kind, sort: opts.sort });
       if (opts.q !== "") params.set("q", opts.q);
       if (opts.type) params.set("type", opts.type);
+      if (opts.text) params.set("text", opts.text);
       if (pageParam !== null) params.set("cursor", pageParam);
       return api<SpaceItemsPageDto>(`${spaceBase(space)}?${params.toString()}`, { signal });
     },
@@ -99,6 +102,20 @@ export function useDeleteSpaceItem() {
     mutationFn: (itemId) => api(itemBase(itemId), { method: "DELETE" }),
     onSuccess: () => invalidate(),
   });
+}
+
+export function useRetryItemText(space: SpaceRef) {
+  const invalidate = useInvalidateLibrary();
+  return async (itemId: string): Promise<void> => {
+    try {
+      await api<TextRetryResponseDto>(`${itemBase(itemId)}/text-retry`, { method: "POST" });
+    } catch (err) {
+      // The file may have changed since the list was loaded. Not awaited: offline, the list isn't asked for until the connection is back.
+      void invalidate(space);
+      throw err;
+    }
+    await invalidate(space);
+  };
 }
 
 const spaceItemReferrersKey = (itemId: string | null) => ["space-items", "referrers", itemId] as const;

@@ -1,7 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import type { ExtractionStatusDto } from "../../packages/shared/src/extraction.js";
+import type { ExtractionStatusDto, FileTextStateDto, NoteFileTextStatesDto } from "../../packages/shared/src/extraction.js";
+import type { NoteSearchResultDto } from "../../packages/shared/src/note-search.js";
+import type { SpaceItemsPageDto } from "../../packages/shared/src/references.js";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, adminNav, createNote, editorLocator, loginAs, openSiteAdmin } from "./helpers.js";
+import { pdfWithStubPages } from "./upload-fixtures.js";
+import { ADMIN, adminNav, chooseSelectOption, createNote, createUserViaInvite, editorLocator, loginAs, noteIdFromUrl, openSiteAdmin, randomEmail } from "./helpers.js";
 
 // The OCR setting is shared by the whole stack, so each case resets it through the API before and after.
 async function resetOcrMode(request: APIRequestContext): Promise<void> {
@@ -222,3 +225,136 @@ test("104-5 the largest file to extract says when the extractor accepts less, wh
     await setExtractFileMaxMib(page, null);
   }
 });
+
+// Over the 1 MiB limit set below. The stub reads the page after the PDF's end marker, so the filler goes behind it.
+const bigPdf = (word: string) => Buffer.concat([pdfWithStubPages([{ text: `Minutes mention ${word}.`, source: "text_layer" }]), Buffer.alloc(1_300_000, 0x20)]);
+
+async function searchHits(page: Page, q: string): Promise<number> {
+  const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}&match=body`);
+  expect(res.status(), `GET /api/search → HTTP ${res.status()} ${await res.text()}`).toBe(200);
+  return ((await res.json()) as NoteSearchResultDto).hits.length;
+}
+
+async function libraryFileState(page: Page, fileName: string): Promise<FileTextStateDto | undefined> {
+  const res = await page.request.get("/api/spaces/me/items?kind=file&limit=100");
+  expect(res.status(), `GET items → HTTP ${res.status()}`).toBe(200);
+  const item = ((await res.json()) as SpaceItemsPageDto).items.find((i) => i.kind === "file" && i.fileName === fileName);
+  return item?.kind === "file" ? item.textState : undefined;
+}
+
+async function attachmentState(page: Page, noteId: string, uploadId: string): Promise<FileTextStateDto | undefined> {
+  const res = await page.request.get(`/api/notes/${noteId}/file-text-states?ids=${uploadId}`);
+  expect(res.status(), `GET file-text-states → HTTP ${res.status()}`).toBe(200);
+  return ((await res.json()) as NoteFileTextStatesDto).files.find((f) => f.uploadId === uploadId)?.textState;
+}
+
+test("104-6 a file over the limit can be read again once the limit is raised, from the library list and from the viewer, and is then searchable", async ({ browser, page: adminPage }) => {
+  test.setTimeout(300_000);
+  await loginAs(adminPage, ADMIN.email, ADMIN.password);
+  await expect.poll(async () => (await extractionStatus(adminPage.request)).counts.pending, { timeout: 60_000 }).toBe(0);
+  const password = "e2e-text-retry-pw";
+  const email = randomEmail();
+  await createUserViaInvite(adminPage, { email, password, displayName: "E2E Retry Alice" });
+  const alice = await (await browser.newContext()).newPage();
+  const stamp = Date.now();
+  const libraryWord = `kestrel${stamp}`;
+  const noteWord = `osprey${stamp}`;
+  try {
+    await loginAs(alice, email, password);
+    await expect(alice).toHaveURL(/\/$/);
+    await setExtractFileMaxMib(adminPage, 1);
+
+    const title = `Text retry ${stamp}`;
+    await createNote(alice, title);
+    const noteId = await noteIdFromUrl(alice);
+    const notePath = new URL(alice.url()).pathname;
+    let uploadId = "";
+
+    await test.step("a 1.3 MB file fails in a note and in the library, while a small one is read", async () => {
+      const editor = editorLocator(alice);
+      await editor.click();
+      await alice.keyboard.type("/file");
+      await alice.locator(".bn-suggestion-menu-item").filter({ hasText: /^File/ }).first().click();
+      await alice.getByLabel("Choose a document or text file to upload").setInputFiles({ name: "minutes.pdf", mimeType: "application/pdf", buffer: bigPdf(noteWord) });
+      const nameLink = editor.locator('.bn-block-content[data-content-type="file"] .bn-file-name a');
+      await expect(nameLink).toHaveText("minutes.pdf", { timeout: 20_000 });
+      uploadId = /\/api\/uploads\/([0-9a-f-]{36})/.exec((await nameLink.getAttribute("href")) ?? "")?.[1] ?? "";
+      expect(uploadId).not.toBe("");
+
+      await alice.goto("/settings/references");
+      const dialog = alice.getByRole("dialog", { name: "Settings" });
+      const input = dialog.getByTestId("library-file-input");
+      await input.setInputFiles({ name: "survey.pdf", mimeType: "application/pdf", buffer: bigPdf(libraryWord) });
+      await expect(dialog.getByRole("link", { name: "survey.pdf", exact: true })).toBeVisible({ timeout: 20_000 });
+      await input.setInputFiles({ name: "short.txt", mimeType: "text/plain", buffer: Buffer.from("A short file\n") });
+      await expect(dialog.getByRole("link", { name: "short.txt", exact: true })).toBeVisible({ timeout: 20_000 });
+
+      const items = await alice.request.get("/api/spaces/me/items?kind=file");
+      const itemIds = ((await items.json()) as SpaceItemsPageDto).items.filter((i) => i.kind === "file" && i.fileName === "survey.pdf").map((i) => i.id);
+      expect(itemIds).toHaveLength(1);
+      const referenced = await alice.request.post(`/api/notes/${noteId}/references`, { data: { targets: [{ kind: "item", itemId: itemIds[0] }] } });
+      expect(referenced.status(), await referenced.text()).toBe(201);
+
+      const failed = { state: "failed", reason: "too_large" };
+      await expect.poll(() => libraryFileState(alice, "survey.pdf"), { timeout: 90_000 }).toMatchObject(failed);
+      await expect.poll(() => attachmentState(alice, noteId, uploadId), { timeout: 90_000 }).toMatchObject(failed);
+      await expect.poll(() => libraryFileState(alice, "short.txt"), { timeout: 90_000 }).toEqual({ state: "done" });
+      expect(await searchHits(alice, libraryWord)).toBe(0);
+      expect(await searchHits(alice, noteWord)).toBe(0);
+    });
+
+    await test.step("the list of files not fully read shows the big file only, and offers no Retry for a file over the limit", async () => {
+      await alice.goto("/settings/references");
+      const dialog = alice.getByRole("dialog", { name: "Settings" });
+      await chooseSelectOption(alice, dialog.getByRole("combobox", { name: "Text", exact: true }), "Text not fully read");
+      await expect(dialog.getByRole("link", { name: "survey.pdf", exact: true })).toBeVisible();
+      await expect(dialog.getByRole("link", { name: "short.txt", exact: true })).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: /^Read the text again/ })).toHaveCount(0);
+    });
+
+    await test.step("the viewer of the attachment has the warning and no Retry button", async () => {
+      const viewer = await openAttachmentViewer(alice, notePath, "minutes.pdf");
+      await expect(viewer.locator("[data-file-preview-text-state]")).toBeVisible();
+      await expect(viewer.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(viewer).toHaveCount(0);
+    });
+
+    await setExtractFileMaxMib(adminPage, null);
+
+    await test.step("with the limit raised, Retry in the list reads the library file, which leaves the list and is found by search", async () => {
+      await alice.goto("/settings/references");
+      const dialog = alice.getByRole("dialog", { name: "Settings" });
+      await chooseSelectOption(alice, dialog.getByRole("combobox", { name: "Text", exact: true }), "Text not fully read");
+      const retry = dialog.getByRole("button", { name: "Read the text again: survey.pdf", exact: true });
+      await expect(retry).toBeVisible({ timeout: 15_000 });
+      await retry.click();
+      await expect.poll(() => libraryFileState(alice, "survey.pdf"), { timeout: 90_000 }).toEqual({ state: "done" });
+      await expect(dialog.getByRole("link", { name: "survey.pdf", exact: true })).toHaveCount(0, { timeout: 30_000 });
+      await expect.poll(() => searchHits(alice, libraryWord), { intervals: [1_000, 2_000], timeout: 60_000 }).toBe(1);
+    });
+
+    await test.step("Retry in the viewer reads the attachment, which is then found by search", async () => {
+      const viewer = await openAttachmentViewer(alice, notePath, "minutes.pdf");
+      const retry = viewer.getByRole("button", { name: "Retry", exact: true });
+      await expect(retry).toBeVisible({ timeout: 15_000 });
+      await retry.click();
+      await expect.poll(() => attachmentState(alice, noteId, uploadId), { timeout: 90_000 }).toEqual({ state: "done" });
+      await expect(retry).toHaveCount(0, { timeout: 30_000 });
+      await expect.poll(() => searchHits(alice, noteWord), { intervals: [1_000, 2_000], timeout: 60_000 }).toBe(1);
+    });
+  } finally {
+    await setExtractFileMaxMib(adminPage, null);
+    await alice.context().close();
+  }
+});
+
+async function openAttachmentViewer(page: Page, notePath: string, fileName: string) {
+  await page.goto(notePath);
+  const link = editorLocator(page).locator('.bn-block-content[data-content-type="file"] .bn-file-name a');
+  await expect(link).toHaveText(fileName, { timeout: 20_000 });
+  await link.click();
+  const viewer = page.getByRole("dialog", { name: fileName });
+  await expect(viewer).toBeVisible();
+  return viewer;
+}

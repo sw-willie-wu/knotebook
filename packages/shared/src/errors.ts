@@ -165,6 +165,9 @@ export const ERROR_CODES = [
   "ocr_unavailable",
   // An attachment whose text is not (yet) available to read: still queued, failed, or of a type the extractor refuses.
   "not_extracted",
+  // Having a file's text read again: `text_retry_too_large` while the file is still over the limit, `text_retry_unavailable` when there is nothing to read again or nothing to read it.
+  "text_retry_too_large",
+  "text_retry_unavailable",
   "ai_chat_unavailable",
   "chat_busy",
   "chat_answering_limit",

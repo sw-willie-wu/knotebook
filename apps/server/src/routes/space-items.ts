@@ -5,17 +5,18 @@
  * The file download is the exception: like attachment downloads it answers 403 for an item that exists but can't be read, and it also
  * serves non-members through a same-space note that references the file (`?note=`). Besides the session it takes a `space_file_download`
  * transfer token, which is bound to one file and one note and accepts no query parameters.
- * The list and the referrers count against `contentRead`, writes against `edit`, uploads against `upload`, each after the access check.
+ * The list and the referrers count against `contentRead`, writes against `edit`, uploads against `upload`, text retries against `extractionRetry`, each after the access check.
  */
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { normalizeLinkTitle, type SpaceLibraryFileUploadResultDto, type SpaceLibraryLinkAddResultDto } from "@knotebook/shared";
+import { normalizeLinkTitle, type SpaceItemsPageDto, type SpaceLibraryFileUploadResultDto, type SpaceLibraryLinkAddResultDto } from "@knotebook/shared";
 import type { UserGate } from "../auth/session.js";
 import { createTransferAuth } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
 import { isRetryableTxError } from "../db/pg-errors.js";
 import type { ExtractionService } from "../extraction/sweep.js";
+import type { TextRetryHandler } from "../extraction/text-retry.js";
 import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
@@ -61,6 +62,7 @@ export interface SpaceItemsRouteDeps {
   groupTestHook?: GroupTestHook;
   extraction?: Pick<ExtractionService, "kick">;
   fileTextStates: FileTextStates;
+  retryText: TextRetryHandler;
 }
 
 const PAGE_SIZE_DEFAULT = 50;
@@ -75,6 +77,7 @@ const listQuerySchema = z
     sort: z.enum(["created", "size", "title"]).optional(),
     cursor: z.string().optional(),
     referencedBy: z.string().optional(),
+    text: z.literal("unread").optional(),
     limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(PAGE_SIZE_MAX)).optional(),
   })
   .strict();
@@ -163,7 +166,9 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
             limit: limit ?? PAGE_SIZE_DEFAULT,
             referencedBy: referencedBy?.toLowerCase(),
           });
-          return reply.send({ ...page, items: await withTextStates(deps.fileTextStates, page.items) });
+          const body: SpaceItemsPageDto = { ...page, items: await withTextStates(deps.fileTextStates, page.items) };
+          if (deps.fileTextStates.context() !== null) body.textStates = true;
+          return reply.send(body);
         } catch (err) {
           if (err instanceof InvalidCursorError) return sendError(reply, 400, "invalid_body", INVALID_CURSOR_MESSAGE);
           throw err;
@@ -273,6 +278,14 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
       }
       if (deleted.kind === "file") await deleteUploadFiles(deps.uploadsDir, [item.id], request.log);
       return reply.code(204).send();
+    });
+
+    // Not `canDeleteSpaceItem`: whoever may upload the same file again may have it read again.
+    app.post("/api/space-items/:id/text-retry", { preHandler: app.authenticate }, async (request, reply) => {
+      const item = await memberItem(request, reply);
+      if (item === null) return reply;
+      if (item.kind !== "file") return sendError(reply, 404, "not_found", SPACE_FILE_NOT_FOUND_MESSAGE);
+      return deps.retryText(request, reply, "item", item.id);
     });
 
     app.get("/api/space-items/:id/referrers", { preHandler: app.authenticate }, async (request, reply) => {

@@ -1,7 +1,7 @@
 import type { SiteLimitKey } from "@knotebook/shared";
 import type { SiteLimits } from "../site-limits/store.js";
 import {
-  AI_CHAT_LIMIT, AI_LIMIT, AUTHORIZE_LIMIT, AVATAR_REFRESH_LIMIT, BEARER_MISS_LIMIT, COLLAB_TOKEN_LIMIT, COMMENT_LIMIT, COMMENT_READ_LIMIT, CONTENT_READ_LIMIT, DCR_LIMIT, EDIT_LIMIT, FAVORITE_LIMIT, FixedWindowLimiter, FOLDER_LIMIT,
+  AI_CHAT_LIMIT, AI_LIMIT, AUTHORIZE_LIMIT, AVATAR_REFRESH_LIMIT, BEARER_MISS_LIMIT, COLLAB_TOKEN_LIMIT, COMMENT_LIMIT, COMMENT_READ_LIMIT, CONTENT_READ_LIMIT, DCR_LIMIT, EDIT_LIMIT, EXTRACTION_RETRY_LIMIT, FAVORITE_LIMIT, FixedWindowLimiter, FOLDER_LIMIT,
   OIDC_LIMIT, ONE_TIME_LINK_ATTEMPT_LIMIT, ONE_TIME_LINK_MISS_LIMIT, PAT_CREATE_LIMIT, PERSONAL_AI_ACTION_LIMIT, PUBLIC_LINK_LIMIT, PUBLIC_MISS_LIMIT, PUBLIC_NOTE_LIMIT,
   PUBLIC_UPLOAD_LIMIT, PUBLIC_WIDTH_LIMIT, REGISTER_LIMIT, SEARCH_LIMIT, SLUG_PATCH_LIMIT, TAG_LIMIT, TOKEN_ENDPOINT_LIMIT, TOKEN_READ_LIMIT, TOKEN_RENAME_LIMIT,
   TOKEN_WRITE_LIMIT, TRANSFER_EXPORT_LIMIT, TRANSFER_WRITE_LIMIT, UPLOAD_LIMIT, USER_SUGGEST_LIMIT,
@@ -32,6 +32,7 @@ export type Limiters = {
   search: FixedWindowLimiter;
   transferExport: FixedWindowLimiter;
   transferWrite: FixedWindowLimiter;
+  extractionRetry: FixedWindowLimiter;
   userSuggest: FixedWindowLimiter;
   avatarRefresh: FixedWindowLimiter;
   edit: FixedWindowLimiter;
@@ -57,6 +58,7 @@ const ADJUSTABLE_SPEC = {
   transferExport: { key: "rateTransferExport", windowMs: TRANSFER_EXPORT_LIMIT.windowMs },
   transferWrite: { key: "rateTransferWrite", windowMs: TRANSFER_WRITE_LIMIT.windowMs },
   aiChat: { key: "rateAiChat", windowMs: AI_CHAT_LIMIT.windowMs },
+  extractionRetry: { key: "rateExtractionRetry", windowMs: EXTRACTION_RETRY_LIMIT.windowMs },
 } as const satisfies Record<string, { key: SiteLimitKey; windowMs: number }>;
 
 export const ADJUSTABLE_LIMITER_KEYS = Object.freeze(Object.keys(ADJUSTABLE_SPEC) as Array<keyof typeof ADJUSTABLE_SPEC>);
@@ -80,6 +82,7 @@ export function buildAdjustableLimiters(siteLimits: SiteLimits): AdjustableLimit
     transferExport: make("transferExport"),
     transferWrite: make("transferWrite"),
     aiChat: make("aiChat"),
+    extractionRetry: make("extractionRetry"),
   };
 }
 

@@ -43,7 +43,12 @@ describe("file text string pack", () => {
     const readers = (key: RegExp) => sources.filter(({ code }) => key.test(code));
     expect(readers(/fileText\.(failed|partial)/).map(({ path }) => path)).toEqual(["components/file-text/file-text-copy.ts"]);
     const users = readers(/["'`]fileText\./);
-    expect(users).toHaveLength(2);
+    expect(users.map(({ path }) => path).sort()).toEqual([
+      "components/file-preview/FilePreviewDialog.tsx",
+      "components/file-text/FileTextWatch.tsx",
+      "components/file-text/file-text-copy.ts",
+      "settings/SpaceLibrarySection.tsx",
+    ]);
     for (const { path, code } of users) expect(code, path).toMatch(/^import "@\/i18n\/file-text-strings";/m);
   });
 });
