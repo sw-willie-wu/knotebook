@@ -161,11 +161,10 @@ const REGISTRY: Record<string, Disposition> = {
   // excludes: the access read for a page of notifications (live notes only, with deleted_at IS NULL); a trashed note shows as not openable.
   "notifications/queries.ts": { excludes: 1 },
   "references/access.ts": { includes: 1, why: "the note's space and trash state are read to decide access; trashed notes are handled by the trash-right branch" },
-  // includes: the note space lookup, the space read of a batch of notes, the existence check for log targets and the referrer join (all states, the viewer's rights are applied afterwards); trashOnly: the trash-right check of trashed referrers.
-  // The space of the note whose references are read; the caller has decided which notes may be read, and a trashed note's references keep their state.
   "references/copy-candidates.ts": { includes: 1, why: "only the note's space is read, to tell which referenced items are readable; the caller has already chosen the notes" },
   // excludes: the own personal notes of a move (deleted_at IS NULL) and the space read of referenced notes, which are only ids that passed visibleNoteTargets (live notes); a trashed referenced note is counted as unreadable, like a hidden one.
   "references/copy-preview.ts": { excludes: 2 },
+  // includes: the note space lookup, the space read of a batch of notes, the existence check for log targets and the referrer join (all states, the viewer's rights are applied afterwards); trashOnly: the trash-right check of trashed referrers.
   "references/queries.ts": { includes: 4, trashOnly: 1, why: "a reference or log row can point at a note in any state; what the viewer may see is decided per row after the read" },
   // excludes: the unlocked peek, the NO KEY UPDATE row lock and the target-note read, all with deleted_at IS NULL.
   // includes: the removed target note of a revert, read in any state; a trashed one is then refused.
