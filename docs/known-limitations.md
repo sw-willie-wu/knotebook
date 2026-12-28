@@ -439,6 +439,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [The second note can't be presented beside the first.](./known-limitations/compare-view.md)
 - [A note link in a knowledge info field, written as an `/n/…` or `/g/…` address and followed from the second note, opens that note by itself.](./known-limitations/compare-view.md)
 - [A second note that doesn't exist, or that you can't read, shows as loading for a few seconds before the message.](./known-limitations/compare-view.md)
+- [In Chrome and Edge, going from a note that is still moving to an HTML frame, the sidebar or an open panel without a pause in turning the mouse wheel goes on scrolling that note.](./known-limitations/compare-view.md)
 - [With sync scrolling on, a note that scrolls by itself moves the other one too.](./known-limitations/compare-view.md)
 - [With other people in a narrow note, its ✕ can be cut off.](./known-limitations/compare-view.md)
 - [The compare view isn't offered on a phone.](./known-limitations/compare-view.md)

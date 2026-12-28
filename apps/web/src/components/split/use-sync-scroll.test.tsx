@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
@@ -275,6 +275,22 @@ describe("sync scrolling in the compare view", () => {
     const { first, second } = bodies();
     first.scrollTo(500);
     expect(second.writes).toEqual([]);
+  });
+
+  it("a wheel over one note while the other still glides is handed over with sync off, and left to the browser with it on", async () => {
+    const vendor = vi.spyOn(navigator, "vendor", "get").mockReturnValue("Google Inc.");
+    onTestFinished(() => vendor.mockRestore());
+    await openBoth();
+    const { first, second } = bodies();
+    // False when the event was cancelled.
+    const wheelOverSecondDuringGlide = () => {
+      fireEvent.wheel(first.el, { deltaY: 120 });
+      first.scrollTo(first.top() + 20);
+      return fireEvent.wheel(second.el, { deltaY: 120 });
+    };
+    expect(wheelOverSecondDuringGlide()).toBe(false);
+    fireEvent.click(syncButton());
+    expect(wheelOverSecondDuringGlide()).toBe(true);
   });
 
   it("is labelled in both languages", () => {
