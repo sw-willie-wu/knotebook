@@ -341,7 +341,7 @@ test("a typed instruction can be saved from its result, the result still applies
     expectInstructBody(again, typed, name);
     expect((again.postDataJSON() as { instruction: string }).instruction).toBe((first.postDataJSON() as { instruction: string }).instruction);
     await expect(page.getByTestId("selection-ai-preview")).toContainText(REWRITTEN_TEXT, { timeout: 15_000 });
-    await box.getByRole("button", { name: "Discard", exact: true }).click();
+    await box.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(box).toBeHidden();
 
     const settings = await openMyAiActions(page, alice);

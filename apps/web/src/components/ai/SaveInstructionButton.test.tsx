@@ -288,7 +288,7 @@ describe("SaveInstructionButton", () => {
     expect(await within(region).findByRole("button", { name: "List it" })).toBeInTheDocument();
   });
 
-  it("after saving the button is in its saved state and stays so after Retry", async () => {
+  it("after saving the button is in its saved state and stays so after Regenerate", async () => {
     const { ai, personal } = await mount();
     await typedRun(ai, "rewrite as a list");
     const dialog = await openSaveDialog();
@@ -300,7 +300,7 @@ describe("SaveInstructionButton", () => {
     fireEvent.click(button);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(personal.created).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
     await finish(ai.calls[1]!, "SECOND");
     expect(await screen.findByRole("button", { name: "Saved to my actions" })).toHaveAttribute("aria-disabled", "true");
     expect(personal.created).toHaveLength(1);

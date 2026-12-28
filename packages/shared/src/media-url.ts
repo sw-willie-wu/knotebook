@@ -2,6 +2,18 @@
 // (isAllowedEmbedUrl("") is false, pinned by the web's media-url.test.ts). data:, javascript:, file: and blob: are always blocked.
 
 export const BLOCKED_MEDIA_URL = "about:blank";
+export const UPLOAD_PATH_RE = /^\/api\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function siteUploadPath(url: string, baseOrigin: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.origin !== baseOrigin || u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "" || !UPLOAD_PATH_RE.test(u.pathname)) return null;
+  return u.pathname;
+}
+
 function resolvesToHttp(raw: string, base?: string): boolean {
   let parsed: URL;
   try { parsed = new URL(raw, base); } catch { return false; }

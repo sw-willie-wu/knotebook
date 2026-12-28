@@ -115,7 +115,7 @@ describe("SelectionAiResult: preview ready signal (#263)", () => {
     await finish(ai.calls[0]!, "SUMMARY");
     expect(await screen.findByText("The preview couldn't be shown.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(session.state.phase).toBe("idle");
   });
 
@@ -128,7 +128,7 @@ describe("SelectionAiResult: preview ready signal (#263)", () => {
     });
     await finish(ai.calls[0]!, "FIRST");
     await waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
     await finish(ai.calls[1]!, "SECOND");
     await waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled());
   });

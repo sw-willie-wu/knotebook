@@ -360,12 +360,12 @@ describe("custom member fields in AI results", () => {
   it("an AI result naming a member by handle stores the user id", () => {
     const editor = createTestEditor([H("h1", "Title", K(1)), P("p1", "body")]);
     const md = `## Title\n<!-- knotebook:knowledge\nid: k_00000001\nwhen: when 1\nconclusion: conclusion 1\nx-owner: Alice\n-->\n\nbody`;
-    const parsed = parseAiResult(editor, md, { notes: [], placement: "top" });
+    const parsed = parseAiResult(editor, md, { notes: [], placement: "top", replaced: [] });
     if ("empty" in parsed || "invalid" in parsed) throw new Error("expected a parse");
     expect(aiResultMemberTokens(parsed, MEMBER)).toEqual(["alice"]);
     const context = aiKnowledgeContext(editor, NOTE, sendIds(editor), MEMBER, members({}, { alice: ALICE }));
     const prepared = finishAiResult(parsed, context);
-    if ("invalid" in prepared) throw new Error("expected a result");
+    if ("empty" in prepared || "invalid" in prepared) throw new Error("expected a result");
     expect(prepared.ignoredKnowledge).toEqual([]);
     expect(headingProps(prepared.blocks, 0).knowledgeCustom).toBe(JSON.stringify({ owner: ALICE }));
   });

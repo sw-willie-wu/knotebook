@@ -3,6 +3,9 @@ import {
   COLUMN_BLOCK_TYPES,
   COLUMN_TYPE,
   carryFrameHeights,
+  codeForLoadingDiagrams,
+  diagramSources,
+  dropOutsideMedia,
   checkNoteMarkdownSyntax,
   convertSiteLinks,
   findOversizeFrame,
@@ -13,6 +16,8 @@ import {
   markCellImages,
   normalizeNoteColors,
   normalizeTableWidths,
+  onlyEmptyParagraphs,
+  outsideMediaUrls,
   premergedHtml,
   rebindWikilinks,
   relativizeSiteUploads,
@@ -31,6 +36,7 @@ import {
   DEFAULT_KNOWLEDGE_FIELD_VIEW,
   KNOWLEDGE_ATTR_IN_TAG,
   PLAINTEXT_TAG,
+  withoutOutsideLoads,
   type KnowledgeBlockShape,
   type KnowledgeFieldView,
   type KnowledgeIgnoredItem,
@@ -105,6 +111,8 @@ export interface PreparedResult {
   blocks: AnyBlock[];
   unboundCount: number;
   ignoredKnowledge: KnowledgeIgnoredItem[];
+  /** Outside images and media files the AI added, which `blocks` no longer has. */
+  leftOut: number;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote generic triple
@@ -119,12 +127,17 @@ export interface ParsedAiResult {
   placement: MarkdownPlacement;
   hasComments: boolean;
   unknownKeys: KnowledgeIgnoredItem[];
+  /** Outside cell images already removed; finishAiResult counts them with the rest. */
+  removedCellImages: number;
 }
+
+/** `replaced`: the top-level blocks the result will replace; their outside media may stay in the result. */
+export type AiParseDeps = Omit<ApplyDeps, "knowledge"> & { replaced: readonly AnyBlock[] };
 
 type AiResultInvalid = { invalid: MarkdownSyntaxError | "unsupported_color" | "invalid_knowledge" | "frame_too_large" };
 
 export function prepareAiResult(editor: AnyEditor, markdown: string, deps: ApplyDeps): PreparedResult | { empty: true } | AiResultInvalid {
-  const parsed = parseAiResult(editor, markdown, deps);
+  const parsed = parseAiResult(editor, markdown, { ...deps, replaced: deps.knowledge?.replaced ?? [] });
   if ("empty" in parsed || "invalid" in parsed) return parsed;
   return finishAiResult(parsed, deps.knowledge);
 }
@@ -135,20 +148,26 @@ export function aiResultMemberTokens(parsed: ParsedAiResult, fields: KnowledgeFi
   return knowledgeMemberTokensIn(parsed.blocks as unknown as readonly KnowledgeBlockShape[], fields);
 }
 
-export function finishAiResult(parsed: ParsedAiResult, knowledge: AiKnowledgeContext | undefined): PreparedResult | { invalid: "invalid_knowledge" | "frame_too_large" } {
-  // Both come before the placement return: a nested placement is still written, and an over-cap frame there must not slip through.
+export function finishAiResult(parsed: ParsedAiResult, knowledge: AiKnowledgeContext | undefined): PreparedResult | { empty: true } | { invalid: "invalid_knowledge" | "frame_too_large" } {
+  // The checks and filters come before the placement return: a nested placement is still written, and nothing may slip through there.
   if (findOversizeFrame(parsed.blocks)) return { invalid: "frame_too_large" };
-  const blocks = knowledge === undefined ? parsed.blocks : carryFrameHeights(knowledge.replaced as AnyBlock[], parsed.blocks);
+  const replaced = (knowledge?.replaced ?? []) as AnyBlock[];
+  const carried = carryFrameHeights(replaced, parsed.blocks);
+  const { blocks: allowed, dropped } = dropOutsideMedia(carried, document.baseURI, outsideMediaUrls(replaced, document.baseURI));
+  const leftOut = dropped + parsed.removedCellImages;
+  // Compared as arrays, not by `leftOut`: media without an address is removed uncounted.
+  if (allowed !== carried && onlyEmptyParagraphs(allowed)) return { empty: true };
+  const blocks = codeForLoadingDiagrams(allowed, diagramSources(replaced));
   const { unboundCount } = parsed;
-  if (parsed.placement !== "top") return { blocks, unboundCount, ignoredKnowledge: [] };
+  if (parsed.placement !== "top") return { blocks, unboundCount, ignoredKnowledge: [], leftOut };
   const resolved = resolveKnowledge(blocks, parsed.hasComments, knowledge);
   if (resolved === null) return { invalid: "invalid_knowledge" };
-  return { blocks: resolved.blocks, unboundCount, ignoredKnowledge: [...parsed.unknownKeys, ...resolved.ignored] };
+  return { blocks: resolved.blocks, unboundCount, ignoredKnowledge: [...parsed.unknownKeys, ...resolved.ignored], leftOut };
 }
 
 // Same pipeline and order as the server's parseMarkdownForNote. Blank input returns `{ empty: true }`: it
 // parses to one empty paragraph, which would otherwise replace the original text.
-export function parseAiResult(editor: AnyEditor, markdown: string, deps: Omit<ApplyDeps, "knowledge">): ParsedAiResult | { empty: true } | AiResultInvalid {
+export function parseAiResult(editor: AnyEditor, markdown: string, deps: AiParseDeps): ParsedAiResult | { empty: true } | AiResultInvalid {
   const syntax = checkNoteMarkdownSyntax(markdown, deps.placement);
   if (!syntax.ok) return { invalid: syntax.error };
   // No block-count precheck: in-app AI has no block limit.
@@ -169,9 +188,11 @@ export function parseAiResult(editor: AnyEditor, markdown: string, deps: Omit<Ap
     // premergedHtml returns its input when nothing merges, so DOM edits have to be serialized first.
     if (comments.changed || marked) html = root.innerHTML;
   }
+  const safe = withoutOutsideLoads(premergedHtml(html, root), document.baseURI, outsideMediaUrls(deps.replaced, document.baseURI));
+  if (safe === null) return { invalid: "unsupported_block" };
   let raw: AnyBlock[];
   try {
-    raw = editor.tryParseHTMLToBlocks(premergedHtml(html, root));
+    raw = editor.tryParseHTMLToBlocks(safe.html);
   } catch {
     // core throws on some internal editor shapes (e.g. `<div data-content-type="paragraph">`); uncaught, it would
     // land in the stream continuation and leave the box streaming.
@@ -194,7 +215,7 @@ export function parseAiResult(editor: AnyEditor, markdown: string, deps: Omit<Ap
   );
   // Resolved only from the loaded notes cache, with no fallback lookup.
   const [linked] = convertSiteLinks(rebound, (_href, p) => targetFromList(p.path, deps.notes) ?? null, deps.siteOrigin ?? window.location.origin);
-  return { blocks: linked, unboundCount, placement: deps.placement, hasComments: written.length > 0, unknownKeys };
+  return { blocks: linked, unboundCount, placement: deps.placement, hasComments: written.length > 0, unknownKeys, removedCellImages: safe.removedCellImages };
 }
 
 // Same steps as the server's write path. Skipped when the result sets no knowledge and nothing in the replaced range had any, so such a selection is written exactly as before.

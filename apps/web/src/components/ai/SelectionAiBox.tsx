@@ -341,9 +341,15 @@ export function SelectionAiBox() {
               {t("ai.box.stale")}
             </p>
           )}
-          {/* Mounted for the whole session, so the layout notice is announced when the result arrives. */}
+          {/* Mounted for the whole session, so what the result says about itself is announced when it arrives. */}
           <p role="status" aria-live="polite" aria-atomic="true" data-testid="selection-ai-layout-live" className="sr-only">
-            {state.phase === "done" && state.layoutNotice !== null ? t(LAYOUT_NOTICE_KEYS[state.layoutNotice]) : ""}
+            {state.phase === "done" &&
+              [
+                state.layoutNotice !== null ? t(LAYOUT_NOTICE_KEYS[state.layoutNotice]) : "",
+                state.applied === null && state.prepared.leftOut > 0 ? t("ai.box.leftOut", { count: state.prepared.leftOut }) : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
           </p>
 
           {state.phase === "input" &&
@@ -426,7 +432,7 @@ export function SelectionAiBox() {
               <p className="text-muted-foreground">{t("ai.box.streaming")}</p>
               {state.partial && <p className="whitespace-pre-wrap">{state.partial}</p>}
               <div className="flex justify-end gap-2">
-                {/* Anchor lost: Discard only (plus Cancel while streaming). */}
+                {/* Anchor lost: Cancel only (plus Stop while streaming). */}
                 {!anchorOk && (
                   <Button type="button" variant="ghost" size="sm" onClick={() => run(() => session.close(), "editor")}>
                     {t("ai.box.discard")}

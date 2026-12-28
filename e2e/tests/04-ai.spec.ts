@@ -160,7 +160,7 @@ test("create provider/model -> select -> instruct -> stream does not leak reason
   }
 });
 
-test("chip (direct Rewrite): auto-applies after the stream and the box stays with Revert; after Revert it shows Apply/Discard/Retry", async ({ browser }) => {
+test("chip (direct Rewrite): auto-applies after the stream and the box stays with Revert; after Revert it shows Apply/Regenerate/Cancel", async ({ browser }) => {
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
@@ -199,7 +199,7 @@ test("chip (direct Rewrite): auto-applies after the stream and the box stays wit
     await expect(page.getByTestId("selection-ai-preview")).toContainText(REWRITTEN_TEXT);
     await expect(box).toBeVisible();
     await expect(revert).toHaveCount(0);
-    for (const name of ["Apply", "Discard", "Retry"]) await expect(box.getByRole("button", { name, exact: true })).toBeVisible();
+    for (const name of ["Apply", "Regenerate", "Cancel"]) await expect(box.getByRole("button", { name, exact: true })).toBeVisible();
   } finally {
     await context.close();
   }
@@ -271,8 +271,8 @@ test("guard: provider switched to /slow -> second context edits the anchor mid-s
     expect(after.windowScrollY).toBe(scrolled.windowScrollY);
     expect(Math.abs((await lastBlock.boundingBox())!.y - lastTopBefore)).toBeLessThanOrEqual(2);
     await expect(box.getByRole("button", { name: "Apply", exact: true })).toHaveCount(0);
-    await expect(box.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0); // the anchor changed, so Retry is removed too
-    await expect(box.getByRole("button", { name: "Discard", exact: true })).toBeVisible();
+    await expect(box.getByRole("button", { name: "Regenerate", exact: true })).toHaveCount(0); // the anchor changed, so Regenerate is removed too
+    await expect(box.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
     await expect(ownerEditor).toContainText(editedMarker);
     await expect
       .poll(() => ownerEditor.evaluate((el) => Array.from(el.querySelectorAll(".bn-block-outer")).filter((b) => !b.closest(".kb-ai-overlay-host")).map((b) => b.textContent).join("|")))

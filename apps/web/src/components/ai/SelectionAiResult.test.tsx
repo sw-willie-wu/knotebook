@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useEditorState } from "@blocknote/react";
-import { REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActionDto } from "@knotebook/shared";
+import { INSTRUCT_ACTION_ID, REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActionDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { verifyAnchor } from "@/ai/anchor";
 import { createTestEditor, renderAiHost, selectInBlock, stubAiFetch, type AiCall, type AnyEditor } from "@/test/ai-host";
@@ -10,6 +10,7 @@ import { SelectionAiResult } from "./SelectionAiResult";
 
 const REWRITE: AiActionDto = { id: REWRITE_ACTION_ID, name: "Rewrite", applyMode: "direct", kind: "quick" };
 const SUMMARIZE: AiActionDto = { id: SUMMARIZE_ACTION_ID, name: "Summarize", applyMode: "preview", kind: "quick" };
+const INSTRUCT: AiActionDto = { id: INSTRUCT_ACTION_ID, name: "Instruct", applyMode: "preview", kind: "instruct" };
 
 const DOC = [
   { id: "p0", type: "paragraph", content: "context before" },
@@ -33,12 +34,12 @@ function ResultHost() {
 
 async function mount() {
   editor = createTestEditor(DOC);
-  const ai = stubAiFetch({ actions: [REWRITE, SUMMARIZE] });
+  const ai = stubAiFetch({ actions: [REWRITE, SUMMARIZE, INSTRUCT] });
   renderAiHost({
     editor,
     children: <ResultHost />,
   });
-  await waitFor(() => expect(session.actions).toHaveLength(2));
+  await waitFor(() => expect(session.actions).toHaveLength(3));
   return ai;
 }
 
@@ -46,7 +47,7 @@ async function runToDone(ai: { calls: AiCall[] }, actionId: string, result: stri
   selectInBlock(editor, "p1", 0, 5);
   act(() => session.open());
   act(() => {
-    session.start(actionId);
+    session.start(actionId, "Shorten it");
   });
   await act(async () => {
     const call = ai.calls.at(-1)!;
@@ -94,25 +95,25 @@ describe("SelectionAiResult (#263 preview state, real lazy module)", () => {
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
   });
 
-  it("anchor changed (not applied): no apply, no retry, only discard; discard goes to idle", async () => {
+  it("anchor changed (not applied): no apply, no regenerate, only cancel; cancel goes to idle", async () => {
     const ai = await mount();
     await runToDone(ai, SUMMARIZE.id, "SUMMARY TEXT");
     act(() => {
       editor.updateBlock("p1", { content: "changed by a collaborator" });
     });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("button", { name: "Regenerate" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(session.state.phase).toBe("idle");
   });
 
-  it("after a direct auto-apply: the button row is revert/close; a successful revert returns to apply/discard/retry", async () => {
+  it("after a direct auto-apply: the button row is revert/close; a successful revert returns to apply/regenerate/cancel", async () => {
     const ai = await mount();
     await runToDone(ai, REWRITE.id, "REWRITTEN TEXT");
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
     expect(docText()).toContain("alpha beta gamma");
-    for (const name of ["Apply", "Discard", "Retry"]) expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+    for (const name of ["Apply", "Regenerate", "Cancel"]) expect(await screen.findByRole("button", { name })).toBeInTheDocument();
   });
 
   it("applied and the inserted content edited again: revert is disabled (canRevert is false once the anchor is invalid), only close remains usable", async () => {
@@ -166,11 +167,43 @@ describe("SelectionAiResult (#263 preview state, real lazy module)", () => {
     expect(screen.queryByTestId("selection-ai-ignored")).not.toBeInTheDocument();
   });
 
-  it("retry resends the same request", async () => {
+  it("regenerate resends the same request", async () => {
     const ai = await mount();
     await runToDone(ai, SUMMARIZE.id, "SUMMARY TEXT");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
     expect(ai.calls).toHaveLength(2);
     expect(ai.calls[1]!.body).toEqual(ai.calls[0]!.body);
+  });
+
+  it("what was left out is said beside the preview, not after a direct apply until that is reverted", async () => {
+    const ai = await mount();
+    await runToDone(ai, SUMMARIZE.id, "SUMMARY TEXT\n\n![x](https://img.example/a.png)");
+    expect(screen.getByTestId("selection-ai-left-out")).toHaveTextContent("1 outside image or media file the AI added was left out.");
+    expect((await screen.findByTestId("selection-ai-preview")).querySelector('[src*="img.example"]')).toBeNull();
+    act(() => session.close());
+    await runToDone(ai, REWRITE.id, "REWRITTEN TEXT\n\n![x](https://img.example/a.png)\n\n![y](https://img.example/b.png)");
+    expect(screen.queryByTestId("selection-ai-left-out")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(screen.getByTestId("selection-ai-left-out")).toHaveTextContent("2 outside images or media files the AI added were left out.");
+  });
+
+  it("a result that lost nothing says nothing about it", async () => {
+    const ai = await mount();
+    await runToDone(ai, SUMMARIZE.id, "SUMMARY TEXT");
+    expect(screen.queryByTestId("selection-ai-left-out")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["en", ["Save as my action", "Apply", "Regenerate", "Cancel"], ["Revert", "Close"]],
+    ["zh-TW", ["存成我的動作", "套用", "重新產生", "取消"], ["撤回", "關閉"]],
+  ])("%s: the buttons of a result and of an applied one, in order", async (lng, waiting, applied) => {
+    await i18n.changeLanguage(lng);
+    const ai = await mount();
+    await runToDone(ai, INSTRUCT.id, "NEW TEXT");
+    const names = () => screen.getAllByRole("button").map((b) => b.textContent).filter((n) => [...waiting, ...applied].includes(n ?? ""));
+    expect(names()).toEqual(waiting);
+    act(() => session.close());
+    await runToDone(ai, REWRITE.id, "REWRITTEN TEXT");
+    expect(names()).toEqual(applied);
   });
 });
