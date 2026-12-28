@@ -512,6 +512,13 @@
       "when": 1798440882736,
       "tag": "0072_extract-limit-mib",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798465304530,
+      "tag": "0073_chat-read-record",
+      "breakpoints": true
     }
   ]
 }

@@ -114,6 +114,8 @@ function sentenceOf(display: ChatToolDisplay, t: TFunction): Sentence | null {
     // Said by the fixed line on the answer.
     case "no_references":
       return null;
+    case "unavailable":
+      return sentence(t(display.target === "note" ? "chat.step.unavailable.note" : display.readable ? "chat.step.unavailable.file" : "chat.step.unavailable.fileUnreadable"));
     case "failed":
       return has(FAILED_KEYS, display.reason) ? sentence(t(FAILED_KEYS[display.reason])) : null;
     default:

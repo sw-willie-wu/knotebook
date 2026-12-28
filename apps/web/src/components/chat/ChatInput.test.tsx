@@ -198,11 +198,11 @@ describe("ChatInput", () => {
     expect(screen.getByRole("status")).toHaveTextContent("is still being answered");
   });
 
-  it("one line below the field says answers are AI-generated, before any question and while one runs, also when chat can't answer", () => {
+  it("a note below the field, wrapped rather than cut when it is narrow, says AI can make mistakes, before any question and while one runs, also when chat can't answer", () => {
     const { store, unmount } = setup();
-    const note = () => screen.getByText("AI-generated; may contain mistakes");
+    const note = () => screen.getByText("AI can make mistakes. Check important information.");
     const first = note();
-    expect(first).toHaveClass("truncate");
+    expect(first).not.toHaveClass("truncate");
     expect(screen.getByTestId("run-progress").nextElementSibling!.nextElementSibling).toBe(first);
     act(() => store.ask(CID, "Q"));
     expect(note()).toBe(first);

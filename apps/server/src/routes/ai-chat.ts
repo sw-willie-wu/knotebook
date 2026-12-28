@@ -1,6 +1,5 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { and, asc, count, eq, exists, inArray, ne, sql } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
   AI_CHAT_SSE_EVENTS,
@@ -14,11 +13,12 @@ import {
   type ChatMessageDto,
   type ChatMessageStatus,
   type ChatStatusDto,
+  type ChatToolDisplay,
   type NoteReferenceDto,
 } from "@knotebook/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/index.js";
-import { aiConversationReferences, aiConversations, aiMessages, notes, siteSettings, spaceItems, users } from "../db/schema.js";
+import { aiConversationReferences, aiConversations, aiMessages, siteSettings, spaceItems, users } from "../db/schema.js";
 import { foreignKeyViolationConstraint, isLockTimeout } from "../db/pg-errors.js";
 import { AiKeyDecryptError, decryptApiKey } from "../ai/crypto.js";
 import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
@@ -29,6 +29,8 @@ import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
 import { chatQuestionLimits } from "../ai/chat/limits.js";
 import { normalizeConversationTitle, TITLE_MAX } from "../ai/chat/title.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
+import { createChatRecorder } from "../ai/chat/record.js";
+import { chatRecordDto, loadChatReadLookup } from "../ai/chat/record-view.js";
 import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { chatScopeOf, chatToolNames } from "../ai/chat/scope.js";
 import { buildChatStrings, CLOSING_WITHOUT_REFERENCES } from "../ai/chat/strings.js";
@@ -44,7 +46,6 @@ import { truncateCodeUnits } from "../mcp/limits.js";
 import { buildMcpToolCtx } from "../mcp/session-ctx.js";
 import { referenceForModel } from "../mcp/tools/list-note-references.js";
 import { visibleNoteTargets } from "../notes/editing/candidates.js";
-import { visibleNoteBranches } from "../notes/list-query.js";
 import { accessQuery, noteAccessFromRow, UUID_RE } from "../notes/service.js";
 import { REFERENCE_NOT_FOUND_MESSAGE, REFERENCE_NOTE_NOT_FOUND_MESSAGE, REFERENCE_TARGET_ITEM_NOT_FOUND_MESSAGE } from "../references/messages.js";
 import { hasUnstorableChar } from "../oauth/storable.js";
@@ -108,12 +109,6 @@ const referencesBody = z
       .max(SITE_LIMITS.aiChatReferencesPerConversation.max),
   })
   .strict();
-
-/** The reader's current access, trash excluded; `ids` are lowercased UUIDs. */
-async function visibleSourceTitles(db: Db, userId: string, ids: readonly string[]): Promise<Array<{ id: string; title: string }>> {
-  const { owned, shared, grouped } = visibleNoteBranches(db, userId, { extraWhere: inArray(notes.id, [...ids]) });
-  return unionAll(owned, shared, grouped);
-}
 
 /** `ids` come from the registry, so they are already the asker's own; the user filter keeps it so if that changes. */
 async function answeringTitles(db: Db, userId: string, ids: readonly string[]): Promise<Array<{ id: string; title: string | null }>> {
@@ -307,10 +302,16 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         let answerTried = false;
         // A limited question whose references hold nothing to read; stored with the answer, also when an internal error ends it.
         let withoutReferences = false;
+        const recorder = createChatRecorder();
+        const sendTool = (step: number, display: ChatToolDisplay, fileId?: string): void => {
+          recorder.read(step, display, fileId);
+          send(AI_CHAT_SSE_EVENTS.tool, { step, display });
+        };
         const saveAnswer = async (a: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[] }): Promise<string | null> => {
           answerTried = true;
+          const readRecord = recorder.finish(a.text);
           try {
-            return await deps.db.transaction(tx => insertAssistantMessageInTx(tx, { ...a, withoutReferences }));
+            return await deps.db.transaction(tx => insertAssistantMessageInTx(tx, { ...a, withoutReferences, readRecord }));
           } catch (err) {
             request.log.error({ userId, conversationId, ...errorSummaryFields(err) }, "AI chat answer could not be saved");
             return null;
@@ -341,9 +342,9 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars, limited: stringScope === "limited" });
           if (block !== null) {
             const sentOf = (kind: NoteReferenceDto["kind"]) => block.sent.filter(r => r.kind === kind).length;
-            send(AI_CHAT_SSE_EVENTS.tool, { step: 0, display: { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more } });
+            sendTool(0, { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more });
           }
-          if (withoutReferences) send(AI_CHAT_SSE_EVENTS.tool, { step: 0, display: { kind: "no_references" } });
+          if (withoutReferences) sendTool(0, { kind: "no_references" });
 
           // conversationId was loaded above by id and asker; reading a file of its references relies on that and doesn't compare user_id.
           const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId, scope });
@@ -372,8 +373,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             ...(withoutReferences ? { closingMessage: CLOSING_WITHOUT_REFERENCES } : {}),
             chargeStep: () => deps.limiters.aiChat.consume(userId),
             emit: e => {
-              if (e.type === "delta") send(AI_CHAT_SSE_EVENTS.delta, { step: e.step, text: e.text });
-              else if (e.type === "tool") send(AI_CHAT_SSE_EVENTS.tool, { step: e.step, display: e.display });
+              if (e.type === "delta") {
+                recorder.delta(e.step, e.text);
+                send(AI_CHAT_SSE_EVENTS.delta, { step: e.step, text: e.text });
+              } else if (e.type === "tool") sendTool(e.step, e.display, e.fileId);
               else send(AI_CHAT_SSE_EVENTS.activity, { state: e.state });
             },
           });
@@ -519,17 +522,15 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const [conversation] = await deps.db.select({ id: aiConversations.id, title: aiConversations.title, referencesOnly: aiConversations.referencesOnly }).from(aiConversations).where(and(eq(aiConversations.id, id), eq(aiConversations.userId, userId))).limit(1);
       if (conversation === undefined) return notFound(reply);
       const rows = await deps.db
-        .select({ id: aiMessages.id, role: aiMessages.role, text: aiMessages.text, status: aiMessages.status, code: aiMessages.code, createdAt: aiMessages.createdAt, sourceNoteIds: aiMessages.sourceNoteIds, withoutReferences: aiMessages.withoutReferences })
+        .select({ id: aiMessages.id, role: aiMessages.role, text: aiMessages.text, status: aiMessages.status, code: aiMessages.code, createdAt: aiMessages.createdAt, sourceNoteIds: aiMessages.sourceNoteIds, withoutReferences: aiMessages.withoutReferences, readRecord: aiMessages.readRecord })
         .from(aiMessages)
         .where(eq(aiMessages.conversationId, id))
         .orderBy(asc(aiMessages.seq));
-      const ids = [...new Set(rows.flatMap(r => r.sourceNoteIds))];
-      // Re-checked on every read: a note shared earlier, now unshared, trashed or deleted, keeps only its count.
-      const visible = ids.length === 0 ? [] : await visibleSourceTitles(deps.db, userId, ids);
-      const titles = new Map(visible.map(v => [v.id, v.title]));
+      // Re-checked on every read: a note shared earlier, now unshared, trashed or deleted, keeps only its count, and its reads lose its name.
+      const lookup = await loadChatReadLookup(deps.db, userId, rows.flatMap(r => r.sourceNoteIds), rows.flatMap(r => r.readRecord ?? []));
       const messages: ChatMessageDto[] = rows.map(r => {
         const sources = r.sourceNoteIds.flatMap(noteId => {
-          const title = titles.get(noteId);
+          const title = lookup.notes.get(noteId)?.title;
           return title === undefined ? [] : [{ noteId, title }];
         });
         return {
@@ -542,6 +543,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           sources,
           unavailableSources: r.sourceNoteIds.length - sources.length,
           ...(r.withoutReferences ? { withoutReferences: true as const } : {}),
+          ...(r.readRecord !== null ? { record: chatRecordDto(r.readRecord, lookup) } : {}),
         };
       });
       return { id: conversation.id, title: conversation.title, referencesOnly: conversation.referencesOnly, messages } satisfies ChatConversationDto;

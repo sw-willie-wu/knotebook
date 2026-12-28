@@ -82,7 +82,9 @@ export type ChatToolDisplay =
   | { kind: "references"; noteId: string; title: string; notes: number; files: number; links: number; inaccessible: number; more: boolean }
   | { kind: "attachment"; noteId: string; title: string; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
   | { kind: "reference_file"; noteId: string | null; title: string | null; fileName: string; readable: boolean; reason?: "pending" | "unsupported" | "failed" }
-  | { kind: "failed"; reason: ChatFailedReason };
+  | { kind: "failed"; reason: ChatFailedReason }
+  /** Only in a stored record: a note or file the reader can't open now. `readable` is false when its text couldn't be read at the time either. */
+  | { kind: "unavailable"; target: "note" | "file"; readable: boolean };
 
 export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", activity: "activity", end: "end" } as const;
 export interface ChatConversationEvent { id: string; title: string | null; userMessageId: string }
@@ -95,8 +97,12 @@ export interface ChatActivityEvent { state: ChatActivityState }
 export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode }
 export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true }
 export interface ChatConversationSummaryDto { id: string; title: string | null; updatedAt: string; unread: boolean }
+/** One step of a stored record: the text the model wrote before it read, and what it read. */
+export interface ChatRecordStepDto { step: number; text: string; tools: ChatToolDisplay[] }
+/** `cut`: the record was too long to keep whole and ends early; `reads` is how many reads are missing. */
+export interface ChatRecordDto { steps: ChatRecordStepDto[]; cut?: { reads: number } }
 /** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
-export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true }
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true; record?: ChatRecordDto }
 export interface ChatConversationDto { id: string; title: string | null; referencesOnly: boolean; messages: ChatMessageDto[] }
 export interface ChatConversationUpdateDto { id: string; title: string | null; referencesOnly: boolean }
 /** `not_found` covers an id that doesn't exist and one that belongs to someone else. */

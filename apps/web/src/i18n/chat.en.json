@@ -98,6 +98,12 @@
     "step": {
       "record_one": "Looked things up {{count}} time",
       "record_other": "Looked things up {{count}} times",
+      "recordCut": "This record was too long to keep whole. The rest isn't shown.",
+      "unavailable": {
+        "note": "Read a note you can't open now",
+        "file": "Read a file you can't open now",
+        "fileUnreadable": "The text of a file you can't open now couldn't be read"
+      },
       "conversationReferences": "Read this conversation's references: {{parts}}.",
       "references": "Read the references of ‹{{title}}›: {{parts}}.",
       "referencesNone": "Read the references of ‹{{title}}›: none.",
@@ -146,7 +152,7 @@
     },
     "answer": {
       "start": "Answer",
-      "label": "AI-generated; may contain mistakes",
+      "label": "AI can make mistakes. Check important information.",
       "withoutReferences": "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.",
       "read": "Read for this answer",
       "unavailableSources_one": "{{count}} more note you can't open now",

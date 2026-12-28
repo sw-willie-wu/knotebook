@@ -61,7 +61,7 @@ describe("ChatAnswer", () => {
   it("marks for screen readers where the answer starts, and shows no status line when complete", () => {
     answer();
     expect(screen.getByText("Answer")).toHaveClass("sr-only");
-    expect(screen.queryByText("AI-generated; may contain mistakes")).not.toBeInTheDocument();
+    expect(screen.queryByText("AI can make mistakes. Check important information.")).not.toBeInTheDocument();
     expect(screen.getByText("An answer.")).toBeInTheDocument();
     expect(screen.queryByText("Stopped")).not.toBeInTheDocument();
     expect(screen.queryByText("Error")).not.toBeInTheDocument();

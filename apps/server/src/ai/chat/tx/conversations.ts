@@ -4,6 +4,7 @@ import type { ChatEndCode, ChatMessageStatus } from "@knotebook/shared";
 import type { Tx } from "../../../db/tx.js";
 import { aiConversationReferences, aiConversations, aiMessages, spaceItems, users } from "../../../db/schema.js";
 import { accessQuery, noteAccessFromRow } from "../../../notes/service.js";
+import type { StoredReadRecord } from "../record.js";
 
 // Callers hold the conversation for its one question at a time, so no other write takes the same seq; the unique index is the last guard.
 const nextSeq = (conversationId: string) =>
@@ -31,11 +32,11 @@ export async function insertUserMessageInTx(tx: Tx, m: { conversationId: string;
 /** A conversation deleted meanwhile fails the foreign key; callers report it as save_failed. */
 export async function insertAssistantMessageInTx(
   tx: Tx,
-  m: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; withoutReferences: boolean },
+  m: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; withoutReferences: boolean; readRecord: StoredReadRecord | null },
 ): Promise<string> {
   const [row] = await tx
     .insert(aiMessages)
-    .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "assistant", text: m.text, status: m.status, code: m.code, sourceNoteIds: [...m.sourceNoteIds], withoutReferences: m.withoutReferences })
+    .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "assistant", text: m.text, status: m.status, code: m.code, sourceNoteIds: [...m.sourceNoteIds], withoutReferences: m.withoutReferences, readRecord: m.readRecord })
     .returning({ id: aiMessages.id });
   await tx.update(aiConversations).set({ updatedAt: sql`now()`, unread: true }).where(eq(aiConversations.id, m.conversationId));
   return row!.id;

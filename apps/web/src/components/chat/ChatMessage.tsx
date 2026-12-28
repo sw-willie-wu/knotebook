@@ -38,7 +38,6 @@ interface ChatAnswerProps {
   /** The question was limited to references, and there was nothing in them to read. */
   withoutReferences?: boolean;
   streaming: boolean;
-  /** What a question asked in this tab read; answers read from the server have none. */
   steps?: ReactNode;
   /** Navigation state for the answer's links to other notes. */
   linkState?: OpenChatState;

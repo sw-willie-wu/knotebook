@@ -166,7 +166,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.step.failed.budget_exhausted": "本題的讀取額度已用完",
     "chat.step.failed.internal": "讀取時站台出了問題，這一步沒有讀到內容；助理會繼續回答。",
     "chat.step.failed.request": "助理這一步的讀取要求無法執行。",
-    "chat.answer.label": "AI 產生，可能有誤",
+    "chat.answer.label": "AI 可能會出錯，重要內容請再確認",
     "chat.answer.read": "這次讀了",
     "chat.answer.unavailableSources_other": "另有 {{count}} 篇目前無法存取的筆記",
     "chat.answer.done": "回答完成",

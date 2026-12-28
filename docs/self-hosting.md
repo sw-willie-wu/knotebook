@@ -952,6 +952,8 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 3. **A compose file of your own** needs the volume described under [Larger files](#larger-files); without it, files are limited by the size of the extractor's `/tmp`.
 4. **Rolling back:** the previous version ignores the converted value and uses 16 MiB, the most it can allow; a lower limit has to be saved there again. After upgrading again, the value from before the rollback applies, and one saved during it is ignored.
 
+**What an AI chat answer read (migration 0073).** The migration only adds the column `read_record` to `ai_messages`, empty for every existing row, and a check that allows it only on an answer and limits it to 220 entries and 100,000 characters; the table isn't rewritten. Answers stored before the upgrade show no record of what they read. A record is deleted with its conversation, so the retention period covers it. It takes a few kilobytes for an ordinary answer, and doesn't count toward storage quotas. **Rolling back:** the previous version doesn't read the column, which stays; answers given while it runs have no record.
+
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
 
 1. **Back up the database first.** Migrations 0054–0059 run automatically when the new server starts, and change no existing value. 0054 adds two tables and a column for browser notifications (see **Browser notifications** above). 0055–0058 add three tables for references and libraries, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 adds an index on `note_ai_edits` (see **References and space libraries** above).

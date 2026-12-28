@@ -6,19 +6,15 @@ import type {
   ChatEndCode,
   ChatMessageDto,
   ChatMessageStatus,
+  ChatRecordStepDto,
   ChatStatusDto,
-  ChatToolDisplay,
 } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
 import type { ChatHolder } from "@/lib/chat-holder";
 import { ChatSendFail, fetchConversation, markConversationRead, streamChatQuestion, updateConversation, type ChatAnswering, type ChatStreamEvent } from "./chat-api";
 
-export interface ChatRunStep {
-  step: number;
-  text: string;
-  tools: ChatToolDisplay[];
-}
+export type ChatRunStep = ChatRecordStepDto;
 
 export interface ChatRunEnd {
   status: ChatMessageStatus;

@@ -93,6 +93,12 @@
     },
     "step": {
       "record_other": "查找了 {{count}} 次",
+      "recordCut": "這份紀錄太長，沒有完整保存，後面的部分不會顯示。",
+      "unavailable": {
+        "note": "讀取一篇目前無法存取的筆記",
+        "file": "讀取一個目前無法存取的檔案",
+        "fileUnreadable": "一個目前無法存取的檔案，內文當時無法讀取"
+      },
       "conversationReferences": "讀取這條對話的參考資料：{{parts}}。",
       "references": "讀取〈{{title}}〉的參考資料：{{parts}}。",
       "referencesNone": "讀取〈{{title}}〉的參考資料：沒有任何項目。",
@@ -134,7 +140,7 @@
     },
     "answer": {
       "start": "回答",
-      "label": "AI 產生，可能有誤",
+      "label": "AI 可能會出錯，重要內容請再確認",
       "withoutReferences": "提問時沒有可讀的參考資料，所以沒有讀任何筆記或檔案；這是依模型本身的知識回答的。",
       "read": "這次讀了",
       "unavailableSources_other": "另有 {{count}} 篇目前無法存取的筆記",

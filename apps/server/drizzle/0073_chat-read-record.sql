@@ -1,0 +1,2 @@
+ALTER TABLE "ai_messages" ADD COLUMN "read_record" jsonb;--> statement-breakpoint
+ALTER TABLE "ai_messages" ADD CONSTRAINT "ai_messages_read_record_chk" CHECK ("ai_messages"."read_record" is null or ("ai_messages"."role" = 'assistant' and case when jsonb_typeof("ai_messages"."read_record"->'rows') = 'array' then jsonb_array_length("ai_messages"."read_record"->'rows') <= 220 and char_length("ai_messages"."read_record"::text) <= 100000 else false end));

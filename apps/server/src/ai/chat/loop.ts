@@ -16,15 +16,16 @@ export interface ChatToolBudget {
   chars: number;
   calls: number;
 }
+/** `fileId`: the upload or library item an attachment or file display names; the display itself has only the name. */
 export type ChatToolOutcome =
-  | { kind: "ok"; content: string; display: ChatToolDisplay; sourceNoteId?: string; calls?: number }
-  | { kind: "refused"; content: string; display: ChatToolDisplay; calls?: number }
+  | { kind: "ok"; content: string; display: ChatToolDisplay; fileId?: string; sourceNoteId?: string; calls?: number }
+  | { kind: "refused"; content: string; display: ChatToolDisplay; fileId?: string; calls?: number }
   | { kind: "budget_exhausted" };
 export interface ChatToolExecutor {
   has(name: string): boolean;
   run(name: string, args: unknown, budget: ChatToolBudget, signal: AbortSignal): Promise<ChatToolOutcome>;
 }
-export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay } | { type: "activity"; state: ChatActivityState };
+export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay; fileId?: string } | { type: "activity"; state: ChatActivityState };
 export interface ChatLoopInput {
   upstream: { baseUrl: string; apiKey?: string; model: string; hasStoredKey: boolean };
   system: string;
@@ -73,7 +74,7 @@ export function assistantToolCallMessage(r: ChatStepResult): ChatWireMessage {
 
 const failed = (reason: ChatFailedReason): ChatToolDisplay => ({ kind: "failed", reason });
 
-type CallResult = { content: string; chars: number; sourceNoteId?: string; display: ChatToolDisplay };
+type CallResult = { content: string; chars: number; sourceNoteId?: string; display: ChatToolDisplay; fileId?: string };
 
 export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult> {
   const { limits } = input;
@@ -227,7 +228,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
         }
         toolChars += r.chars;
         if (r.sourceNoteId !== undefined && !sources.includes(r.sourceNoteId)) sources.push(r.sourceNoteId);
-        emit({ type: "tool", step: stepNo, display: r.display });
+        emit({ type: "tool", step: stepNo, display: r.display, ...(r.fileId !== undefined ? { fileId: r.fileId } : {}) });
         messages.push({ role: "tool", tool_call_id: call.id, content: r.content });
       }
       if (exhausted) closingAfter = "budget";
@@ -274,8 +275,8 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
     // The signal only asks a running tool to stop; the loop still waits for it, so the total time can't end a question before the executor returns.
     const outcome = await input.executor.run(call.name, args, { chars: remaining, calls: limits.maxToolCalls - calls + 1 }, abort.signal);
     if (outcome.kind !== "budget_exhausted" && outcome.calls !== undefined && outcome.calls > 1) calls += outcome.calls - 1;
-    if (outcome.kind === "refused") return { content: outcome.content, chars: 0, display: outcome.display };
+    if (outcome.kind === "refused") return { content: outcome.content, chars: 0, display: outcome.display, fileId: outcome.fileId };
     if (outcome.kind === "budget_exhausted" || outcome.content.length > remaining) return "exhausted";
-    return { content: outcome.content, chars: outcome.content.length, sourceNoteId: outcome.sourceNoteId, display: outcome.display };
+    return { content: outcome.content, chars: outcome.content.length, sourceNoteId: outcome.sourceNoteId, display: outcome.display, fileId: outcome.fileId };
   }
 }

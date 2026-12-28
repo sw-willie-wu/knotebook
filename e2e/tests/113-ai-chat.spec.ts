@@ -245,7 +245,7 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
   await ask(page, FIRST_QUESTION);
   const chat = chatRegion(page);
   await expect(chat).toContainText("More at [the guide](https://example.invalid/guide).");
-  await expect(page.getByText("AI-generated; may contain mistakes", { exact: true })).toBeVisible();
+  await expect(page.getByText("AI can make mistakes. Check important information.", { exact: true })).toBeVisible();
   const links = chat.locator("a");
   await expect(links).toHaveCount(2);
   await expect(chat.getByRole("link", { name: "Harvest", exact: true })).toHaveAttribute("href", `/notes/${searchNote.id}#b-${searchSectionId}`);
@@ -322,6 +322,35 @@ test("a note from a group added to the conversation's references is read next; i
   await expect(chat.getByRole("link", { name: "Target section", exact: true })).toBeVisible();
   await expect(chat.getByText("Read for this answer", { exact: true })).toBeVisible();
   await expect(chat.getByRole("link", { name: REF_TITLE, exact: true })).toBeVisible();
+});
+
+test("a reload keeps the record of what was read, and a note that is no longer shared shows no title in it", async () => {
+  test.setTimeout(120_000);
+  const page = desk.page;
+  const title = `Lent note ${RUN}`;
+  const lent = await apiCreateNote(admin.page, title, "## Lent\n\nFor a while.\n");
+  const shares = `/api/notes/${lent.id}/shares`;
+  const shared = await admin.page.request.put(shares, { data: { email: alice.email, role: "viewer" } });
+  expect(shared.ok(), await shared.text()).toBe(true);
+
+  await ask(page, `E2E-READ ${lent.id}`);
+  const chat = chatRegion(page);
+  await expect(chat).toContainText(`Read: ${title}`);
+  await expect(chat.getByRole("log").last()).toHaveText("Answer complete");
+  const references = "Read this conversation's references: 1 note.";
+  await expect((await openRecord(chat, "Looked things up 2 times")).locator("li")).toHaveText([references, `Read the outline of ‹${title}›`]);
+
+  await page.reload();
+  await expect(chat).toContainText(`Read: ${title}`);
+  await expect(chat.getByRole("button", { name: /^Looked things up/ })).toHaveCount(3);
+  await expect((await openRecord(chat, "Looked things up 2 times")).locator("li")).toHaveText([references, `Read the outline of ‹${title}›`]);
+
+  const { userId } = (await shared.json()) as { userId: string };
+  const removed = await admin.page.request.delete(`${shares}/${userId}`);
+  expect(removed.ok(), await removed.text()).toBe(true);
+  await page.reload();
+  await expect(chat).toContainText("1 more note you can't open now");
+  await expect((await openRecord(chat, "Looked things up 2 times")).locator("li")).toHaveText([references, "Read a note you can't open now"]);
 });
 
 test("between 640 and 1279 wide the floating references panel starts below the conversation's top bar", async ({ browser }) => {

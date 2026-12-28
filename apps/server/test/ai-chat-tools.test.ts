@@ -227,12 +227,15 @@ describe("results match the MCP tools, less the fields the chat drops", () => {
     expect(ok(out).display).toEqual({ kind: "attachment", noteId: n.id, title: "With a file", fileName: "report.pdf", readable: true });
     expect(ok(out).sourceNoteId).toBe(n.id);
 
+    expect(ok(out).fileId).toBe(done);
+
     const pending = await seedUpload(s.ctx.db, s.ctx.uploadsDir, n.id, s.asker.id, Buffer.from("%PDF-1.4\n"), { mime: PDF, fileName: "later.pdf" });
     await seedExtraction(s.ctx.db, pending, { status: "pending" });
     expect(await run("read_note_attachment", { note_id: n.id, upload_id: `/api/uploads/${pending}` })).toEqual({
       kind: "refused",
       content: refusalContent("not_extracted", "The text of this file has not been extracted yet."),
       display: { kind: "attachment", noteId: n.id, title: "With a file", fileName: "later.pdf", readable: false, reason: "pending" },
+      fileId: pending,
     });
   });
 });
@@ -367,17 +370,18 @@ describe("library files", () => {
     const c = await s.conversation([link!.id, later, unnamed]);
     const { run } = s.as(s.alice, c);
     expect(await run("read_note_attachment", { space_item_id: link!.id })).toEqual(notFoundInConversation);
-    const pending = (fileName: string, noteId: string | null, title: string | null) => ({
+    const pending = (fileId: string, fileName: string, noteId: string | null, title: string | null) => ({
       kind: "refused",
       content: refusalContent("not_extracted", PENDING),
       display: { kind: "reference_file", noteId, title, fileName, readable: false, reason: "pending" },
+      fileId,
     });
-    expect(await run("read_note_attachment", { space_item_id: later })).toEqual(pending("later.pdf", null, null));
-    expect(await run("read_note_attachment", { space_item_id: unnamed })).toEqual(pending(`${unnamed}.pdf`, null, null));
+    expect(await run("read_note_attachment", { space_item_id: later })).toEqual(pending(later, "later.pdf", null, null));
+    expect(await run("read_note_attachment", { space_item_id: unnamed })).toEqual(pending(unnamed, `${unnamed}.pdf`, null, null));
 
     const groupLater = await insertLibraryFile(s.ctx.db, { groupId: s.g.id }, { fileName: "group-later.pdf" });
     await referenceItem(s.ctx.db, s.n.id, groupLater);
-    expect(await run("read_note_attachment", { note_id: s.n.id, space_item_id: groupLater })).toEqual(pending("group-later.pdf", s.n.id, "Field notes"));
+    expect(await run("read_note_attachment", { note_id: s.n.id, space_item_id: groupLater })).toEqual(pending(groupLater, "group-later.pdf", s.n.id, "Field notes"));
   });
 
   it("both ids, neither, and upload_id without note_id are invalid_arguments with fixed sentences, nothing read", async () => {
