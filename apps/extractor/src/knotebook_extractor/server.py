@@ -1,8 +1,11 @@
+import errno
+import fcntl
 import hmac
 import json
 import logging
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -29,7 +32,14 @@ log = logging.getLogger("knotebook_extractor")
 
 HOST = "0.0.0.0"
 PORT = 8080
-DEFAULT_MAX_BODY = 16 * 1024 * 1024
+MIB = 1024 * 1024
+# PDFium cannot read a PDF whose cross-reference stream holds offsets past 4 GiB.
+DEFAULT_MAX_BODY = 4096 * MIB
+MIN_MAX_BODY = MIB
+MAX_RESERVE = 1024 * MIB
+# The most of a body that is read when the answer doesn't need it.
+MAX_DRAIN = 16 * MIB
+JOB_DIR_PREFIX = "knotebook-extractor-"
 DEFAULT_TASK_MEMORY_MB = 1536
 CHUNK = 64 * 1024
 SOCKET_TIMEOUT_S = 60.0
@@ -60,6 +70,8 @@ MESSAGES = {
     "timeout": "the time limit ran out before any content was extracted",
     "worker_killed": "the worker process was stopped by its memory or time limit",
     "busy": "another request is being processed",
+    "no_room": "there is no disk space for the file right now",
+    "never_fits": "there is not enough disk space for a file of this size",
     "internal": "unexpected error in the extractor",
 }
 _WITH_TOOL = frozenset({413, 415, 422})
@@ -73,8 +85,12 @@ class _ClientGone(Exception):
     pass
 
 
-class _StoreFailed(Exception):
-    pass
+class _Refused(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
 
 
 def _positive_int(value: str) -> int:
@@ -141,16 +157,81 @@ def _json(obj: dict) -> bytes:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
+class WorkFolderError(Exception):
+    pass
+
+
+def disk_space(path: str) -> tuple[int, int]:
+    """(total, free) in bytes. A file system without a size, such as an unlimited tmpfs, reports 0 blocks."""
+    usage = shutil.disk_usage(path)
+    return (usage.total, usage.free) if usage.total else (sys.maxsize, sys.maxsize)
+
+
+def _log_not_deleted(_call, path: str, error: Exception) -> None:
+    log.warning("cannot delete %s (%s)", path, type(error).__name__)
+
+
+class WorkFolder:
+    """The folder that holds the file being read. Raises WorkFolderError when it cannot be used."""
+
+    def __init__(self, path: str, max_body: int = DEFAULT_MAX_BODY):
+        self.path = path
+        not_writable = WorkFolderError(f"EXTRACTOR_WORK_DIR ({path}) is not writable by user {os.geteuid()}")
+        # Not a trial write: that fails on a disk filled by the copy a killed extractor left, which is deleted below.
+        if not os.path.isdir(path) or not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+            raise not_writable
+        try:
+            self._lock = os.open(os.path.join(path, ".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        except PermissionError:
+            raise not_writable from None
+        except OSError as e:
+            raise WorkFolderError(f"cannot write to {path} ({e.strerror})") from None
+        try:
+            try:
+                fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise WorkFolderError(f"another extractor is using {path}") from None
+            except OSError as e:
+                raise WorkFolderError(f"cannot lock {path}/.lock ({e.strerror})") from None
+            self._delete_old_jobs()
+            total, _ = disk_space(path)
+            self.reserve = min(MAX_RESERVE, total // 32)
+            self.max_body = min(max_body, total - self.reserve)
+            if self.max_body < MIN_MAX_BODY:
+                raise WorkFolderError(
+                    f"the largest file would be {self.max_body} bytes: {path} or EXTRACTOR_MAX_BODY_BYTES is too small"
+                )
+            try:
+                self.job_dir = tempfile.mkdtemp(prefix=JOB_DIR_PREFIX, dir=path)
+            except OSError as e:
+                raise WorkFolderError(f"cannot write to {path} ({e.strerror})") from None
+        except WorkFolderError:
+            os.close(self._lock)
+            raise
+
+    def _delete_old_jobs(self) -> None:
+        with os.scandir(self.path) as entries:
+            old = [e.path for e in entries if e.name.startswith(JOB_DIR_PREFIX) and e.is_dir(follow_symlinks=False)]
+        for path in old:
+            shutil.rmtree(path, onexc=_log_not_deleted)
+            if not os.path.exists(path):
+                log.info("deleted %s, left by an extractor that was killed", path)
+
+    def close(self) -> None:
+        shutil.rmtree(self.job_dir, ignore_errors=True)
+        os.close(self._lock)
+
+
 class ExtractorServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, *, secret: str, max_body: int, pool: WorkerPool, ocr_label: str | None):
+    def __init__(self, address, *, secret: str, folder: WorkFolder, pool: WorkerPool, ocr_label: str | None):
         super().__init__(address, _Handler)
         self.authorization = f"Bearer {secret}".encode("ascii")
-        self.max_body = max_body
+        self.folder = folder
+        self.max_body = folder.max_body
         self.pool = pool
         self.busy = threading.Lock()
-        self.tmp_dir = tempfile.mkdtemp(prefix="knotebook-extractor-")
         tool = tool_info()
         self.health_body = _json(
             {
@@ -164,7 +245,7 @@ class ExtractorServer(ThreadingHTTPServer):
                     "ocr": ocr_label,
                 },
                 "capabilities": {"formats": list(FORMATS), "ocr": tool["flavor"] == "ocr", "render": True},
-                "limits": {"max_body_bytes": max_body, "max_render_pages": MAX_RENDER_PAGES},
+                "limits": {"max_body_bytes": folder.max_body, "max_render_pages": MAX_RENDER_PAGES},
             }
         )
 
@@ -173,15 +254,15 @@ class ExtractorServer(ThreadingHTTPServer):
         self.shutdown()
         # The running job's request is answered 503, which the knotebook server does not count against the file.
         self.pool.close()
-        if self.busy.acquire(timeout=grace_s):
-            self.busy.release()
+        # Not released: a request accepted just before the shutdown must not store a file in the folder being deleted.
+        self.busy.acquire(timeout=grace_s)
         self.server_close()
-        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        self.folder.close()
 
 
-def make_server(host: str, port: int, *, secret: str, max_body: int, pool: WorkerPool) -> ExtractorServer:
+def make_server(host: str, port: int, *, secret: str, folder: WorkFolder, pool: WorkerPool) -> ExtractorServer:
     info = pool.wait_ready()
-    return ExtractorServer((host, port), secret=secret, max_body=max_body, pool=pool, ocr_label=info.get("ocr"))
+    return ExtractorServer((host, port), secret=secret, folder=folder, pool=pool, ocr_label=info.get("ocr"))
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -266,8 +347,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(503, "busy")
         try:
             self._run(params, mime)
+            return
+        except _Refused as e:
+            refused = e
         finally:
             self.server.busy.release()
+        # Answered without the lock: reading the rest of a large body would keep the next, smaller file waiting.
+        self._error(refused.status, refused.code, refused.message)
 
     def _framing(self) -> int | None | str:
         if self.headers.get_all("Transfer-Encoding"):
@@ -282,12 +368,14 @@ class _Handler(BaseHTTPRequestHandler):
         return int(value) if _CONTENT_LENGTH.fullmatch(value) else "unknown"
 
     def _run(self, params: dict, mime: str | None) -> None:
-        fd, path = tempfile.mkstemp(dir=self.server.tmp_dir)
+        # With the lock held, so that the space another request's file takes for a while is not counted against this one.
+        self._check_space(self._body_left)
         try:
-            try:
-                self._store(fd, self._body_left)
-            except _StoreFailed:
-                return self._error(500, "internal")
+            fd, path = tempfile.mkstemp(dir=self.server.folder.job_dir)
+        except OSError as e:
+            raise self._cannot_store(e) from None
+        try:
+            self._store(fd, self._body_left)
             if mime is None:
                 job = {"kind": "render", "path": path, **params}
                 hard_timeout_s = RENDER_TIMEOUT_S
@@ -307,47 +395,71 @@ class _Handler(BaseHTTPRequestHandler):
             raise _ClientGone
         self._error(status, code)
 
-    def _store(self, fd: int, length: int) -> None:
-        with os.fdopen(fd, "wb") as f:
-            left = length
-            while left:
-                chunk = self.rfile.read(min(CHUNK, left))
-                if not chunk:
-                    raise _ClientGone
-                left -= len(chunk)
-                self._body_left = left
-                try:
-                    f.write(chunk)
-                except OSError:
-                    # The rest of the body is still unread; the 500 goes out with a lingering close.
-                    self._body_left = "unknown"
-                    raise _StoreFailed from None
+    def _check_space(self, length: int) -> None:
+        folder = self.server.folder
+        _, free = disk_space(folder.path)
+        if free < folder.reserve:
+            log.warning("no room for files: %d bytes free in %s, %d are kept free", free, folder.path, folder.reserve)
+            raise _Refused(503, "busy", MESSAGES["no_room"])
+        if length > free - folder.reserve:
+            log.warning(
+                "no room for a file of %d bytes: %d bytes free in %s, %d are kept free", length, free, folder.path, folder.reserve
+            )
+            raise _Refused(413, "too_large", MESSAGES["never_fits"])
 
-    def _error_body(self, status: int, code: str) -> dict:
+    def _store(self, fd: int, length: int) -> None:
+        try:
+            # Around the close too: a write can still fail there.
+            with os.fdopen(fd, "wb") as f:
+                left = length
+                while left:
+                    chunk = self._read_body(min(CHUNK, left))
+                    left -= len(chunk)
+                    self._body_left = left
+                    f.write(chunk)
+        except OSError as e:
+            raise self._cannot_store(e) from None
+
+    def _cannot_store(self, e: OSError) -> _Refused:
+        log.warning("cannot store the file in %s (%s)", self.server.folder.path, e.strerror)
+        # Neither limit shows in the free space, so with a 503 this file would be tried first again and again.
+        if e.errno in (errno.EDQUOT, errno.EFBIG):
+            return _Refused(413, "too_large", MESSAGES["never_fits"])
+        return _Refused(503, "busy", MESSAGES["no_room"])
+
+    def _read_body(self, size: int) -> bytes:
+        try:
+            chunk = self.rfile.read(size)
+        except OSError:
+            raise _ClientGone from None
+        if not chunk:
+            raise _ClientGone
+        return chunk
+
+    def _error_body(self, status: int, code: str, message: str | None = None) -> dict:
         body: dict = {"schema_version": SCHEMA_VERSION}
         if status in _WITH_TOOL:
             body["tool"] = tool_info()
-        message = MESSAGES.get(code, "the file could not be extracted").format(max_body=self.server.max_body)
+        message = message or MESSAGES.get(code, "the file could not be extracted").format(max_body=self.server.max_body)
         body["error"] = {"code": code, "message": message}
         return body
 
-    def _error(self, status: int, code: str) -> None:
+    def _error(self, status: int, code: str, message: str | None = None) -> None:
         headers = {"Retry-After": str(RETRY_AFTER_S)} if status == 503 else {}
         self._code = code
-        self._reply(status, _json(self._error_body(status, code)), headers)
+        self._reply(status, _json(self._error_body(status, code, message)), headers)
 
     def _reply(self, status: int, body: bytes, headers: dict | None = None) -> None:
         left = self._body_left
         # An early answer must not be followed by a close with request bytes still unread: the kernel then sends a
         # reset, and the client can lose the answer it was about to read.
-        if isinstance(left, int) and 0 < left <= self.server.max_body:
+        drained = isinstance(left, int) and left <= min(self.server.max_body, MAX_DRAIN)
+        if drained and left:
             self._drain(left)
         self._status = status
         self._write(status, body, headers)
-        if isinstance(left, str):
-            self._linger(self.server.max_body)
-        elif isinstance(left, int) and left > self.server.max_body:
-            self._linger(left)
+        if left is not None and not drained:
+            self._linger()
 
     def _drain(self, length: int) -> None:
         while length:
@@ -368,26 +480,29 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         self.wfile.flush()
 
-    def _linger(self, limit: int) -> None:
+    def _linger(self) -> None:
         sock = self.connection
         try:
             sock.shutdown(socket.SHUT_WR)
         except OSError:
             return
         deadline = time.monotonic() + LINGER_S
-        received = 0
-        while received < limit:
-            left = deadline - time.monotonic()
-            if left <= 0:
+        unread = MAX_DRAIN
+        while (left := deadline - time.monotonic()) > 0:
+            if not unread:
+                # Closing now would reset the connection, so the client gets the rest of the time to read the answer.
+                hangup = select.poll()
+                hangup.register(sock, select.POLLRDHUP)
+                hangup.poll(left * 1000)
                 return
             sock.settimeout(left)
             try:
-                chunk = sock.recv(CHUNK)
+                chunk = sock.recv(min(CHUNK, unread))
             except OSError:
                 return
             if not chunk:
                 return
-            received += len(chunk)
+            unread -= len(chunk)
 
 
 @dataclass(frozen=True)
@@ -395,6 +510,7 @@ class Settings:
     secret: str
     max_body: int
     memory_mb: int
+    work_dir: str
 
 
 class ConfigError(Exception):
@@ -417,7 +533,16 @@ def load_settings(env) -> Settings:
         secret=secret,
         max_body=_setting(env, "EXTRACTOR_MAX_BODY_BYTES", DEFAULT_MAX_BODY),
         memory_mb=_setting(env, "EXTRACTOR_TASK_MEMORY_MB", DEFAULT_TASK_MEMORY_MB),
+        work_dir=env.get("EXTRACTOR_WORK_DIR") or _default_work_dir(),
     )
+
+
+def _default_work_dir() -> str:
+    try:
+        return tempfile.gettempdir()
+    # gettempdir() tries a write, so a full /tmp ends here too; WorkFolder can still free it.
+    except FileNotFoundError:
+        return "/tmp"
 
 
 def _setting(env, name: str, default: int) -> int:
@@ -433,7 +558,8 @@ def main(*, host: str = HOST, port: int = PORT) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", stream=sys.stderr)
     try:
         settings = load_settings(os.environ)
-    except ConfigError as e:
+        folder = WorkFolder(settings.work_dir, settings.max_body)
+    except (ConfigError, WorkFolderError) as e:
         print(f"knotebook-extractor: {e}", file=sys.stderr)
         sys.exit(1)
     stopping = threading.Event()
@@ -443,16 +569,19 @@ def main(*, host: str = HOST, port: int = PORT) -> None:
     started = time.monotonic()
     pool = WorkerPool(memory_mb=settings.memory_mb)
     try:
-        server = make_server(host, port, secret=settings.secret, max_body=settings.max_body, pool=pool)
+        server = make_server(host, port, secret=settings.secret, folder=folder, pool=pool)
     except WorkerStartError:
         pool.close()
+        folder.close()
         print("knotebook-extractor: the worker process did not start", file=sys.stderr)
         sys.exit(1)
     except OSError as e:
         pool.close()
+        folder.close()
         print(f"knotebook-extractor: cannot listen on {host}:{port} ({e.strerror})", file=sys.stderr)
         sys.exit(1)
     threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
+    log.info("largest file %d bytes, work folder %s", folder.max_body, folder.path)
     log.info("listening on %s:%d (ready in %.1fs)", host, server.server_address[1], time.monotonic() - started)
     while not stopping.wait(1.0):
         pass

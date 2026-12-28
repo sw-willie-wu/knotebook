@@ -1,5 +1,6 @@
 import copy
 import io
+import os
 import struct
 import zipfile
 import zlib
@@ -265,6 +266,9 @@ def open_verified(path: str) -> io.BytesIO:
     """Libraries must read the archive from this stream only: every member in it has inflated to exactly its
     declared size within the limits, and no part a library may parse as XML declares a DTD, except SVG and
     HTML parts, which may carry a DOCTYPE with plain internal entities only."""
+    # Stored or deflated, an archive this large cannot stay within the total either, and it is read into memory whole.
+    if os.path.getsize(path) > contract.ZIP_MAX_UNCOMPRESSED:
+        raise _limits(f"the file is larger than {contract.ZIP_MAX_UNCOMPRESSED} bytes")
     with open(path, "rb") as f:
         data = _repair_name_case(f.read())
     stream = io.BytesIO(data)
