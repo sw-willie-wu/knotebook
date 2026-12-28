@@ -5,6 +5,7 @@ import type { ChatStatusDto, ChatWritingDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { chatKeys } from "@/api/ai-chat-status";
 import { SESSION_QUERY_KEY } from "@/auth/useSession";
+import { displayedLabel } from "@/test/ui-select";
 import { SettingsChatSection } from "./SettingsChatSection";
 
 const ME: UserDto = {
@@ -297,8 +298,8 @@ describe("SettingsChatSection: how AI writes notes", () => {
     answers.status = () => json(withWriting({ mode: "custom" }));
     setup();
     await radio("Custom");
-    expect(screen.getByRole("combobox", { name: "New notes in My notes" })).toHaveTextContent("Automatic");
-    expect(groupChoice()).toHaveTextContent("Ask");
+    expect(displayedLabel(screen.getByRole("combobox", { name: "New notes in My notes" }))).toBe("Automatic");
+    expect(displayedLabel(groupChoice())).toBe("Ask");
     expect(caution()).toBeNull();
     expect(locked()).toBeNull();
   });
@@ -307,7 +308,7 @@ describe("SettingsChatSection: how AI writes notes", () => {
     answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto" }));
     setup();
     await radio("Custom");
-    expect(groupChoice()).toHaveTextContent("Automatic");
+    expect(displayedLabel(groupChoice())).toBe("Automatic");
     expect(caution()).toBeInTheDocument();
   });
 
@@ -319,7 +320,7 @@ describe("SettingsChatSection: how AI writes notes", () => {
     fireEvent.click(groupChoice());
     fireEvent.click(await screen.findByRole("option", { name: "Automatic" }));
     await waitFor(() => expect(saves).toEqual([{ url: "/api/ai/chat/preferences", method: "PATCH", body: { new_group_note: "auto" } }]));
-    await waitFor(() => expect(groupChoice()).toHaveTextContent("Automatic"));
+    await waitFor(() => expect(displayedLabel(groupChoice())).toBe("Automatic"));
   });
 
   it("while a custom value is saved both choices stay usable and the focus stays", async () => {
@@ -330,10 +331,149 @@ describe("SettingsChatSection: how AI writes notes", () => {
     fireEvent.click(groupChoice());
     fireEvent.click(await screen.findByRole("option", { name: "Automatic" }));
     await waitFor(() => expect(saves).toHaveLength(1));
-    expect(groupChoice()).toHaveTextContent("Automatic");
+    expect(displayedLabel(groupChoice())).toBe("Automatic");
     expect(groupChoice()).toBeEnabled();
     expect(groupChoice()).toHaveFocus();
     expect(screen.getByRole("combobox", { name: "New notes in My notes" })).toBeEnabled();
+  });
+
+  describe("several changes before the first is saved", () => {
+    const ownChoice = () => screen.getByRole("combobox", { name: "New notes in My notes" });
+    const boom = () => json({ error: { code: "internal", message: "boom" } }, 500);
+    const choose = async (box: HTMLElement, name: string) => {
+      fireEvent.click(box);
+      fireEvent.click(await screen.findByRole("option", { name }));
+      await waitFor(() => expect(displayedLabel(box)).toBe(name));
+    };
+    let finish: Array<(ok: boolean) => Promise<void>>;
+    let queryClient: QueryClient;
+
+    beforeEach(async () => {
+      let stored: ChatWritingDto = { ...WRITING, mode: "custom", newOwnNote: "auto", newGroupNote: "auto" };
+      finish = [];
+      answers.status = () => json({ ...ON, writing: stored });
+      answers.saveWriting = (body) =>
+        new Promise((resolve) => {
+          finish.push((ok) =>
+            act(async () => {
+              if (!ok) return resolve(boom());
+              const own = body.new_own_note as ChatWritingDto["newOwnNote"] | undefined;
+              const group = body.new_group_note as ChatWritingDto["newGroupNote"] | undefined;
+              stored = { ...stored, newOwnNote: own ?? stored.newOwnNote, newGroupNote: group ?? stored.newGroupNote };
+              resolve(json({ referencesOnlyByDefault: false, writing: stored }));
+            }),
+          );
+        });
+      queryClient = setup();
+      await radio("Custom");
+    });
+    const settled = () => waitFor(() => expect(queryClient.isMutating()).toBe(0));
+
+    it("two fields: both show at once and are sent, one after the other", async () => {
+      await choose(ownChoice(), "Ask");
+      await choose(groupChoice(), "Ask");
+      expect(displayedLabel(ownChoice())).toBe("Ask");
+      expect(saves.map((s) => s.body)).toEqual([{ new_own_note: "ask" }]);
+      await finish[0]!(true);
+      await waitFor(() => expect(saves.map((s) => s.body)).toEqual([{ new_own_note: "ask" }, { new_group_note: "ask" }]));
+      expect(displayedLabel(ownChoice())).toBe("Ask");
+      expect(displayedLabel(groupChoice())).toBe("Ask");
+      await finish[1]!(true);
+      await settled();
+      expect(cached(queryClient)?.writing).toMatchObject({ newOwnNote: "ask", newGroupNote: "ask" });
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("the first fails: its field goes back with an error, which the second's save doesn't clear; the next try does", async () => {
+      await choose(groupChoice(), "Ask");
+      await choose(ownChoice(), "Ask");
+      await finish[0]!(false);
+      expect(await screen.findByRole("alert")).toHaveTextContent(FAILED);
+      expect(displayedLabel(groupChoice())).toBe("Automatic");
+      expect(displayedLabel(ownChoice())).toBe("Ask");
+      await waitFor(() => expect(finish).toHaveLength(2));
+      await finish[1]!(true);
+      await settled();
+      expect(displayedLabel(ownChoice())).toBe("Ask");
+      expect(displayedLabel(groupChoice())).toBe("Automatic");
+      expect(screen.getByRole("alert")).toHaveTextContent(FAILED);
+
+      await choose(groupChoice(), "Ask");
+      expect(screen.queryByRole("alert")).toBeNull();
+      await waitFor(() => expect(finish).toHaveLength(3));
+      await finish[2]!(true);
+      await settled();
+      expect(displayedLabel(groupChoice())).toBe("Ask");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it.each([
+      ["works", true],
+      ["fails", false],
+    ])("the same field twice: the last one wins, also when the first %s", async (_name, ok) => {
+      await choose(groupChoice(), "Ask");
+      await choose(groupChoice(), "Automatic");
+      await choose(groupChoice(), "Ask");
+      for (const [i, works] of [ok, true, true].entries()) {
+        await waitFor(() => expect(finish).toHaveLength(i + 1));
+        await finish[i]!(works);
+        expect(displayedLabel(groupChoice())).toBe("Ask");
+        expect(screen.queryByRole("alert")).toBeNull();
+      }
+      await settled();
+      expect(saves.map((s) => s.body)).toEqual([{ new_group_note: "ask" }, { new_group_note: "auto" }, { new_group_note: "ask" }]);
+      expect(cached(queryClient)?.writing?.newGroupNote).toBe("ask");
+      expect(displayedLabel(groupChoice())).toBe("Ask");
+    });
+
+    it("the same field twice and the last one fails: what the first saved is shown, with an error", async () => {
+      await choose(groupChoice(), "Ask");
+      await choose(groupChoice(), "Automatic");
+      await finish[0]!(true);
+      await waitFor(() => expect(finish).toHaveLength(2));
+      await finish[1]!(false);
+      expect(await screen.findByRole("alert")).toHaveTextContent(FAILED);
+      expect(displayedLabel(groupChoice())).toBe("Ask");
+    });
+
+    it("a second field that fails too is a new alert, so it is read out; a later save leaves the alert alone", async () => {
+      await choose(groupChoice(), "Ask");
+      await finish[0]!(false);
+      const first = await screen.findByRole("alert");
+      await choose(ownChoice(), "Ask");
+      expect(screen.getByRole("alert")).toBe(first);
+      await waitFor(() => expect(finish).toHaveLength(2));
+      await finish[1]!(false);
+      await settled();
+      expect(displayedLabel(ownChoice())).toBe("Automatic");
+      const second = screen.getByRole("alert");
+      expect(second).not.toBe(first);
+      await choose(ownChoice(), "Ask");
+      await waitFor(() => expect(finish).toHaveLength(3));
+      await finish[2]!(true);
+      await settled();
+      expect(screen.getByRole("alert")).toBe(second);
+    });
+
+    it("the answer to a save gets lost: the choice shows what the server stored", async () => {
+      answers.saveWriting = () => {
+        answers.status = () => json({ ...ON, writing: { ...WRITING, mode: "custom", newOwnNote: "auto", newGroupNote: "ask" } });
+        return Promise.reject(new TypeError("Failed to fetch"));
+      };
+      await choose(groupChoice(), "Ask");
+      expect(await screen.findByRole("alert")).toHaveTextContent(FAILED);
+      await waitFor(() => expect(cached(queryClient)?.writing?.newGroupNote).toBe("ask"));
+      expect(displayedLabel(groupChoice())).toBe("Ask");
+    });
+
+    it("a waiting save isn't sent once someone else signed in", async () => {
+      await choose(groupChoice(), "Ask");
+      await choose(ownChoice(), "Ask");
+      act(() => void queryClient.setQueryData(SESSION_QUERY_KEY, { ...ME, id: "u-bob" }));
+      await finish[0]!(true);
+      await settled();
+      expect(saves.map((s) => s.body)).toEqual([{ new_group_note: "ask" }]);
+    });
   });
 
   it("site switch off: the group choice is shown as Ask, disabled, with the reason, and the stored choice is not sent", async () => {
@@ -341,7 +481,7 @@ describe("SettingsChatSection: how AI writes notes", () => {
     setup();
     await radio("Custom");
     expect(groupChoice()).toBeDisabled();
-    expect(groupChoice()).toHaveTextContent("Ask");
+    expect(displayedLabel(groupChoice())).toBe("Ask");
     expect(locked()).toBeInTheDocument();
     expect(caution()).toBeNull();
     expect(screen.getByRole("combobox", { name: "New notes in My notes" })).toBeEnabled();
