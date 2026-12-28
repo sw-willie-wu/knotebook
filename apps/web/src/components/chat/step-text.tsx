@@ -31,6 +31,7 @@ const FAILED_KEYS: Record<ChatFailedReason, string> = {
   internal: "chat.step.failed.internal",
   invalid_arguments: "chat.step.failed.request",
   unknown_tool: "chat.step.failed.request",
+  out_of_scope: "chat.step.failed.out_of_scope",
 };
 
 const UNREADABLE_KEYS: Record<"pending" | "unsupported" | "failed", string> = {
@@ -101,6 +102,9 @@ export function stepSentence(display: ChatToolDisplay, t: TFunction): ReactNode 
       if (display.noteId === null) return withValues(t("chat.step.conversationFile", { fileName: slot(0) }), [display.fileName]);
       return withValues(t("chat.step.referenceFile", { title: slot(0), fileName: slot(1) }), [noteTitle(display.title ?? "", t), display.fileName]);
     }
+    // Said by the fixed line on the answer.
+    case "no_references":
+      return null;
     case "failed":
       return has(FAILED_KEYS, display.reason) ? t(FAILED_KEYS[display.reason]) : null;
     default:

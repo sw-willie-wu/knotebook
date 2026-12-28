@@ -16,6 +16,7 @@ import { createTransferAuth } from "../auth/transfer-auth.js";
 import type { Db } from "../db/index.js";
 import { isRetryableTxError } from "../db/pg-errors.js";
 import type { ExtractionService } from "../extraction/sweep.js";
+import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import { drainWithCap } from "../http/drain.js";
 import { sendError } from "../http/errors.js";
@@ -59,6 +60,7 @@ export interface SpaceItemsRouteDeps {
   limiters: { contentRead: FixedWindowLimiter; edit: FixedWindowLimiter; upload: FixedWindowLimiter; bearerMiss: FixedWindowLimiter; tokenRead: FixedWindowLimiter };
   groupTestHook?: GroupTestHook;
   extraction?: Pick<ExtractionService, "kick">;
+  fileTextStates: FileTextStates;
 }
 
 const PAGE_SIZE_DEFAULT = 50;
@@ -155,12 +157,13 @@ export function spaceItemsRoutes(deps: SpaceItemsRouteDeps) {
         }
         if (!allowRead(request, reply)) return reply;
         try {
-          return reply.send(await listSpaceItems(deps.db, request.user!.id, space, {
+          const page = await listSpaceItems(deps.db, request.user!.id, space, {
             ...filters,
             sort: sort ?? "created",
             limit: limit ?? PAGE_SIZE_DEFAULT,
             referencedBy: referencedBy?.toLowerCase(),
-          }));
+          });
+          return reply.send({ ...page, items: await withTextStates(deps.fileTextStates, page.items) });
         } catch (err) {
           if (err instanceof InvalidCursorError) return sendError(reply, 400, "invalid_body", INVALID_CURSOR_MESSAGE);
           throw err;

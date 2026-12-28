@@ -12,13 +12,14 @@ import { ONE_FILE_MESSAGE, readNoteAttachment } from "../../mcp/tools/read-note-
 import { readNoteOutline } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSection } from "../../mcp/tools/read-note-section.js";
 import { searchNotes } from "../../mcp/tools/search-notes.js";
+import type { NotesWithin } from "../../notes/search-sql.js";
 import type { ChatToolBudget, ChatToolExecutor, ChatToolOutcome } from "./loop.js";
 import { readConversationFile } from "./read-conversation-file.js";
 import { failedReasonFor, normalizeSectionArgs, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
-import { refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
+import { chatToolNames, inScope, type ChatScope } from "./scope.js";
+import { OUT_OF_SCOPE_MESSAGE, refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
 import {
   argumentsErrorMessage,
-  CHAT_TOOL_NAMES,
   chatToolSchemas,
   ignoredArguments,
   projectAttachment,
@@ -34,24 +35,27 @@ import {
 type OnePageTool = Exclude<ChatToolName, "read_note_section">;
 type Args = Record<string, unknown>;
 
-const CALL = {
+const CALL: Record<OnePageTool, (args: never, ctx: McpToolCtx, within?: NotesWithin) => Promise<CallToolResult>> = {
   search_notes: searchNotes,
   list_notes: listNotes,
   read_note_outline: readNoteOutline,
   list_note_references: listNoteReferencesTool,
   read_note_attachment: readNoteAttachment,
-} satisfies Record<OnePageTool, (args: never, ctx: McpToolCtx) => Promise<CallToolResult>>;
+};
 const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, read_note_outline: projectOutline, list_note_references: projectReferences, read_note_attachment: projectAttachment } satisfies Record<OnePageTool, (s: never, args: never, max: number, ignored: readonly string[]) => ProjectedResult>;
 
-/** `conversationId` must be a conversation of `ctx.userId`, checked by the caller: reading a file of its references doesn't compare user_id. */
-export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string }
+/**
+ * `conversationId` must be a conversation of `ctx.userId`, checked by the caller: reading a file of its references doesn't compare user_id.
+ * `scope` null means all notes; required, so a caller can't leave the limit out by accident.
+ */
+export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null }
 
 const failed = (reason: ChatFailedReason): ChatToolDisplay => ({ kind: "failed", reason });
 const refused = (code: ChatFailedReason, message: string): ChatToolOutcome => ({ kind: "refused", content: refusalContent(code, message), display: failed(code) });
 
 export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
   const schemas = chatToolSchemas(o.limits);
-  const names = new Set<string>(CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment" || o.hasExtractor));
+  const names = new Set<string>(chatToolNames(o));
   return {
     has: name => names.has(name),
     async run(name, args, budget, signal) {
@@ -70,6 +74,8 @@ export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
       const ignored = ignoredArguments(schema, normalized.args);
       let sectionReads = 0;
       try {
+        // Enforces the limit whatever the model was told; search and list pass here and get the ids to stay within from withinOf. Before any tool function, so a refusal costs no read.
+        if (o.scope !== null && !(await inScope(o.ctx.db, tool, parsed.data as Args, o.scope))) return refused("out_of_scope", OUT_OF_SCOPE_MESSAGE);
         if (tool === "read_note_section") return await readSectionsCall(o.ctx, parsed.data as ReadSectionsArgs, budget, o.limits.listChars, ignored, signal, () => (sectionReads += 1));
         return await onePageCall(o, tool, fillLimit(tool, parsed.data as Args, o.limits), budget, ignored, signal);
       } catch (err) {
@@ -89,6 +95,8 @@ function fillLimit(tool: OnePageTool, data: Args, l: ChatToolLimits): Args {
   return data;
 }
 
+const withinOf = (scope: ChatScope | null): NotesWithin | undefined => (scope === null ? undefined : { noteIds: [...scope.noteIds], itemIds: [...scope.itemIds] });
+
 const listMax = (tool: OnePageTool, chars: number, listChars: number) => (tool === "read_note_attachment" ? chars : Math.min(listChars, chars));
 
 async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal): Promise<ChatToolOutcome> {
@@ -96,7 +104,7 @@ async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args,
   // Each call goes through the MCP tool function, or readConversationFile for a file of the conversation's references; both authorize as ctx.userId themselves, and nothing is cached between calls.
   const result = tool === "read_note_attachment" && filled.note_id === undefined
     ? await readConversationFile(o.ctx, o.conversationId, filled as { space_item_id: string })
-    : await CALL[tool](filled as never, o.ctx);
+    : await CALL[tool](filled as never, o.ctx, withinOf(o.scope));
   if (result.isError) return refusedFromToolError(o.ctx, filled, result, signal);
   const structured = result.structuredContent as Args;
   const projected = PROJECT[tool](structured as never, filled as never, listMax(tool, budget.chars, o.limits.listChars), ignored);

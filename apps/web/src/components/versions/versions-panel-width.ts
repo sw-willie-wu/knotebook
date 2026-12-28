@@ -23,6 +23,8 @@ export const VERSIONS_PANEL_PLACEMENT =
 export const VERSIONS_PANEL_PLACEMENT_DOCKED = "relative z-30 w-[var(--versions-panel-width)]";
 export const FLOATING_PANEL_PREVIEW_MARGIN = "max-xl:mr-[min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))]";
 export const CORNER_STACK_BESIDE_PANEL = "max-xl:right-[calc(min(var(--versions-panel-width),calc(100%_-_3rem_-_36px))_+_18px)]";
+/** For a row at the card's bottom while the panel floats: it ends before the corner stack beside the panel (18px + 3rem), but keeps 13rem when a wide panel leaves less. */
+export const FLOATING_PANEL_BOTTOM_ROW = "pr-[min(calc(var(--versions-panel-width)_+_3rem_+_18px),calc(100%_-_13rem))]";
 
 /** Placement classes for the panel (and its error frame) under the current placement mode. */
 export function useVersionsPanelPlacement(): string {

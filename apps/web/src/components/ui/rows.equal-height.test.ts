@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { BACKLINKS_SCROLL_ROW, SIDEBAR_ROW_HEIGHT } from "./rows";
+import { ABOVE_BACKLINKS_ROW, BACKLINKS_SCROLL_ROW, SIDEBAR_ROW_HEIGHT } from "./rows";
 
 /**
  * Equal-height guard (source structure level) for the sidebar account row and the body card's backlinks row (same pattern as
@@ -46,6 +46,11 @@ function stripComments(source: string): string {
 describe("sidebar account row and backlinks row have equal height", () => {
   it("the SIDEBAR_ROW_HEIGHT constant literal is fixed", () => {
     expect(SIDEBAR_ROW_HEIGHT).toBe(ROW_HEIGHT_LITERAL);
+  });
+
+  it("ABOVE_BACKLINKS_ROW is the row height plus its container's py-2 and border-t", () => {
+    expect(ABOVE_BACKLINKS_ROW).toBe(`bottom-[calc(${Number(SIDEBAR_ROW_HEIGHT.replace("h-", "")) / 4}rem_+_1rem_+_1px)]`);
+    expect(readSource("src/components/BacklinksSection.tsx")).toContain('className="shrink-0 border-t border-border py-2 text-sm"');
   });
 
   it("BACKLINKS_SCROLL_ROW literal is fixed, and the container height = row height + scrollbar height", () => {

@@ -52,9 +52,9 @@ function Harness() {
 function setup(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const holder = createChatHolder(USER);
-  queryClient.setQueryData(chatKeys.conversation(USER, C1), { id: C1, title: "First", messages: [] });
+  queryClient.setQueryData(chatKeys.conversation(USER, C1), { id: C1, title: "First", referencesOnly: false, messages: [] });
   queryClient.setQueryData(chatKeys.references(USER, C1), []);
-  queryClient.setQueryData(chatKeys.conversation(USER, C2), { id: C2, title: "Second", messages: [] });
+  queryClient.setQueryData(chatKeys.conversation(USER, C2), { id: C2, title: "Second", referencesOnly: false, messages: [] });
   render(
     <QueryClientProvider client={queryClient}>
       <ChatHolderContext.Provider value={holder}>

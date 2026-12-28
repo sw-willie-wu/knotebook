@@ -9,7 +9,7 @@ import { vid, vtarget } from "@/test/version-fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { ThemeProvider } from "@/theme";
 import { CORNER_STACK_RIGHT_INSET_PX, CORNER_STACK_SIZE_PX } from "./corner-stack-geometry";
-import { CORNER_STACK_BESIDE_PANEL, FLOATING_PANEL_PREVIEW_MARGIN, VERSIONS_PANEL_PLACEMENT } from "./versions/versions-panel-width";
+import { CORNER_STACK_BESIDE_PANEL, FLOATING_PANEL_BOTTOM_ROW, FLOATING_PANEL_PREVIEW_MARGIN, VERSIONS_PANEL_PLACEMENT } from "./versions/versions-panel-width";
 import { CORNER_STACK_COLLAPSED_STORAGE_KEY, __resetCornerStackForTests } from "./corner-stack-state";
 import { NoteEditor } from "./NoteEditor";
 
@@ -199,6 +199,8 @@ describe("NoteEditor versions panel: floating and fixed", () => {
     expect(VERSIONS_PANEL_PLACEMENT.split(" ")).toContain(`w-[${cap}]`);
     expect(FLOATING_PANEL_PREVIEW_MARGIN).toBe(`max-xl:mr-[${cap}]`);
     expect(CORNER_STACK_BESIDE_PANEL).toBe(`max-xl:right-[calc(${cap}_+_18px)]`);
+    // The row ends where the stack begins: past the panel, the 18px gap and the bubble.
+    expect(FLOATING_PANEL_BOTTOM_ROW).toBe("pr-[min(calc(var(--versions-panel-width)_+_3rem_+_18px),calc(100%_-_13rem))]");
     // 3rem is the bubble's `w-12`; the two 18px are its inset from the card's left edge and its gap to the panel.
     expect(CORNER_STACK_SIZE_PX).toBe(48);
     expect(CORNER_STACK_RIGHT_INSET_PX).toBe(18);

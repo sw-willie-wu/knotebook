@@ -535,6 +535,58 @@ describe("PhoneAskBar: the raised question box", () => {
     expect(JSON.stringify(posts("/api/ai/chat/questions")[0]!.body)).toContain("What did we decide on the budget?");
   });
 
+  it("references only as the default: the raised box has the switch beside + and the line, pressing it keeps the keyboard, and Send passes the choice", async () => {
+    await renderBar({ status: { ...ON, referencesOnlyByDefault: true } });
+    await chunkSettled();
+    await raise();
+    const scope = () => screen.getByRole("button", { name: /^Looking in/ });
+    expect(plus().nextElementSibling).toBe(scope());
+    expect(screen.getByRole("status")).toHaveTextContent("The new conversation looks only in its references.");
+    expect(field()).toHaveFocus();
+    // Not cancelled, the browser's default for this moves the focus to the button.
+    expect(fireEvent.pointerDown(scope())).toBe(false);
+    fireEvent.click(scope());
+    expect(field()).toHaveFocus();
+    expect(scope()).toHaveAccessibleName("Looking in: All notes");
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.change(field(), { target: { value: "Q" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(posts("/api/ai/chat/conversations").map((c) => c.body)).toEqual([{ references_only: false }]));
+    await waitFor(() => expect(posts("/api/ai/chat/questions")).toHaveLength(1));
+  });
+
+  it("references only as the default: while a file uploads and the conversation starts, the switch is disabled and the line says what is happening", async () => {
+    let finish!: () => void;
+    uploadLibraryFile.mockImplementation(() => new Promise((resolve) => (finish = () => resolve({ item: { id: "item-file" } }))));
+    await renderBar({ status: { ...ON, referencesOnlyByDefault: true } });
+    await chunkSettled();
+    await raise();
+    const scope = () => screen.getByRole("button", { name: "Looking in: References only" });
+    expect(scope()).toBeEnabled();
+    fireEvent.change(screen.getByTestId("composer-file-input"), { target: { files: [new File(["x"], "a.pdf", { type: "application/pdf" })] } });
+    await waitFor(() => expect(uploadLibraryFile).toHaveBeenCalled());
+    expect(scope()).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("A new conversation opens when the upload finishes. What you typed stays.");
+    let created!: () => void;
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/ai/chat/conversations" ? new Promise<Response>((resolve) => (created = () => void real(input, init).then(resolve))) : real(input, init),
+    );
+    await act(async () => finish());
+    await waitFor(() => expect(created).toBeDefined());
+    expect(scope()).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Starting a new conversation…");
+    await act(async () => created());
+  });
+
+  it("default off: the raised box has no switch and no line", async () => {
+    await renderBar();
+    await chunkSettled();
+    await raise();
+    expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("below the answering limit, a second Send runs alongside the question still being answered, in a conversation of its own (#738)", async () => {
     createdIds = [CID, CID2];
     await renderBar();

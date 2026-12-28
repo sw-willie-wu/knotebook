@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import type { FileTextStateDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { fileTextSentence } from "@/components/file-text/file-text-copy";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { loadFilePreview } from "./file-preview-chunk";
 import { FilePreviewLayer } from "./FilePreviewLayer";
@@ -154,10 +156,25 @@ describe("which clicks open the preview", () => {
   });
 });
 
+describe("divider lines", () => {
+  it("the title row, the state line and the notice name the border colour: without one the line takes the text colour", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
+    const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const container = document.createElement("div");
+    const block = fileBlock("data.csv", `/api/uploads/${id}`);
+    container.append(block);
+    document.body.append(container);
+    render(<FilePreviewLayer container={container} textStates={new Map([[id, { state: "pending" }]])} />);
+    click(block.querySelector("a")!);
+    await screen.findByText(i18n.t("filePreview.error"));
+    for (const row of ["header", "text-state", "notice"]) expect(document.querySelector(`[data-file-preview-${row}]`), row).toHaveClass("border-b", "border-border");
+  });
+});
+
 describe("mount points", () => {
   // DiffEditor and the trash preview have behavioural tests (VersionPreview.test.tsx, TrashPreviewEditor.test.tsx); the note and public pages render too much to mount here.
   it.each([
-    ["src/components/NoteEditor.tsx", "<FilePreviewLayer container={columnEl} pendingFor={synced ? noteId : undefined} />"],
+    ["src/components/NoteEditor.tsx", "<NoteFileLayer editor={editor} noteId={noteId} container={columnEl} pendingFor={synced ? noteId : undefined} />"],
     ["src/pages/PublicNotePage.tsx", "<FilePreviewLayer container={columnEl} />"],
     ["src/components/versions/VersionPreview.tsx", "<FilePreviewLayer container={box} />"],
     ["src/components/TrashPreviewEditor.tsx", "<FilePreviewLayer container={box} />"],
@@ -166,11 +183,12 @@ describe("mount points", () => {
   });
 
   it("only the note editor's layer and the references content take a waiting search target, and only the references content takes library files", () => {
-    const users = ["src/components/NoteEditor.tsx", "src/pages/PublicNotePage.tsx", "src/components/versions/VersionPreview.tsx", "src/components/TrashPreviewEditor.tsx", "src/components/references/ReferencesContent.tsx"];
+    const users = ["src/components/file-text/NoteFileLayer.tsx", "src/pages/PublicNotePage.tsx", "src/components/versions/VersionPreview.tsx", "src/components/TrashPreviewEditor.tsx", "src/components/references/ReferencesContent.tsx"];
     const source = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
     const taking = users.filter((path) => /<FilePreviewLayer[^>]*\bpendingFor=/.test(source(path)));
-    expect(taking).toEqual(["src/components/NoteEditor.tsx", "src/components/references/ReferencesContent.tsx"]);
+    expect(taking).toEqual(["src/components/file-text/NoteFileLayer.tsx", "src/components/references/ReferencesContent.tsx"]);
     expect(users.filter((path) => /<FilePreviewLayer[^>]*\bpendingWhich="item"/.test(source(path)))).toEqual(["src/components/references/ReferencesContent.tsx"]);
+    expect(users.filter((path) => /<FilePreviewLayer[^>]*\btextStates=/.test(source(path)))).toEqual(taking);
   });
 });
 
@@ -411,5 +429,50 @@ describe("the modal", () => {
     // Its own lock released, the outer one kept; focus back on the link inside the outer dialog.
     await waitFor(() => expect(document.body).toHaveAttribute("data-scroll-locked", "1"));
     await waitFor(() => expect(link).toHaveFocus());
+  });
+});
+
+describe("whether the text can be searched", () => {
+  const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const strip = () => document.querySelector("[data-file-preview-text-state]");
+
+  async function open(states?: Record<string, FileTextStateDto>, href = `/api/uploads/${ID}`) {
+    textResponse("alpha,1");
+    const container = document.createElement("div");
+    const block = fileBlock("data.csv", href);
+    container.append(block);
+    document.body.append(container);
+    const layer = (next?: Record<string, FileTextStateDto>) => <FilePreviewLayer container={container} textStates={next && new Map(Object.entries(next))} />;
+    const { rerender } = render(layer(states));
+    click(block.querySelector("a")!);
+    await screen.findByRole("dialog", { name: "data.csv" });
+    return { show: (next?: Record<string, FileTextStateDto>) => rerender(layer(next)) };
+  }
+
+  it.each([
+    [{ state: "pending" }, "loader-circle"],
+    [{ state: "failed", reason: "encrypted" }, "circle-alert"],
+    [{ state: "partial", reason: "length", readPages: 1, pageCount: null, unrecognizedPages: 0 }, "circle-alert"],
+  ] as Array<[FileTextStateDto, string]>)("%j: a line under the title says it", async (state, icon) => {
+    await open({ [ID]: state });
+    expect(strip()).toHaveTextContent(fileTextSentence(i18n.t, state)!);
+    expect(strip()!.querySelector(`[data-icon="${icon}"]`)).not.toBeNull();
+    expect(strip()!.previousElementSibling).toHaveAttribute("data-file-preview-header");
+  });
+
+  it("follows the state while the file is open, and goes when the text has been read", async () => {
+    const { show } = await open({ [ID]: { state: "pending" } }, `/api/space-items/${ID}/file?note=n1`);
+    expect(strip()).not.toBeNull();
+    show({ [ID]: { state: "failed", reason: "unreadable" } });
+    expect(strip()).toHaveTextContent(i18n.t("fileText.failed.unreadable"));
+    show({ [ID]: { state: "done" } });
+    expect(strip()).toBeNull();
+  });
+
+  it("no line without states, or for a file that has none", async () => {
+    const { show } = await open();
+    expect(strip()).toBeNull();
+    show({ "11111111-1111-4111-8111-111111111111": { state: "pending" } });
+    expect(strip()).toBeNull();
   });
 });

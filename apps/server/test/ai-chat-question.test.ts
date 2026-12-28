@@ -336,6 +336,7 @@ describe("a question", () => {
     expect(read).toEqual({
       id: conv,
       title: "What is in my notes?",
+      referencesOnly: false,
       messages: [
         { id: user.id, role: "user", text: "What is in my notes?", status: "complete", createdAt: user.createdAt.toISOString(), sources: [], unavailableSources: 0 },
         { id: answer.id, role: "assistant", text: "<img src=x onerror=1> **b** z", status: "complete", createdAt: answer.createdAt.toISOString(), sources: [], unavailableSources: 0 },

@@ -84,7 +84,7 @@ async function scene(opts: { contentReadLimit?: number; extractor?: boolean } = 
   const [blank] = await ctx.db.insert(aiConversations).values({ userId: asker.id }).returning({ id: aiConversations.id });
   const as = (u: SeededUser, conversationId = blank!.id) => {
     const mcp = buildMcpToolCtx(ctx.app, deps, publicUrlIssuer(config.publicUrl), { log: ctx.app.log, userId: u.id, userHandle: u.handle, tokenId: null, authKind: "session", tokenScope: null });
-    const exec = createChatToolExecutor({ ctx: mcp, limits: LIMITS, hasExtractor: opts.extractor === true, conversationId });
+    const exec = createChatToolExecutor({ ctx: mcp, limits: LIMITS, hasExtractor: opts.extractor === true, conversationId, scope: null });
     const run = (name: string, args: unknown, signal: AbortSignal = new AbortController().signal) => exec.run(name, args, BUDGET, signal);
     return { mcp, exec, run };
   };
@@ -550,7 +550,7 @@ describe("a tool that throws", () => {
       },
     });
     const warn = vi.fn();
-    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false, conversationId: randomUUID() });
+    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false, conversationId: randomUUID(), scope: null });
     const out = await exec.run("read_note_section", { note_id: n.id, section_ids: SECTION_IDS }, BUDGET, new AbortController().signal);
     expect(out).toEqual({ kind: "refused", content: refusalContent("internal", INTERNAL_MESSAGE), display: failed("internal"), calls: 3 });
     expect(s.readsBy(s.asker.id)).toBe(3);

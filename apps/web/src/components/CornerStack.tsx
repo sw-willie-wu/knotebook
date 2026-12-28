@@ -92,7 +92,7 @@ export function useCornerStackBubbles(fit?: CornerStackFit): {
  * Pinned to the scroll area bottom (zero-height anchor), not the window corner. Hidden below 640 (reads the same `useIsPhone()` as the ⋮ versions and comments items, so each width has exactly one entry). 18px above the scroll area bottom and 18px left of the scrollbar gutter (the scroll area reserves one from 640 up, `scrollbar-gutter: stable`). Does not fade on scroll.
  * Stays while a panel is open, so the bubbles also switch between the panels; from 640 to 1279 the panel floats over this corner, so the stack moves to its left.
  */
-export function CornerStack({ scrollRef, fit }: { scrollRef?: RefObject<HTMLElement | null>; fit?: CornerStackFit }) {
+export function CornerStack({ scrollRef, fit, toggleLabel }: { scrollRef?: RefObject<HTMLElement | null>; fit?: CornerStackFit; toggleLabel?: string }) {
   const { t } = useTranslation();
   const versions = useVersions();
   const comments = useComments();
@@ -119,7 +119,8 @@ export function CornerStack({ scrollRef, fit }: { scrollRef?: RefObject<HTMLElem
   const show = bubbles.count > 0;
   const groupId = useId();
   const unread = useCommentUnreadCount(comments.noteId, bubbles.comments).data?.count ?? 0;
-  const referenceCount = useNoteReferences(references.noteId, bubbles.references).data?.references.length ?? 0;
+  const noteReferenceCount = useNoteReferences(references.noteId, bubbles.references).data?.references.length ?? 0;
+  const referenceCount = references.count ?? noteReferenceCount;
   // The gutter width is measured because Firefox thin scrollbars are narrower than `--scrollbar-size`; falls back to it when unmeasurable (jsdom, hidden).
   const [gutter, setGutter] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -153,7 +154,7 @@ export function CornerStack({ scrollRef, fit }: { scrollRef?: RefObject<HTMLElem
           size="icon"
           ref={toggleRef}
           data-testid="corner-toggle"
-          aria-label={dot ? t("note.cornerToggleUnread") : t("note.cornerToggle")}
+          aria-label={dot ? t("note.cornerToggleUnread") : (toggleLabel ?? t("note.cornerToggle"))}
           aria-expanded={expanded}
           aria-controls={expanded ? groupId : undefined}
           onClick={toggle}

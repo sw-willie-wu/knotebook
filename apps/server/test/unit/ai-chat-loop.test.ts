@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { runChatLoop, type ChatLoopInput, type ChatLoopLimits, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
-import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
+import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, CLOSING_WITHOUT_REFERENCES, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
 import { c, callReply, CLOSING_ADDED, emptyReply, recordedStrings, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
 
@@ -79,6 +79,19 @@ describe("runChatLoop: steps and the closing step", () => {
     expect(closingCount(requests[2]!)).toBe(1);
     expect(requests.slice(0, 2).every(b => closingCount(b) === 0)).toBe(true);
     expect(result).toMatchObject({ status: "complete", answer: "Done." });
+  });
+
+  it("without tools: a call made anyway is unknown_tool and never reaches the executor; after two empty steps the given closing message is sent instead of CLOSING_MESSAGE", async () => {
+    const exec = executor();
+    const { result, requests, events } = await loop((_b, n) => (n === 1 ? callReply("search_notes", { query: "a" }) : n <= 3 ? emptyReply() : textReply("From memory.")), { tools: [], executor: exec, limits: { ...LIMITS, maxSteps: 8 }, closingMessage: CLOSING_WITHOUT_REFERENCES });
+    expect(exec.run).not.toHaveBeenCalled();
+    expect(events[0]).toEqual({ type: "tool", step: 1, display: { kind: "failed", reason: "unknown_tool" } });
+    expect(requests).toHaveLength(4);
+    for (const r of requests) expect("tools" in r).toBe(false);
+    expect(requests.slice(0, 3).some(r => lastMessage(r)!.content === CLOSING_WITHOUT_REFERENCES)).toBe(false);
+    expect(lastMessage(requests[3]!)).toEqual({ role: "user", content: CLOSING_WITHOUT_REFERENCES });
+    expect(closingCount(requests[3]!)).toBe(0);
+    expect(result).toMatchObject({ status: "complete", answer: "From memory." });
   });
 
   it("a cap of 100 steps gives 99 tool steps and then the closing step", async () => {

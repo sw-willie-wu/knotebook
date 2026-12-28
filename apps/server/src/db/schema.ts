@@ -59,6 +59,8 @@ export const users = pgTable("users", {
   avatarAuto: boolean("avatar_auto").notNull().default(true),
   // Account-level opt-in for browser pushes of notifications that carry an agent label.
   pushAgentNotifications: boolean("push_agent_notifications").notNull().default(false),
+  // Only the starting value of a new conversation; conversations that exist keep their own ai_conversations.references_only.
+  chatReferencesOnly: boolean("chat_references_only").notNull().default(false),
 }, t => [
   uniqueIndex("users_oidc_idx").on(t.oidcIssuer, t.oidcSub),
   // Deliberately not unique: OIDC's `oidc_conflict` detection relies on case-variant duplicates being possible
@@ -927,6 +929,7 @@ export const aiConversations = pgTable("ai_conversations", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   unread: boolean("unread").notNull().default(false),
+  referencesOnly: boolean("references_only").notNull().default(false),
 }, t => [
   index("ai_conversations_user_updated_idx").on(t.userId, t.updatedAt.desc()),
   index("ai_conversations_updated_idx").on(t.updatedAt),
@@ -943,6 +946,8 @@ export const aiMessages = pgTable("ai_messages", {
   code: text("code"),
   sourceNoteIds: uuid("source_note_ids").array().notNull().default(sql`'{}'::uuid[]`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // Stored because the references can change afterwards: it can't be worked out from the conversation later.
+  withoutReferences: boolean("without_references").notNull().default(false),
 }, t => [
   uniqueIndex("ai_messages_conversation_seq_idx").on(t.conversationId, t.seq),
   check("ai_messages_role_chk", sql`${t.role} in ('user','assistant')`),

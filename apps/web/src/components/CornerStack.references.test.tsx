@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import i18n from "@/i18n";
 import { CommentsProvider, useComments, useCommentsController } from "@/lib/comments-context";
-import { ReferencesProvider, useReferences, useReferencesController } from "@/lib/references-context";
+import { NOOP_REFERENCES, ReferencesProvider, useReferences, useReferencesController } from "@/lib/references-context";
 import { VersionsProvider, useVersionsController } from "@/lib/versions-context";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { createLiveSource, json as commentJson, stubCommentFetch, COMMENT_NOTE } from "@/test/comment-fixtures";
@@ -91,6 +91,23 @@ describe("CornerStack references bubble", () => {
     expect(screen.getByTestId("references-bubble")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByTestId("references-bubble"));
     expect(JSON.parse(screen.getByTestId("open").textContent!)).toEqual({ comments: false, references: false });
+  });
+
+  it("a count from the provider wins over the note's, 0 included, and toggleLabel names the arrow", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const stack = (count: number) => (
+      <QueryClientProvider client={queryClient}>
+        <ReferencesProvider value={{ ...NOOP_REFERENCES, enabled: true, noteId: COMMENT_NOTE, count }}>
+          <CornerStack toggleLabel="Panel buttons" />
+        </ReferencesProvider>
+      </QueryClientProvider>
+    );
+    const view = render(stack(2));
+    await act(async () => {});
+    expect(screen.getByTestId("references-bubble")).toHaveAccessibleName("References (2)");
+    expect(screen.getByTestId("corner-toggle")).toHaveAccessibleName("Panel buttons");
+    view.rerender(stack(0));
+    expect(screen.getByTestId("references-bubble")).toHaveAccessibleName("References");
   });
 
   it("hidden below 640", async () => {

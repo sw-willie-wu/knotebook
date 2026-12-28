@@ -11,7 +11,7 @@ import type {
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
 import type { ChatHolder } from "@/lib/chat-holder";
-import { ChatSendFail, fetchConversation, markConversationRead, streamChatQuestion, type ChatAnswering, type ChatStreamEvent } from "./chat-api";
+import { ChatSendFail, fetchConversation, markConversationRead, streamChatQuestion, updateConversation, type ChatAnswering, type ChatStreamEvent } from "./chat-api";
 
 export interface ChatRunStep {
   step: number;
@@ -28,6 +28,10 @@ export interface ChatRunEnd {
 export interface ChatRun {
   conversationId: string;
   question: string;
+  /** What the screen showed when it was asked, sent with every attempt; undefined when the conversation wasn't loaded. */
+  referencesOnly?: boolean;
+  /** The server found no reference to read for this question. */
+  withoutReferences?: true;
   userMessageId: string | null;
   steps: ChatRunStep[];
   phase: "sending" | "streaming" | "done";
@@ -55,6 +59,8 @@ export interface ChatStoreSnapshot {
   onScreen: Readonly<Record<string, true>>;
   /** Conversations with a read request in flight. */
   markingRead: Readonly<Record<string, true>>;
+  /** Where the conversation looks while a change is being saved; wins over the loaded conversation. */
+  referencesOnly: Readonly<Record<string, boolean>>;
 }
 
 export interface ChatStore {
@@ -69,6 +75,8 @@ export interface ChatStore {
   showOnScreen(conversationId: string): () => void;
   /** Marks the conversation read through `messageId`; sends at most once per conversation and message. */
   markRead(conversationId: string, messageId: string): void;
+  /** Shows at once; rejects when it couldn't be saved. */
+  setReferencesOnly(conversationId: string, value: boolean): Promise<void>;
 }
 
 /** Whether a list row draws the server's unread mark: never while the conversation is on screen or being marked read. */
@@ -134,7 +142,7 @@ export function createChatStore(o: {
   const fetchOne = o.fetchConversation ?? fetchConversation;
   const sleep = o.sleep ?? defaultSleep;
 
-  let snapshot: ChatStoreSnapshot = { runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} };
+  let snapshot: ChatStoreSnapshot = { runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {} };
   const listeners = new Set<() => void>();
   const live = new Map<AbortController, string>();
   const current = new Map<string, { ref: RunRef; controller: AbortController }>();
@@ -144,6 +152,8 @@ export function createChatStore(o: {
   const reads = new Map<string, Map<string, ReadState>>();
   const marking = new Map<string, number>();
   const withdrawn = new Map<string, AbortController>();
+  /** The last save asked for in each conversation, until it ends. */
+  const scopeSaves = new Map<string, Promise<void>>();
 
   function commit(next: ChatStoreSnapshot): void {
     snapshot = next;
@@ -235,6 +245,40 @@ export function createChatStore(o: {
       setMarking(conversationId, -1);
       invalidate(lists);
     });
+  }
+
+  function setReferencesOnly(conversationId: string, value: boolean): Promise<void> {
+    const key = chatKeys.conversation(userId, conversationId);
+    commit({ ...snapshot, referencesOnly: { ...snapshot.referencesOnly, [conversationId]: value } });
+    const before = scopeSaves.get(conversationId) ?? Promise.resolve();
+    const settle = () => {
+      if (scopeSaves.get(conversationId) === save) {
+        scopeSaves.delete(conversationId);
+        commit({ ...snapshot, referencesOnly: without(snapshot.referencesOnly, conversationId) });
+      }
+      // Also drops a read that began before the save and would bring the old value back.
+      invalidate(key);
+    };
+    // One after another, or two quick presses could reach the server in the wrong order.
+    const save: Promise<void> = before
+      .catch(() => undefined)
+      .then(() => updateConversation(conversationId, { referencesOnly: value }))
+      .then(
+        ({ referencesOnly }) => {
+          queryClient.setQueryData<ChatConversationDto>(key, (old) => (old === undefined ? old : { ...old, referencesOnly }));
+          settle();
+        },
+        (err: unknown) => {
+          settle();
+          throw err;
+        },
+      );
+    scopeSaves.set(conversationId, save);
+    return save;
+  }
+
+  function shownReferencesOnly(conversationId: string): boolean | undefined {
+    return snapshot.referencesOnly[conversationId] ?? queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(userId, conversationId))?.referencesOnly;
   }
 
   function update(ref: RunRef, patch: Partial<ChatRun>): void {
@@ -373,6 +417,7 @@ export function createChatStore(o: {
       }
       case "tool": {
         const { display } = event.data;
+        if (display.kind === "no_references") update(ref, { withoutReferences: true });
         patchStep(ref, event.data.step, (s) => ({ ...s, tools: [...s.tools, display] }));
         return;
       }
@@ -422,7 +467,7 @@ export function createChatStore(o: {
   }
 
   async function execute(ref: RunRef): Promise<void> {
-    const { conversationId, question } = ref.run;
+    const { conversationId, question, referencesOnly } = ref.run;
     const controller = new AbortController();
     const { signal } = controller;
     live.set(controller, conversationId);
@@ -441,6 +486,7 @@ export function createChatStore(o: {
           await stream({
             conversationId,
             question,
+            referencesOnly,
             signal,
             // Frames already read can still arrive after a stop; they belong to a run that is over.
             onEvent: (event) => {
@@ -511,7 +557,8 @@ export function createChatStore(o: {
       // Asking clears the mark on the server, and the next question's answer must not be taken for the withdrawn one's.
       withdrawn.get(conversationId)?.abort();
       withdrawn.delete(conversationId);
-      const run: ChatRun = { conversationId, question, userMessageId: null, steps: [], phase: "sending", end: null, stored: null };
+      const referencesOnly = shownReferencesOnly(conversationId);
+      const run: ChatRun = { conversationId, question, referencesOnly, userMessageId: null, steps: [], phase: "sending", end: null, stored: null };
       commit({
         ...snapshot,
         runningById: { ...snapshot.runningById, [conversationId]: run },
@@ -541,11 +588,13 @@ export function createChatStore(o: {
       }
       stoppedAt.delete(conversationId);
       reads.delete(conversationId);
+      scopeSaves.delete(conversationId);
       commit({
         ...snapshot,
         runs: without(snapshot.runs, conversationId),
         drafts: without(snapshot.drafts, conversationId),
         sendError: without(snapshot.sendError, conversationId),
+        referencesOnly: without(snapshot.referencesOnly, conversationId),
       });
     },
     abortRunning,
@@ -565,6 +614,7 @@ export function createChatStore(o: {
       };
     },
     markRead,
+    setReferencesOnly,
   };
 }
 

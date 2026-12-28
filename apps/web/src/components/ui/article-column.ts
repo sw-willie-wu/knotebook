@@ -42,6 +42,9 @@ export function articleColumn(state: ArticleColumnState = "standard", options?: 
 
 export const ARTICLE_COLUMN = articleColumn("standard");
 
+/** The conversation's column: 3.5rem each side plus its own 1rem padding clears the corner stack (18px + 3rem). */
+export const CONVERSATION_COLUMN = "mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)] sm:max-w-[min(clamp(42.5rem,85%,66rem),calc(100%_-_7rem))] px-4";
+
 /** md+: `px-4` + BlockNote's built-in 54px = text edge at 70px. <md: `px-0` plus the `.bn-editor.bn-editor{padding-inline:1.25rem}` override in index.css = 20px (aligned with header/footer `px-5`). `max-md:` compiles to `@media (width < 48rem)`, the same boundary as that index.css query: both must move together, or between 767–768px the wrapper is px-0 while the 54px remains. */
 export const ARTICLE_COLUMN_PADDING = "px-4 max-md:px-0";
 

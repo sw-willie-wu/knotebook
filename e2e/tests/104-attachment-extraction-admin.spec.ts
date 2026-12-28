@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { ExtractionStatusDto } from "../../packages/shared/src/extraction.js";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, adminNav, loginAs, openSiteAdmin } from "./helpers.js";
+import { ADMIN, adminNav, createNote, editorLocator, loginAs, openSiteAdmin } from "./helpers.js";
 
 // The OCR setting is shared by the whole stack, so each case resets it through the API before and after.
 async function resetOcrMode(request: APIRequestContext): Promise<void> {
@@ -85,4 +85,88 @@ test("104-3 an uploaded text attachment is extracted by the stub and counted on 
   const progress = region.getByRole("group", { name: "Extraction progress" });
   await expect(progress.getByText(`Extracted: ${before.done + 1}`, { exact: true })).toBeVisible();
   await expect(progress.getByText("Not yet extracted: 0", { exact: true })).toBeVisible();
+});
+
+const READING = "Reading the text in this file. You can search it once this is done.";
+const OVER_1_MB = "This file is larger than 1 MB, the most this site reads text from, so you can't search its text. The file itself is fine.";
+
+async function setExtractFileMaxBytes(page: Page, value: number | null): Promise<void> {
+  const res = await page.request.patch("/api/admin/limits", { data: { set: { extractFileMaxBytes: value } } });
+  expect(res.status(), `PATCH /api/admin/limits → HTTP ${res.status()} ${await res.text()}`).toBe(200);
+}
+
+// Not `getByRole("tooltip")`: that is a visually hidden copy for screen readers, which counts as visible wherever the tooltip is.
+const tooltip = (page: Page) => page.locator("[data-radix-popper-content-wrapper]");
+
+test("104-4 a file being read has a spinner that goes by itself; one over the size limit has a warning that says why, also in the viewer and by touch", async ({ browser, page }) => {
+  // As in 104-3, the queue can take a round of 30 seconds to drain.
+  test.setTimeout(150_000);
+  await loginAs(page, ADMIN.email, ADMIN.password);
+  await expect.poll(async () => (await extractionStatus(page.request)).counts.pending, { timeout: 60_000 }).toBe(0);
+  try {
+    const title = `Extraction state ${Date.now()}`;
+    await createNote(page, title);
+    const editor = editorLocator(page);
+
+    await test.step("a file block shows the spinner, and loses it without a reload once the text is read", async () => {
+      await editor.click();
+      await page.keyboard.type("/file");
+      await page.locator(".bn-suggestion-menu-item").filter({ hasText: /^File/ }).first().click();
+      await page.getByLabel("Choose a document or text file to upload").setInputFiles({
+        name: "agenda.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Agenda for Monday\nKNOTEBOOK-E2E-DELAY-MS 6000\n"),
+      });
+      const block = editor.locator('.bn-block-content[data-content-type="file"]');
+      await expect(block.locator(".bn-file-name")).toHaveText("agenda.txt", { timeout: 20_000 });
+      await expect(block.getByRole("button", { name: READING, exact: true })).toBeVisible();
+      // The announcement tells a file whose text was read from one whose state was lost.
+      await expect(page.getByRole("status").filter({ hasText: /^Finished reading the text in agenda\.txt\.$/ })).toHaveCount(1, { timeout: 60_000 });
+      await expect(block.locator("[data-file-text-state]")).toHaveCount(0);
+      await expect(block.locator(".bn-file-name")).toHaveText("agenda.txt");
+    });
+
+    await setExtractFileMaxBytes(page, 1_048_576);
+    await test.step("a reference over the limit shows the warning, its reason on hover and the same sentence in the viewer", async () => {
+      await page.getByTestId("references-bubble").click();
+      const files = page.getByTestId("references-panel").getByTestId("references-category-file");
+      await expect(files.getByText("Nothing referenced yet")).toBeVisible({ timeout: 15_000 });
+      await page.getByTestId("references-file-input").setInputFiles({ name: "survey.txt", mimeType: "text/plain", buffer: Buffer.from("Survey answers\n".repeat(84_000)) });
+      const row = files.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Open", exact: true }) });
+      await expect(row.getByText("survey.txt", { exact: true })).toBeVisible({ timeout: 20_000 });
+      const warning = row.getByRole("button", { name: OVER_1_MB, exact: true });
+      await expect(warning).toBeVisible({ timeout: 60_000 });
+      await expect(tooltip(page)).toHaveCount(0);
+      await warning.hover();
+      await expect(tooltip(page)).toContainText(OVER_1_MB);
+      await expect(tooltip(page)).toBeInViewport();
+
+      await row.getByRole("link", { name: "Open", exact: true }).click();
+      const viewer = page.getByRole("dialog", { name: "survey.txt" });
+      await expect(viewer.locator("[data-file-preview-text-state]")).toHaveText(OVER_1_MB);
+      await viewer.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(viewer).toHaveCount(0);
+    });
+
+    await test.step("on a phone, a tap on the icon shows the reason", async () => {
+      const phone = await browser.newContext({ storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      try {
+        const phonePage = await phone.newPage();
+        await phonePage.goto(new URL(page.url()).pathname);
+        await expect(phonePage.getByRole("textbox", { name: "Note title" })).toHaveValue(title, { timeout: 15_000 });
+        await phonePage.getByRole("button", { name: "More", exact: true }).tap();
+        await phonePage.getByRole("menuitem", { name: "References" }).tap();
+        const warning = phonePage.getByTestId("references-sheet").getByRole("button", { name: OVER_1_MB, exact: true });
+        await expect(warning).toBeVisible({ timeout: 15_000 });
+        await expect(tooltip(phonePage)).toHaveCount(0);
+        await warning.tap();
+        await expect(tooltip(phonePage)).toContainText(OVER_1_MB);
+        await expect(tooltip(phonePage)).toBeInViewport();
+      } finally {
+        await phone.close();
+      }
+    });
+  } finally {
+    await setExtractFileMaxBytes(page, null);
+  }
 });

@@ -1,5 +1,7 @@
 import "@/i18n/upload-block-strings";
 import { formatBytes } from "@knotebook/shared";
+import { registerFileTextSlot } from "@/collab/file-text-slots";
+import { uploadedFileId } from "@/components/file-preview/file-preview-target";
 import i18n from "@/i18n";
 import { BLOCKED_MEDIA_URL } from "@/lib/media-url";
 import { storageQuotaDescription } from "@/lib/storage-quota-text";
@@ -318,6 +320,22 @@ function linkFileName(dom: HTMLElement, block: FileBlockLike, editor: AnyEditor)
   };
 }
 
+function attachFileTextSlot(dom: HTMLElement, block: FileBlockLike, editor: AnyEditor): () => void {
+  const id = block.type === "file" ? uploadedFileId(block.props.url ?? "") : null;
+  const nameEl = dom.querySelector<HTMLElement>(".bn-file-name");
+  if (id === null || !nameEl) return () => {};
+  const slot = el("span", "inline-flex shrink-0 items-center empty:hidden");
+  slot.dataset.fileTextSlot = "";
+  // Otherwise a press on the icon selects the block, Enter edits the note and Space, with the block selected, replaces the block.
+  slot.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  for (const type of ["keydown", "keypress"]) slot.addEventListener(type, (event) => editor.isEditable && event.stopPropagation());
+  nameEl.after(slot);
+  return registerFileTextSlot(editor, { el: slot, id, name: block.props.name || (block.props.url ?? "") });
+}
+
 export function withUploadStatus<Spec extends RenderableSpec>(spec: Spec): Spec {
   const render = spec.implementation.render;
   return {
@@ -330,11 +348,13 @@ export function withUploadStatus<Spec extends RenderableSpec>(spec: Spec): Spec 
         if (this?.renderType !== "nodeView" || !(output.dom instanceof HTMLElement)) return output;
         const detachStatus = attachUploadStatus(output.dom, block, editor);
         const detachLink = linkFileName(output.dom, block, editor);
+        const detachSlot = attachFileTextSlot(output.dom, block, editor);
         return {
           ...output,
           destroy: () => {
             detachStatus();
             detachLink();
+            detachSlot();
             output.destroy?.();
             dropIfBlockGone(editor, block.id);
           },

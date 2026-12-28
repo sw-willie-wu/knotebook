@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { formatBytes, isSafeLinkUrl, linkHostLabel, type NoteReferenceDto } from "@knotebook/shared";
 import { PREVIEW_LINK_ATTR } from "@/components/file-preview/file-preview-target";
+import { FileTextMark } from "@/components/file-text/FileTextMark";
 import { X } from "@/components/ui/icons";
 import { ExternalLink } from "@/components/ui/icons-extra";
 import { useNoteNavigation } from "@/lib/note-navigation-context";
@@ -83,8 +84,11 @@ export function ReferenceRow({
   return (
     <li className="flex items-center gap-1 py-1.5 pl-[34px] pr-2">
       <div className="min-w-0 flex-1">
-        <div className={`truncate text-[13px] ${muted ? "text-muted-foreground" : ""}`} title={muted ? undefined : main}>
-          {main}
+        <div className="flex items-center gap-1">
+          <div className={`min-w-0 truncate text-[13px] ${muted ? "text-muted-foreground" : ""}`} title={muted ? undefined : main}>
+            {main}
+          </div>
+          {reference.accessible && reference.kind === "file" && <FileTextMark state={reference.textState} />}
         </div>
         {sub !== null && <div className="truncate text-[11px] text-muted-foreground">{sub}</div>}
       </div>

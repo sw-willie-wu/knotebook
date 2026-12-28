@@ -22,3 +22,15 @@ export interface ExtractionSettingsPatchBody {
 export interface RerecognizeResponseDto {
   queued: number;
 }
+
+/** No state means there is nothing to say about the file: no extractor, a type it doesn't read, or a file never read while the extractor hasn't connected since the server started. */
+export type FileTextStateDto =
+  | { state: "pending" }
+  | { state: "done" }
+  | { state: "failed"; reason: "too_large"; limitBytes: number }
+  | { state: "failed"; reason: "too_large_before" | "encrypted" | "timeout" | "too_complex" | "unreadable" | "no_text" | "other" }
+  | { state: "partial"; reason: "pages" | "length" | "time" | "unrecognized"; readPages: number; pageCount: number | null; unrecognizedPages: number };
+
+export interface NoteFileTextStatesDto {
+  files: Array<{ uploadId: string; textState: FileTextStateDto }>;
+}

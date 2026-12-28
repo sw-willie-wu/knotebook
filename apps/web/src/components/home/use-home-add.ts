@@ -109,7 +109,7 @@ export function useHomeAdd(ask: HomeAskState): HomeAdd {
     const draft = run.text();
     return createAndOpenConversation(
       { holder, queryClient, navigate },
-      { targets, draft: draft.trim() === "" ? undefined : draft, openReferences: !phone, onAddFailed, stillWanted: run.stillWanted },
+      { targets, referencesOnly: run.referencesOnly(), draft: draft.trim() === "" ? undefined : draft, openReferences: !phone, onAddFailed, stillWanted: run.stillWanted },
     );
   };
 

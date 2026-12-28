@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
 import { usePanelFloats } from "@/lib/panel-placement";
 import type { ReferencesContextValue } from "@/lib/references-context";
 import { isOverlayOpen } from "@/lib/versions-context";
@@ -8,7 +8,7 @@ const REFERENCES_PANEL_SLOT = "[data-references-panel-slot]";
 /** Takes the controller, not the context: the page that creates the controller sits above its own provider. */
 export function useChatReferencesDismiss(
   references: Pick<ReferencesContextValue, "panelOpen" | "close">,
-  toggleRef: RefObject<HTMLElement | null>,
+  focusBack: () => void,
 ): { onKeyDown: (event: KeyboardEvent<HTMLElement>) => void } {
   const overlay = usePanelFloats();
   const { panelOpen, close } = references;
@@ -17,8 +17,8 @@ export function useChatReferencesDismiss(
   useEffect(() => {
     if (panelOpen || !restoreFocusRef.current) return;
     restoreFocusRef.current = false;
-    toggleRef.current?.focus();
-  }, [panelOpen, toggleRef]);
+    focusBack();
+  }, [panelOpen, focusBack]);
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {

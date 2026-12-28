@@ -45,7 +45,7 @@ function gate(): { promise: Promise<void>; open: () => void } {
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 
 beforeEach(() => {
-  server = { id: CID, title: "Q", messages: [message(U1, "user", "First"), message(A1, "assistant", "First answer")] };
+  server = { id: CID, title: "Q", referencesOnly: false, messages: [message(U1, "user", "First"), message(A1, "assistant", "First answer")] };
   listUnread = true;
   reads = [];
   readGate = null;
@@ -318,7 +318,7 @@ describe("marking read: other states", () => {
   });
 
   it("a holder for another user unregisters the view from the old store, and the old store sends nothing after abortRunning", async () => {
-    server = { id: CID, title: "Q", messages: [] };
+    server = { id: CID, title: "Q", referencesOnly: false, messages: [] };
     listUnread = false;
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const calls: Array<(e: ChatStreamEvent) => void> = [];
@@ -367,7 +367,7 @@ describe("marking read: other states", () => {
 
 describe("marking read: an answer asked here", () => {
   beforeEach(() => {
-    server = { id: CID, title: "Q", messages: [] };
+    server = { id: CID, title: "Q", referencesOnly: false, messages: [] };
     listUnread = false;
   });
 
@@ -460,7 +460,7 @@ describe("marking read: the second note of the compare view hidden for lack of r
   });
 
   it("an answer asked there that ends while the note is hidden isn't marked read", async () => {
-    server = { id: CID, title: "Q", messages: [] };
+    server = { id: CID, title: "Q", referencesOnly: false, messages: [] };
     listUnread = false;
     const v = setup({ views: ["panel"], secondShown: true });
     await ask("Why?");
@@ -498,7 +498,7 @@ describe("marking read: a note being presented (#739)", () => {
   });
 
   it("an answer that ends while the note is presented isn't marked read; it is once the presentation ends", async () => {
-    server = { id: CID, title: "Q", messages: [] };
+    server = { id: CID, title: "Q", referencesOnly: false, messages: [] };
     listUnread = false;
     const v = setup({ views: ["panel"], presenting: true });
     await ask("Why?");

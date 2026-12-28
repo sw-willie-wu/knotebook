@@ -3,9 +3,9 @@ import {
   AI_CHAT_SSE_EVENTS,
   type ChatConversationDto,
   type ChatConversationEvent,
-  type ChatConversationRenameDto,
   type ChatConversationsDeleteResultDto,
   type ChatConversationSummaryDto,
+  type ChatConversationUpdateDto,
   type ChatDeltaEvent,
   type ChatEndCode,
   type ChatEndEvent,
@@ -29,18 +29,21 @@ export function fetchConversations(signal?: AbortSignal, noteId?: string): Promi
   return api<{ conversations: ChatConversationSummaryDto[] }>(path, { signal }).then((body) => body.conversations);
 }
 
-/** With `noteId`, the new conversation starts with that note as its only reference. */
-export function createConversation(noteId?: string): Promise<{ id: string }> {
-  return api<{ id: string }>(`${BASE}/conversations`, { method: "POST", body: JSON.stringify(noteId === undefined ? {} : { note_id: noteId }) });
+/** With `noteId`, the new conversation starts with that note as its only reference. Without `referencesOnly`, the server takes the person's default. */
+export function createConversation(o: { noteId?: string; referencesOnly?: boolean } = {}): Promise<{ id: string }> {
+  return api<{ id: string }>(`${BASE}/conversations`, { method: "POST", body: JSON.stringify({ note_id: o.noteId, references_only: o.referencesOnly }) });
 }
 
 export function fetchConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
   return api<ChatConversationDto>(conversationPath(id), { signal });
 }
 
-/** The server trims and refuses an empty title, one over 200 UTF-16 units, and any line break. */
-export function renameConversation(id: string, title: string): Promise<ChatConversationRenameDto> {
-  return api<ChatConversationRenameDto>(conversationPath(id), { method: "PATCH", body: JSON.stringify({ title }) });
+/** The server trims the title and refuses an empty one, one over 200 UTF-16 units, and any line break. */
+export function updateConversation(id: string, change: { title?: string; referencesOnly?: boolean }): Promise<ChatConversationUpdateDto> {
+  return api<ChatConversationUpdateDto>(conversationPath(id), {
+    method: "PATCH",
+    body: JSON.stringify({ title: change.title, references_only: change.referencesOnly }),
+  });
 }
 
 export function deleteConversation(id: string): Promise<void> {
@@ -116,7 +119,7 @@ export function useConversationReferencesQuery(userId: string, id: string, optio
 export function useCreateNoteConversationMutation(userId: string, noteId: string) {
   const queryClient = useQueryClient();
   return useMutation<{ id: string }, ApiFail, void>({
-    mutationFn: () => createConversation(noteId),
+    mutationFn: () => createConversation({ noteId }),
     // A prefix match: the sidebar's list and every note's list.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) }),
   });
@@ -142,8 +145,8 @@ export function useDeleteConversationMutation(userId: string) {
 
 export function useRenameConversationMutation(userId: string, id: string) {
   const queryClient = useQueryClient();
-  return useMutation<ChatConversationRenameDto, ApiFail, string>({
-    mutationFn: (title) => renameConversation(id, title),
+  return useMutation<{ title: string }, ApiFail, string>({
+    mutationFn: (title) => updateConversation(id, { title }).then((saved) => ({ title: saved.title ?? title })),
     onSuccess: ({ title }) => {
       queryClient.setQueryData<ChatConversationDto>(chatKeys.conversation(userId, id), (old) => (old === undefined ? old : { ...old, title }));
       // No cancelQueries: the same query carries the messages, and cancelling the refetch an answer's end started would revert it.
@@ -220,6 +223,7 @@ const FAILED_REASONS: ReadonlySet<string> = new Set<string>([
   "unknown_tool",
   "internal",
   "section_not_found",
+  "out_of_scope",
 ]);
 const ATTACHMENT_REASONS: ReadonlySet<string> = new Set<string>(["pending", "unsupported", "failed"]);
 
@@ -254,6 +258,8 @@ function isToolDisplay(d: unknown): d is ChatToolDisplay {
   switch (d.kind) {
     case "conversation_references":
       return isReferenceCounts(d);
+    case "no_references":
+      return true;
     case "search":
       return isStr(d.query) && isCount(d.count);
     case "list":
@@ -320,6 +326,8 @@ function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
 export async function streamChatQuestion(o: {
   conversationId: string;
   question: string;
+  /** For this question only; without it the conversation's own value counts. */
+  referencesOnly?: boolean;
   signal: AbortSignal;
   onEvent: (e: ChatStreamEvent) => void;
 }): Promise<"ended" | "closed"> {
@@ -328,7 +336,7 @@ export async function streamChatQuestion(o: {
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     signal: o.signal,
-    body: JSON.stringify({ conversation_id: o.conversationId, question: o.question }),
+    body: JSON.stringify({ conversation_id: o.conversationId, question: o.question, references_only: o.referencesOnly }),
   });
   if (!response.ok) {
     let body: unknown;

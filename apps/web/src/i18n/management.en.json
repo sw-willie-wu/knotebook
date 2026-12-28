@@ -1140,6 +1140,14 @@
         "retentionSaved": "Chat retention saved"
       }
     },
+    "chat": {
+      "title": "Chat",
+      "description": "How your new AI conversations start.",
+      "referencesOnly": "New conversations look only in their references",
+      "referencesOnlyHint": "Answers then look only in the notes and files you add to a conversation's references. Conversations you already have aren't changed, and you can switch any conversation with the button at its top.",
+      "failed": "Couldn't save this setting. Try again.",
+      "off": "AI chat isn't turned on for this site."
+    },
     "aiActions": {
       "title": "My AI actions",
       "description": "Save instructions you use often. Only you see them. In the AI box they come after the site's actions, and each runs like an instruction you type: the result is shown first and nothing changes until you apply it.",
