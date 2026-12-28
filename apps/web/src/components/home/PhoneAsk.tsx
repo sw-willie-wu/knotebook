@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { ComposerAddHost, ComposerAddMenu, UploadChips } from "@/components/chat/ComposerAddMenu";
 import { ScopeSwitch } from "@/components/chat/ScopeSwitch";
+import { WriteModeMenu } from "@/components/chat/WriteModeMenu";
 import { Composer } from "@/components/composer/Composer";
 import { FROSTED_SURFACE } from "@/components/ui/frosted";
 import { MessagesSquare } from "@/components/ui/icons";
@@ -39,6 +40,7 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
+  const modeRef = useRef<HTMLButtonElement>(null);
   const focusPill = useRef(false);
   const quietRaise = useRef(false);
   const caretToEnd = useRef(false);
@@ -136,11 +138,12 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
     setRaised(false);
   }
 
-  // `next` is where the focus is going. The "+" sheet and the dialogs are portals, outside the layer, and they close the keyboard.
+  // `next` is where the focus is going. The sheets of "+" and of the mode button and the dialogs are portals, outside the layer, and they close the keyboard.
   function settle(next: Element | null) {
     if (!raised || keyboardOpen || uploading) return;
     const { dialog, openingRef, triggerRef } = add.control;
-    if (dialog !== null || openingRef.current !== null || triggerRef.current?.getAttribute("aria-expanded") === "true") return;
+    const sheetOpen = [triggerRef, modeRef].some((ref) => ref.current?.getAttribute("aria-expanded") === "true");
+    if (dialog !== null || openingRef.current !== null || sheetOpen) return;
     if (next !== null && next !== document.body && layerRef.current?.contains(next) === true) return;
     collapse(next === null || next === document.body);
   }
@@ -161,7 +164,7 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
           className={`fixed inset-x-0 z-20 bg-card px-3 pt-2 ${keyboardOpen ? "pb-2" : "pb-[calc(0.5rem+env(safe-area-inset-bottom))]"}`}
           onBlur={(e) => settle(e.relatedTarget)}
           onKeyDown={(e) => {
-            // Escape in the "+" sheet reaches here through the React tree; that one only closes the sheet.
+            // Escape in a sheet reaches here through the React tree; that one only closes the sheet.
             if (e.key !== "Escape" || uploading || !layerRef.current?.contains(e.target as Node)) return;
             collapse(true);
           }}
@@ -176,7 +179,14 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
             hint={phaseHint ?? (ask.referencesOnly === true ? t("chat.scope.home") : undefined)}
             error={ask.message}
             add={<ComposerAddMenu control={add.control} side="top" disabled={!idle} />}
-            tools={<ScopeSwitch referencesOnly={ask.referencesOnly} onChange={ask.setReferencesOnly} disabled={!idle} />}
+            tools={
+              <>
+                <ScopeSwitch referencesOnly={ask.referencesOnly} onChange={ask.setReferencesOnly} disabled={!idle} />
+                {ask.writing !== undefined && (
+                  <WriteModeMenu mode={ask.writeMode} groupsAutomatic={ask.writing.groupsAutomatic} onChange={ask.setWriteMode} side="top" disabled={!idle} triggerRef={modeRef} />
+                )}
+              </>
+            }
             attachment={<UploadChips rows={add.upload === null ? [] : [add.upload]} onDismiss={add.cancelUpload} />}
             inputRef={inputRef}
           />

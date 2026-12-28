@@ -375,6 +375,25 @@ describe("PhoneAskBar: the raised question box", () => {
     expect(screen.queryByRole("button", { name: "Ask a question…", hidden: true })).toBeNull();
   });
 
+  it("stays raised while the sheet of the mode button is open, with the keyboard closed; the choice goes with the question", async () => {
+    await renderBar({ status: { ...ON, writing: { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true } } });
+    await chunkSettled();
+    await raise();
+    setKeyboard(300);
+    pressTrigger(screen.getByRole("button", { name: "Writing notes: Ask" }));
+    const menu = await screen.findByRole("menu");
+    expect(menu).toHaveAttribute("data-menu-sheet");
+    expect(menu).toContainElement(document.activeElement as HTMLElement);
+    setKeyboard(0);
+    expect(fieldUnderModal()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Automatic" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(screen.getByRole("button", { name: "Writing notes: Automatic" })).toHaveFocus();
+    fireEvent.change(field(), { target: { value: "Q" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(posts("/api/ai/chat/questions")[0]?.body).toMatchObject({ write_mode: "auto" }));
+  });
+
   it("stays raised while a picker opened from + is open; closing it returns to +", async () => {
     await renderBar();
     await chunkSettled();

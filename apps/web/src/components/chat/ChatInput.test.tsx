@@ -2,7 +2,8 @@ import { useRef } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatStatusDto, NoteReferenceDto } from "@knotebook/shared";
+import { MemoryRouter } from "react-router";
+import type { ChatConversationDto, ChatStatusDto, NoteReferenceDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
@@ -90,15 +91,17 @@ function setup(status: Partial<ChatStatusDto> = {}, ids: readonly string[] = [CI
   const ui = () => (
     <QueryClientProvider client={queryClient}>
       <ChatHolderContext.Provider value={holder}>
-        {ids.length === 1 ? (
-          <Harness id={ids[0]!} />
-        ) : (
-          ids.map((id) => (
-            <section key={id} aria-label={`conversation ${id}`}>
-              <Harness id={id} />
-            </section>
-          ))
-        )}
+        <MemoryRouter>
+          {ids.length === 1 ? (
+            <Harness id={ids[0]!} />
+          ) : (
+            ids.map((id) => (
+              <section key={id} aria-label={`conversation ${id}`}>
+                <Harness id={id} />
+              </section>
+            ))
+          )}
+        </MemoryRouter>
       </ChatHolderContext.Provider>
     </QueryClientProvider>
   );
@@ -402,6 +405,88 @@ describe("ChatInput", () => {
     view.unmount();
     render(view.ui());
     expect(box()).toHaveValue("half a question");
+  });
+});
+
+describe("ChatInput's mode button", () => {
+  const writing: ChatStatusDto["writing"] = { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const mode = () => screen.getByRole("button", { name: /^Writing notes/ });
+  let answers: Array<(status: number) => void>;
+
+  beforeEach(() => {
+    answers = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "PATCH"
+          ? new Promise<Response>((resolve) => answers.push((status) => resolve(new Response(JSON.stringify({ error: { code: "internal", message: "boom" } }), { status }))))
+          : new Promise<Response>(() => undefined),
+      ),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function withMode(status: Partial<ChatStatusDto> = { writing }) {
+    const t = setup(status);
+    render(<Toaster />);
+    act(() => {
+      t.queryClient.setQueryData(chatKeys.status(USER), { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3, ...status });
+    });
+    const load = () =>
+      act(async () => {
+        t.queryClient.setQueryData<ChatConversationDto>(chatKeys.conversation(USER, CID), { id: CID, title: "Q", referencesOnly: false, writeMode: "ask", messages: [] });
+      });
+    return { ...t, load };
+  }
+  async function choose(name: string) {
+    await waitFor(() => expect(mode()).toBeEnabled());
+    pressTrigger(mode());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitemradio", { name }));
+    });
+  }
+
+  it("is there, disabled, before the conversation loads, last before Send; its menu opens upwards", async () => {
+    const { load } = withMode();
+    const before = within(box().closest("form")!).getAllByRole("button");
+    expect(before.at(-2)).toBe(mode());
+    expect(mode()).toBeDisabled();
+    await load();
+    await waitFor(() => expect(mode()).toBeEnabled());
+    expect(within(box().closest("form")!).getAllByRole("button")).toEqual(before);
+    pressTrigger(mode());
+    expect(await screen.findByRole("menu")).toHaveAttribute("data-side", "top");
+  });
+
+  it("press and send at once: the question has the new mode while its save is still under way", async () => {
+    const { load, stream } = withMode();
+    await load();
+    await choose("Automatic");
+    expect(mode()).toHaveAccessibleName("Writing notes: Automatic");
+    type("Q");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(answers).toHaveLength(1);
+    expect(stream.mock.calls[0]![0].writeMode).toBe("auto");
+    expect(mode()).toBeEnabled();
+  });
+
+  it("a mode that can't be saved goes back with a notice", async () => {
+    const { load } = withMode();
+    await load();
+    await choose("Custom");
+    await act(async () => answers[0]!(500));
+    expect(await screen.findByText("Couldn't change how notes are written. Try again.")).toBeInTheDocument();
+    expect(mode()).toHaveAccessibleName("Writing notes: Ask");
+  });
+
+  it("without writing in the status there is no button and the question carries no mode", async () => {
+    const { load, stream } = withMode({});
+    await load();
+    expect(screen.queryByRole("button", { name: /^Writing notes/ })).toBeNull();
+    type("Q");
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(stream.mock.calls[0]![0].writeMode).toBeUndefined();
   });
 });
 

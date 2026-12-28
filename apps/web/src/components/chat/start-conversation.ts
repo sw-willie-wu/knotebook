@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { NavigateFunction } from "react-router";
-import type { ChatConversationDto, ChatStatusDto, UserDto } from "@knotebook/shared";
+import type { ChatConversationDto, ChatStatusDto, ChatWriteMode, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
@@ -34,6 +34,8 @@ export interface StartOptions {
   targets?: ReferenceTargetBody[];
   /** Without it, the new conversation takes the person's default. */
   referencesOnly?: boolean;
+  /** Without it, the new conversation takes the person's default. */
+  writeMode?: ChatWriteMode;
   /** Arrive with the references panel open (desktop only; the chat page ignores it on phones). */
   openReferences?: boolean;
   /**
@@ -83,7 +85,8 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
   if (userId === null) return unexpected();
   const store = getChatStore(holder, queryClient);
   // Without a cached status the server decides; the draft is set before the question is asked, so a refusal keeps the text.
-  const answeringMax = queryClient.getQueryData<ChatStatusDto>(chatKeys.status(userId))?.answeringMax;
+  const status = queryClient.getQueryData<ChatStatusDto>(chatKeys.status(userId));
+  const answeringMax = status?.answeringMax;
   if (o.question !== undefined && answeringMax !== undefined && store.getSnapshot().runningIds.length >= answeringMax) return atLimit(queryClient, userId, store);
 
   const targets = o.targets ?? [];
@@ -92,7 +95,7 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
   const noteId = targets.length === 1 && first?.kind === "note" ? first.noteId : undefined;
   let id: string;
   try {
-    ({ id } = await createConversation({ noteId, referencesOnly: o.referencesOnly }));
+    ({ id } = await createConversation({ noteId, referencesOnly: o.referencesOnly, writeMode: o.writeMode }));
   } catch (err) {
     return failureFrom(err, ctx, userId, noteId !== undefined);
   }
@@ -118,7 +121,7 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
   // Before ask: a refused question stays in the composer only if it is the draft.
   if (text !== undefined && text !== "") store.setDraft(id, text);
   if (o.stillWanted?.() === false || holderRetired(ctx, userId)) return { ok: true, id, opened: false };
-  if (o.question !== undefined) store.ask(id, o.question);
+  if (o.question !== undefined) store.ask(id, o.question, o.writeMode ?? status?.writing?.mode);
   void ctx.navigate(chatPath(id), o.openReferences === true ? { state: { openReferences: true } } : undefined);
   return { ok: true, id, opened: true };
 }

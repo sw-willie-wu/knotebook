@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
+import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatStatusDto, ChatToolDisplay, ChatWriteMode } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
+import { ApiFail } from "@/api/client";
 import { createChatHolder } from "@/lib/chat-holder";
 import { ChatSendFail, type ChatStreamEvent, type fetchConversation, type streamChatQuestion } from "./chat-api";
 import { createChatStore, getChatStore, showsUnread } from "./store";
@@ -16,6 +17,7 @@ interface StreamCall {
   conversationId: string;
   question: string;
   referencesOnly: boolean | undefined;
+  writeMode: ChatWriteMode | undefined;
   signal: AbortSignal;
   emit(event: ChatStreamEvent): void;
   finish(result?: "ended" | "closed"): void;
@@ -32,6 +34,7 @@ function fakeStream() {
           conversationId: o.conversationId,
           question: o.question,
           referencesOnly: o.referencesOnly,
+          writeMode: o.writeMode,
           signal: o.signal,
           emit: (event) => o.onEvent(event),
           finish: (result = "ended") => resolve(result),
@@ -863,7 +866,7 @@ describe("drafts and send errors", () => {
     await settle();
     store.forgetConversation(CID);
     store.forgetConversation(OTHER);
-    expect(store.getSnapshot()).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {} });
+    expect(store.getSnapshot()).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {}, writeMode: {} });
   });
 
   it("a read still pending for a forgotten conversation doesn't put it back in the cache", async () => {
@@ -1071,6 +1074,270 @@ describe("where a conversation looks", () => {
     void store.setReferencesOnly(CID, true).catch(() => undefined);
     store.forgetConversation(CID);
     expect(override(store)).toEqual({});
+  });
+});
+
+describe("how a conversation writes notes", () => {
+  interface Save {
+    body: unknown;
+    answer(status: number, body: unknown): Promise<void>;
+  }
+  let saves: Save[];
+  beforeEach(() => {
+    saves = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((resolve) => {
+            saves.push({
+              body: JSON.parse(String(init!.body)),
+              answer: async (status, body) => {
+                resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+                await settle();
+              },
+            });
+          }),
+      ),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const key = chatKeys.conversation("u1", CID);
+  const succeed = (save: Save, writeMode: ChatWriteMode) => save.answer(200, { id: CID, title: "Q", referencesOnly: false, writeMode });
+  const STATUS: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+
+  function loaded(writeMode: ChatWriteMode | undefined, writing = true) {
+    const t = setup();
+    t.queryClient.setQueryData(key, { ...conversation([]), writeMode });
+    t.queryClient.setQueryData(
+      chatKeys.status("u1"),
+      writing ? { ...STATUS, writing: { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true } } : STATUS,
+    );
+    return t;
+  }
+
+  it("two quick presses: the last shows at once, is saved after the first, and stays", async () => {
+    const { store, queryClient } = loaded("ask");
+    void store.setWriteMode(CID, "auto");
+    void store.setWriteMode(CID, "custom");
+    expect(store.getSnapshot().writeMode).toEqual({ [CID]: "custom" });
+    await settle();
+    expect(saves.map((s) => s.body)).toEqual([{ write_mode: "auto" }]);
+    await succeed(saves[0]!, "auto");
+    expect(store.getSnapshot().writeMode).toEqual({ [CID]: "custom" });
+    expect(saves.map((s) => s.body)).toEqual([{ write_mode: "auto" }, { write_mode: "custom" }]);
+    await succeed(saves[1]!, "custom");
+    expect(store.getSnapshot().writeMode).toEqual({});
+    expect(queryClient.getQueryData<ChatConversationDto>(key)?.writeMode).toBe("custom");
+  });
+
+  it("a failed save rejects and shows the stored mode again", async () => {
+    const { store, queryClient } = loaded("ask");
+    const failed = store.setWriteMode(CID, "auto").catch((err: unknown) => err);
+    await settle();
+    await saves[0]!.answer(500, { error: { code: "internal", message: "boom" } });
+    expect(await failed).toMatchObject({ status: 500 });
+    expect(store.getSnapshot().writeMode).toEqual({});
+    expect(queryClient.getQueryData<ChatConversationDto>(key)?.writeMode).toBe("ask");
+  });
+
+  it("where it looks and how it writes are saved apart: neither waits for the other or undoes it", async () => {
+    const { store } = loaded("ask");
+    void store.setReferencesOnly(CID, true);
+    void store.setWriteMode(CID, "auto");
+    await settle();
+    expect(saves.map((s) => s.body)).toEqual([{ references_only: true }, { write_mode: "auto" }]);
+    await succeed(saves[1]!, "auto");
+    expect(store.getSnapshot()).toMatchObject({ referencesOnly: { [CID]: true }, writeMode: {} });
+  });
+
+  it("a question asked right after a press carries the new mode, and the loaded one otherwise", async () => {
+    const { store, calls } = loaded("ask");
+    store.ask(CID, "One");
+    store.stop(CID);
+    void store.setWriteMode(CID, "auto");
+    store.ask(CID, "Two");
+    await settle();
+    expect(calls.map((c) => [c.question, c.writeMode])).toEqual([
+      ["One", "ask"],
+      ["Two", "auto"],
+    ]);
+  });
+
+  it("no mode is sent to a server whose status doesn't have writing", async () => {
+    const { store, calls } = loaded("auto", false);
+    store.ask(CID, "Q", "auto");
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.writeMode).toBeUndefined();
+  });
+
+  it("forgetting the conversation drops its change", () => {
+    const { store } = loaded("ask");
+    void store.setWriteMode(CID, "auto").catch(() => undefined);
+    store.forgetConversation(CID);
+    expect(store.getSnapshot().writeMode).toEqual({});
+  });
+});
+
+describe("a note from an answer", () => {
+  const DRAFT: ChatNoteDto = { id: "d1", state: "draft", title: "Plan", markdown: "Text", group: null, leftOut: 0, sources: [], unavailableSources: 0 };
+  const key = chatKeys.conversation("u1", CID);
+  const withNote = (note: ChatNoteDto) => conversation([message(UMID, "user", "Q"), { ...message(AMID, "assistant", ""), note }]);
+  const CREATING = withNote({ ...DRAFT, creating: true });
+  const CREATED = withNote({ ...DRAFT, state: "created" });
+
+  let visibility: DocumentVisibilityState;
+  beforeEach(() => {
+    visibility = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+  function setVisibility(next: DocumentVisibilityState): void {
+    visibility = next;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  /** On screen, and the creating copy arrives after that, as it does when a conversation is opened. */
+  function creating() {
+    const t = setup();
+    t.fetchOne.mockImplementation(async () => structuredClone(CREATING));
+    const leave = t.store.showOnScreen(CID);
+    t.queryClient.setQueryData(key, CREATING);
+    const shown = () => t.queryClient.getQueryData<ChatConversationDto>(key)?.messages[1]?.note;
+    return { ...t, leave, shown };
+  }
+
+  it("the run has the end's note before the conversation is read again, and the title of the note being created", async () => {
+    const { store, calls } = setup();
+    store.ask(CID, "Q");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    calls[0]!.emit({ type: "activity", data: { state: "preparing", title: "Plan" } });
+    expect(store.getSnapshot().runningById[CID]?.activity).toMatchObject({ state: "preparing", title: "Plan" });
+    calls[0]!.emit({ type: "end", data: { status: "complete", messageId: AMID, note: DRAFT } });
+    expect(store.getSnapshot().runs[CID]?.[0]?.note).toEqual(DRAFT);
+  });
+
+  it.each([
+    ["a created note makes the notes list be read again, also with no view of the conversation open", { ...DRAFT, state: "created" as const }, true],
+    ["a draft leaves the notes list alone", DRAFT, false],
+  ])("%s", async (_name, note, reread) => {
+    const { store, calls, queryClient } = setup();
+    queryClient.setQueryData(["notes"], []);
+    store.ask(CID, "Q");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    expect(queryClient.getQueryState(["notes"])?.isInvalidated).toBe(false);
+    calls[0]!.emit({ type: "end", data: { status: "complete", messageId: AMID, note } });
+    expect(queryClient.getQueryState(["notes"])?.isInvalidated).toBe(reread);
+  });
+
+  it("while it is being created the conversation is read every second, until the mark is gone", async () => {
+    const { fetchOne, shown } = creating();
+    await settle();
+    expect(fetchOne).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchOne).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchOne).toHaveBeenCalledTimes(2);
+    expect(shown()?.creating).toBe(true);
+    fetchOne.mockImplementation(async () => CREATED);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(shown()).toEqual({ ...DRAFT, state: "created" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchOne).toHaveBeenCalledTimes(3);
+  });
+
+  it("after 30 reads, failed ones counted, it goes on every 5 seconds, and the card is free once the mark is gone", async () => {
+    const { fetchOne, shown } = creating();
+    fetchOne.mockImplementationOnce(() => Promise.reject(new ApiFail(500, "internal", "boom")));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchOne).toHaveBeenCalledTimes(30);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(fetchOne).toHaveBeenCalledTimes(30);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchOne).toHaveBeenCalledTimes(31);
+    fetchOne.mockImplementation(async () => withNote(DRAFT));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(shown()).toEqual(DRAFT);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchOne).toHaveBeenCalledTimes(32);
+  });
+
+  it("no read while the tab is hidden, also not one under way; shown again it reads at once and goes on", async () => {
+    const { fetchOne, shown } = creating();
+    fetchOne.mockImplementationOnce((_id, signal) => new Promise((_resolve, reject) => signal!.addEventListener("abort", () => reject(signal!.reason))));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchOne).toHaveBeenCalledTimes(1);
+    setVisibility("hidden");
+    expect(fetchOne.mock.calls[0]![1]!.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchOne).toHaveBeenCalledTimes(1);
+    setVisibility("visible");
+    await settle();
+    expect(fetchOne).toHaveBeenCalledTimes(2);
+    fetchOne.mockImplementation(async () => CREATED);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(shown()?.state).toBe("created");
+  });
+
+  it("no read after leaving the conversation; coming back reads at once", async () => {
+    const { store, fetchOne, leave } = creating();
+    leave();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchOne).not.toHaveBeenCalled();
+    store.showOnScreen(CID);
+    await settle();
+    expect(fetchOne).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 404 ends the reads", async () => {
+    const { fetchOne, invalidatedKeys } = creating();
+    fetchOne.mockImplementation(() => Promise.reject(new ApiFail(404, "not_found", "gone")));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchOne).toHaveBeenCalledTimes(1);
+    expect(invalidatedKeys()).toContainEqual(key);
+  });
+
+  it("a copy asked for before the conversation changed here is dropped, and the next read brings a newer one", async () => {
+    const { queryClient, fetchOne } = creating();
+    let arrive!: (c: ChatConversationDto) => void;
+    fetchOne.mockImplementationOnce(() => new Promise((resolve) => (arrive = resolve)));
+    await vi.advanceTimersByTimeAsync(1000);
+    queryClient.setQueryData<ChatConversationDto>(key, (old) => ({ ...old!, title: "Renamed" }));
+    arrive(structuredClone(CREATING));
+    await settle();
+    expect(queryClient.getQueryData<ChatConversationDto>(key)?.title).toBe("Renamed");
+    fetchOne.mockImplementation(async () => ({ ...CREATED, title: "Renamed" }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(queryClient.getQueryData<ChatConversationDto>(key)).toEqual({ ...CREATED, title: "Renamed" });
+  });
+
+  it("after a Stop, a stored answer whose note is being created is read again until it is done", async () => {
+    const { store, calls, fetchOne, queryClient } = setup();
+    store.showOnScreen(CID);
+    fetchOne.mockResolvedValueOnce(CREATING).mockResolvedValue(CREATED);
+    store.ask(CID, "Q");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    store.stop(CID);
+    await settle();
+    expect(queryClient.getQueryData(key)).toEqual(CREATING);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(queryClient.getQueryData(key)).toEqual(CREATED);
+  });
+
+  it("signing out ends the reads", async () => {
+    const { store, fetchOne } = creating();
+    store.abortRunning();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchOne).not.toHaveBeenCalled();
   });
 });
 

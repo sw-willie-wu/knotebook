@@ -1,37 +1,53 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ChatStatusDto, UserDto } from "@knotebook/shared";
+import type { ChatStatusDto, ChatWritingDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { chatKeys } from "@/api/ai-chat-status";
 import { SESSION_QUERY_KEY } from "@/auth/useSession";
 import { SettingsChatSection } from "./SettingsChatSection";
 
 const ME: UserDto = {
-  id: "u-alice", email: "alice@example.com", handle: "alice", displayName: "Alice",
-  isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null,
+  id: "u-alice",
+  email: "alice@example.com",
+  handle: "alice",
+  displayName: "Alice",
+  isAdmin: false,
+  mustChangePassword: false,
+  hasPassword: true,
+  autoVersions: true,
+  avatar: null,
 };
 const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 const LABEL = "New conversations look only in their references";
 const FAILED = "Couldn't save this setting. Try again.";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-let answers: { status: () => Response | Promise<Response>; save: (value: boolean) => Response | Promise<Response> };
+let answers: {
+  status: () => Response | Promise<Response>;
+  save: (value: boolean) => Response | Promise<Response>;
+  saveWriting: (body: Record<string, unknown>) => Response | Promise<Response>;
+};
 let saves: { url: string; method: string; body: unknown }[];
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   saves = [];
-  answers = { status: () => json(ON), save: (value) => json({ referencesOnlyByDefault: value }) };
+  answers = {
+    status: () => json(ON),
+    save: (value) => json({ referencesOnlyByDefault: value }),
+    saveWriting: () => json({ error: { code: "internal", message: "unexpected" } }, 500),
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === "/api/auth/me") return json(ME);
       if (url === "/api/ai/chat/status") return answers.status();
-      const body = JSON.parse(String(init?.body)) as { references_only_by_default: boolean };
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       saves.push({ url, method: init?.method ?? "GET", body });
-      return answers.save(body.references_only_by_default);
+      if ("references_only_by_default" in body) return answers.save(body.references_only_by_default as boolean);
+      return answers.saveWriting(body);
     }),
   );
 });
@@ -143,6 +159,213 @@ describe("SettingsChatSection", () => {
     setup();
     expect(await screen.findByRole("switch", { name: "新對話預設只查參考資料" })).toBeInTheDocument();
     expect(screen.getByText("你的新對話怎麼開始。")).toBeInTheDocument();
-    expect(screen.getByText("打開後，新對話只查你加進參考資料的筆記與檔案。已有的對話不受影響；每條對話都可以用輸入框裡的按鈕切換。")).toBeInTheDocument();
+    expect(
+      screen.getByText("打開後，新對話只查你加進參考資料的筆記與檔案。已有的對話不受影響；每條對話都可以用輸入框裡的按鈕切換。"),
+    ).toBeInTheDocument();
+  });
+});
+describe("SettingsChatSection: how AI writes notes", () => {
+  const WRITING: ChatWritingDto = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const withWriting = (writing: Partial<ChatWritingDto> = {}): ChatStatusDto => ({ ...ON, writing: { ...WRITING, ...writing } });
+  const radio = (name: string) => screen.findByRole("radio", { name });
+  const caution = () => screen.queryByText(i18n.t("settings.chat.writing.caution"));
+  const locked = () => screen.queryByText(i18n.t("settings.chat.writing.locked"));
+  const groupChoice = () => screen.getByRole("combobox", { name: "New notes in a group" });
+
+  it("an older server that sends no writing fields shows the settings as before", async () => {
+    setup();
+    await toggle();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText("How AI writes notes")).toBeNull();
+  });
+
+  it("shows the three modes with their hints, the stored one chosen", async () => {
+    answers.status = () => json(withWriting({ mode: "auto" }));
+    setup();
+    expect(await radio("Automatic")).toBeChecked();
+    expect(await radio("Ask")).not.toBeChecked();
+    expect(await radio("Custom")).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Ask" })).toHaveAccessibleDescription("You see each note first.");
+    expect(screen.getByRole("radio", { name: "Custom" })).toHaveAccessibleDescription("Choose for each.");
+    expect(screen.getByRole("radio", { name: "Automatic" })).toHaveAccessibleDescription(
+      "New notes are created at once, also in groups when your question names the group.",
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("choosing a mode sends write_mode only and the cache takes the answer's writing", async () => {
+    answers.saveWriting = () => json({ referencesOnlyByDefault: false, writing: { ...WRITING, mode: "auto" } });
+    answers.status = () => json(withWriting());
+    const queryClient = setup();
+    fireEvent.click(await radio("Automatic"));
+    await waitFor(() => expect(saves).toEqual([{ url: "/api/ai/chat/preferences", method: "PATCH", body: { write_mode: "auto" } }]));
+    await waitFor(() => expect(cached(queryClient)?.writing?.mode).toBe("auto"));
+    expect(cached(queryClient)).not.toHaveProperty("referencesOnlyByDefault");
+    expect(await radio("Automatic")).toBeChecked();
+  });
+
+  it("while a mode is saved the choices keep the focus and stay usable; the next save waits for the one before", async () => {
+    const finish: Array<() => void> = [];
+    answers.saveWriting = () =>
+      new Promise((resolve) => {
+        const mode = saves.at(-1)!.body as { write_mode: "auto" | "custom" };
+        finish.push(() => resolve(json({ referencesOnlyByDefault: false, writing: { ...WRITING, mode: mode.write_mode } })));
+      });
+    answers.status = () => json(withWriting());
+    setup();
+    const automatic = await radio("Automatic");
+    automatic.focus();
+    fireEvent.click(automatic);
+    await waitFor(() => expect(finish).toHaveLength(1));
+    expect(automatic).toBeEnabled();
+    expect(automatic).toHaveFocus();
+    fireEvent.click(await radio("Custom"));
+    await waitFor(async () => expect(await radio("Custom")).toBeChecked());
+    expect(saves).toHaveLength(1);
+    await act(async () => finish[0]!());
+    await waitFor(() => expect(saves.map((s) => s.body)).toEqual([{ write_mode: "auto" }, { write_mode: "custom" }]));
+    expect(await radio("Custom")).toBeChecked();
+    await act(async () => finish[1]!());
+    expect(await radio("Custom")).toBeChecked();
+  });
+
+  // jsdom doesn't move between radios: this is what a browser does with the key, which skips disabled ones and does nothing without the focus on one.
+  function pressArrowDown() {
+    const at = document.activeElement;
+    if (!(at instanceof HTMLInputElement) || at.type !== "radio" || at.disabled) return;
+    const group = screen.getAllByRole<HTMLInputElement>("radio").filter((r) => r.name === at.name && !r.disabled);
+    const next = group[(group.indexOf(at) + 1) % group.length]!;
+    next.focus();
+    fireEvent.click(next);
+  }
+
+  it("two arrow presses from Ask end on Custom with the focus there, saved one after the other", async () => {
+    const finish: Array<() => void> = [];
+    answers.saveWriting = (body) =>
+      new Promise((resolve) => {
+        finish.push(() => resolve(json({ referencesOnlyByDefault: false, writing: { ...WRITING, mode: body.write_mode } })));
+      });
+    answers.status = () => json(withWriting());
+    const queryClient = setup();
+    (await radio("Ask")).focus();
+    pressArrowDown();
+    await waitFor(() => expect(saves).toHaveLength(1));
+    pressArrowDown();
+    const custom = await radio("Custom");
+    await waitFor(() => expect(custom).toBeChecked());
+    expect(custom).toHaveFocus();
+    expect(saves.map((s) => s.body)).toEqual([{ write_mode: "auto" }]);
+    await act(async () => finish[0]!());
+    await waitFor(() => expect(saves.map((s) => s.body)).toEqual([{ write_mode: "auto" }, { write_mode: "custom" }]));
+    expect(custom).toBeChecked();
+    await act(async () => finish[1]!());
+    await waitFor(() => expect(cached(queryClient)?.writing?.mode).toBe("custom"));
+    expect(custom).toBeChecked();
+    expect(custom).toHaveFocus();
+  });
+
+  it("a failed save puts the old mode back with an error", async () => {
+    answers.status = () => json(withWriting());
+    setup();
+    fireEvent.click(await radio("Automatic"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(FAILED);
+    expect(await radio("Ask")).toBeChecked();
+  });
+
+  it("the caution shows for Automatic only while the site allows group writes; the hint says what stays asked", async () => {
+    answers.status = () => json(withWriting({ mode: "auto" }));
+    setup();
+    await radio("Automatic");
+    expect(caution()).toBeInTheDocument();
+  });
+
+  it("Automatic with the site switch off: no caution, and the hint says group notes still ask", async () => {
+    answers.status = () => json(withWriting({ mode: "auto", groupsAutomatic: false }));
+    setup();
+    expect(await radio("Automatic")).toHaveAccessibleDescription("New notes in your space are created at once; group notes still ask first.");
+    expect(caution()).toBeNull();
+  });
+
+  it("Ask shows no caution", async () => {
+    answers.status = () => json(withWriting());
+    setup();
+    await radio("Ask");
+    expect(caution()).toBeNull();
+  });
+
+  it("Custom shows the two choices; the caution waits for the group choice to be Automatic", async () => {
+    answers.status = () => json(withWriting({ mode: "custom" }));
+    setup();
+    await radio("Custom");
+    expect(screen.getByRole("combobox", { name: "New notes in My notes" })).toHaveTextContent("Automatic");
+    expect(groupChoice()).toHaveTextContent("Ask");
+    expect(caution()).toBeNull();
+    expect(locked()).toBeNull();
+  });
+
+  it("Custom with the group choice on Automatic shows the caution", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto" }));
+    setup();
+    await radio("Custom");
+    expect(groupChoice()).toHaveTextContent("Automatic");
+    expect(caution()).toBeInTheDocument();
+  });
+
+  it("choosing a custom value sends only that field", async () => {
+    answers.status = () => json(withWriting({ mode: "custom" }));
+    answers.saveWriting = () => json({ referencesOnlyByDefault: false, writing: { ...WRITING, mode: "custom", newGroupNote: "auto" } });
+    setup();
+    await radio("Custom");
+    fireEvent.click(groupChoice());
+    fireEvent.click(await screen.findByRole("option", { name: "Automatic" }));
+    await waitFor(() => expect(saves).toEqual([{ url: "/api/ai/chat/preferences", method: "PATCH", body: { new_group_note: "auto" } }]));
+    await waitFor(() => expect(groupChoice()).toHaveTextContent("Automatic"));
+  });
+
+  it("while a custom value is saved both choices stay usable and the focus stays", async () => {
+    answers.status = () => json(withWriting({ mode: "custom" }));
+    answers.saveWriting = () => new Promise(() => {});
+    setup();
+    await radio("Custom");
+    fireEvent.click(groupChoice());
+    fireEvent.click(await screen.findByRole("option", { name: "Automatic" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(groupChoice()).toHaveTextContent("Automatic");
+    expect(groupChoice()).toBeEnabled();
+    expect(groupChoice()).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "New notes in My notes" })).toBeEnabled();
+  });
+
+  it("site switch off: the group choice is shown as Ask, disabled, with the reason, and the stored choice is not sent", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto", groupsAutomatic: false }));
+    setup();
+    await radio("Custom");
+    expect(groupChoice()).toBeDisabled();
+    expect(groupChoice()).toHaveTextContent("Ask");
+    expect(locked()).toBeInTheDocument();
+    expect(caution()).toBeNull();
+    expect(screen.getByRole("combobox", { name: "New notes in My notes" })).toBeEnabled();
+    expect(saves).toEqual([]);
+  });
+
+  it("switching to another mode and back with the site off sends no group choice", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto", groupsAutomatic: false }));
+    answers.saveWriting = (body) =>
+      json({ referencesOnlyByDefault: false, writing: { ...WRITING, newGroupNote: "auto", groupsAutomatic: false, mode: body.write_mode } });
+    setup();
+    fireEvent.click(await radio("Ask"));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves.every((save) => !("new_group_note" in (save.body as object)))).toBe(true);
+  });
+
+  it("in Traditional Chinese", async () => {
+    await i18n.changeLanguage("zh-TW");
+    answers.status = () => json(withWriting({ mode: "custom" }));
+    setup();
+    expect(await screen.findByRole("radio", { name: "詢問" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "自動" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "自訂" })).toBeChecked();
+    expect(screen.getByText("AI 怎麼寫筆記")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "在群組建立新筆記" })).toBeInTheDocument();
   });
 });

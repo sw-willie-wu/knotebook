@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { readsOf, stepRows } from "./step-rows";
 import { stepSentence, stepText } from "./step-text";
 import type { ChatRun, ChatRunActivity } from "./store";
+import { plainSentenceWithValue, sentenceNoteTitle, sentenceWithValue } from "./value-sentence";
 import "./run-progress.css";
 
 const TICK_MS = 1_000;
@@ -14,15 +15,19 @@ const ELAPSED_AFTER_MS = 5_000;
 const SILENT_AFTER_MS = 15_000;
 const MIN_SHOWN_MS = 800;
 
-type Progress = ChatRunActivity["state"] | "sending" | "silent";
+type Progress = ChatRunActivity["state"] | "sending" | "creating" | "silent";
+
+const SERVER_AT_WORK: ReadonlySet<Progress> = new Set<Progress>(["reading", "preparing"]);
+// What is written is the news then, not what was read for it.
+const WITHOUT_READ: ReadonlySet<Progress> = new Set<Progress>(["sending", "writing", "drafting", "preparing", "creating"]);
 
 function progressOf({ phase, activity, reportsActivity }: ChatRun, now: number): Progress {
   if (phase === "sending") return "sending";
-  // Before the first request to the model there is nothing it could answer, and during a read the server is the one at work.
+  // Before the first request to the model there is nothing it could answer, and during a read or a note's creation the server is the one at work.
   if (activity === null) return "waiting";
   // A server from before activity events never says that a read has started.
-  if (reportsActivity === true && activity.state !== "reading" && now - activity.at >= SILENT_AFTER_MS) return "silent";
-  return activity.state;
+  if (reportsActivity === true && !SERVER_AT_WORK.has(activity.state) && now - activity.at >= SILENT_AFTER_MS) return "silent";
+  return activity.state === "preparing" && activity.title !== undefined ? "creating" : activity.state;
 }
 
 /** Follows `target`, but keeps each value on screen for a moment so that short states don't flicker. */
@@ -81,6 +86,7 @@ function ProgressIcon({ progress }: { progress: Progress }) {
     case "writing":
     case "drafting":
     case "preparing":
+    case "creating":
       return (
         <svg data-icon="pencil" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} className={ICON}>
           <g className="kb-chat-pencil-move">
@@ -107,9 +113,11 @@ export function RunProgress({ run }: { run: ChatRun | null }) {
     return () => clearInterval(timer);
   }, [running]);
   const shown = useSteady(run === null ? null : progressOf(run, now));
-  const line = run === null ? null : shown;
-  const state = line === null || line === "silent" ? "" : t(line === "sending" ? "chat.input.sending" : `chat.progress.${line}`);
-  const read = run === null || line === "sending" || line === "writing" ? undefined : readsOf(stepRows(run.steps, t)).at(-1)?.display;
+  const title = run?.activity?.title;
+  const line = run === null ? null : shown === "creating" && title === undefined ? "preparing" : shown;
+  const creating = line === "creating" && title !== undefined ? sentenceNoteTitle(title, t) : null;
+  const state = line === null || line === "silent" || line === "creating" ? "" : t(line === "sending" ? "chat.input.sending" : `chat.progress.${line}`);
+  const read = run === null || line === null || WITHOUT_READ.has(line) ? undefined : readsOf(stepRows(run.steps, t)).at(-1)?.display;
   const elapsed = run === null ? 0 : now - run.startedAt;
 
   return (
@@ -124,9 +132,11 @@ export function RunProgress({ run }: { run: ChatRun | null }) {
           {line === "silent" ? (
             <p className="min-w-0 tabular-nums break-words">{t("chat.progress.silent", { time: duration(now - (run.activity?.at ?? now), t) })}</p>
           ) : (
-            <p title={read && `${state} · ${stepText(read, t)}`} className="flex min-w-0 flex-1 tabular-nums">
+            <p
+              title={creating !== null ? plainSentenceWithValue(t, "chat.progress.creating", "title", creating) : read && `${state} · ${stepText(read, t)}`}
+              className="flex min-w-0 flex-1 tabular-nums">
               {/* The read gives way first; in a narrow panel the state would leave it nothing, so there it gives way too. */}
-              <span className={cn("min-w-0 truncate", read && "@max-[19rem]:max-w-[45%]")}>{state}</span>
+              <span className={cn("min-w-0 truncate", read && "@max-[19rem]:max-w-[45%]")}>{creating !== null ? sentenceWithValue(t, "chat.progress.creating", "title", creating) : state}</span>
               {read && (
                 <span data-testid="newest-read" className="min-w-0 shrink-[9999] overflow-hidden text-ellipsis whitespace-pre">
                   {" · "}
