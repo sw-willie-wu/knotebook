@@ -20,13 +20,13 @@ const OTHER_MCP_TOOLS = [
 describe("CHAT_TOOLS allow-list", () => {
   it("is exactly the six read tools, the attachment one only with an extractor", () => {
     expect([...CHAT_TOOL_NAMES]).toEqual(["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"]);
-    expect(buildChatTools(DEFAULTS, { hasExtractor: false }).map(t => t.name)).toEqual(CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment"));
-    expect(buildChatTools(DEFAULTS, { hasExtractor: true }).map(t => t.name)).toEqual([...CHAT_TOOL_NAMES]);
+    expect(buildChatTools(DEFAULTS, { hasExtractor: false, scope: null }).map(t => t.name)).toEqual(CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment"));
+    expect(buildChatTools(DEFAULTS, { hasExtractor: true, scope: null }).map(t => t.name)).toEqual([...CHAT_TOOL_NAMES]);
   });
 
   it.each([true, false])("every model-facing string names only allowed tools (extractor %s)", hasExtractor => {
     const all = [
-      buildChatStrings({ hasExtractor }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor })),
+      buildChatStrings({ hasExtractor, scope: "all" }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor, scope: null })),
       sectionNote("n"), NOT_SENT_SPLIT, NOT_SENT_BUDGET, TRUNCATED_BUDGET, SEARCH_MORE(1), LIST_NOTES_CUT,
       SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
       ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
@@ -81,9 +81,9 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
   it("system prompt with an extractor = the recorded one, with the new can't-read line", () => {
     expect(rec.system.split("\n").filter(line => line === RECORDED_CANT_READ)).toHaveLength(1);
     expect(rec.system.split("\n").filter(line => line === RECORDED_LANGUAGE)).toHaveLength(1);
-    expect(buildChatStrings({ hasExtractor: true }).system).toBe(rec.system.replace(RECORDED_CANT_READ, CANT_READ).replace(RECORDED_LANGUAGE, LANGUAGE));
-    expect(buildChatStrings({ hasExtractor: true }).system.split("\n")).toContain(CANT_READ);
-    expect(buildChatStrings({ hasExtractor: true }).system.split("\n")).toContain(LANGUAGE);
+    expect(buildChatStrings({ hasExtractor: true, scope: "all" }).system).toBe(rec.system.replace(RECORDED_CANT_READ, CANT_READ).replace(RECORDED_LANGUAGE, LANGUAGE));
+    expect(buildChatStrings({ hasExtractor: true, scope: "all" }).system.split("\n")).toContain(CANT_READ);
+    expect(buildChatStrings({ hasExtractor: true, scope: "all" }).system.split("\n")).toContain(LANGUAGE);
     expect(SOURCES).toBe("Sources: cite as [<section heading>](/notes/<note id>#b-<sectionId>), for example [Spring harvest](/notes/5b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c90#b-41fafadb6d); for the `_top` section write /notes/<note id>. Do not output images; external addresses are shown as plain text.");
     expect(rec.system.split("\n")).toContain(READING);
     const href = /for example \[[^\]]*\]\((\/notes\/[^)]+)\)/.exec(SOURCES)![1]!;
@@ -91,8 +91,8 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
   });
 
   it("without an extractor only the can't-read line differs", () => {
-    const a = buildChatStrings({ hasExtractor: true }).system.split("\n");
-    const b = buildChatStrings({ hasExtractor: false }).system.split("\n");
+    const a = buildChatStrings({ hasExtractor: true, scope: "all" }).system.split("\n");
+    const b = buildChatStrings({ hasExtractor: false, scope: "all" }).system.split("\n");
     expect(b.filter((line, i) => line !== a[i])).toHaveLength(1);
   });
 
@@ -106,7 +106,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
       ...t,
       parameters: { ...t.parameters, properties: Object.fromEntries(Object.entries(t.parameters.properties as Record<string, Record<string, unknown>>).map(([k, p]) => [k, bare(p)])) },
     });
-    const built = buildChatTools(DEFAULTS, { hasExtractor: true });
+    const built = buildChatTools(DEFAULTS, { hasExtractor: true, scope: null });
     const CHANGED = ["read_note_attachment", "list_note_references"];
     expect(built.map(t => t.name)).toEqual(rec.tools.map(t => t.name));
     expect(built.filter(t => !CHANGED.includes(t.name)).map(strip)).toEqual(rec.tools.filter(t => !CHANGED.includes(t.name)).map(strip));
@@ -118,7 +118,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
   });
 
   it("without an extractor list_note_references keeps the recorded description and read_note_attachment isn't offered", () => {
-    const built = buildChatTools(DEFAULTS, { hasExtractor: false });
+    const built = buildChatTools(DEFAULTS, { hasExtractor: false, scope: null });
     expect(rec.tools.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
     expect(built.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
     expect(built.map(t => t.name)).not.toContain("read_note_attachment");
@@ -157,14 +157,14 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
   });
 
   it.each([["defaults", DEFAULTS], ["range maxima", MAXES]] as const)("numbers in descriptions and schemas follow the settings (%s)", (_n, l) => {
-    const d = chatToolDescriptions(l, { hasExtractor: true });
+    const d = chatToolDescriptions(l, { hasExtractor: true, limited: false });
     expect(d.search_notes).toContain(`up to ${l.searchLimit} notes`);
     expect(d.list_notes).toContain(`up to ${l.listNotesLimit} per call`);
     const s = chatToolSchemas(l);
     expect(s.search_notes.safeParse({ query: "a", limit: l.searchLimit }).success).toBe(true);
     expect(s.search_notes.safeParse({ query: "a", limit: l.searchLimit + 1 }).success).toBe(false);
     expect(s.list_notes.safeParse({ limit: l.listNotesLimit + 1 }).success).toBe(false);
-    const params = buildChatTools(l, { hasExtractor: true }).find(t => t.name === "search_notes")!.parameters as { properties: { limit: { maximum: number } } };
+    const params = buildChatTools(l, { hasExtractor: true, scope: null }).find(t => t.name === "search_notes")!.parameters as { properties: { limit: { maximum: number } } };
     expect(params.properties.limit.maximum).toBe(l.searchLimit);
   });
 

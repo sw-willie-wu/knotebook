@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import { MemoryRouter } from "react-router";
 import type { NoteReferenceDto, SpaceItemDto } from "@knotebook/shared";
 import i18n from "@/i18n";
@@ -95,7 +95,8 @@ function Toasts() {
 function Page({ conversationId, onWidthChange }: { conversationId: string; onWidthChange: (px: number, commit: boolean) => void }) {
   const controller = useChatReferencesController(conversationId);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const { onKeyDown } = useChatReferencesDismiss(controller, toggleRef);
+  const focusToggle = useCallback(() => toggleRef.current?.focus(), []);
+  const { onKeyDown } = useChatReferencesDismiss(controller, focusToggle);
   return (
     <ReferencesProvider value={controller}>
       <button ref={toggleRef} type="button" onClick={controller.open}>
@@ -103,7 +104,7 @@ function Page({ conversationId, onWidthChange }: { conversationId: string; onWid
       </button>
       <div onKeyDown={onKeyDown}>
         <p tabIndex={-1}>conversation body</p>
-        <ChatReferencesPanelSlot conversationId={conversationId} width={320} onWidthChange={onWidthChange} toggleRef={toggleRef} />
+        <ChatReferencesPanelSlot conversationId={conversationId} width={320} onWidthChange={onWidthChange} focusAfterClose={focusToggle} />
         <ChatReferencesSheet conversationId={conversationId} returnFocusRef={toggleRef} />
       </div>
     </ReferencesProvider>

@@ -4,6 +4,9 @@
  */
 export const SIDEBAR_ROW_HEIGHT = "h-9";
 
+/** The backlinks row's height with its container's `border-t` and `py-2`: a page without that row uses it to put the corner stack where a note has it. */
+export const ABOVE_BACKLINKS_ROW = "bottom-[calc(2.25rem_+_1rem_+_1px)]";
+
 /**
  * Geometry for the backlinks strip's chips container (row 36px + scrollbar 6px). The three values interlock: change one, recompute the rest.
  *   `h-[42px]`        = `SIDEBAR_ROW_HEIGHT` (36) + scrollbar 6

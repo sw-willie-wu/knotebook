@@ -71,9 +71,10 @@ export type ChatEndCode =
   | "too_many_requests"
   | "save_failed"
   | "internal";
-export type ChatFailedReason = "not_found" | "too_many_requests" | "invalid_arguments" | "budget_exhausted" | "unknown_tool" | "internal" | "section_not_found";
+export type ChatFailedReason = "not_found" | "too_many_requests" | "invalid_arguments" | "budget_exhausted" | "unknown_tool" | "internal" | "section_not_found" | "out_of_scope";
 export type ChatToolDisplay =
   | { kind: "conversation_references"; notes: number; files: number; links: number; inaccessible: number; more: boolean }
+  | { kind: "no_references" }
   | { kind: "search"; query: string; count: number }
   | { kind: "list"; count: number }
   | { kind: "outline" | "section"; noteId: string; title: string }
@@ -89,12 +90,12 @@ export interface ChatDeltaEvent { step: number; text: string }
 export interface ChatToolEvent { step: number; display: ChatToolDisplay }
 /** `messageId` is null only with `save_failed`, when no answer was stored. */
 export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode }
-export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number }
+export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true }
 export interface ChatConversationSummaryDto { id: string; title: string | null; updatedAt: string; unread: boolean }
 /** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
-export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number }
-export interface ChatConversationDto { id: string; title: string | null; messages: ChatMessageDto[] }
-export interface ChatConversationRenameDto { id: string; title: string }
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true }
+export interface ChatConversationDto { id: string; title: string | null; referencesOnly: boolean; messages: ChatMessageDto[] }
+export interface ChatConversationUpdateDto { id: string; title: string | null; referencesOnly: boolean }
 /** `not_found` covers an id that doesn't exist and one that belongs to someone else. */
 export interface ChatConversationsDeleteResultDto { deleted: string[]; skipped: Array<{ id: string; reason: "chat_busy" | "not_found" }> }
 export interface AiChatSettingsDto { enabled: boolean; retentionDays: number | null }

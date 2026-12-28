@@ -186,6 +186,21 @@ describe("chat copy written in the design, word for word", () => {
     "chat.panel.addToReferences": "加入參考資料",
     "chat.panel.openAsPage": "以頁面開啟",
     "chat.panel.backToList": "回到清單",
+    "chat.scope.all": "所有筆記",
+    "chat.scope.references": "只查參考資料",
+    "chat.scope.label": "查找範圍：{{scope}}",
+    "chat.scope.allHint": "回答會查你讀得到的所有筆記。點一下改成只查這條對話的參考資料。",
+    "chat.scope.referencesHint": "回答只查這條對話的參考資料。點一下改成查所有筆記。",
+    "chat.scope.nowReferences": "從下一題開始，只查這條對話的參考資料。",
+    "chat.scope.nowAll": "從下一題開始，會查你讀得到的所有筆記。",
+    "chat.scope.failed": "無法變更查找範圍，請再試一次。",
+    "chat.scope.empty": "這條對話還沒有可讀的參考資料。你仍然可以提問，回答會依模型本身的知識。",
+    "chat.scope.useAll": "改查所有筆記",
+    "chat.scope.home": "新對話只查它的參考資料。",
+    "chat.answer.withoutReferences": "提問時沒有可讀的參考資料，所以沒有讀任何筆記或檔案；這是依模型本身的知識回答的。",
+    "chat.page.emptyReferencesOnly": "問我這條對話參考資料裡的筆記與檔案。回答附出處連結；我不會修改任何筆記。",
+    "chat.page.cornerToggle": "面板按鈕",
+    "chat.step.failed.out_of_scope": "不在這條對話參考資料裡的筆記或檔案",
   };
   const EN: Record<string, string> = {
     "chat.sidebar.unread": "New answer",
@@ -207,6 +222,23 @@ describe("chat copy written in the design, word for word", () => {
     "chat.step.failed.internal": "Something went wrong on the site while reading. Nothing was read in this step; the assistant will carry on answering.",
     "chat.step.failed.request": "The assistant's request in this step couldn't be carried out.",
     "chat.end.empty_answer": "The model didn't give an answer. Try asking again.",
+    "chat.scope.all": "All notes",
+    "chat.scope.references": "References only",
+    "chat.scope.label": "Looking in: {{scope}}",
+    "chat.scope.allHint": "Answers look in every note you can read. Click to look only in this conversation's references.",
+    "chat.scope.referencesHint": "Answers look only in this conversation's references. Click to look in all notes.",
+    "chat.scope.nowReferences": "From the next question, answers look only in this conversation's references.",
+    "chat.scope.nowAll": "From the next question, answers look in every note you can read.",
+    "chat.scope.failed": "Couldn't change where this conversation looks. Try again.",
+    "chat.scope.empty": "This conversation has no references to read yet. You can still ask: answers then come from the model's own knowledge.",
+    "chat.scope.useAll": "Look in all notes",
+    "chat.scope.home": "The new conversation looks only in its references.",
+    "chat.answer.withoutReferences":
+      "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.",
+    "chat.page.emptyReferencesOnly":
+      "Ask about the notes and files in this conversation's references. Answers link to their sources; I don't change any note.",
+    "chat.page.cornerToggle": "Panel buttons",
+    "chat.step.failed.out_of_scope": "A note or file that isn't in this conversation's references",
   };
   for (const [key, text] of Object.entries(ZH)) it(`zh ${key}`, () => expect(get(chatZhTW, key)).toBe(text));
   for (const [key, text] of Object.entries(EN)) it(`en ${key}`, () => expect(get(chatEn, key)).toBe(text));

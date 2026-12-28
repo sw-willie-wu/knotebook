@@ -47,11 +47,26 @@
       "referencesToggle": "References ({{count}})",
       "referencesToggleLoading": "References",
       "empty": "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I don't change any note.",
+      "emptyReferencesOnly": "Ask about the notes and files in this conversation's references. Answers link to their sources; I don't change any note.",
+      "cornerToggle": "Panel buttons",
       "examples": [
         "Summarise the notes in this conversation's references.",
         "Which notes mention meeting decisions?",
         "Compare two of the notes in the references."
       ]
+    },
+    "scope": {
+      "all": "All notes",
+      "references": "References only",
+      "label": "Looking in: {{scope}}",
+      "allHint": "Answers look in every note you can read. Click to look only in this conversation's references.",
+      "referencesHint": "Answers look only in this conversation's references. Click to look in all notes.",
+      "nowReferences": "From the next question, answers look only in this conversation's references.",
+      "nowAll": "From the next question, answers look in every note you can read.",
+      "failed": "Couldn't change where this conversation looks. Try again.",
+      "empty": "This conversation has no references to read yet. You can still ask: answers then come from the model's own knowledge.",
+      "useAll": "Look in all notes",
+      "home": "The new conversation looks only in its references."
     },
     "references": {
       "subtitle": "Chat looks at this list at the start of each question. Removing an item only takes it off this conversation.",
@@ -109,6 +124,7 @@
       },
       "failed": {
         "not_found": "A note or file that doesn't exist or that you can't read, or a file of a type the site doesn't read text from",
+        "out_of_scope": "A note or file that isn't in this conversation's references",
         "section_not_found": "The section it asked for doesn't exist.",
         "too_many_requests": "Too many reads in a short time",
         "budget_exhausted": "This question's reading allowance is used up",
@@ -118,6 +134,7 @@
     },
     "answer": {
       "label": "AI-generated; may contain mistakes",
+      "withoutReferences": "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.",
       "read": "Read for this answer",
       "unavailableSources_one": "{{count}} more note you can't open now",
       "unavailableSources_other": "{{count}} more notes you can't open now",

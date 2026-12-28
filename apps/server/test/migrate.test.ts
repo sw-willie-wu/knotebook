@@ -16,7 +16,7 @@ import { agentNotificationReads, aiConversationReferences, aiConversations, aiMe
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0070_snapshot.json";
+const SNAPSHOT_FILE = "meta/0071_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -1474,7 +1474,7 @@ describe("0009_api-tokens", () => {
       users: [
         "id", "email", "handle", "password_hash", "oidc_issuer", "oidc_sub", "display_name", "avatar_url", "is_admin",
         "disabled_at", "token_version", "must_change_password", "created_at", "storage_plan_id", "auto_versions",
-        "last_login_at", "last_active_at", "avatar_auto", "push_agent_notifications",
+        "last_login_at", "last_active_at", "avatar_auto", "push_agent_notifications", "chat_references_only",
       ],
       storage_plans: ["id", "name", "quota_bytes", "created_at", "updated_at"],
       note_versions: ["id", "note_id", "seq", "ydoc", "kind", "name", "editors", "base_seq", "base_version_id", "created_at"],
@@ -1500,8 +1500,8 @@ describe("0009_api-tokens", () => {
         "truncated_reason", "attempts", "claimed_at", "reextract_requested_at", "extracted_at", "updated_at",
       ],
       space_item_segments: ["item_id", "ord", "kind", "number", "label", "format", "source", "text"],
-      ai_conversations: ["id", "user_id", "title", "created_at", "updated_at", "unread"],
-      ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at"],
+      ai_conversations: ["id", "user_id", "title", "created_at", "updated_at", "unread", "references_only"],
+      ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at", "without_references"],
       ai_conversation_references: ["id", "conversation_id", "target_note_id", "target_item_id", "added_at"],
     };
 
@@ -5690,5 +5690,26 @@ describe("0070_upload-limit-mib", () => {
     for (const statement of readFileSync(path.join(drizzleDirForTest, `${TAG}.sql`), "utf8").split("--> statement-breakpoint")) await pool.query(statement);
     expect(await history()).toEqual(after);
     expect(await limits()).toEqual([["uploadMaxMib", 5, AT]]);
+  });
+});
+
+describe("0071_chat-references-only", () => {
+  const TAG = "0071_chat-references-only";
+  const PREV_TAG = "0070_upload-limit-mib";
+
+  it("existing people, conversations and messages get false, and nothing else about them changes", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const userId = (await pool.query(`insert into users (email, display_name) values ('alice-ro@example.com', 'A') returning id`)).rows[0].id as string;
+    const conversationId = (await pool.query(`insert into ai_conversations (user_id, title) values ($1, 'Trip') returning id`, [userId])).rows[0].id as string;
+    await pool.query(`insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 1, 'user', 'q', 'complete'), ($1, 2, 'assistant', 'a', 'complete')`, [conversationId]);
+    const rows = async (table: string) => (await pool.query(`select * from ${table} order by id`)).rows as Array<Record<string, unknown>>;
+    const before = { users: await rows("users"), conversations: await rows("ai_conversations"), messages: await rows("ai_messages") };
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(before.messages).toHaveLength(2);
+    expect(await rows("users")).toEqual(before.users.map(r => ({ ...r, chat_references_only: false })));
+    expect(await rows("ai_conversations")).toEqual(before.conversations.map(r => ({ ...r, references_only: false })));
+    expect(await rows("ai_messages")).toEqual(before.messages.map(r => ({ ...r, without_references: false })));
   });
 });

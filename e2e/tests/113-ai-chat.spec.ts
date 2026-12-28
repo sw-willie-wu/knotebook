@@ -29,6 +29,13 @@ const REF_TITLE = `Orchard plan ${RUN}`;
 const FIRST_QUESTION = `E2E-SEARCH ${KEYWORD}`;
 const EMPTY_LIST = "No conversations yet. Use New chat above, or Chat beside a note, to start one.";
 const PASTE_HINT = "When you paste into a note, the Markdown is converted by the editor's paste rules, so images and links in it become real images and links.";
+const NO_REFERENCES_NOTICE = "This conversation has no references to read yet. You can still ask: answers then come from the model's own knowledge.";
+const WITHOUT_REFERENCES = "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.";
+const REFERENCES_HINT = "Answers look only in this conversation's references. Click to look in all notes.";
+const NOW_REFERENCES = "From the next question, answers look only in this conversation's references.";
+const NOW_ALL = "From the next question, answers look in every note you can read.";
+const OUT_OF_SCOPE_STEP = "A note or file that isn't in this conversation's references";
+const HOME_LIMITED = "The new conversation looks only in its references.";
 
 let alice: Account;
 let admin: { context: BrowserContext; page: Page };
@@ -488,6 +495,236 @@ test("on a phone the conversation page replaces the list: Enter adds a line, Sen
     await page.getByRole("button", { name: "Back to notes", exact: true }).click();
     await expect(list).toBeVisible();
   } finally {
+    await context.close();
+  }
+});
+
+test("the References button on the chat page is where a note has it, clear of the text and the question box, and opens the panel and gets the focus back; a phone has it only in the menu", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { context, page } = await openAs(browser, alice, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    const bubble = page.getByRole("button", { name: "References (1)", exact: true });
+    const toggle = page.getByTestId("corner-toggle");
+    const stack = page.getByTestId("corner-stack");
+    const references = page.getByRole("complementary", { name: "References", exact: true });
+    const closeReferences = references.getByRole("button", { name: "Close references", exact: true });
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    const chat = chatRegion(page);
+    // A box of one line ends below the stack and would stay clear of it at any width.
+    const severalLines = Array.from({ length: 6 }, (_, i) => `line ${i + 1}`).join("\n");
+    const sizes = [{ width: 1440, height: 900 }, DESKTOP, { width: 800, height: 800 }, { width: 640, height: 800 }];
+
+    // Read until it stops moving: the page can still be laying itself out after a load.
+    const settledBox = async (target: Locator) => {
+      let last = "";
+      let same = 0;
+      await expect
+        .poll(
+          async () => {
+            const now = JSON.stringify(await target.boundingBox());
+            same = now === last && now !== "null" ? same + 1 : 0;
+            last = now;
+            return same;
+          },
+          { intervals: [100], timeout: 10_000 },
+        )
+        .toBeGreaterThanOrEqual(3);
+      return JSON.parse(last) as { x: number; y: number; width: number; height: number };
+    };
+    const onNote = new Map<number, { x: number; y: number; width: number; height: number }>();
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      await page.goto(refNote.path);
+      await waitForNoteTitle(page, REF_TITLE);
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      onNote.set(size.width, await settledBox(toggle));
+    }
+
+    const created = await page.request.post("/api/ai/chat/conversations", { data: { note_id: refNote.id } });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    await page.goto(`/chat/${id}`);
+    await expect(chatInput(page)).toBeVisible({ timeout: 15_000 });
+    await ask(page, `E2E-SLOW ${"orchard ".repeat(60).trim()}`);
+    await expect(chat).toContainText(SLOW_LAST_WORD, { timeout: 20_000 });
+    await expect(chat.getByRole("button", { name: "Copy", exact: true })).toHaveCount(1);
+
+    const expectClearOfBox = async (when: string) => {
+      const s = await settledBox(stack);
+      const form = await chatInput(page).evaluate((el) => {
+        const { x, y, width, height } = el.closest("form")!.getBoundingClientRect();
+        return { x, y, width, height };
+      });
+      const button = (await send.boundingBox())!;
+      for (const [name, box] of [["question box", form], ["Send", button]] as const) {
+        const apart = s.x >= box.x + box.width || box.x >= s.x + s.width || s.y >= box.y + box.height || box.y >= s.y + s.height;
+        expect(apart, `the stack overlaps ${name} ${when}: ${JSON.stringify({ stack: s, box })}`).toBe(true);
+      }
+    };
+    const expectRightOfText = async (when: string) => {
+      // The list of messages is as wide as the column; the text itself is measured too, in case something runs out of it.
+      const textRight = await chat.evaluate((el) => {
+        let right = el.querySelector("ol")!.getBoundingClientRect().right;
+        const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        while (texts.nextNode()) {
+          range.selectNodeContents(texts.currentNode);
+          for (const line of range.getClientRects()) right = Math.max(right, line.right);
+        }
+        return right;
+      });
+      expect((await stack.boundingBox())!.x, `right of the text ${when}`).toBeGreaterThanOrEqual(textRight);
+    };
+
+    for (const size of sizes) {
+      const closed = `at ${size.width} with the panel closed`;
+      const open = `at ${size.width} with the panel open`;
+      await page.setViewportSize(size);
+      await expect(bubble).toHaveAttribute("aria-pressed", "false");
+      await chatInput(page).fill(severalLines);
+      const here = await settledBox(toggle);
+      const note = onNote.get(size.width)!;
+      for (const side of ["x", "y", "width", "height"] as const) expect(here[side], `${side} of the arrow button, as on a note, ${closed}`).toBeCloseTo(note[side], 0);
+      await expectClearOfBox(closed);
+      await expectRightOfText(closed);
+
+      await bubble.click();
+      await expect(references.getByText(REF_TITLE, { exact: true })).toBeVisible();
+      await expect(bubble).toHaveAttribute("aria-pressed", "true");
+      await expectClearOfBox(open);
+      const [stackBox, panelBox] = [await settledBox(stack), await settledBox(references)];
+      expect(stackBox.x + stackBox.width, `left of the panel ${open}`).toBeLessThanOrEqual(panelBox.x);
+      if (size.width === 800) {
+        await send.click();
+        await expect(chat.getByText(FINAL_CONTENT, { exact: true })).toBeVisible();
+        await expect(chat.getByRole("button", { name: "Copy", exact: true })).toHaveCount(2);
+      }
+
+      await closeReferences.click();
+      await expect(references).toHaveCount(0);
+      await expect(bubble).toBeFocused();
+      await bubble.click();
+      await expect(references).toBeVisible();
+      await bubble.click();
+      await expect(references).toHaveCount(0);
+    }
+
+    await page.setViewportSize(PHONE);
+    await expect(bubble).toHaveCount(0);
+    await expect(toggle).toHaveCount(0);
+    await chooseFromChatMenu(page, "References (1)");
+    await expect(page.getByTestId("references-sheet").getByText(REF_TITLE, { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("a conversation limited to its references finds and reads only them, answers without any from the model's own knowledge and says so, and Settings makes that the default", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { context, page } = await openAs(browser, alice, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    await page.goto("/");
+    const sidebar = sidebarOf(page);
+    const limitedChat = await startConversation(page, sidebar);
+    const chat = chatRegion(page);
+    const allNotes = page.getByRole("button", { name: "Looking in: All notes", exact: true });
+    const referencesOnly = page.getByRole("button", { name: "Looking in: References only", exact: true });
+    const notice = page.getByText(NO_REFERENCES_NOTICE, { exact: true });
+    const withoutReferences = chat.getByText(WITHOUT_REFERENCES, { exact: true });
+    const copyButtons = chat.getByRole("button", { name: "Copy", exact: true });
+
+    await expect(allNotes).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    await allNotes.click();
+    await expect(referencesOnly).toBeVisible();
+    await expect(allNotes).toHaveCount(0);
+    await expect(page.getByText(NOW_REFERENCES, { exact: true })).toBeVisible();
+    await expect(notice).toBeVisible();
+    await page.mouse.move(0, 0);
+    await chatInput(page).focus();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await referencesOnly.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(REFERENCES_HINT);
+
+    await ask(page, FIRST_QUESTION);
+    await expect(copyButtons).toHaveCount(1);
+    await expect(chat.getByText("No note matched.", { exact: true })).toHaveCount(1);
+    await expect(withoutReferences).toHaveCount(1);
+    await page.reload();
+    await expect(chatInput(page)).toBeVisible({ timeout: 15_000 });
+    await expect(chat.getByText("No note matched.", { exact: true })).toHaveCount(1);
+    await expect(withoutReferences).toHaveCount(1);
+
+    await expect(notice).toBeVisible();
+    await page.getByRole("button", { name: "Pick notes", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "Pick from notes you can read" });
+    await picker.getByRole("searchbox", { name: "Search" }).fill(REF_TITLE);
+    await picker.getByText(REF_TITLE, { exact: true }).click();
+    await picker.getByRole("button", { name: "Add (1)", exact: true }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await expectReferencesCount(page, 1);
+
+    await ask(page, FIRST_QUESTION);
+    await expect(copyButtons).toHaveCount(2);
+    await expect(chat.getByText("No note matched.", { exact: true })).toHaveCount(2);
+    await expect(chat.getByRole("log").last()).toContainText(`Searched “${KEYWORD}” — 0 notes`);
+    await expect(withoutReferences).toHaveCount(1);
+
+    await ask(page, `E2E-READ ${searchNote.id}`);
+    await expect(copyButtons).toHaveCount(3);
+    await expect(chat.getByText("Not read: out_of_scope", { exact: true })).toBeVisible();
+    await expect(chat.getByRole("log").last()).toContainText(OUT_OF_SCOPE_STEP);
+    await expect(chat).not.toContainText(SEARCH_TITLE);
+
+    await ask(page, `E2E-READ ${refNote.id}`);
+    await expect(copyButtons).toHaveCount(4);
+    await expect(chat.getByText(`Read: ${REF_TITLE}`, { exact: true })).toBeVisible();
+    await expect(withoutReferences).toHaveCount(1);
+
+    await page.reload();
+    await expect(chatInput(page)).toBeVisible({ timeout: 15_000 });
+    await expect(referencesOnly).toBeVisible();
+    await referencesOnly.click();
+    await expect(allNotes).toBeVisible();
+    await expect(page.getByText(NOW_ALL, { exact: true })).toBeVisible();
+    await expect(copyButtons).toHaveCount(4);
+    await ask(page, FIRST_QUESTION);
+    await expect(copyButtons).toHaveCount(5);
+    await expect(chat.getByRole("link", { name: "Harvest", exact: true })).toHaveAttribute("href", `/notes/${searchNote.id}#b-${searchSectionId}`);
+
+    await page.getByRole("button", { name: alice.displayName, exact: true }).click();
+    await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Chat", exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\/chat$/);
+    const byDefault = settings.getByRole("switch", { name: "New conversations look only in their references", exact: true });
+    await expect(byDefault).not.toBeChecked();
+    await byDefault.click();
+    await expect(byDefault).toBeChecked();
+    await expect(byDefault).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+
+    const newChat = await startConversation(page, sidebar, limitedChat);
+    await expect(referencesOnly).toBeVisible();
+    await expect(notice).toBeVisible();
+
+    await page.goto("/");
+    await expect(chatInput(page)).toBeFocused({ timeout: 15_000 });
+    await expect(page.getByRole("main").getByText(HOME_LIMITED, { exact: true })).toBeVisible();
+    await expect(referencesOnly).toBeVisible();
+    await ask(page, "E2E home question");
+    await page.waitForURL((url) => /^\/chat\/[0-9a-f-]{36}$/.test(url.pathname) && url.pathname !== `/chat/${newChat}`);
+    await expect(referencesOnly).toBeVisible();
+    await expect(chat.getByText(FINAL_CONTENT, { exact: true })).toBeVisible();
+    await expect(withoutReferences).toHaveCount(1);
+  } finally {
+    const restored = await page.request.patch("/api/ai/chat/preferences", { data: { references_only_by_default: false } });
+    // Soft, so it can't hide the failure that ended the test.
+    expect.soft(restored.status()).toBe(200);
     await context.close();
   }
 });

@@ -16,7 +16,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { parseSearchTerms, SEARCH_TERMS_MAX, SEARCH_TERMS_MODES, type NoteSearchAttachmentDto, type NoteSearchReferenceDto } from "@knotebook/shared";
 import { noNul } from "../../notes/schemas.js";
 import { groupMatchesByNote, matchedTermsOf, matchOrigin, searchNotesForUser, snippetWindowOf } from "../../notes/search-query.js";
-import { SEARCH_MATCHES_PER_NOTE, type NoteSearchRow, type SearchMatchRow } from "../../notes/search-sql.js";
+import { SEARCH_MATCHES_PER_NOTE, type NoteSearchRow, type NotesWithin, type SearchMatchRow } from "../../notes/search-sql.js";
 import { buildSnippet } from "../../notes/search-snippet.js";
 import { noteSummariesForModel, noteSummarySchema, type NoteSummaryForModel } from "../dto.js";
 import { MCP_SEARCH_WIRE_BUDGET, MCP_SNIPPET_MAX, MCP_TEXT_MAX, escapedLength, truncateText } from "../limits.js";
@@ -219,12 +219,13 @@ export interface SearchNotesArgs {
   limit?: number;
 }
 
-export async function searchNotes(args: SearchNotesArgs, ctx: McpToolCtx): Promise<CallToolResult> {
+/** `within` is only for AI chat; registration never passes it. */
+export async function searchNotes(args: SearchNotesArgs, ctx: McpToolCtx, within?: NotesWithin): Promise<CallToolResult> {
   const terms = parseSearchTerms(args.query);
   if (terms === null || terms.length === 0) return toolError("invalid_body", SEARCH_TERMS_INVALID_MESSAGE);
   if (!ctx.limiters.search.consume(ctx.userId)) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
   const limit = args.limit ?? DEFAULT_LIMIT;
-  const { rows, matches } = await searchNotesForUser(ctx.db, { userId: ctx.userId, terms, mode: args.keywords ?? "all", limit, includeAttachments: ctx.attachmentText !== null });
+  const { rows, matches } = await searchNotesForUser(ctx.db, { userId: ctx.userId, terms, mode: args.keywords ?? "all", limit, includeAttachments: ctx.attachmentText !== null, ...within });
   const truncated = rows.length > limit;
   const page = truncated ? rows.slice(0, limit) : rows;
   const byNote = groupMatchesByNote(matches);

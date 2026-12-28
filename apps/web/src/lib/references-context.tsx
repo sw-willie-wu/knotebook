@@ -13,6 +13,8 @@ export interface ReferencesContextValue {
   noteId: string | null;
   /** The note's space, null until the references load. */
   space: SpaceRef | null;
+  /** The size of a list the provider reads itself; without it, `noteId`'s references are counted. */
+  count?: number;
   mode: ReferencesMode | null;
   panelOpen: boolean;
   view: ReferencesView;

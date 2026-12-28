@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { stubLayoutTier, type LayoutTier } from "@/test/layout-tier";
 import { PanelPlacementContext, type PanelPlacementMode } from "@/lib/panel-placement";
 import { useChatReferencesDismiss } from "@/components/chat/use-chat-references-dismiss";
@@ -81,8 +81,7 @@ describe("shared panel width under the placement mode", () => {
 describe("chat references dismiss under the placement mode", () => {
   function Row() {
     const [open, setOpen] = useState(true);
-    const toggleRef = useRef<HTMLButtonElement>(null);
-    const { onKeyDown } = useChatReferencesDismiss({ panelOpen: open, close: () => setOpen(false) }, toggleRef);
+    const { onKeyDown } = useChatReferencesDismiss({ panelOpen: open, close: () => setOpen(false) }, () => {});
     return (
       <div onKeyDown={onKeyDown}>
         <span data-testid="state">{open ? "open" : "closed"}</span>

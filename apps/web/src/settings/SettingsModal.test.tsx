@@ -484,6 +484,29 @@ describe("SettingsModal (two Routes trees, modal-over-background)", () => {
     expect(nav.queryByText("AI")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["on", { enabled: true, available: true }, true],
+    ["on without a model", { enabled: true, available: false, reason: "no_model" }, true],
+    ["off", { enabled: false, available: false }, false],
+    ["on without the note editing service", { enabled: true, available: false, reason: "reading_unavailable" }, false],
+  ])("AI chat %s: the Chat item after My AI actions is there: %s", async (_name, status, shown) => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/ai/chat/status") return Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve({ ...status, questionMaxChars: 4000, answeringMax: 3 }) }));
+      const res = baseFetchHandlers(() => PLAIN_USER)(url, (init?.method ?? "GET").toUpperCase());
+      return res ? Promise.resolve(res) : Promise.reject(new Error(`unexpected fetch: ${url}`));
+    });
+    const queryClient = renderAt(["/settings/chat"], fetchMock);
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Chat" })).toBeInTheDocument());
+    await waitFor(() => expect(queryClient.getQueryData(["ai-chat", PLAIN_USER.id, "status"])).toBeDefined());
+    const labels = within(screen.getByRole("navigation", { name: "Settings" }))
+      .getAllByRole("link")
+      .map((a) => a.querySelector("span")?.textContent);
+    expect(labels.slice(5, 7)).toEqual(shown ? ["My AI actions", "Chat"] : ["My AI actions", "References"]);
+    // The address works either way; with chat off the page says so instead.
+    if (!status.enabled) expect(screen.getByText("AI chat isn't turned on for this site.")).toBeInTheDocument();
+  });
+
   it("#247: the left card's \"Groups\" item shows the number of groups the user belongs to on its right", async () => {
     const groups = [
       groupDto({ id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", name: "Team Alpha" }, adminRole()),

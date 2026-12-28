@@ -24,6 +24,8 @@ import {
   Columns2,
   Download,
   ExternalLink,
+  Funnel,
+  FunnelOff,
   ImageIcon,
   Sigma,
   KeyRound,
@@ -74,12 +76,19 @@ describe("icons", () => {
     ["download", Download],
     ["sigma", Sigma],
     ["messages-square", MessagesSquare],
+    ["funnel", Funnel],
+    ["funnel-off", FunnelOff],
   ] as const)("icon %s: carries data-icon, is aria-hidden by default and accepts className", (name, Icon) => {
     const { container } = render(<Icon className="h-4 w-4" />);
     const svg = container.querySelector("svg");
     expect(svg).toHaveAttribute("data-icon", name);
     expect(svg).toHaveAttribute("aria-hidden", "true");
     expect(svg).toHaveClass("h-4", "w-4");
+  });
+  it("only FunnelOff has the slash", () => {
+    const paths = (Icon: typeof Funnel) => [...render(<Icon />).container.querySelectorAll("path")].map((p) => p.getAttribute("d"));
+    expect(paths(FunnelOff)).toContain("m2 2 20 20");
+    expect(paths(Funnel)).not.toContain("m2 2 20 20");
   });
   it('Pencil carries data-icon="pencil", is aria-hidden by default and accepts className (#247 edit button)', () => {
     const { container } = render(<Pencil className="h-4 w-4" />);

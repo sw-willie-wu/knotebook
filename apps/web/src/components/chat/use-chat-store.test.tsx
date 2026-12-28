@@ -128,7 +128,7 @@ describe("useChatStore", () => {
     );
     expect(latest!.store).not.toBe(storeA);
     expect(holderB.store).toBe(latest!.store);
-    expect(latest!.snapshot).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {} });
+    expect(latest!.snapshot).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {} });
   });
 
   it("without a provider there is no user, so no store is made", () => {

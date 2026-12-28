@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { MemoryRouter, NavigationType, useNavigate } from "react-router";
+import type { ChatStatusDto } from "@knotebook/shared";
 import i18n from "@/i18n";
+import { chatKeys } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder, type ChatHolder } from "@/lib/chat-holder";
 import { RealLocationContext } from "@/lib/real-location";
 import { useHomeAsk, type HomeAskOutcome, type HomeAskRun } from "./use-home-ask";
@@ -11,7 +13,7 @@ import { useHomeAsk, type HomeAskOutcome, type HomeAskRun } from "./use-home-ask
 const mocks = vi.hoisted(() => ({ create: vi.fn(), load: vi.fn() }));
 vi.mock("@/lib/chat-chunk", () => ({ loadChatChunk: mocks.load, prefetchChatChunk: () => undefined }));
 
-type Options = { question: string; stillWanted: () => boolean };
+type Options = { question: string; referencesOnly?: boolean; stillWanted: () => boolean };
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;
@@ -19,8 +21,12 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
-function setup(path = "/") {
+const ALL_BY_DEFAULT: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const LIMITED_BY_DEFAULT: ChatStatusDto = { ...ALL_BY_DEFAULT, referencesOnlyByDefault: true };
+
+function setup(path = "/", status = ALL_BY_DEFAULT) {
   const queryClient = new QueryClient();
+  queryClient.setQueryData(chatKeys.status("alice"), status);
   const holder: ChatHolder = createChatHolder("alice");
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -177,9 +183,64 @@ describe("useHomeAsk", () => {
   });
 });
 
+describe("useHomeAsk: where the new conversation looks", () => {
+  const sendOne = async (result: ReturnType<typeof setup>["result"]) => {
+    act(() => result.current.ask.setText("Q"));
+    act(() => result.current.ask.send());
+    await act(async () => {});
+  };
+
+  it("default off: no choice is offered and the start says all notes, whatever was chosen", async () => {
+    const { result } = setup();
+    expect(result.current.ask).toMatchObject({ offersScope: false, referencesOnly: false });
+    act(() => result.current.ask.setReferencesOnly(true));
+    await sendOne(result);
+    expect(options().referencesOnly).toBe(false);
+  });
+
+  it("default on: the start says references only, or all notes after switching", async () => {
+    const { result } = setup("/", LIMITED_BY_DEFAULT);
+    expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: true });
+    await sendOne(result);
+    act(() => result.current.ask.setReferencesOnly(false));
+    await sendOne(result);
+    expect([options(0).referencesOnly, options(1).referencesOnly]).toEqual([true, false]);
+  });
+
+  it("a default changed while the page is up counts until something is chosen", async () => {
+    const { result, queryClient } = setup();
+    act(() => void queryClient.setQueryData(chatKeys.status("alice"), LIMITED_BY_DEFAULT));
+    await waitFor(() => expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: true }));
+    act(() => result.current.ask.setReferencesOnly(false));
+    act(() => void queryClient.setQueryData(chatKeys.status("alice"), { ...LIMITED_BY_DEFAULT }));
+    expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: false });
+  });
+
+  it("turning the default off and on again starts from the default, not from the earlier choice", async () => {
+    const { result, queryClient } = setup("/", LIMITED_BY_DEFAULT);
+    act(() => result.current.ask.setReferencesOnly(false));
+    expect(result.current.ask.referencesOnly).toBe(false);
+    act(() => void queryClient.setQueryData(chatKeys.status("alice"), ALL_BY_DEFAULT));
+    await waitFor(() => expect(result.current.ask.offersScope).toBe(false));
+    act(() => void queryClient.setQueryData(chatKeys.status("alice"), LIMITED_BY_DEFAULT));
+    await waitFor(() => expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: true }));
+  });
+
+  it("the choice is forgotten after a start, and kept after one that failed", async () => {
+    mocks.create.mockResolvedValueOnce({ ok: false, code: "chat_busy", message: "Wait." });
+    const { result } = setup("/", LIMITED_BY_DEFAULT);
+    act(() => result.current.ask.setReferencesOnly(false));
+    await sendOne(result);
+    expect(result.current.ask.referencesOnly).toBe(false);
+    await sendOne(result);
+    expect(result.current.ask.referencesOnly).toBe(true);
+  });
+});
+
 describe("useHomeAsk: a start from +", () => {
   it("a settings, group or admin dialog opened over home counts as having left it", () => {
     const queryClient = new QueryClient();
+    queryClient.setQueryData(chatKeys.status("alice"), ALL_BY_DEFAULT);
     const holder: ChatHolder = createChatHolder("alice");
     const real = { location: { pathname: "/settings/account", search: "", hash: "", state: null, key: "real" }, navigationType: NavigationType.Push };
     const wrapper = ({ children }: { children: ReactNode }) => (
