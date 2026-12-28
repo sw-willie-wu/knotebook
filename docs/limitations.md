@@ -70,6 +70,8 @@ These are the limitations to know before you deploy Knotebook or trust it with y
 
 - **When AI chat is on, what it reads goes to the AI provider.** Chat reads, as the person asking, any note they can read, including notes others shared with them and group notes, and the library files those notes reference and the files from their personal library they add to a conversation, and sends what it reads to the provider the site admin set up; it is off until a site admin turns it on. See [AI quick actions](./ai.md).
 
+- **For people who choose automatic mode, AI chat creates notes without showing them first.** Text in something chat reads can mislead it into creating a note nobody asked for in the person's own space or, when the question names a group, into putting wrong or private content in front of that group at once. Everyone starts in **Ask** mode, where nothing is created until the person has seen it, and a site admin can turn off **Allow AI to write group notes automatically**. See [What automatic mode can do wrong](./ai.md) and [In automatic mode, text that AI chat reads can make it create a note you didn't ask for](./known-limitations/ai.md).
+
 ## Sharing and groups
 
 - **A public link publishes the note's whole collaborative document.** The public page's data is the note's full editing state, which includes collaboration internals and can include traces of edit history, not only the text shown. See [A public share exposes the note's full CRDT state, not just its rendered text](./known-limitations/public-pages.md).

@@ -70,7 +70,7 @@
 - **筆記之間的連結**：打 `[[`，或貼上、拖入筆記網址；筆記改名後連結照樣有效，連結也可以指向單一段落，每篇筆記會列出提到它的筆記。
 - **圖片與圖表**：PNG、JPEG、GIF、WebP、SVG 圖片，可以調整大小，計入筆記所屬空間的儲存方案；Mermaid 圖表以原始碼儲存（[圖表](docs/diagrams.md)）；兩者都能全螢幕放大檢視。表格儲存格也能放圖片（[表格儲存格裡的圖片](docs/table-images.md)）。
 - **音訊、影片與文件**：可以上傳 MP3、M4A、Ogg、WAV、FLAC 音訊，MP4、WebM、Ogg、MOV 影片，以及 PDF、Office、OpenDocument 與文字檔作為附件，可以拖放、貼上或用區塊的**上傳**分頁加入，有進度與**重試**，檔案在你離開筆記後才傳完時，鈴鐺會有「上傳完成」通知；點文字檔或 PDF 的檔名會在頁面內的檢視器開啟；agent 以 `<audio>`、`<video>`、`<embed>` 讀寫（[AI 編輯](docs/ai-editing.md#audio-video-and-files)）。
-- **數學式**：用 LaTeX 寫、以 KaTeX 繪製的公式，以原始碼儲存；用 `/math` 或輸入 ```` ```math ```` 插入（[數學式](docs/math.md)）。
+- **數學式**：用 LaTeX 寫、以 KaTeX 繪製的公式，以原始碼儲存；用 `/math`，或輸入 ```` ```math ````、`$$` 插入（[數學式](docs/math.md)）。
 - **HTML 區塊**：在筆記裡用沙盒顯示 HTML、CSS 與 SVG，以原始碼儲存；用 `/frame` 或輸入 ```` ```frame ```` 插入。區塊裡的程式只有在讀者按下「執行」、而且網站允許時才會執行（[HTML 區塊](docs/html-frames.md)）。
 - **並排**：兩到四欄的並排，用 `/grid` 或把區塊拖到另一個區塊旁邊建立，拖分隔線調整欄寬（[並排](docs/columns.md)）。
 - **標題導覽**：筆記右側一條細線，每個標題（H1 到 H3）一個刻度，滑過或點它列出標題，點一個就跳過去。視窗夠寬時，標準寬的筆記可以把導覽釘在文字旁；在手機或窄於 768 px 的視窗，捲動時會出現標出目前位置的泡泡，點它開啟清單，筆記 ⋮ 選單裡的「標題導覽」也能開啟。
@@ -84,7 +84,6 @@
 
 **接下來要做**
 
-- 在空白行打 `$$`，或貼上、匯入整段只有 `$$ … $$` 的內容，也能建立數學式區塊（[#338](https://github.com/sw-willie-wu/knotebook/issues/338)）。
 - 把筆記內容與版本歷史算進容量上限，而不只是顯示（[#480](https://github.com/sw-willie-wu/knotebook/issues/480)）。
 - 匯入 Obsidian vault、Notion 匯出檔或 Markdown 檔，`[[連結]]` 轉成筆記之間的連結。
 
@@ -99,6 +98,7 @@
 - **agent 讀寫知識資訊與標籤**：知識資訊是每個標題底下的一則註解，agent 可以讀也可以寫；標籤則透過檔案的 `tags:` 行設定（[AI 編輯](docs/ai-editing.md#knowledge-info)）。
 - **API token 與 OAuth**：可設權限範圍的個人 API token，或透過 OAuth 授權的應用程式（除非你允許更多，否則只能讀取）（[API token](docs/api-tokens.md)）。**設定 → 授權 → 用 MCP 連接 Claude** 會列出你這台伺服器可以直接貼上的設定。
 - **編輯器裡的 AI 快速動作**：選取文字後執行改寫（Rewrite）、翻譯（Translate）、摘要（Summarize）、續寫（Continue writing）或指示（Instruct，照你輸入的指示做），結果以行內差異顯示，由站台管理員設定的供應商串流回傳：任何 OpenAI 相容的 API（包括本機的 Ollama）或 Anthropic。管理員設定好供應商之前，什麼都不會送出；管理員也可以改名、停用或新增動作（[AI 快速動作](docs/ai.md)）。
+- **AI 對話**：在專屬的頁面、首頁或筆記旁，針對你讀得到的筆記提問，回答附上來源筆記的連結。你要求時，它會寫一篇新筆記；預設先給你看草稿，也可以選擇直接建立。它不會修改既有的筆記。站台管理員開啟後才能用，而且只支援 OpenAI 相容的 API（[AI 快速動作](docs/ai.md)）。
 - **REST API**：網頁介面建立在一套你也可以直接呼叫的 REST API 上，包括逐段讀寫筆記內容（[AI 編輯](docs/ai-editing.md)、[API 規格摘要](docs/api.md)）。
 
 **接下來要做**
@@ -106,13 +106,14 @@
 - 給 agent 的搜尋先回索引行（何時讀、結論、最後驗證日），agent 只要讀最相關的一兩篇。
 - 寫回：agent 把新的結論放進待整理的地方，或對既有筆記提出修改建議。
 - 語意檢索（[#92](https://github.com/sw-willie-wu/knotebook/issues/92)）。
-- 內建 agent 與 app 內的對話（[#264](https://github.com/sw-willie-wu/knotebook/issues/264)、[#118](https://github.com/sw-willie-wu/knotebook/issues/118)）。
+- 讓 AI 對話也能修改你開著的筆記（[#779](https://github.com/sw-willie-wu/knotebook/issues/779)），以及處理大量筆記。
+- 能自己執行的內建 agent。
 
 ### agent 改了什麼，看得到也撤得回
 
 **現在就能用**
 
-- **AI 修改紀錄**：透過 API 或 MCP 改動筆記內容的寫入，會即時出現在已開啟的分頁，並記在該筆記的 AI 修改紀錄（在筆記的 ⋮ 選單），寫明用誰的帳號、哪個 agent 名稱改的；agent 對這篇參考資料的變更也列在這裡。每篇筆記最多保留最近 100 筆 AI 修改、最近 500 筆參考資料變更；只要它寫入的那部分還沒被再改過，通常都能還原，參考資料變更的還原則另有條件。筆記改名與建立筆記不會記錄（[還原](docs/ai-editing.md#revert)、[參考資料變更](docs/ai-editing.md#reference-changes)）。
+- **AI 修改紀錄**：透過 API 或 MCP 改動筆記內容的寫入，會即時出現在已開啟的分頁，並記在該筆記的 AI 修改紀錄（在筆記的 ⋮ 選單），寫明用誰的帳號、哪個 agent 名稱改的；agent 對這篇參考資料的變更也列在這裡。每篇筆記最多保留最近 100 筆 AI 修改、最近 500 筆參考資料變更；只要它寫入的那部分還沒被再改過，通常都能還原，參考資料變更的還原則另有條件。AI 對話寫的新筆記也會記錄；筆記改名與建立空白筆記不會（[還原](docs/ai-editing.md#revert)、[參考資料變更](docs/ai-editing.md#reference-changes)）。
 - **agent 會出現在筆記裡**：用 token 或已授權的應用程式連進來的 agent，讀寫一篇有人開著的筆記時，會以游標出現，標籤是你的使用者名稱加上 agent 名稱，筆記頁首的在線名單也會把它列成 AI agent（[在線狀態](docs/ai-editing.md#presence)）。每個憑證的 agent 名稱都可以自己改（[agent 顯示名稱](docs/ai-editing.md#agent-display-name)）。
 - **版本歷史**列出兩個版本之間改過筆記的人；agent 的修改顯示為那個人的名字，後面括號加上 agent 名稱（[版本歷史](docs/versions.md)）。
 - **權限分級**：token 或應用程式可以只讀，也可以編輯；把筆記移入群組（無法復原）和把筆記移到垃圾桶（可以還原）是另外兩項權限，每個憑證分別開啟，token 的權限之後也能再改（[變更 token 權限](docs/api-tokens.md#changing-a-tokens-access)）。
@@ -142,7 +143,7 @@
 - **登入**：帳號密碼，以及任意數量的 OpenID Connect 身分提供者（GitLab、Google 或其他），可設成首次登入時自動建立帳號，或設成唯一的登入方式；帳號密碼自行註冊（除非站台管理員關閉，否則開著）、邀請連結與一次性的密碼重設連結（[登入服務](docs/self-hosting.md#sign-in-providers)、[帳號](docs/self-hosting.md#accounts)）。
 - **頭貼**：上傳並裁切自己的照片，或使用身分提供者給的照片；它會顯示在你的帳號按鈕、筆記頂端的頭像，以及群組成員等清單裡你的名字旁邊。
 - **容量上限**：每個個人空間與群組都屬於一個儲存方案，可以限制附件的總大小，儲存頁面也會顯示筆記與版本歷史佔了多少空間（[容量上限](docs/self-hosting.md#storage-quotas)）。
-- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商、外掛（附件內文抽取）、內容（誰能執行 HTML 區塊裡的程式），以及 28 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率等）（[站台限制](docs/self-hosting.md#site-limits)）。
+- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商、外掛（附件內文抽取）、內容（誰能執行 HTML 區塊裡的程式），以及 48 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率、AI 對話等）（[站台限制](docs/self-hosting.md#site-limits)）。
 - **附件內文抽取（選配）**：另一個容器讀出 PDF、Word、PowerPoint、Excel 與文字檔附件的文字，掃描的 PDF 頁面可用 OCR 版映像辨識，由伺服器存起來並納入搜尋，可以用附件裡的字找到筆記（[附件內文抽取](docs/self-hosting.md#attachment-text-extraction-optional)，英文）。
 - **手機版面**：視窗窄於 640 px 時，筆記清單就是首頁，筆記從右側滑入疊在清單上，對話框與選單從底部升起，螢幕鍵盤上方有編輯工具列；640 到 1279 px 時側邊欄是抽屜（[已知限制](docs/known-limitations/phone.md)）。
 - **安裝成 app**：把 Knotebook 加到手機或電腦的主畫面，或從 Chrome、Edge 安裝；和瀏覽器分頁一樣，它要連得到伺服器（[把 Knotebook 安裝成 app](docs/install-app.md)）。

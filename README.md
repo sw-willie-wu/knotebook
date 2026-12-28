@@ -68,7 +68,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Links between notes**: type `[[`, or paste or drag in a note's address; links follow renames, can point at a single paragraph, and each note lists the notes that mention it.
 - **Images and diagrams**: PNG, JPEG, GIF, WebP and SVG images you can resize, counted toward the storage plan of the note's space; Mermaid diagrams stored as their source text ([Diagrams](docs/diagrams.md)); both zoom full screen. Table cells can hold images too ([Images in table cells](docs/table-images.md)).
 - **Audio, video and documents**: upload MP3, M4A, Ogg, WAV and FLAC audio, MP4, WebM, Ogg and MOV video, PDF, Office and OpenDocument files and text files as attachments, by dropping, pasting or the block's **Upload** tab, with progress, **Retry** and an **Upload finished** notification when a file ends up in a note you left; clicking a text file's or PDF's name opens it in a viewer on the page; agents read and write them as `<audio>`, `<video>` and `<embed>` ([AI editing](docs/ai-editing.md#audio-video-and-files)).
-- **Math**: LaTeX formulas drawn with KaTeX and stored as their source text; insert one with `/math` or by typing ```` ```math ```` ([Math](docs/math.md)).
+- **Math**: LaTeX formulas drawn with KaTeX and stored as their source text; insert one with `/math`, or by typing ```` ```math ```` or `$$` ([Math](docs/math.md)).
 - **HTML frames**: HTML, CSS and SVG shown inside a note in a sandbox, stored as their source text; insert one with `/frame` or by typing ```` ```frame ````. Scripts in a frame run only when a reader presses Run, and only where the site allows it ([HTML frames](docs/html-frames.md)).
 - **Side-by-side columns**: rows of two to four columns, made with `/grid` or by dragging a block beside another, resized by dragging the divider ([Side-by-side columns](docs/columns.md)).
 - **Compare view**: two notes open together, side by side or one above the other, both editable and live, with swap and sync scrolling ([Compare view](docs/compare-view.md)).
@@ -83,7 +83,6 @@ Each part below lists what works today and what is planned. Planned items are wh
 
 **Planned**
 
-- Typing `$$` on an empty line, or pasting or importing a paragraph that is only `$$ … $$`, to make a formula block ([#338](https://github.com/sw-willie-wu/knotebook/issues/338)).
 - Counting note content and version history toward the storage limit, not only showing it ([#480](https://github.com/sw-willie-wu/knotebook/issues/480)).
 - Importing an Obsidian vault, a Notion export or Markdown files, with `[[links]]` turned into links between notes.
 
@@ -98,6 +97,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Knowledge info and tags for agents**: agents read and write knowledge info as a comment under each heading, and set tags through a file's `tags:` line ([AI editing](docs/ai-editing.md#knowledge-info)).
 - **API tokens and OAuth**: personal API tokens with scopes, or apps you authorize over OAuth, which are read-only unless you allow more ([API tokens](docs/api-tokens.md)). **Settings → Authorization → Connect Claude with MCP** shows ready-to-paste setup for your server.
 - **AI quick actions in the editor**: select text and run Rewrite, Translate, Summarize, Continue writing or Instruct (follows an instruction you type), with the result shown as an inline diff, streamed from a provider a site admin sets up: any OpenAI-compatible API (including a local Ollama) or Anthropic. Nothing is sent anywhere until an admin sets one up, and admins can rename, turn off or add actions ([AI quick actions](docs/ai.md)).
+- **AI chat**: ask questions about the notes you can read, on a page of its own, from the home page or beside a note, and get answers with links to the notes they come from. Asked for a note, chat writes a new one; you see it as a draft first, unless you choose to have notes created at once. It doesn't change existing notes. Off until a site admin turns it on; it works with an OpenAI-compatible API only ([AI quick actions](docs/ai.md)).
 - **REST API**: the web app runs on a REST API you can call yourself, including reading and writing note content by section ([AI editing](docs/ai-editing.md), [API contract summary](docs/api.md)).
 
 **Planned**
@@ -105,13 +105,14 @@ Each part below lists what works today and what is planned. Planned items are wh
 - Search for agents that answers with index lines first (when to read, conclusion, last verified), so an agent reads only the one or two most relevant notes.
 - Writing back: an agent puts new findings in a place to be sorted, or suggests changes to an existing note.
 - Semantic search ([#92](https://github.com/sw-willie-wu/knotebook/issues/92)).
-- A built-in agent and chat in the app ([#264](https://github.com/sw-willie-wu/knotebook/issues/264), [#118](https://github.com/sw-willie-wu/knotebook/issues/118)).
+- AI chat that can also change the note you have open ([#779](https://github.com/sw-willie-wu/knotebook/issues/779)) and work through many notes.
+- Built-in agents that run by themselves.
 
 ### See and undo what agents change
 
 **Works today**
 
-- **AI edit history**: a write through the API or MCP that changes a note's content shows up live in open tabs and is recorded in the note's AI edit history (in the note's `⋮` menu), with whose account made it and the agent's name; an agent's changes to the note's references are listed there too. Each note keeps up to its 100 most recent AI edits and its 500 most recent reference changes, and an edit can usually be reverted as long as the part of the note it wrote hasn't been changed again; reverting a reference change has its own conditions. Renaming a note and creating one aren't recorded ([Revert](docs/ai-editing.md#revert), [Reference changes](docs/ai-editing.md#reference-changes)).
+- **AI edit history**: a write through the API or MCP that changes a note's content shows up live in open tabs and is recorded in the note's AI edit history (in the note's `⋮` menu), with whose account made it and the agent's name; an agent's changes to the note's references are listed there too. Each note keeps up to its 100 most recent AI edits and its 500 most recent reference changes, and an edit can usually be reverted as long as the part of the note it wrote hasn't been changed again; reverting a reference change has its own conditions. A new note written by AI chat is recorded too; renaming a note and creating an empty one aren't ([Revert](docs/ai-editing.md#revert), [Reference changes](docs/ai-editing.md#reference-changes)).
 - **Agents show up in the note**: while an agent connected with a token or an authorized app reads or writes a note that someone has open, it appears as a cursor labelled with your username and the agent's name, and in the note header's row of people as an AI agent ([Presence](docs/ai-editing.md#presence)). You can rename each credential's agent name ([Agent display name](docs/ai-editing.md#agent-display-name)).
 - **Version history** lists who changed the note between versions, an agent's changes shown as the person's name followed by the agent's name ([Version history](docs/versions.md)).
 - **Scoped access**: a token or app can read only, or also edit; moving notes into groups (which can't be undone) and moving notes to the trash (which can be restored) are separate permissions you turn on for each credential, and a token's access can be changed later ([Changing a token's access](docs/api-tokens.md#changing-a-tokens-access)).
@@ -141,7 +142,7 @@ Each part below lists what works today and what is planned. Planned items are wh
 - **Sign-in**: passwords, and any number of OpenID Connect providers (GitLab, Google or another), which can create an account on someone's first sign-in or be made the only way in; self-registration with a password (on unless a site admin turns it off), invitation links and one-time password-reset links ([Sign-in providers](docs/self-hosting.md#sign-in-providers), [Accounts](docs/self-hosting.md#accounts)).
 - **Profile pictures**: upload and crop your own, or use the picture your identity provider sends; it shows on your account button, in the avatars at the top of a note and next to your name in lists such as a group's members.
 - **Storage quotas**: every personal space and group is on a storage plan that can cap its attachments, and the storage pages show how much room notes and version history take ([Storage quotas](docs/self-hosting.md#storage-quotas)).
-- **Site admin**: users, groups, sign-in services, storage plans, AI providers, plugins (attachment text extraction), content (who can run the scripts in HTML frames), and 47 limits (upload size, note size, request rates, AI chat and more) that take effect without restarting the server ([Site limits](docs/self-hosting.md#site-limits)).
+- **Site admin**: users, groups, sign-in services, storage plans, AI providers, plugins (attachment text extraction), content (who can run the scripts in HTML frames), and 48 limits (upload size, note size, request rates, AI chat and more) that take effect without restarting the server ([Site limits](docs/self-hosting.md#site-limits)).
 - **Attachment text extraction (optional)**: a second container reads the text of PDF, Word, PowerPoint, Excel and text attachments and library files, with an OCR image for scanned PDF pages, and the server stores and searches it, so a note is found by the words inside its attachments and the library files it references in its own space ([Attachment text extraction](docs/self-hosting.md#attachment-text-extraction-optional)).
 - **Phone layout**: below 640 px the note list is the home screen, a note slides in from the right over it, dialogs and menus rise from the bottom, and an editing toolbar sits above the on-screen keyboard; from 640 to 1279 px the sidebar is a drawer ([Known limitations](docs/known-limitations/phone.md)).
 - **Install as an app**: add Knotebook to a phone's or computer's home screen, or install it from Chrome or Edge; like a browser tab, it needs the server ([Installing Knotebook as an app](docs/install-app.md)).
