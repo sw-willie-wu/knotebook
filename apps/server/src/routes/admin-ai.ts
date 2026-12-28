@@ -49,9 +49,10 @@ const chatSettingsPatchSchema = z
       .refine(n => n >= 1 && n <= 3650, NOTIFICATION_RETENTION_RANGE_MESSAGE)
       .nullable()
       .optional(),
+    autoGroupWrites: z.boolean().optional(),
   })
   .strict()
-  .refine(b => b.enabled !== undefined || b.retentionDays !== undefined, "Give at least one setting to change.");
+  .refine(b => b.enabled !== undefined || b.retentionDays !== undefined || b.autoGroupWrites !== undefined, "Give at least one setting to change.");
 
 // No credentials in the base URL (user:pass@host, and also user@host): Node fetch rejects them anyway and baseUrl is plaintext (DB, GET, logs); use the
 // API key field. Checked via URL username/password, not string matching.
@@ -616,7 +617,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
 
     app.get("/api/admin/ai/chat/settings", { preHandler: app.requireAdmin }, async (request, reply) => {
       const [row] = await deps.db
-        .select({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays })
+        .select({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays, autoGroupWrites: siteSettings.aiChatAutoGroupWrites })
         .from(siteSettings)
         .where(eq(siteSettings.singleton, true))
         .limit(1);

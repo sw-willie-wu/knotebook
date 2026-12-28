@@ -1,6 +1,7 @@
 import type http from "node:http";
 import { onTestFinished } from "vitest";
 import { eq } from "drizzle-orm";
+import type { ChatWriteMode } from "@knotebook/shared";
 import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
 import type { AppConfig } from "../src/config.js";
 import { aiConversations, aiModels, aiProviders, siteSettings } from "../src/db/schema.js";
@@ -22,7 +23,7 @@ export function parseChatSse(body: string): ChatEvent[] {
 }
 
 /** A collab app with chat turned on, a checked model on a fake upstream, and an admin to change site limits. */
-export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTimeoutMs?: number; extractor?: boolean; beforeTake?: () => Promise<void> } = {}) {
+export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTimeoutMs?: number; extractor?: boolean; beforeTake?: () => Promise<void>; app?: Parameters<typeof buildCollabTestApp>[0] } = {}) {
   let config: AppConfig | undefined;
   if (o.extractor) {
     const fake = await startFakeExtractor();
@@ -32,6 +33,7 @@ export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTime
     config = { ...testConfig, extractor: { url: fake.url, secret: fake.secret } };
   }
   const ctx = await buildCollabTestApp({
+    ...o.app,
     ...(o.limiters ? { limiters: o.limiters } : {}),
     ...(o.storageLockTimeoutMs !== undefined ? { storageLockTimeoutMs: o.storageLockTimeoutMs } : {}),
     ...(config ? { config } : {}),
@@ -67,7 +69,7 @@ export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTime
     if (res.statusCode !== 201) throw new Error(`create conversation: ${res.statusCode} ${res.body}`);
     return (res.json() as { id: string }).id;
   };
-  const ask = async (u: SeededUser, conversationId: string, question: string, extra: { references_only?: boolean } = {}) => {
+  const ask = async (u: SeededUser, conversationId: string, question: string, extra: { references_only?: boolean; write_mode?: ChatWriteMode } = {}) => {
     const res = await call(u, "POST", "/api/ai/chat/questions", { conversation_id: conversationId, question, ...extra });
     return { res, events: res.statusCode === 200 ? parseChatSse(res.body) : [] };
   };

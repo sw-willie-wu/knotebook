@@ -186,6 +186,8 @@ export interface AppDeps {
   chatKeepAliveTestHook?: (e: "write" | "stop") => void;
   /** Test-only: awaited after a question's conversation lookup, before it takes the conversation. */
   chatBeforeTakeTestHook?: () => Promise<void>;
+  /** Test-only: lets a test look at the drafts being created. */
+  chatCreatingNotes?: CreatingNotes;
   slugPatchTestHook?: SlugPatchTestHook;
   noteCreateHooks?: NoteCreateHooks;
   groupTestHook?: GroupTestHook;
@@ -839,6 +841,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     knowledgeIndexHooks: deps.knowledgeIndexHooks,
   };
   void app.register(mcpRoutes(mcpDeps));
+  const creatingNotes: CreatingNotes = deps.chatCreatingNotes ?? new Set();
   void app.register(
     aiChatRoutes({
       db: deps.db,
@@ -847,7 +850,8 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       siteLimits: deps.siteLimits,
       mcp: mcpDeps,
       publicOrigin: publicUrlIssuer(deps.config.publicUrl),
-      limiters: { aiChat: limiters.aiChat, edit: limiters.edit },
+      limiters: { aiChat: limiters.aiChat, edit: limiters.edit, chatAutoNote: limiters.chatAutoNote },
+      creatingNotes,
       running: runningChat,
       fileTextStates,
       keepAliveMs: options.chatKeepAliveMs,
@@ -856,7 +860,6 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       chatBeforeTakeTestHook: deps.chatBeforeTakeTestHook,
     })
   );
-  const creatingNotes: CreatingNotes = new Set();
   void app.register(aiChatNoteRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit }, creating: creatingNotes }));
 
   // Export needs live docs and mounts, so only with collab and editing.

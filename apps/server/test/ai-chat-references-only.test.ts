@@ -573,7 +573,7 @@ describe("the switch and the default over the API", () => {
 
     const saved = await setDefault(s, true);
     expect(saved.statusCode).toBe(200);
-    expect(saved.json()).toEqual({ referencesOnlyByDefault: true });
+    expect(saved.json()).toMatchObject({ referencesOnlyByDefault: true });
     expect(await flags({})).toBe(true);
     expect(await flags({ note_id: note.id })).toBe(true);
     expect(await flags({ references_only: false })).toBe(false);
@@ -581,7 +581,7 @@ describe("the switch and the default over the API", () => {
     expect((await s.read(existing)).referencesOnly).toBe(false);
 
     const kept = await s.create({});
-    expect((await setDefault(s, false)).json()).toEqual({ referencesOnlyByDefault: false });
+    expect((await setDefault(s, false)).json()).toMatchObject({ referencesOnlyByDefault: false });
     expect(await flags({})).toBe(false);
     expect((await s.read(kept)).referencesOnly).toBe(true);
     expect((await s.call(s.alice, "POST", "/api/ai/chat/conversations", { references_only: "yes" })).statusCode).toBe(400);
@@ -620,9 +620,9 @@ describe("the switch and the default over the API", () => {
     const conv = await s.create({});
     const stamp = new Date("2026-01-02T03:04:05.000Z");
     await s.setUpdatedAt(conv, stamp);
-    expect((await s.patch(conv, { references_only: true })).json()).toEqual({ id: conv, title: null, referencesOnly: true });
-    expect((await s.patch(conv, { title: "Trip" })).json()).toEqual({ id: conv, title: "Trip", referencesOnly: true });
-    expect((await s.patch(conv, { title: "Plan", references_only: false })).json()).toEqual({ id: conv, title: "Plan", referencesOnly: false });
+    expect((await s.patch(conv, { references_only: true })).json()).toEqual({ id: conv, title: null, referencesOnly: true, writeMode: "ask" });
+    expect((await s.patch(conv, { title: "Trip" })).json()).toEqual({ id: conv, title: "Trip", referencesOnly: true, writeMode: "ask" });
+    expect((await s.patch(conv, { title: "Plan", references_only: false })).json()).toEqual({ id: conv, title: "Plan", referencesOnly: false, writeMode: "ask" });
     for (const bad of [{}, { references_only: "yes" }, { references_only: null }, { references_only: true, extra: 1 }, { title: "", references_only: true }]) {
       const res = await s.patch(conv, bad);
       expect(res.statusCode, JSON.stringify(bad)).toBe(400);

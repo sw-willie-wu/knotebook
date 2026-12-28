@@ -7,8 +7,8 @@
  * file -> count per disposition. A per-file hit count that differs from the table's sum fails, and so does a new file that isn't
  * registered or a registered file with no hits.
  * deleted_at guard: the literals that write `deleted_at` (`deletedAt:`, `deletedBy:`, `deleted_at\s*=`, `set deleted_at`) may appear only
- * in the schema, the file holding `trashNotesInTx` / `restoreNotesInTx`, the trash list query (including DTO mapping) and MCP
- * `list_trash` (outputSchema and DTO mapping), with registered counts.
+ * in the schema, the file holding `trashNotesInTx` / `restoreNotesInTx`, the trash list query (including DTO mapping), MCP
+ * `list_trash` (outputSchema and DTO mapping) and the column selection of chat's note lookup, with registered counts.
  * trash_folder_path guard: the `trashFolderPath:` / `trash_folder_path` literals may appear only in the schema, `notes/tx/trash.ts`,
  * `folders/tx/delete-folder.ts`, `groups/tx/delete-group.ts`, `auth/tx/delete-user.ts` and the trash list query, with registered counts (a separate table from the
  * deleted_at guard).
@@ -91,6 +91,7 @@ type Disposition = { excludes?: number; trashOnly?: number; includes?: number; w
 // `excludes`: carries `deleted_at IS NULL`, or its result always passes the gate that hides trashed notes; `trashOnly`: looks only at the trash; `includes`: deliberately ignores state (with a reason); `write`: `UPDATE` / `DELETE` / write CTE whose statement carries `deleted_at IS NULL` or is protected by an earlier conditioned `FOR UPDATE` in the same transaction.
 const REGISTRY: Record<string, Disposition> = {
   "ai/chat/executor.ts": { excludes: 1 },
+  "ai/chat/notes/view.ts": { includes: 1, why: "a chat answer also shows its note while that is in the trash; what the person may see is decided per row after the read, for a trashed note by the trash right" },
   // Preview lists every note the account owns, trashed ones flagged.
   "auth/delete-user-preview.ts": { includes: 6, why: "the admin decides about trashed notes too" },
   // includes: the lock-read of every note the account owns; write: moving a kept note to the admin.
@@ -198,8 +199,9 @@ const REGISTRY: Record<string, Disposition> = {
   "uploads/tx/insert-upload.ts": { excludes: 1 },
 };
 
-/** deleted_at guard: only these four files; value = count. */
+/** deleted_at guard: only these five files; value = count. */
 const DELETED_AT_WRITERS: Record<string, number> = {
+  "ai/chat/notes/view.ts": 1, // column selection of a read
   "db/schema.ts": 2, // column definitions deleted_at, deleted_by
   "mcp/tools/list-trash.ts": 4, // two outputSchema keys, one DTO-mapping key, one type annotation `let deletedBy:` (all reads, not writes)
   "notes/tx/trash.ts": 5, // lock-read column selection, two columns set on move-to-trash, two set on restore
@@ -242,7 +244,7 @@ describe("trash structure guard (#181)", () => {
     expect(missing).toEqual([]);
   });
 
-  it("deleted_at write literals appear only in four files, counts frozen", () => {
+  it("deleted_at write literals appear only in five files, counts frozen", () => {
     expect(hits(DELETED_AT_WRITE)).toEqual(DELETED_AT_WRITERS);
   });
 

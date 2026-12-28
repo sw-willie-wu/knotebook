@@ -1,10 +1,11 @@
 // Runs under READ COMMITTED: the statement after a lock takes a fresh snapshot, so it sees rows the previous holder committed.
 import { and, count, eq, inArray, sql } from "drizzle-orm";
-import type { ChatEndCode, ChatMessageStatus } from "@knotebook/shared";
+import type { ChatEndCode, ChatMessageStatus, ChatWriteMode } from "@knotebook/shared";
 import type { Tx } from "../../../db/tx.js";
 import { aiConversationReferences, aiConversations, aiMessages, spaceItems, users } from "../../../db/schema.js";
 import { accessQuery, noteAccessFromRow } from "../../../notes/service.js";
 import type { StoredReadRecord } from "../record.js";
+import { insertChatNoteInTx, type NewChatNote } from "./notes.js";
 
 // Callers hold the conversation for its one question at a time, so no other write takes the same seq; the unique index is the last guard.
 const nextSeq = (conversationId: string) =>
@@ -29,16 +30,17 @@ export async function insertUserMessageInTx(tx: Tx, m: { conversationId: string;
   return { id: row!.id, referencesOnly: conversation!.referencesOnly };
 }
 
-/** A conversation deleted meanwhile fails the foreign key; callers report it as save_failed. */
+/** `note` is stored with the answer or not at all. A conversation deleted meanwhile fails the foreign key; callers report it as save_failed. */
 export async function insertAssistantMessageInTx(
   tx: Tx,
-  m: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; withoutReferences: boolean; readRecord: StoredReadRecord | null },
+  m: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; withoutReferences: boolean; readRecord: StoredReadRecord | null; note: Omit<NewChatNote, "messageId"> | null },
 ): Promise<string> {
   const [row] = await tx
     .insert(aiMessages)
     .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "assistant", text: m.text, status: m.status, code: m.code, sourceNoteIds: [...m.sourceNoteIds], withoutReferences: m.withoutReferences, readRecord: m.readRecord })
     .returning({ id: aiMessages.id });
   await tx.update(aiConversations).set({ updatedAt: sql`now()`, unread: true }).where(eq(aiConversations.id, m.conversationId));
+  if (m.note !== null) await insertChatNoteInTx(tx, { ...m.note, messageId: row!.id });
   return row!.id;
 }
 
@@ -57,11 +59,11 @@ export type CreateAiConversationResult = { kind: "ok"; id: string } | { kind: "l
 /**
  * Counted under the per-user lock, so two creates at once can't both pass the limit. A lowered limit only blocks new conversations.
  * `noteId` is a lowercased UUID or null; a note the asker can't read now fails exactly like a missing one, before the limit is looked at.
- * `referencesOnly` undefined: the asker's own default.
+ * `referencesOnly` or `writeMode` undefined: the asker's own default.
  */
 export async function createAiConversationInTx(
   tx: Tx,
-  c: { userId: string; limit: number; lockTimeoutMs: number; noteId: string | null; referencesOnly?: boolean },
+  c: { userId: string; limit: number; lockTimeoutMs: number; noteId: string | null; referencesOnly?: boolean; writeMode?: ChatWriteMode },
 ): Promise<CreateAiConversationResult> {
   await lockAiConversationsInTx(tx, c.userId, c.lockTimeoutMs);
   if (c.noteId !== null && noteAccessFromRow((await accessQuery(tx, c.userId, c.noteId))[0], c.userId).role === "none") return { kind: "note_not_found" };
@@ -69,7 +71,11 @@ export async function createAiConversationInTx(
   if (row!.n >= c.limit) return { kind: "limit" };
   const [created] = await tx
     .insert(aiConversations)
-    .values({ userId: c.userId, referencesOnly: c.referencesOnly ?? sql`(select ${users.chatReferencesOnly} from ${users} where ${users.id} = ${c.userId})` })
+    .values({
+      userId: c.userId,
+      referencesOnly: c.referencesOnly ?? sql`(select ${users.chatReferencesOnly} from ${users} where ${users.id} = ${c.userId})`,
+      writeMode: c.writeMode ?? sql`(select ${users.chatWriteMode} from ${users} where ${users.id} = ${c.userId})`,
+    })
     .returning({ id: aiConversations.id });
   // A new conversation has no references and the reference limit is at least 10, so there is nothing to count here.
   if (c.noteId !== null) await tx.insert(aiConversationReferences).values({ conversationId: created!.id, targetNoteId: c.noteId });
