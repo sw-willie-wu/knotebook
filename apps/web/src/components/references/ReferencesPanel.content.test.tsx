@@ -319,3 +319,21 @@ describe("ReferencesPanel content", () => {
     expect(await screen.findByText("a.docx")).toBeInTheDocument();
   });
 });
+
+describe("ReferencesPanel: a file whose text is being read", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("shows a spinner, polls the note's list, and stops behind the change log", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetchMock } = await renderPanel(dto([{ ...fileRef("f1", "spec.pdf"), textState: { state: "pending" } } as NoteReferenceDto]));
+    const row = (await screen.findByText("spec.pdf")).closest("li")!;
+    expect(within(row).getByRole("button", { name: i18n.t("fileText.pending") })).toBeInTheDocument();
+    const lists = () => fetchMock.mock.calls.filter(([url]) => String(url) === `/api/notes/${REF_NOTE}/references`).length;
+    const before = lists();
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    fireEvent.click(screen.getByRole("button", { name: "變更紀錄" }));
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(lists()).toBe(before + 1);
+  });
+});

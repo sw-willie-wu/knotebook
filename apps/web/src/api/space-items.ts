@@ -8,6 +8,7 @@ import type {
   SpaceLinkDto,
 } from "@knotebook/shared";
 import { xhrUpload } from "@/uploads/xhr-upload";
+import { useChatQueryRetry } from "./ai-chat-status";
 import { api, type ApiFail } from "./client";
 
 export type SpaceRef = { kind: "user" } | { kind: "group"; groupId: string };
@@ -37,6 +38,7 @@ export function spaceItemFileUrl(itemId: string, noteId: string | null): string 
 }
 
 export function useSpaceItems(space: SpaceRef, opts: SpaceItemsQuery, enabled: boolean) {
+  const retry = useChatQueryRetry();
   return useInfiniteQuery({
     queryKey: [...spaceItemsKey(space), opts.kind, opts.q, opts.type ?? null, opts.sort] as const,
     queryFn: ({ pageParam, signal }) => {
@@ -49,6 +51,7 @@ export function useSpaceItems(space: SpaceRef, opts: SpaceItemsQuery, enabled: b
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     enabled,
+    retry: (failureCount, error) => retry(failureCount, error as ApiFail),
   });
 }
 

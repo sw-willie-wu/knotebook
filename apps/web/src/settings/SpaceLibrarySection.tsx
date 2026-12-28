@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,8 @@ import {
   useSpaceItems,
   type SpaceRef,
 } from "@/api/space-items";
+import { FileTextMark } from "@/components/file-text/FileTextMark";
+import { FileTextWatch } from "@/components/file-text/FileTextWatch";
 import { useGroupOutlet } from "@/components/groups/group-outlet";
 import { useSpaceFileUploads } from "@/components/references/use-space-file-uploads";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,7 @@ import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
 import { useDebounced } from "@/lib/useDebounced";
 import { trashPreviewPath } from "@/lib/phone-list";
+import { cn } from "@/lib/utils";
 import { createPrecheckCtxProvider } from "@/uploads/precheck";
 import { SettingsPage } from "./SettingsLayout";
 import "@/i18n/space-library-strings";
@@ -174,11 +177,15 @@ function FilesTab({ space, uploads }: { space: SpaceRef; uploads: Uploads }) {
   const [sort, setSort] = useState<"created" | "size">("created");
   const inputRef = useRef<HTMLInputElement>(null);
   const items = useSpaceItems(space, { kind: "file", q, type: type === "all" ? undefined : type, sort }, true);
-  const files = (items.data?.pages.flatMap((p) => p.items) ?? []).filter((i): i is SpaceFileDto => i.kind === "file");
+  const pages = items.data?.pages;
+  const files = useMemo(() => (pages?.flatMap((p) => p.items) ?? []).filter((i): i is SpaceFileDto => i.kind === "file"), [pages]);
+  const watched = useMemo(() => files.map((file) => ({ id: file.id, name: file.fileName ?? t("spaceLibrary.files.unnamed"), state: file.textState })), [files, t]);
   const filtered = q !== "" || type !== "all";
 
   return (
     <div className="space-y-3">
+      {/* A refetch asks for every loaded page. */}
+      <FileTextWatch files={watched} refetch={items.refetch} minIntervalMs={(pages?.length ?? 0) * 3000} />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" onClick={() => inputRef.current?.click()}>
           <Plus aria-hidden="true" className="size-4" />
@@ -260,15 +267,18 @@ function FilesTab({ space, uploads }: { space: SpaceRef; uploads: Uploads }) {
                 canDelete={file.canDelete}
                 main={
                   <>
-                    <a
-                      href={spaceItemFileUrl(file.id, null)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={t("spaceLibrary.item.openNewTab")}
-                      className="block truncate text-sm font-medium underline-offset-2 hover:underline"
-                    >
-                      {name}
-                    </a>
+                    <div className="flex items-center gap-1">
+                      <a
+                        href={spaceItemFileUrl(file.id, null)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={t("spaceLibrary.item.openNewTab")}
+                        className={cn("min-w-0 truncate text-sm font-medium underline-offset-2 hover:underline", (!file.textState || file.textState.state === "done") && "flex-1")}
+                      >
+                        {name}
+                      </a>
+                      <FileTextMark state={file.textState} />
+                    </div>
                     <p className="truncate text-xs text-muted-foreground">
                       {[formatBytes(file.size), file.createdByHandle, new Date(file.createdAt).toLocaleDateString()].filter(Boolean).join(" · ")}
                     </p>

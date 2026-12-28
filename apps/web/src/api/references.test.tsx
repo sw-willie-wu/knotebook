@@ -136,3 +136,18 @@ describe("uploadReferenceFile", () => {
     expect((sent[0]!.form.get("file") as File).name).toBe("a.txt");
   });
 });
+
+describe("a refused references list", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("a 429 is one request, not one and three retries", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+    const calls = stubFetch(() => jsonResponse(429, { error: { code: "too_many_requests", message: "x" } }));
+    const { result } = renderHook(() => useNoteReferences("n1", true), { wrapper });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(calls).toHaveLength(1);
+  });
+});

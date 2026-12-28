@@ -1,4 +1,4 @@
-import { UPLOAD_TEXT_KEEP_EXTENSIONS } from "@knotebook/shared";
+import { UPLOAD_TEXT_KEEP_EXTENSIONS, UUID_RE } from "@knotebook/shared";
 
 export type FilePreviewKind = "text" | "pdf";
 
@@ -56,6 +56,24 @@ export function isSpaceItemLinkFor(href: string, itemId: string, base: string = 
     return false;
   }
   return url.origin === new URL(base).origin && url.pathname.toLowerCase() === `/api/space-items/${itemId}/file`.toLowerCase();
+}
+
+const UPLOADED_FILE_PATH = /^\/api\/(?:uploads\/([^/]+)|space-items\/([^/]+)\/file)$/i;
+
+/** The lower-cased id of an upload or a library file; both are random UUIDs, so one map can hold either. */
+export function uploadedFileId(href: string, base: string = window.location.href): string | null {
+  if (href === "") return null;
+  let url: URL;
+  try {
+    url = new URL(href, base);
+  } catch {
+    return null;
+  }
+  if (url.origin !== new URL(base).origin) return null;
+  const match = UPLOADED_FILE_PATH.exec(url.pathname);
+  const id = match?.[1] ?? match?.[2] ?? "";
+  // One malformed id would have the server refuse a whole request for states.
+  return UUID_RE.test(id) ? id.toLowerCase() : null;
 }
 
 export function withPdfPage(url: string, page: number): string {

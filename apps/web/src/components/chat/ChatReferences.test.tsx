@@ -497,3 +497,21 @@ describe("the conversation's references panel: files and links", () => {
     expect(calls.filter((c) => c.method === "POST" && c.url.endsWith("/references")).map((c) => c.url)).toEqual(["/api/ai/chat/conversations/c1/references"]);
   });
 });
+
+describe("a file of the conversation whose text is being read", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("shows a spinner that goes once the polled list says the text was read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const item = libraryFile("item-a", "a.pdf");
+    refs = [alphaRef, { ...refOf(item), textState: { state: "pending" } } as NoteReferenceDto];
+    renderPage();
+    const panel = await openPanel();
+    const row = (await within(panel).findByText("a.pdf")).closest("li")!;
+    expect(within(row).getByRole("button", { name: i18n.t("fileText.pending") })).toBeInTheDocument();
+    refs = [alphaRef, { ...refOf(item), textState: { state: "done" } } as NoteReferenceDto];
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    await waitFor(() => expect(within(panel).queryByRole("button", { name: i18n.t("fileText.pending") })).toBeNull());
+    expect(within(panel).getByRole("status")).toHaveTextContent("Finished reading the text in a.pdf.");
+  });
+});
