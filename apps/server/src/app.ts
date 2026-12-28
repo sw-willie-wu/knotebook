@@ -111,6 +111,7 @@ import { errorLogFields } from "./lib/redact-db-error.js";
 import type { ExtractorClient } from "./extraction/client.js";
 import type { Timers } from "./extraction/health.js";
 import { createExtractionService, type ExtractionService } from "./extraction/sweep.js";
+import { createTextRetryHandler } from "./extraction/text-retry.js";
 import { createFileTextStates } from "./extraction/text-state.js";
 import type { ExtractionTxHooks } from "./extraction/tx/write-result.js";
 import { MCP_SERVER_VERSION } from "./mcp/server-info.js";
@@ -571,6 +572,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   });
   app.decorate("extraction", extraction);
   const fileTextStates = createFileTextStates({ db: deps.db, siteLimits: deps.siteLimits, extraction });
+  const retryText = createTextRetryHandler({ db: deps.db, extraction, fileTextStates, limiter: limiters.extractionRetry });
   if (extraction.configured) {
     // After listen, so the first health check never delays startup.
     if (deps.startExtraction) app.addHook("onListen", async () => extraction.start());
@@ -779,6 +781,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       notifications: deps.notifications,
       extraction,
       fileTextStates,
+      retryText,
     })
   );
   void app.register(
@@ -807,6 +810,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       groupTestHook: deps.groupTestHook,
       extraction,
       fileTextStates,
+      retryText,
     })
   );
   void app.register(publicRoutes({ db: deps.db, uploadsDir: deps.uploadsDir, limiters: { publicMiss: limiters.publicMiss, publicNote: limiters.publicNote, publicUpload: limiters.publicUpload } }));

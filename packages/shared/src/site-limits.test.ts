@@ -3,9 +3,9 @@ import { LINK_URL_MAX } from "./references.js";
 import { SITE_LIMIT_KEYS, SITE_LIMITS, siteLimitDef, siteLimitStep, type SiteLimitDef } from "./site-limits.js";
 
 describe("site limits registry", () => {
-  it("46 entries, in the same order as SITE_LIMIT_KEYS", () => {
+  it("47 entries, in the same order as SITE_LIMIT_KEYS", () => {
     expect(SITE_LIMIT_KEYS).toEqual(Object.keys(SITE_LIMITS));
-    expect(SITE_LIMIT_KEYS).toHaveLength(46);
+    expect(SITE_LIMIT_KEYS).toHaveLength(47);
   });
 
   it("every default is within range and aligned to the step", () => {
@@ -86,6 +86,7 @@ describe("site limits registry", () => {
     extractMaxPages: { type: "int", unit: "count", default: 1_000, min: 10, max: 5_000, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
     extractTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 10_000, max: 3_600_000, category: "attachmentExtraction", input: { unit: "seconds", step: 1 } },
+    rateExtractionRetry: { type: "int", unit: "count", default: 30, min: 3, max: 1_000_000, category: "attachmentExtraction", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
     sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 34_560_000, category: "signIn", input: { unit: "hours", step: 1 } },
     apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 1_000, category: "signIn", input: { unit: "count", step: 1 } },
     aiChatMaxSteps: { type: "int", unit: "count", default: 16, min: 2, max: 100, category: "aiChatModel", input: { unit: "count", step: 1 } },

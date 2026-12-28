@@ -57,6 +57,7 @@ export const SITE_LIMITS = {
   // UTF-16 code units.
   extractTextMaxChars: { type: "int", unit: "count", default: 1_048_576, min: 65_536, max: 4_194_304, category: "attachmentExtraction", input: { unit: "count", step: 1 } },
   extractTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 10_000, max: 3_600_000, category: "attachmentExtraction", input: { unit: "seconds", step: 1 } },
+  rateExtractionRetry: { type: "int", unit: "count", default: 30, min: 3, max: 1_000_000, category: "attachmentExtraction", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
   // Chrome caps a cookie's lifetime at 400 days.
   sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 34_560_000, category: "signIn", input: { unit: "hours", step: 1 } },
   apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 1_000, category: "signIn", input: { unit: "count", step: 1 } },
