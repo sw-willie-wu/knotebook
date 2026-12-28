@@ -2,7 +2,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
 import { CornerStack } from "@/components/CornerStack";
-import { CONVERSATION_COLUMN } from "@/components/ui/article-column";
+import { useContentWidth } from "@/components/note-width";
+import { conversationColumn } from "@/components/ui/article-column";
 import { Button } from "@/components/ui/button";
 import { ABOVE_BACKLINKS_ROW } from "@/components/ui/rows";
 import { FLOATING_PANEL_BOTTOM_ROW } from "@/components/versions/versions-panel-width";
@@ -124,6 +125,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   const referencesShown = references.mode !== null;
   const panelFloats = usePanelFloats() && references.panelOpen;
   const confirmAdds = placement === "panel" || !referencesShown;
+  const [width] = useContentWidth(placement === "page" ? { conversationId } : null);
 
   useEffect(() => {
     if (!(autoFocus ?? placement === "page")) return;
@@ -149,8 +151,8 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     if (items.length !== countRef.current) followRef.current = true;
     countRef.current = items.length;
     if (followRef.current) list.scrollTop = list.scrollHeight;
-    // The notice above the box, and a box narrowed beside the panel, take height from the list.
-  }, [items, nothingToRead, panelFloats]);
+    // The notice above the box, and a box narrowed beside the panel, take height from the list; another width wraps its text anew.
+  }, [items, nothingToRead, panelFloats, width]);
 
   const onScroll = () => {
     const list = listRef.current;
@@ -164,7 +166,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
 
   const page = placement === "page";
   // The page scrolls at the card's edge, so its column sits inside the scroll area; the box below leaves the same gutter to line up with it.
-  const column = page ? CONVERSATION_COLUMN : undefined;
+  const column = page ? conversationColumn(width) : undefined;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">

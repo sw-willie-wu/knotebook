@@ -8,7 +8,7 @@ import {
   ARTICLE_COLUMN_PADDING,
   ARTICLE_COLUMN_PIN_MOTION,
   ARTICLE_TEXT_INSET,
-  CONVERSATION_COLUMN,
+  conversationColumn,
   BN_EDITOR_INLINE_PADDING_PX,
   articleColumn,
   articleColumnState,
@@ -73,7 +73,11 @@ describe("article column guard (#115 header/footer span the full card width; #29
     expect(ARTICLE_COLUMN).toBe("mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)]");
     expect(ARTICLE_COLUMN_PADDING).toBe("px-4 max-md:px-0");
     // From 640 up, 56px on each side plus the column's own 16px is more than the corner stack's 18px + 48px.
-    expect(CONVERSATION_COLUMN).toBe("mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)] sm:max-w-[min(clamp(42.5rem,85%,66rem),calc(100%_-_7rem))] px-4");
+    expect(conversationColumn("standard")).toBe("mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)] sm:max-w-[min(clamp(42.5rem,85%,66rem),calc(100%_-_7rem))] px-4");
+    expect(conversationColumn("wide")).toBe(
+      "mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)] sm:max-w-[min(clamp(42.5rem,92.5%,88rem),calc((min(clamp(42.5rem,85%,66rem),calc(100%_-_7rem))_+_100%_-_7rem)/2))] px-4",
+    );
+    expect(conversationColumn("full")).toBe("mx-auto w-full max-w-[clamp(42.5rem,85%,66rem)] sm:max-w-[calc(100%_-_7rem)] px-4");
     expect(ARTICLE_COLUMN_MAX).toEqual({
       standard: "max-w-[clamp(42.5rem,85%,66rem)]",
       wide: "max-w-[clamp(42.5rem,92.5%,88rem)]",

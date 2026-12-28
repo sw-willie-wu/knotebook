@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NOTE_WIDTHS } from "@knotebook/shared";
 import { useWidePointer } from "@/lib/wide-pointer";
-import { toNoteWidth, useNoteWidth } from "@/components/note-width";
+import { toNoteWidth, useContentWidth, type WidthOwner } from "@/components/note-width";
 import {
   DropdownMenuItem,
   DropdownMenuItemIndicator,
@@ -26,10 +26,10 @@ const WIDTH_RADIO_ROW =
   "relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 pointer-coarse:py-2.5 text-sm outline-none " +
   "transition-colors focus:bg-accent focus:text-accent-foreground";
 
-/** Two forms (same criterion as `GroupTransferMenuItems`): nested submenu when wide and hoverable; in-place radios when narrow or touch, with the expanded state owned by `NoteMenu` so Esc collapses first. `useNoteWidth` is called only here, so the width store is subscribed only while the menu content is mounted (open). */
-export function NoteWidthMenuItems({ noteId, expanded, onExpandedChange, onModeChange }: NoteWidthItemsControl & { noteId: string }) {
+/** Two forms (same criterion as `GroupTransferMenuItems`): nested submenu when wide and hoverable; in-place radios when narrow or touch, with the expanded state owned by the menu around it so Esc collapses first. `useContentWidth` is called only here, so the width store is subscribed only while the menu content is mounted (open). */
+export function NoteWidthMenuItems({ expanded, onExpandedChange, onModeChange, ...owner }: NoteWidthItemsControl & WidthOwner) {
   const { t } = useTranslation();
-  const [width, setWidth] = useNoteWidth(noteId);
+  const [width, setWidth] = useContentWidth(owner);
   const wide = useWidePointer();
   const prevWide = useRef(wide);
   useEffect(() => {
