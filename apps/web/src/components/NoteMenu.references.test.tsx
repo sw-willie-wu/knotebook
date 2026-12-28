@@ -55,6 +55,7 @@ describe("NoteMenu - references", () => {
     const onOpen = vi.fn();
     renderMenu(onOpen);
     const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: "References" }).querySelector("svg")).toHaveAttribute("data-icon", "library");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "References" }));
     expect(onOpen).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());

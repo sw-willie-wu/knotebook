@@ -13,8 +13,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cardSurface } from "@/components/ui/card";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
-import { BookMarked } from "@/components/ui/icon-book-marked";
-import { EllipsisVertical, Trash } from "@/components/ui/icons";
+import { EllipsisVertical, Library, Trash } from "@/components/ui/icons";
 import { useNoteHeaderHeight } from "@/components/versions/floating-panel";
 import { useVersionsPanelWidth } from "@/components/versions/versions-panel-width";
 import { useChatHolder } from "@/lib/chat-holder";
@@ -177,7 +176,7 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
                     else references.open();
                   }}
                 >
-                  <BookMarked className="mr-2 h-4 w-4" />
+                  <Library className="mr-2 h-4 w-4" />
                   {referenceList.data === undefined
                     ? t("chat.page.referencesToggleLoading")
                     : t("chat.page.referencesToggle", { count: referenceList.data.length })}

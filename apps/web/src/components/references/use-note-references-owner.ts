@@ -62,5 +62,6 @@ export function useNoteReferencesOwner(): ReferencesOwner {
     },
     fileHref: (itemId) => spaceItemFileUrl(itemId, noteId),
     pendingFor: noteId,
+    fileEmptyHint: true,
   };
 }

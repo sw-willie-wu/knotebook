@@ -55,6 +55,7 @@ describe("NoteMenu - comments", () => {
     const onOpen = vi.fn();
     renderMenu(onOpen);
     const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: "Comments" }).querySelector("svg")).toHaveAttribute("data-icon", "sticky-note");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Comments" }));
     expect(onOpen).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());

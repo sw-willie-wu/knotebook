@@ -91,6 +91,7 @@ describe("GroupMenu", () => {
     const withIndex = renderMenu(CO_ADMIN_GROUP, () => fakeResponse(500), "sidebar", "/knowledge/g/cccccccc-cccc-cccc-cccc-cccccccccccc");
     let menu = await openMenu("Workshop C");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Members & settings", "Open index", "Rename", "Delete group", "Leave group"]);
+    expect(within(menu).getByRole("menuitem", { name: "Open index" }).querySelector("svg")).toHaveAttribute("data-icon", "layout-list");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Open index" }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toMatch(/^\/knowledge\/g\/cccccccc/));
     withIndex.unmount();
