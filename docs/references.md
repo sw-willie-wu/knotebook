@@ -49,7 +49,7 @@ On a site with [attachment text extraction](./self-hosting.md#attachment-text-ex
 - **A spinner**: the text is waiting to be read or being read. Files are read one at a time, so on a busy site, or after the extractor is first turned on, this can take a while.
 - **A warning icon**: the text couldn't be read, or only part of it. Hover over the icon, focus it or tap it for the reason, for example that the file is larger than the site reads, has a password or has too many pages. The file itself can still be opened and downloaded.
 
-The file viewer shows the same sentence under the file's name. Everyone who can see the file sees its state. Images, audio, video and other types the site doesn't read have no icon. To have a failed file read again, upload it again.
+The file viewer shows the same sentence under the file's name. Everyone who can see the file sees its state. Images, audio, video and other types the site doesn't read have no icon. To have a file read again, press **Retry**: next to the file on the **References** page of your settings or of the group, or, for a file in a note's text, under its name in the file viewer (you need to be able to edit the note). On the References page, **Text not fully read** shows only the files that failed or were read in part. A file still over the size limit can't be retried. Text already read stays searchable meanwhile.
 
 ## After a note moves or is copied
 
