@@ -715,6 +715,8 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [When the AI box's preview is taller than the box, a scrollbar can make its lines wrap differently than in the note.](./known-limitations/ai.md)
 - [In the AI box's preview, code blocks show no coloured bar for added, removed or changed blocks.](./known-limitations/ai.md)
 - [The AI box's instruction field grows with its text, up to four lines, in browsers that support CSS `field-sizing: content`.](./known-limitations/ai.md)
+- [An outside image, video, audio or file that the AI adds in the AI box is left out.](./known-limitations/ai.md)
+- [A new HTML frame the AI adds in the AI box goes into the preview and the note.](./known-limitations/ai.md)
 - [AI quick-action requests are rate-limited to 30 per user per minute by default (a site admin can change it), in-memory.](./known-limitations/ai.md)
 - [AI quick actions round-trip your note content through Markdown, which can lose fidelity.](./known-limitations/ai.md)
 - [Anthropic responses are capped at 4096 output tokens (`max_tokens`), with no error on truncation.](./known-limitations/ai.md)

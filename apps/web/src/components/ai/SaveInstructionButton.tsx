@@ -9,7 +9,7 @@ const PersonalAiActionDialog = lazy(() =>
   import("@/settings/PersonalAiActionDialog").then((m) => ({ default: m.PersonalAiActionDialog })),
 );
 
-// Retry unmounts the result row and remounts it with the same request object, so component state alone would forget the save.
+// Regenerate unmounts the result row and remounts it with the same request object, so component state alone would forget the save.
 const savedRequests = new WeakSet<AiRequest>();
 
 /** Offered only for a typed instruction: a run started from a saved action always carries its label. */

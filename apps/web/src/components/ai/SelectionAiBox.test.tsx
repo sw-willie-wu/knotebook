@@ -107,16 +107,16 @@ describe("SelectionAiBox (#263)", () => {
     expect(editorHasFocus()).toBe(true);
   });
 
-  it("Enter sends (trimmed) and focus goes to the cancel button; while streaming, Esc inside the box cancels, returns to idle and focus returns to the editor", async () => {
+  it("Enter sends (trimmed) and focus goes to the stop button; while streaming, Esc inside the box cancels, returns to idle and focus returns to the editor", async () => {
     const { ai } = await mount();
     const region = await openViaToolbar();
     const input = within(region).getByRole("textbox");
     fireEvent.change(input, { target: { value: "  make it shorter  " } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(ai.calls[0]!.body.instruction).toBe("make it shorter");
-    const cancel = await within(region).findByRole("button", { name: "Cancel" });
-    expect(document.activeElement).toBe(cancel);
-    fireEvent.keyDown(cancel, { key: "Escape" });
+    const stop = await within(region).findByRole("button", { name: "Stop" });
+    expect(document.activeElement).toBe(stop);
+    fireEvent.keyDown(stop, { key: "Escape" });
     expect(ai.calls[0]!.signal.aborted).toBe(true);
     expect(session.state.phase).toBe("idle");
     expect(editorHasFocus()).toBe(true);
@@ -145,12 +145,12 @@ describe("SelectionAiBox (#263)", () => {
     const { ai } = await mount();
     const region = await openViaToolbar();
     fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
-    expect(document.activeElement).toBe(within(region).getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(within(region).getByRole("button", { name: "Stop" }));
     await finish(ai.calls[0]!, "SUMMARY");
     expect(document.activeElement).toBe(screen.getByTestId("selection-ai-box"));
   });
 
-  it("focus in the editor at completion: focus stays put (recorded as not-in-box before the cancel button unmounts)", async () => {
+  it("focus in the editor at completion: focus stays put (recorded as not-in-box before the stop button unmounts)", async () => {
     const { ai } = await mount();
     const region = await openViaToolbar();
     fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
@@ -164,11 +164,11 @@ describe("SelectionAiBox (#263)", () => {
     const { ai } = await mount();
     const region = await openViaToolbar();
     fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
-    const cancel = within(region).getByRole("button", { name: "Cancel" });
-    expect(document.activeElement).toBe(cancel);
+    const stop = within(region).getByRole("button", { name: "Stop" });
+    expect(document.activeElement).toBe(stop);
     // A real browser click on a non-focusable page background: pointerdown first, then focus drops to body (only blur/focusout, no focusin).
     fireEvent.pointerDown(document.body);
-    act(() => cancel.blur());
+    act(() => stop.blur());
     expect(document.activeElement).toBe(document.body);
     await nextMacrotask(); // the re-read scheduled by pointerdown runs after the focus move
     await finish(ai.calls[0]!, "SUMMARY");
@@ -179,11 +179,11 @@ describe("SelectionAiBox (#263)", () => {
     const { ai } = await mount();
     const region = await openViaToolbar();
     fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
-    const cancel = within(region).getByRole("button", { name: "Cancel" });
-    expect(document.activeElement).toBe(cancel);
+    const stop = within(region).getByRole("button", { name: "Stop" });
+    expect(document.activeElement).toBe(stop);
     fireEvent.pointerDown(document.body);
     await nextMacrotask();
-    expect(document.activeElement).toBe(cancel);
+    expect(document.activeElement).toBe(stop);
     await finish(ai.calls[0]!, "SUMMARY");
     expect(document.activeElement).toBe(screen.getByTestId("selection-ai-box"));
   });
@@ -227,7 +227,7 @@ describe("SelectionAiBox (#263)", () => {
     expect(within(region).getByRole("textbox")).toHaveValue("");
   });
 
-  it("anchor changed (input state): shows the original-text-changed notice, send and chips are hidden, only discard remains", async () => {
+  it("anchor changed (input state): shows the original-text-changed notice, send and chips are hidden, only cancel remains", async () => {
     await mount();
     const region = await openViaToolbar();
     act(() => {
@@ -236,11 +236,11 @@ describe("SelectionAiBox (#263)", () => {
     expect(await within(region).findByText("The original text has changed since this was opened.")).toBeInTheDocument();
     expect(within(region).queryByRole("textbox")).not.toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: "Rewrite" })).not.toBeInTheDocument();
-    fireEvent.click(within(region).getByRole("button", { name: "Discard" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Cancel" }));
     expect(session.state.phase).toBe("idle");
   });
 
-  it("anchor changed while streaming: shows the notice, the button row is discard + cancel; discard aborts and returns to idle", async () => {
+  it("anchor changed while streaming: shows the notice, the button row is cancel + stop; cancel aborts and returns to idle", async () => {
     const { ai } = await mount();
     const region = await openViaToolbar();
     fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
@@ -248,13 +248,13 @@ describe("SelectionAiBox (#263)", () => {
       editor.updateBlock("p1", { content: "changed by a collaborator" });
     });
     expect(await within(region).findByText("The original text has changed since this was opened.")).toBeInTheDocument();
-    expect(within(region).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    fireEvent.click(within(region).getByRole("button", { name: "Discard" }));
+    expect(within(region).getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    fireEvent.click(within(region).getByRole("button", { name: "Cancel" }));
     expect(ai.calls[0]!.signal.aborted).toBe(true);
     expect(session.state.phase).toBe("idle");
   });
 
-  it("anchor block deleted: the box stays (keeps the last position), shows the notice, only discard remains", async () => {
+  it("anchor block deleted: the box stays (keeps the last position), shows the notice, only cancel remains", async () => {
     await mount();
     const region = await openViaToolbar("p2", 0, 6);
     act(() => {
@@ -262,7 +262,7 @@ describe("SelectionAiBox (#263)", () => {
     });
     expect(await within(region).findByText("The original text has changed since this was opened.")).toBeInTheDocument();
     expect(screen.getByTestId("selection-ai-box")).toBe(region);
-    expect(within(region).getByRole("button", { name: "Discard" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
   it("streaming state: Instruct shows \"Your instruction\", quick shows the action name; error state shows the errors.<code> text plus retry/close", async () => {
@@ -271,7 +271,7 @@ describe("SelectionAiBox (#263)", () => {
     fireEvent.change(within(region).getByRole("textbox"), { target: { value: "x" } });
     fireEvent.keyDown(within(region).getByRole("textbox"), { key: "Enter" });
     expect(within(region).getByText("Your instruction")).toBeInTheDocument();
-    fireEvent.click(within(region).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Stop" }));
     region = await openViaToolbar();
     fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
     expect(within(region).getByText("Summarize")).toBeInTheDocument();
@@ -281,6 +281,45 @@ describe("SelectionAiBox (#263)", () => {
     expect(await within(region).findByRole("alert")).toHaveTextContent(i18n.t("errors.upstream_error"));
     expect(within(region).getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(within(region).getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["en", "Stop", "Cancel", "Retry", "Close"],
+    ["zh-TW", "停止", "取消", "重試", "關閉"],
+  ])("%s: the words while generating, with the original changed, and after an error", async (lng, stop, cancel, retry, close) => {
+    const { ai } = await mount();
+    const region = await openViaToolbar();
+    fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
+    await act(async () => {
+      await i18n.changeLanguage(lng);
+    });
+    const names = () => within(region).getAllByRole("button").map((b) => b.textContent);
+    expect(names()).toEqual([stop]);
+    act(() => {
+      editor.updateBlock("p1", { content: "changed by a collaborator" });
+    });
+    await waitFor(() => expect(names()).toEqual([cancel, stop]));
+    act(() => {
+      editor.undo();
+    });
+    await waitFor(() => expect(names()).toEqual([stop]));
+    await act(async () => {
+      ai.calls[0]!.fail("upstream_error");
+    });
+    expect(names()).toEqual([close, retry]);
+  });
+
+  it("announces what was left out of the result in the region that is there from the start", async () => {
+    const { ai } = await mount();
+    const region = await openViaToolbar();
+    const live = within(region).getByTestId("selection-ai-layout-live");
+    expect(live).toBeEmptyDOMElement();
+    fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
+    await act(async () => {
+      ai.calls[0]!.delta("SUMMARY\n\n![x](https://img.example/a.png)");
+      ai.calls[0]!.done();
+    });
+    await waitFor(() => expect(live).toHaveTextContent("1 outside image or media file the AI added was left out."));
   });
 
   it("width = first block width of the active anchor plus left/right frame, capped at the visible width minus 16px", async () => {
@@ -513,7 +552,7 @@ describe("SelectionAiBox saved actions row (#697)", () => {
     fireEvent.click(await within(region).findByRole("button", { name: "Weekly report" }));
     expect(within(region).getByText("Weekly report")).toBeInTheDocument();
     expect(within(region).queryByText("Your instruction")).not.toBeInTheDocument();
-    fireEvent.click(within(region).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Stop" }));
     expect(ai.calls[0]!.signal.aborted).toBe(true);
     region = await openViaToolbar();
     fireEvent.change(within(region).getByRole("textbox"), { target: { value: "typed" } });
@@ -529,7 +568,7 @@ describe("SelectionAiBox saved actions row (#697)", () => {
     expect(chip).not.toHaveAttribute("tabindex", "-1");
     act(() => chip.focus());
     fireEvent.click(chip);
-    expect(document.activeElement).toBe(await within(region).findByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(await within(region).findByRole("button", { name: "Stop" }));
     await finish(ai.calls[0]!, "REWRITTEN");
     expect(session.state.phase).toBe("done");
     expect(await within(screen.getByTestId("selection-ai-box")).findByRole("button", { name: "Apply" })).toBeInTheDocument();

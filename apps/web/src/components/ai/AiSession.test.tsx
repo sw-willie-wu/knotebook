@@ -211,6 +211,65 @@ describe("AiSession state machine (#263)", () => {
     expect(session.state.phase === "error" && session.state.code).toBe("empty_result");
   });
 
+  it("direct action: an outside image is not written, and a toast says so", async () => {
+    const { ai } = await mount();
+    openOn("p1", 0, 5);
+    startAction(REWRITE.id);
+    await finishStream(ai.calls[0]!, "REWRITTEN\n\n![x](https://img.example/a.png)");
+    expect(session.state.phase === "done" && session.state.applied).not.toBeNull();
+    expect(docText()).toContain("REWRITTEN");
+    expect(docText()).not.toContain("img.example");
+    expect(vi.mocked(toast).mock.calls).toEqual([[{ title: "1 outside image or media file the AI added was left out." }]]);
+  });
+
+  it("with a preview: neither the preview nor Apply has the outside image, and there is no toast", async () => {
+    const { ai } = await mount();
+    openOn("p1", 0, 5);
+    startAction(SUMMARIZE.id);
+    await finishStream(ai.calls[0]!, "SUMMARY\n\n![x](https://img.example/a.png)");
+    const s = session.state;
+    if (s.phase !== "done") throw new Error(`expected done, got ${s.phase}`);
+    expect(s.prepared.leftOut).toBe(1);
+    expect(JSON.stringify(s.preview.after)).not.toContain("img.example");
+    act(() => {
+      session.apply(true);
+    });
+    expect(docText()).toContain("SUMMARY");
+    expect(docText()).not.toContain("img.example");
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
+  });
+
+  it("the selection's own outside image stays and isn't counted", async () => {
+    const { ai } = await mount({ doc: [DOC[0], { id: "img", type: "image", props: { url: "https://IMG.example/圖.png" } }, DOC[1]] });
+    selectText(editor, contentStart(editor, "p1"), contentEnd(editor, "p2"));
+    act(() => session.open());
+    startAction(SUMMARIZE.id);
+    await finishStream(ai.calls[0]!, `NEW\n\n${ai.calls[0]!.body.text}`);
+    const s = session.state;
+    if (s.phase !== "done") throw new Error(`expected done, got ${s.phase}`);
+    expect(s.prepared.leftOut).toBe(0);
+    expect(s.prepared.blocks.filter((b) => b.type === "image")).toHaveLength(1);
+  });
+
+  it.each([
+    ["an outside image", "![x](https://img.example/a.png)"],
+    ["two outside images", "![x](https://img.example/a.png)\n\n![y](https://img.example/b.png)"],
+    ["an image without an address", "![]()"],
+    ["columns with only outside images", '<div data-kb-columns style="display:flex;gap:16px">\n\n<div data-kb-column style="flex:1">\n\n![x](https://img.example/a.png)\n\n</div>\n\n<div data-kb-column style="flex:1">\n\n![y](https://img.example/b.png)\n\n</div>\n\n</div>'],
+  ])("a reply that is only %s replaces nothing, with a preview or a direct action", async (_name, reply) => {
+    const { ai } = await mount();
+    const before = docText();
+    for (const [i, action] of [SUMMARIZE, REWRITE].entries()) {
+      openOn("p1", 0, 5);
+      startAction(action.id);
+      await finishStream(ai.calls[i]!, reply);
+      expect(session.state.phase === "error" && session.state.code).toBe("empty_result");
+      expect(docText()).toBe(before);
+      act(() => session.close());
+    }
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
+  });
+
   // Columns: AI results go through the same check as MCP; a failing result gives the error state, no preview, no apply.
   it.each([
     ["direct", REWRITE],

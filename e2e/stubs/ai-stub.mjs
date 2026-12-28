@@ -3,7 +3,8 @@
 // Zero-dependency vLLM-compatible chat completions stub in its own compose container (not published to the host).
 // The SSE shape follows apps/server/test/unit/__fixtures__/vllm-sse.txt, but every delta also carries
 // `reasoning_content`, so e2e checks that thinking text does not reach the visible output.
-// `/fast` and `/slow` ignore the request and return FINAL_CONTENT; `/echo` returns the last user message with the first
+// `/fast` and `/slow` return FINAL_CONTENT whatever the request, except that `/fast` adds images and a video from another
+// site, one of them in a list item and one in a details block, when the last user message contains `E2E-OUTSIDE-IMAGE` (used by 97-selection-ai-overlay); `/echo` returns the last user message with the first
 // `Original` replaced by `Rewritten` (used by 37-columns-rw); `/flatten` does the same and also drops every column `<div>`
 // line and `</div>` line, like a model that leaves the row markup out (used by 86-editor-enter-autolink-ai-box).
 // `/chat` is a model with tool calling (used by 113-ai-chat). It calls `ping` whenever `ping` is offered (the admin's chat
@@ -25,6 +26,13 @@ const PORT = 9500;
 const FINAL_CONTENT = "E2E rewritten text";
 // One four-character word per part, so a stopped answer always ends on a whole word.
 const SLOW_CONTENT = Array.from({ length: 20 }, (_, i) => `s${String(i + 1).padStart(2, "0")} `).join("");
+const OUTSIDE_MEDIA = `![x](https://images.invalid/top.png)
+
+- item
+
+  ![x](https://images.invalid/list.png)
+
+<details><summary>more</summary><p>inside</p><video src="https://images.invalid/details.mp4" poster="https://images.invalid/poster.png"></video></details>`;
 const SSE_HEADERS = { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" };
 
 function delay(ms) {
@@ -147,31 +155,26 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-function echoContent(raw) {
-  let body;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const messages = body && typeof body === "object" ? body.messages : undefined;
+function lastUserMessage(raw) {
+  const messages = parseJson(raw)?.messages;
   if (!Array.isArray(messages)) return null;
-  const lastUser = messages.filter(m => m && typeof m === "object" && m.role === "user").at(-1);
-  if (!lastUser || typeof lastUser.content !== "string") return null;
-  return lastUser.content.replace("Original", "Rewritten");
+  const content = messages.findLast(m => m?.role === "user")?.content;
+  return typeof content === "string" ? content : null;
 }
 
 const server = createServer(async (req, res) => {
   try {
     if (req.method === "POST" && req.url === "/fast/chat/completions") {
-      return await streamCompletions(res, { content: FINAL_CONTENT, chunkCount: 8, intervalMs: 0 });
+      const outside = lastUserMessage(await readBody(req))?.includes("E2E-OUTSIDE-IMAGE");
+      const content = outside ? `${FINAL_CONTENT}\n\n${OUTSIDE_MEDIA}` : FINAL_CONTENT;
+      return await streamCompletions(res, { content, chunkCount: 8, intervalMs: 0 });
     }
     if (req.method === "POST" && req.url === "/slow/chat/completions") {
       // 1s interval x 12 deltas (~11s) stays well under the server's IDLE_TIMEOUT_MS (60s): activity must not count as idle.
       return await streamCompletions(res, { content: FINAL_CONTENT, chunkCount: 12, intervalMs: 1000 });
     }
     if (req.method === "POST" && (req.url === "/echo/chat/completions" || req.url === "/flatten/chat/completions")) {
-      const echoed = echoContent(await readBody(req));
+      const echoed = lastUserMessage(await readBody(req))?.replace("Original", "Rewritten") ?? null;
       const content =
         echoed !== null && req.url.startsWith("/flatten/")
           ? echoed
