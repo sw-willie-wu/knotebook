@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { onTestFinished } from "vitest";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import type { FastifyInstance } from "fastify";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import { WebSocket as WsWebSocket } from "ws";
@@ -112,6 +112,24 @@ export async function freshEmptyDb(opts: { cLocale?: boolean } = {}): Promise<Fr
   }
 
   return { db, pool, url: dbUrl.toString(), close };
+}
+
+/**
+ * Opens every connection the pool may have and leaves them idle. The pool's connection timeout also limits opening one, so without this a test that expects
+ * it only on requests waiting for a full pool can see it on a slow connect.
+ */
+export async function openAllConnections(pool: Pool): Promise<void> {
+  const { connectionTimeoutMillis } = pool.options;
+  pool.options.connectionTimeoutMillis = 0;
+  // An idle connection is otherwise closed after 10 s, and opening it again would be subject to the limit.
+  pool.options.idleTimeoutMillis = 0;
+  const opened: PoolClient[] = [];
+  try {
+    while (opened.length < pool.options.max) opened.push(await pool.connect());
+  } finally {
+    for (const c of opened) c.release();
+    pool.options.connectionTimeoutMillis = connectionTimeoutMillis;
+  }
 }
 
 export async function freshDb(): Promise<FreshDb> {

@@ -27,9 +27,24 @@ interface Client {
   /** Resolves once the upgrade was refused with an HTTP status instead. */
   refused: Promise<number>;
   opened: Promise<void>;
+  /** The hub sends to a socket only from here on: it registers the socket after `opened`, once the session has been looked up. */
+  ready: Promise<void>;
 }
 
 const isReady = (m: string): boolean => (JSON.parse(m) as { type: string }).type === "ready";
+
+function readyOf(ws: WebSocket): Promise<void> {
+  const ready = new Promise<void>((resolve, reject) => {
+    ws.on("message", data => {
+      if (isReady(data.toString())) resolve();
+    });
+    ws.on("close", code => reject(new Error(`the socket closed with ${code} before it was ready`)));
+    ws.on("unexpected-response", (_req, res) => reject(new Error(`the upgrade was refused with ${res.statusCode}`)));
+  });
+  // Tests of a refused socket never wait for this one.
+  ready.catch(() => {});
+  return ready;
+}
 
 function connect(ctx: CollabTestCtx, headers: { origin?: string; cookie?: string }): Client {
   const url = ctx.baseUrl.replace("http", "ws") + NOTIFICATIONS_SOCKET_PATH;
@@ -43,8 +58,9 @@ function connect(ctx: CollabTestCtx, headers: { origin?: string; cookie?: string
   const refused = new Promise<number>(resolve => ws.on("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0)));
   const closed = new Promise<{ code: number }>(resolve => ws.on("close", code => resolve({ code })));
   const opened = new Promise<void>(resolve => ws.on("open", () => resolve()));
+  const ready = readyOf(ws);
   ws.on("error", () => {});
-  return { ws, messages, raw, closed, refused, opened };
+  return { ws, messages, raw, closed, refused, opened, ready };
 }
 
 async function until(check: () => boolean, what: string, ms = 5_000): Promise<void> {
@@ -78,8 +94,7 @@ describe("notifications socket: connect", () => {
   it("accepts a logged-in user whose Origin is the app's address, and closes 4401 without a session", async () => {
     const { ctx, bobSession } = await setup();
     const good = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await good.opened;
-    await sleep(150);
+    await good.ready;
     expect(good.ws.readyState).toBe(WebSocket.OPEN);
 
     const anonymous = connect(ctx, { origin: ctx.baseUrl });
@@ -101,10 +116,9 @@ describe("notifications socket: connect", () => {
     const { ctx, bobSession } = await setup();
     // The test config's public address is not the listening address, so this is the reverse-proxy shape.
     const viaPublic = connect(ctx, { origin: testConfig.publicUrl.origin, cookie: bobSession.cookie });
-    await viaPublic.opened;
+    await viaPublic.ready;
     const viaHost = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await viaHost.opened;
-    await sleep(150);
+    await viaHost.ready;
     expect(viaPublic.ws.readyState).toBe(WebSocket.OPEN);
     expect(viaHost.ws.readyState).toBe(WebSocket.OPEN);
   });
@@ -114,12 +128,12 @@ describe("notifications socket: connect", () => {
     const open: Client[] = [];
     for (let i = 0; i < NOTIFICATION_SOCKETS_PER_USER; i += 1) {
       const c = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-      await c.opened;
+      await c.ready;
       open.push(c);
     }
     // The cap is per user: another user still gets in.
     const other = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
-    await other.opened;
+    await other.ready;
 
     const extra = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
     expect((await extra.closed).code).toBe(NOTIFICATIONS_CLOSE_TOO_MANY);
@@ -131,8 +145,7 @@ describe("notifications socket: connect", () => {
     open[0]!.ws.close();
     await open[0]!.closed;
     const again = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await again.opened;
-    await sleep(150);
+    await again.ready;
     expect(again.ws.readyState).toBe(WebSocket.OPEN);
   });
 
@@ -266,9 +279,8 @@ describe("notifications socket: session loss", () => {
     const second = await ctx.loginAs("bob@example.com", PASSWORD);
     const first = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
     const other = connect(ctx, { origin: ctx.baseUrl, cookie: second.cookie });
-    await first.opened;
-    await other.opened;
-    await sleep(100);
+    await first.ready;
+    await other.ready;
 
     expect((await bobSession.fetch("/api/auth/logout", { method: "POST" })).status).toBe(204);
     expect((await first.closed).code).toBe(NOTIFICATIONS_CLOSE_UNAUTHORIZED);
@@ -281,9 +293,8 @@ describe("notifications socket: session loss", () => {
     const carolSession = await ctx.loginAs("carol@example.com", PASSWORD);
     const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
     const forAlice = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
-    await forBob.opened;
-    await forAlice.opened;
-    await sleep(100);
+    await forBob.ready;
+    await forAlice.ready;
 
     expect((await carolSession.fetch(`/api/admin/users/${bob.id}/disable`, { method: "POST" })).status).toBe(204);
     expect((await forBob.closed).code).toBe(NOTIFICATIONS_CLOSE_UNAUTHORIZED);
@@ -308,8 +319,7 @@ describe("notifications socket: session loss", () => {
   it("does not close sockets when the gate throws", async () => {
     const { ctx, bobSession } = await setup({ notificationHub: { pingIntervalMs: 100 } });
     const c = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await c.opened;
-    await sleep(150);
+    await c.ready;
     ctx.breakGate(new Error("db down"));
     await sleep(500);
     expect(c.ws.readyState).toBe(WebSocket.OPEN);
@@ -329,9 +339,8 @@ describe("notifications socket: delivery", () => {
     const { ctx, note, aliceSession, bobSession } = await setup();
     const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
     const forAlice = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
-    await forBob.opened;
-    await forAlice.opened;
-    await sleep(100);
+    await forBob.ready;
+    await forAlice.ready;
 
     const res = await aliceSession.fetch(`/api/notes/${note.id}/comments`, { method: "POST", body: JSON.stringify({ body: "hello @bob" }) });
     expect(res.status).toBe(201);
@@ -347,8 +356,7 @@ describe("notifications socket: delivery", () => {
     await ctx.share(note.id, carol.id, "viewer");
     const carolSession = await ctx.loginAs("carol@example.com", PASSWORD);
     const forCarol = connect(ctx, { origin: ctx.baseUrl, cookie: carolSession.cookie });
-    await forCarol.opened;
-    await sleep(100);
+    await forCarol.ready;
     expect((await aliceSession.fetch(`/api/comments/${comment.id}`, { method: "PATCH", body: JSON.stringify({ body: "hello @bob and @carol" }) })).status).toBe(200);
     await until(() => forCarol.messages.length === 1, "carol's message");
     await sleep(200);
@@ -358,8 +366,7 @@ describe("notifications socket: delivery", () => {
   it("sends nothing for a comment that mentions no one", async () => {
     const { ctx, note, aliceSession, bobSession } = await setup();
     const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await forBob.opened;
-    await sleep(100);
+    await forBob.ready;
     expect((await aliceSession.fetch(`/api/notes/${note.id}/comments`, { method: "POST", body: JSON.stringify({ body: "no mention" }) })).status).toBe(201);
     await sleep(300);
     expect(forBob.messages).toEqual([]);
@@ -370,8 +377,7 @@ describe("notifications socket: delivery", () => {
     const { token, tokenId } = await seedTokenForUser(ctx.db, alice.id, "notes:read notes:write", "agent");
     await ctx.db.update(apiTokens).set({ agentLabel: "claude" }).where(eq(apiTokens.id, tokenId));
     const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await forBob.opened;
-    await sleep(100);
+    await forBob.ready;
 
     const res = await mcpPost(ctx.app, rpc("tools/call", { name: "post_comment", arguments: { note_id: note.id, body: "ping @bob" } }), { token });
     expect(res.statusCode, res.body).toBe(200);
@@ -387,8 +393,7 @@ describe("notifications socket: upload finished", () => {
     const tabOne = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
     const tabTwo = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
     const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await Promise.all([tabOne.opened, tabTwo.opened, forBob.opened]);
-    await sleep(100);
+    await Promise.all([tabOne.ready, tabTwo.ready, forBob.ready]);
 
     const res = await aliceSession.fetch(`/api/uploads/${upload!.id}/finished`, { method: "POST", body: JSON.stringify({ blockId: "v1" }) });
     expect(res.status).toBe(204);
@@ -409,8 +414,7 @@ describe("notifications socket: history-clearing move", () => {
       const group = await seedGroup(ctx.db, "Garden", [{ userId: alice.id, role: "admin" }, { userId: bob.id, role: "member" }]);
       expect((await aliceSession.fetch(`/api/notes/${note.id}/comments`, { method: "POST", body: JSON.stringify({ body: "ping @bob" }) })).status).toBe(201);
       const forBob = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-      await forBob.opened;
-      await sleep(100);
+      await forBob.ready;
 
       const moved = await aliceSession.fetch(`/api/notes/${note.id}/move`, { method: "POST", body: JSON.stringify({ groupId: group.id, keepHistory }) });
       expect(moved.status).toBe(200);
@@ -430,8 +434,7 @@ describe("notifications socket: history-clearing move", () => {
     const [upload] = await ctx.db.insert(uploads).values({ noteId: note.id, uploaderId: alice.id, mime: "video/mp4", size: 10 }).returning({ id: uploads.id });
     expect((await aliceSession.fetch(`/api/uploads/${upload!.id}/finished`, { method: "POST", body: JSON.stringify({ blockId: "v1" }) })).status).toBe(204);
     const forAlice = connect(ctx, { origin: ctx.baseUrl, cookie: aliceSession.cookie });
-    await forAlice.opened;
-    await sleep(100);
+    await forAlice.ready;
 
     expect((await aliceSession.fetch(`/api/notes/${note.id}/move`, { method: "POST", body: JSON.stringify({ groupId: group.id }) })).status).toBe(200);
     await sleep(400);
@@ -452,8 +455,7 @@ describe("notifications socket: notifyCreated", () => {
     ws.on("message", data => {
       if (!isReady(data.toString())) messages.push(data.toString());
     });
-    await new Promise<void>(resolve => ws.on("open", () => resolve()));
-    await sleep(100);
+    await readyOf(ws);
     const stop = async () => {
       await hub.close();
       await new Promise<void>(resolve => server.close(() => resolve()));
@@ -497,8 +499,7 @@ describe("notifications socket: shutdown", () => {
   it("lets app.close() resolve with sockets open", async () => {
     const { ctx, bobSession } = await setup();
     const clients = [connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie }), connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie })];
-    for (const c of clients) await c.opened;
-    await sleep(100);
+    for (const c of clients) await c.ready;
     const started = Date.now();
     await ctx.destroy();
     expect(Date.now() - started).toBeLessThan(5_000);
@@ -508,8 +509,7 @@ describe("notifications socket: shutdown", () => {
   it("terminates a peer that never answers the close handshake once the deadline passes", async () => {
     const { ctx, bobSession } = await setup({ notificationHub: { shutdownDeadlineMs: 300 } });
     const c = connect(ctx, { origin: ctx.baseUrl, cookie: bobSession.cookie });
-    await c.opened;
-    await sleep(100);
+    await c.ready;
     // A peer that stops reading never sees the close frame, so only terminate() can end it.
     c.ws.pause();
     const started = Date.now();

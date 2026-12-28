@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { ADMIN, loginAs, reEscape, setUploadMaxMib, showSidebarTab } from "./helpers.js";
+import { ADMIN, jsonAfterNavigation, loginAs, reEscape, setUploadMaxMib, showSidebarTab } from "./helpers.js";
 import { PASSWORD, RUN, apiCreateNote, createAccount, openAs, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -416,12 +416,6 @@ async function goHomeWithBox(page: Page): Promise<Locator> {
   return chatInput(page);
 }
 
-async function chatStatusAfter(page: Page, go: () => Promise<unknown>): Promise<unknown> {
-  const status = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/ai/chat/status");
-  await go();
-  return (await status).json();
-}
-
 async function waitUntilSearchable(page: Page, title: string, noteId: string): Promise<void> {
   await expect
     .poll(
@@ -525,7 +519,7 @@ test("with chat off, the desktop home page is the one without chat: no question 
   try {
     const { context, page, chatChunks } = await freshSession(browser, { viewport: DESKTOP });
     try {
-      expect(await chatStatusAfter(page, () => page.goto("/"))).toMatchObject({ enabled: false });
+      expect(await jsonAfterNavigation(page, "/api/ai/chat/status", () => page.goto("/"))).toMatchObject({ enabled: false });
       const main = page.getByRole("main");
       await expect(main.getByText(NO_NOTES, { exact: true })).toBeVisible();
       await expect(main.getByRole("heading", { level: 1, name: HOME_STRINGS.home.ask.title, exact: true })).toHaveCount(0);
@@ -823,7 +817,7 @@ test("with chat off, the phone list has its floating buttons as before, no ask b
   try {
     const { context, page, chatChunks } = await freshSession(browser, PHONE_DEVICE);
     try {
-      expect(await chatStatusAfter(page, () => page.goto("/"))).toMatchObject({ enabled: false });
+      expect(await jsonAfterNavigation(page, "/api/ai/chat/status", () => page.goto("/"))).toMatchObject({ enabled: false });
       await expect(phoneFab(page, "search")).toBeVisible({ timeout: 15_000 });
       await expect(phoneFab(page, "search")).toHaveAccessibleName("Search notes");
       await expect(phoneFab(page, "new-note")).toBeVisible();

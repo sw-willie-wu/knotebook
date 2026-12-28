@@ -625,7 +625,7 @@ describe("POST /api/notes/:id/uploads", () => {
     const allRows = await db.select().from(uploads).where(eq(uploads.noteId, note.id));
     expect(allRows).toHaveLength(0);
     expect(readdirSync(uploadsDir)).toHaveLength(0);
-  }, 20_000);
+  });
 
   it("429: over the rate limit (per user, overridden to limit:1 so the test need not send 121 requests)", async () => {
     const smallUploadLimiter = new FixedWindowLimiter({ limit: 1, windowMs: 600_000 });
@@ -662,7 +662,7 @@ describe("POST /api/notes/:id/uploads", () => {
     const res = await postUpload(app, note.id, bigBody, { cookie: viewerCookie });
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ error: { code: "forbidden" } });
-  }, 20_000);
+  });
 });
 
 
@@ -1182,7 +1182,7 @@ describe("POST /api/notes/:id/uploads: streamed body", () => {
     const [row] = await db.select().from(uploads).where(eq(uploads.id, id));
     expect(row).toMatchObject({ mime: "video/mp4", size: video.length, fileName: "clip.mp4" });
     expect(readdirSync(uploadsDir)).toEqual([id]);
-  }, 20_000);
+  });
 
   it("a PDF over the document limit -> 413, connection closed, no file left", async () => {
     const built = await buildTestApp();
@@ -1197,7 +1197,7 @@ describe("POST /api/notes/:id/uploads: streamed body", () => {
     expect(res.headers.connection).toBe("close");
     expect(readdirSync(uploadsDir)).toEqual([]);
     expect(await db.select().from(uploads).where(eq(uploads.noteId, note.id))).toEqual([]);
-  }, 20_000);
+  });
 
   it("a PDF exactly at the document limit -> 201", async () => {
     const built = await buildTestApp();
@@ -1208,7 +1208,7 @@ describe("POST /api/notes/:id/uploads: streamed body", () => {
     const res = await postUpload(app, note.id, singleFileBody(padded(pdf(), MIB), { filename: "a.pdf", contentType: "application/pdf" }), { cookie: await cookieFor(owner.id) });
     expect(res.statusCode, res.body).toBe(201);
     expect(res.json()).toMatchObject({ mime: "application/pdf", kind: "file" });
-  }, 20_000);
+  });
 
   it("an unknown binary longer than the head -> 415 with the accepted kinds named, nothing left in the uploads directory", async () => {
     const { app, db, uploadsDir } = await buildTestApp();
@@ -1347,7 +1347,7 @@ describe("the fixed size limit for SVG files (#733)", () => {
     expect(res.json()).toEqual({ error: { code: "file_too_large", message: SVG_MESSAGE } });
     expect(res.headers.connection).toBe("close");
     await expectNothingStored(s);
-  }, 20_000);
+  });
 
   it("the refusal comes as soon as the limit is passed, while the rest of the file is still to come", async () => {
     const s = await setup();
@@ -1377,7 +1377,7 @@ describe("the fixed size limit for SVG files (#733)", () => {
       payload.destroy();
     }
     await expectNothingStored(s);
-  }, 20_000);
+  });
 
   it("a valid SVG of exactly 10 MiB -> 201", async () => {
     const { app, note, cookie, db } = await setup();
@@ -1385,7 +1385,7 @@ describe("the fixed size limit for SVG files (#733)", () => {
     expect(res.statusCode, res.body).toBe(201);
     const [row] = await db.select().from(uploads);
     expect(row).toMatchObject({ mime: "image/svg+xml", size: MAX_SVG_UPLOAD_BYTES });
-  }, 20_000);
+  });
 
   it("a lower site limit wins, with the general message", async () => {
     const s = await setup();
@@ -1394,7 +1394,7 @@ describe("the fixed size limit for SVG files (#733)", () => {
     expect(over.statusCode).toBe(413);
     expect(over.json()).toEqual({ error: { code: "file_too_large", message: GENERAL_MESSAGE } });
     await expectNothingStored(s);
-  }, 20_000);
+  });
 
   it("less room in the space than the SVG limit -> 409 while the file streams in, not 413", async () => {
     const s = await setup();
@@ -1415,7 +1415,7 @@ describe("the fixed size limit for SVG files (#733)", () => {
     const text = await postUpload(app, note.id, singleFileBody(svgOf(MAX_SVG_UPLOAD_BYTES + 1), { filename: "x.txt", contentType: "image/svg+xml" }), { cookie });
     expect(text.statusCode, text.body).toBe(201);
     expect(text.json()).toMatchObject({ mime: "text/plain; charset=utf-8" });
-  }, 20_000);
+  });
 });
 
 describe("POST /api/notes/:id/uploads: access lost while the file was being received", () => {

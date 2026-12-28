@@ -13,7 +13,7 @@ import { createDb, type Db } from "../src/db/index.js";
 import { createPool } from "../src/db/pool.js";
 import type { GroupRacePoint, GroupTestHook } from "../src/groups/test-hook.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
-import { buildTestApp, freshDb, freshLimiters } from "./helpers.js";
+import { buildTestApp, freshDb, freshLimiters, openAllConnections } from "./helpers.js";
 import { cookieOf, seedGroup, seedNote, seedShare, seedUser, waitForBlockedOrSettled } from "./group-helpers.js";
 import { imageDoc, seedDoc } from "./copy-helpers.js";
 import {
@@ -567,6 +567,7 @@ describe("small pool (max=3, connection-acquire timeout 2 s: borrowing a second 
   async function smallPoolApp(opts: { hook?: GroupTestHook; limiters?: ReturnType<typeof freshLimiters> } = {}) {
     const target = await freshDb();
     const pool = createPool({ databaseUrl: target.url, databasePoolMax: 3, databasePoolConnectionTimeoutMs: 2_000 });
+    await openAllConnections(pool);
     const db = createDb(pool);
     const built = await buildTestApp({
       db, gate: new UserGate(db), ...RACE,

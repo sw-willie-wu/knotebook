@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { ADMIN, loginAs } from "./helpers.js";
+import { ADMIN, jsonAfterNavigation, loginAs } from "./helpers.js";
 import { RUN, apiAddGroupMember, apiCreateGroup, apiCreateNote, createAccount, openAs, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -397,9 +397,7 @@ test("with chat turned off, a note shows no Chat button and its phone menu has n
   expect(off.status(), await off.text()).toBe(200);
 
   const page = desk.page;
-  const status = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/ai/chat/status");
-  await page.reload();
-  expect(await (await status).json()).toMatchObject({ enabled: false });
+  expect(await jsonAfterNavigation(page, "/api/ai/chat/status", () => page.reload())).toMatchObject({ enabled: false });
   await waitForNoteTitle(page, C_TITLE);
   await expect(page.getByTestId("references-bubble")).toBeVisible();
   await expect(page.getByTestId("chat-bubble")).toHaveCount(0);
@@ -407,9 +405,7 @@ test("with chat turned off, a note shows no Chat button and its phone menu has n
 
   const phone = await openAs(browser, alice, { viewport: PHONE, hasTouch: true, isMobile: true });
   try {
-    const phoneStatus = phone.page.waitForResponse((res) => new URL(res.url()).pathname === "/api/ai/chat/status");
-    await phone.page.goto(noteA.path);
-    expect(await (await phoneStatus).json()).toMatchObject({ enabled: false });
+    expect(await jsonAfterNavigation(phone.page, "/api/ai/chat/status", () => phone.page.goto(noteA.path))).toMatchObject({ enabled: false });
     await waitForNoteTitle(phone.page, A_TITLE);
     await phone.page.getByRole("button", { name: "More", exact: true }).click();
     await expect(phone.page.getByRole("menuitem", { name: "References" })).toBeVisible();

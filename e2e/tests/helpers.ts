@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
-import { expect, request as pwRequest, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, request as pwRequest, type APIRequestContext, type Frame, type Locator, type Page } from "@playwright/test";
 import { derivedVersionName } from "../../packages/shared/src/version-names.js";
 import { E2E_ORIGIN } from "../ports.js";
 
@@ -34,6 +34,53 @@ export async function loginAs(page: Page, email: string, password: string): Prom
   await page.locator("#login-password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((url) => url.pathname !== "/login", { timeout: 15_000 });
+}
+
+/**
+ * Records every `/api/` response sent to `page` from now on. Bodies are read here, not with `response.text()`: when a navigation
+ * cuts a request off after its headers arrived, that call fails or never settles.
+ *
+ * The returned function stops recording and resolves with what was sent. A body that cannot be read fails the test.
+ * Attach it once per page: stopping and attaching again can leave requests unrecorded and the next navigation unfinished.
+ */
+export async function recordApiResponses(page: Page): Promise<() => Promise<Array<{ path: string; body: string }>>> {
+  const recorded: Array<Promise<{ path: string; body: string }>> = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const answer = route.fetch();
+      const { pathname, search } = new URL(route.request().url());
+      recorded.push(answer.then(async (response) => ({ path: pathname + search, body: await response.text() })));
+      await route.fulfill({ response: await answer });
+    },
+  );
+  return async () => {
+    await page.unrouteAll({ behavior: "wait" });
+    return Promise.all(recorded);
+  };
+}
+
+/**
+ * Runs `navigate` and resolves with the JSON the page it loads gets from `pathname`. `page.waitForResponse` could match a response the
+ * page being left had asked for; the navigation cuts that one off, and reading its body fails or never settles.
+ */
+export async function jsonAfterNavigation(page: Page, pathname: string, navigate: () => Promise<unknown>): Promise<unknown> {
+  let navigating = false;
+  let committed = false;
+  const onNavigated = (frame: Frame) => {
+    if (navigating && frame === page.mainFrame()) committed = true;
+  };
+  page.on("framenavigated", onNavigated);
+  try {
+    const asked = page.waitForRequest((request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigating = true;
+      return committed && new URL(request.url()).pathname === pathname;
+    });
+    const [request] = await Promise.all([asked, navigate()]);
+    return (await request.response())!.json();
+  } finally {
+    page.off("framenavigated", onNavigated);
+  }
 }
 
 /**
