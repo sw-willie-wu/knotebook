@@ -46,6 +46,9 @@ export default function HomePage() {
   const holder = useChatHolder();
   const status = useChatStatus(holder.userId, { refetchOnMount: false, retryOnMount: false });
   const newNote = useNewPersonalNote();
+  // Chat can stop answering for a while, and its box goes with it: what was typed is there when it comes back.
+  const typedRef = useRef({ userId: holder.userId, text: "" });
+  if (typedRef.current.userId !== holder.userId) typedRef.current = { userId: holder.userId, text: "" };
 
   // Phone: the list screen covers the whole window, so this empty-state card and its top bar don't render.
   if (phone) return null;
@@ -60,7 +63,7 @@ export default function HomePage() {
       <NarrowTopBar />
       {loading ? null : status.data?.enabled === true && status.data.available ? (
         <SidebarLazyBoundary chunk="chat" fallback={null} errorClassName="p-6">
-          <HomeAsk key={holder.userId} maxChars={status.data.questionMaxChars} newNote={newNote} />
+          <HomeAsk key={holder.userId} maxChars={status.data.questionMaxChars} newNote={newNote} typedRef={typedRef} />
         </SidebarLazyBoundary>
       ) : (
         <EmptyState

@@ -7,7 +7,7 @@ import { ApiFail } from "@/api/client";
 import { useChatHolder } from "@/lib/chat-holder";
 import { CHAT_ROUTE } from "@/lib/chat-path";
 import { toast } from "@/components/ui/toast";
-import { useDeleteConversationMutation } from "./chat-api";
+import { rereadStatusAfterDelete, useDeleteConversationMutation } from "./chat-api";
 import { getChatStore } from "./store";
 
 export function openConversationId(pathname: string): string | null {
@@ -61,6 +61,7 @@ export function useDeleteConversation(): { deleteConversation: (id: string) => P
       }
       store.forgetConversation(id);
       if (openConversationId(pathnameRef.current) === id) void navigate("/", { replace: true });
+      rereadStatusAfterDelete(queryClient, userId);
       if (gone404) {
         queryClient.removeQueries({ queryKey: chatKeys.conversation(userId, id) });
         queryClient.removeQueries({ queryKey: chatKeys.references(userId, id) });

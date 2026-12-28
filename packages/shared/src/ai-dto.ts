@@ -127,7 +127,9 @@ export type ChatActivityState = "waiting" | "thinking" | "reading" | "drafting" 
 export interface ChatActivityEvent { state: ChatActivityState; title?: string }
 /** `messageId` is null only with `save_failed`, when no answer was stored. */
 export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode; note?: ChatNoteDto }
-export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true; writing?: ChatWritingDto }
+export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true; writing?: ChatWritingDto;
+  /** Given only while chat is on and can't answer: whether the person has a conversation of their own. */
+  hasConversations?: boolean }
 export interface ChatConversationSummaryDto { id: string; title: string | null; updatedAt: string; unread: boolean }
 /** One step of a stored record: the text the model wrote before it read, and what it read. */
 export interface ChatRecordStepDto { step: number; text: string; tools: ChatToolDisplay[] }

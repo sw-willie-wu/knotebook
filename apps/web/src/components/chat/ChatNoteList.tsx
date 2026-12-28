@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ChatConversationSummaryDto } from "@knotebook/shared";
+import type { ChatConversationSummaryDto, ChatStatusDto } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
 import { useChatHolder } from "@/lib/chat-holder";
@@ -11,6 +11,7 @@ import { Plus } from "@/components/ui/icons";
 import { relativeTime } from "@/components/comments/comment-format";
 import { useCreateNoteConversationMutation, useNoteConversationsQuery } from "./chat-api";
 import { singleLineTitle } from "./relative-title";
+import { StartChatButton } from "./StartChatButton";
 import { chatErrorText } from "./use-delete-conversation";
 import { useShowsUnread } from "./use-mark-read";
 import { useRunningConversationIds } from "./use-running-conversation";
@@ -53,10 +54,12 @@ function NoteConversationRow({
 /** Must be rendered for a signed-in holder. A row opens the conversation through `onPick`; the list never navigates. */
 export function ChatNoteList({
   noteId,
+  status,
   onPick,
   onCreated,
 }: {
   noteId: string;
+  status: ChatStatusDto;
   onPick: (id: string) => void;
   onCreated: (id: string) => void;
 }) {
@@ -110,7 +113,7 @@ export function ChatNoteList({
         </div>
       );
     }
-    if (list.data.length === 0) return <p className={MESSAGE_CLASS}>{t("chat.panel.empty")}</p>;
+    if (list.data.length === 0) return <p className={MESSAGE_CLASS}>{t(status.available ? "chat.panel.empty" : "chat.unavailable.title")}</p>;
     return (
       <ul className="space-y-0.5">
         {list.data.map((conversation) => (
@@ -123,19 +126,20 @@ export function ChatNoteList({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 px-3 pt-2 pb-1">
-        <Button
-          type="button"
+        <StartChatButton
+          status={status}
+          label={t("chat.sidebar.newChat")}
+          pending={create.isPending}
+          onStart={() => void startConversation()}
           variant="outline"
           size="sm"
-          disabled={create.isPending}
-          onClick={() => void startConversation()}
           onKeyDown={(event) => {
             if (event.key === "Enter" && event.repeat) event.preventDefault();
           }}
         >
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
           {t("chat.sidebar.newChat")}
-        </Button>
+        </StartChatButton>
         {createError !== null && (
           <p role="alert" className="mt-2 text-sm text-destructive">
             {createError}

@@ -12,6 +12,7 @@ import { ThemeProvider } from "@/theme";
 import { ActiveNoteProvider } from "@/lib/active-note";
 import { AppShellLayout } from "@/components/AppShellLayout";
 import { OWNER_PERMS } from "@/test/fixtures";
+import { chatKeys } from "@/api/ai-chat-status";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { createLiveSource } from "@/test/comment-fixtures";
@@ -459,6 +460,21 @@ describe("the one panel of the compare view", () => {
     await bothLoaded("Note B", "Note A");
     await waitFor(() => panelIs("aaaa", `chat:${CONVERSATION}`));
     expect(probe.host?.panelOwner).toBe("second");
+  });
+
+  it("a swap keeps an open chat panel also after chat stopped being able to answer", async () => {
+    renderCompare();
+    await bothLoaded();
+    click("chat aaaa");
+    await waitFor(() => panelIs("aaaa", `chat:${CONVERSATION}`));
+    await act(async () => {
+      queryClient.setQueryData(chatKeys.status(USER.id), { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3, hasConversations: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    panelIs("aaaa", `chat:${CONVERSATION}`);
+    click("Swap");
+    await bothLoaded("Note B", "Note A");
+    await waitFor(() => panelIs("aaaa", `chat:${CONVERSATION}`));
   });
 
   it("an unsent comment and its passage move with the panel on a swap and when the first note closes", async () => {

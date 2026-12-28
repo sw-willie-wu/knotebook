@@ -99,6 +99,8 @@ async function startConversation(page: Page, sidebar: Locator, previous?: string
 async function ask(page: Page, question: string): Promise<void> {
   const input = chatInput(page);
   await input.fill(question);
+  // Send stays off until the conversation has loaded, and Enter does nothing while it is.
+  await expect(questionForm(page).getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await input.press("Enter");
 }
 
@@ -772,6 +774,410 @@ test("a conversation limited to its references finds and reads only them, answer
     const restored = await page.request.patch("/api/ai/chat/preferences", { data: { references_only_by_default: false } });
     // Soft, so it can't hide the failure that ended the test.
     expect.soft(restored.status()).toBe(200);
+    await context.close();
+  }
+});
+
+const questionForm = (page: Page) => page.locator("form").filter({ has: chatInput(page) });
+const scopeButton = (page: Page) => questionForm(page).getByRole("button", { name: /^Looking in: / });
+
+async function newConversation(page: Page, data: { note_id?: string } = {}): Promise<string> {
+  const created = await page.request.post("/api/ai/chat/conversations", { data });
+  expect(created.status(), await created.text()).toBe(201);
+  return ((await created.json()) as { id: string }).id;
+}
+
+async function openInPanel(page: Page, id: string): Promise<void> {
+  await page.goto(refNote.path);
+  await waitForNoteTitle(page, REF_TITLE);
+  await page.getByTestId("chat-bubble").click();
+  await page.getByTestId("chat-panel").locator(`li[data-node-kind="conversation"][data-node-id="${id}"]`).getByRole("button").click();
+}
+
+interface BoxControl {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  tap: { left: number; right: number; top: number; bottom: number };
+}
+
+/** The controls in document order: "+", the field, the tools, then Send or Stop. A button's tap area is its `::after`. */
+function boxControls(form: Locator): Promise<BoxControl[]> {
+  return form.evaluate((el) =>
+    [...el.querySelectorAll("button, textarea")].map((control) => {
+      const { left, right, top, bottom } = control.getBoundingClientRect();
+      const after = getComputedStyle(control, "::after");
+      const inset = (side: "left" | "right" | "top" | "bottom") => (after.position === "absolute" ? parseFloat(after[side]) : 0);
+      return { left, right, top, bottom, tap: { left: left + inset("left"), right: right - inset("right"), top: top + inset("top"), bottom: bottom - inset("bottom") } };
+    }),
+  );
+}
+
+test("the question box and its buttons stay where they are while the conversation loads, while typing and when Send becomes Stop, on the page, on a phone and beside a note", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { context, page } = await openAs(browser, alice, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    for (const where of ["page", "phone", "panel"] as const) {
+      await test.step(where, async () => {
+        const id = await newConversation(page, { note_id: refNote.id });
+        await page.setViewportSize(where === "phone" ? PHONE : DESKTOP);
+        let load!: () => void;
+        const held = new Promise<void>((resolve) => (load = resolve));
+        const content = `**/api/ai/chat/conversations/${id}`;
+        await page.route(content, async (route) => {
+          if (route.request().method() === "GET") await held;
+          await route.fallback();
+        });
+        if (where === "panel") await openInPanel(page, id);
+        else await page.goto(`/chat/${id}`);
+        const form = questionForm(page);
+        await expect(chatInput(page)).toBeVisible({ timeout: 15_000 });
+        await expect(scopeButton(page)).toBeDisabled();
+        const box = (await form.boundingBox())!;
+        expect(box.height, "one row in a wide box, two in a narrow one").toBeCloseTo(where === "page" ? 50 : 84, 0);
+
+        // Every frame, so a jump that corrects itself is caught too.
+        await form.evaluate(async (el) => {
+          const shape = () =>
+            JSON.stringify(
+              [el, ...el.querySelectorAll("button, textarea")].map((part) => {
+                const { x, y, width, height } = part.getBoundingClientRect();
+                return [x, y, width, height].map((n) => Math.round(n * 10) / 10);
+              }),
+            );
+          const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+          for (let last = "", same = 0; same < 10; ) {
+            await frame();
+            const now = shape();
+            same = now === last ? same + 1 : 0;
+            last = now;
+          }
+          const seen = new Set<string>();
+          (window as unknown as { boxShapes: Set<string> }).boxShapes = seen;
+          const sample = () => {
+            seen.add(shape());
+            requestAnimationFrame(sample);
+          };
+          sample();
+        });
+        const shapes = () => page.evaluate(() => [...(window as unknown as { boxShapes: Set<string> }).boxShapes]);
+
+        const send = form.getByRole("button", { name: "Send", exact: true });
+        await chatInput(page).pressSequentially("a");
+        await chatInput(page).press("Enter");
+        await expect(send).toBeDisabled();
+        await expect(chatInput(page)).toHaveValue("a");
+        expect(await shapes(), "after a character and Enter while loading").toHaveLength(1);
+        load();
+        await expect(send).toBeEnabled();
+        await expect(scopeButton(page)).toBeEnabled();
+        await expect(chatInput(page)).toHaveValue("a");
+        await expect(chatRegion(page).getByRole("listitem")).toHaveCount(0);
+        expect(await shapes(), "after loading").toHaveLength(1);
+        await chatInput(page).pressSequentially("b");
+        expect(await shapes(), "after another character").toHaveLength(1);
+        await ask(page, "E2E-SLOW how is the orchard?");
+        const stop = form.getByRole("button", { name: "Stop", exact: true });
+        await expect(stop).toBeVisible();
+        await expect(chatRegion(page)).toContainText("s03", { timeout: 20_000 });
+        await stop.click();
+        await expect(send).toBeVisible();
+        expect(await shapes(), "after Send became Stop and came back").toHaveLength(1);
+        await page.unroute(content);
+      });
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+/** Where the box's icons and circle are drawn, in CSS px of the page: their strokes don't fill the elements. */
+async function drawnBox(page: Page, reader: Page, scale: number) {
+  const form = questionForm(page);
+  // Off the box, so nothing is hovered, and past the circles' fade.
+  await page.mouse.move(0, 0);
+  await expect
+    .poll(() => form.evaluate((el) => el.getAnimations({ subtree: true }).length))
+    .toBe(0);
+  const parts = await form.evaluate((el) => {
+    const rect = (part: Element) => {
+      const { left, top, width, height } = part.getBoundingClientRect();
+      return { left, top, width, height };
+    };
+    const box = rect(el);
+    const buttons = [...el.querySelectorAll("button")];
+    const field = el.querySelector("textarea")!;
+    return {
+      box,
+      drawn: buttons.map((button, i) => rect(i === buttons.length - 1 ? button : button.querySelector("svg")!)),
+      // Chromium paints an element's edge on a whole pixel, wherever the layout has it.
+      edges: { left: Math.round(box.left), right: Math.round(box.left + box.width) },
+      textStart: field.getBoundingClientRect().left + parseFloat(getComputedStyle(field).paddingLeft),
+      sideBySide: Math.abs(field.getBoundingClientRect().bottom - buttons[0]!.getBoundingClientRect().bottom) < 1,
+    };
+  });
+  const clip = { x: Math.floor(parts.box.left), y: Math.floor(parts.box.top), width: Math.ceil(parts.box.width) + 1, height: Math.ceil(parts.box.height) + 1 };
+  const png = (await page.screenshot({ clip })).toString("base64");
+  const ink = await reader.evaluate(
+    async ({ png, drawn, scale, clip }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const drawing = canvas.getContext("2d")!;
+      drawing.drawImage(image, 0, 0);
+      return drawn.map((part, n) => {
+        const [x, y, w, h] = [part.left - clip.x - 1, part.top - clip.y - 1, part.width + 2, part.height + 2].map((n) => Math.round(n * scale)) as [number, number, number, number];
+        const { data } = drawing.getImageData(x, y, w, h);
+        const ink = { left: w, right: 0, top: h, bottom: 0 };
+        for (let j = 0; j < h; j++) {
+          for (let i = 0; i < w; i++) {
+            // The box's own rounded border runs through the corner around the circle.
+            if (n === drawn.length - 1 && Math.abs(i - w / 2) > w / 4 && Math.abs(j - h / 2) > h / 4) continue;
+            const at = 4 * (j * w + i);
+            if (Math.abs(data[at]! - data[0]!) + Math.abs(data[at + 1]! - data[1]!) + Math.abs(data[at + 2]! - data[2]!) <= 24) continue;
+            ink.left = Math.min(ink.left, i);
+            ink.right = Math.max(ink.right, i + 1);
+            ink.top = Math.min(ink.top, j);
+            ink.bottom = Math.max(ink.bottom, j + 1);
+          }
+        }
+        return { left: clip.x + (x + ink.left) / scale, right: clip.x + (x + ink.right) / scale, middle: clip.y + (y + (ink.top + ink.bottom) / 2) / scale };
+      });
+    },
+    { png, drawn: parts.drawn, scale, clip },
+  );
+  const [plus, funnel, send] = ink as [(typeof ink)[number], (typeof ink)[number], (typeof ink)[number]];
+  return { ...parts, plus, funnel, send };
+}
+
+test("the question box's icons are drawn at even distances and their tap areas touch without overlapping, in one row and in two, with Send and with Stop", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const scale = 8;
+  const { context, page } = await openAs(browser, alice, { viewport: DESKTOP, deviceScaleFactor: scale });
+  recordOffSite(context);
+  const reader = await context.newPage();
+  await page.bringToFront();
+  const near = (actual: number, expected: number, what: string) => expect(Math.abs(actual - expected), `${what}: ${actual}, not ${expected}`).toBeLessThanOrEqual(0.5);
+
+  const check = async (where: string, oneRow: boolean) => {
+    const drawn = await drawnBox(page, reader, scale);
+    const { plus, funnel, send } = drawn;
+    expect(drawn.sideBySide, where).toBe(oneRow);
+    near(plus.left - drawn.edges.left, 18.3, `${where}: + from the box's left edge`);
+    if (oneRow) near(drawn.textStart - plus.right, 15.3, `${where}: + to where the text starts`);
+    else near(drawn.textStart - drawn.edges.left, 17, `${where}: where the text starts`);
+    near(send.left - funnel.right, 16.6, `${where}: funnel to the circle`);
+    near(send.right - send.left, 36, `${where}: the circle`);
+    near(drawn.edges.right - send.right, 7, `${where}: the circle to the box's right edge`);
+    for (const icon of [plus, funnel]) near(icon.middle, send.middle, `${where}: an icon's middle`);
+
+    const [add, field, scope, last] = (await boxControls(questionForm(page))) as [BoxControl, BoxControl, BoxControl, BoxControl];
+    for (const button of [add, scope, last]) near(button.tap.bottom - button.tap.top, 44, `${where}: height of a tap area`);
+    near(add.right - add.left, 40, `${where}: +`);
+    near(scope.right - scope.left, 40, `${where}: funnel`);
+    near(last.tap.right - last.tap.left, 42, `${where}: Send's tap area`);
+    near(last.tap.left, scope.tap.right, `${where}: the funnel's tap area ends where Send's begins`);
+    expect(add.tap.right, where).toBeLessThanOrEqual(scope.tap.left);
+    if (oneRow) {
+      near(field.left, add.tap.right, `${where}: the field begins where the tap area of + ends`);
+      near(field.right, scope.tap.left, `${where}: the field ends where the funnel's tap area begins`);
+    } else {
+      expect(field.bottom, where).toBeLessThanOrEqual(Math.min(add.top, scope.top, last.top) + 0.5);
+    }
+  };
+
+  try {
+    await page.goto("/");
+    await chatInput(page).fill("What is left to do?");
+    await check("home page", true);
+
+    const questions = "**/api/ai/chat/questions";
+    for (const where of ["page", "phone", "panel"] as const) {
+      const id = await newConversation(page, { note_id: refNote.id });
+      await page.setViewportSize(where === "phone" ? PHONE : DESKTOP);
+      if (where === "panel") {
+        await openInPanel(page, id);
+        expect((await page.getByTestId("chat-panel").boundingBox())!.width).toBeCloseTo(320, 0);
+      } else await page.goto(`/chat/${id}`);
+      await expect(scopeButton(page)).toBeEnabled({ timeout: 15_000 });
+      await chatInput(page).fill("What is left to do?");
+      await check(`${where}, Send`, where === "page");
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route(questions, async (route) => {
+        await held;
+        await route.abort().catch(() => undefined);
+      });
+      await chatInput(page).press("Enter");
+      // Stop has the focus now, and its ring would be measured as part of the circle.
+      await questionForm(page).getByRole("button", { name: "Stop", exact: true }).blur();
+      await check(`${where}, Stop`, where === "page");
+      answer();
+      await expect(questionForm(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();
+      await page.unroute(questions);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("the circle behind + and the funnel is centred on the icon and shows only under the pointer and with keyboard focus, not while the menu is open", async ({ browser }) => {
+  const { context, page } = await openAs(browser, alice, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    await page.goto(`/chat/${await newConversation(page)}`);
+    // The open menu hides the rest of the page from assistive technology.
+    const plus = page.getByRole("button", { name: "Add references", exact: true, includeHidden: true });
+    const funnel = scopeButton(page);
+    await expect(funnel).toBeEnabled({ timeout: 15_000 });
+    const circle = (button: Locator) =>
+      button.evaluate((el) => {
+        const before = getComputedStyle(el, "::before");
+        const [box, icon] = [el.getBoundingClientRect(), el.querySelector("svg")!.getBoundingClientRect()];
+        const size = parseFloat(before.width);
+        return {
+          size,
+          shown: before.backgroundColor !== "rgba(0, 0, 0, 0)",
+          offX: box.left + parseFloat(before.left) + size / 2 - (icon.left + icon.width / 2),
+          offY: box.top + parseFloat(before.top) + size / 2 - (icon.top + icon.height / 2),
+        };
+      });
+    const centred = (shown: boolean) => ({ size: 28, shown, offX: 0, offY: 0 });
+    for (const button of [plus, funnel]) {
+      await page.mouse.move(0, 0);
+      await chatInput(page).focus();
+      await expect.poll(() => circle(button)).toEqual(centred(false));
+      await button.hover();
+      await expect.poll(() => circle(button)).toEqual(centred(true));
+    }
+    await page.mouse.move(0, 0);
+    await chatInput(page).focus();
+    await page.keyboard.press("Tab");
+    await expect(funnel).toBeFocused();
+    await expect.poll(() => circle(funnel)).toEqual(centred(true));
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(plus).toBeFocused();
+    await expect.poll(() => circle(plus)).toEqual(centred(true));
+
+    await plus.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect.poll(() => circle(plus)).toEqual(centred(false));
+  } finally {
+    await context.close();
+  }
+});
+
+/** Chat reads its status again when the window gets the focus back. */
+const windowBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+
+async function setChatProviderEnabled(enabled: boolean): Promise<void> {
+  const listed = await admin.page.request.get("/api/admin/ai/providers");
+  const { providers } = (await listed.json()) as { providers: Array<{ id: string; name: string }> };
+  const provider = providers.find((p) => p.name === PROVIDER)!;
+  const saved = await admin.page.request.patch(`/api/admin/ai/providers/${provider.id}`, { data: { enabled } });
+  expect(saved.status(), await saved.text()).toBe(200);
+}
+
+test("while chat can't answer, someone with conversations keeps the tab and a disabled question box with what was typed; everything comes back when it answers again", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { context, page } = await openAs(browser, alice, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    const id = await newConversation(page, { note_id: refNote.id });
+    await page.goto(`/chat/${id}`);
+    const form = questionForm(page);
+    const sidebar = sidebarOf(page);
+    const tab = sidebar.getByRole("tab", { name: "Chat", exact: true });
+    await chatInput(page).fill("Half a question");
+    await expect(form.getByRole("button", { name: "Send", exact: true })).toBeEnabled({ timeout: 15_000 });
+
+    await setChatProviderEnabled(false);
+    await windowBack(page);
+    await expect(chatInput(page)).toBeDisabled();
+    await expect(chatInput(page)).toHaveValue("Half a question");
+    await expect(page.getByRole("status").filter({ hasText: /^Chat isn't available right now\. .+/ })).toBeVisible();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    const start = sidebar.getByRole("button", { name: "New conversation (chat isn't available right now)", exact: true });
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    await start.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(/^Chat isn't available right now\. .+/);
+    await page.keyboard.press("Enter");
+    expect(new URL(page.url()).pathname).toBe(`/chat/${id}`);
+
+    const other = await context.newPage();
+    await other.goto(`/chat/${id}`);
+    await expect(chatInput(other)).toBeDisabled({ timeout: 15_000 });
+    await expect(chatInput(other)).toHaveAttribute("placeholder", "Chat isn't available right now");
+    await other.goto(refNote.path);
+    await waitForNoteTitle(other, REF_TITLE);
+    await expect(other.getByTestId("references-bubble")).toBeVisible();
+    await expect(other.getByTestId("chat-bubble")).toHaveCount(0);
+    await other.goto("/");
+    await expect(other.getByRole("button", { name: "New personal note", exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(chatInput(other)).toHaveCount(0);
+    await other.close();
+
+    await setChatProviderEnabled(true);
+    await windowBack(page);
+    await expect(chatInput(page)).toBeEnabled();
+    await expect(chatInput(page)).toHaveValue("Half a question");
+    await expect(form.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await expect(sidebar.getByRole("button", { name: "New conversation", exact: true })).toBeEnabled();
+  } finally {
+    await setChatProviderEnabled(true);
+    await context.close();
+  }
+});
+
+test("while chat can't answer, someone without a conversation finds no way into chat, and deleting the last conversation takes the tab away", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const bob = await createAccount(browser, "bob");
+  const { context, page } = await openAs(browser, bob, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    const note = await apiCreateNote(page, `Bob's list ${RUN}`, "One line.\n");
+    const theirs = await newConversation(desk.page);
+    await setChatProviderEnabled(false);
+    await page.evaluate(() => localStorage.setItem("sidebar.tab", "chat"));
+    await page.goto("/");
+    const sidebar = sidebarOf(page);
+    const tab = sidebar.getByRole("tab", { name: "Chat", exact: true });
+    await expect(sidebar.getByRole("tab", { name: "My notes", exact: true })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await expect(tab).toHaveCount(0);
+    await expect(chatInput(page)).toHaveCount(0);
+
+    await page.goto(note.path);
+    await waitForNoteTitle(page, `Bob's list ${RUN}`);
+    await expect(page.getByTestId("references-bubble")).toBeVisible();
+    await expect(page.getByTestId("chat-bubble")).toHaveCount(0);
+
+    await page.goto(`/chat/${theirs}`);
+    await expect(page.getByRole("main").getByText("Conversation not found.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(chatInput(page)).toHaveCount(0);
+    await expect(tab).toHaveCount(0);
+
+    await page.goto("/settings/chat");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings.getByText("Chat isn't available right now.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(settings.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Chat", exact: true })).toHaveCount(0);
+
+    const own = await newConversation(page);
+    await page.goto(`/chat/${own}`);
+    await expect(chatInput(page)).toBeDisabled({ timeout: 15_000 });
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await chooseFromChatMenu(page, "Delete conversation");
+    await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    await expect(tab).toHaveCount(0);
+    await expect(sidebar.getByRole("tab", { name: "My notes", exact: true })).toHaveAttribute("aria-selected", "true");
+  } finally {
+    await setChatProviderEnabled(true);
     await context.close();
   }
 });

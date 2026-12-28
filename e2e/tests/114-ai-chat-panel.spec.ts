@@ -203,6 +203,7 @@ test("a note opened from the conversation's references takes the conversation al
 
   const input = page.getByRole("textbox", { name: "Ask a question…", exact: true });
   await input.fill(SLOW_QUESTION);
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await input.press("Enter");
   const chat = page.getByRole("region", { name: "Chat", exact: true });
   await expect(chat).toContainText("s01");
@@ -232,6 +233,7 @@ test("a source in the panel's answer opens that note with the same conversation,
   const page = desk.page;
   const panel = chatPanel(page);
   await panelInput(page).fill(`E2E-SEARCH ${C_KEYWORD}`);
+  await expect(panel.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await panelInput(page).press("Enter");
   const source = panel.getByRole("link", { name: C_HEADING, exact: true });
   await expect(source).toHaveAttribute("href", new RegExp(`^/notes/${noteC.id}#b-[A-Za-z0-9_-]+$`));

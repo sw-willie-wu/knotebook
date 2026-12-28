@@ -52,6 +52,8 @@ async function startConversation(page: Page, previous?: string): Promise<string>
 
 async function ask(input: Locator, question: string): Promise<void> {
   await input.fill(question);
+  // Send stays off until the conversation has loaded, and Enter does nothing while it is.
+  await expect(input.locator("xpath=ancestor::form").getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await input.press("Enter");
 }
 
@@ -308,6 +310,7 @@ test("at limit 1 the other conversations' boxes are off and name the one being a
 
     // That tab asked nothing, so its box is on; the server refuses and names the conversation being answered.
     await expect(otherInput).toBeEnabled();
+    await expect(other.page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await otherInput.press("Enter");
     await expect(otherInput).toHaveAccessibleDescription(busy);
     await expect(otherInput).toHaveValue(draft);

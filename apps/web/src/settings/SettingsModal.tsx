@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { Outlet, useLocation, useNavigate, type Location } from "react-router";
 import { useTranslation } from "react-i18next";
-import { useChatStatus } from "@/api/ai-chat-status";
+import { chatShown, useChatStatus } from "@/api/ai-chat-status";
 import { useGroups } from "@/api/groups";
 import { useSession } from "@/auth/useSession";
 import { ChunkLoadBeacon, LazyRouteErrorBoundary, LazyRouteLoading } from "@/components/ErrorBoundary";
@@ -26,7 +26,7 @@ export function SettingsModal() {
   // Same ['groups'] cache as the sidebar, so no extra fetch.
   const groups = useGroups();
   const chat = useChatStatus(useSession().user?.id ?? null, { refetchOnMount: false, retryOnMount: false }).data;
-  const chatOn = chat?.enabled === true && chat.reason !== "reading_unavailable";
+  const chatOn = chat !== undefined && chatShown(chat) && chat.reason !== "reading_unavailable";
 
   function handleOpenChange(open: boolean): void {
     if (open) return;

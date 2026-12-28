@@ -250,11 +250,24 @@ describe("ChatTabPanel list", () => {
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
   });
 
-  it("with no usable model still lists conversations and offers New chat", async () => {
+  it("with no usable model still lists conversations; New chat is there but disabled, and says why", async () => {
     stubFetch(() => json({ conversations: [summary(C1, "First")] }));
     renderPanel({ status: NO_MODEL });
     expect(await screen.findByRole("link", { name: /First/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete ‹First›" })).toBeEnabled();
+    const start = screen.getByRole("button", { name: "New chat (chat isn't available right now)" });
+    expect(start).toHaveAttribute("aria-disabled", "true");
+    expect(start).not.toHaveAttribute("title");
+    fireEvent.click(start);
+    await act(async () => {});
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("with no usable model and an empty list doesn't point to New chat", async () => {
+    stubFetch(() => json({ conversations: [] }));
+    renderPanel({ status: NO_MODEL });
+    expect(await screen.findByText("Chat isn't available right now")).toBeInTheDocument();
+    expect(screen.queryByText(/No conversations yet/)).toBeNull();
   });
 
   it("with chat turned off still lists conversations but offers no New chat", async () => {

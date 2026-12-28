@@ -8,6 +8,7 @@ import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import type { CollabState } from "@/collab/connection";
 import { ThemeProvider } from "@/theme";
+import { chatKeys } from "@/api/ai-chat-status";
 import { ActiveNoteProvider } from "@/lib/active-note";
 import { AppShellLayout } from "@/components/AppShellLayout";
 import { __resetCornerStackForTests } from "@/components/corner-stack-state";
@@ -79,6 +80,7 @@ const PATH_A = "/n/alice/my-note";
 const PATH_B = "/n/alice/other-note";
 
 const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3, hasConversations: true };
 const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 const STATUS = "/api/ai/chat/status";
 const CONVERSATIONS = "/api/ai/chat/conversations";
@@ -200,6 +202,13 @@ function renderPage(entry: string | { pathname: string; hash?: string; state: un
   return queryClient;
 }
 
+/** React Query tells its readers of new data in a later task. */
+const answerStatus = (set: () => unknown) =>
+  act(async () => {
+    set();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
 const chatPanel = () => screen.queryByTestId("chat-panel");
 const chatHeading = () => within(screen.getByTestId("chat-panel")).getByRole("heading", { level: 2 });
 const count = (method: string, url: string) => calls.filter((c) => c.method === method && c.url === url).length;
@@ -310,6 +319,37 @@ describe("NotePage chat panel: one right-hand panel at a time", () => {
     fireEvent.keyDown(within(panel).getByRole("button", { name: "Close the chat panel" }), { key: "Escape" });
     await waitFor(() => expect(chatPanel()).toBeNull());
     await waitFor(() => expect(screen.getByTestId("chat-bubble")).toHaveFocus());
+  });
+});
+
+describe("NotePage chat panel: chat that can't answer", () => {
+  it.each([true, false])("no Chat button, and a conversation named in the navigation state opens nothing (has conversations: %s)", async (hasConversations) => {
+    stubLayoutTier("docked");
+    status = { ...NO_MODEL, hasConversations };
+    renderPage({ pathname: PATH_A, state: { openChat: C1, other: 1 } });
+    await noteShown("My Note");
+    expect(await screen.findByTestId("references-bubble")).toBeInTheDocument();
+    await waitFor(() => expect(lastLocation.state).not.toHaveProperty("openChat"));
+    expect(screen.queryByTestId("chat-bubble")).toBeNull();
+    expect(chatPanel()).toBeNull();
+  });
+
+  it("a panel already open stays with its conversation, answer and text until it is closed; the button is back once chat answers", async () => {
+    stubLayoutTier("docked");
+    const queryClient = renderPage();
+    await openPanelOnTrip();
+    const run = await askAndStream();
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status(USER.id), NO_MODEL));
+    expect(screen.queryByTestId("chat-bubble")).toBeNull();
+    const panel = screen.getByTestId("chat-panel");
+    expect(run.signal.aborted).toBe(false);
+    expect(within(panel).getByText("Part one")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Back to list" }));
+    expect(within(panel).getByRole("button", { name: "New chat (chat isn't available right now)" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(within(panel).getByRole("button", { name: "Close the chat panel" }));
+    await waitFor(() => expect(chatPanel()).toBeNull());
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status(USER.id), ON));
+    expect(await screen.findByTestId("chat-bubble")).toBeInTheDocument();
   });
 });
 

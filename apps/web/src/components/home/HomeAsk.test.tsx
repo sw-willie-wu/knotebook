@@ -163,22 +163,29 @@ describe("HomeAsk: references only as the default", () => {
   const USUAL = i18n.getFixedT("en")("home.ask.description");
   const LIMITED = "The new conversation looks only in its references.";
 
-  it("with the default off there is no switch and the description is the usual one", () => {
+  it("with the default off the switch starts at all notes and the description is the usual one", () => {
     renderHome();
-    expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
-    expect(within(pill()).getAllByRole("button")).toEqual([plus(), send()]);
+    expect(scope()).toHaveAccessibleName("Looking in: All notes");
+    expect(scope()).toBeEnabled();
+    expect(within(pill()).getAllByRole("button")).toEqual([plus(), scope(), send()]);
     expect(screen.getByText(USUAL)).toBeInTheDocument();
     expect(screen.queryByText(LIMITED)).toBeNull();
   });
 
-  it("the switch stands beside + in its style, and the description follows it", () => {
+  it("with the default off, choosing references only counts for the conversation it starts", async () => {
+    renderHome();
+    fireEvent.click(scope());
+    expect(screen.getByText(LIMITED)).toBeInTheDocument();
+    fireEvent.change(field(), { target: { value: "What is a funnel?" } });
+    fireEvent.click(send());
+    await waitFor(() => expect(posts(CONVERSATIONS).map((c) => c.body)).toEqual([{ references_only: true }]));
+    await waitFor(() => expect(posts("/api/ai/chat/questions")).toHaveLength(1));
+  });
+
+  it("the switch stands before Send, and the description follows it", () => {
     renderHome(LIMITED_BY_DEFAULT);
-    expect(plus().nextElementSibling).toBe(scope());
+    expect(within(pill()).getAllByRole("button")).toEqual([plus(), scope(), send()]);
     expect(scope()).toHaveAccessibleName("Looking in: References only");
-    for (const c of ["h-9", "w-9", "shrink-0", "rounded-full", "text-muted-foreground"]) {
-      expect(plus()).toHaveClass(c);
-      expect(scope()).toHaveClass(c);
-    }
     expect(screen.getByText(LIMITED)).toBeInTheDocument();
     expect(screen.queryByText(USUAL)).toBeNull();
     fireEvent.click(scope());

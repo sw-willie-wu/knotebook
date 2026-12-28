@@ -26,6 +26,14 @@ export function useChatQueryRetry(): (failureCount: number, error: ApiFail) => b
   };
 }
 
+/**
+ * Whether the person sees anything of chat: while it can't answer, only someone who already has a conversation does. A server
+ * from before `hasConversations` leaves it out, and chat then stays visible.
+ */
+export function chatShown(status: ChatStatusDto): boolean {
+  return status.enabled && (status.available || status.hasConversations !== false);
+}
+
 export function fetchChatStatus(signal?: AbortSignal): Promise<ChatStatusDto> {
   return api<ChatStatusDto>("/api/ai/chat/status", { signal });
 }

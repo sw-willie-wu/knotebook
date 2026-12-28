@@ -85,6 +85,11 @@
       "seconds": "{{seconds}} 秒",
       "minutes": "{{minutes}} 分 {{seconds}} 秒"
     },
+    "unavailable": {
+      "title": "目前無法使用對話",
+      "button": "{{label}}（目前無法使用對話）",
+      "withReason": "目前無法使用對話。{{reason}}"
+    },
     "reason": {
       "no_model": "這個站台還沒設定 AI 模型，請洽站台管理員。",
       "anthropic_only": "對話功能目前只支援 OpenAI 相容的模型服務，這個站台設定的模型不是這一類，請洽站台管理員。",

@@ -4,7 +4,7 @@ import type { ReferencesOwner } from "@/components/references/owner";
 import { PickList, UploadTray } from "@/components/references/reference-icons";
 import { ReferencesLazyBoundary } from "@/components/references/ReferencesLazyBoundary";
 import type { SpaceFileUploadRow } from "@/components/references/use-space-file-uploads";
-import { Button } from "@/components/ui/button";
+import { BOX_ADD_BUTTON } from "@/components/composer/box-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ROW_ICON_HIT } from "@/components/ui/hit-area";
 import { Link, Plus, X } from "@/components/ui/icons";
@@ -62,17 +62,9 @@ export function ComposerAddMenu({
   return (
     <DropdownMenu phoneSheet defaultOpen={defaultOpen}>
       <DropdownMenuTrigger asChild>
-        <Button
-          ref={triggerRef}
-          type="button"
-          variant="ghost"
-          size="icon"
-          disabled={disabled}
-          aria-label={t("composer.add")}
-          className="h-9 w-9 shrink-0 rounded-full text-muted-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
-        >
+        <button ref={triggerRef} type="button" disabled={disabled} aria-label={t("composer.add")} className={BOX_ADD_BUTTON}>
           <Plus className="h-5 w-5" />
-        </Button>
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         side={side}

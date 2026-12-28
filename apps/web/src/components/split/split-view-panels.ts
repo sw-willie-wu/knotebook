@@ -146,7 +146,7 @@ export function useSplitViewPanels({
         const { panel, commentDraft } = handed;
         const target = latest.current[panel.kind];
         // Waits for the note's rights: `open` does nothing while its panel is unavailable.
-        if (!target.enabled) { if (!rightsKnown) return; handed = null; if (owner === side) release?.(side); return; }
+        if (!(panel.kind === "chat" ? latest.current.chat.canStay : target.enabled)) { if (!rightsKnown) return; handed = null; if (owner === side) release?.(side); return; }
         handed = null;
         if (panel.kind === "chat") latest.current.chat.open(panel.conversationId ?? undefined);
         else if (panel.kind === "comments" && commentDraft !== null) {
@@ -169,5 +169,5 @@ export function useSplitViewPanels({
     } else if (owner === side && (wasOpen || handedDropped)) {
       release(side);
     }
-  }, [noteId, loaded, connectionCurrent, rightsKnown, anyOpen, owner, adopt, release, side, versions.enabled, comments.enabled, references.enabled, chat.enabled]);
+  }, [noteId, loaded, connectionCurrent, rightsKnown, anyOpen, owner, adopt, release, side, versions.enabled, comments.enabled, references.enabled, chat.canStay]);
 }

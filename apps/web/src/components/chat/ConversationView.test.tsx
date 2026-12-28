@@ -374,7 +374,7 @@ describe("ConversationView: the empty conversation", () => {
   it("offers no examples when chat can't answer", async () => {
     setup({ status: { available: false, reason: "no_model" } });
     expect(await screen.findByText(/Ask about any note you can read/)).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("button").filter((b) => !box().closest("form")!.contains(b))).toEqual([]);
   });
 });
 
@@ -408,11 +408,31 @@ describe("ConversationView: focus", () => {
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
 
-  it("sending from the input moves the focus to Stop", () => {
+  it("sending from the input moves the focus to Stop", async () => {
     setup();
     fireEvent.change(box(), { target: { value: "Q" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
+  });
+
+  it.each(["page", "panel"] as const)("%s: after a failed load Send stays off and the text stays; Try again loads the conversation, and Send comes on by itself", async (placement) => {
+    let fail = true;
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      fail && String(input) === `/api/ai/chat/conversations/${CID}` ? Promise.resolve(new Response("{}", { status: 400 })) : real(input, init),
+    );
+    const v = setup({ placement });
+    fireEvent.change(box(), { target: { value: "Q" } });
+    const again = await screen.findByRole("button", { name: "Try again" });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(v.calls).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fail = false;
+    fireEvent.click(again);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+    expect(box()).toHaveValue("Q");
+    expect(v.calls).toHaveLength(0);
   });
 
   it("in the panel with autoFocus while the conversations being answered elsewhere reach the limit the focus goes to the message list", () => {
@@ -426,12 +446,12 @@ describe("ConversationView: focus", () => {
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
 
-  it("in the panel with autoFocus and no input the focus goes to the message list", () => {
+  it("in the panel with autoFocus while chat can't answer the focus goes to the message list", () => {
     setup({ placement: "panel", autoFocus: true, status: { available: false, reason: "not_checked" } });
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
 
-  it("on the page without an input the focus goes to the message list", () => {
+  it("on the page while chat can't answer the focus goes to the message list", () => {
     const { container } = setup({ status: { available: false, reason: "not_checked" } });
     expect(document.activeElement).toBe(container.querySelector('[tabindex="-1"]'));
   });

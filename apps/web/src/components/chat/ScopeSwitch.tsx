@@ -1,37 +1,35 @@
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { BOX_TOOL_BUTTON } from "@/components/composer/box-button";
 import { Funnel, FunnelOff } from "@/components/ui/icons-extra";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface ScopeSwitchProps {
-  referencesOnly: boolean;
+  /** Undefined until it is known: drawn as "all notes" and disabled, so the question box never changes its shape. */
+  referencesOnly: boolean | undefined;
   onChange: (referencesOnly: boolean) => void;
-  className: string;
-  iconClassName?: string;
-  /** A plain button carrying only `className`, like the others in a panel's header. */
-  plain?: boolean;
   disabled?: boolean;
-  /** Pressing it leaves the focus where it is, so a phone's keyboard stays open. */
-  keepFocus?: boolean;
 }
 
 /** The name says where answers look now, the tooltip what a press does. */
-export function ScopeSwitch({ referencesOnly, onChange, className, iconClassName = "h-4 w-4", plain, disabled, keepFocus }: ScopeSwitchProps) {
+export function ScopeSwitch({ referencesOnly, onChange, disabled }: ScopeSwitchProps) {
   const { t } = useTranslation();
   const Icon = referencesOnly ? Funnel : FunnelOff;
-  const props = {
-    type: "button" as const,
-    disabled,
-    "aria-label": t("chat.scope.label", { scope: t(referencesOnly ? "chat.scope.references" : "chat.scope.all") }),
-    onPointerDown: keepFocus ? (event: { preventDefault: () => void }) => event.preventDefault() : undefined,
-    onClick: () => onChange(!referencesOnly),
-    className,
-    children: <Icon className={iconClassName} />,
-  };
   return (
     <TooltipProvider delayDuration={300}>
       <Tooltip>
-        <TooltipTrigger asChild>{plain ? <button {...props} /> : <Button variant="ghost" size="icon" {...props} />}</TooltipTrigger>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            disabled={disabled || referencesOnly === undefined}
+            aria-label={t("chat.scope.label", { scope: t(referencesOnly ? "chat.scope.references" : "chat.scope.all") })}
+            // The focus stays where it is, so a phone's keyboard stays open.
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => onChange(!referencesOnly)}
+            className={BOX_TOOL_BUTTON}
+          >
+            <Icon className="h-4 w-4" />
+          </button>
+        </TooltipTrigger>
         <TooltipContent collisionPadding={8}>{t(referencesOnly ? "chat.scope.referencesHint" : "chat.scope.allHint")}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
