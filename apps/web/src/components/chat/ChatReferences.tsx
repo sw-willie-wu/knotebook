@@ -15,7 +15,8 @@ function wantsReferencesOpen(state: unknown): boolean {
   return typeof state === "object" && state !== null && "openReferences" in state && state.openReferences === true;
 }
 
-export function useChatReferencesController(conversationId: string): ReferencesContextValue {
+/** `count`: how many references the conversation has, undefined until they load. */
+export function useChatReferencesController(conversationId: string, count?: number): ReferencesContextValue {
   const location = useLocation();
   const navigate = useNavigate();
   const [requested] = useState(() => wantsReferencesOpen(location.state));
@@ -51,8 +52,8 @@ export function useChatReferencesController(conversationId: string): ReferencesC
   const close = useCallback(() => setMode(null), []);
 
   return useMemo<ReferencesContextValue>(
-    () => ({ ...NOOP_REFERENCES, enabled: true, noteId: null, space: null, mode, panelOpen: mode === "panel", view: "list", open, close }),
-    [mode, open, close],
+    () => ({ ...NOOP_REFERENCES, enabled: true, noteId: null, space: null, count, mode, panelOpen: mode === "panel", view: "list", open, close }),
+    [count, mode, open, close],
   );
 }
 
@@ -66,12 +67,12 @@ export function ChatReferencesPanelSlot({
   conversationId,
   width,
   onWidthChange,
-  toggleRef,
+  focusAfterClose,
 }: {
   conversationId: string;
   width: number;
   onWidthChange: (px: number, commit: boolean) => void;
-  toggleRef: RefObject<HTMLElement | null>;
+  focusAfterClose: () => void;
 }) {
   const { t } = useTranslation();
   const { panelOpen } = useReferences();
@@ -84,7 +85,7 @@ export function ChatReferencesPanelSlot({
           width={width}
           onWidthChange={onWidthChange}
           subtitle={t("chat.references.subtitle")}
-          focusAfterClose={() => toggleRef.current?.focus()}
+          focusAfterClose={focusAfterClose}
         >
           <ChatReferencesContent conversationId={conversationId} />
         </ReferencesPanelShell>

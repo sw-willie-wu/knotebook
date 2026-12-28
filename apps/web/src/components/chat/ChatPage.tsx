@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -6,12 +6,12 @@ import type { ChatStatusDto } from "@knotebook/shared";
 import { useChatStatus } from "@/api/ai-chat-status";
 import { SidebarDrawerButton } from "@/components/AppShell";
 import { BackToListButton } from "@/components/BackToListButton";
+import { useFocusCornerBubble } from "@/components/corner-stack-state";
 import { LazyRouteLoading } from "@/components/ErrorBoundary";
 import { NarrowTopBar } from "@/components/NarrowTopBar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cardSurface } from "@/components/ui/card";
-import { articleColumn } from "@/components/ui/article-column";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
 import { BookMarked } from "@/components/ui/icon-book-marked";
 import { EllipsisVertical, Trash } from "@/components/ui/icons";
@@ -28,8 +28,10 @@ import { ConversationTitleInput } from "./ConversationTitleInput";
 import { ConversationView } from "./ConversationView";
 import { DeleteConversationDialog } from "./DeleteConversationDialog";
 import { singleLineTitle } from "./relative-title";
+import { ScopeSwitch } from "./ScopeSwitch";
 import { getChatStore } from "./store";
 import { useChatReferencesDismiss } from "./use-chat-references-dismiss";
+import { useConversationScope } from "./use-conversation-scope";
 import { useDeleteConversation } from "./use-delete-conversation";
 
 const CARD = cn(cardSurface, "min-w-0 flex-1 overflow-y-auto max-sm:rounded-none max-sm:border-0 max-sm:pb-[env(safe-area-inset-bottom)]");
@@ -97,9 +99,12 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
   const referenceList = useConversationReferencesQuery(userId, id);
   // A reread that answers 404 keeps the old data next to the error, so the data can't be what decides.
   const notFound = content.error?.status === 404;
-  const references = useChatReferencesController(id);
+  const scope = useConversationScope(id);
+  const references = useChatReferencesController(id, referenceList.data?.length);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  const { onKeyDown } = useChatReferencesDismiss(references, menuButtonRef);
+  const focusBubble = useFocusCornerBubble();
+  const focusReferencesBubble = useCallback(() => focusBubble("references-bubble"), [focusBubble]);
+  const { onKeyDown } = useChatReferencesDismiss(references, focusReferencesBubble);
   const panelWidth = useVersionsPanelWidth();
   const rowRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -142,6 +147,9 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
               <div className="flex-1" />
             ) : (
               <ConversationTitleInput key={id} userId={userId} conversationId={id} title={content.data.title} />
+            )}
+            {content.data !== undefined && scope.referencesOnly !== undefined && (
+              <ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} className={cn("shrink-0", HEADER_ICON_HIT)} />
             )}
             <DropdownMenu phoneSheet open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger asChild>
@@ -191,12 +199,10 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
           </header>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className={cn(articleColumn(), "flex min-h-0 flex-1 flex-col")}>
-              <ConversationView key={id} conversationId={id} placement="page" status={status} />
-            </div>
+            <ConversationView key={id} conversationId={id} placement="page" status={status} />
           </div>
         </div>
-        <ChatReferencesPanelSlot conversationId={id} width={panelWidth.width} onWidthChange={panelWidth.onChange} toggleRef={menuButtonRef} />
+        <ChatReferencesPanelSlot conversationId={id} width={panelWidth.width} onWidthChange={panelWidth.onChange} focusAfterClose={focusReferencesBubble} />
         <HeaderHeight rowRef={rowRef} headerRef={headerRef} />
       </div>
       <ChatReferencesSheet conversationId={id} returnFocusRef={menuButtonRef} />

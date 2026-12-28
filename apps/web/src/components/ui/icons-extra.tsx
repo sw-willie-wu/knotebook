@@ -374,6 +374,26 @@ export function CircleSlash(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Adapted from lucide `funnel` (ISC). */
+export function Funnel(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="funnel" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
+      <path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z" />
+    </svg>
+  );
+}
+
+/** Adapted from lucide `funnel` (ISC), which has no slashed form. The slash stands in for the left side: that side runs almost parallel to it, and the two would blur together at 16px. */
+export function FunnelOff(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="funnel-off" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
+      <path d="M8.657 3H21a1 1 0 0 1 .742 1.67l-5.42 5.994" />
+      <path d="M10 10v10a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7" />
+      <path d="m2 2 20 20" />
+    </svg>
+  );
+}
+
 /** A list with a pen: the reference change log. Not the version history's clock. */
 export function ChangeLog(props: SVGProps<SVGSVGElement>) {
   return (

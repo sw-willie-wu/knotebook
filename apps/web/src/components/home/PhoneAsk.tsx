@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { ComposerAddHost, ComposerAddMenu, UploadChips } from "@/components/chat/ComposerAddMenu";
+import { ScopeSwitch } from "@/components/chat/ScopeSwitch";
 import { Composer } from "@/components/composer/Composer";
 import { FROSTED_SURFACE } from "@/components/ui/frosted";
 import { MessagesSquare } from "@/components/ui/icons";
@@ -46,6 +47,7 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
   const idle = ask.phase === "idle";
   const uploading = ask.phase === "uploading";
   const placeholder = t("composer.placeholder");
+  const phaseHint = ask.phase === "preparing" ? t("home.ask.starting") : uploading ? t("chat.composer.uploadThenStart") : undefined;
   const onPage = isPageRoutePath(useLocation().pathname);
 
   useEffect(() => {
@@ -171,9 +173,23 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
             canSend={idle && length > 0 && !over}
             readOnly={ask.phase === "preparing"}
             overBy={over ? length - maxChars : null}
-            hint={ask.phase === "preparing" ? t("home.ask.starting") : uploading ? t("chat.composer.uploadThenStart") : undefined}
+            hint={phaseHint ?? (ask.referencesOnly === true ? t("chat.scope.home") : undefined)}
             error={ask.message}
-            add={<ComposerAddMenu control={add.control} side="top" disabled={!idle} />}
+            add={
+              <>
+                <ComposerAddMenu control={add.control} side="top" disabled={!idle} />
+                {ask.offersScope && (
+                  <ScopeSwitch
+                    referencesOnly={ask.referencesOnly === true}
+                    onChange={ask.setReferencesOnly}
+                    className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
+                    iconClassName="h-5 w-5"
+                    disabled={!idle}
+                    keepFocus
+                  />
+                )}
+              </>
+            }
             attachment={<UploadChips rows={add.upload === null ? [] : [add.upload]} onDismiss={add.cancelUpload} />}
             inputRef={inputRef}
           />

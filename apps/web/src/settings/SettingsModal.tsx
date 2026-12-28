@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { Outlet, useLocation, useNavigate, type Location } from "react-router";
 import { useTranslation } from "react-i18next";
+import { useChatStatus } from "@/api/ai-chat-status";
 import { useGroups } from "@/api/groups";
+import { useSession } from "@/auth/useSession";
 import { ChunkLoadBeacon, LazyRouteErrorBoundary, LazyRouteLoading } from "@/components/ErrorBoundary";
 import { ManagementShell, type ManagementNavItemSpec } from "@/components/management/ManagementShell";
 
@@ -23,6 +25,8 @@ export function SettingsModal() {
   const backgroundLocation = (location.state as SettingsLocationState | null)?.backgroundLocation;
   // Same ['groups'] cache as the sidebar, so no extra fetch.
   const groups = useGroups();
+  const chat = useChatStatus(useSession().user?.id ?? null, { refetchOnMount: false, retryOnMount: false }).data;
+  const chatOn = chat?.enabled === true && chat.reason !== "reading_unavailable";
 
   function handleOpenChange(open: boolean): void {
     if (open) return;
@@ -36,6 +40,7 @@ export function SettingsModal() {
     { to: "/settings/storage", label: t("settings.nav.storage") },
     { to: "/settings/tags", label: t("tags.manage.nav") },
     { to: "/settings/ai-actions", label: t("settings.nav.aiActions") },
+    ...(chatOn ? [{ to: "/settings/chat", label: t("sidebar.chat") }] : []),
     { to: "/settings/references", label: t("settings.nav.references") },
     { to: "/settings/groups", label: t("settings.nav.groups"), count: groups.data?.length },
     { to: "/settings/about", label: t("settings.nav.about") },

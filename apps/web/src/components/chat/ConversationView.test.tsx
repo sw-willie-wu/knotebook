@@ -2,8 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatStatusDto, ChatToolDisplay } from "@knotebook/shared";
+import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
 import type { ReferencesOwner } from "@/components/references/owner";
+import { CONVERSATION_COLUMN } from "@/components/ui/article-column";
+import { ABOVE_BACKLINKS_ROW } from "@/components/ui/rows";
+import { FLOATING_PANEL_BOTTOM_ROW } from "@/components/versions/versions-panel-width";
 import { Toaster } from "@/components/ui/toast";
 import { chatKeys } from "@/api/ai-chat-status";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
@@ -58,7 +61,7 @@ function message(id: string, role: "user" | "assistant", text: string, status: C
   if (code !== undefined) m.code = code;
   return m;
 }
-const conversation = (messages: ChatMessageDto[]): ChatConversationDto => ({ id: CID, title: "Q", messages });
+const conversation = (messages: ChatMessageDto[]): ChatConversationDto => ({ id: CID, title: "Q", referencesOnly: false, messages });
 
 const conversationEvent = (userMessageId = UMID): ChatStreamEvent => ({ type: "conversation", data: { id: CID, title: "Q", userMessageId } });
 const delta = (step: number, text: string): ChatStreamEvent => ({ type: "delta", data: { step, text } });
@@ -474,11 +477,16 @@ describe("ConversationView: scrolling", () => {
 describe("ConversationView: the text inset", () => {
   const inputFrame = () => box().closest(".shrink-0")!;
 
-  it("is 16 px on the page", () => {
+  it("on the page the list and the box share one column, inside the scroll area and beside the same gutter", () => {
     setup();
-    expect(screen.getByRole("region", { name: "Chat" })).toHaveClass("px-4");
-    expect(inputFrame()).toHaveClass("px-4");
-    expect(screen.getByRole("region", { name: "Chat" })).not.toHaveClass("px-3");
+    const list = screen.getByRole("region", { name: "Chat" });
+    for (const el of [list, inputFrame()]) {
+      expect(el).not.toHaveClass("px-3");
+      expect(el.children).toHaveLength(1);
+      expect(el.firstElementChild!.className).toBe(CONVERSATION_COLUMN);
+    }
+    expect(list).toHaveClass("sm:[scrollbar-gutter:stable]");
+    expect(inputFrame()).toHaveClass("sm:pr-[var(--scrollbar-size)]");
   });
 
   it("is 12 px in the panel, matching the panel headers", () => {
@@ -616,6 +624,254 @@ describe("ConversationView: unmounting during an answer", () => {
     v.unmount();
     expect(v.signals).toHaveLength(1);
     expect(v.signals[0]!.aborted).toBe(false);
+  });
+});
+
+const WITHOUT = "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.";
+
+describe("ConversationView: an answer without references", () => {
+  it("the line shows once text is written, stays after the end, and after the stored answer takes over", async () => {
+    const v = setup();
+    await ask("What is a funnel?");
+    await v.emit(conversationEvent(), tool(0, { kind: "no_references" }));
+    expect(screen.queryByText(WITHOUT)).toBeNull();
+    await v.emit(delta(1, "A cone"));
+    expect(screen.getByText(WITHOUT)).toBeInTheDocument();
+    expect(within(screen.getByRole("log")).queryByText(WITHOUT)).toBeNull();
+    await v.emit(endEvent("complete"));
+    expect(screen.getByText(WITHOUT)).toBeInTheDocument();
+    server = conversation([message(UMID, "user", "What is a funnel?"), { ...message(AMID, "assistant", "A cone."), withoutReferences: true }]);
+    await v.rereadContent();
+    expect(await screen.findByText("A cone.")).toBeInTheDocument();
+    expect(screen.getByText(WITHOUT)).toBeInTheDocument();
+  });
+
+  it("read from the server, only the answer marked so has the line, also in a conversation limited to its references", async () => {
+    server = {
+      ...conversation([
+        message("u1", "user", "One"),
+        { ...message("a1", "assistant", "From the model."), withoutReferences: true },
+        message("u2", "user", "Two"),
+        message("a2", "assistant", "From the notes."),
+      ]),
+      referencesOnly: true,
+    };
+    setup();
+    const marked = (await screen.findByText("From the model.")).closest("li")!;
+    expect(within(marked).getByText(WITHOUT)).toBeInTheDocument();
+    expect(screen.getAllByText(WITHOUT)).toHaveLength(1);
+  });
+
+  it("another running answer has no line", async () => {
+    const v = setup();
+    await ask("What changed?");
+    await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Text"));
+    expect(screen.queryByText(WITHOUT)).toBeNull();
+  });
+});
+
+describe("ConversationView: limited to its references", () => {
+  const refsUrl = `/api/ai/chat/conversations/${CID}/references`;
+  const NOTE_REF: NoteReferenceDto = { id: "r1", kind: "note", accessible: true, noteId: NOTE, title: "Plan", path: NOTE_PATH };
+  const FILE_REF: NoteReferenceDto = { id: "r2", kind: "file", accessible: true, itemId: "i2", fileName: "a.pdf", mime: "application/pdf", size: 1 };
+  const LINK_REF: NoteReferenceDto = { id: "r3", kind: "link", accessible: true, itemId: "i3", url: "https://example.com/", title: null };
+  const HIDDEN_REF: NoteReferenceDto = { id: "r4", kind: "note", accessible: false };
+  let refs: NoteReferenceDto[];
+  let refsHold: Promise<void> | null;
+  let patches: unknown[];
+  const noticeBox = () => screen.queryByTestId("scope-notice");
+
+  beforeEach(() => {
+    refs = [];
+    refsHold = null;
+    patches = [];
+    server = { ...conversation([]), referencesOnly: true };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === refsUrl) {
+          if (init?.method === "POST") refs = [NOTE_REF];
+          else if (refsHold) await refsHold;
+          return new Response(JSON.stringify({ references: refs }), { status: 200 });
+        }
+        if (init?.method === "PATCH") {
+          const body = JSON.parse(String(init.body)) as { references_only: boolean };
+          patches.push(body);
+          server = { ...server, referencesOnly: body.references_only };
+          return new Response(JSON.stringify({ id: CID, title: "Q", referencesOnly: body.references_only }), { status: 200 });
+        }
+        contentRequests++;
+        return new Response(JSON.stringify(server), { status: 200 });
+      }),
+    );
+  });
+
+  it.each([
+    ["no references", true, []],
+    ["links only", true, [LINK_REF]],
+    ["only a note the person can't open", true, [HIDDEN_REF]],
+    ["one note", false, [LINK_REF, NOTE_REF]],
+    ["one file", false, [FILE_REF]],
+  ] as const)("%s: the notice shows: %s", async (_name, shown, list) => {
+    refs = [...list];
+    const v = setup();
+    await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.references(USER, CID))).toEqual(refs));
+    await screen.findByText(/^Ask about the notes and files in this conversation's references\./);
+    expect(noticeBox() !== null).toBe(shown);
+  });
+
+  it("looking in all notes there is no notice and the usual explanation", async () => {
+    server = conversation([]);
+    const v = setup();
+    await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.references(USER, CID))).toEqual([]));
+    expect(await screen.findByText(/^Ask about any note you can read/)).toBeInTheDocument();
+    expect(noticeBox()).toBeNull();
+  });
+
+  it("not while the references load; it stands above the box, in the panel too", async () => {
+    let open!: () => void;
+    refsHold = new Promise((resolve) => (open = resolve));
+    setup({ placement: "panel" });
+    await screen.findByText(/^Ask about the notes and files/);
+    expect(noticeBox()).toBeNull();
+    await act(async () => open());
+    await waitFor(() => expect(noticeBox()).toBeInTheDocument());
+    expect(noticeBox()!.compareDocumentPosition(box()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(noticeBox()).toHaveTextContent("This conversation has no references to read yet. You can still ask: answers then come from the model's own knowledge.");
+  });
+
+  it("a question can be sent while the notice shows, and carries the limit", async () => {
+    const v = setup();
+    await waitFor(() => expect(noticeBox()).toBeInTheDocument());
+    await ask("What is a funnel?");
+    expect(v.stream).toHaveBeenCalledWith(expect.objectContaining({ question: "What is a funnel?", referencesOnly: true }));
+  });
+
+  it("Pick notes opens the note picker with the focus on +, and the notice goes once a note is added", async () => {
+    setup();
+    await waitFor(() => expect(noticeBox()).toBeInTheDocument());
+    const pick = within(noticeBox()!).getByRole("button", { name: "Pick notes" });
+    pick.focus();
+    fireEvent.click(pick);
+    expect(screen.getByRole("button", { name: "Add references" })).toHaveFocus();
+    fireEvent.click(await screen.findByRole("button", { name: "add note" }));
+    await waitFor(() => expect(noticeBox()).toBeNull());
+    expect(screen.getByRole("button", { name: "Add references" })).toHaveFocus();
+  });
+
+  it("Look in all notes takes the notice away at once, saves, and leaves the focus on +", async () => {
+    setup();
+    await waitFor(() => expect(noticeBox()).toBeInTheDocument());
+    const all = within(noticeBox()!).getByRole("button", { name: "Look in all notes" });
+    all.focus();
+    fireEvent.click(all);
+    expect(noticeBox()).toBeNull();
+    expect(screen.getByRole("button", { name: "Add references" })).toHaveFocus();
+    await waitFor(() => expect(patches).toEqual([{ references_only: false }]));
+    expect(await screen.findByText(/^Ask about any note you can read/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["at its bottom stays there", 800, 1000],
+    ["scrolled up stays put", 100, 100],
+  ])("a list %s when the notice appears", async (_name, from, to) => {
+    refs = [NOTE_REF];
+    server = { ...conversation([message(UMID, "user", "Q"), message(AMID, "assistant", "A")]), referencesOnly: true };
+    const v = setup();
+    await screen.findByText("A");
+    await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.references(USER, CID))).toEqual(refs));
+    const list = screen.getByRole("region", { name: "Chat" });
+    let top = from;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 200 });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (n: number) => (top = n) });
+    fireEvent.scroll(list);
+    act(() => void v.queryClient.setQueryData(chatKeys.references(USER, CID), []));
+    await waitFor(() => expect(noticeBox()).toBeInTheDocument());
+    expect(top).toBe(to);
+  });
+});
+
+describe("ConversationView: the corner stack", () => {
+  function renderIn(placement: "page" | "panel", panelOpen = false) {
+    const holder = createChatHolder(USER);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (open: boolean) => (
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatHolderContext.Provider value={holder}>
+            <ReferencesProvider value={{ ...NOOP_REFERENCES, enabled: true, count: 3, mode: open ? "panel" : null, panelOpen: open }}>
+              <ConversationView conversationId={CID} placement={placement} status={{ enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 }} />
+            </ReferencesProvider>
+          </ChatHolderContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    const view = render(ui(panelOpen));
+    return { setOpen: (open: boolean) => view.rerender(ui(open)) };
+  }
+
+  const boxRow = () => box().closest(".shrink-0")!;
+
+  it("the page has it last, after the box, held at a note's height above the card's bottom however tall the box is", () => {
+    renderIn("page");
+    const holder = screen.getByTestId("corner-anchor").parentElement!;
+    expect(holder.className).toBe(`absolute inset-x-0 ${ABOVE_BACKLINKS_ROW}`);
+    expect(holder.parentElement).toHaveClass("relative");
+    expect([...holder.parentElement!.children]).toEqual([screen.getByRole("region", { name: "Chat" }), boxRow(), holder]);
+  });
+
+  it.each([
+    ["overlay", true, true],
+    ["overlay", false, false],
+    ["docked", true, false],
+  ] as const)("%s, panel open %s: the box and the notice end before the stack beside the panel: %s", (tier, open, narrowed) => {
+    stubLayoutTier(tier);
+    renderIn("page", open);
+    expect(screen.getByTestId("corner-stack")).toBeInTheDocument();
+    expect(boxRow().classList.contains(FLOATING_PANEL_BOTTOM_ROW)).toBe(narrowed);
+    expect(boxRow().classList.contains("sm:pr-[var(--scrollbar-size)]")).toBe(!narrowed);
+    expect(boxRow().firstElementChild!.className).toBe(narrowed ? "px-4" : CONVERSATION_COLUMN);
+    // The panel lies over the list, as over a note.
+    expect(screen.getByRole("region", { name: "Chat" }).firstElementChild!.className).toBe(CONVERSATION_COLUMN);
+  });
+
+  it.each([
+    ["at its bottom stays there", 800, 1000],
+    ["scrolled up stays put", 100, 100],
+  ])("a list %s when the floating panel makes the box narrower and taller", (_name, from, to) => {
+    stubLayoutTier("overlay");
+    const v = renderIn("page");
+    const list = screen.getByRole("region", { name: "Chat" });
+    let top = from;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => 200 });
+    Object.defineProperty(list, "scrollTop", { configurable: true, get: () => top, set: (n: number) => (top = n) });
+    fireEvent.scroll(list);
+    v.setOpen(true);
+    expect(top).toBe(to);
+  });
+
+  it("opening and closing the floating panel keeps the box's text, caret and focus", () => {
+    stubLayoutTier("overlay");
+    const v = renderIn("page");
+    const field = box() as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "What changed?" } });
+    field.focus();
+    field.setSelectionRange(4, 4);
+    for (const open of [true, false]) {
+      v.setOpen(open);
+      expect(boxRow().classList.contains(FLOATING_PANEL_BOTTOM_ROW)).toBe(open);
+      expect(box()).toBe(field);
+      expect(field).toHaveFocus();
+      expect([field.value, field.selectionStart]).toEqual(["What changed?", 4]);
+    }
+  });
+
+  it("the panel beside a note has none: the note draws its own", () => {
+    renderIn("panel");
+    expect(screen.queryByTestId("corner-anchor")).toBeNull();
   });
 });
 

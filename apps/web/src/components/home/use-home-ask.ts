@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
+import { useChatStatus } from "@/api/ai-chat-status";
 import { useLocation, useNavigate } from "react-router";
 import { useChatHolder } from "@/lib/chat-holder";
 import { loadChatChunk } from "@/lib/chat-chunk";
@@ -12,6 +13,8 @@ export interface HomeAskRun {
   /** The text as it is now: an upload ends well after its file was chosen, and the person can type meanwhile. */
   text(): string;
   stillWanted(): boolean;
+  /** As the screen shows it now: the default can change in Settings while a file uploads. */
+  referencesOnly(): boolean | undefined;
   setPhase(phase: Exclude<HomeAskPhase, "idle">): void;
 }
 
@@ -23,6 +26,11 @@ export interface HomeAskState {
   setText(text: string): void;
   phase: HomeAskPhase;
   message: string | null;
+  /** Whether the next conversation looks only in its references; undefined until the chat status loads. */
+  referencesOnly: boolean | undefined;
+  /** The choice is offered only to a person whose new conversations start with references only. */
+  offersScope: boolean;
+  setReferencesOnly(referencesOnly: boolean): void;
   send(): void;
   /** One start at a time, whether from Send or from "+": `null` when another one is still running. */
   run(phase: Exclude<HomeAskPhase, "idle">, task: (run: HomeAskRun) => Promise<HomeAskOutcome>): Promise<HomeAskOutcome> | null;
@@ -39,11 +47,19 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
   const [text, setText] = useState(initialText);
   const [phase, setPhase] = useState<HomeAskPhase>("idle");
   const [message, setMessage] = useState<string | null>(null);
+  const status = useChatStatus(holder.userId, { refetchOnMount: false, retryOnMount: false }).data;
+  const offersScope = status?.referencesOnlyByDefault === true;
+  // null follows the default, which can change while the home page is up.
+  const [choice, setReferencesOnly] = useState<boolean | null>(null);
+  if (!offersScope && choice !== null) setReferencesOnly(null);
+  const referencesOnly = offersScope ? (choice ?? true) : status === undefined ? undefined : false;
   // State alone lets a second press in the same tick through.
   const busy = useRef(false);
   const live = useRef({ mounted: false, pathname, shown: shown.pathname });
   const textRef = useRef(text);
   textRef.current = text;
+  const referencesOnlyRef = useRef(referencesOnly);
+  referencesOnlyRef.current = referencesOnly;
 
   useEffect(() => {
     live.current.pathname = pathname;
@@ -67,6 +83,7 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     const startedAt = live.current.pathname;
     const handle: HomeAskRun = {
       text: () => textRef.current,
+      referencesOnly: () => referencesOnlyRef.current,
       // The home page also stays mounted behind the route dialogs, so being mounted alone doesn't mean the person still sees it;
       // under one, the real address differs from the one this tree draws.
       stillWanted: () => live.current.mounted && live.current.pathname === startedAt && live.current.pathname === live.current.shown,
@@ -78,8 +95,10 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
         busy.current = false;
         // Every settle leaves "preparing": an ok result doesn't always mean the page navigated away.
         setPhase("idle");
-        if (outcome.ok) setText("");
-        else setMessage(outcome.message);
+        if (outcome.ok) {
+          setText("");
+          setReferencesOnly(null);
+        } else setMessage(outcome.message);
         return outcome;
       });
   }
@@ -90,7 +109,7 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     void run("preparing", (r) =>
       loadChatChunk().then(
         async (chat) => {
-          const result = await chat.createAndOpenConversation({ holder, queryClient, navigate }, { question, stillWanted: r.stillWanted });
+          const result = await chat.createAndOpenConversation({ holder, queryClient, navigate }, { question, referencesOnly, stillWanted: r.stillWanted });
           return result.ok ? { ok: true } : { ok: false, message: result.message };
         },
         () => ({ ok: false, message: t("errors.fallback") }),
@@ -98,5 +117,5 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     );
   }
 
-  return { text, setText, phase, message, send, run };
+  return { text, setText, phase, message, referencesOnly, offersScope, setReferencesOnly, send, run };
 }

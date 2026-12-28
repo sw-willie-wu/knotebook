@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { ComposerAddHost, ComposerAddMenu, UploadChips } from "@/components/chat/ComposerAddMenu";
+import { ScopeSwitch } from "@/components/chat/ScopeSwitch";
 import { Composer } from "@/components/composer/Composer";
 import { Button } from "@/components/ui/button";
 import { Plus } from "@/components/ui/icons";
@@ -32,7 +33,7 @@ export function HomeAsk({ maxChars, newNote }: HomeAskProps) {
     <div className="flex min-h-[calc(100%-7.5rem)] items-center justify-center px-6 py-8">
       <div className="flex w-full max-w-[640px] flex-col items-center">
         <h1 className="text-center text-xl font-semibold">{t("home.ask.title")}</h1>
-        <p className="mt-2 text-center text-sm text-muted-foreground">{t("home.ask.description")}</p>
+        <p className="mt-2 text-center text-sm text-muted-foreground">{t(ask.referencesOnly === true ? "chat.scope.home" : "home.ask.description")}</p>
         <div className="mt-6 w-full">
           <Composer
             value={ask.text}
@@ -43,7 +44,21 @@ export function HomeAsk({ maxChars, newNote }: HomeAskProps) {
             overBy={over ? length - maxChars : null}
             hint={hint}
             error={ask.message}
-            add={<ComposerAddMenu control={add.control} side="bottom" disabled={!idle} />}
+            add={
+              <>
+                <ComposerAddMenu control={add.control} side="bottom" disabled={!idle} />
+                {ask.offersScope && (
+                  <ScopeSwitch
+                    referencesOnly={ask.referencesOnly === true}
+                    onChange={ask.setReferencesOnly}
+                    className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
+                    iconClassName="h-5 w-5"
+                    disabled={!idle}
+                    keepFocus
+                  />
+                )}
+              </>
+            }
             attachment={<UploadChips rows={add.upload === null ? [] : [add.upload]} onDismiss={add.cancelUpload} />}
             inputRef={inputRef}
             autoFocus={focusOnArrival}

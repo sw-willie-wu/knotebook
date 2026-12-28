@@ -205,6 +205,7 @@ export const PANEL_PAGES: PanelPageCase[] = [
   { name: "personal: storage", path: "/settings/storage", ready: async () => { await screen.findByRole("switch"); return screen.findByText(/\(Basic\)/); }, minButtons: 1 },
   { name: "personal: tags", path: "/settings/tags", ready: () => screen.findByRole("row", { name: "Work" }), minButtons: 8 }, // 8: two tags, each with a color dropdown trigger and three icon buttons (rename, merge, red trash)
   { name: "personal: AI actions", path: "/settings/ai-actions", ready: () => screen.findByRole("row", { name: "Translate" }), minButtons: 9 }, // 9: Add action, plus move up, move down, pencil and red trash on each of the two rows
+  { name: "personal: chat", path: "/settings/chat", ready: () => screen.findByRole("switch", { name: "New conversations look only in their references" }), minButtons: 1 }, // 1: the switch
   { name: "personal: groups", path: "/settings/groups", ready: async () => within(await screen.findByRole("dialog")).findByText("Team Alpha"), minButtons: 0 }, // the background NoteList sidebar also has a group with the same name
   { name: "personal: about", path: "/settings/about", ready: () => screen.findByText("LICENSE"), minButtons: 3 }, // three external <a class> links (repo, docs/, LICENSE)
   { name: "group: members", path: `/groups/${GROUP_ID}`, ready: () => screen.findByText("b@example.com"), minButtons: 9 }, // 9: three red trash (Remove <email>) + "Add" + three row role dropdown triggers + the add-member role dropdown trigger (a Select trigger is a button with no solid background)

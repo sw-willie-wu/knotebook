@@ -2,7 +2,7 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "reac
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import { cn } from "@/lib/utils";
 
-/** Thin Radix Tooltip wrapper (#293). Callers pass `aria-describedby={undefined}` on the Trigger: Radix 1.2.16 sets `aria-describedby` before spreading props (`react-tooltip dist/index.mjs:186-188`), and the caller's `aria-label` already carries everything, so without the override it is read twice. */
+/** Thin Radix Tooltip wrapper (#293). A caller whose `aria-label` already says everything passes `aria-describedby={undefined}` on the Trigger: Radix 1.2.16 sets `aria-describedby` before spreading props (`react-tooltip dist/index.mjs:186-188`), so without the override it is read twice. */
 export const TooltipProvider = TooltipPrimitive.Provider;
 export const Tooltip = TooltipPrimitive.Root;
 export const TooltipTrigger = TooltipPrimitive.Trigger;

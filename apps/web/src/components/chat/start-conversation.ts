@@ -32,6 +32,8 @@ export interface StartOptions {
   /** Left in the composer, not asked. Defaults to the question. */
   draft?: string;
   targets?: ReferenceTargetBody[];
+  /** Without it, the new conversation takes the person's default. */
+  referencesOnly?: boolean;
   /** Arrive with the references panel open (desktop only; the chat page ignores it on phones). */
   openReferences?: boolean;
   /**
@@ -90,7 +92,7 @@ async function start(ctx: StartContext, o: StartOptions): Promise<StartResult> {
   const noteId = targets.length === 1 && first?.kind === "note" ? first.noteId : undefined;
   let id: string;
   try {
-    ({ id } = await createConversation(noteId));
+    ({ id } = await createConversation({ noteId, referencesOnly: o.referencesOnly }));
   } catch (err) {
     return failureFrom(err, ctx, userId, noteId !== undefined);
   }
