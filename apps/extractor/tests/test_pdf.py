@@ -70,9 +70,13 @@ class FakeEngine:
         return self.text(self.calls)
 
 
-def options(*, ocr="auto", max_pages=10_000, max_chars=10_000_000, timeout_ms=600_000, clock=None):
+def options(*, ocr="auto", max_pages=10_000, max_chars=10_000_000, timeout_ms=600_000, clock=None, report=None):
     return ExtractOptions(
-        ocr=ocr, max_pages=max_pages, max_chars=max_chars, deadline=Deadline(timeout_ms, clock or FakeClock())
+        ocr=ocr,
+        max_pages=max_pages,
+        max_chars=max_chars,
+        deadline=Deadline(timeout_ms, clock or FakeClock()),
+        report=report,
     )
 
 
@@ -446,7 +450,7 @@ def test_multiple_truncation_reasons(pdfs):
     result = extract_pdf(path, options(max_pages=1000, max_chars=499 * page_len + page_len // 2), None)
     assert len(result.segments) == 500
     assert utf16_len(result.segments[-1].text) == page_len // 2
-    assert truncated(result) == {"reason": "max_pages", "at": {"kind": "page", "number": 500}}
+    assert truncated(result) == {"reason": "max_chars", "at": {"kind": "page", "number": 500}}
     assert pick_truncation(result.truncations).partial
 
 
@@ -567,7 +571,8 @@ def test_cpu_quota_from_cgroup(tmp_path, monkeypatch, files, expected):
     assert cpu_quota(write_cgroup(tmp_path, files)) == expected
 
 
-def test_load_engine_uses_the_cpu_quota_for_threads(monkeypatch):
+@pytest.mark.parametrize(("cpus", "threads"), [(1, 1), (3, 3), (8, 8), (24, 8)])
+def test_load_engine_uses_the_cpu_quota_for_at_most_eight_threads(monkeypatch, cpus, threads):
     built = []
 
     class FakeRapidOcr:
@@ -580,10 +585,10 @@ def test_load_engine_uses_the_cpu_quota_for_threads(monkeypatch):
 
     monkeypatch.setenv("EXTRACTOR_FLAVOR", "ocr")
     monkeypatch.setitem(sys.modules, "rapidocr", types.SimpleNamespace(RapidOCR=FakeRapidOcr))
-    monkeypatch.setattr(ocr, "cpu_quota", lambda root="/sys/fs/cgroup": 3)
+    monkeypatch.setattr(ocr, "cpu_quota", lambda root="/sys/fs/cgroup": cpus)
     engine = load_engine()
     params = built[0].params
-    assert params["EngineConfig.onnxruntime.intra_op_num_threads"] == 3
+    assert params["EngineConfig.onnxruntime.intra_op_num_threads"] == threads
     assert params["EngineConfig.onnxruntime.inter_op_num_threads"] == 1
     assert engine.recognize(object()) == "first line\nsecond line"
 
@@ -594,3 +599,126 @@ def test_no_engine_and_no_label_in_the_standard_flavour(monkeypatch):
     assert engine_label() is None
     monkeypatch.delenv("EXTRACTOR_FLAVOR")
     assert load_engine() is None
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    docs = []
+    real = pdf.open_pdf
+
+    def recording(path):
+        # Two open documents would hold the memory of both.
+        assert all(doc.raw is None for doc in docs)
+        docs.append(real(path))
+        return docs[-1]
+
+    monkeypatch.setattr(pdf, "open_pdf", recording)
+    return docs
+
+
+def test_document_is_reopened_every_50_pages_with_the_same_result(pdfs, monkeypatch, opened):
+    result = extract_pdf(pdfs.text_pages(120), options(), None)
+    assert len(opened) == 3
+    assert [s.text for s in result.segments] == [TEXT_PAGE_FORMAT.format(n) for n in range(1, 121)]
+    assert extract_pdf(pdfs.text_pages(50), options(), None).page_count == 50
+    assert len(opened) == 4
+    monkeypatch.setattr(pdf, "REOPEN_PAGES", 10_000)
+    assert extract_pdf(pdfs.text_pages(120), options(), None) == result
+    assert len(opened) == 5
+
+
+def test_document_is_reopened_during_ocr_with_the_same_result(pdfs, monkeypatch, opened):
+    path = pdfs.mixed("TSSTSSTS")
+    # Eight pages in the first pass and five in the second.
+    monkeypatch.setattr(pdf, "REOPEN_PAGES", 3)
+    result = extract_pdf(path, options(), FakeEngine(fail={2: RuntimeError()}))
+    assert len(opened) == 5
+    monkeypatch.setattr(pdf, "REOPEN_PAGES", 10_000)
+    assert extract_pdf(path, options(), FakeEngine(fail={2: RuntimeError()})) == result
+
+
+def test_document_is_reopened_when_the_process_has_grown(pdfs, monkeypatch, opened):
+    resident = [0]
+    real = pdf._text_layer
+
+    def growing(doc, index):
+        resident[0] += 50 * 1024 * 1024
+        return real(doc, index)
+
+    monkeypatch.setattr(pdf, "_text_layer", growing)
+    monkeypatch.setattr(pdf, "_resident_bytes", lambda: resident[0])
+    result = extract_pdf(pdfs.text_pages(9), options(), None)
+    # 128 MiB are passed after every third page, counted from the last opening.
+    assert len(opened) == 3
+    assert [s.text for s in result.segments] == [TEXT_PAGE_FORMAT.format(n) for n in range(1, 10)]
+
+
+def test_resident_bytes_follows_the_memory_in_use():
+    before = pdf._resident_bytes()
+    block = bytearray(b"x" * (64 * 1024 * 1024))
+    assert 60 * 1024 * 1024 < pdf._resident_bytes() - before < 200 * 1024 * 1024
+    del block
+
+
+@pytest.mark.parametrize(("kinds", "calls"), [("TTTTT", 0), ("TSS", 0)], ids=["text", "ocr"])
+def test_failing_to_reopen_the_document_is_not_unreadable(pdfs, monkeypatch, kinds, calls):
+    path = pdfs.mixed(kinds)
+    real = pdf.open_pdf
+    opens = []
+
+    def once(path):
+        opens.append(path)
+        if len(opens) > 1:
+            raise ExtractError(422, "unreadable")
+        return real(path)
+
+    monkeypatch.setattr(pdf, "open_pdf", once)
+    monkeypatch.setattr(pdf, "REOPEN_PAGES", 3)
+    engine = FakeEngine()
+    seen = []
+    with pytest.raises(ExtractError) as e:
+        extract_pdf(path, options(report=seen.append), engine)
+    assert (e.value.status, e.value.code) == (422, "worker_killed")
+    assert engine.calls == calls
+    assert [p.page.number for p in seen] == [1, 2, 3]
+
+
+def reports(path, engine=None, **kwargs):
+    seen = []
+    result = extract_pdf(path, options(report=seen.append, **kwargs), engine)
+    return result, seen
+
+
+def test_every_page_is_reported_with_the_page_that_is_next(pdfs):
+    result, seen = reports(pdfs.mixed("TSTS"), FakeEngine(fail={1: RuntimeError()}))
+    assert [(p.page.number, p.page.source, p.next_page) for p in seen] == [
+        (1, "text_layer", 2),
+        (2, "none", 3),
+        (3, "text_layer", 4),
+        (4, "none", 2),
+        (2, "none", 4),
+        (4, "ocr", None),
+    ]
+    assert {p.page_count for p in seen} == {4}
+    assert {p.page.number: p.page for p in seen} == by_number(result)
+    assert [w for p in seen for w in p.warnings] == result.warnings
+    assert [len(p.warnings) for p in seen] == [0, 0, 0, 0, 1, 0]
+
+
+def test_nothing_is_next_after_the_last_page_to_read(pdfs):
+    path = pdfs.mixed("TSTTTTTT")
+    _, seen = reports(path, ocr="off", max_pages=3)
+    assert [p.next_page for p in seen] == [2, 3, None]
+    assert [(t.reason, t.number) for t in seen[-1].truncations] == [("max_pages", 4)]
+
+    lengths = text_lengths(path)
+    _, seen = reports(path, FakeEngine(), max_chars=lengths[1] + lengths[3] // 2)
+    assert [p.next_page for p in seen] == [2, 3, None]
+    assert [(t.reason, t.number, t.partial) for t in seen[-1].truncations] == [("max_chars", 3, True)]
+
+    _, seen = reports(path, None, ocr="auto")
+    assert [p.next_page for p in seen] == [2, 3, 4, 5, 6, 7, 8, None]
+
+    _, seen = reports(pdfs.mixed("SS"), FakeEngine(), max_chars=5)
+    assert [p.next_page for p in seen] == [2, 1, None]
+    assert (seen[-1].page.source, seen[-1].page.text) == ("ocr", "recog")

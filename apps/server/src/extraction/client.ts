@@ -6,6 +6,7 @@ import {
   errorBodySchema, extractSuccessSchema, healthSchema, MAX_SEGMENTS,
   type ExtractorHealth, type ExtractorTool, type ExtractSuccess,
 } from "./contract.js";
+import { sendAllowanceMs } from "./effective-limit.js";
 
 export type HealthOutcome =
   | { kind: "ok"; health: ExtractorHealth }
@@ -41,7 +42,7 @@ export interface ExtractorClient {
 }
 
 export interface ExtractorClientOptions {
-  /** Added to `timeoutMs` so the sidecar's own deadline fires first. */
+  /** Added to `timeoutMs` and the time to send the file so the sidecar's own deadline fires first. */
   graceMs?: number;
   healthTimeoutMs?: number;
 }
@@ -266,7 +267,7 @@ export function createExtractorClient(cfg: { url: URL; secret: string }, opts: E
         },
         needsBody: status => NEEDS_BODY.has(status),
         byteCap: responseByteCap(req.maxChars),
-        deadlineMs: req.timeoutMs + graceMs,
+        deadlineMs: req.timeoutMs + graceMs + sendAllowanceMs(req.size),
       });
       return classifyExtract(r);
     },

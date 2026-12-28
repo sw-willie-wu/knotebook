@@ -101,11 +101,23 @@ class Budget:
 
 
 @dataclass(frozen=True)
+class Progress:
+    page: Segment
+    page_count: int
+    # The page that is read next; None when the page above was the last one to read.
+    next_page: int | None
+    truncations: list[Truncation]
+    # Only those added since the previous Progress.
+    warnings: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
 class ExtractOptions:
     ocr: Literal["auto", "off"]
     max_pages: int
     max_chars: int
     deadline: Deadline
+    report: Callable[[Progress], None] | None = None
 
 
 _PARAGRAPH_BREAK = re.compile("(\n(?:[ \t\u00a0]*\n)+)")
@@ -186,18 +198,16 @@ def pick_truncation(ts: list[Truncation]) -> Truncation | None:
     unknown = {t.reason for t in ts} - set(_REASON_PRIORITY)
     if unknown:
         raise ValueError(f"unknown truncation reason: {sorted(unknown)}")
-    reason = next(r for r in _REASON_PRIORITY if any(t.reason == r for t in ts))
     partial = [t for t in ts if t.partial]
     # Extraction stops at the first cut, so two partly returned segments mean an extractor bug.
     if len(partial) > 1:
         raise AssertionError(f"more than one partly returned segment: {partial}")
     # `at` must be the partly returned segment when there is one: the server leaves it out
     # when deciding whether a new result may replace the stored one.
-    at = partial[0] if partial else min(ts, key=lambda t: t.number)
-    return Truncation(reason, at.kind, at.number, partial=at.partial)
+    return partial[0] if partial else min(ts, key=lambda t: (t.number, _REASON_PRIORITY.index(t.reason)))
 
 
-_PARTIAL_WARNINGS = frozenset({"ocr_page_failed", "segment_truncated"})
+_PARTIAL_WARNINGS = frozenset({"ocr_page_failed", "segment_truncated", "worker_stopped"})
 
 
 def to_response(result: ExtractResult) -> dict:

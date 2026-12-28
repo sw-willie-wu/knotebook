@@ -2,6 +2,7 @@ import re
 
 import pytest
 
+from knotebook_extractor import pdf
 from knotebook_extractor.ocr import engine_label, load_engine
 from knotebook_extractor.pdf import extract_pdf
 from knotebook_extractor.segments import Deadline, ExtractOptions, to_response
@@ -44,3 +45,9 @@ def test_blank_scanned_page_is_ocr_with_empty_text(pdfs, engine):
 def test_engine_label(monkeypatch):
     monkeypatch.setenv("EXTRACTOR_FLAVOR", "ocr")
     assert re.fullmatch(r"rapidocr \d+\.\d+\.\d+ / PP-OCRv\d+", engine_label())
+
+
+def test_reopening_the_document_does_not_change_what_is_recognised(pdfs, engine, monkeypatch):
+    whole = extract_pdf(pdfs.scanned_2(), options(), engine)
+    monkeypatch.setattr(pdf, "REOPEN_PAGES", 1)
+    assert extract_pdf(pdfs.scanned_2(), options(), engine) == whole

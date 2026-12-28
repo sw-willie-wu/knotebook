@@ -30,6 +30,8 @@ export function fileTextSentence(t: TFunction, state: FileTextStateDto): string 
       return t("fileText.partial.length");
     case "time":
       return t("fileText.partial.time");
+    case "stopped":
+      return t("fileText.partial.stopped", { read: state.readPages, total: state.pageCount });
     case "unrecognized":
       return t("fileText.partial.unrecognized", { count: state.unrecognizedPages });
   }

@@ -200,20 +200,20 @@ def test_split_long_rejects_limit_below_two():
         split_long("abc", 1, boundary="line")
 
 
-def test_truncation_reason_by_priority_at_by_partial_then_document_order():
+def test_truncation_is_the_partly_returned_part_then_the_first_in_the_document():
     t = pick_truncation(
         [Truncation("time", "page", 7), Truncation("max_chars", "page", 5, partial=True), Truncation("max_pages", "page", 11)]
     )
-    assert (t.reason, t.kind, t.number) == ("max_pages", "page", 5)
+    assert (t.reason, t.kind, t.number, t.partial) == ("max_chars", "page", 5, True)
 
     t = pick_truncation([Truncation("max_chars", "page", 3), Truncation("max_chars", "page", 600, partial=True)])
     assert (t.reason, t.number) == ("max_chars", 600)
 
     t = pick_truncation([Truncation("time", "page", 3), Truncation("max_pages", "page", 9)])
-    assert (t.reason, t.number) == ("max_pages", 3)
+    assert (t.reason, t.number) == ("time", 3)
 
     t = pick_truncation([Truncation("max_segments", "section", 5001), Truncation("max_chars", "section", 40, partial=True)])
-    assert (t.reason, t.kind, t.number) == ("max_segments", "section", 40)
+    assert (t.reason, t.kind, t.number) == ("max_chars", "section", 40)
 
     with pytest.raises(AssertionError):
         pick_truncation([Truncation("max_chars", "page", 3, partial=True), Truncation("time", "page", 4, partial=True)])
@@ -221,13 +221,13 @@ def test_truncation_reason_by_priority_at_by_partial_then_document_order():
     assert pick_truncation([]) is None
 
 
-def test_truncation_reason_priority_order():
+def test_truncation_reasons_at_the_same_part_have_a_fixed_order():
     order = ["max_pages", "max_segments", "max_chars", "time"]
     for i, high in enumerate(order):
         for low in order[i + 1 :]:
             for ts in (
-                [Truncation(low, "page", 1), Truncation(high, "page", 2)],
-                [Truncation(high, "page", 2), Truncation(low, "page", 1)],
+                [Truncation(low, "page", 1), Truncation(high, "page", 1)],
+                [Truncation(high, "page", 1), Truncation(low, "page", 1)],
             ):
                 t = pick_truncation(ts)
                 assert (t.reason, t.number) == (high, 1)
@@ -244,6 +244,7 @@ def test_to_response_status():
     assert to_response(result([page(1, "a")], truncations=[Truncation("time", "page", 2)]))["status"] == "partial"
     assert to_response(result([page(1)], warnings=[("ocr_page_failed", "OCR failed on page 1")]))["status"] == "partial"
     assert to_response(result([page(1, "a")], warnings=[("segment_truncated", "page 1 cut")]))["status"] == "partial"
+    assert to_response(result([page(1, "a")], warnings=[("worker_stopped", "stopped before page 2")]))["status"] == "partial"
 
     many = [("ocr_unavailable", f"w{i}") for i in range(25)]
     resp = to_response(result([page(1)], warnings=many))
@@ -280,7 +281,7 @@ def test_to_response_shape(monkeypatch):
             {"kind": "page", "number": 3, "label": "", "format": "text", "source": "none", "text": ""},
         ],
         "pages_without_text": [2, 3],
-        "truncated": {"reason": "max_pages", "at": {"kind": "page", "number": 3}},
+        "truncated": {"reason": "max_chars", "at": {"kind": "page", "number": 3}},
         "warnings": [{"code": "ocr_page_failed", "message": "OCR failed on page 3"}],
     }
     json.dumps(resp, ensure_ascii=False).encode("utf-8")

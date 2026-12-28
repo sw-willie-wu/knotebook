@@ -116,10 +116,17 @@ services:
     # Not env_file: .env, which would hand it DATABASE_URL and APP_SECRET.
     environment:
       EXTRACTOR_SECRET: ${EXTRACTOR_SECRET:-}
+      EXTRACTOR_WORK_DIR: /work
+      # Empty means the extractor's own default (1536 and 4 GiB).
+      EXTRACTOR_TASK_MEMORY_MB: ${EXTRACTOR_TASK_MEMORY_MB:-}
+      EXTRACTOR_MAX_BODY_BYTES: ${EXTRACTOR_MAX_BODY_BYTES:-}
     # No ports, because it opens a thread per connection with no cap: only containers on the extractor network, and the
     # Docker host itself, can connect to it.
     networks: [extractor]
     read_only: true
+    # The file being read is on the volume, not in /tmp, which counts toward the memory limit below.
+    volumes:
+      - extractor_work:/work
     tmpfs: ["/tmp:size=256m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -127,10 +134,10 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1"
+          cpus: "${EXTRACTOR_CPUS:-1}"
           # EXTRACTOR_TASK_MEMORY_MB (1536) + the standby worker + the server + the /tmp tmpfs, so the per-file limit
-          # trips before the container's OOM killer. Raise this by as much as EXTRACTOR_TASK_MEMORY_MB.
-          memory: 2g
+          # trips before the container's OOM killer. Raise EXTRACTOR_MEMORY by as much as EXTRACTOR_TASK_MEMORY_MB.
+          memory: ${EXTRACTOR_MEMORY:-2g}
           # Threads count as pids. Set here, not as pids_limit: compose refuses that next to deploy limits.
           pids: 256
     logging:
@@ -143,6 +150,7 @@ services:
 volumes:
   db_data:
   uploads:
+  extractor_work:
 
 networks:
   extractor:

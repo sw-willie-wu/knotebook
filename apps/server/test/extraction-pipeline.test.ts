@@ -144,7 +144,7 @@ describe("extraction pipeline", () => {
     const s = await extractionScene();
     s.fake.health.tool.extractor_version = 4;
     await s.service.health()!.checkNow();
-    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 1_048_576 });
+    await s.siteLimits.update(s.alice.id, { extractFileMaxMib: 1 });
     const big = await s.upload(pdfOfSize(1_048_577));
     const fits = await s.upload(pdfOfSize(1_048_576));
     s.fake.setDefault({ json: { status: 200, body: successBody([seg(1, "text_layer")], { extractorVersion: 4 }) } });
@@ -155,12 +155,19 @@ describe("extraction pipeline", () => {
     expect(await extractionRow(s.pool, fits)).toMatchObject({ status: "done", extractor_version: 4 });
   });
 
-  it("at the default limit a 16 MiB file is sent, and one byte more is too_large without a request", async () => {
+  it.each([
+    ["the default limit, 128 MiB", null, 4_096, 128],
+    ["the extractor's own limit when it is the smaller one", null, 16, 16],
+    ["the site limit when it is the smaller one", 16, 128, 16],
+  ])("%s: a file of that size is sent, and one byte more is too_large without a request", async (_name, siteMib, extractorMib, mib) => {
     const s = await extractionScene();
+    s.fake.health.limits.max_body_bytes = extractorMib * 1_048_576;
     await s.service.health()!.checkNow();
-    const over = await insertUpload(s.db, s.note.id, s.alice.id, { size: 16_777_217 });
-    const fits = await insertUpload(s.db, s.note.id, s.alice.id, { size: 16_777_216 });
-    for (const [id, size] of [[over, 16_777_217], [fits, 16_777_216]] as const) {
+    if (siteMib !== null) await s.siteLimits.update(s.alice.id, { extractFileMaxMib: siteMib });
+    const limit = mib * 1_048_576;
+    const over = await insertUpload(s.db, s.note.id, s.alice.id, { size: limit + 1 });
+    const fits = await insertUpload(s.db, s.note.id, s.alice.id, { size: limit });
+    for (const [id, size] of [[over, limit + 1], [fits, limit]] as const) {
       const file = uploadFilePath(s.uploadsDir, id);
       writeFileSync(file, "%PDF-1.7\n");
       truncateSync(file, size);
@@ -168,9 +175,24 @@ describe("extraction pipeline", () => {
     s.fake.setDefault({ json: { status: 200, body: successBody([seg(1, "text_layer")]) } });
 
     expect(await s.service.runRound()).toEqual({ processed: 2, endedBy: "empty" });
-    expect(s.extractRequests().map(r => r.headers["content-length"])).toEqual(["16777216"]);
+    expect(s.extractRequests().map(r => r.headers["content-length"])).toEqual([String(limit)]);
     expect(await extractionRow(s.pool, over)).toMatchObject({ status: "failed", error_code: "too_large", attempts: 0 });
     expect(await extractionRow(s.pool, fits)).toMatchObject({ status: "done" });
+  });
+
+  it("a claim is taken over only after the time a file of the largest size may need", async () => {
+    const s = await extractionScene();
+    await s.siteLimits.update(s.alice.id, { extractFileMaxMib: 4_096 });
+    await s.service.health()!.checkNow();
+    const id = await s.upload(pdfOfSize(710));
+    const claimedAgo = (seconds: number) => s.pool.query(
+      `insert into attachment_extractions (upload_id, status, claimed_at) values ($1, 'pending', now() - $2::int * interval '1 second')
+       on conflict (upload_id) do update set claimed_at = excluded.claimed_at`, [id, seconds]);
+    // 600 s time limit + 60 s + 409.6 s to send 4 GiB.
+    await claimedAgo(1_040);
+    expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "empty" });
+    await claimedAgo(1_100);
+    expect(await s.service.runRound()).toEqual({ processed: 1, endedBy: "empty" });
   });
 
   it("file_missing is decided without sending, with the health version, for a missing file and a size mismatch", async () => {
@@ -233,7 +255,7 @@ describe("extraction pipeline", () => {
     s.service.start();
     expect(await s.service.runRound()).toEqual({ processed: 0, endedBy: "not_ready" });
     await s.service.idle();
-    expect(s.service.status()).toEqual({ status: "not_configured", checkedAt: null, tool: null, capabilities: null, confirming: false });
+    expect(s.service.status()).toEqual({ status: "not_configured", checkedAt: null, tool: null, capabilities: null, maxBodyBytes: null, confirming: false });
     await s.service.stop();
     expect(s.fake.requests).toHaveLength(0);
     expect(s.timers.calls).toEqual([]);
@@ -656,7 +678,7 @@ describe("extraction pipeline: library files", () => {
     const s = await extractionScene();
     s.fake.health.tool.extractor_version = 4;
     await s.service.health()!.checkNow();
-    await s.siteLimits.update(s.alice.id, { extractFileMaxBytes: 1_048_576 });
+    await s.siteLimits.update(s.alice.id, { extractFileMaxMib: 1 });
     const big = await s.uploadToLibrary(pdfOfSize(1_048_577));
     const fits = await s.uploadToLibrary(pdfOfSize(1_048_576));
     s.fake.setDefault({ json: { status: 200, body: successBody([seg(1, "text_layer")], { extractorVersion: 4 }) } });

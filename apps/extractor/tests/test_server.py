@@ -1,6 +1,8 @@
+import errno
 import logging
 import os
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -23,6 +25,7 @@ from .helpers_http import (
     SECRET,
     XLSX,
     Live,
+    Resp,
     Running,
     exchange,
     extract_headers,
@@ -183,7 +186,7 @@ def test_upload_cut_short_leaves_no_file(gated):
     s = socket.create_connection(("127.0.0.1", live.port), timeout=60)
     s.sendall(head + b"x" * 1000)
     deadline = time.monotonic() + WAIT_S
-    while not os.listdir(live.srv.tmp_dir):
+    while not os.listdir(live.srv.folder.job_dir):
         assert time.monotonic() < deadline
         time.sleep(0.01)
     s.close()
@@ -436,8 +439,8 @@ def test_client_leaving_during_a_job_frees_the_slot(gated, tmp_path):
     assert live.extract(order()).status == 200
 
 
-def test_stop_answers_the_running_job_503_and_cleans_up(gated, tmp_path):
-    live = gated()
+def test_stop_answers_the_running_job_503_and_cleans_up(tmp_path):
+    live = start(HTTP_JOB)
     running = Running(live, tmp_path)
     started = time.monotonic()
     live.srv.stop()
@@ -446,7 +449,305 @@ def test_stop_answers_the_running_job_503_and_cleans_up(gated, tmp_path):
     running.sock.close()
     assert (resp.status, resp.json["error"]["code"]) == (503, "busy")
     assert gone(running.pid)
-    assert not os.path.exists(live.srv.tmp_dir)
+    assert os.listdir(live.work_dir) == [".lock"]
+
+
+def test_a_request_accepted_just_before_the_shutdown_stores_nothing():
+    live = start(HTTP_JOB)
+    live.srv.stop()
+    ours, theirs = socket.socketpair()
+    body = order()
+    with ours, theirs:
+        ours.sendall(request_head("POST", f"/v1/extract?{QUERY}", extract_headers(body)) + body)
+        server._Handler(theirs, ("", 0), live.srv)
+        theirs.close()
+        resp = parse(read_all(ours))
+    # Not the answer for a disk without room: it must be refused before it tries to store anything.
+    assert (resp.status, resp.json["error"]["message"]) == (503, server.MESSAGES["busy"])
+    assert os.listdir(live.work_dir) == [".lock"]
+
+
+class Disk:
+    def __init__(self, total: int, free: int):
+        self.total = total
+        self.free = free
+
+
+@pytest.fixture
+def disk(monkeypatch):
+    fake = Disk(256 * MIB, 256 * MIB)
+    monkeypatch.setattr(server, "disk_space", lambda _path: (fake.total, fake.free))
+    return fake
+
+
+GIB = 1024 * MIB
+
+
+@pytest.mark.parametrize(
+    ("total", "max_body", "reserve", "largest"),
+    [
+        (256 * MIB, 4 * GIB, 8 * MIB, 248 * MIB),
+        (4 * GIB, 4 * GIB, 128 * MIB, 4 * GIB - 128 * MIB),
+        (1024 * GIB, 4 * GIB, GIB, 4 * GIB),
+        (1024 * GIB, 16 * MIB, GIB, 16 * MIB),
+    ],
+)
+def test_reserve_and_largest_file_come_from_the_size_of_the_disk(disk, tmp_path, total, max_body, reserve, largest):
+    # Nearly full on purpose: what is free at the start must not set the limit for as long as the extractor runs.
+    disk.total, disk.free = total, 1
+    folder = server.WorkFolder(str(tmp_path), max_body)
+    assert (folder.reserve, folder.max_body) == (reserve, largest)
+    folder.close()
+
+
+def test_health_reports_the_largest_file_the_folder_allows(gated, disk):
+    assert gated(max_body=4 * GIB).health().json["limits"]["max_body_bytes"] == 248 * MIB
+
+
+def test_a_file_system_that_reports_no_size_sets_no_limit(monkeypatch, tmp_path):
+    empty = os.statvfs_result((4096, 4096, 0, 0, 0, 0, 0, 0, 0, 255))
+    monkeypatch.setattr(os, "statvfs", lambda _path: empty)
+    assert min(server.disk_space(str(tmp_path))) > 4 * GIB
+    folder = server.WorkFolder(str(tmp_path))
+    assert folder.max_body == 4 * GIB
+    folder.close()
+
+
+def test_a_largest_file_under_1_mib_is_refused_at_the_start(disk, tmp_path):
+    folder = server.WorkFolder(str(tmp_path), MIB)
+    folder.close()
+    with pytest.raises(server.WorkFolderError, match=f"the largest file would be {MIB - 1} bytes"):
+        server.WorkFolder(str(tmp_path), MIB - 1)
+    disk.total = MIB
+    with pytest.raises(server.WorkFolderError, match="is too small"):
+        server.WorkFolder(str(tmp_path))
+    assert os.listdir(tmp_path) == [".lock"]
+
+
+def test_free_space_under_the_reserve_is_503_until_there_is_room(gated, disk, caplog):
+    caplog.set_level(logging.INFO, logger="knotebook_extractor")
+    live = gated()
+    disk.free = 8 * MIB - 1
+    resp = live.extract(order())
+    assert (resp.status, resp.json["error"]["code"]) == (503, "busy")
+    assert resp.json["error"]["message"] == server.MESSAGES["no_room"]
+    assert resp.headers["retry-after"] == str(server.RETRY_AFTER_S)
+    assert live.render(b"%PDF", "pages=1").status == 503
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert lines == [f"no room for files: {8 * MIB - 1} bytes free in {live.work_dir}, {8 * MIB} are kept free"] * 2
+    live.no_leftovers()
+    disk.free = 9 * MIB
+    assert live.extract(order()).status == 200
+
+
+def test_a_file_that_does_not_fit_above_the_reserve_is_413_and_smaller_ones_go_on(gated, disk, caplog):
+    caplog.set_level(logging.INFO, logger="knotebook_extractor")
+    live = gated()
+    disk.free = 9 * MIB
+    resp = live.extract(b"x" * (MIB + 1))
+    assert (resp.status, resp.json["error"]["code"]) == (413, "too_large")
+    assert resp.json["error"]["message"] == server.MESSAGES["never_fits"]
+    assert resp.json["tool"] == tool_info()
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert lines == [f"no room for a file of {MIB + 1} bytes: {9 * MIB} bytes free in {live.work_dir}, {8 * MIB} are kept free"]
+    live.no_leftovers()
+    assert live.extract(b"x" * MIB).status == 200
+
+
+# Sends and reads at the same time, as the knotebook server does, so an answer that comes early is seen.
+def upload_and_read(port: int, size: int, read_after_s: float = 0) -> tuple[Resp, int]:
+    sent = 0
+    with socket.create_connection(("127.0.0.1", port), timeout=60) as s:
+
+        def upload() -> None:
+            nonlocal sent
+            chunk = b"x" * (256 * 1024)
+            try:
+                s.sendall(request_head("POST", f"/v1/extract?{QUERY}", extract_headers(b"") | {"Content-Length": str(size)}))
+                while sent < size:
+                    sent += s.send(chunk[: size - sent])
+            except OSError:
+                pass
+
+        sender = threading.Thread(target=upload)
+        sender.start()
+        time.sleep(read_after_s)
+        resp = parse(read_all(s))
+        s.shutdown(socket.SHUT_RDWR)
+        sender.join(WAIT_S)
+    return resp, sent
+
+
+# Every write to this file fails as on a full disk, while its name in the folder is a real one.
+def full_disk(monkeypatch) -> None:
+    real = server.tempfile.mkstemp
+
+    def mkstemp(**kwargs):
+        fd, path = real(**kwargs)
+        os.close(fd)
+        return os.open("/dev/full", os.O_WRONLY), path
+
+    monkeypatch.setattr(server.tempfile, "mkstemp", mkstemp)
+
+
+@pytest.mark.parametrize("size", [100, MIB, 24 * MIB])
+def test_a_disk_that_fills_while_writing_is_503(gated, monkeypatch, caplog, size):
+    caplog.set_level(logging.INFO, logger="knotebook_extractor")
+    live = gated(max_body=64 * MIB)
+    with monkeypatch.context() as m:
+        full_disk(m)
+        resp, _ = upload_and_read(live.port, size)
+    assert (resp.status, resp.json["error"]["code"]) == (503, "busy")
+    assert resp.json["error"]["message"] == server.MESSAGES["no_room"]
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert lines == [f"cannot store the file in {live.work_dir} (No space left on device)"]
+    live.no_leftovers()
+    assert live.extract(order()).status == 200
+
+
+def test_a_disk_without_room_for_one_more_file_is_503(gated, monkeypatch):
+    live = gated()
+
+    def mkstemp(**_kwargs):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    with monkeypatch.context() as m:
+        m.setattr(server.tempfile, "mkstemp", mkstemp)
+        assert live.extract(order()).status == 503
+    assert live.extract(order()).status == 200
+
+
+@pytest.mark.parametrize("code", [errno.EDQUOT, errno.EFBIG])
+def test_a_file_over_a_quota_or_the_largest_file_size_is_413(gated, monkeypatch, code):
+    live = gated()
+
+    def mkstemp(**_kwargs):
+        raise OSError(code, os.strerror(code))
+
+    with monkeypatch.context() as m:
+        m.setattr(server.tempfile, "mkstemp", mkstemp)
+        resp = live.extract(order())
+    assert (resp.status, resp.json["error"]) == (413, {"code": "too_large", "message": server.MESSAGES["never_fits"]})
+    assert resp.json["tool"] == tool_info()
+    assert live.extract(order()).status == 200
+
+
+def test_after_a_failed_write_the_file_is_gone_before_the_rest_of_the_body_arrives(gated, monkeypatch):
+    live = gated()
+    head = request_head("POST", f"/v1/extract?{QUERY}", extract_headers(b"") | {"Content-Length": str(2 * MIB)})
+    with socket.create_connection(("127.0.0.1", live.port), timeout=60) as s, monkeypatch.context() as m:
+        stored = threading.Event()
+        real_store = server._Handler._store
+
+        def store(self, fd, length):
+            stored.set()
+            real_store(self, fd, length)
+
+        m.setattr(server._Handler, "_store", store)
+        full_disk(m)
+        s.sendall(head + b"x" * MIB)
+        assert stored.wait(WAIT_S)
+        live.no_leftovers()
+        m.undo()
+        assert live.extract(order()).status == 200
+        s.sendall(b"x" * MIB)
+        assert parse(read_all(s)).status == 503
+
+
+def test_health_answers_while_a_large_body_is_written(gated):
+    live = gated(max_body=64 * MIB)
+    half = b"x" * (24 * MIB)
+    with socket.create_connection(("127.0.0.1", live.port), timeout=60) as s:
+        s.sendall(request_head("POST", f"/v1/extract?{QUERY}", extract_headers(half + half)) + half)
+        started = time.monotonic()
+        assert live.health().status == 200
+        assert time.monotonic() - started < 1
+        assert [f.stat().st_size > 0 for f in Path(live.srv.folder.job_dir).iterdir()] == [True]
+        s.sendall(half)
+        assert parse(read_all(s)).json["size"] == 48 * MIB
+    live.no_leftovers()
+
+
+def test_a_request_during_a_copy_that_fills_the_disk_is_busy_not_too_large(gated, disk, tmp_path):
+    live = gated()
+    running = Running(live, tmp_path)
+    for free in (0, 9 * MIB):
+        disk.free = free
+        resp = live.extract(b"x" * (2 * MIB))
+        assert (resp.status, resp.json["error"]) == (503, {"code": "busy", "message": server.MESSAGES["busy"]})
+    disk.free = disk.total
+    assert running.finish().status == 200
+
+
+def test_a_busy_answer_to_a_large_body_reads_at_most_16_mib(gated, tmp_path):
+    live = gated(max_body=4 * GIB)
+    running = Running(live, tmp_path)
+    started = time.monotonic()
+    # Read late enough that a server that closed the connection after its 16 MiB would have reset it, answer included.
+    resp, sent = upload_and_read(live.port, 128 * MIB, read_after_s=1)
+    assert resp.status == 503
+    assert time.monotonic() - started < 4
+    # What was sent but not read sits in the two socket buffers, a few MiB each.
+    assert 16 * MIB <= sent < 64 * MIB
+    assert running.finish().status == 200
+
+
+def test_old_job_folders_are_deleted_at_the_start_and_nothing_else(tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="knotebook_extractor")
+    old = [tmp_path / "knotebook-extractor-old1", tmp_path / "knotebook-extractor-old2"]
+    for d in old:
+        d.mkdir()
+        (d / "tmpcopy").write_text("a copy")
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+    (tmp_path / "knotebook-extractor-notes.txt").write_text("keep")
+    (tmp_path / "knotebook-extractor-link").symlink_to(outside)
+    (tmp_path / "other.pdf").write_text("keep")
+    folder = server.WorkFolder(str(tmp_path))
+    kept = {".lock", "elsewhere", "knotebook-extractor-notes.txt", "knotebook-extractor-link", "other.pdf"}
+    assert set(os.listdir(tmp_path)) == kept | {os.path.basename(folder.job_dir)}
+    assert os.listdir(folder.job_dir) == [] and os.listdir(outside) == ["keep.txt"]
+    assert sorted(r.getMessage() for r in caplog.records) == [f"deleted {d}, left by an extractor that was killed" for d in old]
+    folder.close()
+    assert set(os.listdir(tmp_path)) == kept
+
+
+def test_old_copies_are_deleted_before_the_start_needs_any_space(tmp_path, monkeypatch):
+    old = tmp_path / "knotebook-extractor-old"
+    old.mkdir()
+    (old / "tmpcopy").write_text("a copy")
+
+    def full(**_kwargs):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(server.tempfile, "mkdtemp", full)
+    with pytest.raises(server.WorkFolderError, match="No space left on device"):
+        server.WorkFolder(str(tmp_path))
+    assert os.listdir(tmp_path) == [".lock"]
+
+
+def test_a_folder_in_use_is_refused_and_left_alone(tmp_path):
+    first = server.WorkFolder(str(tmp_path))
+    copy = Path(first.job_dir, "tmpcopy")
+    copy.write_text("being read")
+    with pytest.raises(server.WorkFolderError) as e:
+        server.WorkFolder(str(tmp_path))
+    assert str(e.value) == f"another extractor is using {tmp_path}"
+    assert copy.read_text() == "being read"
+    first.close()
+    server.WorkFolder(str(tmp_path)).close()
+
+
+def test_a_missing_or_unwritable_folder_is_refused(tmp_path):
+    file = tmp_path / "file"
+    file.write_text("")
+    closed = tmp_path / "closed"
+    closed.mkdir(mode=0o500)
+    for path in (tmp_path / "missing", file, closed):
+        with pytest.raises(server.WorkFolderError) as e:
+            server.WorkFolder(str(path))
+        assert str(e.value) == f"EXTRACTOR_WORK_DIR ({path}) is not writable by user {os.geteuid()}"
 
 
 GOOD_ENV = {"EXTRACTOR_SECRET": SECRET}
@@ -476,7 +777,21 @@ def test_bad_settings_are_refused(env):
 def test_settings_defaults_and_visible_ascii_secret():
     secret = "".join(chr(c) for c in range(0x21, 0x7F))
     settings = server.load_settings({"EXTRACTOR_SECRET": secret, "EXTRACTOR_FLAVOR": "ocr"})
-    assert settings == server.Settings(secret=secret, max_body=16 * MIB, memory_mb=1536)
-    assert server.load_settings({"EXTRACTOR_SECRET": "x" * 32, "EXTRACTOR_TASK_MEMORY_MB": "2048", "EXTRACTOR_MAX_BODY_BYTES": "1024"}) == server.Settings(
-        secret="x" * 32, max_body=1024, memory_mb=2048
-    )
+    assert settings == server.Settings(secret=secret, max_body=4 * GIB, memory_mb=1536, work_dir=server.tempfile.gettempdir())
+    env = {
+        "EXTRACTOR_SECRET": "x" * 32,
+        "EXTRACTOR_TASK_MEMORY_MB": "2048",
+        "EXTRACTOR_MAX_BODY_BYTES": "1048576",
+        "EXTRACTOR_WORK_DIR": "/work",
+    }
+    assert server.load_settings(env) == server.Settings(secret="x" * 32, max_body=MIB, memory_mb=2048, work_dir="/work")
+    # docker-compose.yml passes on what .env leaves out as an empty value.
+    assert server.load_settings(dict.fromkeys(env, "") | {"EXTRACTOR_SECRET": secret, "EXTRACTOR_FLAVOR": "ocr"}) == settings
+
+
+def test_a_full_tmp_is_still_the_default_folder(monkeypatch):
+    def gettempdir():
+        raise FileNotFoundError(errno.ENOENT, "No usable temporary directory found")
+
+    monkeypatch.setattr(server.tempfile, "gettempdir", gettempdir)
+    assert server.load_settings(GOOD_ENV).work_dir == "/tmp"
