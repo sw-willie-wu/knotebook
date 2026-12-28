@@ -234,7 +234,7 @@ describe("gating", () => {
     r = await s.ask(conv, "hello");
     expect(r.res.statusCode).toBe(503);
     expect(r.res.json().error).toMatchObject({ code: "ai_chat_unavailable", reason: "not_checked" });
-    expect(await status()).toEqual({ enabled: true, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING });
+    expect(await status()).toEqual({ enabled: true, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING, hasConversations: true });
 
     await s.markChecked();
     expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000, answeringMax: 3, writing: WRITING });
@@ -308,6 +308,42 @@ describe("gating", () => {
     expect(res.json()).toEqual({ enabled: false, available: false, reason: "reading_unavailable", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING });
     const post = await t.app.inject({ method: "POST", url: "/api/ai/chat/questions", cookies: await cookieOf(u.id), payload: { conversation_id: randomUUID(), question: "hi" } });
     expect(post.statusCode).toBe(404);
+  });
+
+  it("while chat is on and can't answer, status says whether the person has a conversation of their own, as their list would show it", async () => {
+    const s = await scene({ checked: false });
+    const status = async (u: SeededUser) => (await s.ctx.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(u.id) })).json() as { hasConversations?: boolean };
+    const listed = async (u: SeededUser) => ((await s.ctx.app.inject({ method: "GET", url: "/api/ai/chat/conversations", cookies: await cookieOf(u.id) })).json() as { conversations: unknown[] }).conversations.length > 0;
+    const bob = await seedUser(s.ctx.db);
+    expect(await status(s.asker)).toMatchObject({ available: false, hasConversations: false });
+    const conv = await s.conversation();
+    expect(await status(s.asker)).toMatchObject({ hasConversations: true });
+    expect(await status(bob)).toMatchObject({ hasConversations: false });
+
+    // Past its retention, but not purged yet: still in the list, so it still counts.
+    await s.ctx.db.update(aiConversations).set({ updatedAt: new Date("2020-01-01T00:00:00Z") }).where(eq(aiConversations.id, conv));
+    expect(await listed(s.asker)).toBe(true);
+    expect(await status(s.asker)).toMatchObject({ hasConversations: true });
+    await s.ctx.db.delete(aiConversations).where(eq(aiConversations.id, conv));
+    expect(await status(s.asker)).toMatchObject({ hasConversations: false });
+
+    await s.setEnabled(false);
+    expect(await status(s.asker)).not.toHaveProperty("hasConversations");
+    await s.setEnabled(true);
+    await s.markChecked();
+    expect(await status(s.asker)).toMatchObject({ available: true });
+    expect(await status(s.asker)).not.toHaveProperty("hasConversations");
+  });
+
+  it("without collab and editing, a site with chat on still says whether the person has a conversation", async () => {
+    const t = await buildTestApp();
+    await t.db.update(siteSettings).set({ aiChatEnabled: true });
+    const alice = await seedUser(t.db);
+    const bob = await seedUser(t.db);
+    await t.db.insert(aiConversations).values({ userId: alice.id });
+    const status = async (u: SeededUser) => (await t.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(u.id) })).json() as unknown;
+    expect(await status(alice)).toMatchObject({ enabled: true, reason: "reading_unavailable", hasConversations: true });
+    expect(await status(bob)).toMatchObject({ enabled: true, reason: "reading_unavailable", hasConversations: false });
   });
 });
 

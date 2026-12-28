@@ -27,6 +27,7 @@ const USER: UserDto = {
 const OTHER: UserDto = { ...USER, id: "u2", email: "b@example.com", handle: "other", displayName: "Bea" };
 
 const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
 const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
 
 function json(body: unknown, status = 200): Response {
@@ -159,6 +160,32 @@ describe("AppShell - the chat tab follows the chat status", () => {
     expect(tabNames()).toEqual(SIX);
     expect(within(aside()).getByRole("tab", { name: "My notes" })).toHaveAttribute("aria-selected", "true");
     expect(localStorage.getItem("sidebar.tab")).toBe("chat");
+  });
+
+  it("chat can't answer and the person has no conversation: no Chat tab, also not the remembered one, until it answers again", async () => {
+    localStorage.setItem("sidebar.tab", "chat");
+    statusFor = () => ({ ...NO_MODEL, hasConversations: false });
+    const { queryClient } = renderShellWithStub();
+    await waitFor(() => expect(screen.getByTestId("status-probe")).toHaveTextContent("ok"));
+    expect(tabNames()).toEqual(SIX);
+    expect(within(aside()).getByRole("tab", { name: "My notes" })).toHaveAttribute("aria-selected", "true");
+    act(() => queryClient.setQueryData(chatKeys.status("u1"), ON));
+    await waitFor(() => expect(tabNames()).toEqual(SEVEN));
+    expect(within(aside()).getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it.each([
+    ["with a conversation", { ...NO_MODEL, hasConversations: true }],
+    ["and an older server doesn't say whether there is one", NO_MODEL],
+  ])("chat can't answer %s: the Chat tab stays, also while the status is read again", async (_name, status) => {
+    localStorage.setItem("sidebar.tab", "chat");
+    statusFor = () => status;
+    const { queryClient } = renderShellWithStub();
+    await waitFor(() => expect(tabNames()).toEqual(SEVEN));
+    statusFor = () => "pending";
+    act(() => void queryClient.invalidateQueries({ queryKey: chatKeys.status("u1") }));
+    expect(tabNames()).toEqual(SEVEN);
+    expect(within(aside()).getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("status request failed: six tabs and the remembered chat tab falls back", async () => {

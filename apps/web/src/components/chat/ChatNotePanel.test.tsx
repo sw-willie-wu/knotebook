@@ -206,14 +206,16 @@ describe("ChatNotePanel: list and conversation", () => {
     expect(screen.queryByRole("textbox", { name: "Ask a question…" })).toBeNull();
   });
 
-  it("the switch for where answers look is the header's first button with a conversation open, like the others there, and not on the list", async () => {
+  it("the switch for where answers look is in the question box of an open conversation, not in the header, and not on the list", async () => {
     const v = setup();
     await row(/First/);
     expect(screen.queryByRole("button", { name: /^Looking in/ })).toBeNull();
     fireEvent.click(await row(/First/));
     const scope = await screen.findByRole("button", { name: "Looking in: All notes" });
     const buttons = within(heading().parentElement!).getAllByRole("button");
-    expect(buttons[0]).toBe(scope);
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Back to list", "Open as page", "Close the chat panel"]);
+    expect(input().closest("form")).toContainElement(scope);
+    await waitFor(() => expect(scope).toBeEnabled());
     expect(new Set(buttons.map((b) => b.className)).size).toBe(1);
     override = (call) => (call.method === "PATCH" ? json({ id: C1, title: "First", referencesOnly: true }) : undefined);
     fireEvent.click(scope);

@@ -133,6 +133,12 @@ function invalidateNoteConversationLists(queryClient: QueryClient, userId: strin
   return queryClient.invalidateQueries({ queryKey: prefix, predicate: (q) => q.queryKey.length > prefix.length });
 }
 
+/** While chat can't answer, whether the person has a conversation left decides whether chat is shown at all. */
+export function rereadStatusAfterDelete(queryClient: QueryClient, userId: string): void {
+  const queryKey = chatKeys.status(userId);
+  if (queryClient.getQueryData<ChatStatusDto>(queryKey)?.available === false) void queryClient.invalidateQueries({ queryKey });
+}
+
 export function useDeleteConversationMutation(userId: string) {
   const queryClient = useQueryClient();
   return useMutation<void, ApiFail, string>({

@@ -487,6 +487,8 @@ describe("SettingsModal (two Routes trees, modal-over-background)", () => {
   it.each([
     ["on", { enabled: true, available: true }, true],
     ["on without a model", { enabled: true, available: false, reason: "no_model" }, true],
+    ["on without a model, no conversation yet", { enabled: true, available: false, reason: "no_model", hasConversations: false }, false],
+    ["on without a model, with conversations", { enabled: true, available: false, reason: "no_model", hasConversations: true }, true],
     ["off", { enabled: false, available: false }, false],
     ["on without the note editing service", { enabled: true, available: false, reason: "reading_unavailable" }, false],
   ])("AI chat %s: the Chat item after My AI actions is there: %s", async (_name, status, shown) => {
@@ -505,6 +507,10 @@ describe("SettingsModal (two Routes trees, modal-over-background)", () => {
     expect(labels.slice(5, 7)).toEqual(shown ? ["My AI actions", "Chat"] : ["My AI actions", "References"]);
     // The address works either way; with chat off the page says so instead.
     if (!status.enabled) expect(screen.getByText("AI chat isn't turned on for this site.")).toBeInTheDocument();
+    if ("hasConversations" in status && !status.hasConversations) {
+      expect(screen.getByText("Chat isn't available right now.")).toBeInTheDocument();
+      expect(screen.queryByRole("switch")).toBeNull();
+    }
   });
 
   it("#247: the left card's \"Groups\" item shows the number of groups the user belongs to on its right", async () => {

@@ -190,17 +190,18 @@ describe("useHomeAsk: where the new conversation looks", () => {
     await act(async () => {});
   };
 
-  it("default off: no choice is offered and the start says all notes, whatever was chosen", async () => {
+  it("default off: the start says all notes, or references only after switching", async () => {
     const { result } = setup();
-    expect(result.current.ask).toMatchObject({ offersScope: false, referencesOnly: false });
+    expect(result.current.ask.referencesOnly).toBe(false);
+    await sendOne(result);
     act(() => result.current.ask.setReferencesOnly(true));
     await sendOne(result);
-    expect(options().referencesOnly).toBe(false);
+    expect([options(0).referencesOnly, options(1).referencesOnly]).toEqual([false, true]);
   });
 
   it("default on: the start says references only, or all notes after switching", async () => {
     const { result } = setup("/", LIMITED_BY_DEFAULT);
-    expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: true });
+    expect(result.current.ask).toMatchObject({ referencesOnly: true });
     await sendOne(result);
     act(() => result.current.ask.setReferencesOnly(false));
     await sendOne(result);
@@ -210,20 +211,20 @@ describe("useHomeAsk: where the new conversation looks", () => {
   it("a default changed while the page is up counts until something is chosen", async () => {
     const { result, queryClient } = setup();
     act(() => void queryClient.setQueryData(chatKeys.status("alice"), LIMITED_BY_DEFAULT));
-    await waitFor(() => expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: true }));
+    await waitFor(() => expect(result.current.ask).toMatchObject({ referencesOnly: true }));
     act(() => result.current.ask.setReferencesOnly(false));
     act(() => void queryClient.setQueryData(chatKeys.status("alice"), { ...LIMITED_BY_DEFAULT }));
-    expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: false });
+    expect(result.current.ask).toMatchObject({ referencesOnly: false });
   });
 
-  it("turning the default off and on again starts from the default, not from the earlier choice", async () => {
-    const { result, queryClient } = setup("/", LIMITED_BY_DEFAULT);
-    act(() => result.current.ask.setReferencesOnly(false));
-    expect(result.current.ask.referencesOnly).toBe(false);
-    act(() => void queryClient.setQueryData(chatKeys.status("alice"), ALL_BY_DEFAULT));
-    await waitFor(() => expect(result.current.ask.offersScope).toBe(false));
+  it("a choice stays when the default changes under it", async () => {
+    const { result, queryClient } = setup();
+    act(() => result.current.ask.setReferencesOnly(true));
     act(() => void queryClient.setQueryData(chatKeys.status("alice"), LIMITED_BY_DEFAULT));
-    await waitFor(() => expect(result.current.ask).toMatchObject({ offersScope: true, referencesOnly: true }));
+    await act(async () => {});
+    act(() => void queryClient.setQueryData(chatKeys.status("alice"), ALL_BY_DEFAULT));
+    await act(async () => {});
+    expect(result.current.ask.referencesOnly).toBe(true);
   });
 
   it("the choice is forgotten after a start, and kept after one that failed", async () => {

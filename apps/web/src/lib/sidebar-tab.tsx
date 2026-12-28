@@ -66,7 +66,7 @@ export interface SidebarTabActions {
 }
 export interface SidebarTabState {
   tab: SidebarTab;
-  /** The tabs the tab bar shows, in order; `chat` only once the chat status says it is on. */
+  /** The tabs the tab bar shows, in order; `chat` only once the chat status says it is shown. */
   tabs: readonly SidebarTab[];
   selection: SidebarSelection;
 }
@@ -85,8 +85,8 @@ const DEFAULT_STATE: SidebarTabState = { tab: DEFAULT_SIDEBAR_TAB, tabs: TABS_WI
 
 /**
  * `chatEnabled` undefined means the chat status hasn't arrived: a remembered `chat` tab stays (its panel shows loading) but the
- * tab bar doesn't show it yet. When chat is off the remembered `chat` is shown as the default tab without being overwritten
- * in storage, so it comes back once chat is on again.
+ * tab bar doesn't show it yet. When chat isn't shown the remembered `chat` is shown as the default tab without being overwritten
+ * in storage, so it comes back once chat is shown again.
  */
 export function SidebarTabProvider({
   children,

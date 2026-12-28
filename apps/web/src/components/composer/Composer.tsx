@@ -3,10 +3,17 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { ArrowUp } from "@/components/ui/icons";
 import { isTouch } from "@/lib/layout-tiers";
+import { cn } from "@/lib/utils";
 
 const TEXTAREA_CLASS =
-  "field-sizing-content min-h-9 max-h-60 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-1.5 text-sm leading-6 outline-none " +
+  "field-sizing-content col-start-2 row-start-1 min-h-9 max-h-60 w-full min-w-0 resize-none overflow-y-auto bg-transparent px-1 py-1.5 text-sm leading-6 outline-none " +
   "placeholder:text-muted-foreground pointer-coarse:text-base disabled:cursor-not-allowed disabled:opacity-50";
+
+// With `tools`, a box narrower than 480px gives the text a row of its own. Only the width decides, so typing, sending and Stop never move anything.
+const NARROW_FIELD = "@max-[480px]:col-span-full @max-[480px]:min-h-[34px] @max-[480px]:px-2.5 @max-[480px]:pb-1";
+const NARROW_BUTTONS = "@max-[480px]:row-start-2";
+
+const SEND_CLASS = "relative col-start-4 row-start-1 h-9 w-9 shrink-0 rounded-full after:absolute after:-inset-y-1 after:left-0 after:-right-1.5";
 
 const HINT_CLASS = "px-[18px] text-xs leading-4 break-words";
 
@@ -20,12 +27,16 @@ export interface ComposerProps {
   disabled?: boolean;
   /** While set, Stop takes Send's place. */
   running?: { onStop(): void; stopRef: RefObject<HTMLButtonElement | null>; label: string } | null;
+  /** In place of the usual one, for a field that can't be used; the field's name stays. */
+  placeholder?: string;
   /** Characters over the limit; renders the over-limit line and marks the field invalid. */
   overBy?: number | null;
   hint?: ReactNode;
   error?: ReactNode;
   /** Left of the field: the "+" button, or a placeholder for it. Inside the form, so any button here needs type="button". */
   add?: ReactNode;
+  /** Beside Send. Inside the form, so any button here needs type="button". */
+  tools?: ReactNode;
   /** Chip row above the text row. Inside the form, so any button here needs type="button". */
   attachment?: ReactNode;
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -47,10 +58,12 @@ export function Composer({
   readOnly,
   disabled,
   running,
+  placeholder,
   overBy,
   hint,
   error,
   add,
+  tools,
   attachment,
   inputRef,
   autoFocus,
@@ -62,6 +75,8 @@ export function Composer({
   const hintId = useId();
   const errorId = useId();
   const over = overBy != null && overBy > 0;
+  const hasTools = tools != null;
+  const narrowButtons = hasTools && NARROW_BUTTONS;
 
   // Keyed on the value, not on input events, so a draft handed in from outside or a cleared field is measured too.
   useLayoutEffect(() => {
@@ -91,14 +106,14 @@ export function Composer({
   const ids = [over ? overId : "", hint ? hintId : "", error ? errorId : "", describedBy ?? ""].filter(Boolean).join(" ");
 
   return (
-    <div className="w-full">
+    <div className="@container w-full">
       <form
         onSubmit={onForm}
         className="flex w-full flex-col rounded-3xl border border-input bg-popover p-1.5 shadow-sm has-[textarea:focus-visible]:ring-1 has-[textarea:focus-visible]:ring-ring"
       >
         {attachment}
-        <div className="flex items-end gap-1">
-          {add}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end">
+          <div className={cn("col-start-1 row-start-1 flex", narrowButtons)}>{add}</div>
           <textarea
             ref={inputRef}
             value={value}
@@ -110,11 +125,13 @@ export function Composer({
             autoFocus={autoFocus}
             rows={1}
             aria-label={t("composer.placeholder")}
-            placeholder={t("composer.placeholder")}
+            placeholder={placeholder ?? t("composer.placeholder")}
             aria-invalid={over || undefined}
             aria-describedby={ids || undefined}
-            className={TEXTAREA_CLASS}
+            className={cn(TEXTAREA_CLASS, hasTools && NARROW_FIELD)}
           />
+          {/* An element of its own: the button that is last in it stands beside Send and is spaced for that. */}
+          {hasTools && <div className={cn("col-start-3 row-start-1 flex", narrowButtons)}>{tools}</div>}
           {/* Keyed apart so a focused Stop is removed rather than turned into Send; the caller moves the focus on (it owns both refs). */}
           {running ? (
             <Button
@@ -123,7 +140,7 @@ export function Composer({
               type="button"
               variant="brandDeep"
               size="icon"
-              className="h-9 w-9 shrink-0 rounded-full"
+              className={cn(SEND_CLASS, narrowButtons)}
               aria-label={running.label}
               onClick={running.onStop}
             >
@@ -135,7 +152,7 @@ export function Composer({
               type="submit"
               variant="brandDeep"
               size="icon"
-              className="h-9 w-9 shrink-0 rounded-full disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100"
+              className={cn(SEND_CLASS, "disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100", narrowButtons)}
               aria-label={t("composer.send")}
               disabled={!canSend}
               // Tapping Send must not blur the field: on iOS that closes the keyboard before the click lands.

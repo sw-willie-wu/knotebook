@@ -89,6 +89,11 @@
       "seconds": "{{seconds}} s",
       "minutes": "{{minutes}} min {{seconds}} s"
     },
+    "unavailable": {
+      "title": "Chat isn't available right now",
+      "button": "{{label}} (chat isn't available right now)",
+      "withReason": "Chat isn't available right now. {{reason}}"
+    },
     "reason": {
       "no_model": "AI isn't set up on this site. Ask the site admin.",
       "anthropic_only": "Chat works only with an OpenAI-compatible model service, and this site's models aren't one. Ask the site admin.",

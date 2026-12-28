@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import type { ChatStatusDto } from "@knotebook/shared";
 import i18n from "@/i18n";
+import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder, type ChatHolder } from "@/lib/chat-holder";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
@@ -16,6 +17,8 @@ const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 40
 const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
 const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
 const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
+
+const WHY = "Chat isn't available right now. AI isn't set up on this site. Ask the site admin.";
 
 const deferred = <T,>() => {
   let resolve!: (v: T) => void;
@@ -40,6 +43,13 @@ function renderButton(o: { status?: ChatStatusDto | null; holder?: ChatHolder } 
   );
   return { queryClient, holder };
 }
+
+/** React Query tells its readers of new data in a later task. */
+const answerStatus = (set: () => unknown) =>
+  act(async () => {
+    set();
+    await new Promise((r) => setTimeout(r, 0));
+  });
 
 const button = () => screen.getByRole("button", { name: "New conversation" });
 
@@ -77,9 +87,25 @@ describe("ChatFooterButton", () => {
     expect(screen.getByRole("button", { name: "新增對話" })).toBeInTheDocument();
   });
 
-  it("is shown when chat is on even without a usable model (the header + does the same)", () => {
-    renderButton({ status: NO_MODEL });
-    expect(button()).toBeInTheDocument();
+  it("while chat can't answer it stays in reach of the keyboard, says why and starts nothing; it works again once chat does", async () => {
+    const { queryClient } = renderButton({ status: NO_MODEL });
+    const off = screen.getByRole("button", { name: "New conversation (chat isn't available right now)" });
+    expect(off).toHaveAttribute("aria-disabled", "true");
+    expect(off).not.toHaveAttribute("disabled");
+    act(() => off.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(WHY);
+    expect(off).toHaveAccessibleDescription(WHY);
+    fireEvent.click(off);
+    await act(async () => {});
+    expect(mocks.create).not.toHaveBeenCalled();
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status("alice"), ON));
+    expect(button()).toBe(off);
+    expect(off).toHaveFocus();
+    expect(off).not.toHaveAttribute("aria-disabled");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    fireEvent.click(off);
+    await act(async () => {});
+    expect(mocks.create).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -179,6 +205,14 @@ function renderFab(o: { status?: ChatStatusDto | null; holder?: ChatHolder } = {
 const fab = () => screen.getByRole("button", { name: "New conversation" });
 
 describe("ChatNewConversationFab", () => {
+  it("while chat can't answer, a tap says why and starts nothing", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse"), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    renderFab({ status: NO_MODEL });
+    fireEvent.click(screen.getByRole("button", { name: "New conversation (chat isn't available right now)" }));
+    expect(await screen.findByText(WHY)).toBeInTheDocument();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it("is the new-note FAB's button: 56px round, frosted, pen icon, bottom right, named by the conversation label", () => {
     renderFab();
     expect(fab()).toHaveClass("fixed", "h-14", "w-14", "rounded-full", "text-brand-on-soft", "bottom-[calc(1rem+env(safe-area-inset-bottom))]", "right-[calc(1rem+env(safe-area-inset-right))]", "shadow-lg");

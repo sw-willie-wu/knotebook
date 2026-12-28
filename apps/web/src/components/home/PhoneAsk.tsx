@@ -175,21 +175,8 @@ export function PhoneAsk({ maxChars, handoffRef, onRaisedChange }: PhoneAskProps
             overBy={over ? length - maxChars : null}
             hint={phaseHint ?? (ask.referencesOnly === true ? t("chat.scope.home") : undefined)}
             error={ask.message}
-            add={
-              <>
-                <ComposerAddMenu control={add.control} side="top" disabled={!idle} />
-                {ask.offersScope && (
-                  <ScopeSwitch
-                    referencesOnly={ask.referencesOnly === true}
-                    onChange={ask.setReferencesOnly}
-                    className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
-                    iconClassName="h-5 w-5"
-                    disabled={!idle}
-                    keepFocus
-                  />
-                )}
-              </>
-            }
+            add={<ComposerAddMenu control={add.control} side="top" disabled={!idle} />}
+            tools={<ScopeSwitch referencesOnly={ask.referencesOnly} onChange={ask.setReferencesOnly} disabled={!idle} />}
             attachment={<UploadChips rows={add.upload === null ? [] : [add.upload]} onDismiss={add.cancelUpload} />}
             inputRef={inputRef}
           />

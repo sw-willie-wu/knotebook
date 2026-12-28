@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatStatusDto } from "@knotebook/shared";
-import { chatKeys, useChatQueryRetry, useChatStatus } from "./ai-chat-status";
+import { chatKeys, chatShown, useChatQueryRetry, useChatStatus } from "./ai-chat-status";
 import { ApiFail } from "./client";
 
 function fakeResponse(status: number, body: unknown): Response {
@@ -40,6 +40,18 @@ describe("chatKeys", () => {
   it("two users never share a key", () => {
     expect(chatKeys.conversations("u1")).not.toEqual(chatKeys.conversations("u2"));
     expect(chatKeys.conversation("u1", "c1")).not.toEqual(chatKeys.conversation("u2", "c1"));
+  });
+});
+
+describe("chatShown", () => {
+  it.each([
+    ["off", { enabled: false, available: false }, false],
+    ["on and answering", { enabled: true, available: true }, true],
+    ["can't answer, no conversation", { enabled: true, available: false, hasConversations: false }, false],
+    ["can't answer, with a conversation", { enabled: true, available: false, hasConversations: true }, true],
+    ["can't answer, an older server that doesn't say", { enabled: true, available: false }, true],
+  ])("%s", (_name, status, shown) => {
+    expect(chatShown({ ...status, questionMaxChars: 4000, answeringMax: 3 })).toBe(shown);
   });
 });
 

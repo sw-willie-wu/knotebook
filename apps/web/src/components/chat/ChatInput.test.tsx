@@ -52,6 +52,7 @@ const CID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const THIRD = "33333333-3333-4333-8333-333333333333";
 const FOURTH = "44444444-4444-4444-8444-444444444444";
+const SCOPE = { referencesOnly: false, set: () => {}, nothingToRead: false };
 
 type StreamOptions = Parameters<typeof streamChatQuestion>[0];
 interface StreamCall {
@@ -84,7 +85,7 @@ function setup(status: Partial<ChatStatusDto> = {}, ids: readonly string[] = [CI
   const full: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3, ...status };
   function Harness({ id }: { id: string }) {
     const inputRef = useRef<HTMLTextAreaElement>(null);
-    return <ChatInput conversationId={id} status={full} inputRef={inputRef} />;
+    return <ChatInput conversationId={id} status={full} inputRef={inputRef} scope={SCOPE} />;
   }
   const ui = () => (
     <QueryClientProvider client={queryClient}>
@@ -360,11 +361,18 @@ describe("ChatInput", () => {
     ["anthropic_only", "Chat works only with an OpenAI-compatible model service, and this site's models aren't one. Ask the site admin."],
     ["not_checked", "None of this site's models has passed the chat check. Ask the site admin."],
     ["reading_unavailable", "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin."],
-  ] as const)("when chat can't answer (%s) the input is replaced by why", (reason, sentence) => {
+  ] as const)("when chat can't answer (%s) the box keeps its shape, disabled, with why under it", (reason, sentence) => {
+    const shape = () => [...box().closest("form")!.querySelectorAll("button, textarea")].map((el) => el.getAttribute("aria-label"));
+    const { unmount } = setup();
+    const usual = shape();
+    unmount();
     setup({ available: false, reason });
-    expect(screen.getByText(sentence)).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(shape()).toEqual(usual);
+    expect(box()).toBeDisabled();
+    expect(box()).toHaveAttribute("placeholder", "Chat isn't available right now");
+    expect(screen.getByRole("status")).toHaveTextContent(new RegExp(`^${sentence.replace(/[.]/g, "\\.")}$`));
+    expect(box()).toHaveAccessibleDescription(sentence);
+    for (const button of within(box().closest("form")!).getAllByRole("button")) expect(button).toBeDisabled();
   });
 
   it.each([
@@ -662,7 +670,7 @@ describe("ChatInput's + menu", () => {
     holder.store = store;
     function Harness() {
       const inputRef = useRef<HTMLTextAreaElement>(null);
-      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 }} inputRef={inputRef} confirmAdds={confirmAdds} />;
+      return <ChatInput conversationId={CID} status={{ enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 }} inputRef={inputRef} confirmAdds={confirmAdds} scope={SCOPE} />;
     }
     const ui = (shown: boolean) => (
       <QueryClientProvider client={queryClient}>

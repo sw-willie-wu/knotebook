@@ -30,7 +30,7 @@ import { isOverlayOpen } from "@/lib/versions-context";
 import { openSettings } from "@/lib/open-settings";
 import { SIDEBAR_SELECT_BUTTON } from "@/lib/sidebar-selection";
 import { useSession } from "@/auth/useSession";
-import { useChatStatus } from "@/api/ai-chat-status";
+import { chatShown, useChatStatus } from "@/api/ai-chat-status";
 import { ChatHolderContext, createChatHolder, useChatHolder } from "@/lib/chat-holder";
 import { SidebarQueryContext, useSidebarQuery } from "@/lib/sidebar-query";
 import { DEFAULT_SIDEBAR_TAB, SidebarTabProvider, useSidebarTabActions, useSidebarTabState, type SidebarTabActions } from "@/lib/sidebar-tab";
@@ -287,7 +287,7 @@ function SidebarContent({
             className="flex min-h-0 flex-1 flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             {tab === "chat" ? (
-              chatStatus.data?.enabled === true ? (
+              chatStatus.data !== undefined && chatShown(chatStatus.data) ? (
                 <SidebarLazyBoundary chunk="chat" fallback={<ChatTabFallback />} errorClassName="p-3">
                   <ChatTabPanel status={chatStatus.data} />
                 </SidebarLazyBoundary>
@@ -375,7 +375,7 @@ export function AppShell({ children, inert }: AppShellProps) {
   useEffect(() => () => chatHolder.abortRunning?.(), [chatHolder]);
   const chatStatus = useChatStatus(chatHolder.userId);
   // A failed background refetch keeps the last data and also sets isError; only a status never received counts as off.
-  const chatEnabled = chatStatus.isError && chatStatus.data === undefined ? false : chatStatus.data?.enabled;
+  const chatEnabled = chatStatus.data !== undefined ? chatShown(chatStatus.data) : chatStatus.isError ? false : undefined;
   useNotificationLive(sessionUserId);
   useEffect(() => {
     if (sessionUserId !== undefined) claim(sessionUserId); // a different user signed in: clear the previous user's search text
