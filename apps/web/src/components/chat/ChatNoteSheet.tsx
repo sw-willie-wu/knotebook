@@ -40,6 +40,7 @@ export function ChatNoteSheet({
     return (
       <ChatNoteList
         noteId={noteId}
+        status={status.data}
         onPick={(id) => void navigate(chatPath(id))}
         onCreated={(id) => {
           // The chat page replaces the note page and this sheet with it; a toast outlives the navigation.

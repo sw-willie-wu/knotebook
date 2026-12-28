@@ -35,6 +35,7 @@ const AMID = "d4e5f6a7-4444-4444-8444-444444444444";
 
 const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 const OFF: ChatStatusDto = { enabled: false, available: false, questionMaxChars: 4000, answeringMax: 3 };
+const NO_MODEL: ChatStatusDto = { enabled: true, available: false, reason: "no_model", questionMaxChars: 4000, answeringMax: 3 };
 const READING_UNAVAILABLE: ChatStatusDto = { enabled: true, available: false, reason: "reading_unavailable", questionMaxChars: 4000, answeringMax: 3 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -191,6 +192,13 @@ function renderPage(path: string | { pathname: string; search?: string; hash?: s
   return { ...view, queryClient, store };
 }
 
+/** React Query tells its readers of new data in a later task. */
+const answerStatus = (set: () => unknown) =>
+  act(async () => {
+    set();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
 const titleField = () => screen.findByRole("textbox", { name: i18n.t("chat.page.titleLabel") });
 const titleIs = async (value: string) => waitFor(() => expect(screen.getByRole("textbox", { name: i18n.t("chat.page.titleLabel") })).toHaveValue(value));
 // hidden: an open menu or sheet marks the rest of the page aria-hidden.
@@ -270,6 +278,106 @@ describe("ChatPage: when chat can't be used", () => {
     status = ON;
     fireEvent.click(within(alert).getByRole("button", { name: i18n.t("app.retry") }));
     expect(await screen.findByDisplayValue("Weekly plan")).toBeInTheDocument();
+  });
+
+  it("can't answer: an existing conversation is shown with a disabled box; what was typed is there when chat answers again", async () => {
+    conversations.set(CID, { id: CID, title: "Weekly plan", referencesOnly: true, messages: [message(UMID, "user", "Old question"), message(AMID, "assistant", "Old answer")] });
+    const { queryClient } = renderPage();
+    expect(await screen.findByText("Old answer")).toBeInTheDocument();
+    expect(await screen.findByTestId("scope-notice")).toBeInTheDocument();
+    act(() => box().focus());
+    fireEvent.change(box(), { target: { value: "Half a question" } });
+    const field = box();
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status(USER), { ...NO_MODEL, hasConversations: true }));
+    expect(box()).toBe(field);
+    expect(field).toBeDisabled();
+    expect(field).toHaveValue("Half a question");
+    expect(within(page()).getByText("Chat isn't available right now. AI isn't set up on this site. Ask the site admin.")).toBeInTheDocument();
+    expect(screen.getByText("Old answer")).toBeInTheDocument();
+    expect(screen.queryByTestId("scope-notice")).toBeNull();
+    act(() => field.blur());
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status(USER), ON));
+    expect(field).toBeEnabled();
+    expect(field).toHaveValue("Half a question");
+    expect(field).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("an answer that is being written when chat stops being available runs on and can still be stopped", async () => {
+    const { queryClient } = renderPage();
+    const run = await ask("What changed?");
+    await run.send(conversationEvent(), delta(1, "Part one"));
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status(USER), { ...NO_MODEL, hasConversations: true }));
+    expect(run.signal.aborted).toBe(false);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    await run.send(delta(1, " and two"));
+    expect(await screen.findByText("Part one and two")).toBeInTheDocument();
+  });
+
+  it("can't answer and no conversation: a typed address gives not found, and no question box while it is looked up", async () => {
+    status = { ...NO_MODEL, hasConversations: false };
+    conversations.clear();
+    const gate = deferred();
+    contentHold = gate.promise;
+    renderPage();
+    await waitFor(() => expect(contentReads()).toBe(1));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await act(async () => gate.resolve());
+    expect(await screen.findByText(i18n.t("chat.page.notFound"))).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("a question refused because chat can't answer stays in the box, and the refusal is gone once chat answers again", async () => {
+    const { queryClient } = renderPage();
+    await titleField();
+    fireEvent.change(box(), { target: { value: "What changed?" } });
+    status = { ...NO_MODEL, hasConversations: true };
+    vi.mocked(fetch).mockImplementationOnce(async () => json({ error: { code: "ai_chat_unavailable", message: "x", reason: "no_model" } }, 503));
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() => expect(box()).toHaveAttribute("placeholder", "Chat isn't available right now"));
+    expect(box()).toHaveValue("What changed?");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status(USER), ON));
+    expect(box()).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("can't answer and no conversation: when a typed address can't be looked up, an error with a retry and no question box", async () => {
+    status = { ...NO_MODEL, hasConversations: false };
+    conversations.clear();
+    const real = vi.mocked(fetch).getMockImplementation()!;
+    let down = true;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      down && String(input) === `/api/ai/chat/conversations/${CID}` ? json({ error: { code: "internal", message: "boom" } }, 500) : real(input, init),
+    );
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(i18n.t("errors.fallback"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+    down = false;
+    fireEvent.click(within(alert).getByRole("button", { name: i18n.t("app.retry") }));
+    expect(await screen.findByText(i18n.t("chat.page.notFound"))).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("no note editing service and no conversation: not found", async () => {
+    status = { ...READING_UNAVAILABLE, hasConversations: false };
+    renderPage();
+    expect(await within(page()).findByText(i18n.t("chat.page.notFound"))).toBeInTheDocument();
+  });
+
+  it("deleting a conversation while chat can't answer reads the status again", async () => {
+    status = { ...NO_MODEL, hasConversations: true };
+    renderPage();
+    await screen.findByDisplayValue("Weekly plan");
+    fireEvent.click(await within(sidebar()).findByRole("button", { name: "Delete ‹Weekly plan›" }));
+    status = { ...NO_MODEL, hasConversations: false };
+    const reads = () => requests.filter((r) => r.url === "/api/ai/chat/status").length;
+    const before = reads();
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(location()).toBe("/"));
+    await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
   it("opened with chat off, the sentence takes no focus", async () => {

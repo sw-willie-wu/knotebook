@@ -170,7 +170,7 @@ export function ChatNotePanel({
     if (data === undefined) return <p className={MESSAGE_CLASS}>{t("app.loading")}</p>;
     // Without the note editing service the server has no other chat route, so the list and the content would only answer 404.
     if (data.reason === "reading_unavailable") return <p className={MESSAGE_CLASS}>{t("chat.reason.reading_unavailable")}</p>;
-    if (conversationId === null) return <ChatNoteList noteId={noteId} onPick={(id) => open(id, false)} onCreated={(id) => open(id, true)} />;
+    if (conversationId === null) return <ChatNoteList noteId={noteId} status={data} onPick={(id) => open(id, false)} onCreated={(id) => open(id, true)} />;
     return (
       <Fragment key={conversationId}>
         <NotInReferences key={noteId} noteId={noteId} conversationId={conversationId} onAdded={(hadFocus) => noteAdded(conversationId, hadFocus)} />

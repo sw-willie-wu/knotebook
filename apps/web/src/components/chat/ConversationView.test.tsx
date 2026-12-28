@@ -374,7 +374,7 @@ describe("ConversationView: the empty conversation", () => {
   it("offers no examples when chat can't answer", async () => {
     setup({ status: { available: false, reason: "no_model" } });
     expect(await screen.findByText(/Ask about any note you can read/)).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("button").filter((b) => !box().closest("form")!.contains(b))).toEqual([]);
   });
 });
 
@@ -446,12 +446,12 @@ describe("ConversationView: focus", () => {
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
 
-  it("in the panel with autoFocus and no input the focus goes to the message list", () => {
+  it("in the panel with autoFocus while chat can't answer the focus goes to the message list", () => {
     setup({ placement: "panel", autoFocus: true, status: { available: false, reason: "not_checked" } });
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chat" }));
   });
 
-  it("on the page without an input the focus goes to the message list", () => {
+  it("on the page while chat can't answer the focus goes to the message list", () => {
     const { container } = setup({ status: { available: false, reason: "not_checked" } });
     expect(document.activeElement).toBe(container.querySelector('[tabindex="-1"]'));
   });

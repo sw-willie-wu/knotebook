@@ -1154,7 +1154,8 @@
       "referencesOnly": "New conversations look only in their references",
       "referencesOnlyHint": "Answers then look only in the notes and files you add to a conversation's references. Conversations you already have aren't changed, and you can switch any conversation with the button in the question box.",
       "failed": "Couldn't save this setting. Try again.",
-      "off": "AI chat isn't turned on for this site."
+      "off": "AI chat isn't turned on for this site.",
+      "unavailable": "Chat isn't available right now."
     },
     "aiActions": {
       "title": "My AI actions",

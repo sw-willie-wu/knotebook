@@ -25,6 +25,7 @@ import { useConversationsQuery } from "./chat-api";
 import { ChatSelectToolbar, conversationSelectionKey, selectedConversationIds } from "./ChatSelectFooter";
 import { DeleteConversationDialog } from "./DeleteConversationDialog";
 import { singleLineTitle } from "./relative-title";
+import { StartChatButton } from "./StartChatButton";
 import { createAndOpenConversation } from "./start-conversation";
 import { chatErrorText, useDeleteConversation, useOpenConversationId } from "./use-delete-conversation";
 import { useShowsUnread } from "./use-mark-read";
@@ -239,22 +240,23 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
     if (action !== "newChat" || !readable || !status.enabled) return null;
     const label = t("chat.sidebar.newChat");
     return (
-      <Button
+      <StartChatButton
         key={action}
-        type="button"
+        status={status}
+        label={label}
+        iconOnly
+        title={label}
+        pending={starting}
+        onStart={startConversation}
         variant="ghost"
         size="icon"
-        aria-label={label}
-        title={label}
-        disabled={starting}
-        onClick={startConversation}
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault();
         }}
         className={cn("h-6 w-6 shrink-0", ROW_ICON_HIT)}
       >
         <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-      </Button>
+      </StartChatButton>
     );
   }
 
@@ -272,7 +274,7 @@ export function ChatTabPanel({ status }: { status: ChatStatusDto }) {
         </div>
       );
     }
-    if (list.data.length === 0) return <p className={MESSAGE_CLASS}>{t("chat.sidebar.empty")}</p>;
+    if (list.data.length === 0) return <p className={MESSAGE_CLASS}>{t(status.available ? "chat.sidebar.empty" : "chat.unavailable.title")}</p>;
     if (selection.active) {
       return (
         <ul className="space-y-0.5">

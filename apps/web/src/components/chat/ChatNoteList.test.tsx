@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import type { ChatConversationSummaryDto } from "@knotebook/shared";
+import type { ChatStatusDto, ChatConversationSummaryDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
@@ -57,7 +57,10 @@ function LocationProbe() {
 interface Props {
   onPick?: (id: string) => void;
   onCreated?: (id: string) => void;
+  status?: ChatStatusDto;
 }
+
+const ON: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
 
 function tree(holder: ChatHolder, queryClient: QueryClient, props: Props = {}) {
   return (
@@ -69,7 +72,7 @@ function tree(holder: ChatHolder, queryClient: QueryClient, props: Props = {}) {
               path="*"
               element={
                 <>
-                  <ChatNoteList noteId={NOTE} onPick={props.onPick ?? (() => {})} onCreated={props.onCreated ?? (() => {})} />
+                  <ChatNoteList noteId={NOTE} status={props.status ?? ON} onPick={props.onPick ?? (() => {})} onCreated={props.onCreated ?? (() => {})} />
                   <LocationProbe />
                 </>
               }
@@ -110,6 +113,13 @@ describe("ChatNoteList list", () => {
     expect(titleOf(C2)).toBe("New chat");
     expect(within(row(C1)).getByText("3 hours ago")).toBeInTheDocument();
     expect(within(row(C2)).getByText("2 days ago")).toBeInTheDocument();
+  });
+
+  it("while chat can't answer, an empty list doesn't say to start a conversation", async () => {
+    stubFetch(() => json({ conversations: [] }));
+    renderList({ status: { ...ON, available: false, reason: "no_model" } });
+    expect(await screen.findByText("Chat isn't available right now")).toBeInTheDocument();
+    expect(screen.queryByText(/Start one/)).toBeNull();
   });
 
   it("each row is a button with no delete; picking one calls onPick and does not navigate", async () => {

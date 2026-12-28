@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChatStatusDto } from "@knotebook/shared";
-import { useChatStatus } from "@/api/ai-chat-status";
+import { chatShown, useChatStatus } from "@/api/ai-chat-status";
 import { SidebarDrawerButton } from "@/components/AppShell";
 import { BackToListButton } from "@/components/BackToListButton";
 import { useFocusCornerBubble } from "@/components/corner-stack-state";
@@ -123,6 +123,21 @@ function ConversationPage({ id, status }: { id: string; status: ChatStatusDto })
     return (
       <PageMessage>
         <MessageText>{t("chat.page.notFound")}</MessageText>
+      </PageMessage>
+    );
+  }
+
+  // Someone without a conversation gets no question box, not even while the answer to a typed address is on its way.
+  if (status.hasConversations === false && content.data === undefined) {
+    if (!content.isError) return <LazyRouteLoading />;
+    return (
+      <PageMessage>
+        <div role="alert" className="flex flex-col items-start gap-3">
+          <p className="text-sm text-muted-foreground">{t("errors.fallback")}</p>
+          <Button type="button" variant="outline" onClick={() => void content.refetch()}>
+            {t("app.retry")}
+          </Button>
+        </div>
       </PageMessage>
     );
   }
@@ -251,12 +266,12 @@ function ChatPageBody({ id }: { id: string }) {
   const status = useChatStatus(holder.userId);
   const data = status.data;
   const { showTab } = useSidebarTabActions();
-  const on = data?.enabled === true;
+  const shown = data !== undefined && chatShown(data);
 
-  // The tab ignores this until the shell has the same status saying chat is on, hence the rerun when it turns on.
+  // The tab ignores this until the shell has the same status saying chat is shown, hence the rerun when it is.
   useEffect(() => {
-    if (on) showTab("chat", { reveal: false });
-  }, [on, id, showTab]);
+    if (shown) showTab("chat", { reveal: false });
+  }, [shown, id, showTab]);
 
   // With data in hand a failed background refetch changes nothing: the open conversation stays.
   if (data === undefined) {
@@ -283,7 +298,7 @@ function ChatPageBody({ id }: { id: string }) {
   if (data.reason === "reading_unavailable") {
     return (
       <PageMessage>
-        <MessageText key="reading_unavailable">{t("chat.reason.reading_unavailable")}</MessageText>
+        <MessageText key="reading_unavailable">{t(data.hasConversations === false ? "chat.page.notFound" : "chat.reason.reading_unavailable")}</MessageText>
       </PageMessage>
     );
   }

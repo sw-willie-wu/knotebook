@@ -27,6 +27,8 @@ export interface ComposerProps {
   disabled?: boolean;
   /** While set, Stop takes Send's place. */
   running?: { onStop(): void; stopRef: RefObject<HTMLButtonElement | null>; label: string } | null;
+  /** In place of the usual one, for a field that can't be used; the field's name stays. */
+  placeholder?: string;
   /** Characters over the limit; renders the over-limit line and marks the field invalid. */
   overBy?: number | null;
   hint?: ReactNode;
@@ -56,6 +58,7 @@ export function Composer({
   readOnly,
   disabled,
   running,
+  placeholder,
   overBy,
   hint,
   error,
@@ -122,7 +125,7 @@ export function Composer({
             autoFocus={autoFocus}
             rows={1}
             aria-label={t("composer.placeholder")}
-            placeholder={t("composer.placeholder")}
+            placeholder={placeholder ?? t("composer.placeholder")}
             aria-invalid={over || undefined}
             aria-describedby={ids || undefined}
             className={cn(TEXTAREA_CLASS, hasTools && NARROW_FIELD)}

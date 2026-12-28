@@ -1073,6 +1073,115 @@ test("the circle behind + and the funnel is centred on the icon and shows only u
   }
 });
 
+/** Chat reads its status again when the window gets the focus back. */
+const windowBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+
+async function setChatProviderEnabled(enabled: boolean): Promise<void> {
+  const listed = await admin.page.request.get("/api/admin/ai/providers");
+  const { providers } = (await listed.json()) as { providers: Array<{ id: string; name: string }> };
+  const provider = providers.find((p) => p.name === PROVIDER)!;
+  const saved = await admin.page.request.patch(`/api/admin/ai/providers/${provider.id}`, { data: { enabled } });
+  expect(saved.status(), await saved.text()).toBe(200);
+}
+
+test("while chat can't answer, someone with conversations keeps the tab and a disabled question box with what was typed; everything comes back when it answers again", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { context, page } = await openAs(browser, alice, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    const id = await newConversation(page, { note_id: refNote.id });
+    await page.goto(`/chat/${id}`);
+    const form = questionForm(page);
+    const sidebar = sidebarOf(page);
+    const tab = sidebar.getByRole("tab", { name: "Chat", exact: true });
+    await chatInput(page).fill("Half a question");
+    await expect(form.getByRole("button", { name: "Send", exact: true })).toBeEnabled({ timeout: 15_000 });
+
+    await setChatProviderEnabled(false);
+    await windowBack(page);
+    await expect(chatInput(page)).toBeDisabled();
+    await expect(chatInput(page)).toHaveValue("Half a question");
+    await expect(page.getByRole("status").filter({ hasText: /^Chat isn't available right now\. .+/ })).toBeVisible();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    const start = sidebar.getByRole("button", { name: "New conversation (chat isn't available right now)", exact: true });
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    await start.focus();
+    await expect(page.getByRole("tooltip")).toHaveText(/^Chat isn't available right now\. .+/);
+    await page.keyboard.press("Enter");
+    expect(new URL(page.url()).pathname).toBe(`/chat/${id}`);
+
+    const other = await context.newPage();
+    await other.goto(`/chat/${id}`);
+    await expect(chatInput(other)).toBeDisabled({ timeout: 15_000 });
+    await expect(chatInput(other)).toHaveAttribute("placeholder", "Chat isn't available right now");
+    await other.goto(refNote.path);
+    await waitForNoteTitle(other, REF_TITLE);
+    await expect(other.getByTestId("references-bubble")).toBeVisible();
+    await expect(other.getByTestId("chat-bubble")).toHaveCount(0);
+    await other.goto("/");
+    await expect(other.getByRole("button", { name: "New personal note", exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(chatInput(other)).toHaveCount(0);
+    await other.close();
+
+    await setChatProviderEnabled(true);
+    await windowBack(page);
+    await expect(chatInput(page)).toBeEnabled();
+    await expect(chatInput(page)).toHaveValue("Half a question");
+    await expect(form.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await expect(sidebar.getByRole("button", { name: "New conversation", exact: true })).toBeEnabled();
+  } finally {
+    await setChatProviderEnabled(true);
+    await context.close();
+  }
+});
+
+test("while chat can't answer, someone without a conversation finds no way into chat, and deleting the last conversation takes the tab away", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const bob = await createAccount(browser, "bob");
+  const { context, page } = await openAs(browser, bob, { viewport: DESKTOP });
+  recordOffSite(context);
+  try {
+    const note = await apiCreateNote(page, `Bob's list ${RUN}`, "One line.\n");
+    const theirs = await newConversation(desk.page);
+    await setChatProviderEnabled(false);
+    await page.evaluate(() => localStorage.setItem("sidebar.tab", "chat"));
+    await page.goto("/");
+    const sidebar = sidebarOf(page);
+    const tab = sidebar.getByRole("tab", { name: "Chat", exact: true });
+    await expect(sidebar.getByRole("tab", { name: "My notes", exact: true })).toHaveAttribute("aria-selected", "true", { timeout: 15_000 });
+    await expect(tab).toHaveCount(0);
+    await expect(chatInput(page)).toHaveCount(0);
+
+    await page.goto(note.path);
+    await waitForNoteTitle(page, `Bob's list ${RUN}`);
+    await expect(page.getByTestId("references-bubble")).toBeVisible();
+    await expect(page.getByTestId("chat-bubble")).toHaveCount(0);
+
+    await page.goto(`/chat/${theirs}`);
+    await expect(page.getByRole("main").getByText("Conversation not found.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(chatInput(page)).toHaveCount(0);
+    await expect(tab).toHaveCount(0);
+
+    await page.goto("/settings/chat");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings.getByText("Chat isn't available right now.", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(settings.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Chat", exact: true })).toHaveCount(0);
+
+    const own = await newConversation(page);
+    await page.goto(`/chat/${own}`);
+    await expect(chatInput(page)).toBeDisabled({ timeout: 15_000 });
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await chooseFromChatMenu(page, "Delete conversation");
+    await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    await expect(tab).toHaveCount(0);
+    await expect(sidebar.getByRole("tab", { name: "My notes", exact: true })).toHaveAttribute("aria-selected", "true");
+  } finally {
+    await setChatProviderEnabled(true);
+    await context.close();
+  }
+});
+
 test("a model whose server refuses tool definitions fails the chat check", async () => {
   test.setTimeout(120_000);
   const page = admin.page;

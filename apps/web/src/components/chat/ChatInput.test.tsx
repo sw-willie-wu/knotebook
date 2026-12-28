@@ -361,11 +361,18 @@ describe("ChatInput", () => {
     ["anthropic_only", "Chat works only with an OpenAI-compatible model service, and this site's models aren't one. Ask the site admin."],
     ["not_checked", "None of this site's models has passed the chat check. Ask the site admin."],
     ["reading_unavailable", "This site's server runs without the note editing service, so chat can't read notes. Ask the site admin."],
-  ] as const)("when chat can't answer (%s) the input is replaced by why", (reason, sentence) => {
+  ] as const)("when chat can't answer (%s) the box keeps its shape, disabled, with why under it", (reason, sentence) => {
+    const shape = () => [...box().closest("form")!.querySelectorAll("button, textarea")].map((el) => el.getAttribute("aria-label"));
+    const { unmount } = setup();
+    const usual = shape();
+    unmount();
     setup({ available: false, reason });
-    expect(screen.getByText(sentence)).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(shape()).toEqual(usual);
+    expect(box()).toBeDisabled();
+    expect(box()).toHaveAttribute("placeholder", "Chat isn't available right now");
+    expect(screen.getByRole("status")).toHaveTextContent(new RegExp(`^${sentence.replace(/[.]/g, "\\.")}$`));
+    expect(box()).toHaveAccessibleDescription(sentence);
+    for (const button of within(box().closest("form")!).getAllByRole("button")) expect(button).toBeDisabled();
   });
 
   it.each([

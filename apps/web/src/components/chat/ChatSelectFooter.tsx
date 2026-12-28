@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Trash } from "@/components/ui/icons";
 import { toast } from "@/components/ui/toast";
-import { deleteConversations, useConversationsQuery } from "./chat-api";
+import { deleteConversations, rereadStatusAfterDelete, useConversationsQuery } from "./chat-api";
 import { getChatStore } from "./store";
 import { chatErrorText, openConversationId } from "./use-delete-conversation";
 
@@ -71,6 +71,7 @@ function useChatSelectionDelete(findList: (opener: HTMLElement) => HTMLElement |
     void queryClient.invalidateQueries({ queryKey: chatKeys.conversations(userId) });
     const openId = openConversationId(pathnameRef.current);
     if (openId !== null && gone.has(openId)) void navigate("/", { replace: true });
+    rereadStatusAfterDelete(queryClient, userId);
     const busyText = t("chat.delete.busySkipped", { count: busy });
     toast(
       gone.size > 0

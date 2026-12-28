@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { ComposerAddHost, ComposerAddMenu, UploadChips } from "@/components/chat/ComposerAddMenu";
@@ -12,13 +12,20 @@ import { useHomeAsk } from "./use-home-ask";
 export interface HomeAskProps {
   maxChars: number;
   newNote: { pending: boolean; create: () => void };
+  /** Outlives this box: holds what is typed in it. */
+  typedRef?: RefObject<{ text: string }>;
 }
 
 /** Loaded with the chat chunk: the question box and the start flow stay out of the entry bundle. */
-export function HomeAsk({ maxChars, newNote }: HomeAskProps) {
+export function HomeAsk({ maxChars, newNote, typedRef }: HomeAskProps) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const ask = useHomeAsk();
+  const ask = useHomeAsk(() => typedRef?.current.text ?? "");
+  // A start under way still creates the conversation with this text as its draft, so the text isn't kept here as well.
+  const typed = ask.phase === "preparing" ? "" : ask.text;
+  useEffect(() => {
+    if (typedRef !== undefined) typedRef.current.text = typed;
+  }, [typedRef, typed]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // Also drawn behind the dialogs of /groups/* and /admin/*, and it can appear well after the page (the status, then the chat chunk):
   // it takes the focus only on the home address and only while nothing else has it, so it never pulls the focus from a field, tab or dialog already in use.

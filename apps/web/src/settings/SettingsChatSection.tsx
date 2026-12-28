@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useChatStatus } from "@/api/ai-chat-status";
+import { chatShown, useChatStatus } from "@/api/ai-chat-status";
 import { useUpdateChatPreferences } from "@/api/chat-preferences";
 import { useSession } from "@/auth/useSession";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ export function SettingsChatSection() {
       );
     }
     if (!status.data.enabled) return <p className="text-sm text-muted-foreground">{t("settings.chat.off")}</p>;
+    if (!chatShown(status.data)) return <p className="text-sm text-muted-foreground">{t("settings.chat.unavailable")}</p>;
     return (
       <div className="space-y-1">
         <div className="flex items-center gap-3">

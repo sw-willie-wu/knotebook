@@ -7,7 +7,10 @@ import { PHONE_QUERY, isPhone } from "@/lib/layout-tiers";
 export type ChatPanelMode = "panel" | "sheet";
 
 export interface ChatPanelContextValue {
+  /** Whether the note offers chat: the button and the menu entry. */
   enabled: boolean;
+  /** An open panel or sheet stays while this holds, also when `enabled` no longer does. */
+  canStay: boolean;
   noteId: string | null;
   noteTitle: string;
   mode: ChatPanelMode | null;
@@ -23,6 +26,7 @@ export interface ChatPanelContextValue {
 const noop = () => {};
 export const NOOP_CHAT_PANEL: ChatPanelContextValue = {
   enabled: false,
+  canStay: false,
   noteId: null,
   noteTitle: "",
   mode: null,
@@ -48,12 +52,14 @@ export function useChatPanelController({
   noteId,
   noteTitle,
   enabled,
+  canStay = enabled,
   userId,
   onOpen,
 }: {
   noteId: string | null;
   noteTitle: string;
   enabled: boolean;
+  canStay?: boolean;
   userId?: string | null;
   /** Called before opening; NotePage closes the other right-hand panels here so only one is open. */
   onOpen?: () => void;
@@ -83,7 +89,7 @@ export function useChatPanelController({
     if (mode !== "panel") setConversationId(null);
   }
 
-  const active = enabled && noteId !== null;
+  const active = canStay && noteId !== null;
 
   // `noteId === null` is NotePage's note-change transition, not a loss of access: keep the panel for the next note.
   useEffect(() => {
@@ -128,7 +134,8 @@ export function useChatPanelController({
   const panelOpen = active && mode === "panel";
   return useMemo<ChatPanelContextValue>(
     () => ({
-      enabled: active,
+      enabled: enabled && noteId !== null,
+      canStay: active,
       noteId,
       noteTitle,
       mode: active ? mode : null,
@@ -139,6 +146,6 @@ export function useChatPanelController({
       select,
       showList,
     }),
-    [active, noteId, noteTitle, mode, panelOpen, conversationId, open, close, select, showList],
+    [enabled, active, noteId, noteTitle, mode, panelOpen, conversationId, open, close, select, showList],
   );
 }
