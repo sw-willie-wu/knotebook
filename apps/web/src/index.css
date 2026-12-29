@@ -1101,7 +1101,8 @@ input[name="share-access"] {
     background-color: var(--color-card);
   }
   [data-phone-page-scroll] .bn-block-outer,
-  [data-phone-page-scroll] .bn-block-content {
+  [data-phone-page-scroll] .bn-block-content,
+  [data-phone-page-scroll] .kb-ai-edit-host {
     scroll-margin-top: var(--kb-sticky-top, 0px);
   }
   [data-phone-page-scroll] [data-sidebar-list] [data-node-kind],
@@ -1302,3 +1303,5 @@ input[name="share-access"] {
    nested-group indent (24px) must not apply to the preview's root group. */
 .kb-ai-overlay-host { margin: 0.25rem -1px 3.5rem; /* room for the floating action row (SelectionAiBox) below the preview */ border-radius: 0.5rem; border: 1px solid var(--border); background: var(--popover); }
 .kb-ai-overlay-host .bn-editor > .bn-block-group { margin-left: 0; }
+/* A suggested change keeps its buttons in the note's flow, so the frame moves to the part above them. */
+.kb-ai-overlay-host.kb-ai-edit-host { margin-bottom: 1.25rem; border: 0; background: none; outline: none; }

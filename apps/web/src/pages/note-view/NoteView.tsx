@@ -132,7 +132,8 @@ export function scheduleTerminalReconcile(queryClient: QueryClient, noteId: stri
 // The cell image panel is portalled out of the editor; focus in it still counts as editing, or the phone toolbar would unmount under it.
 const EDITING_SELECTOR = '[data-testid="note-editor"] [contenteditable="true"], [data-mobile-edit-toolbar], [data-cell-image-panel]';
 function isEditingTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest(EDITING_SELECTOR) !== null;
+  // The buttons of a suggestion are inside the editor's element, but pressing one is not editing.
+  return target instanceof Element && target.closest(EDITING_SELECTOR) !== null && target.closest(".kb-ai-edit-host") === null;
 }
 
 function effectiveRole(state: CollabState, note: NoteDto): Role {

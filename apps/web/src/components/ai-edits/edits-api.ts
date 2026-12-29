@@ -76,6 +76,8 @@ export function useEditAction() {
   const userId = useChatHolder().userId ?? "";
   const queryClient = useQueryClient();
   return useMutation<EditActionResult[], ApiFail, { action: EditAction; ids: string[] }>({
+    // Paused while offline, it would be sent on reconnecting, ahead of what the person has typed since.
+    networkMode: "always",
     mutationFn: ({ action, ids }) => postEditAction(action, ids),
     // Returned, so the controls stay disabled until the list no longer shows what was decided.
     onSettled: () => rereadEdits(queryClient, userId),
