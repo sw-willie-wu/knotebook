@@ -178,5 +178,6 @@ export const ERROR_CODES = [
   "chat_reference_not_added",
   "limit_relation",
   "limit_relation_chat_rate",
+  "export_too_large",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];

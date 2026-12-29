@@ -54,3 +54,14 @@ export async function renderMath(tex: string): Promise<MathRenderResult> {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
 }
+
+/** MathML-only KaTeX render for self-contained offline HTML exports (needs no bundled KaTeX webfont files). */
+export async function renderMathMathML(tex: string): Promise<MathRenderResult> {
+  if (typeof tex !== "string" || tex.trim().length === 0) return { ok: false, message: "" };
+  try {
+    const { default: katex } = await loadKatex();
+    return { ok: true, html: katex.renderToString(tex, { ...KATEX_OPTIONS, output: "mathml" }) };
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
+}

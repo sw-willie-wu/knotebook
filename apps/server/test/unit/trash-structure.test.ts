@@ -175,6 +175,7 @@ const REGISTRY: Record<string, Disposition> = {
   // excludes: GET public-link; write: the five public-link routes (token PUT/DELETE, width PUT, alias PUT/DELETE).
   // GET public-link and the pre-read in routes/notes.ts are both "after authorization, statement carries no condition": the former is a pure read, equivalent to "read, then move to trash" under TOCTOU, so it counts as excludes;
   // the latter is registered as includes.
+  "routes/note-export.ts": { excludes: 1 },
   "routes/note-sharing.ts": { excludes: 1, write: 5 },
   // excludes: withCurrentBase (read after authorization); includes: the base subquery in the version DELETE route.
   "routes/note-versions.ts": { excludes: 1, includes: 1, why: "version delete: single-statement child-table write after authorization, no condition" },

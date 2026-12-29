@@ -117,6 +117,7 @@ import { createTextRetryHandler } from "./extraction/text-retry.js";
 import { createFileTextStates } from "./extraction/text-state.js";
 import type { ExtractionTxHooks } from "./extraction/tx/write-result.js";
 import { MCP_SERVER_VERSION } from "./mcp/server-info.js";
+import { ExportQueue } from "./transfer/export-queue.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -126,6 +127,8 @@ declare module "fastify" {
     linkConversion: LinkConversion;
     /** Inert when no extractor is configured. */
     extraction: ExtractionService;
+    /** Shared across bulk transfer and single-note archive exports. */
+    exportQueue: ExportQueue;
     /** Accepts a Bearer token or a cookie session; see `auth/bearer.ts`. */
     authenticateTokenOrSession(
       required: RequiredScope,
@@ -680,6 +683,16 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     await Promise.race([linkConversion.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
   });
 
+  const exportQueue = new ExportQueue(() => ({
+    concurrency: deps.siteLimits.get("exportConcurrency"),
+    perUser: deps.siteLimits.get("exportPerUser"),
+    queueMax: deps.siteLimits.get("exportQueueMax"),
+    waitMs: deps.siteLimits.get("exportQueueWaitMs"),
+  }));
+  const offExportLimits = deps.siteLimits.onChange(() => exportQueue.kick());
+  app.addHook("onClose", async () => offExportLimits());
+  app.decorate("exportQueue", exportQueue);
+
   void app.register(
     notesRoutes({
       db: deps.db,
@@ -702,6 +715,8 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       knowledgeIndexHooks: deps.knowledgeIndexHooks,
       uploadsDir: deps.uploadsDir,
       storageLockTimeoutMs,
+      exportQueue,
+      ...(deps.exportTmpDir === undefined ? {} : { exportTmpDir: deps.exportTmpDir }),
     })
   );
   void app.register(noteVersionsRoutes({ db: deps.db, versions, writes, limiters: { edit: limiters.edit } }));
@@ -874,6 +889,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
         limiters: { bearerMiss: limiters.bearerMiss, contentRead: limiters.contentRead, transferExport: limiters.transferExport, transferWrite: limiters.transferWrite, tokenRead: limiters.tokenRead },
         writes,
         siteLimits: deps.siteLimits,
+        exportQueue,
         ...(deps.exportTmpDir === undefined ? {} : { exportTmpDir: deps.exportTmpDir }),
         testHooks: deps.transferTestHooks,
       })
