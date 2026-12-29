@@ -84,7 +84,7 @@ async function scene(opts: { contentReadLimit?: number; extractor?: boolean; lim
   const [blank] = await ctx.db.insert(aiConversations).values({ userId: asker.id }).returning({ id: aiConversations.id });
   const as = (u: SeededUser, conversationId = blank!.id) => {
     const mcp = buildMcpToolCtx(ctx.app, deps, publicUrlIssuer(config.publicUrl), { log: ctx.app.log, userId: u.id, userHandle: u.handle, tokenId: null, authKind: "session", tokenScope: null });
-    const exec = createChatToolExecutor({ ctx: mcp, limits: { ...LIMITS, ...opts.limits }, hasExtractor: opts.extractor === true, conversationId, scope: null });
+    const exec = createChatToolExecutor({ ctx: mcp, limits: { ...LIMITS, ...opts.limits }, hasExtractor: opts.extractor === true, conversationId, scope: null, itemIds: new Set() });
     const run = (name: string, args: unknown, signal: AbortSignal = new AbortController().signal) => exec.run(name, args, BUDGET, signal);
     return { mcp, exec, run };
   };
@@ -212,7 +212,12 @@ describe("results match the MCP tools, less the fields the chat drops", () => {
     expect(sections.sections).toEqual(mcpSections.map(m => ({ ...without(m.section as Record<string, unknown>, "fingerprint"), truncated: m.truncated, nextOffset: m.nextOffset })));
     expect(sections.lastEdited).toEqual(mcpSections[0]!.lastEdited);
 
-    expect(body(await run("list_note_references", { note_id: n.id }))).toEqual(structured(await listNoteReferencesTool({ note_id: n.id }, mcp)));
+    const listed = structured(await listNoteReferencesTool({ note_id: n.id }, mcp));
+    expect(listed.references).toHaveLength(1);
+    expect(body(await run("list_note_references", { note_id: n.id }))).toEqual({
+      ...listed,
+      references: (listed.references as Array<Record<string, unknown>>).map(r => without(r, "referenceId")),
+    });
   });
 
   it("read_note_attachment, and a file not extracted yet shows as an unreadable attachment", async () => {
@@ -223,7 +228,7 @@ describe("results match the MCP tools, less the fields the chat drops", () => {
     const done = await seedUpload(s.ctx.db, s.ctx.uploadsDir, n.id, s.asker.id, Buffer.from("%PDF-1.4\n"), { mime: PDF, fileName: "report.pdf" });
     await seedExtraction(s.ctx.db, done, { status: "done", segments: [{ number: 1, source: "text_layer", text: "alpha" }] });
     const out = await run("read_note_attachment", { note_id: n.id, upload_id: done });
-    expect(JSON.parse(ok(out).content)).toEqual(structured(await readNoteAttachment({ note_id: n.id, upload_id: done }, mcp)));
+    expect(JSON.parse(ok(out).content)).toEqual({ ...structured(await readNoteAttachment({ note_id: n.id, upload_id: done }, mcp)), note: "Cite this file in plain text, never as a link: (report.pdf, page 1)." });
     expect(ok(out).display).toEqual({ kind: "attachment", noteId: n.id, title: "With a file", fileName: "report.pdf", readable: true });
     expect(ok(out).sourceNoteId).toBe(n.id);
 
@@ -271,17 +276,59 @@ describe("library files", () => {
     const { run, mcp } = s.as(s.alice);
     const out = ok(await run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f }));
     const sent = JSON.parse(out.content) as Record<string, unknown>;
-    expect(sent).toEqual(structured(await readNoteAttachment({ note_id: s.n.id, space_item_id: s.f }, mcp)));
+    expect(sent).toEqual({ ...structured(await readNoteAttachment({ note_id: s.n.id, space_item_id: s.f }, mcp)), note: "Cite this file in plain text, never as a link: (survey.pdf, page 1)." });
     expect(sent).toEqual({
       attachment: { spaceItemId: s.f, name: "survey.pdf", mimeType: PDF, status: "done", parts: 2 },
       part: { id: "p1", kind: "page", number: 1, format: "text", source: "text_layer", text: "first page" },
       truncated: false,
       nextOffset: null,
       nextSectionId: "p2",
+      note: "Cite this file in plain text, never as a link: (survey.pdf, page 1).",
     });
+    expect(out.fileRead).toEqual({ parts: 2, cut: false, read: [{ id: "p1", from: 0, to: 10, end: true, noText: false }] });
     expect(out.display).toEqual({ kind: "reference_file", noteId: s.n.id, title: "Field notes", fileName: "survey.pdf", readable: true });
     expect(out.sourceNoteId).toBe(s.n.id);
     expect(body(await run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f, section_id: "p2" }))).toMatchObject({ part: { id: "p2", text: "second page" }, nextSectionId: null });
+  });
+
+  it("several parts at once, through a note or from the conversation's references: one step row, a read charged for each part, and what was read of each", async () => {
+    const s = await libraryScene();
+    const long = await seedLibraryFileWithText(s.ctx.db, { ownerId: s.alice.id }, [{ number: 1, text: "short" }, { number: 2, text: "y".repeat(4_500) }, { number: 3, text: "", source: "none" }], { fileName: "long.pdf", status: "partial" });
+    const { run } = s.as(s.alice, await s.conversation([long]));
+    const through = ok(await run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f, section_ids: ["p1", "p2"] }));
+    expect((JSON.parse(through.content) as { parts: Array<{ text: string }> }).parts.map(p => p.text)).toEqual(["first page", "second page"]);
+    expect(through).toMatchObject({ calls: 2, sourceNoteId: s.n.id, fileId: s.f, display: { kind: "reference_file", noteId: s.n.id, fileName: "survey.pdf", readable: true } });
+    expect(s.readsBy(s.alice.id)).toBe(2);
+    const own = ok(await run("read_note_attachment", { space_item_id: long, section_ids: ["p1", "p2", "p3", "p9"] }));
+    const before = s.readsBy(s.alice.id);
+    const pages = Array.from({ length: 200 }, (_, i) => `p${i + 1}`);
+    const whole = ok(await run("read_note_attachment", { space_item_id: long, section_ids: pages }));
+    expect(whole.calls).toBe(10);
+    expect(s.readsBy(s.alice.id) - before).toBe(10);
+    expect((JSON.parse(whole.content) as { notSent: string[] }).notSent).toEqual(pages.slice(10));
+    expect(await run("read_note_attachment", { space_item_id: long, section_ids: [...pages, "p201"] })).toMatchObject({ kind: "refused", display: failed("invalid_arguments") });
+    expect(own.fileRead).toEqual({
+      parts: 3,
+      cut: true,
+      read: [
+        { id: "p1", from: 0, to: 5, end: true, noText: false },
+        { id: "p2", from: 0, to: 4_000, end: false, noText: false },
+        { id: "p3", from: 0, to: 0, end: true, noText: true },
+      ],
+    });
+    expect("sourceNoteId" in own).toBe(false);
+    expect(ok(await run("read_note_attachment", { space_item_id: long, section_id: "p2", offset: 4_000 })).fileRead!.read).toEqual([{ id: "p2", from: 4_000, to: 4_500, end: true, noText: false }]);
+  });
+
+  it("several parts of a file that can't be read are refused as one is", async () => {
+    const s = await libraryScene();
+    const { run } = s.as(s.alice, await s.conversation());
+    expect(await run("read_note_attachment", { space_item_id: s.p, section_ids: ["p1", "p2"] })).toMatchObject(notFoundInConversation);
+    const pending = await insertLibraryFile(s.ctx.db, { groupId: s.g.id }, { fileName: "new.pdf" });
+    await referenceItem(s.ctx.db, s.n.id, pending);
+    const one = await run("read_note_attachment", { note_id: s.n.id, space_item_id: pending });
+    const several = await run("read_note_attachment", { note_id: s.n.id, space_item_id: pending, section_ids: ["p1", "p2"] });
+    expect(several).toEqual({ ...one, calls: 1 });
   });
 
   it("through a note that doesn't reference it: not_found with the MCP sentence, no file name", async () => {
@@ -304,6 +351,7 @@ describe("library files", () => {
       truncated: false,
       nextOffset: null,
       nextSectionId: null,
+      note: "Cite this file in plain text, never as a link: (mine.pdf, page 1).",
     });
     expect(out.display).toEqual({ kind: "reference_file", noteId: null, title: null, fileName: "mine.pdf", readable: true });
     expect("sourceNoteId" in out).toBe(false);
@@ -563,7 +611,7 @@ describe("arguments the schema doesn't take", () => {
     if (label === "ten digits") {
       const r = recordedStrings().toolResults.section_not_found;
       const recordedNote = /\/notes\/([0-9a-f-]{36})#/.exec(r)![1]!;
-      expect(expected).toBe(r.replaceAll(recordedNote, n.id).replaceAll("ead5...", id));
+      expect(expected).toBe(r.replace(/or (\/notes\/\S+) for _top/, "or [<note title>]($1) for _top").replaceAll(recordedNote, n.id).replaceAll("ead5...", id));
     }
   });
 });
@@ -629,7 +677,7 @@ describe("a tool that throws", () => {
       },
     });
     const warn = vi.fn();
-    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false, conversationId: randomUUID(), scope: null });
+    const exec = createChatToolExecutor({ ctx: { ...mcp, editing, log: { warn } as unknown as typeof mcp.log }, limits: LIMITS, hasExtractor: false, conversationId: randomUUID(), scope: null, itemIds: new Set() });
     const out = await exec.run("read_note_section", { note_id: n.id, section_ids: SECTION_IDS }, BUDGET, new AbortController().signal);
     expect(out).toEqual({ kind: "refused", content: refusalContent("internal", INTERNAL_MESSAGE), display: failed("internal"), calls: 3 });
     expect(s.readsBy(s.asker.id)).toBe(3);

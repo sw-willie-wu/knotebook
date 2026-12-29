@@ -28,11 +28,13 @@ import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
 import type { AiRuntime } from "../ai/runtime.js";
 import { buildChatHistory, buildStep0Block, step0UserMessage, type StoredTurn } from "../ai/chat/context.js";
 import { createChatToolExecutor } from "../ai/chat/executor.js";
+import type { FileRead } from "../ai/chat/file-reads.js";
 import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
 import { chatQuestionLimits } from "../ai/chat/limits.js";
 import { normalizeConversationTitle, TITLE_MAX } from "../ai/chat/title.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
 import { createFromDraft, type CreatingNotes } from "../ai/chat/notes/create.js";
+import { withCheckedNoteLinks } from "../ai/chat/notes/links.js";
 import { loadAskedPlace } from "../ai/chat/notes/place.js";
 import { loadChatPreferences, planChatNote, type ChatNotePlan } from "../ai/chat/notes/plan.js";
 import { createNoteTool } from "../ai/chat/notes/tool.js";
@@ -40,8 +42,8 @@ import { loadChatNotes } from "../ai/chat/notes/view.js";
 import { createChatRecorder } from "../ai/chat/record.js";
 import { chatRecordDto, loadChatReadLookup } from "../ai/chat/record-view.js";
 import type { RunningChatQuestions } from "../ai/chat/running.js";
-import { chatScopeOf, chatToolNames } from "../ai/chat/scope.js";
-import { buildChatStrings, CLOSING_WITH_NOTE_TOOL, CLOSING_WITHOUT_REFERENCES } from "../ai/chat/strings.js";
+import { chatScopeOf, chatToolNames, listedKinds } from "../ai/chat/scope.js";
+import { buildChatStrings, closingMessage } from "../ai/chat/strings.js";
 import { buildChatTools } from "../ai/chat/tools.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
 import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
@@ -338,8 +340,8 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           heldDraft = null;
         };
         const recorder = createChatRecorder();
-        const sendTool = (step: number, display: ChatToolDisplay, fileId?: string): void => {
-          recorder.read(step, display, fileId);
+        const sendTool = (step: number, display: ChatToolDisplay, fileId?: string, fileRead?: FileRead): void => {
+          recorder.read(step, display, fileId, fileRead);
           send(AI_CHAT_SSE_EVENTS.tool, { step, display });
         };
         const saveAnswer = async (a: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; note: ChatNotePlan["draft"] | null }): Promise<string | null> => {
@@ -372,10 +374,12 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           const readable = refs.filter(r => r.accessible).map(referenceForModel);
           const inaccessible = refs.length - readable.length;
           // Taken from the same rows as the list the model gets, and fixed until the answer ends.
-          const scope = limited ? chatScopeOf(refs) : null;
+          const listed = chatScopeOf(refs);
+          const scope = limited ? listed : null;
+          const kinds = listedKinds(listed, hasExtractor);
           withoutReferences = scope !== null && chatToolNames({ hasExtractor, scope }).length === 0;
           const stringScope = scope === null ? "all" : withoutReferences ? "nothing" : "limited";
-          const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars, limited: stringScope === "limited" });
+          const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars, limited: stringScope === "limited" && kinds.notes });
           if (block !== null) {
             const sentOf = (kind: NoteReferenceDto["kind"]) => block.sent.filter(r => r.kind === kind).length;
             sendTool(0, { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more });
@@ -383,7 +387,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           if (withoutReferences) sendTool(0, { kind: "no_references" });
 
           // conversationId was loaded above by id and asker; reading a file of its references relies on that and doesn't compare user_id.
-          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId, scope });
+          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId, scope, itemIds: listed.itemIds });
           const hook = deps.chatExecutorTestHook;
           const executor: ChatToolExecutor =
             hook === undefined
@@ -398,24 +402,25 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
 
           // With nothing to read the model has no tools at all; its answer can still be saved as a note.
           const createNote = mode !== undefined && !withoutReferences && ctx.writes.available;
+          const told = { hasExtractor, scope: stringScope, listed: kinds, createNote } as const;
           const result: ChatLoopResult = await runChatLoop({
             upstream: { baseUrl: provider.baseUrl, apiKey, model: model.modelId, hasStoredKey: provider.apiKeyEncrypted !== null },
-            system: buildChatStrings({ hasExtractor, scope: stringScope, createNote }).system,
+            system: buildChatStrings(told).system,
             history,
             user: step0UserMessage(block, question),
             preloadedToolChars: block?.chars ?? 0,
             tools: buildChatTools(q.tools, { hasExtractor, scope }),
-            ...(createNote ? { endingTools: [createNoteTool({ ctx, maxChars: q.loop.stepTextChars, groupFor: async name => (await loadAskedPlace(deps.db, userId, name, question)).groupId })] } : {}),
+            ...(createNote ? { endingTools: [createNoteTool({ ctx, maxChars: q.loop.stepTextChars, checkLinks: (text, use) => withCheckedNoteLinks(deps.db, userId, text, ctx.publicOrigin, use), groupFor: async name => (await loadAskedPlace(deps.db, userId, name, question)).groupId })] } : {}),
             executor,
             limits: q.loop,
             signal: clientGone.signal,
-            ...(withoutReferences ? { closingMessage: CLOSING_WITHOUT_REFERENCES } : createNote ? { closingMessage: CLOSING_WITH_NOTE_TOOL } : {}),
+            closingMessage: closingMessage(told),
             chargeStep: () => deps.limiters.aiChat.consume(userId),
             emit: e => {
               if (e.type === "delta") {
                 recorder.delta(e.step, e.text);
                 send(AI_CHAT_SSE_EVENTS.delta, { step: e.step, text: e.text });
-              } else if (e.type === "tool") sendTool(e.step, e.display, e.fileId);
+              } else if (e.type === "tool") sendTool(e.step, e.display, e.fileId, e.fileRead);
               else send(AI_CHAT_SSE_EVENTS.activity, { state: e.state });
             },
           });

@@ -5,10 +5,11 @@ import { buildChatHistory, buildStep0Block, inaccessibleLine, notListedLine, QUE
 import type { ReferenceForModel } from "../../src/mcp/tools/list-note-references.js";
 import { recordedStrings } from "./chat-upstream-fake.js";
 
+const withoutIds = (items: readonly ReferenceForModel[]) => items.map(({ referenceId: _id, ...rest }) => rest);
 const DEFAULTS = { referencesListChars: SITE_LIMITS.aiChatReferencesListChars.default, toolResultChars: SITE_LIMITS.aiChatToolResultChars.default };
 
 describe("step 0: the conversation's references before the question", () => {
-  it("rebuilds the recorded user message from its list and question", () => {
+  it("rebuilds the recorded user message from its list and question, without the references' own ids", () => {
     const recorded = recordedStrings().step0User;
     const sep = `\n${QUESTION_LINE}\n`;
     const at = recorded.indexOf(sep);
@@ -18,16 +19,18 @@ describe("step 0: the conversation's references before the question", () => {
     expect(intro).toBe(REFERENCES_INTRO);
     const items = JSON.parse(json) as ReferenceForModel[];
     expect(items.length).toBeGreaterThan(0);
-    expect(step0UserMessage(buildStep0Block(items, 0, DEFAULTS), question)).toBe(recorded);
+    expect(step0UserMessage(buildStep0Block(items, 0, DEFAULTS), question)).toBe(recorded.replace(json, JSON.stringify(withoutIds(items))));
+    expect(recorded).toContain("referenceId");
   });
 
   it("lists only what can be read; the rest is a count with no id, title, file name or address", () => {
     const readable: ReferenceForModel[] = [1, 2, 3].map(i => ({ referenceId: `ref-${i}`, kind: "note", accessible: true, noteId: `note-${i}`, title: `Readable ${i}` }));
     const block = buildStep0Block(readable, 2, DEFAULTS)!;
     expect(block.text.startsWith(REFERENCES_INTRO)).toBe(true);
-    expect(block.text).toContain(JSON.stringify(readable));
+    expect(block.text).toContain(JSON.stringify(withoutIds(readable)));
+    expect(block.text).not.toContain("ref-1");
     expect(block.text).toContain("2 more references you can't access right now.");
-    expect(block.text).toBe([REFERENCES_INTRO, JSON.stringify(readable), inaccessibleLine(2)].join("\n"));
+    expect(block.text).toBe([REFERENCES_INTRO, JSON.stringify(withoutIds(readable)), inaccessibleLine(2)].join("\n"));
     for (const secret of ["SECRET-REF-ID", "SECRET-NOTE-ID", "Secret title", "secret-file.pdf", "https://secret.example.test"]) expect(block.text).not.toContain(secret);
     expect(block.chars).toBe(block.text.length);
     expect(block.sent).toEqual(readable);
@@ -52,7 +55,7 @@ describe("step 0: the conversation's references before the question", () => {
     const block = buildStep0Block(links, 0, { referencesListChars: 200_000, toolResultChars: 16_000 })!;
     expect(block.chars).toBeLessThanOrEqual(8_000);
     expect(block.more).toBe(true);
-    const fits = (k: number) => [REFERENCES_INTRO, JSON.stringify(links.slice(0, k)), notListedLine(200 - k)].join("\n").length <= 8_000;
+    const fits = (k: number) => [REFERENCES_INTRO, JSON.stringify(withoutIds(links.slice(0, k))), notListedLine(200 - k)].join("\n").length <= 8_000;
     const k = block.sent.length;
     expect(k).toBeGreaterThan(0);
     expect(fits(k)).toBe(true);

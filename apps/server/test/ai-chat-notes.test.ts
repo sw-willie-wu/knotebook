@@ -593,9 +593,9 @@ describe("afterwards", () => {
     s.proposes();
     const id = await s.create(s.alice);
     const realSelect = s.db.select.bind(s.db);
-    // The query for notes of answers is the only select of exactly { note }.
+    // The query for notes of answers is the only select of exactly these fields.
     const spy = vi.spyOn(s.db, "select").mockImplementation(((fields?: Record<string, unknown>) => {
-      if (fields !== undefined && Object.keys(fields).join(",") === "note") throw new Error("no connection");
+      if (fields !== undefined && Object.keys(fields).join(",") === "note,conversationId,seq") throw new Error("no connection");
       return realSelect(fields as never);
     }) as never);
     onTestFinished(() => spy.mockRestore());
@@ -642,5 +642,65 @@ describe("afterwards", () => {
     await s.once("auto");
     expect(s.questionLines().map(l => [l.note, l.noteReason])).toEqual([["created", null], ["draft", "limit"], [null, null]]);
     expect(JSON.stringify(s.logs)).not.toContain("SECRET-");
+  });
+});
+
+describe("links to notes that aren't there", () => {
+  it("an address of no note and one of a note the person can't read go the same way; a real one stays an address in the draft and shows the note's title in the note", async () => {
+    const s = await scene();
+    const bob = await seedUser(s.db);
+    const mine = await seedIndexedNote(s.db, { ownerId: s.alice.id }, "Field [log]", [{ id: "p0", text: "x" }]);
+    const secret = await seedIndexedNote(s.db, { ownerId: bob.id }, "Secret title", [{ id: "p0", text: "x" }]);
+    const contentFor = (id: string) => `Three huts were painted (pages 2-6) [/notes/${id}#b-7].\n\nSee [the survey](/notes/${id}#b-2) and [/notes/${mine.id}#b-zz].\n\n\`/notes/${id}\``;
+    const shown: string[] = [];
+    for (const id of ["00000000-0000-4000-8000-000000000001", secret.id]) {
+      s.proposes({ content: contentFor(id) });
+      const { end } = await s.once("ask");
+      const draft = end.note!;
+      expect(draft.markdown).toBe(`Three huts were painted (pages 2-6).\n\nSee the survey and [/notes/${mine.id}#b-zz].\n\n\`/notes/${id}\``);
+      shown.push(draft.markdown!.replaceAll(id, "ID"));
+      const made = await s.call(s.alice, "POST", `/api/ai/chat/notes/${draft.id}/create`, { title: "Wells" });
+      expect(made.statusCode, made.body).toBe(200);
+      const body = (await s.call(s.alice, "GET", `/api/notes/${(made.json() as { note: { id: string } }).note.id}/content`)).body.replaceAll("\\\\", "\\");
+      expect(body).toContain(`[Field \\[log\\]](/notes/${mine.id}#b-zz)`);
+      expect(body).toContain(`\`/notes/${id}\``);
+      expect(body.split(id)).toHaveLength(2);
+      expect(body).not.toContain("Secret title");
+    }
+    expect(shown[0]).toBe(shown[1]);
+  });
+
+  it("the addresses that search and list give, by owner and slug, leave no slug of a private note in a group's note", async () => {
+    const s = await scene();
+    const sales = await team(s);
+    const own = await seedIndexedNote(s.db, { ownerId: s.alice.id }, "Private title", [{ id: "p0", text: "x" }]);
+    const ours = await seedIndexedNote(s.db, { groupId: sales.id }, "Team plan", [{ id: "p0", text: "x" }]);
+    const address = `/n/${s.alice.handle}/${own.slug}`;
+    s.proposes({ content: `One ${address} here.\n\nTwo http://localhost:3000${address} here.\n\nThree [${address}] here.\n\nFour /g/${sales.id}/${ours.slug} here.` });
+    const draft = (await s.once("ask")).end.note!;
+    expect(draft.markdown).toContain(address);
+    const made = await s.call(s.alice, "POST", `/api/ai/chat/notes/${draft.id}/create`, { title: "Huts", group_id: sales.id });
+    expect(made.statusCode, made.body).toBe(200);
+    const body = (await s.call(s.alice, "GET", `/api/notes/${(made.json() as { note: { id: string } }).note.id}/content`)).body;
+    for (const line of ["One here.", "Two here.", "Three here.", `Four [Team plan](/notes/${ours.id}) here.`]) expect(body).toContain(line);
+    expect(body).not.toContain(own.slug);
+    expect(body).not.toContain("Private title");
+  });
+
+  it("a note made at once in a group has the titles of that group's notes only", async () => {
+    const s = await scene();
+    const sales = await team(s);
+    await s.confirm(sales.id);
+    const own = await seedIndexedNote(s.db, { ownerId: s.alice.id }, "Private title", [{ id: "p0", text: "x" }]);
+    const ours = await seedIndexedNote(s.db, { groupId: sales.id }, "Team plan", [{ id: "p0", text: "x" }]);
+    s.proposes({ group: "Sales", content: `Wells [/notes/${own.id}#b-1].\n\nSee /notes/${ours.id} and [my words](/notes/${own.id}).` });
+    const { end } = await s.once("auto", "Make a note for Sales");
+    expect(end.note).toMatchObject({ state: "created", automatic: true, group: { id: sales.id } });
+    const body = (await s.call(s.alice, "GET", `/api/notes/${end.note!.note!.id}/content`)).body;
+    expect(body).toContain("Wells.");
+    expect(body).toContain(`[Team plan](/notes/${ours.id})`);
+    expect(body).toContain(`[my words](/notes/${own.id})`);
+    expect(body).not.toContain("Private title");
+    expect(body.split(own.id)).toHaveLength(2);
   });
 });
