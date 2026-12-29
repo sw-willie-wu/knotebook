@@ -754,7 +754,7 @@ The rest of this setup, and what isn't handled, is in [Known limitations](./know
 
 ## Document export (optional)
 
-Markdown (plain or with attachments ZIP) and standalone offline HTML export are built in. To also let readers download notes as **Word (`.docx`)**, **PowerPoint (`.pptx`)**, or **PDF**, enable the optional `exporter` sidecar service (`apps/exporter`):
+Markdown (plain or with attachments ZIP) and standalone offline HTML export are built in. To also let readers download notes as **Word (`.docx`)** or **PDF**, enable the optional `exporter` sidecar service (`apps/exporter`):
 
 1. Generate a shared secret (at least 32 visible ASCII characters, no spaces) and add these lines to `.env`:
 

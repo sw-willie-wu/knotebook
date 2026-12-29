@@ -8,18 +8,16 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 SPEC_VERSIONS = [1]
-SUPPORTED_FORMATS = ("pdf", "docx", "pptx")
+SUPPORTED_FORMATS = ("pdf", "docx")
 
 MIME_BY_FORMAT: dict[str, str] = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 EXT_BY_FORMAT: dict[str, str] = {
     "pdf": "pdf",
     "docx": "docx",
-    "pptx": "pptx",
 }
 
 DEFAULT_MAX_BODY_BYTES = 64 * 1024 * 1024
@@ -54,7 +52,6 @@ def _pkg_version(dist: str) -> str:
 def engine_versions(chromium_version: str | None = None) -> dict[str, str]:
     engines = {
         "docx": f"python-docx {_pkg_version('python-docx')}",
-        "pptx": f"python-pptx {_pkg_version('python-pptx')}",
     }
     if chromium_version:
         engines["pdf"] = chromium_version

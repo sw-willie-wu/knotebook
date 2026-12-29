@@ -1,12 +1,11 @@
 [project]
 name = "knotebook-exporter"
 version = "0.0.0"
-description = "Optional sidecar that exports Knotebook notes to Word, PowerPoint, and PDF"
+description = "Optional sidecar that exports Knotebook notes to Word and PDF"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "python-docx",
-    "python-pptx",
     "pillow",
 ]
 

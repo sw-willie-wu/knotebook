@@ -1,4 +1,4 @@
-"""HTTP v1 server tests for knotebook-exporter (auth, health, DOCX/PPTX export, limits, errors)."""
+"""HTTP v1 server tests for knotebook-exporter (auth, health, DOCX export, limits, errors)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 from docx import Document
-from pptx import Presentation
 
 from knotebook_exporter.server import ExporterConfig, ExporterServer
 
@@ -75,11 +74,11 @@ def test_health_requires_auth_and_returns_v1_contract(running_server) -> None:
     assert body["schema_version"] == 1
     assert body["spec_versions"] == [1]
     assert body["tool"]["name"] == "knotebook-exporter"
-    assert body["capabilities"]["formats"] == ["docx", "pptx"]
+    assert body["capabilities"]["formats"] == ["docx"]
     assert body["capabilities"]["max_concurrency"] == 2
 
 
-def test_export_docx_and_pptx_and_error_cases(running_server) -> None:
+def test_export_docx_and_error_cases(running_server) -> None:
     base, _ = running_server
     ir = {
         "schema_version": 1,
@@ -98,19 +97,17 @@ def test_export_docx_and_pptx_and_error_cases(running_server) -> None:
     doc = Document(io.BytesIO(payload))
     assert any("Hello exporter" in p.text for p in doc.paragraphs)
 
-    # PPTX
-    status, headers, payload = _request(f"{base}/v1/export?format=pptx", method="POST", data=bundle)
-    assert status == 200
-    assert "presentationml" in headers.get("Content-Type", "")
-    prs = Presentation(io.BytesIO(payload))
-    assert len(prs.slides) == 1
-
     # Unsupported format (standard flavor has no PDF)
     status, _, raw = _request(f"{base}/v1/export?format=pdf", method="POST", data=bundle)
     assert status == 415
     err_body = json.loads(raw)
     assert err_body["error"]["code"] == "unsupported_format"
     assert "tool" in err_body
+
+    # Unknown/disabled format
+    status, _, raw = _request(f"{base}/v1/export?format=pptx", method="POST", data=bundle)
+    assert status == 415
+    assert json.loads(raw)["error"]["code"] == "unsupported_format"
 
     # Invalid ZIP
     status, _, raw = _request(f"{base}/v1/export?format=docx", method="POST", data=b"not-a-zip")

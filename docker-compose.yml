@@ -147,15 +147,15 @@ services:
         max-file: "5"
     restart: unless-stopped
 
-  # Optional: converts notes to Word (.docx), PowerPoint (.pptx), and PDF (#792). Starts only with
-  # COMPOSE_PROFILES=exporter (or comma-separated with extractor), and app uses it only when EXPORTER_URL is set.
+  # Optional: converts notes to Word (.docx) and PDF (#792). Starts only with COMPOSE_PROFILES=exporter
+  # (or comma-separated with extractor), and app uses it only when EXPORTER_URL is set.
   exporter:
     profiles: ["exporter"]
     image: ghcr.io/sw-willie-wu/knotebook-exporter:${KNOTEBOOK_VERSION:-latest}${EXPORTER_IMAGE_SUFFIX:-}
     build:
       context: apps/exporter
       args:
-        FLAVOR: standard
+        FLAVOR: ${EXPORTER_IMAGE_SUFFIX:-standard}
     # Not env_file: .env, which would hand it DATABASE_URL and APP_SECRET.
     environment:
       EXPORTER_SECRET: ${EXPORTER_SECRET:-}
@@ -166,6 +166,8 @@ services:
       EXPORTER_TIMEOUT_SEC: ${EXPORTER_TIMEOUT_SEC:-}
     networks: [exporter]
     read_only: true
+    # Reap Chromium helper children in the -pdf flavor so <defunct> processes do not accumulate against pids: 256.
+    init: true
     volumes:
       - exporter_work:/work
     tmpfs: ["/tmp:size=512m"]

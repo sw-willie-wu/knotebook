@@ -348,10 +348,12 @@ describe("GET /api/notes/:id/export", () => {
     }
   });
 
-  it("delegates docx export to connected exporter plugin and exposes capabilities and admin status/recheck", async () => {
+  it("delegates docx export to connected exporter plugin, frees packing slot before conversion, and excludes non-image attachments from the bundle limit", async () => {
     const fakeDocx = Buffer.from("PK\x03\x04fake-docx-bytes", "utf8");
     let receivedBundleBytes: Buffer | null = null;
+    let queueRunningDuringConvert = -1;
     const { readFile } = await import("node:fs/promises");
+    let ctxRef: Awaited<ReturnType<typeof buildCollabTestApp>> | null = null;
     const ctx = await buildCollabTestApp({
       exporterClient: {
         async checkHealth() {
@@ -360,14 +362,15 @@ describe("GET /api/notes/:id/export", () => {
             health: {
               schema_version: 1,
               spec_versions: [1],
-              tool: { name: "knotebook-exporter", release: "0.21.0", exporter_version: "0.1.0", flavor: "standard" },
-              engines: { docx: "python-docx 1.2.0", pptx: "python-pptx 1.0.2" },
-              capabilities: { formats: ["docx", "pptx"], max_concurrency: 2 },
-              limits: { max_body_bytes: 67_108_864, max_assets: 200, timeout_sec: 60 },
+              tool: { name: "knotebook-exporter", release: "0.21.0", exporter_version: "1", flavor: "standard" },
+              engines: { docx: "python-docx 1.2.0" },
+              capabilities: { formats: ["docx"], max_concurrency: 2 },
+              limits: { max_body_bytes: 16_384, max_assets: 200, timeout_sec: 60 },
             },
           };
         },
         async exportBundle(_format, zipPath, outPath) {
+          queueRunningDuringConvert = ctxRef!.app.exportQueue.running;
           receivedBundleBytes = await readFile(zipPath);
           await writeFile(outPath, fakeDocx);
           return {
@@ -378,6 +381,7 @@ describe("GET /api/notes/:id/export", () => {
         },
       },
     });
+    ctxRef = ctx;
     try {
       const admin = await ctx.createUser({ email: "exp-admin@example.com", password: PASSWORD, isAdmin: true });
       const member = await ctx.createUser({ email: "exp-member@example.com", password: PASSWORD });
@@ -392,17 +396,24 @@ describe("GET /api/notes/:id/export", () => {
       const recheck = await ctx.app.inject({ method: "POST", url: "/api/admin/exporter/check", headers: { cookie: adminCookie } });
       expect(recheck.statusCode).toBe(200);
       expect(recheck.json().status).toBe("connected");
-      expect(recheck.json().sidecar.formats).toEqual(["docx", "pptx"]);
+      expect(recheck.json().sidecar.formats).toEqual(["docx"]);
 
       // Members see available formats from export-capabilities
       const caps = await ctx.app.inject({ method: "GET", url: "/api/notes/export-capabilities", headers: { cookie: memberCookie } });
       expect(caps.statusCode).toBe(200);
-      expect(caps.json()).toEqual({ formats: ["docx", "pptx"] });
+      expect(caps.json()).toEqual({ formats: ["docx"] });
 
-      // Export a note as DOCX through the plugin
+      // Attach a video larger than the sidecar's 16 KiB max_body_bytes: Word only prints its name, so it must not cause 413 or be bundled.
       const note = await ctx.createNote(member.id);
       await ctx.db.update(notes).set({ title: "Word 測試" }).where(eq(notes.id, note.id));
-      await writeMarkdown(ctx.app, note.id, memberCookie, "Hello plugin.");
+      const bigVideo = Buffer.alloc(32_768, 0x42);
+      const [videoRow] = await ctx.db
+        .insert(uploads)
+        .values({ noteId: note.id, uploaderId: member.id, chargedToId: member.id, mime: "video/mp4", size: bigVideo.length, fileName: "demo.mp4" })
+        .returning({ id: uploads.id });
+      await writeFile(uploadFilePath(ctx.uploadsDir, videoRow!.id), bigVideo);
+
+      await writeMarkdown(ctx.app, note.id, memberCookie, `Hello plugin.\n\n<video src="/api/uploads/${videoRow!.id}" data-name="demo.mp4"></video>`);
 
       const res = await ctx.app.inject({
         method: "GET",
@@ -410,13 +421,15 @@ describe("GET /api/notes/:id/export", () => {
         headers: { cookie: memberCookie },
       });
       expect(res.statusCode).toBe(200);
+      expect(queueRunningDuringConvert).toBe(0);
       expect(res.headers["content-type"]).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
       expect(res.headers["content-disposition"]).toContain(`filename*=UTF-8''${encodeURIComponent("Word 測試.docx")}`);
       expect(res.rawPayload.equals(fakeDocx)).toBe(true);
 
-      // Verify bundle sent to plugin contains valid Export IR v1 document.json
+      // Verify bundle sent to plugin contains document.json and excludes the video binary
       expect(receivedBundleBytes).not.toBeNull();
       const entries = parseZipEntries(receivedBundleBytes!);
+      expect([...entries.keys()]).toEqual(["document.json"]);
       const docJson = JSON.parse(entries.get("document.json")!.toString("utf8"));
       expect(docJson.schema_version).toBe(1);
       expect(docJson.title).toBe("Word 測試");

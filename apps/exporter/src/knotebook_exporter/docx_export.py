@@ -12,7 +12,9 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches, Pt, RGBColor
+from docx.table import _Cell
 
+from .bundle import sanitize_xml_strings
 from .images import prepare_image_for_office
 
 _HEX_RE = re.compile(r"^#([0-9a-fA-F]{6})$")
@@ -49,6 +51,63 @@ _ALIGN_MAP = {
 }
 
 _MAX_IMAGE_WIDTH_IN = 6.0
+
+
+class _NumberingTracker:
+    """Allocates a fresh OOXML w:num instance per numbered list so lists restart cleanly and honor `start`."""
+
+    def __init__(self, doc: Any) -> None:
+        self._num_el = doc.part.numbering_part.element
+        self._abstract_num_id = self._resolve_list_number_abstract_id(doc)
+        existing_ids = [
+            int(val)
+            for n in self._num_el.findall(qn("w:num"))
+            if (val := n.get(qn("w:numId"))) is not None and val.isdigit()
+        ]
+        self._next_num_id = (max(existing_ids) if existing_ids else 0) + 1
+
+    def _resolve_list_number_abstract_id(self, doc: Any) -> str:
+        style = doc.styles["List Number"]
+        num_id_el = style.element.find(".//" + qn("w:numId"))
+        style_num_id = num_id_el.get(qn("w:val")) if num_id_el is not None else None
+        if style_num_id is not None:
+            for n in self._num_el.findall(qn("w:num")):
+                if n.get(qn("w:numId")) == style_num_id:
+                    abs_el = n.find(qn("w:abstractNumId"))
+                    if abs_el is not None and abs_el.get(qn("w:val")) is not None:
+                        return str(abs_el.get(qn("w:val")))
+        # Fallback to first abstractNum if template differs.
+        first_abs = self._num_el.find(qn("w:abstractNum"))
+        if first_abs is not None and first_abs.get(qn("w:abstractNumId")) is not None:
+            return str(first_abs.get(qn("w:abstractNumId")))
+        return "0"
+
+    def new_list(self, start: int = 1) -> int:
+        num_id = self._next_num_id
+        self._next_num_id += 1
+        start_val = max(1, int(start))
+        num_xml = parse_xml(
+            f'<w:num {nsdecls("w")} w:numId="{num_id}">'
+            f'<w:abstractNumId w:val="{self._abstract_num_id}"/>'
+            f'<w:lvlOverride w:ilvl="0"><w:startOverride w:val="{start_val}"/></w:lvlOverride>'
+            "</w:num>"
+        )
+        self._num_el.append(num_xml)
+        return num_id
+
+    @staticmethod
+    def attach(paragraph: Any, num_id: int) -> None:
+        p_pr = paragraph._p.get_or_add_pPr()
+        old = p_pr.find(qn("w:numPr"))
+        if old is not None:
+            p_pr.remove(old)
+        num_pr = parse_xml(
+            f'<w:numPr {nsdecls("w")}>'
+            '<w:ilvl w:val="0"/>'
+            f'<w:numId w:val="{num_id}"/>'
+            "</w:numPr>"
+        )
+        p_pr.append(num_pr)
 
 
 def _rgb_of(color: str | None) -> RGBColor | None:
@@ -168,7 +227,7 @@ def _add_inlines(
                 width_in = min(2.0, max(0.5, float(width_px) / 96.0)) if isinstance(width_px, (int, float)) and width_px > 0 else 1.2
                 paragraph.add_run().add_picture(io.BytesIO(prepared.data), width=Inches(width_in))
             else:
-                alt = str(node.get("alt", "image"))
+                alt = str(node.get("alt") or "image")
                 paragraph.add_run(f"[{alt}]")
             continue
         if ntype == "text":
@@ -204,22 +263,86 @@ def _apply_block_format(paragraph: Any, block: dict[str, Any], indent_level: int
         _shade_paragraph(paragraph, bg_hex)
 
 
+def _render_table(
+    container: Any,
+    block: dict[str, Any],
+    asset_paths: dict[str, Path],
+) -> None:
+    rows = block.get("rows") or []
+    if not rows:
+        return
+
+    num_rows = len(rows)
+    occupied: set[tuple[int, int]] = set()
+    placements: list[tuple[int, int, int, int, dict[str, Any]]] = []
+    num_cols = 0
+
+    for r_idx, row in enumerate(rows):
+        c_idx = 0
+        for cell_data in row:
+            while (r_idx, c_idx) in occupied:
+                c_idx += 1
+            colspan = max(1, int(cell_data.get("colspan") or 1))
+            rowspan = max(1, min(num_rows - r_idx, int(cell_data.get("rowspan") or 1)))
+            for rr in range(r_idx, r_idx + rowspan):
+                for cc in range(c_idx, c_idx + colspan):
+                    occupied.add((rr, cc))
+            placements.append((r_idx, c_idx, rowspan, colspan, cell_data))
+            num_cols = max(num_cols, c_idx + colspan)
+            c_idx += colspan
+
+    if num_cols <= 0:
+        return
+
+    tbl = container.add_table(rows=num_rows, cols=num_cols)
+    tbl.style = "Table Grid"
+    header_rows = int(block.get("headerRows") or 0)
+    header_cols = int(block.get("headerCols") or 0)
+
+    # Read each row's raw XML cells once in O(rows * cols) instead of calling tbl.cell() (which is quadratic).
+    grid: list[list[_Cell]] = [[_Cell(tc, tbl) for tc in tr.tc_lst] for tr in tbl._tbl.tr_lst]
+
+    for r_idx, c_idx, rowspan, colspan, cell_data in placements:
+        cell = grid[r_idx][c_idx]
+        if rowspan > 1 or colspan > 1:
+            cell.merge(grid[r_idx + rowspan - 1][c_idx + colspan - 1])
+        p = cell.paragraphs[0]
+        align = _ALIGN_MAP.get(str(cell_data.get("textAlignment", "")))
+        if align is not None:
+            p.alignment = align
+        _add_inlines(p, cell_data.get("content", []), asset_paths, _rgb_of(cell_data.get("textColor")))
+        bg_hex = _bg_hex_of(cell_data.get("backgroundColor"))
+        is_header = r_idx < header_rows or c_idx < header_cols
+        if bg_hex:
+            _shade_cell(cell, bg_hex)
+        elif is_header:
+            _shade_cell(cell, "F5F5F4")
+        if is_header:
+            for run in p.runs:
+                run.bold = True
+
+
 def _render_blocks(
     container: Any,
     blocks: list[dict[str, Any]],
     asset_paths: dict[str, Path],
     asset_meta: dict[str, dict[str, Any]],
+    numbering: _NumberingTracker,
     indent_level: int = 0,
     max_width_in: float = _MAX_IMAGE_WIDTH_IN,
 ) -> None:
+    current_num_id: int | None = None
+
     for block in blocks:
         btype = block.get("type", "paragraph")
         default_color = _rgb_of(block.get("textColor"))
         children = block.get("children") or []
 
+        if btype != "numberedListItem":
+            current_num_id = None
+
         if btype == "heading":
-            level = int(block.get("level", 1))
-            level = max(1, min(6, level))
+            level = max(1, min(6, int(block.get("level", 1))))
             p = container.add_paragraph(style=f"Heading {level}")
             _apply_block_format(p, block, indent_level)
             _add_inlines(p, block.get("content", []), asset_paths, default_color)
@@ -228,7 +351,12 @@ def _render_blocks(
             _apply_block_format(p, block, indent_level)
             _add_inlines(p, block.get("content", []), asset_paths, default_color)
         elif btype == "numberedListItem":
+            if current_num_id is None:
+                raw_start = block.get("start")
+                start_val = int(raw_start) if isinstance(raw_start, int) and raw_start >= 1 else 1
+                current_num_id = numbering.new_list(start_val)
             p = container.add_paragraph(style="List Number")
+            numbering.attach(p, current_num_id)
             _apply_block_format(p, block, indent_level)
             _add_inlines(p, block.get("content", []), asset_paths, default_color)
         elif btype == "checkListItem":
@@ -273,50 +401,21 @@ def _render_blocks(
             run.italic = True
             run.font.color.rgb = RGBColor(0x78, 0x71, 0x6C)
         elif btype == "table":
-            rows = block.get("rows") or []
-            if rows:
-                num_cols = max((len(r) for r in rows), default=0)
-                if num_cols > 0:
-                    tbl = container.add_table(rows=len(rows), cols=num_cols)
-                    tbl.style = "Table Grid"
-                    header_rows = int(block.get("headerRows") or 0)
-                    for r_idx, row in enumerate(rows):
-                        for c_idx, cell_data in enumerate(row):
-                            if c_idx >= num_cols:
-                                break
-                            cell = tbl.cell(r_idx, c_idx)
-                            colspan = int(cell_data.get("colspan") or 1)
-                            rowspan = int(cell_data.get("rowspan") or 1)
-                            if colspan > 1 or rowspan > 1:
-                                end_r = min(len(rows) - 1, r_idx + rowspan - 1)
-                                end_c = min(num_cols - 1, c_idx + colspan - 1)
-                                cell.merge(tbl.cell(end_r, end_c))
-                            p = cell.paragraphs[0]
-                            align = _ALIGN_MAP.get(str(cell_data.get("textAlignment", "")))
-                            if align is not None:
-                                p.alignment = align
-                            _add_inlines(p, cell_data.get("content", []), asset_paths, _rgb_of(cell_data.get("textColor")))
-                            bg_hex = _bg_hex_of(cell_data.get("backgroundColor"))
-                            if bg_hex:
-                                _shade_cell(cell, bg_hex)
-                            elif r_idx < header_rows:
-                                _shade_cell(cell, "F5F5F4")
-                                for run in p.runs:
-                                    run.bold = True
+            _render_table(container, block, asset_paths)
         elif btype == "columnList":
             columns = block.get("columns") or []
             if columns:
                 tbl = container.add_table(rows=1, cols=len(columns))
                 _set_table_borderless(tbl)
+                col_cells = [_Cell(tc, tbl) for tc in tbl._tbl.tr_lst[0].tc_lst]
                 total_weight = sum(float(c.get("width", 1) or 1) for c in columns) or 1.0
                 for idx, col in enumerate(columns):
-                    cell = tbl.cell(0, idx)
+                    cell = col_cells[idx]
                     weight = float(col.get("width", 1) or 1)
                     col_width = max(1.0, max_width_in * (weight / total_weight) - 0.15)
-                    # Remove default empty paragraph only after rendering children if possible.
                     col_blocks = col.get("blocks") or []
                     if col_blocks:
-                        _render_blocks(cell, col_blocks, asset_paths, asset_meta, 0, col_width)
+                        _render_blocks(cell, col_blocks, asset_paths, asset_meta, numbering, 0, col_width)
         elif btype == "image":
             asset_id = str(block.get("assetId", "")).lower()
             img_path = asset_paths.get(asset_id) if asset_id else None
@@ -332,7 +431,8 @@ def _render_blocks(
                 p.add_run().add_picture(io.BytesIO(prepared.data), width=Inches(target_in))
             else:
                 p = container.add_paragraph()
-                label = str(block.get("caption") or block.get("name") or block.get("url") or "Image")
+                meta = asset_meta.get(asset_id, {})
+                label = str(block.get("caption") or block.get("name") or meta.get("fileName") or block.get("url") or "Image")
                 p.add_run(f"[Image: {label}]").italic = True
             caption = block.get("caption")
             if caption:
@@ -355,18 +455,20 @@ def _render_blocks(
             _add_inlines(p, block.get("content", []), asset_paths, default_color)
 
         if children:
-            _render_blocks(container, children, asset_paths, asset_meta, indent_level + 1, max_width_in)
+            _render_blocks(container, children, asset_paths, asset_meta, numbering, indent_level + 1, max_width_in)
 
 
 def render_docx(ir: dict[str, Any], asset_paths: dict[str, Path], out_path: Path) -> None:
+    clean_ir = sanitize_xml_strings(ir)
     doc = Document()
     normal = doc.styles["Normal"]
     normal.font.name = "Calibri"
     normal.font.size = Pt(11)
 
-    title = str(ir.get("title", "")).strip() or "Untitled"
+    title = str(clean_ir.get("title", "")).strip() or "Untitled"
     doc.add_heading(title, level=0)
 
-    asset_meta = {str(a.get("id", "")).lower(): a for a in (ir.get("assets") or []) if isinstance(a, dict)}
-    _render_blocks(doc, ir.get("blocks") or [], asset_paths, asset_meta)
+    numbering = _NumberingTracker(doc)
+    asset_meta = {str(a.get("id", "")).lower(): a for a in (clean_ir.get("assets") or []) if isinstance(a, dict)}
+    _render_blocks(doc, clean_ir.get("blocks") or [], asset_paths, asset_meta, numbering)
     doc.save(str(out_path))

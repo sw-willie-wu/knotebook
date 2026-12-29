@@ -127,8 +127,8 @@
       "html": "HTML（離線單檔）",
       "pdf": "PDF",
       "docx": "Word（.docx）",
-      "pptx": "PowerPoint（.pptx）",
-      "failed": "無法匯出這篇筆記。"
+      "failed": "無法匯出這篇筆記。",
+      "inProgress": "正在匯出…"
     },
     "favorite": {
       "label": "最愛",

@@ -42,7 +42,7 @@ describe("ExporterPluginCard", () => {
           exporterVersion: "0.1.0",
           flavor: "standard",
           engines: { docx: "python-docx 1.2.0" },
-          formats: ["docx", "pptx"],
+          formats: ["pdf", "docx"],
           maxConcurrency: 2,
           maxBodyBytes: 67_108_864,
           maxAssets: 200,
@@ -52,7 +52,7 @@ describe("ExporterPluginCard", () => {
     };
     render(<ExporterPluginCard />);
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByText("Word (.docx) · PowerPoint (.pptx)")).toBeInTheDocument();
+    expect(screen.getByText("PDF · Word (.docx)")).toBeInTheDocument();
     expect(screen.getByText(/200 attachments/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));

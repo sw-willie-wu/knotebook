@@ -11,7 +11,6 @@ from pathlib import Path
 from .bundle import BundleError, unpack_bundle
 from .docx_export import render_docx
 from .pdf_export import find_chromium, render_pdf
-from .pptx_export import render_pptx
 
 
 def _apply_limits(fmt: str, memory_mb: int) -> None:
@@ -56,8 +55,6 @@ def main() -> int:
         )
         if fmt == "docx":
             render_docx(unpacked.ir, unpacked.asset_paths, out_path)
-        elif fmt == "pptx":
-            render_pptx(unpacked.ir, unpacked.asset_paths, out_path)
         elif fmt == "pdf":
             chromium = find_chromium()
             if not chromium:

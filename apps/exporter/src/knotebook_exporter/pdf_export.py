@@ -28,7 +28,7 @@ def detect_chromium_version(binary: str) -> str:
         out = (proc.stdout or proc.stderr or "").strip()
         if out:
             return out.splitlines()[0][:80]
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         pass
     return "chromium"
 

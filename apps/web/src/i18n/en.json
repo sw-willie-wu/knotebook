@@ -127,8 +127,8 @@
       "html": "HTML (standalone)",
       "pdf": "PDF",
       "docx": "Word (.docx)",
-      "pptx": "PowerPoint (.pptx)",
-      "failed": "Couldn't export this note."
+      "failed": "Couldn't export this note.",
+      "inProgress": "Exporting…"
     },
     "favorite": {
       "label": "Favorite",

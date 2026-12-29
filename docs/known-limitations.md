@@ -560,6 +560,18 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [The file viewer on the page covers text files and PDFs only, and not everywhere.](./known-limitations/uploads.md)
 - [Standalone HTML export skips images over 15 MiB or past 32 MiB in total.](./known-limitations/uploads.md)
 
+## Document export (Word and PDF)
+
+[Document export (Word and PDF)](./known-limitations/document-export.md): the optional `apps/exporter` sidecar for Word (`.docx`) and PDF.
+
+- [Formulas and Mermaid diagrams print as source text in Word and PDF.](./known-limitations/document-export.md)
+- [SVG images render in PDF, but fall back to a text placeholder in Word.](./known-limitations/document-export.md)
+- [HTML frames (`/frame`) never execute in Word or PDF and appear as placeholders.](./known-limitations/document-export.md)
+- [Video, audio, and generic file attachments appear by file name only.](./known-limitations/document-export.md)
+- [External image URLs are never fetched by the exporter.](./known-limitations/document-export.md)
+- [Links to other notes keep their text without working offline.](./known-limitations/document-export.md)
+- [Each person can run one archive or document export at a time by default.](./known-limitations/document-export.md)
+
 ## Attachment text extraction
 
 [Attachment text extraction](./known-limitations/attachment-text-extraction.md): the optional extractor, what it reads, when it reads a file again, and how it is isolated.

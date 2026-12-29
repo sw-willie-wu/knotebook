@@ -22,7 +22,6 @@ const STATUS_KEY = {
 const FORMAT_LABEL_KEY: Record<ExporterFormat, string> = {
   pdf: "note.export.pdf",
   docx: "note.export.docx",
-  pptx: "note.export.pptx",
 };
 
 function ExporterConnectionBadge({ data }: { data: ExporterStatusDto }) {

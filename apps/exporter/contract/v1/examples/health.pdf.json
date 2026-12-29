@@ -3,17 +3,16 @@
   "spec_versions": [1],
   "tool": {
     "name": "knotebook-exporter",
-    "release": "0.0.0-dev",
-    "exporter_version": "0.1.0",
+    "release": "0.21.0",
+    "exporter_version": "1",
     "flavor": "pdf"
   },
   "engines": {
     "docx": "python-docx 1.2.0",
-    "pptx": "python-pptx 1.0.2",
-    "pdf": "Chromium 136.0.0.0"
+    "pdf": "Chromium 135.0.0.0"
   },
   "capabilities": {
-    "formats": ["pdf", "docx", "pptx"],
+    "formats": ["pdf", "docx"],
     "max_concurrency": 2
   },
   "limits": {

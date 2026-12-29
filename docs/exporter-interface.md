@@ -28,10 +28,9 @@ Response (`200 OK`, `application/json`, max 1 MiB):
   },
   "engines": {
     "docx": "python-docx 1.2.0",
-    "pptx": "python-pptx 1.0.2"
   },
   "capabilities": {
-    "formats": ["docx", "pptx"],
+    "formats": ["docx"],
     "max_concurrency": 2
   },
   "limits": {
@@ -43,7 +42,7 @@ Response (`200 OK`, `application/json`, max 1 MiB):
 ```
 
 - `spec_versions` must include `1`.
-- `capabilities.formats` lists the formats this instance accepts (`"pdf"`, `"docx"`, `"pptx"`). Knotebook shows only the formats advertised here in the note **Export** menu.
+- `capabilities.formats` lists the formats this instance accepts (`"pdf"`, `"docx"`). Knotebook shows only the formats advertised here in the note **Export** menu.
 
 ## `POST /v1/export?format=<format>`
 

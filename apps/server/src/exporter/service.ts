@@ -57,6 +57,7 @@ export function createExporterService(deps: CreateExporterServiceDeps): Exporter
   let stopped = false;
   let inFlight: Promise<ExporterStatusDto> | null = null;
   let activeAbort: AbortController | null = null;
+  let activeConversions = 0;
 
   function clearTimer(): void {
     if (timer !== null) {
@@ -149,12 +150,22 @@ export function createExporterService(deps: CreateExporterServiceDeps): Exporter
       return [...sidecar.formats];
     },
     async exportBundle(format, zipPath, outPath, signal) {
-      const timeoutMs = (sidecar?.timeoutSec ?? 60) * 1000 + EXPORT_GRACE_MS;
-      const result = await client.exportBundle(format, zipPath, outPath, { signal, timeoutMs });
-      if (result.kind === "unauthorized") {
-        status = "unauthorized";
+      if (signal?.aborted) return { kind: "aborted" };
+      const limit = Math.max(1, sidecar?.maxConcurrency ?? 2);
+      if (activeConversions >= limit) {
+        return { kind: "busy", retryAfterSec: 15 };
       }
-      return result;
+      activeConversions += 1;
+      try {
+        const timeoutMs = (sidecar?.timeoutSec ?? 60) * 1000 + EXPORT_GRACE_MS;
+        const result = await client.exportBundle(format, zipPath, outPath, { signal, timeoutMs });
+        if (result.kind === "unauthorized") {
+          status = "unauthorized";
+        }
+        return result;
+      } finally {
+        activeConversions -= 1;
+      }
     },
   };
 }

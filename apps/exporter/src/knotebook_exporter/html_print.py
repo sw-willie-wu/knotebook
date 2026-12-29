@@ -94,7 +94,7 @@ def _render_inlines(inlines: list[dict[str, Any]], asset_paths: dict[str, Path])
             else:
                 out.append(f"[{_esc(str(node.get('alt', 'image')))}]")
         elif t == "text":
-            chunk = _esc(str(node.get("text", "")))
+            chunk = _esc(str(node.get("text", ""))).replace("\r\n", "\n").replace("\n", "<br>")
             s = node.get("styles") or {}
             if s.get("code"):
                 chunk = f"<code>{chunk}</code>"
@@ -124,6 +124,8 @@ def _render_blocks(blocks: list[dict[str, Any]], asset_paths: dict[str, Path], a
         if bt in ("bulletListItem", "numberedListItem", "checkListItem"):
             tag = "ol" if bt == "numberedListItem" else "ul"
             cls = ' class="kn-checklist"' if bt == "checkListItem" else ""
+            raw_start = b.get("start") if bt == "numberedListItem" else None
+            start_attr = f' start="{int(raw_start)}"' if isinstance(raw_start, int) and raw_start > 1 else ""
             items: list[str] = []
             while i < len(blocks) and blocks[i].get("type") == bt:
                 item = blocks[i]
@@ -135,7 +137,7 @@ def _render_blocks(blocks: list[dict[str, Any]], asset_paths: dict[str, Path], a
                 else:
                     items.append(f"<li>{body}{nested}</li>")
                 i += 1
-            out.append(f"<{tag}{cls}>{''.join(items)}</{tag}>")
+            out.append(f"<{tag}{cls}{start_attr}>{''.join(items)}</{tag}>")
             continue
 
         nested_kids = b.get("children") or []
@@ -162,11 +164,12 @@ def _render_blocks(blocks: list[dict[str, Any]], asset_paths: dict[str, Path], a
             out.append(f'<div class="kn-attachment">[Embedded HTML block]</div>{nested_html}')
         elif bt == "table":
             header_rows = int(b.get("headerRows") or 0)
+            header_cols = int(b.get("headerCols") or 0)
             rows_html: list[str] = []
             for r_idx, row in enumerate(b.get("rows") or []):
                 cells: list[str] = []
-                for cell in row:
-                    ctag = "th" if r_idx < header_rows else "td"
+                for c_idx, cell in enumerate(row):
+                    ctag = "th" if (r_idx < header_rows or c_idx < header_cols) else "td"
                     cc, cs = _color_attrs(cell.get("textColor"), cell.get("backgroundColor"))
                     attrs: list[str] = []
                     if int(cell.get("colspan") or 1) > 1:

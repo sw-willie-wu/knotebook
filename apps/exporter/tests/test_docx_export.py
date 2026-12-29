@@ -1,20 +1,45 @@
-"""Tests for DOCX export rendering from Export IR v1."""
+"""Tests for Export IR v1 -> Word (.docx) conversion."""
 
 from __future__ import annotations
 
+import io
+import time
 from pathlib import Path
 
 from docx import Document
+from docx.oxml.ns import qn
 from PIL import Image
 
 from knotebook_exporter.docx_export import render_docx
+from knotebook_exporter.images import prepare_image_for_office
 
 U1 = "11111111-1111-4111-8111-111111111111"
+U2 = "22222222-2222-4222-8222-222222222222"
 
 
-def test_render_docx_rich_document(tmp_path: Path) -> None:
+def _strip_jpeg_app_segments(jpeg_bytes: bytes) -> bytes:
+    """Removes APP0 (JFIF) and APP1 (Exif) markers from a JPEG, simulating a bare JPEG that crashes raw python-docx."""
+    assert jpeg_bytes[:2] == b"\xff\xd8"
+    out = bytearray(b"\xff\xd8")
+    i = 2
+    while i < len(jpeg_bytes):
+        if jpeg_bytes[i] != 0xFF:
+            out.extend(jpeg_bytes[i:])
+            break
+        marker = jpeg_bytes[i + 1]
+        if marker in (0xDA, 0xD9):  # SOS or EOI
+            out.extend(jpeg_bytes[i:])
+            break
+        seg_len = int.from_bytes(jpeg_bytes[i + 2 : i + 4], "big")
+        if marker not in (0xE0, 0xE1):  # strip APP0 (JFIF) and APP1 (Exif)
+            out.extend(jpeg_bytes[i : i + 2 + seg_len])
+        i += 2 + seg_len
+    return bytes(out)
+
+
+def test_render_docx_handles_rich_blocks_and_webp_image(tmp_path: Path) -> None:
     img_path = tmp_path / f"{U1}.webp"
-    Image.new("RGB", (64, 32), color=(40, 120, 200)).save(img_path, format="WEBP")
+    Image.new("RGB", (120, 80), color=(40, 120, 200)).save(img_path, format="WEBP")
 
     ir = {
         "schema_version": 1,
@@ -70,7 +95,149 @@ def test_render_docx_rich_document(tmp_path: Path) -> None:
     assert any("☑ Done task" in t for t in texts)
     assert any("print('ok')" in t for t in texts)
     assert any("Diagram" in t for t in texts)
-    # 2 tables: the data table + the borderless columnList table
     assert len(doc.tables) == 2
     assert doc.tables[0].cell(0, 0).text == "Key"
     assert len(doc.inline_shapes) == 1
+
+
+def test_render_docx_handles_bare_jpeg_control_chars_and_svg_fallback(tmp_path: Path) -> None:
+    raw_buf = io.BytesIO()
+    Image.new("RGB", (64, 48), color=(200, 50, 50)).save(raw_buf, format="JPEG")
+    bare_jpg = tmp_path / f"{U1}.jpg"
+    bare_jpg.write_bytes(_strip_jpeg_app_segments(raw_buf.getvalue()))
+
+    svg_path = tmp_path / f"{U2}.svg"
+    svg_path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>', encoding="utf-8")
+
+    ir = {
+        "schema_version": 1,
+        "title": "Ctrl\x0bTitle\x00",
+        "exportedAt": "2026-12-29T00:00:00.000Z",
+        "frameScripts": "off",
+        "assets": [
+            {"id": U1, "mime": "image/jpeg", "fileName": "bare.jpg", "size": bare_jpg.stat().st_size},
+            {"id": U2, "mime": "image/svg+xml", "fileName": "vector.svg", "size": svg_path.stat().st_size},
+        ],
+        "blocks": [
+            {"id": "p1", "type": "paragraph", "content": [{"type": "text", "text": "Hello\x0b\x0cWorld"}]},
+            {"id": "i1", "type": "image", "url": f"/api/uploads/{U1}", "assetId": U1},
+            {"id": "i2", "type": "image", "url": f"/api/uploads/{U2}", "assetId": U2, "name": "vector.svg"},
+        ],
+    }
+
+    out = tmp_path / "clean.docx"
+    render_docx(ir, {U1: bare_jpg, U2: svg_path}, out)
+    doc = Document(str(out))
+    texts = [p.text for p in doc.paragraphs]
+    assert "CtrlTitle" in texts
+    assert "HelloWorld" in texts
+    assert any("vector.svg" in t for t in texts)
+    assert len(doc.inline_shapes) == 1
+
+
+def test_prepare_image_transposes_exif_portrait_orientation(tmp_path: Path) -> None:
+    # Stored landscape 120x60 with EXIF Orientation=6 (rotate 90 CW) -> should become portrait 60x120.
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    photo = tmp_path / "portrait.jpg"
+    Image.new("RGB", (120, 60), color=(10, 80, 140)).save(photo, format="JPEG", exif=exif.tobytes())
+
+    prepared = prepare_image_for_office(photo)
+    assert prepared is not None
+    assert (prepared.width_px, prepared.height_px) == (60, 120)
+    with Image.open(io.BytesIO(prepared.data)) as decoded:
+        assert decoded.size == (60, 120)
+
+
+def test_numbered_lists_get_distinct_sequences_and_honor_start(tmp_path: Path) -> None:
+    ir = {
+        "schema_version": 1,
+        "title": "Lists",
+        "exportedAt": "2026-12-29T00:00:00.000Z",
+        "frameScripts": "off",
+        "assets": [],
+        "blocks": [
+            {
+                "id": "n1",
+                "type": "numberedListItem",
+                "content": [{"type": "text", "text": "First"}],
+                "children": [
+                    {"id": "n1a", "type": "numberedListItem", "content": [{"type": "text", "text": "Nested 1"}]},
+                ],
+            },
+            {"id": "n2", "type": "numberedListItem", "content": [{"type": "text", "text": "Second"}]},
+            {"id": "p", "type": "paragraph", "content": [{"type": "text", "text": "Break"}]},
+            {"id": "n3", "type": "numberedListItem", "start": 5, "content": [{"type": "text", "text": "Starts at five"}]},
+            {"id": "n4", "type": "numberedListItem", "content": [{"type": "text", "text": "Six"}]},
+        ],
+    }
+
+    out = tmp_path / "lists.docx"
+    render_docx(ir, {}, out)
+    doc = Document(str(out))
+
+    num_by_text: dict[str, str] = {}
+    for p in doc.paragraphs:
+        num_el = p._p.find(".//" + qn("w:numId"))
+        if num_el is not None:
+            num_by_text[p.text] = str(num_el.get(qn("w:val")))
+
+    assert num_by_text["First"] == num_by_text["Second"]
+    assert num_by_text["Nested 1"] != num_by_text["First"]
+    assert num_by_text["Starts at five"] == num_by_text["Six"]
+    assert num_by_text["Starts at five"] != num_by_text["First"]
+
+    # Check startOverride=5 on the second top-level list's w:num definition.
+    num_part = doc.part.numbering_part.element
+    second_num = next(n for n in num_part.findall(qn("w:num")) if n.get(qn("w:numId")) == num_by_text["Starts at five"])
+    start_override = second_num.find(".//" + qn("w:startOverride"))
+    assert start_override is not None and start_override.get(qn("w:val")) == "5"
+
+
+def test_tables_support_merged_cells_and_render_300_rows_quickly(tmp_path: Path) -> None:
+    merged_ir = {
+        "schema_version": 1,
+        "title": "Merged",
+        "exportedAt": "2026-12-29T00:00:00.000Z",
+        "frameScripts": "off",
+        "assets": [],
+        "blocks": [
+            {
+                "id": "t1",
+                "type": "table",
+                "headerRows": 1,
+                "rows": [
+                    [
+                        {"content": [{"type": "text", "text": "A"}], "rowspan": 2},
+                        {"content": [{"type": "text", "text": "B"}], "colspan": 2},
+                    ],
+                    [
+                        {"content": [{"type": "text", "text": "C"}]},
+                        {"content": [{"type": "text", "text": "D"}]},
+                    ],
+                ],
+            }
+        ],
+    }
+    merged_out = tmp_path / "merged.docx"
+    render_docx(merged_ir, {}, merged_out)
+    doc = Document(str(merged_out))
+    tbl = doc.tables[0]
+    assert [tbl.cell(0, c).text for c in range(3)] == ["A", "B", "B"]
+    assert [tbl.cell(1, c).text for c in range(3)] == ["A", "C", "D"]
+
+    large_rows = [[{"content": [{"type": "text", "text": f"{r},{c}"}]} for c in range(8)] for r in range(300)]
+    large_ir = {
+        "schema_version": 1,
+        "title": "Large Table",
+        "exportedAt": "2026-12-29T00:00:00.000Z",
+        "frameScripts": "off",
+        "assets": [],
+        "blocks": [{"id": "t2", "type": "table", "headerRows": 1, "rows": large_rows}],
+    }
+    t0 = time.perf_counter()
+    large_out = tmp_path / "large.docx"
+    render_docx(large_ir, {}, large_out)
+    elapsed = time.perf_counter() - t0
+    assert elapsed < 5.0, f"300x8 table took {elapsed:.2f}s (expected linear time < 5s)"
+    assert large_out.is_file() and large_out.stat().st_size > 0

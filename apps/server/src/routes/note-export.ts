@@ -9,6 +9,7 @@ import {
   EXPORTER_FORMATS,
   EXPORT_IR_VERSION,
   bindExportIrAssets,
+  collectExportIrImageUploadIds,
   collectExportIrUploadIds,
   type ExportAssetMeta,
   type ExportCapabilitiesDto,
@@ -178,64 +179,69 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
           return sendError(reply, 503, "exporter_unavailable", "Document export plugin is not available for this format.");
         }
 
-        let ir: ExportDocumentIr;
-        let diskPaths: Map<string, string>;
-        try {
-          ({ ir, diskPaths } = await buildNoteExportIr({ db: deps.db, collab, uploadsDir: deps.uploadsDir }, editing, id, note.title, userId));
-        } catch (err) {
-          const sent = sendDocReadError(reply, err);
-          if (sent) return sent;
-          throw err;
-        }
-
-        const sidecar = exporter.snapshot().sidecar;
-        const bodyCap = Math.min(maxZipBytes, sidecar?.maxBodyBytes ?? maxZipBytes);
-        const assetCap = sidecar?.maxAssets ?? 200;
-        if (ir.assets.length > assetCap) {
-          return sendError(reply, 413, "export_too_large", "This note has too many attachments to export at once.");
-        }
-        let totalAssetBytes = 0;
-        for (const a of ir.assets) {
-          totalAssetBytes += a.size;
-          if (totalAssetBytes > bodyCap) {
-            return sendError(reply, 413, "export_too_large", "This note's attachments are too large to export in one document.");
-          }
-        }
-
-        let ticket: ExportTicket | null = null;
-        if (deps.exportQueue) {
-          const waitAbort = new AbortController();
-          const onWaitClose = () => waitAbort.abort();
-          reply.raw.once("close", onWaitClose);
-          try {
-            ticket = await deps.exportQueue.acquire(userId, waitAbort.signal);
-          } catch (err) {
-            if (!(err instanceof ExportQueueError)) throw err;
-            if (err.reason === "aborted") {
-              reply.hijack();
-              return reply;
-            }
-            reply.header("retry-after", String(EXPORT_BUSY_RETRY_AFTER_S));
-            return sendError(reply, 429, "too_many_requests", exportQueueMessage[err.reason]);
-          } finally {
-            reply.raw.removeListener("close", onWaitClose);
-          }
-        }
-
-        const bundleZipPath = join(tmpDir, `${randomUUID()}.bundle.zip`);
-        const outputPath = join(tmpDir, `${randomUUID()}.${pluginFmt}`);
+        // Watch client disconnect from the start so an abort during IR assembly does not launch a conversion.
         const ac = new AbortController();
         const onClientClose = () => ac.abort();
         reply.raw.once("close", onClientClose);
+        let ticket: ExportTicket | null = null;
+        const bundleZipPath = join(tmpDir, `${randomUUID()}.bundle.zip`);
+        const outputPath = join(tmpDir, `${randomUUID()}.${pluginFmt}`);
 
         try {
+          let ir: ExportDocumentIr;
+          let diskPaths: Map<string, string>;
+          try {
+            ({ ir, diskPaths } = await buildNoteExportIr({ db: deps.db, collab, uploadsDir: deps.uploadsDir }, editing, id, note.title, userId));
+          } catch (err) {
+            const sent = sendDocReadError(reply, err);
+            if (sent) return sent;
+            throw err;
+          }
+
+          if (ac.signal.aborted) {
+            reply.hijack();
+            return reply;
+          }
+
+          // Word and PDF only embed drawn images; videos, audio and file attachments only print their names.
+          const drawnImageIds = new Set(collectExportIrImageUploadIds(ir.blocks));
+          const packedAssets = ir.assets.filter(a => drawnImageIds.has(a.id.toLowerCase()) && a.mime.toLowerCase().startsWith("image/"));
+
+          const sidecar = exporter.snapshot().sidecar;
+          const bodyCap = Math.min(maxZipBytes, sidecar?.maxBodyBytes ?? maxZipBytes);
+          const assetCap = sidecar?.maxAssets ?? 200;
+          if (packedAssets.length > assetCap) {
+            return sendError(reply, 413, "export_too_large", "This note has too many images to export at once.");
+          }
+          let totalAssetBytes = 0;
+          for (const a of packedAssets) {
+            totalAssetBytes += a.size;
+            if (totalAssetBytes > bodyCap) {
+              return sendError(reply, 413, "export_too_large", "This note's images are too large to export in one document.");
+            }
+          }
+
+          if (deps.exportQueue) {
+            try {
+              ticket = await deps.exportQueue.acquire(userId, ac.signal);
+            } catch (err) {
+              if (!(err instanceof ExportQueueError)) throw err;
+              if (err.reason === "aborted") {
+                reply.hijack();
+                return reply;
+              }
+              reply.header("retry-after", String(EXPORT_BUSY_RETRY_AFTER_S));
+              return sendError(reply, 429, "too_many_requests", exportQueueMessage[err.reason]);
+            }
+          }
+
           await mkdir(tmpDir, { recursive: true, mode: 0o700 }).catch(() => {});
           let out: WriteStream | null = null;
           try {
             out = createWriteStream(bundleZipPath, { flags: "wx", mode: 0o600 });
             const writer = new ZipWriter(out, { signal: ac.signal });
             await writer.addBuffer("document.json", Buffer.from(JSON.stringify(ir), "utf8"));
-            for (const a of ir.assets) {
+            for (const a of packedAssets) {
               const fp = diskPaths.get(a.id.toLowerCase());
               if (fp) await writer.addFile(`assets/${a.id.toLowerCase()}`, fp);
             }
@@ -248,10 +254,16 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
             }
             throw err;
           }
+          // Free the site-wide packing slot as soon as the bundle is written; conversions are limited separately.
+          ticket?.endPacking();
 
           const zipSize = (await stat(bundleZipPath)).size;
           if (zipSize > bodyCap) {
             return sendError(reply, 413, "export_too_large", "This note is too large to export in one document.");
+          }
+          if (ac.signal.aborted) {
+            reply.hijack();
+            return reply;
           }
 
           const outcome = await exporter.exportBundle(pluginFmt, bundleZipPath, outputPath, ac.signal);
@@ -273,7 +285,6 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
           if (outcome.kind !== "ok") {
             return sendError(reply, 502, "export_failed", outcome.message);
           }
-          ticket?.endPacking();
 
           reply.hijack();
           reply.raw.writeHead(200, {

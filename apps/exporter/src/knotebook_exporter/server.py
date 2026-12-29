@@ -48,16 +48,16 @@ class ExporterConfig:
         self.secret = secret
         self.work_dir = work_dir
         self.release = release
-        self.flavor = flavor
+        self.flavor = flavor.lstrip("-") or "standard"
         self.max_body_bytes = max_body_bytes
         self.max_assets = max_assets
         self.timeout_sec = timeout_sec
         self.max_concurrency = max(1, max_concurrency)
         self.task_memory_mb = task_memory_mb
 
-        chromium = find_chromium() if flavor == "pdf" else None
+        chromium = find_chromium() if self.flavor == "pdf" else None
         chromium_ver = detect_chromium_version(chromium) if chromium else None
-        self.formats: list[str] = ["pdf", "docx", "pptx"] if chromium else ["docx", "pptx"]
+        self.formats: list[str] = ["pdf", "docx"] if chromium else ["docx"]
         self.tool = ToolInfo(
             name="knotebook-exporter",
             release=release,

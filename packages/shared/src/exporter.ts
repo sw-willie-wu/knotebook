@@ -1,4 +1,4 @@
-export const EXPORTER_FORMATS = ["pdf", "docx", "pptx"] as const;
+export const EXPORTER_FORMATS = ["pdf", "docx"] as const;
 export type ExporterFormat = (typeof EXPORTER_FORMATS)[number];
 
 export type ExporterConnection = "not_configured" | "connected" | "unreachable" | "unauthorized" | "incompatible";

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { ExporterFormat } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ChevronDown } from "@/components/ui/icons";
 import { Download } from "@/components/ui/icons-extra";
-import { toast } from "@/components/ui/toast";
+import { dismissToast, toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
 export interface NoteExportMenuItemsProps {
@@ -35,14 +35,30 @@ const BUILTIN_FORMATS: ReadonlyArray<{ format: NoteExportFormat; labelKey: strin
 const PLUGIN_FORMAT_LABELS: Record<ExporterFormat, string> = {
   pdf: "note.export.pdf",
   docx: "note.export.docx",
-  pptx: "note.export.pptx",
 };
+
+// Shared across menu open/close cycles so reopening the menu while a conversion runs still shows busy state and prevents duplicate 429s.
+let exportInFlight = false;
+const exportListeners = new Set<() => void>();
+function setExportInFlight(next: boolean): void {
+  if (exportInFlight === next) return;
+  exportInFlight = next;
+  for (const listener of exportListeners) listener();
+}
+function subscribeExportState(listener: () => void): () => void {
+  exportListeners.add(listener);
+  return () => exportListeners.delete(listener);
+}
+function getExportInFlight(): boolean {
+  return exportInFlight;
+}
 
 /** Two forms (same criterion as `NoteWidthMenuItems`): nested submenu when wide and hoverable; in-place items when narrow or touch, with Esc collapsing first. */
 export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedChange, onCloseMenu, onModeChange }: NoteExportMenuItemsProps) {
   const { t } = useTranslation();
   const wide = useWidePointer();
   const capabilities = useExportCapabilities();
+  const exporting = useSyncExternalStore(subscribeExportState, getExportInFlight, getExportInFlight);
   const prevWide = useRef(wide);
   useEffect(() => {
     if (prevWide.current === wide) return;
@@ -60,7 +76,10 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
   }, [expanded]);
 
   function startExport(format: NoteExportFormat): void {
+    if (exportInFlight) return;
     onCloseMenu();
+    setExportInFlight(true);
+    const pendingToastId = toast({ title: t("note.export.inProgress"), durationMs: 60_000 });
     void (async () => {
       try {
         const { downloadNoteExport } = await import("@/lib/note-export");
@@ -68,15 +87,19 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
       } catch (err) {
         const message = err instanceof ApiFail ? t(`errors.${err.code}`, { defaultValue: t("note.export.failed") }) : t("note.export.failed");
         toast({ title: message, variant: "destructive" });
+      } finally {
+        dismissToast(pendingToastId);
+        setExportInFlight(false);
       }
     })();
   }
 
-  const label = t("note.export.label");
+  const label = exporting ? t("note.export.inProgress") : t("note.export.label");
   const pluginFormats = capabilities.data?.formats ?? [];
   const renderItem = (format: NoteExportFormat, labelKey: string) => (
     <DropdownMenuItem
       key={format}
+      disabled={exporting}
       className={wide ? undefined : "pl-8"}
       onSelect={(event) => {
         event.preventDefault();
@@ -101,7 +124,7 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
   if (wide) {
     return (
       <DropdownMenuSub open={subOpen} onOpenChange={setSubOpen}>
-        <DropdownMenuSubTrigger ref={triggerRef}>
+        <DropdownMenuSubTrigger ref={triggerRef} disabled={exporting}>
           <Download className="mr-2 h-4 w-4" />
           {label}
         </DropdownMenuSubTrigger>
@@ -122,6 +145,7 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
     <>
       <DropdownMenuItem
         ref={triggerRef}
+        disabled={exporting}
         aria-expanded={expanded}
         onSelect={(event) => {
           event.preventDefault();
