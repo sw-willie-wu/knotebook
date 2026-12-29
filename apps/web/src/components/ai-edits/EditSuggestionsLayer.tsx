@@ -32,11 +32,14 @@ export function EditSuggestionsLayer({ noteId, suggestions: listed, barSlot, scr
   const queryClient = useQueryClient();
   const userId = useChatHolder().userId ?? "";
   const phone = useIsPhone();
-  const suggestions = useStableSuggestions(listed);
+  /** Being applied from here, without an outcome so far. */
+  const [awaited, setAwaited] = useState<ReadonlySet<string>>(new Set());
+  const suggestions = useStableSuggestions(listed, awaited);
   const intact = useIntactPlaces(
     editor,
     suggestions,
     useCallback(() => void queryClient.invalidateQueries({ queryKey: editKeys.list(noteId, userId) }), [queryClient, noteId, userId]),
+    awaited,
   );
 
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
@@ -91,17 +94,20 @@ export function EditSuggestionsLayer({ noteId, suggestions: listed, barSlot, scr
   const act = useCallback(
     async (action: Exclude<EditAction, "revert">, ids: string[]) => {
       setBusy((prev) => new Set([...prev, ...ids]));
+      if (action === "apply") setAwaited((prev) => new Set([...prev, ...ids]));
+      const settle = (done: string[]) => setAwaited((prev) => new Set([...prev].filter((id) => !done.includes(id))));
       const focused = document.activeElement;
       const hadFocus = barSlot?.contains(focused) === true || ids.some((id) => hosts.current.get(id)?.contains(focused));
       let results: EditActionResult[] = [];
       try {
-        results = await mutateAsync({ action, ids });
+        results = await mutateAsync({ action, ids, onReread: settle });
       } catch (err) {
         toast({ title: errorText(err, action), variant: "destructive" });
       }
       // A place that is gone or decided elsewhere has nothing left to drop.
       const failed = results.filter((r) => !r.ok && (action === "apply" || (r.code !== "not_found" && r.code !== "already_decided"))).length;
       if (failed > 0) toast({ title: action === "apply" ? t("editSuggestions.partial", { count: failed }) : t("errors.fallback"), variant: "destructive" });
+      settle(ids);
       setBusy((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
       if (hadFocus) restoreFocus();
     },
