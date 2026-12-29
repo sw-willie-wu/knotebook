@@ -27,7 +27,6 @@ function fakeDb(access: Access[]) {
 const place = (id: string): PlannedEdit => ({ target: { kind: "rewrite", ids: [id], fps: ["f"] }, blocks: [], leftOut: 0 });
 const places = (n: number) => Array.from({ length: n }, (_, i) => place(`b${i}`));
 const ok = (edits = places(1), unsplit = edits, leftOut = 0): EditPlanResult => ({ ok: true, edits, unsplit, leftOut });
-const losing = (...lost: Array<[index: number, ...paragraphs: string[]]>): EditPlanResult => ({ ok: true, edits: places(1), unsplit: places(1), leftOut: 0, lost: lost.map(([index, ...paragraphs]) => ({ index, paragraphs })) });
 const refusedPlan = (...problems: NoteEditProblem[]): EditPlanResult => ({ ok: false, code: "refused", problems });
 const warn = vi.fn();
 afterEach(() => warn.mockClear());
@@ -42,7 +41,7 @@ function setup(reply: Reply = ok(), over: Partial<EditNotesToolOpts> & { access?
   const refusal = async (edits: unknown, remaining?: number) => {
     const r = await prepare(edits, remaining);
     if (r.kind !== "refused") throw new Error("accepted");
-    return { raw: r.content, ...(JSON.parse(r.content) as { code: string; message: string; problems?: Array<Record<string, unknown>>; sections?: Array<{ note_id: string; section_id: string; markdown: string; note?: string }>; lost?: Array<{ edit: number; note_id: string; section_id: string; paragraphs: string[] }>; not_shown?: number }) };
+    return { raw: r.content, ...(JSON.parse(r.content) as { code: string; message: string; problems?: Array<Record<string, unknown>>; sections?: Array<{ note_id: string; section_id: string; markdown: string; note?: string }> }) };
   };
   return { tool, plan, readFingerprints, prepare, refusal };
 }
@@ -342,70 +341,6 @@ describe("replacing a whole section", () => {
     expect(r.sections!.map(s => [s.section_id, s.note !== undefined])).toEqual([["s2", false], ["s1", true]]);
     expect(r.raw.length).toBeLessThanOrEqual(4_000);
     expect([readFingerprints.get(A, "s1"), readFingerprints.get(A, "s2")]).toEqual([undefined, "short-fp"]);
-  });
-});
-
-describe("a replaced section that loses paragraphs", () => {
-  const MESSAGE =
-    'Nothing was proposed. These `replace_section` edits would remove whole paragraphs: `lost` has the beginning of each. If the user asked to change only part of a section, or their message is about the text you last changed ("make it shorter"), call edit_notes again and use `replace_text` for only that text, so that the rest of the section stays. If the user did ask for these paragraphs to go, or for the whole section to be rewritten or summed up, send the same edits again: they will be accepted. Either way, send all the edits of this call.';
-
-  it("is sent back once with what would go, and taken when it is sent again, also in slightly other words", async () => {
-    const { refusal, prepare } = setup(losing([1, "Second.", "Third."]));
-    const { raw: _raw, ...r } = await refusal([add("x"), whole("New")]);
-    expect(r).toEqual({ code: "paragraphs_lost", message: MESSAGE, lost: [{ edit: 2, note_id: A, section_id: "s1", paragraphs: ["Second.", "Third."] }] });
-    expect((await prepare([whole("New!")])).kind).toBe("refused");
-    expect((await prepare([add("x"), whole("New!")])).kind).toBe("ok");
-  });
-
-  it("asks again only about paragraphs it hasn't named, and about each section by itself", async () => {
-    let result = losing([0, "Second."]);
-    const { refusal, prepare } = setup(() => result);
-    await refusal([whole("New")]);
-    result = losing([0, "Second.", "Third."]);
-    expect((await refusal([whole("New")])).lost![0]!.paragraphs).toEqual(["Third."]);
-    expect((await prepare([whole("New")])).kind).toBe("ok");
-    expect((await refusal([whole("New", "s2")])).lost![0]).toMatchObject({ section_id: "s2", paragraphs: ["Second.", "Third."] });
-    expect((await refusal([whole("New", "s1", B)])).lost![0]!.note_id).toBe(B);
-  });
-
-  it("a new question starts afresh", async () => {
-    for (let i = 0; i < 2; i++) expect((await setup(losing([0, "Second."])).prepare([whole("New")])).kind).toBe("refused");
-  });
-
-  it("isn't told together with edits that don't fit, and doesn't use up their corrections", async () => {
-    let bad = false;
-    const { refusal, prepare } = setup((_e, id) => (bad && id === B ? refusedPlan({ index: 0, code: "not_found", current: "Text", fingerprint: "fp" }) : id === A ? losing([0, "Second."]) : ok()));
-    bad = true;
-    expect(await refusal([whole("New"), replace("a", "b", { note: B })])).toMatchObject({ code: "edits_refused", problems: [{ edit: 2 }] });
-    bad = false;
-    expect((await refusal([whole("New"), replace("a", "b", { note: B })])).code).toBe("paragraphs_lost");
-    bad = true;
-    expect((await refusal([whole("New"), replace("a", "b", { note: B })])).message).toContain("Correct the edits");
-    bad = false;
-    expect((await prepare([whole("New"), replace("a", "b", { note: B })])).kind).toBe("ok");
-  });
-
-  it("is taken in the last step, where sending it back would lose the answer", async () => {
-    const { tool } = setup(losing([0, "Second."]));
-    expect((await tool.prepare({ edits: [whole("New")] }, new AbortController().signal, 50_000, true)).kind).toBe("ok");
-  });
-
-  it("quotes six paragraphs, each cut short, and says how many more there are", async () => {
-    const { refusal, prepare } = setup(losing([0, "字".repeat(500), "b", "c", "d"], [1, "e", "f", "g", "h"]));
-    const edits = [whole("New"), whole("New", "s2")];
-    const r = await refusal(edits);
-    expect(r.lost!.map(l => [l.edit, l.paragraphs])).toEqual([[1, [`${"字".repeat(120)}…`, "b", "c", "d"]], [2, ["e", "f"]]]);
-    expect(r.not_shown).toBe(2);
-    expect((await prepare(edits)).kind).toBe("ok");
-  });
-
-  it("quotes only what fits into what is left to send", async () => {
-    const all = losing([0, "a".repeat(120), "b".repeat(120)]);
-    const some = await setup(all).refusal([whole("New")], MESSAGE.length + 350);
-    expect(some.raw.length).toBeLessThanOrEqual(MESSAGE.length + 350);
-    expect([some.lost![0]!.paragraphs.length, some.not_shown]).toEqual([1, 1]);
-    const none = await setup(all).refusal([whole("New")], 0);
-    expect([none.lost, none.not_shown]).toEqual([undefined, 2]);
   });
 });
 

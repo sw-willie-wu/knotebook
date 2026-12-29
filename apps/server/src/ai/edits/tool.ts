@@ -28,9 +28,6 @@ const EDITS_PER_CALL_MAX = 100;
 const CORRECTIONS_MAX = 2;
 /** Less of a section than this isn't worth sending. */
 const SECTION_TEXT_MIN = 200;
-/** How many paragraphs a refusal quotes, of all edits together, and how much of each, as written in JSON. */
-const LOST_SHOWN_MAX = 6;
-const LOST_EXCERPT_MAX = 120;
 
 /** `groupId`: the note's group. Reads the note as it is now and changes nothing. May throw ParserBusyError or NoteGoneError, and throws once `signal` is aborted before the work begins. */
 export type EditPlanner = (noteId: string, edits: NoteEditRequest[], groupId: string | null, signal: AbortSignal) => Promise<EditPlanResult>;
@@ -82,8 +79,6 @@ const VIEWER = "The user can read this note but not change it, so its edits can'
 const NOT_EDITABLE = "This note's formatting can't be changed from a conversation, so its edits can't be made. Trying again won't help: tell the user that they have to change this note themselves.";
 const ONLY_OUTSIDE_MEDIA = "Nothing was left of these edits: they only put in images or media from other sites, which notes don't take from a conversation, so they can't be made.";
 const NO_CHANGE = "These edits leave the note exactly as it is, so there is nothing to change: it already says this, or all they put in were links to notes that can't be linked from it.";
-const PARAGRAPHS_LOST =
-  "These `replace_section` edits would remove whole paragraphs: `lost` has the beginning of each. If the user asked to change only part of a section, or their message is about the text you last changed (\"make it shorter\"), call edit_notes again and use `replace_text` for only that text, so that the rest of the section stays. If the user did ask for these paragraphs to go, or for the whole section to be rewritten or summed up, send the same edits again: they will be accepted. Either way, send all the edits of this call.";
 const tooManyNotes = (n: number, max: number) => `These edits are for ${n} notes; at most ${max} fit in one question.`;
 const tooManyPlaces = (n: number, max: number) => `These edits change ${n} places; at most ${max} fit in one question.`;
 
@@ -131,28 +126,6 @@ function invalidMessage(error: z.ZodError): string {
   return at + truncateText(storable(issue.message)).text;
 }
 
-interface LostFrom { edit: number; note_id: string; section_id: string; paragraphs: string[] }
-
-/** `lost` is left out of what is sent when nothing of it fits. */
-function lostContent(all: readonly LostFrom[], room: number): string {
-  const content = (lost: readonly LostFrom[], notShown: number) =>
-    JSON.stringify({ code: "paragraphs_lost", message: `${NOTHING_PROPOSED} ${PARAGRAPHS_LOST}`, ...(lost.length > 0 ? { lost } : {}), ...(notShown > 0 ? { not_shown: notShown } : {}) });
-  const flat = all.flatMap(({ paragraphs, ...from }) => paragraphs.map(text => ({ from, text })));
-  for (let n = Math.min(flat.length, LOST_SHOWN_MAX); n > 0; n--) {
-    const lost: LostFrom[] = [];
-    for (const { from, text } of flat.slice(0, n)) {
-      const { text: start, truncated } = truncateText(text, LOST_EXCERPT_MAX);
-      const last = lost.at(-1);
-      const of = last?.edit === from.edit ? last : { ...from, paragraphs: [] };
-      if (of !== last) lost.push(of);
-      of.paragraphs.push(truncated ? `${start}…` : start);
-    }
-    const shown = content(lost, flat.length - n);
-    if (shown.length <= room) return shown;
-  }
-  return content([], flat.length);
-}
-
 type SentSection = { note_id: string; section_id: string; markdown: string; note?: string };
 
 /** Each section once: whole ones first, then the beginning of the first that didn't fit. `whole` lists those sent whole. */
@@ -196,11 +169,10 @@ export interface EditNotesToolOpts {
   plan: EditPlanner;
 }
 
-/** Only plans the changes; nothing is written. Made anew for every question, because it counts the refusals of one and keeps what they said would be lost. */
+/** Only plans the changes; nothing is written. Made anew for every question, because it counts the refusals of one. */
 export function editNotesTool(o: EditNotesToolOpts): ChatEndingTool {
   const { ctx } = o;
   let refusals = 0;
-  const toldLost = new Set<string>();
   const nextStage = (): Stage => (++refusals <= CORRECTIONS_MAX ? "correct" : "leave_out");
   const refused = (code: string, message: string, correct: string, otherwise = LEAVE_OUT) => ({
     kind: "refused" as const,
@@ -222,20 +194,6 @@ export function editNotesTool(o: EditNotesToolOpts): ChatEndingTool {
     const { sent, whole } = sectionsToSend(found, remainingChars - content([{ note_id: "", section_id: "", markdown: "" }]).length);
     for (const f of whole) if (f.fingerprint !== undefined) o.readFingerprints.set(f.note_id, f.section_id!, f.fingerprint);
     return { kind: "refused" as const, content: content(sent) };
-  }
-
-  /** Each paragraph is asked about once. By paragraph and not by call, because models seldom send the same text twice. */
-  function newlyLost(plans: readonly { noteId: string; result: Extract<EditPlanResult, { ok: true }> }[], byNote: ReadonlyMap<string, readonly { at: number; edit: EditArgs }[]>): LostFrom[] {
-    return plans.flatMap(({ noteId, result }) =>
-      (result.lost ?? []).flatMap(({ index, paragraphs }): LostFrom[] => {
-        const { at, edit } = byNote.get(noteId)![index]!;
-        const untold = paragraphs.filter(p => {
-          const key = JSON.stringify([noteId, edit.section_id, p]);
-          return !toldLost.has(key) && toldLost.add(key);
-        });
-        return untold.length > 0 ? [{ edit: at, note_id: noteId, section_id: edit.section_id, paragraphs: untold }] : [];
-      }),
-    );
   }
 
   async function accessTo(noteId: string): Promise<{ code: string; message: string } | { groupId: string | null }> {
@@ -278,7 +236,7 @@ export function editNotesTool(o: EditNotesToolOpts): ChatEndingTool {
 
   return {
     def: { name: EDIT_NOTES_TOOL_NAME, description: description(o.maxNotes, o.maxPlaces), parameters: parameters() },
-    async prepare(args, signal, remainingChars, lastChance) {
+    async prepare(args, signal, remainingChars) {
       const parsed = inputSchema.safeParse(withEditsNamed(args));
       if (!parsed.success) return refused("invalid_arguments", invalidMessage(parsed.error), CORRECT_ARGUMENTS);
       const text = (s: string) => storable(s).replace(/\r\n?/g, "\n");
@@ -329,9 +287,6 @@ export function editNotesTool(o: EditNotesToolOpts): ChatEndingTool {
         const count = (of: "edits" | "unsplit") => plans.reduce((n, p) => n + p.result[of].length, 0);
         const use = count("edits") <= o.maxPlaces ? "edits" : "unsplit";
         if (count(use) > o.maxPlaces) return refused("too_many_changes", tooManyPlaces(count(use), o.maxPlaces), SEND_LESS);
-        // Not counted as a refusal: there is nothing to correct when the user did ask for it. With no step or time left it could throw the whole answer away.
-        const lost = lastChance ? [] : newlyLost(plans, byNote);
-        if (lost.length > 0) return { kind: "refused", content: lostContent(lost, remainingChars) };
         const notes = plans.map(({ noteId, result }): PlannedNoteEdits => ({ noteId, edits: result[use], leftOut: result.leftOut }));
         return { kind: "ok", ending: { kind: "edits", notes } };
       } catch (err) {

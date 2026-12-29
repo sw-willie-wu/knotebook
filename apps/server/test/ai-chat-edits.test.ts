@@ -218,30 +218,6 @@ describe("asking first", () => {
   });
 });
 
-describe("a replaced section that would lose paragraphs", () => {
-  const WATER = "Water the seedlings every morning.";
-  const FENCE = "Repair the northern fence before winter.";
-  const NOTE: Blk[] = [HEADING, { id: "p1", text: WATER }, { id: "p2", text: FENCE }];
-  const SHORTER = "Water seedlings every morning.";
-
-  it.each([
-    ["changes only the sentence after all", (id: string) => swap(id, WATER, SHORTER), ["Plan", SHORTER, FENCE]],
-    ["sends the same again", (id: string): Edit => ({ note_id: id, section_id: SECTION, action: "replace_section", markdown: `## Plan\n\n${SHORTER}` }), ["Plan", SHORTER]],
-  ])("is sent back before anything is written; then the model %s", async (_what, then, after) => {
-    const s = await scene();
-    const noteId = await s.note(TITLE, { ownerId: s.alice.id }, NOTE);
-    let told = "";
-    s.setModel((b, res, step) => {
-      if (step === 3) told = lastOf(b);
-      writeSse(res, step === 1 ? callReply("read_note_section", { note_id: noteId, section_ids: [SECTION] }) : callReply("edit_notes", { edits: [step === 2 ? { note_id: noteId, section_id: SECTION, action: "replace_section", markdown: `## Plan\n\n${SHORTER}` } : then(noteId)] }));
-    });
-    const { end } = await s.once("auto");
-    expect(JSON.parse(told)).toMatchObject({ code: "paragraphs_lost", lost: [{ edit: 1, note_id: noteId, section_id: SECTION, paragraphs: [FENCE] }] });
-    expect(end.status).toBe("complete");
-    expect(await s.texts(noteId)).toEqual(after);
-  });
-});
-
 describe("an answer without text", () => {
   const JUNE = { id: "h2bbbbbbbb", type: "heading", level: 2, text: "June" } satisfies Blk;
   const NOTE: Blk[] = [{ id: "p0", text: "Opening words." }, HEADING, { id: "p1", text: "Alpha text." }, JUNE, { id: "p2", text: "Beta text." }];

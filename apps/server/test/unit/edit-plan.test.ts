@@ -377,30 +377,6 @@ describe("editPlan: text put around, inside and out of blocks", () => {
   });
 });
 
-describe("editPlan: paragraphs a replaced section would lose", () => {
-  const [ROWS, WATER, TOOLS] = ["Tomatoes grow along the southern fence.", "Water every morning before breakfast.", "Return borrowed shovels to the shed."];
-  const NOTE = [H("May"), P(ROWS), P(WATER), H("June"), P(TOOLS)];
-  const lostBy = async (...asks: Ask[]) => {
-    const doc = await docWith(rt, NOTE);
-    return done(await planOf(doc, asks.map(a => ({ ...a, fingerprint: sectionOf(doc, a.in).fingerprint })))).lost;
-  };
-  const may = (markdown: string): Ask => ({ in: "May", action: "replace_section", markdown });
-
-  it("are told with the edit, and the plan is made all the same", async () => {
-    expect(await lostBy({ in: "June", action: "add", markdown: "New." }, may(`# May\n\n${ROWS}`))).toEqual([{ index: 1, paragraphs: [WATER] }]);
-  });
-
-  it("not when nothing is lost, the section is deleted, or another edit of the note puts them elsewhere", async () => {
-    expect(await lostBy(may(`# May\n\n${ROWS}\n\nWater every evening.`))).toBeUndefined();
-    expect(await lostBy(may(" \n"))).toBeUndefined();
-    expect(await lostBy(may(`# May\n\n${ROWS}`), { in: "June", action: "add", markdown: WATER })).toBeUndefined();
-  });
-
-  it("not for the other actions", async () => {
-    expect(await lostBy({ in: "May", action: "replace_text", find: WATER, markdown: "" })).toBeUndefined();
-  });
-});
-
 describe("editPlan: finding the text", () => {
   it("a line break at either end of it is the end of a line", async () => {
     const note = [H("One"), P("category"), P("cat"), P("bobcat")];

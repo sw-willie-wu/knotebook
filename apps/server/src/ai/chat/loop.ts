@@ -34,11 +34,8 @@ export type ChatEnding = { kind: "note"; note: ProposedNote } | { kind: "edits";
 /** A tool whose accepted call ends the question. It isn't a read and takes none of the calls, but what a refusal sends back counts toward the characters. */
 export interface ChatEndingTool {
   def: ChatToolDef;
-  /**
-   * `remainingChars`: how much the question can still send to the model, never negative. A refusal's first words may go over it; text from notes must not.
-   * `lastChance`: there is no other step, or maybe no time for one, so a refusal can end the question without the call.
-   */
-  prepare(args: unknown, signal: AbortSignal, remainingChars: number, lastChance?: boolean): Promise<{ kind: "ok"; ending: ChatEnding } | { kind: "refused"; content: string }>;
+  /** `remainingChars`: how much the question can still send to the model, never negative. A refusal's first words may go over it; text from notes must not. */
+  prepare(args: unknown, signal: AbortSignal, remainingChars: number): Promise<{ kind: "ok"; ending: ChatEnding } | { kind: "refused"; content: string }>;
 }
 export interface ChatLoopInput {
   upstream: { baseUrl: string; apiKey?: string; model: string; hasStoredKey: boolean };
@@ -115,7 +112,6 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   const onClient = (): void => stop("aborted");
   if (input.signal.aborted) onClient();
   else input.signal.addEventListener("abort", onClient, { once: true });
-  const startedAt = performance.now();
   const deadline = setTimeout(() => stop("time_limit"), limits.timeoutMs);
   let idle: NodeJS.Timeout | undefined;
   const kick = (): void => {
@@ -133,8 +129,6 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   let toolChars = input.preloadedToolChars;
   let calls = 0;
   let steps = 0;
-  // Writing a call again can take as long as everything before it did.
-  const lastChance = (): boolean => steps >= limits.maxSteps || performance.now() - startedAt > limits.timeoutMs / 2;
   let closingAfter: "budget" | "empty" | null = null;
   let resendUsed = false;
   let stepText = "";
@@ -260,7 +254,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
           let content = refusalContent("invalid_arguments", INVALID_JSON_MESSAGE);
           if (args !== null) {
             activity("preparing");
-            const prepared = await ender.prepare(args.value, abort.signal, Math.max(0, limits.toolResultChars - toolChars), lastChance());
+            const prepared = await ender.prepare(args.value, abort.signal, Math.max(0, limits.toolResultChars - toolChars));
             if (stopCode !== null) break;
             if (prepared.kind === "ok") return done("complete", undefined, out.text.trim() === "" ? "" : out.text, { ending: prepared.ending });
             content = prepared.content;
