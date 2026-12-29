@@ -246,6 +246,16 @@ describe("history sent with a follow-up", () => {
       expect(answerOf(turn, lines.length)).toBeUndefined();
     });
 
+    it("the details of the changes stand in the line, and go before the line does", () => {
+      const bare = '[You proposed 1 change to "Plan": 1 waiting]';
+      const full = '[You proposed 1 change to "Plan": 1 waiting. DETAILS]';
+      const turn = withEdits("a".repeat(100), { pending: 1, details: " DETAILS" });
+      expect(answerOf(turn)).toBe(`${"a".repeat(100)}\n\n${full}`);
+      expect(answerOf(turn, 1 + full.length)).toBe(full);
+      expect(answerOf(turn, full.length)).toBe(`${"a".repeat(full.length - 1 - bare.length - 2)}\n\n${bare}`);
+      expect(answerOf(turn, bare.length)).toBeUndefined();
+    });
+
     it("an empty list changes nothing", () => {
       expect(answerOf(withEdits("Text"))).toBe("Text");
     });
@@ -281,6 +291,16 @@ describe("history with the earlier conversation condensed", () => {
     const turns = numbered(u("u1"), a("a1"), u("u2"), a("", { edits: edits({ applied: 1 }), editsUntold: true }), u("u3"), a(""));
     expect(condensableTurns(turns, null).map(t => t.seq)).toEqual([1, 2]);
     expect(JSON.stringify([build(turns), build(turns, { summary: upTo(4) })])).not.toContain("You proposed");
+  });
+
+  it("tells of condensed changes without their details, which would take the room of the latest answer", () => {
+    const edits = [{ title: "Plan", pending: 1, applied: 0, dropped: 0, reverted: 0, details: " DETAILS" }];
+    const turns: SeqTurn[] = [{ seq: 1, role: "user", text: "q1" }, { seq: 2, role: "assistant", text: "", edits }, { seq: 3, role: "user", text: "q2" }, { seq: 4, role: "assistant", text: "a2" }];
+    const summary: StoredSummary = { fromSeq: 1, throughSeq: 2, text: "Earlier.", atSeq: 2 };
+    const sent = JSON.stringify(buildCondensedHistory(turns, { max: 1_000_000, measure: s => s.length, summary }).messages);
+    expect(sent).toContain("You proposed 1 change");
+    expect(sent).not.toContain("DETAILS");
+    expect(JSON.stringify(buildCondensedHistory(turns, { max: 1_000_000, measure: s => s.length, summary: null }).messages)).toContain("DETAILS");
   });
 
   it("puts the summary in front of the first message sent, as part of it", () => {

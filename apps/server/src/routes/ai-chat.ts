@@ -60,6 +60,7 @@ import { noteEditPlanner, planChatEdits } from "../ai/edits/plan.js";
 import { applySuggestions, type ApplyingEdits } from "../ai/edits/service.js";
 import { EDIT_NOTES_MAX, EDIT_PLACES_MAX, editNotesTool } from "../ai/edits/tool.js";
 import type { NoteSuggestions } from "../ai/edits/types.js";
+import { withEditDetails } from "../ai/edits/told.js";
 import { loadChatEdits } from "../ai/edits/view.js";
 import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
 import { sendError } from "../http/errors.js";
@@ -314,7 +315,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         try {
           send(AI_CHAT_SSE_EVENTS.conversation, { id: conversationId, title: conversation.title ?? title, userMessageId });
 
-          const turns = await loadTurns(deps.db, userId, conversationId, { applying: deps.applyingEdits, except: userMessageId, tellEdits: showsEdits });
+          const loaded = await loadTurns(deps.db, userId, conversationId, { applying: deps.applyingEdits, except: userMessageId, tellEdits: showsEdits });
 
           // Built per question from the session: never cached across questions or people.
           const ctx = buildMcpToolCtx(app, deps.mcp, deps.publicOrigin, { log: request.log, userId, userHandle: user.handle, tokenId: null, authKind: "session", tokenScope: null });
@@ -327,6 +328,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           // Taken from the same rows as the list the model gets, and fixed until the answer ends.
           const listed = chatScopeOf(refs);
           const scope = limited ? listed : null;
+          const turns = showsEdits ? await withEditDetails(ctx, loaded, scope) : loaded;
           const kinds = listedKinds(listed, hasExtractor);
           withoutReferences = scope !== null && chatToolNames({ hasExtractor, scope }).length === 0;
           const stringScope = scope === null ? "all" : withoutReferences ? "nothing" : "limited";

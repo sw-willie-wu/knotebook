@@ -48,7 +48,7 @@ export interface NoteEditRequest {
 export interface NoteEditProblem {
   /** Null: found when parsing the whole note, so it can't be told which edit caused it. */
   index: number | null;
-  code: "section_not_found" | "not_found" | "ambiguous" | "changed" | "overlap" | PlanSyncError;
+  code: "section_not_found" | "not_found" | "ambiguous" | "changed" | "overlap" | "table_rows_only" | PlanSyncError;
   /** The section's text now, not shortened. */
   current?: string;
   fingerprint?: string;
@@ -159,6 +159,7 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
 const HEADING = /^\s*#{1,6}\s/;
 const DIVIDER = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_SEPARATOR = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
 const HTML_BLOCK = new RegExp(`^\\s*<(?:!--|/?${BLOCK_TAG}\\b)`, "i");
 const BLOCK_STARTS = [HEADING, DIVIDER, TABLE_ROW, HTML_BLOCK, /^\s*(?:`{3}|~{3})/];
 /** Makes the paragraph line above it a heading. */
@@ -267,6 +268,19 @@ function locateText(note: NoteText, range: LineRange, find: string): { from: num
   return { from: back(at), to: back(at + loose.length) };
 }
 
+/** Whether a line like a table row has two cells and spaces inside its outer bars, as rows are usually written; `|x| + |y|` is text. */
+function spacedRow(line: string): boolean {
+  const inside = line.trim().slice(1, -1);
+  return /^\s/.test(inside) && isBlank(inside.at(-1)!) && inside.includes("|");
+}
+
+/** Rows without the line that makes a table of them. Beside a table, any row is meant for it. */
+function onlyTableRows(note: NoteText, range: LineRange, markdown: readonly string[]): boolean {
+  const added = markdown.filter(l => !isBlank(l));
+  if (added.length === 0 || !added.every(l => TABLE_ROW.test(l)) || added.some(l => TABLE_SEPARATOR.test(l))) return false;
+  return added.every(spacedRow) || note.lines.slice(range.start, range.end).some(l => TABLE_SEPARATOR.test(l));
+}
+
 function addAfter(note: NoteText, index: number, line: number, markdown: readonly string[]): Cut {
   const text = markdown.join("\n");
   if (line === 0) return { index, from: 0, to: 0, text: `${text}\n\n` };
@@ -281,8 +295,9 @@ function lineBreaks(space: string): "\n\n" | "\n" | "" {
   return count > 1 ? "\n\n" : count === 1 ? "\n" : "";
 }
 
-function cutFor(note: NoteText, range: LineRange, index: number, edit: NoteEditRequest): Cut | null | "not_found" | "ambiguous" {
+function cutFor(note: NoteText, range: LineRange, index: number, edit: NoteEditRequest): Cut | null | "not_found" | "ambiguous" | "table_rows_only" {
   const markdown = contentLines(edit.markdown);
+  if (edit.action === "add" && onlyTableRows(note, range, markdown)) return "table_rows_only";
   if (edit.action === "add") return markdown.length === 0 ? null : addAfter(note, index, range.end, markdown);
   if (edit.action === "replace_section") {
     if (markdown.length === 0) return range.start === range.end ? null : { index, from: note.startOf(range.start), to: note.endOf(range.end - 1), text: NO_LINE };
