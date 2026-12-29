@@ -127,8 +127,8 @@ export function RunProgress({ run, condensing }: { run: ChatRun | null; condensi
   const shown = useSteady(target);
   const title = run?.activity?.title;
   const line = !running ? null : shown === "creating" && title === undefined ? "preparing" : shown;
-  // Nothing is being answered then, so the warning speaks of condensing.
-  const silent = run === null ? "chat.condense.silent" : "chat.progress.silent";
+  // A silent condensing doesn't end an answer: the server gives up condensing and answers without it.
+  const silent = run === null || run.activity?.state === "condensing" ? "chat.condense.silent" : "chat.progress.silent";
   const heardAt = run === null ? condensing?.at : run.activity?.at;
   const creating = line === "creating" && title !== undefined ? sentenceNoteTitle(title, t) : null;
   const state = line === null || line === "silent" || line === "creating" ? "" : t(line === "sending" ? "chat.input.sending" : `chat.progress.${line}`);

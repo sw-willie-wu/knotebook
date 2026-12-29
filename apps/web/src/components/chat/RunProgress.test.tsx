@@ -100,6 +100,16 @@ describe("RunProgress", () => {
     expect(line()).toBe("No response from the model for 16 s. The answer stops if this goes on.");
   });
 
+  it("silence while an answer condenses says that condensing stops, not the answer", () => {
+    const v = show({ activity: at("condensing") });
+    pass(15_000);
+    expect(line()).toBe("No response from the model for 15 s. Condensing stops if this goes on.");
+    expect(live()).toHaveTextContent("The model isn't responding. Condensing stops if this goes on.");
+    v.say("waiting");
+    pass(15_000);
+    expect(line()).toBe("No response from the model for 15 s. The answer stops if this goes on.");
+  });
+
   it("the time since the question shows from 5 s, in minutes from 60 s", () => {
     const v = show({ activity: at("thinking") });
     pass(4_000);

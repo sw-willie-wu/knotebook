@@ -426,7 +426,7 @@
         },
         "rateAiChat": {
           "label": "AI chat",
-          "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer. It can't be lower than the steps per question."
+          "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer. It can't be lower than the steps per question. Condensing earlier messages takes 1 to 3 more, so leave room above that."
         },
         "rateAiChatAutoNotes": {
           "label": "Notes chat creates on its own",
@@ -502,7 +502,7 @@
         },
         "aiChatQuestionChars": {
           "label": "Question length",
-          "description": "The most characters in one question. Longer lets people paste more text into a question, but more is sent to the model and less earlier conversation fits."
+          "description": "The most characters in one question. Longer lets people paste more text into a question, but more is sent to the model, and a long question gets earlier messages condensed sooner."
         },
         "aiChatStepTextChars": {
           "label": "Text per step",
@@ -530,11 +530,11 @@
         },
         "aiChatListChars": {
           "label": "Characters per list",
-          "description": "The most characters of one search, note list, outline, reference list or multi-section read; the model is told how to read the rest. More lists more at once but uses up the characters read per question faster, and any amount above the characters read per question has no effect."
+          "description": "The most characters of one search, note list, outline, reference list or multi-section read; the model is told how to read the rest. More lists more at once but uses up the room for reading faster, and one result never gets more than the question has left."
         },
         "aiChatReferencesListChars": {
           "label": "Characters of the reference list",
-          "description": "The most characters of the reference list the model gets at the start of each question (about 47 notes by default). More lists more but takes more of the characters read per question before any reading starts, and any amount above the characters read per question minus 8,000 has no effect; less lists fewer, and the model is told how many were left out."
+          "description": "The most characters of the reference list the model gets at the start of each question (about 47 notes by default). More lists more but takes more of the room for reading before any reading starts; less lists fewer, and the model is told how many were left out. With no context size set, any amount above the characters read per question minus 8,000 has no effect; with one, the context can cap it too."
         },
         "aiChatSearchLimit": {
           "label": "Notes per search",
