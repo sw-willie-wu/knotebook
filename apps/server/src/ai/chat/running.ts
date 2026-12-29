@@ -1,7 +1,7 @@
 import { SITE_LIMITS } from "@knotebook/shared";
 import type { CollabHooks } from "../../collab/hooks.js";
 import { errorSummaryFields } from "../../lib/redact-db-error.js";
-import { CONDENSE_TIMEOUT_MS } from "./limits.js";
+import { condenseTimeoutMs } from "./limits.js";
 
 export type ChatTake = { kind: "ok"; release(): void } | { kind: "busy" } | { kind: "limit"; answering: string[] };
 
@@ -20,9 +20,9 @@ export interface RunningChatQuestions {
 type Entry = { sessionId: string; stop: () => void };
 type Taken = Entry & { takenAt: number };
 
-// A question ends by its time limit, at most aiChatTimeoutMs.max, once a tool call still running at the deadline returns; condensing before the first request is outside it. The margin covers that call and storing the question before and the answer after.
+// A question ends by its time limit, at most aiChatTimeoutMs.max, once a tool call still running at the deadline returns; condensing, at most once in a question, is outside it. The margin covers that call and storing the question before and the answer after.
 // An entry older than this missed its release, and would otherwise hold its conversation and a place under the limit until a restart.
-const HELD_TOO_LONG_MS = SITE_LIMITS.aiChatTimeoutMs.max + CONDENSE_TIMEOUT_MS + 60_000;
+const HELD_TOO_LONG_MS = SITE_LIMITS.aiChatTimeoutMs.max + condenseTimeoutMs(SITE_LIMITS.aiChatTimeoutMs.max) + 60_000;
 
 export function createRunningChatQuestions(log: { error(obj: object, msg: string): void }): RunningChatQuestions {
   const byUser = new Map<string, Map<string, Taken>>();

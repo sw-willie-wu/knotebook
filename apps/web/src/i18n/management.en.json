@@ -533,7 +533,7 @@
         },
         "aiChatTimeoutMs": {
           "label": "Time per question",
-          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer suits slow models and long answers, but the question holds its connection, the model service and one of the person's places for answering for longer; shorter leaves questions that read a lot without an answer."
+          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer suits slow models and long answers, but the question holds its connection, the model service and one of the person's places for answering for longer; shorter leaves questions that read a lot without an answer. Condensing the earlier conversation isn't counted: it can add as long again, or two minutes where this is shorter."
         },
         "aiChatIdleMs": {
           "label": "Idle limit per step",

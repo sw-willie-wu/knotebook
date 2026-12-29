@@ -161,6 +161,28 @@ describe("when condensing fails", () => {
     expect(await s.summaries()).toMatchObject([{ fromSeq: 1, usage: null }]);
   });
 
+  it("after two failures in a row it is tried again only after five questions, or once it has been done by hand", async () => {
+    const s = await scene();
+    const room = await s.charsTo80();
+    const id = await s.conversation([20_000, 20_000, room - 40_000]);
+    s.models((_b, res) => fail(res));
+    const tries = async (questions: number) => {
+      const out: boolean[] = [];
+      for (let i = 0; i < questions; i++) out.push(kinds((await s.ask(id)).requests).includes("summary"));
+      return out;
+    };
+    expect(await tries(9)).toEqual([true, false, true, false, false, false, false, false, true]);
+    s.models(s.summarizes);
+    expect((await s.call(s.alice, "POST", `/api/ai/chat/conversations/${id}/condense`)).body).toContain('"ok":true');
+    await s.db.insert(aiMessages).values([
+      { conversationId: id, seq: 101, role: "user", text: "more", status: "complete" },
+      { conversationId: id, seq: 102, role: "assistant", text: "x".repeat(30_000), status: "complete" },
+      { conversationId: id, seq: 103, role: "user", text: "more", status: "complete" },
+      { conversationId: id, seq: 104, role: "assistant", text: "x".repeat(20_000), status: "complete" },
+    ]);
+    expect(await tries(1)).toEqual([true]);
+  });
+
   it("the person's allowance is used up: the question is still answered", async () => {
     const s = await scene({ rateLimit: 2 });
     const room = await s.charsTo80();
@@ -220,13 +242,32 @@ describe("time", () => {
     await until("the conversation to be free", async () => (await s.ask(id).catch(() => null))?.end.status === "complete");
   });
 
+  const answerWithin = (s: Awaited<ReturnType<typeof scene>>, ms: number) => {
+    const { siteLimits } = s.ctx;
+    const get = siteLimits.get.bind(siteLimits);
+    vi.spyOn(siteLimits, "get").mockImplementation(((key: Parameters<typeof get>[0]) => (key === "aiChatTimeoutMs" ? ms : get(key))) as typeof get);
+  };
+
+  it("condensing between two requests takes nothing from the time to answer", async () => {
+    const s = await scene();
+    const room = await s.charsTo80();
+    const note = await seedIndexedNote(s.db, { ownerId: s.alice.id }, "Orchard", [{ id: "p0", text: "y".repeat(3_900) }]);
+    const id = await s.conversation([20_000, room - TWO_QUESTIONS - 20_000 - 2_000]);
+    answerWithin(s, 2_500);
+    s.models(
+      (_b, res) => void setTimeout(() => writeSse(res, textReply(SUMMARY)), 3_500),
+      (b, res) => writeSse(res, b.messages.some(m => m.role === "tool") ? textReply("Fine.") : callReply("read_note_section", { note_id: note.id, section_ids: ["_top"] })),
+    );
+    const r = await s.ask(id);
+    expect(kinds(r.requests)).toEqual(["answer", "summary", "answer"]);
+    expect(r.end).toMatchObject({ status: "complete", usage: { summary: true } });
+  });
+
   it("condensing before the first request takes nothing from the time to answer", async () => {
     const s = await scene();
     const room = await s.charsTo80();
     const id = await s.conversation([20_000, room - 20_000]);
-    const { siteLimits } = s.ctx;
-    const get = siteLimits.get.bind(siteLimits);
-    vi.spyOn(siteLimits, "get").mockImplementation(((key: Parameters<typeof get>[0]) => (key === "aiChatTimeoutMs" ? 1_500 : get(key))) as typeof get);
+    answerWithin(s, 1_500);
     s.models((_b, res) => void setTimeout(() => writeSse(res, textReply(SUMMARY)), 2_500));
     expect((await s.ask(id)).end).toMatchObject({ status: "complete", usage: { summary: true } });
   });

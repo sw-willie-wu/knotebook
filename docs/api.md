@@ -355,7 +355,7 @@ The `note` of an answer is `{id, state, creating?, title, markdown?, group, left
 |---|---|---|
 | `complete` | — | The model answered, wrote a note or proposed changes. |
 | `stopped` | `step_limit` | The model still called another tool in a step that offered none, or only `create_note` and `edit_notes`: the last of the steps per question, or the step after the reads per question, or the room for reading, ran out. Or its note or changes were refused in the last step. |
-| `stopped` | `time_limit` | The time per question ran out. Condensing before the first step isn't counted. |
+| `stopped` | `time_limit` | The time per question ran out. Condensing isn't counted. |
 | `stopped` | `idle_timeout` | The model sent nothing for the idle limit per step. |
 | `stopped` | `answer_limit` | A step's text went past the text per step; the text up to the limit is kept. |
 | `stopped` | `upstream_length` | The model service stopped at its own length limit, in an answer or in the middle of a note, or a step that was writing an answer, and calling no tool, grew past the response size per step. |

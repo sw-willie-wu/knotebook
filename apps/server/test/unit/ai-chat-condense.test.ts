@@ -5,7 +5,7 @@ import { CONDENSE_SYSTEM } from "../../src/ai/chat/condense-strings.js";
 import { buildCondensedHistory, type SeqTurn, type StoredSummary, type StoredTurn } from "../../src/ai/chat/context.js";
 import { c, callReply, startFakeUpstream, textReply, writeSse, type FakeHandler } from "./chat-upstream-fake.js";
 
-type Input = { earlierSummary: string | null; turns: Array<{ role: string; text: string; cut?: true }> };
+type Input = { earlierSummary: string | null; earlierUserMessages: Array<{ text: string; cut?: true }>; turns: Array<{ role: string; text: string; cut?: true }> };
 
 const numbered = (...turns: StoredTurn[]): SeqTurn[] => turns.map((t, i) => ({ ...t, seq: i + 1 }));
 const u = (text: string): StoredTurn => ({ role: "user", text });
@@ -45,7 +45,7 @@ describe("condensing the earlier conversation", () => {
     const summary = { fromSeq: 1, throughSeq: 4, text: SUMMARY, atSeq: 8 };
     expect(outcome).toEqual({ kind: "ok", summary, done: true });
     expect(saved).toEqual([summary]);
-    expect(inputs).toEqual([{ earlierSummary: null, turns: [{ role: "user", text: "u1" }, { role: "assistant", text: "a1 ".repeat(50) }, { role: "user", text: "u2" }] }]);
+    expect(inputs).toEqual([{ earlierSummary: null, earlierUserMessages: [], turns: [{ role: "user", text: "u1" }, { role: "assistant", text: "a1 ".repeat(50) }, { role: "user", text: "u2" }] }]);
   });
 
   it("an earlier summary is merged, and only what follows it is sent", async () => {
@@ -160,6 +160,66 @@ describe("condensing the earlier conversation", () => {
     });
   });
 
+  describe("what the user said before", () => {
+    const words = (i: Input) => i.earlierUserMessages.map(m => m.text.replace(/\.+$/, ""));
+    const NO_LIMITS = { questionChars: 0, historyChars: 0, toolResultChars: 0 };
+    const small = chatBudget({ contextTokens: 16_384, fixedChars: 15_000, limits: NO_LIMITS });
+    const inSmall = (i: Input) => measure("token", JSON.stringify(i)) + measure("token", CONDENSE_SYSTEM);
+
+    it("goes beside the summary that covers it, without answers and notes, and not what was skipped before the summary starts", async () => {
+      const turns = numbered(
+        u("skipped"), a("answer 1"), u("The fair is on 3 May"), a("answer 2", { note: { title: "T", markdown: "note text", state: "draft", noteId: null } }), u("Unanswered"), a(""),
+        u("new"), a("answer 3"), u("last"), a("answer 4"),
+      );
+      const { inputs } = await run(turns, SUMMARY, { earlier: { fromSeq: 3, throughSeq: 6, text: "Before", atSeq: 8 } });
+      expect(inputs).toEqual([{ earlierSummary: "Before", earlierUserMessages: [{ text: "The fair is on 3 May" }, { text: "Unanswered" }], turns: [{ role: "user", text: "new" }, { role: "assistant", text: "answer 3" }] }]);
+    });
+
+    it("each later batch gets that of the batches before it", async () => {
+      const first = await run(long(7, 13_000), SUMMARY);
+      expect(first.inputs.map(words)).toEqual([[], ["q1", "q2", "q3"], ["q1", "q2", "q3", "q4", "q5", "q6"]]);
+      const skipping = await run(long(12, 30_000), SUMMARY);
+      expect(skipping.inputs.map(words)).toEqual([[], ["q10"], ["q10", "q11"]]);
+    });
+
+    it("too much for a quarter of the room: the newest go in whole, and the new messages keep the rest", async () => {
+      const said = Array.from({ length: 60 }, (_, i) => [u(`q${i + 1}`.padEnd(200, ".")), a("ok")]).flat();
+      const turns = numbered(...said, u("new"), a("字".repeat(30_000)), u("last"), a("answer"));
+      const { inputs, outcome } = await run(turns, SUMMARY, { budget: small, earlier: { fromSeq: 1, throughSeq: 120, text: "Before", atSeq: 120 } });
+      expect(outcome).toMatchObject({ kind: "ok", done: true });
+      const kept = words(inputs[0]!);
+      expect(kept.length).toBeGreaterThan(10);
+      expect(kept.length).toBeLessThan(60);
+      expect(kept).toEqual(Array.from({ length: kept.length }, (_, i) => `q${60 - kept.length + 1 + i}`));
+      expect(inputs[0]!.earlierUserMessages.some(m => m.cut)).toBe(false);
+      const [quoted, fresh] = [measure("token", JSON.stringify(inputs[0]!.earlierUserMessages)), measure("token", JSON.stringify(inputs[0]!.turns))];
+      expect(quoted).toBeLessThanOrEqual((quoted + fresh) * 0.26);
+      expect(inSmall(inputs[0]!)).toBeLessThanOrEqual(16_384 * 0.6);
+      expect(inSmall(inputs[0]!)).toBeGreaterThan(16_384 * 0.6 - 200);
+    });
+
+    it("one long pasted text is cut to its end and leaves the others whole", async () => {
+      const turns = numbered(u("The budget is 5,000"), a("ok"), u(`${"字".repeat(20_000)}THE END`), a("ok"), u("Bob brings water"), a("ok"), u("new"), a("answer"), u("last"), a("answer"));
+      const { inputs } = await run(turns, SUMMARY, { budget: small, earlier: { fromSeq: 1, throughSeq: 6, text: "Before", atSeq: 6 } });
+      const [first, pasted, last] = inputs[0]!.earlierUserMessages;
+      expect([first, last]).toEqual([{ text: "The budget is 5,000" }, { text: "Bob brings water" }]);
+      expect(pasted).toMatchObject({ cut: true, text: expect.stringMatching(/^字+THE END$/) });
+    });
+
+    it("the longest summary there can be leaves the new messages their least, and the request within its size", async () => {
+      const turns = numbered(...Array.from({ length: 30 }, () => [u("字".repeat(500)), a("ok")]).flat(), u("new"), a("字".repeat(30_000)), u("last"), a("answer"));
+      const { inputs } = await run(turns, SUMMARY, { budget: small, earlier: { fromSeq: 1, throughSeq: 60, text: "字".repeat(SUMMARY_TEXT_MAX), atSeq: 60 } });
+      expect(measure("token", JSON.stringify(inputs[0]!.turns))).toBeGreaterThan(900);
+      expect(inSmall(inputs[0]!)).toBeLessThanOrEqual(16_384 * 0.6);
+    });
+
+    it("doesn't let a summary pass that is no shorter than what it takes the place of", async () => {
+      const turns = numbered(u("w".repeat(3_000)), a("ok"), u("new"), a("x".repeat(1_500)), u("last"), a("answer"));
+      const { outcome } = await run(turns, `a\n${"b".repeat(2_000)}`, { earlier: { fromSeq: 1, throughSeq: 2, text: "Before", atSeq: 4 } });
+      expect(outcome).toEqual({ kind: "failed", reason: "not_smaller" });
+    });
+  });
+
   describe("what ends it", () => {
     const three = long(3, 30_000);
     const never = (signal: AbortSignal) => new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("closed")), { once: true }));
@@ -255,7 +315,7 @@ describe("the request to the model", () => {
     expect(messages.map(m => m.role)).toEqual(["system", "user"]);
     expect(messages[0]!.content).toBe(CONDENSE_SYSTEM);
     expect(messages[1]!.content).not.toContain("\n");
-    expect(JSON.parse(messages[1]!.content as string)).toEqual({ earlierSummary: null, turns: turns.slice(0, 2).map(({ role, text }) => ({ role, text })) });
+    expect(JSON.parse(messages[1]!.content as string)).toEqual({ earlierSummary: null, earlierUserMessages: [], turns: turns.slice(0, 2).map(({ role, text }) => ({ role, text })) });
     expect(progress).toBeGreaterThan(1);
   });
 

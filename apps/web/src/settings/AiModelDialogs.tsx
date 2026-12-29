@@ -39,14 +39,17 @@ function ContextSizeField({
   value,
   onChange,
   invalid,
+  fetched,
   stale = false,
 }: {
   id: string;
   providerId: string;
   modelId: string;
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, fetched?: boolean) => void;
   invalid: boolean;
+  /** `value` came from the server, not from the person. */
+  fetched: boolean;
   /** The number was entered for a different model ID. */
   stale?: boolean;
 }) {
@@ -60,7 +63,8 @@ function ContextSizeField({
       { providerId, modelId },
       {
         onSuccess: ({ contextTokens }) => {
-          if (contextTokens !== null && contextTokens >= CONTEXT_TOKENS.min) onChange(String(contextTokens));
+          if (contextTokens !== null && contextTokens >= CONTEXT_TOKENS.min) onChange(String(contextTokens), true);
+          else if (fetched) onChange("");
         },
       },
     );
@@ -69,7 +73,7 @@ function ContextSizeField({
   function outcome(): string | null {
     if (lookup.data === undefined) return stale ? t("settings.ai.contextSizeModelChanged") : null;
     const { contextTokens, certain } = lookup.data;
-    if (contextTokens === null) return t("settings.ai.contextSizeUnknown");
+    if (contextTokens === null) return [t("settings.ai.contextSizeUnknown"), ...(stale ? [t("settings.ai.contextSizeModelChanged")] : [])].join(" ");
     if (contextTokens < CONTEXT_TOKENS.min) return t(certain ? "settings.ai.contextSizeTooSmall" : "settings.ai.contextSizeModelTooSmall", { n: format(contextTokens), ...range });
     return t(certain ? "settings.ai.contextSizeFilled" : "settings.ai.contextSizeUncertain");
   }
@@ -128,13 +132,20 @@ function CreateModelDialog({ providerId, chat }: { providerId: string; chat: boo
   const [isDefault, setIsDefault] = useState(false);
   const [contextSize, setContextSize] = useState("");
   const [contextFor, setContextFor] = useState("");
+  const [contextFetched, setContextFetched] = useState(false);
   const [contextInvalid, setContextInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function changeContextSize(next: string): void {
+  function changeContextSize(next: string, fetched = false): void {
     setContextSize(next);
     setContextFor(modelId);
+    setContextFetched(fetched);
     setContextInvalid(false);
+  }
+
+  function changeModelId(next: string): void {
+    setModelId(next);
+    if (contextFetched) changeContextSize("");
   }
 
   function resetForm(): void {
@@ -188,7 +199,7 @@ function CreateModelDialog({ providerId, chat }: { providerId: string; chat: boo
               id={`ai-model-id-${providerId}`}
               required
               value={modelId}
-              onChange={(event) => setModelId(event.target.value)}
+              onChange={(event) => changeModelId(event.target.value)}
             />
           </div>
 
@@ -213,6 +224,7 @@ function CreateModelDialog({ providerId, chat }: { providerId: string; chat: boo
               value={contextSize}
               onChange={changeContextSize}
               invalid={contextInvalid}
+              fetched={contextFetched}
               stale={contextSize !== "" && contextFor !== "" && contextFor !== modelId}
             />
           )}
@@ -255,13 +267,20 @@ function EditModelDialog({ model, chat }: { model: AdminAiModelDto; chat: boolea
   const storedContextSize = model.contextTokens === null ? "" : String(model.contextTokens);
   const [contextSize, setContextSize] = useState(storedContextSize);
   const [contextFor, setContextFor] = useState(model.modelId);
+  const [contextFetched, setContextFetched] = useState(false);
   const [contextInvalid, setContextInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function changeContextSize(next: string): void {
+  function changeContextSize(next: string, fetched = false): void {
     setContextSize(next);
     setContextFor(modelId);
+    setContextFetched(fetched);
     setContextInvalid(false);
+  }
+
+  function changeModelId(next: string): void {
+    setModelId(next);
+    if (contextFetched) changeContextSize("");
   }
 
   function handleOpenChange(next: boolean): void {
@@ -310,7 +329,7 @@ function EditModelDialog({ model, chat }: { model: AdminAiModelDto; chat: boolea
               id={`ai-model-edit-id-${model.id}`}
               required
               value={modelId}
-              onChange={(event) => setModelId(event.target.value)}
+              onChange={(event) => changeModelId(event.target.value)}
             />
           </div>
 
@@ -335,6 +354,7 @@ function EditModelDialog({ model, chat }: { model: AdminAiModelDto; chat: boolea
               value={contextSize}
               onChange={changeContextSize}
               invalid={contextInvalid}
+              fetched={contextFetched}
               stale={contextSize !== "" && contextFor !== modelId}
             />
           )}

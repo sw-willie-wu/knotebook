@@ -21,6 +21,10 @@ export const WIDE_CHAR = String.fromCodePoint(0x5b57);
 // Only to choose where to start when not everything fits: a longer summary leaves some messages for the next time.
 const EXPECTED_SUMMARY = WIDE_CHAR.repeat(2_000);
 const INPUT_MIN = 1_000;
+// Of a request's room, at most this much repeats what the user said before, so that the new messages keep most of it.
+const EARLIER_WORDS_SHARE = 0.25;
+// When not all of that fits, so that one pasted text doesn't push out everything else the user said.
+const EARLIER_MESSAGE_SHARE = 1 / 8;
 // The length CONDENSE_SYSTEM asks for. The headings alone can make the summary of a short conversation longer than what it stands for.
 const SHORT_SUMMARY = 1_500;
 
@@ -48,23 +52,46 @@ export function chatModelText(o: { upstream: Pick<ChatLoopInput["upstream"], "ba
 interface InputTurn { role: "user" | "assistant"; text: string; cut?: true }
 interface Exchange { fromSeq: number; throughSeq: number; turns: InputTurn[]; size: number }
 
-const inputOf = (earlierSummary: string | null, turns: readonly InputTurn[]): string => JSON.stringify({ earlierSummary, turns });
-const turnSize = (unit: UsageUnit, turn: InputTurn): number => measure(unit, `${JSON.stringify(turn)},`);
+type EarlierMessage = Omit<InputTurn, "role">;
 
-/** What the turns of one request of at most `max` can take. */
-function inputRoom(budget: ChatBudget, earlierSummary: string | null, max: number): number {
-  const room = Math.min(Math.floor(budget.limit * INPUT_SHARE), max) - measure(budget.unit, CONDENSE_SYSTEM) - measure(budget.unit, inputOf(earlierSummary, []));
-  return Math.max(room, INPUT_MIN);
+const inputOf = (earlierSummary: string | null, earlierUserMessages: readonly EarlierMessage[], turns: readonly InputTurn[]): string => JSON.stringify({ earlierSummary, earlierUserMessages, turns });
+const turnSize = (unit: UsageUnit, turn: InputTurn | EarlierMessage): number => measure(unit, `${JSON.stringify(turn)},`);
+const sizeOf = (unit: UsageUnit, turns: ReadonlyArray<InputTurn | EarlierMessage>): number => turns.reduce((n, t) => n + turnSize(unit, t), 0);
+
+/** The newest ones that fit: they hold the decisions that count now, and what the oldest said has been through the most summaries already. */
+function earlierWords(said: readonly string[], max: number, unit: UsageUnit): EarlierMessage[] {
+  const all = said.map((text): EarlierMessage => ({ text }));
+  if (sizeOf(unit, all) <= max) return all;
+  const most = Math.floor(max * EARLIER_MESSAGE_SHARE);
+  const kept: EarlierMessage[] = [];
+  let left = max;
+  for (const message of all.toReversed()) {
+    const short: EarlierMessage = turnSize(unit, message) <= most ? message : { text: endOf(message.text, most, text => turnSize(unit, { text, cut: true })), cut: true };
+    left -= turnSize(unit, short);
+    if (left < 0 || short.text === "") break;
+    kept.unshift(short);
+  }
+  return kept;
 }
+
+/** What goes beside the turns of one request of at most `max`, and what they can take. `said`: the user's messages that `earlierSummary` covers. */
+function inputRoom(budget: ChatBudget, earlierSummary: string | null, said: readonly string[], max: number): { earlierUserMessages: EarlierMessage[]; room: number } {
+  const room = Math.min(Math.floor(budget.limit * INPUT_SHARE), max) - measure(budget.unit, CONDENSE_SYSTEM) - measure(budget.unit, inputOf(earlierSummary, [], []));
+  const earlierUserMessages = earlierWords(said, Math.max(0, Math.min(Math.floor(room * EARLIER_WORDS_SHARE), room - INPUT_MIN)), budget.unit);
+  return { earlierUserMessages, room: Math.max(room - sizeOf(budget.unit, earlierUserMessages), INPUT_MIN) };
+}
+
+const userTexts = (turns: ReadonlyArray<{ role: string; text: string }>): string[] => turns.flatMap(t => (t.role === "user" && t.text !== "" ? [t.text] : []));
 
 /**
  * The first exchange of the newest ones that all batches together could hold by the model's context alone. What INPUT_MAX keeps from fitting
  * isn't skipped: it stays in the conversation word for word until the next time.
  */
 function firstThatFits(exchanges: readonly Exchange[], budget: ChatBudget): number {
-  const later = inputRoom(budget, EXPECTED_SUMMARY, Infinity);
+  // As if a later batch came with all the user's messages: which ones it will be isn't known before the start is.
+  const later = inputRoom(budget, EXPECTED_SUMMARY, userTexts(exchanges.flatMap(e => e.turns)), Infinity).room;
   let i = exchanges.length - 1;
-  for (const room of [...Array<number>(BATCHES_MAX - 1).fill(later), inputRoom(budget, null, Infinity)]) {
+  for (const room of [...Array<number>(BATCHES_MAX - 1).fill(later), inputRoom(budget, null, [], Infinity).room]) {
     for (let used = 0; i >= 0 && (used === 0 || used + exchanges[i]!.size <= room); i--) used += exchanges[i]!.size;
   }
   return i + 1;
@@ -92,7 +119,7 @@ function withinTextMax(text: string): string {
 /**
  * Condenses what `condensableTurns` returns for `turns`, oldest first. `turns` is the whole conversation without the question being asked.
  * `save` runs after each batch, so what ends a later one leaves the earlier ones stored, with no message missing between the summary and the rest.
- * An abort counts as "timeout" when its reason is that of `AbortSignal.timeout`. `onProgress` is called for every piece the model sends.
+ * An abort counts as "timeout" when its reason is named "TimeoutError". `onProgress` is called for every piece the model sends.
  */
 export async function condenseHistory(o: {
   turns: readonly SeqTurn[];
@@ -106,7 +133,7 @@ export async function condenseHistory(o: {
   const { unit } = o.budget;
   const exchanges = exchangesOf(condensableTurns(o.turns, o.earlier)).map((group): Exchange => {
     const turns = group.map((t): InputTurn => ({ role: t.role, text: turnContent(t) })).filter(t => t.text !== "");
-    return { fromSeq: group[0]!.seq, throughSeq: group.at(-1)!.seq, turns, size: turns.reduce((n, t) => n + turnSize(unit, t), 0) };
+    return { fromSeq: group[0]!.seq, throughSeq: group.at(-1)!.seq, turns, size: sizeOf(unit, turns) };
   });
   if (exchanges.length === 0) return o.earlier === null ? { kind: "failed", reason: "empty" } : { kind: "ok", summary: o.earlier, done: true };
 
@@ -119,8 +146,11 @@ export async function condenseHistory(o: {
   const fromSeq = o.earlier?.fromSeq ?? exchanges[next]!.fromSeq;
   for (let batch = 0; batch < BATCHES_MAX && next < exchanges.length; batch++) {
     if (o.signal.aborted) return stopped();
-    const before: string | null = (saved ?? o.earlier)?.text ?? null;
-    const room = inputRoom(o.budget, before, INPUT_MAX[unit]);
+    const stored: StoredSummary | null = saved ?? o.earlier;
+    const before = stored?.text ?? null;
+    // Not what was skipped before `fromSeq`: the page says that the summary doesn't have it.
+    const said = stored === null ? [] : userTexts(o.turns.filter(t => t.seq >= fromSeq && t.seq <= stored.throughSeq));
+    const { earlierUserMessages, room } = inputRoom(o.budget, before, said, INPUT_MAX[unit]);
     const first = exchanges[next]!;
     let turns = first.size > room ? cutToFit(first.turns, room, unit) : first.turns;
     let used = first.size;
@@ -134,7 +164,7 @@ export async function condenseHistory(o: {
     o.onProgress();
     let answer: string | null;
     try {
-      answer = await o.ask({ system: CONDENSE_SYSTEM, user: inputOf(before, turns), signal: o.signal, onActivity: o.onProgress });
+      answer = await o.ask({ system: CONDENSE_SYSTEM, user: inputOf(before, earlierUserMessages, turns), signal: o.signal, onActivity: o.onProgress });
     } catch (error) {
       return o.signal.aborted ? stopped() : failed({ reason: "upstream", error });
     }
@@ -144,6 +174,7 @@ export async function condenseHistory(o: {
     // Two sections can't be one line: that is a refusal or a remark, and saving it would lose the conversation.
     if (text.split("\n").filter(line => line.trim() !== "").length < 2) return failed({ reason: "empty" });
     // Before it is cut to length: the messages repeated back would otherwise pass once cut.
+    // `earlierUserMessages` don't count: the summary doesn't take their place in the conversation, so being shorter than with them frees nothing.
     if (text.length > SHORT_SUMMARY && measure(unit, text) >= [before ?? "", ...turns.map(t => t.text)].reduce((n, s) => n + measure(unit, s), 0)) return failed({ reason: "not_smaller" });
     const summary: StoredSummary = { fromSeq, throughSeq: last.throughSeq, text: withinTextMax(text), atSeq: o.turns.at(-1)!.seq };
     try {

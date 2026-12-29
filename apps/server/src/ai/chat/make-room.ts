@@ -5,7 +5,6 @@ import { UpstreamError, type ChatWireMessage } from "../upstream.js";
 import { measure, type ChatBudget } from "./budget.js";
 import { chatModelText, condenseHistory, WIDE_CHAR, type CondenseFailure, type CondenseOutcome } from "./condense.js";
 import { buildCondensedHistory, condensableTurns, turnContent, type SeqTurn, type StoredSummary } from "./context.js";
-import { CONDENSE_TIMEOUT_MS } from "./limits.js";
 import { ACTIVITY_REPEAT_MS, type ChatLoopInput } from "./loop.js";
 import type { ChatMeter, LoopMessages } from "./meter.js";
 import type { StoredUsage } from "./stored-usage.js";
@@ -18,7 +17,7 @@ function failureFields({ reason, error }: CondenseFailure): object {
 }
 
 /**
- * Condenses the earlier conversation and stores the summary, within CONDENSE_TIMEOUT_MS. The caller holds the conversation in `RunningChatQuestions`.
+ * Condenses the earlier conversation and stores the summary, within `timeoutMs`. The caller holds the conversation in `RunningChatQuestions`.
  * `turns` is the whole conversation without a question being asked. `usageOf` is for condensing by hand; without it the stored usage is cleared.
  * After "aborted" a summary may still have been stored.
  */
@@ -35,12 +34,15 @@ export async function condenseConversation(o: {
   /** Takes one request from the person's allowance. */
   charge(): boolean;
   signal: AbortSignal;
+  timeoutMs: number;
   /** At most once in ACTIVITY_REPEAT_MS. */
   onActivity(): void;
   usageOf?(summary: StoredSummary): StoredUsage;
 }): Promise<CondenseOutcome> {
   const { db, conversationId } = o;
   let toldAt = -Infinity;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new DOMException("Condensing took too long", "TimeoutError")), o.timeoutMs);
   const outcome = await condenseHistory({
     turns: o.turns,
     earlier: o.earlier,
@@ -50,13 +52,13 @@ export async function condenseConversation(o: {
       const usage = o.usageOf?.(summary) ?? null;
       await db.transaction(tx => saveSummaryInTx(tx, { conversationId, summary, usage }));
     },
-    signal: AbortSignal.any([o.signal, AbortSignal.timeout(CONDENSE_TIMEOUT_MS)]),
+    signal: AbortSignal.any([o.signal, timeout.signal]),
     onProgress: () => {
       if (performance.now() - toldAt < ACTIVITY_REPEAT_MS) return;
       toldAt = performance.now();
       o.onActivity();
     },
-  });
+  }).finally(() => clearTimeout(timer));
   const failure = outcome.kind === "failed" ? outcome : outcome.kind === "ok" ? outcome.failure : undefined;
   if (failure !== undefined) o.log.warn({ userId: o.userId, conversationId, ...failureFields(failure) }, "AI chat conversation could not be condensed");
   return outcome;
@@ -72,7 +74,7 @@ export type ChatRoom = ReturnType<typeof createChatRoom>;
 
 /**
  * Decides how much of the earlier conversation one question sends, and condenses it at most once. `turns` is the conversation without the question.
- * `skipCondensing`: leave messages out instead, because the last question tried and failed; a broken model would otherwise delay every question.
+ * `skipCondensing`: leave messages out instead, because it failed lately, see `skipsCondensing`; a broken model would otherwise delay every question.
  */
 export function createChatRoom(o: {
   budget: ChatBudget;

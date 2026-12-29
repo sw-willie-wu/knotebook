@@ -54,7 +54,7 @@ import { chatScopeOf, chatToolNames, listedKinds } from "../ai/chat/scope.js";
 import { readStoredUsage, type StoredUsage } from "../ai/chat/stored-usage.js";
 import { buildChatStrings, closingMessage } from "../ai/chat/strings.js";
 import { buildChatTools } from "../ai/chat/tools.js";
-import { carriedRatio, chatSummaryDto, conversationUsage, lastCondenseFailed, omittedMessages, type MessageUsage } from "../ai/chat/usage-view.js";
+import { carriedRatio, chatSummaryDto, conversationUsage, omittedMessages, skipsCondensing, type MessageUsage } from "../ai/chat/usage-view.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
 import { noteEditPlanner, planChatEdits } from "../ai/edits/plan.js";
 import { applySuggestions, type ApplyingEdits } from "../ai/edits/service.js";
@@ -369,10 +369,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             budget,
             turns,
             summary,
-            skipCondensing: lastCondenseFailed(turns, summary),
+            skipCondensing: skipsCondensing(turns, summary),
             condense: signal =>
               condenseConversation({
-                db: deps.db, log: request.log, userId, conversationId, turns, earlier: summary, budget, upstream, maxBytes: q.loop.responseBytes, charge: chargeRequest, signal,
+                db: deps.db, log: request.log, userId, conversationId, turns, earlier: summary, budget, upstream, maxBytes: q.loop.responseBytes, charge: chargeRequest, signal, timeoutMs: q.condenseTimeoutMs,
                 onActivity: () => send(AI_CHAT_SSE_EVENTS.activity, { state: "condensing" }),
               }),
           });

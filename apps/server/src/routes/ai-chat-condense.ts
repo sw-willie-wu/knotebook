@@ -70,6 +70,7 @@ export function condenseHandler(deps: AiChatRouteDeps, deleting: ReadonlySet<str
         const outcome: CondenseOutcome = await condenseConversation({
           db: deps.db, log: request.log, userId, conversationId, turns, earlier, budget, upstream, maxBytes: q.loop.responseBytes, charge,
           signal: clientGone.signal,
+          timeoutMs: q.condenseTimeoutMs,
           onActivity: () => stream.send(AI_CHAT_SSE_EVENTS.activity, { state: "condensing" }),
           usageOf: summary => usageAfterCondensing(turns, last, summary),
         });

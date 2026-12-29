@@ -6,7 +6,7 @@ import { runChatLoop, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { condenseConversation, createChatRoom } from "../../src/ai/chat/make-room.js";
 import { chatFixedChars, createChatMeter, type ChatMeter, type LoopMessages } from "../../src/ai/chat/meter.js";
 import type { StoredUsage } from "../../src/ai/chat/stored-usage.js";
-import { carriedRatio, conversationUsage, lastCondenseFailed, omittedMessages, usageAfterCondensing, type MessageUsage } from "../../src/ai/chat/usage-view.js";
+import { carriedRatio, conversationUsage, omittedMessages, skipsCondensing, usageAfterCondensing, type MessageUsage } from "../../src/ai/chat/usage-view.js";
 import type { Db } from "../../src/db/index.js";
 import { loopInput, type LoopInput } from "./chat-loop-input.js";
 import { c, callReply, startFakeUpstream, textReply, writeSse, type FakeHandler } from "./chat-upstream-fake.js";
@@ -236,15 +236,55 @@ describe("in the loop", () => {
     expect(r.result.usage!.parts).toMatchObject({ memory: "short".length, read: 1 });
   });
 
-  it("the time limit ends it while room is being made, without waiting", async () => {
-    const r = await ask(reads, {
-      limits: { maxSteps: 16, timeoutMs: 300, idleMs: 300, stepTextChars: 40_000, maxToolCalls: 24, toolResultChars: 40_000, responseBytes: 16_777_216 },
-      makeRoom: (m, { signal }) => new Promise(resolve => signal.addEventListener("abort", () => resolve({ ...m, history: [] }))),
+  const within = (timeoutMs: number) => ({ maxSteps: 16, timeoutMs, idleMs: timeoutMs, stepTextChars: 40_000, maxToolCalls: 24, toolResultChars: 40_000, responseBytes: 16_777_216 });
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+  it("the time limit waits while room is being made, then goes on with what was left", async () => {
+    let madeAt = 0;
+    const r = await ask((_b, res, n) => {
+      if (n === 1) setTimeout(() => writeSse(res, callReply("list_notes", {}, "k1")), 1_000);
+      else res.writeHead(200, { "content-type": "text/event-stream" }).write(": wait\n\n");
+    }, {
+      limits: within(2_000),
+      makeRoom: async m => {
+        await wait(2_500);
+        madeAt = performance.now();
+        return m;
+      },
     });
-    expect(r.result).toMatchObject({ status: "stopped", code: "time_limit", answer: "" });
+    expect(r.requests).toHaveLength(2);
+    expect(r.result).toMatchObject({ status: "stopped", code: "time_limit" });
+    expect(performance.now() - madeAt).toBeLessThan(1_700);
+  });
+
+  it("a stop ends it while room is being made, without waiting", async () => {
+    const stop = new AbortController();
+    const r = await ask(reads, {
+      signal: stop.signal,
+      makeRoom: (m, { signal }) => new Promise(resolve => {
+        signal.addEventListener("abort", () => resolve({ ...m, history: [] }));
+        stop.abort();
+      }),
+    });
+    expect(r.result).toMatchObject({ status: "stopped", code: "aborted", answer: "" });
     // Of the request that went out, not of the one that didn't.
     expect(r.result.usage!.parts.memory).toBe("old".length);
     expect(r.requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["answered", async (m: LoopMessages) => m, "complete"],
+    ["making room throws", async () => { throw new Error("no"); }, "error"],
+  ] as const)("leaves no time limit running: %s", async (_name, makeRoom, status) => {
+    const set = vi.spyOn(globalThis, "setTimeout");
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    // Told from the others by its length: nothing else here waits for more than 100 seconds.
+    const r = await ask(reads, { limits: { ...within(200_000), idleMs: 10_000 }, makeRoom });
+    expect(r.result.status).toBe(status);
+    const limits = set.mock.results.filter((_, i) => set.mock.calls[i]![1]! > 100_000).map(x => x.value as unknown);
+    expect(limits.length).toBeGreaterThan(0);
+    const cleared = clear.mock.calls.map(([timer]) => timer as unknown);
+    for (const timer of limits) expect(cleared.includes(timer)).toBe(true);
   });
 });
 
@@ -284,7 +324,7 @@ describe("condensing the conversation", () => {
     const transaction = vi.fn(async () => undefined);
     const outcome = await condenseConversation({
       db: { transaction } as unknown as Db, log: { warn: obj => logs.push(obj) }, userId: "u", conversationId: "c", turns, earlier: null, budget: chars,
-      upstream: { baseUrl: up.baseUrl, model: "m", hasStoredKey: false }, maxBytes: 1_000_000, charge: () => true, signal: new AbortController().signal, onActivity: () => undefined, ...over,
+      upstream: { baseUrl: up.baseUrl, model: "m", hasStoredKey: false }, maxBytes: 1_000_000, charge: () => true, signal: new AbortController().signal, timeoutMs: 20_000, onActivity: () => undefined, ...over,
     });
     return { outcome, logs, transaction, requests: up.requests };
   };
@@ -310,11 +350,17 @@ describe("condensing the conversation", () => {
     expect(onActivity).toHaveBeenCalledTimes(3);
   });
 
-  it("is given up after 120 seconds, and that is a failure, not a stop", async () => {
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(new DOMException("", "TimeoutError")));
-    const r = await run((_b, res) => writeSse(res, SUMMARY));
-    expect(timeout).toHaveBeenCalledWith(120_000);
+  it("is given up after its time limit, and that is a failure, not a stop", async () => {
+    const r = await run((_b, res) => void res.writeHead(200, { "content-type": "text/event-stream" }).write(": wait\n\n"), { timeoutMs: 100 });
     expect(r).toMatchObject({ outcome: { kind: "failed", reason: "timeout" }, logs: [{ reason: "timeout", conversationId: "c" }] });
+  });
+
+  it("leaves no timer behind", async () => {
+    const set = vi.spyOn(globalThis, "setTimeout");
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    await run((_b, res) => writeSse(res, SUMMARY), { timeoutMs: 200_000 });
+    const timer = set.mock.results[set.mock.calls.findIndex(([, ms]) => ms === 200_000)]!.value as unknown;
+    expect(clear.mock.calls.some(([t]) => (t as unknown) === timer)).toBe(true);
   });
 
   it("logs what failed without the text of either side", async () => {
@@ -391,13 +437,37 @@ describe("condensed by hand", () => {
     expect(usage.total).toBeLessThanOrEqual(limit);
     expect(usage.total).toBeGreaterThan(limit / 2);
   });
+});
 
-  it("a failure counts until condensing is done by hand after that answer", () => {
-    const messages: MessageUsage[] = [{ seq: 1, role: "user", text: "q", usage: null }, { seq: 2, role: "assistant", text: "a", usage: stored }];
-    const at = (atSeq: number, usage: StoredUsage | null) => ({ fromSeq: 1, throughSeq: 1, text: "Asked\nFound", atSeq, usage });
-    expect(lastCondenseFailed(messages, null)).toBe(true);
-    expect(lastCondenseFailed(messages, at(2, null))).toBe(true);
-    expect(lastCondenseFailed(messages, at(1, stored))).toBe(true);
-    expect(lastCondenseFailed(messages, at(2, stored))).toBe(false);
+describe("after condensing failed", () => {
+  const usage: StoredUsage = { unit: "char", limit: 71_000, total: 30_000, reported: false, parts: { fixed: 15_000, memory: 9_000, question: 1_000, read: 5_000 }, modelId: "m" };
+  /** One answered question per letter: F failed, "." didn't, "-" ended before anything was sent. */
+  const messages = (answers: string): MessageUsage[] => [...answers].flatMap((kind, i): MessageUsage[] => [
+    { seq: i * 2 + 1, role: "user", text: "q", usage: null },
+    { seq: i * 2 + 2, role: "assistant", text: "a", usage: kind === "-" ? null : kind === "F" ? { ...usage, condenseFailed: true } : usage },
+  ]);
+  const madeAt = (atSeq: number): StoredSummary => ({ fromSeq: 1, throughSeq: 1, text: "Asked\nFound", atSeq });
+
+  it.each([
+    ["", false],
+    ["..", false],
+    ["F", true],
+    ["F.", false],
+    ["F-", true],
+    ["F.F", true],
+    ["F.F....", true],
+    ["F.F.....", false],
+    ["F.F.....F....", true],
+    ["F.F.....F.....", false],
+  ])("one question goes without, or five after two failures in a row: %s", (answers, skips) => {
+    expect(skipsCondensing(messages(answers), null)).toBe(skips);
+  });
+
+  it("a summary made since, by hand or by a question, starts over", () => {
+    expect(skipsCondensing(messages("F.F"), madeAt(5))).toBe(true);
+    expect(skipsCondensing(messages("F.F"), madeAt(6))).toBe(false);
+    // The failures before it no longer count.
+    expect(skipsCondensing(messages("F.F.F."), madeAt(8))).toBe(false);
+    expect(skipsCondensing(messages("F.F.F."), madeAt(2))).toBe(true);
   });
 });

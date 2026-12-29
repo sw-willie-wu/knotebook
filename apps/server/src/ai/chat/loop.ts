@@ -61,7 +61,8 @@ export interface ChatLoopInput {
   streamOptions: { taken: Map<string, boolean>; key: string };
   /**
    * Called before every request but the first; the messages it returns are sent from then on. What it changes must be new objects: the meter
-   * keeps the size of those it has seen. `closing`: the request offers no more reads. `signal` is the loop's own, so a stop or the time limit reaches it.
+   * keeps the size of those it has seen. `closing`: the request offers no more reads. The time limit waits
+   * while it runs; `signal` is the loop's own, so a stop still reaches it.
    */
   makeRoom?(m: LoopMessages, o: { meter: ChatMeter; closing: boolean; signal: AbortSignal }): Promise<LoopMessages>;
   signal: AbortSignal;
@@ -130,7 +131,18 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   const onClient = (): void => stop("aborted");
   if (input.signal.aborted) onClient();
   else input.signal.addEventListener("abort", onClient, { once: true });
-  const deadline = setTimeout(() => stop("time_limit"), limits.timeoutMs);
+  let timeLeft = limits.timeoutMs;
+  let deadline: NodeJS.Timeout | undefined;
+  let countingFrom = 0;
+  const countTime = (): void => {
+    countingFrom = performance.now();
+    deadline = setTimeout(() => stop("time_limit"), timeLeft);
+  };
+  const pauseTime = (): void => {
+    clearTimeout(deadline);
+    timeLeft = Math.max(0, timeLeft - (performance.now() - countingFrom));
+  };
+  countTime();
   let idle: NodeJS.Timeout | undefined;
   const kick = (): void => {
     clearTimeout(idle);
@@ -218,7 +230,9 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       streamed = 0;
       const stepNo = steps;
       if (steps > 1 && input.makeRoom !== undefined) {
+        pauseTime();
         const made = await input.makeRoom(current(), { meter, closing, signal: abort.signal });
+        countTime();
         if (stopCode !== null) break;
         ({ history, toolChars } = made);
         turn = [...made.turn];

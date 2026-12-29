@@ -106,7 +106,7 @@ describe("condensing by hand", () => {
 
   it("with only one batch done it says ok, and can be pressed again", async () => {
     const s = await scene();
-    const id = await s.conversation([20_000, 20_000, 20_000, 100]);
+    const id = await s.conversation([19_000, 19_000, 19_000, 100]);
     s.models(onlyOnce());
     const first = await s.condense(id);
     expect(first.end).toMatchObject({ ok: true, usage: { condense: "ready" } });

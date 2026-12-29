@@ -2,10 +2,11 @@ import type { SiteLimits } from "../../site-limits/store.js";
 import type { ChatLoopLimits } from "./loop.js";
 import type { ChatToolLimits } from "./tools.js";
 
-/** The longest a question waits for the earlier conversation to be condensed. Before the first request this comes on top of `aiChatTimeoutMs`. */
-export const CONDENSE_TIMEOUT_MS = 120_000;
+const CONDENSE_TIMEOUT_MIN_MS = 120_000;
+/** How long condensing the earlier conversation may take. In a question this comes on top of `aiChatTimeoutMs`. */
+export const condenseTimeoutMs = (aiChatTimeoutMs: number): number => Math.max(aiChatTimeoutMs, CONDENSE_TIMEOUT_MIN_MS);
 
-export interface ChatQuestionLimits { loop: ChatLoopLimits; tools: ChatToolLimits; historyChars: number; toolResultChars: number; referencesListChars: number }
+export interface ChatQuestionLimits { loop: ChatLoopLimits; condenseTimeoutMs: number; tools: ChatToolLimits; historyChars: number; toolResultChars: number; referencesListChars: number }
 
 export function chatQuestionLimits(siteLimits: Pick<SiteLimits, "get">): ChatQuestionLimits {
   return {
@@ -18,6 +19,7 @@ export function chatQuestionLimits(siteLimits: Pick<SiteLimits, "get">): ChatQue
       maxToolCalls: siteLimits.get("aiChatMaxToolCalls"),
       responseBytes: siteLimits.get("aiChatResponseBytes"),
     },
+    condenseTimeoutMs: condenseTimeoutMs(siteLimits.get("aiChatTimeoutMs")),
     tools: { searchLimit: siteLimits.get("aiChatSearchLimit"), listNotesLimit: siteLimits.get("aiChatListNotesLimit"), listChars: siteLimits.get("aiChatListChars") },
     historyChars: siteLimits.get("aiChatHistoryChars"),
     toolResultChars: siteLimits.get("aiChatToolResultChars"),

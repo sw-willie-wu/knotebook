@@ -1509,15 +1509,57 @@ describe("AI settings: a model's context size", () => {
     expect(dialog.getByRole("status")).toBeEmptyDOMElement();
   });
 
-  it.each(["Add model", "Edit model"] as const)("%s: changing the model ID after a fetch asks to check the size", async (name) => {
-    setup({ lookup: gives(65_536) });
-    const dialog = await openDialog(name);
-    fillNewModel(dialog);
-    fireEvent.click(getButton(dialog));
-    await waitFor(() => expect(size(dialog)).toHaveValue("65536"));
+  it("a stored size still asks to be checked when the server gives none for the changed model ID", async () => {
+    setup({ model: { contextTokens: 65_536 }, lookup: gives(null) });
+    const dialog = await openDialog("Edit model");
     type(dialog.getByRole("textbox", { name: "Model ID" }), "other");
-    expect(dialog.getByRole("status")).toHaveTextContent("The model ID changed. Check that this size still fits.");
-    expect(size(dialog)).toHaveAccessibleDescription(/The model ID changed/);
+    fireEvent.click(getButton(dialog));
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("The server didn't give a size. Enter one, or leave it empty. The model ID changed. Check that this size still fits."));
+    expect(size(dialog)).toHaveValue("65536");
+  });
+
+  describe.each(["Add model", "Edit model"] as const)("%s", (name) => {
+    const stored = { contextTokens: 32_768 };
+    const modelIdField = (dialog: Dialog) => dialog.getByRole("textbox", { name: "Model ID" });
+
+    async function fetched(lookup: () => Promise<Response>) {
+      const { writes } = setup({ model: stored, lookup });
+      const dialog = await openDialog(name);
+      fillNewModel(dialog);
+      fireEvent.click(getButton(dialog));
+      await waitFor(() => expect(size(dialog)).toHaveValue("65536"));
+      return { dialog, writes };
+    }
+
+    it("a fetched size is cleared when the model ID changes", async () => {
+      const { dialog, writes } = await fetched(gives(65_536));
+      type(modelIdField(dialog), "other");
+      expect(size(dialog)).toHaveValue("");
+      expect(dialog.getByRole("status")).toBeEmptyDOMElement();
+      fireEvent.click(dialog.getByRole("button", { name: name === "Add model" ? "Create" : "Save" }));
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]!.body).toMatchObject({ modelId: "other", contextTokens: null });
+    });
+
+    it.each([null, 8192])("a fetched size is cleared when the server now gives %s", async (now) => {
+      let asked = 0;
+      const { dialog } = await fetched(() => gives(asked++ === 0 ? 65_536 : now)());
+      fireEvent.click(getButton(dialog));
+      await waitFor(() => expect(size(dialog)).toHaveValue(""));
+      expect(dialog.getByRole("status")).toHaveTextContent(now === null ? "The server didn't give a size." : "The server currently allows only 8,192");
+    });
+
+    it("a size typed over a fetched one stays through both", async () => {
+      let asked = 0;
+      const { dialog } = await fetched(() => gives(asked++ === 0 ? 65_536 : null)());
+      type(size(dialog), "20000");
+      type(modelIdField(dialog), "other");
+      expect(size(dialog)).toHaveValue("20000");
+      expect(dialog.getByRole("status")).toHaveTextContent("The model ID changed. Check that this size still fits.");
+      fireEvent.click(getButton(dialog));
+      await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("The server didn't give a size."));
+      expect(size(dialog)).toHaveValue("20000");
+    });
   });
 
   it("an Anthropic model has no such field and its stored value is left alone", async () => {

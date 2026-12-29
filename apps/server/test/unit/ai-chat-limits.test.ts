@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SITE_LIMIT_KEYS, type SiteLimitKey } from "@knotebook/shared";
-import { chatQuestionLimits } from "../../src/ai/chat/limits.js";
+import { chatQuestionLimits, condenseTimeoutMs } from "../../src/ai/chat/limits.js";
 
 function fakeLimits(values: Partial<Record<SiteLimitKey, number>>) {
   return {
@@ -39,6 +39,7 @@ describe("chatQuestionLimits", () => {
         maxToolCalls: 44,
         responseBytes: 9_000_006,
       },
+      condenseTimeoutMs: 300_001,
       tools: { searchLimit: 17, listNotesLimit: 3, listChars: 12_008 },
       historyChars: 20_009,
       toolResultChars: 50_005,
@@ -52,6 +53,10 @@ describe("chatQuestionLimits", () => {
     [240_000, 240_000, 240_000],
   ])("idle %i with total %i gives an idle limit of %i", (idle, total, expected) => {
     expect(chatQuestionLimits(fakeLimits({ ...DISTINCT, aiChatIdleMs: idle, aiChatTimeoutMs: total })).loop.idleMs).toBe(expected);
+  });
+
+  it("condensing may take as long as a question, and never less than 120 seconds", () => {
+    expect([30_000, 120_000, 240_000, 3_600_000].map(condenseTimeoutMs)).toEqual([120_000, 120_000, 240_000, 3_600_000]);
   });
 
   it("passes the response size per step from the setting", () => {

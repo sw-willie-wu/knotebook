@@ -60,10 +60,19 @@ export function chatSummaryDto(
 export const condensedByHandSince = (summary: (StoredSummary & { usage: StoredUsage | null }) | null, seq: number): boolean =>
   summary !== null && summary.usage !== null && summary.atSeq >= seq;
 
-/** Whether condensing failed for the newest answer with a usage, and hasn't been done by hand since. */
-export function lastCondenseFailed(messages: readonly MessageUsage[], summary: (StoredSummary & { usage: StoredUsage | null }) | null): boolean {
-  const last = messages.findLast(m => m.usage !== null);
-  return last?.usage?.condenseFailed === true && !condensedByHandSince(summary, last.seq);
+const SKIPPED_AFTER_FAILURE = 1;
+const SKIPPED_AFTER_FAILURES = 5;
+
+/**
+ * Whether the next question should go without condensing because it failed the last time: for one question, or for five once it has failed twice or
+ * more in a row. Every answered question since counts, also one that had nothing to condense. A summary made after a failure ends the row.
+ */
+export function skipsCondensing(messages: readonly MessageUsage[], summary: StoredSummary | null): boolean {
+  const answered = messages.filter(m => m.usage !== null && m.seq > (summary?.atSeq ?? 0));
+  const failures = answered.filter(m => m.usage!.condenseFailed === true).length;
+  if (failures === 0) return false;
+  const since = answered.length - 1 - answered.findLastIndex(m => m.usage!.condenseFailed === true);
+  return since < (failures === 1 ? SKIPPED_AFTER_FAILURE : SKIPPED_AFTER_FAILURES);
 }
 
 /** `last` with the memory the summary leaves; in its own unit and limit, which may not be those of the model in use now. */
