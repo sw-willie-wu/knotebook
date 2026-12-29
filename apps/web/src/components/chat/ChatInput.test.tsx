@@ -379,7 +379,7 @@ describe("ChatInput", () => {
   });
 
   it.each([
-    [409, "chat_busy", undefined, "This conversation is still being answered. Wait for it to finish, or stop it first."],
+    [409, "chat_busy", undefined, "This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped."],
     [409, "conversation_full", undefined, "This conversation is already long. Start a new one."],
     [400, "invalid_body", undefined, "The request was malformed."],
     [404, "not_found", undefined, "We couldn't find what you were looking for."],

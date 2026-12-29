@@ -16,6 +16,7 @@ import {
   fetchConversations,
   markConversationRead,
   removeConversationReference,
+  streamChatCondense,
   streamChatQuestion,
   updateConversation,
   useAddConversationReferencesMutation,
@@ -727,6 +728,101 @@ describe("streamChatQuestion: the stream", () => {
       }),
     ).rejects.toThrow("boom");
     expect(cancelled).toBe(true);
+  });
+});
+
+const USAGE = { unit: "token", limit: 65_536, total: 18_000, parts: { fixed: 3_000, memory: 6_000, question: 100, read: 8_900 }, reported: true, condense: "ready" };
+const SUMMARY = { throughMessageId: "a0", text: "- Alice announces it", skipped: 0, sources: [{ noteId: NOTE, title: "Plan" }], fileNames: ["plan.pdf"] };
+const ANSWER = { id: "a0", role: "assistant", text: "Hi", status: "complete", createdAt: "2026-01-01T00:00:00.000Z", sources: [], unavailableSources: 0 };
+
+async function fetched(extra: object, answer: object = {}) {
+  stubFetch(() => jsonResponse(200, { id: CID, title: "Q", referencesOnly: false, messages: [{ ...ANSWER, ...answer }], ...extra }));
+  return fetchConversation(CID);
+}
+
+describe("usage and summary in the chat API", () => {
+  it("keeps usage, summary, omitted and readCut", async () => {
+    const usage = { ...USAGE, summary: true, estimatedAfterCondensing: true };
+    const omitted = { throughMessageId: "a0", count: 6 };
+    const conversation = await fetched({ usage, summary: SUMMARY, omitted }, { readCut: "calls" });
+    expect(conversation).toMatchObject({ usage, summary: SUMMARY, omitted });
+    expect(conversation.messages[0]!.readCut).toBe("calls");
+  });
+
+  it("adds no field for a server that sends none", async () => {
+    const conversation = await fetched({});
+    expect(Object.keys(conversation).sort()).toEqual(["id", "messages", "referencesOnly", "title"]);
+    expect(conversation.messages[0]).toEqual(ANSWER);
+  });
+
+  it.each([
+    ["an unknown unit", { ...USAGE, unit: "word" }],
+    ["a zero limit", { ...USAGE, limit: 0 }],
+    ["a total that is text", { ...USAGE, total: "1" }],
+    ["a missing part", { ...USAGE, parts: { fixed: 1, memory: 1, question: 1 } }],
+    ["no reported flag", { ...USAGE, reported: undefined }],
+    ["an unknown condense state", { ...USAGE, condense: "maybe" }],
+    ["null", null],
+  ])("leaves out usage with %s and keeps the rest", async (_name, usage) => {
+    const conversation = await fetched({ usage, summary: SUMMARY });
+    expect(conversation).not.toHaveProperty("usage");
+    expect(conversation.summary).toEqual(SUMMARY);
+    expect(conversation.messages).toHaveLength(1);
+  });
+
+  it("leaves out a malformed summary, omitted or readCut and keeps the rest", async () => {
+    const conversation = await fetched({ usage: USAGE, summary: { ...SUMMARY, sources: [{ noteId: NOTE }] }, omitted: { count: 2 } }, { readCut: "time" });
+    expect(conversation.usage).toEqual(USAGE);
+    expect(conversation).not.toHaveProperty("summary");
+    expect(conversation).not.toHaveProperty("omitted");
+    expect(conversation.messages[0]).not.toHaveProperty("readCut");
+  });
+
+  it("passes the end's usage on, leaves out a malformed one, and knows the condensing activity", async () => {
+    const end = { messageId: "a0", status: "complete" };
+    const good = await streamAll([sse("activity", { state: "condensing" }), sse("end", { ...end, usage: USAGE })]);
+    expect(good.events).toEqual([
+      { type: "activity", data: { state: "condensing" } },
+      { type: "end", data: { ...end, usage: USAGE } },
+    ]);
+    const bad = await streamAll([sse("end", { ...end, usage: { unit: "token" } })]);
+    expect(bad.events).toEqual([{ type: "end", data: end }]);
+  });
+});
+
+describe("streamChatCondense", () => {
+  const condense = () => {
+    const onActivity = vi.fn();
+    return { onActivity, result: streamChatCondense({ conversationId: CID, signal: new AbortController().signal, onActivity }) };
+  };
+
+  it("posts with no body, reports each activity and resolves with the end", async () => {
+    const fetchMock = stubFetch(() => sseResponse([sse("activity", { state: "condensing" }), ": keep\n\n", sse("activity", { state: "condensing" }), sse("end", { ok: true, usage: USAGE, summary: SUMMARY })]));
+    const { onActivity, result } = condense();
+    expect(await result).toEqual({ ok: true, usage: USAGE, summary: SUMMARY });
+    expect(onActivity).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(`/api/ai/chat/conversations/${CID}/condense`);
+    expect(init).toMatchObject({ method: "POST", credentials: "include" });
+    expect(init).not.toHaveProperty("body");
+    expect(init).not.toHaveProperty("headers");
+  });
+
+  it("resolves with a reported failure, and with closed when there is no end", async () => {
+    stubFetch(() => sseResponse([sse("end", { ok: false })]));
+    expect(await condense().result).toEqual({ ok: false });
+    stubFetch(() => sseResponse([sse("activity", { state: "condensing" })]));
+    expect(await condense().result).toBe("closed");
+  });
+
+  it("leaves out a malformed field of a successful end", async () => {
+    stubFetch(() => sseResponse([sse("end", { ok: true, usage: USAGE, summary: { text: 1 } })]));
+    expect(await condense().result).toEqual({ ok: true, usage: USAGE });
+  });
+
+  it("throws the refusal", async () => {
+    stubFetch(() => jsonResponse(409, { error: { code: "nothing_to_condense", message: "x" } }));
+    await expect(condense().result).rejects.toMatchObject({ status: 409, code: "nothing_to_condense" });
   });
 });
 

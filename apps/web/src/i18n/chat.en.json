@@ -21,8 +21,8 @@
       "bodyMany": "Their questions and answers are deleted; the notes, files and links in their references aren't touched.",
       "doneMany_one": "Deleted {{count}} conversation.",
       "doneMany_other": "Deleted {{count}} conversations.",
-      "busySkipped_one": "{{count}} conversation is still being answered and wasn't deleted.",
-      "busySkipped_other": "{{count}} conversations are still being answered and weren't deleted."
+      "busySkipped_one": "{{count}} conversation is still being answered or condensed and wasn't deleted.",
+      "busySkipped_other": "{{count}} conversations are still being answered or condensed and weren't deleted."
     },
     "composer": {
       "upload": "Upload a file",
@@ -326,6 +326,52 @@
       "button": "Save as a note",
       "saved": "Saved as a note",
       "format": "This answer has something a note can't hold. Copy it instead."
+    },
+    "usage": {
+      "name": "Context usage",
+      "label": "Context usage {{percent}}%",
+      "title": "Context usage {{percent}}% (show details)",
+      "total": "{{percent}}% in total",
+      "totalAbout": "About {{percent}}% in total",
+      "chars": "{{used}} / {{limit}} characters",
+      "tokens": "{{used}} / {{limit}} tokens",
+      "sent": "The size of the last request sent to the AI for your previous question.",
+      "estimated": "The total is what the model reported; the parts are estimates.",
+      "unreported": "The model didn't report its usage, so the total and the parts are estimates.",
+      "afterCondensing": "Estimated after condensing; the next answer updates it.",
+      "part": {
+        "fixed": "Instructions",
+        "memory": "Conversation memory",
+        "question": "This question",
+        "read": "What was read"
+      },
+      "hasSummary": "includes a summary",
+      "partChars": "{{value}} characters",
+      "partTokens": "about {{value}}"
+    },
+    "condense": {
+      "button": "Condense now",
+      "answering": "The AI is answering. You can condense when it's done.",
+      "single": "There is only one exchange, so there is nothing to condense.",
+      "done": "The earlier conversation is already condensed.",
+      "working": "Condensing the earlier conversation…",
+      "failed": "That didn't work. The conversation is unchanged.",
+      "silent": "No response from the model for {{time}}. Condensing stops if this goes on.",
+      "silentBrief": "The model isn't responding. Condensing stops if this goes on."
+    },
+    "summary": {
+      "divider": "Summarized above; the AI remembers only the main points",
+      "sources": "Sources: ",
+      "sourceSeparator": ", ",
+      "skipped_one": "The earliest {{count}} message was too long and isn't in the summary.",
+      "skipped_other": "The earliest {{count}} messages were too long and aren't in the summary.",
+      "omitted_one": "{{count}} earlier message wasn't sent to the AI",
+      "omitted_other": "{{count}} earlier messages weren't sent to the AI"
+    },
+    "readCut": {
+      "label": "May not have read everything",
+      "room": "The AI had no room left to read more, so some things weren't read.",
+      "calls": "The AI used up its reads for this question, so some things weren't read."
     }
   }
 }

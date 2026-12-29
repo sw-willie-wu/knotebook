@@ -104,7 +104,7 @@ function ProgressIcon({ progress }: { progress: Progress }) {
 }
 
 /** The line above the question box while its conversation is being answered. It keeps its height when there is nothing to say, so the box and the messages stay where they are. */
-export function RunProgress({ run }: { run: ChatRun | null }) {
+export function RunProgress({ run }: { run: ChatRun | null; condensing?: boolean }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => performance.now());
   const running = run !== null;

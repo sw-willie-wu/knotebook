@@ -1,10 +1,10 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatStatusDto, ChatToolDisplay, ChatWriteMode } from "@knotebook/shared";
+import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatStatusDto, ChatSummaryDto, ChatToolDisplay, ChatUsageDto, ChatWriteMode } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
 import { createChatHolder } from "@/lib/chat-holder";
-import { ChatSendFail, type ChatStreamEvent, type fetchConversation, type streamChatQuestion } from "./chat-api";
+import { ChatSendFail, type ChatCondenseResult, type ChatStreamEvent, type fetchConversation, type streamChatCondense, type streamChatQuestion } from "./chat-api";
 import { createChatStore, getChatStore, showsUnread } from "./store";
 
 const CID = "11111111-1111-4111-8111-111111111111";
@@ -81,15 +81,36 @@ async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
+interface CondenseCall {
+  conversationId: string;
+  signal: AbortSignal;
+  activity(): void;
+  finish(result: ChatCondenseResult | "closed"): void;
+  fail(err: unknown): void;
+}
+
+function fakeCondense() {
+  const calls: CondenseCall[] = [];
+  const fn = vi.fn(
+    (o: Parameters<typeof streamChatCondense>[0]) =>
+      new Promise<ChatCondenseResult | "closed">((resolve, reject) => {
+        o.signal.addEventListener("abort", () => reject(o.signal.reason));
+        calls.push({ conversationId: o.conversationId, signal: o.signal, activity: o.onActivity, finish: resolve, fail: reject });
+      }),
+  );
+  return { fn, calls };
+}
+
 function setup() {
   const queryClient = new QueryClient();
   const invalidate = vi.spyOn(queryClient, "invalidateQueries");
   const s = fakeStream();
   const fetchOne = vi.fn<typeof fetchConversation>(() => Promise.resolve(WITHOUT_ANSWER));
   const sleep = vi.fn((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const store = createChatStore({ userId: "u1", queryClient, stream: s.fn, fetchConversation: fetchOne, sleep });
+  const c = fakeCondense();
+  const store = createChatStore({ userId: "u1", queryClient, stream: s.fn, condense: c.fn, fetchConversation: fetchOne, sleep });
   const invalidatedKeys = () => invalidate.mock.calls.map((c) => c[0]?.queryKey);
-  return { store, queryClient, calls: s.calls, stream: s.fn, fetchOne, sleep, invalidatedKeys };
+  return { store, queryClient, calls: s.calls, condenses: c.calls, stream: s.fn, fetchOne, sleep, invalidatedKeys };
 }
 
 beforeEach(() => {
@@ -870,7 +891,7 @@ describe("drafts and send errors", () => {
     await settle();
     store.forgetConversation(CID);
     store.forgetConversation(OTHER);
-    expect(store.getSnapshot()).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {}, writeMode: {} });
+    expect(store.getSnapshot()).toEqual({ runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {}, writeMode: {}, condensing: {}, condensingHeard: {} });
   });
 
   it("a read still pending for a forgotten conversation doesn't put it back in the cache", async () => {
@@ -1821,5 +1842,180 @@ describe("suggested changes to notes", () => {
     expect(t.queryClient.getQueryData<ChatConversationDto>(key)?.messages[1]?.edits).toEqual(EDITS);
     expect(rereads()).toBe(2);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("condensing by hand", () => {
+  const KEY = chatKeys.conversation("u1", CID);
+  const USAGE: ChatUsageDto = { unit: "char", limit: 71_000, total: 20_000, parts: { fixed: 15_000, memory: 4_000, question: 100, read: 900 }, reported: false, condense: "done" };
+  const SUMMARY: ChatSummaryDto = { throughMessageId: "a0", text: "Short", skipped: 0, sources: [], fileNames: [] };
+  const refusal = (status: number, code: string) => new ChatSendFail(status, code, code);
+
+  function started() {
+    const s = setup();
+    s.queryClient.setQueryData(KEY, WITHOUT_ANSWER);
+    s.store.condense(CID);
+    const state = () => s.store.getSnapshot().condensing[CID];
+    const cached = () => s.queryClient.getQueryData<ChatConversationDto>(KEY)!;
+    return { ...s, state, cached };
+  }
+
+  it("is working until it ends, then writes the usage and summary at once and rereads", async () => {
+    const { store, condenses, state, cached, invalidatedKeys } = started();
+    const t0 = performance.now();
+    expect(state()).toBe("working");
+    await vi.advanceTimersByTimeAsync(3_000);
+    condenses[0]!.activity();
+    expect(store.getSnapshot().condensingHeard[CID]).toEqual({ startedAt: t0, at: t0 + 3_000 });
+    condenses[0]!.finish({ ok: true, usage: USAGE, summary: SUMMARY });
+    await settle();
+    expect(state()).toBeUndefined();
+    expect(store.getSnapshot().condensingHeard).toEqual({});
+    expect(cached()).toMatchObject({ usage: USAGE, summary: SUMMARY });
+    expect(invalidatedKeys()).toContainEqual(KEY);
+  });
+
+  it.each([
+    ["a reported failure", (c: CondenseCall) => c.finish({ ok: false }), false],
+    ["a stream closed without end", (c: CondenseCall) => c.finish("closed"), true],
+    ["a lost connection", (c: CondenseCall) => c.fail(new TypeError("network")), true],
+    ["a server error", (c: CondenseCall) => c.fail(refusal(500, "internal")), false],
+  ])("fails on %s and can be tried again", async (_name, end, rereads) => {
+    const { store, condenses, state, cached, invalidatedKeys } = started();
+    end(condenses[0]!);
+    await settle();
+    expect(state()).toBe("failed");
+    expect(store.getSnapshot().condensingHeard).toEqual({});
+    expect(cached()).toBe(WITHOUT_ANSWER);
+    expect(invalidatedKeys().length > 0).toBe(rereads);
+    store.condense(CID);
+    expect(state()).toBe("working");
+    condenses[1]!.finish({ ok: true, usage: USAGE, summary: SUMMARY });
+    await settle();
+    expect(state()).toBeUndefined();
+  });
+
+  it.each([
+    ["a stream closed without end", (c: CondenseCall) => c.finish("closed")],
+    ["a lost connection", (c: CondenseCall) => c.fail(new TypeError("network"))],
+  ])("asks again while the server still holds the conversation after %s", async (_name, end) => {
+    const { store, calls, condenses } = started();
+    end(condenses[0]!);
+    await settle();
+    store.ask(CID, "Q");
+    calls[0]!.fail(busy());
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toHaveLength(2);
+    expect(store.getSnapshot().sendError).toEqual({});
+  });
+
+  it("counts as condensed when the connection was cut after part of it was saved", async () => {
+    const { condenses, state, cached, fetchOne } = started();
+    fetchOne.mockResolvedValue({ ...WITHOUT_ANSWER, usage: USAGE, summary: SUMMARY });
+    condenses[0]!.finish("closed");
+    await settle();
+    expect(state()).toBeUndefined();
+    expect(cached()).toMatchObject({ usage: USAGE, summary: SUMMARY });
+  });
+
+  it("forgets a failure when a question is asked", async () => {
+    const { store, condenses, state } = started();
+    condenses[0]!.finish({ ok: false });
+    await settle();
+    store.ask(CID, "Q");
+    expect(state()).toBeUndefined();
+  });
+
+  it("sends no question while working and keeps the draft", () => {
+    const { store, stream, state } = started();
+    store.setDraft(CID, "Q");
+    store.ask(CID, "Q");
+    expect(stream).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toMatchObject({ drafts: { [CID]: "Q" }, runningIds: [] });
+    expect(state()).toBe("working");
+    store.ask(OTHER, "Q");
+    expect(stream).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts once per conversation, and not while one of its questions is running", () => {
+    const { store, condenses } = started();
+    store.condense(CID);
+    expect(condenses).toHaveLength(1);
+    store.ask(OTHER, "Q");
+    store.condense(OTHER);
+    expect(condenses).toHaveLength(1);
+    expect(store.getSnapshot().sendError[OTHER]).toEqual({ code: "chat_busy" });
+  });
+
+  it.each([
+    [409, "chat_busy"],
+    [429, "too_many_requests"],
+    [503, "ai_chat_unavailable"],
+    [503, "provider_unavailable"],
+  ])("says why where a refused question would: %i %s", async (status, code) => {
+    const { store, condenses, state } = started();
+    condenses[0]!.fail(refusal(status, code));
+    await settle();
+    expect(state()).toBeUndefined();
+    expect(store.getSnapshot().sendError[CID]).toEqual({ code });
+  });
+
+  it.each([
+    [409, "nothing_to_condense"],
+    [404, "not_found"],
+  ])("rereads the conversation, saying nothing, on %i %s", async (status, code) => {
+    const { store, condenses, state, invalidatedKeys } = started();
+    condenses[0]!.fail(refusal(status, code));
+    await settle();
+    expect(state()).toBeUndefined();
+    expect(store.getSnapshot().sendError).toEqual({});
+    expect(invalidatedKeys()).toContainEqual(KEY);
+  });
+
+  it("tries again while the server still holds the slot of a stopped question", async () => {
+    const { store, calls, condenses } = setup();
+    store.ask(CID, "Q");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    store.stop(CID);
+    store.condense(CID);
+    condenses[0]!.fail(busy());
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(condenses).toHaveLength(2);
+    expect(store.getSnapshot().condensing[CID]).toBe("working");
+  });
+
+  it.each(["abortRunning", "forgetConversation"] as const)("%s aborts it and leaves nothing behind", async (how) => {
+    const { store, condenses, state, cached } = started();
+    if (how === "abortRunning") store.abortRunning();
+    else store.forgetConversation(CID);
+    expect(condenses[0]!.signal.aborted).toBe(true);
+    condenses[0]!.activity();
+    condenses[0]!.finish({ ok: true, usage: USAGE, summary: SUMMARY });
+    await settle();
+    expect(state()).toBeUndefined();
+    expect(store.getSnapshot().condensingHeard).toEqual({});
+    expect(cached()).toBe(WITHOUT_ANSWER);
+  });
+
+  it("writes the usage from an answer's end into the conversation before rereading it", async () => {
+    const { store, queryClient, calls } = setup();
+    queryClient.setQueryData(KEY, WITHOUT_ANSWER);
+    store.ask(CID, "Q");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    calls[0]!.emit({ type: "end", data: { messageId: AMID, status: "complete", usage: USAGE } });
+    expect(queryClient.getQueryData<ChatConversationDto>(KEY)!.usage).toEqual(USAGE);
+    expect(queryClient.getQueryState(KEY)!.isInvalidated).toBe(true);
+  });
+
+  it("keeps the earlier usage when an end has none", async () => {
+    const { store, queryClient, calls } = setup();
+    queryClient.setQueryData(KEY, { ...WITHOUT_ANSWER, usage: USAGE });
+    store.ask(CID, "Q");
+    await settle();
+    calls[0]!.emit(conversationEvent());
+    calls[0]!.emit(endEvent("complete"));
+    expect(queryClient.getQueryData<ChatConversationDto>(KEY)!.usage).toEqual(USAGE);
   });
 });

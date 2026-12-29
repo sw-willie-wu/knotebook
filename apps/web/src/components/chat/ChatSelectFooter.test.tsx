@@ -187,7 +187,7 @@ describe("ChatSelectFooter", () => {
     fireEvent.click(box(1, C2));
     fireEvent.click(footerDelete(1));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("1 conversation is still being answered and wasn't deleted.")).toBeInTheDocument();
+    expect(await screen.findByText("1 conversation is still being answered or condensed and wasn't deleted.")).toBeInTheDocument();
     expect(screen.queryByText(/^Deleted /)).toBeNull();
   });
 });
