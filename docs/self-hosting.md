@@ -973,7 +973,7 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 
 1. **Allow AI to write group notes automatically also covers changes** to group notes and to notes others shared with the person, for people who choose **Automatic**. Turn it off if they should always see those changes first (see [AI chat](#ai-chat)).
 2. **Reload open tabs:** a page from before the upgrade isn't offered changes to notes.
-3. **Opening a note you can edit** also asks for your waiting suggestions in it while chat is on and can answer, which counts against **Note content reads**.
+3. **Opening a note you can edit** also asks for your waiting suggestions in it while chat is on (when it can't answer, only if you already have a conversation), which counts against **Note content reads**.
 4. **Rolling back:** the previous version doesn't read the table and the columns, which stay and count again after the next upgrade. Changes already written stay in their notes and in the AI edit history. Reload tabs opened before the rollback, or they can't ask chat.
 
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
