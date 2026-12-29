@@ -376,7 +376,7 @@ test("Settings makes Custom the way new conversations start, and its choices dec
     await chooseSelectOption(page, group, "Automatic");
     await expect
       .poll(async () => ((await (await page.request.get("/api/ai/chat/status")).json()) as { writing: unknown }).writing)
-      .toEqual({ mode: "custom", newOwnNote: "ask", newGroupNote: "auto", groupsAutomatic: true });
+      .toEqual({ mode: "custom", newOwnNote: "ask", newGroupNote: "auto", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true });
 
     await openConversation(page);
     await expect(modeButton(page, "Custom")).toBeEnabled();

@@ -91,7 +91,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       "parseTimeoutMs",
       "parseQueueWaitMs",
     ]);
-    expect(block("Rate limits").getAllByRole("group")).toHaveLength(11);
+    expect(block("Rate limits").getAllByRole("group")).toHaveLength(12);
     expect(block("Bulk transfer").getAllByRole("group").map((g) => g.getAttribute("data-limit-key"))).toEqual([
       "exportConcurrency",
       "exportMaxNotes",
@@ -405,6 +405,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       ["rateTransferWrite", "3–300 times", 300, [LOAD, RUNAWAY]],
       ["rateAiChat", "32–1200 steps", 1_200, [/^Model cost: /]],
       ["rateAiChatAutoNotes", "1–200 notes", 200, [RUNAWAY]],
+      ["rateAiChatAutoEdits", "1–600 notes", 600, [RUNAWAY]],
       ["exportMaxNotes", "100–10000 notes", 10_000, [/^Waiting time: /, /^Disk use: the whole archive/]],
     ];
     const patch: Partial<Record<SiteLimitKey, Partial<SiteLimitItemDto>>> = {};

@@ -107,7 +107,7 @@ const updateBody = z
   .strict()
   .refine(b => Object.values(b).some(v => v !== undefined), "Give at least one of `title`, `references_only` and `write_mode`.");
 const preferencesBody = z
-  .object({ references_only_by_default: z.boolean().optional(), write_mode: writeMode.optional(), new_own_note: writeChoice.optional(), new_group_note: writeChoice.optional() })
+  .object({ references_only_by_default: z.boolean().optional(), write_mode: writeMode.optional(), new_own_note: writeChoice.optional(), new_group_note: writeChoice.optional(), edit_own_note: writeChoice.optional(), edit_shared_note: writeChoice.optional() })
   .strict()
   .refine(b => Object.values(b).some(v => v !== undefined), "Give at least one preference to change.");
 const deleteBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(SITE_LIMITS.aiChatConversationsPerUser.max) }).strict();
@@ -198,7 +198,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const p = parsed.data;
       await deps.db
         .update(users)
-        .set({ chatReferencesOnly: p.references_only_by_default, chatWriteMode: p.write_mode, chatNewOwnNote: p.new_own_note, chatNewGroupNote: p.new_group_note })
+        .set({
+          chatReferencesOnly: p.references_only_by_default, chatWriteMode: p.write_mode,
+          chatNewOwnNote: p.new_own_note, chatNewGroupNote: p.new_group_note, chatEditOwnNote: p.edit_own_note, chatEditSharedNote: p.edit_shared_note,
+        })
         .where(eq(users.id, userId));
       const own = await loadChatPreferences(deps.db, userId);
       return { referencesOnlyByDefault: own.referencesOnly, writing: own.writing };

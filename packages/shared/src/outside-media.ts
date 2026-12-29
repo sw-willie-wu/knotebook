@@ -199,9 +199,18 @@ export function codeForLoadingDiagrams<B>(blocks: B[], keep?: ReadonlySet<string
   });
 }
 
-/** Copy-on-write like `dropOutsideMedia`. */
-export function framesToCode<B>(blocks: B[]): B[] {
-  return mapBlocksCow(blocks, b => (b.type === "frame" ? toCodeBlock(b, "html", codeOf(b, "html")) : b));
+export function frameSources(blocks: readonly unknown[]): Set<string> {
+  const sources = new Set<string>();
+  eachBlock(blocks, b => {
+    if (b.type === "frame") sources.add(codeOf(b, "html"));
+  });
+  return sources;
+}
+
+/** `keep`: the HTML of frames that were in the text being replaced. Copy-on-write like `dropOutsideMedia`. */
+export function framesToCode<B>(blocks: B[], keep?: ReadonlySet<string>): B[] {
+  const kept = new Set([...(keep ?? [])].map(fenced));
+  return mapBlocksCow(blocks, b => (b.type === "frame" && !kept.has(fenced(codeOf(b, "html"))) ? toCodeBlock(b, "html", codeOf(b, "html")) : b));
 }
 
 /** True for no blocks too. A column row counts as empty when everything in its columns is. */

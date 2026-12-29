@@ -135,15 +135,19 @@ describe("settings", () => {
   it("status, preferences and the site switch: defaults, each value alone, and bad bodies", async () => {
     const s = await scene();
     const writing = async () => ((await s.call(s.alice, "GET", "/api/ai/chat/status")).json() as ChatStatusDto).writing;
-    const start = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+    const start = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true };
     expect(await writing()).toEqual(start);
     expect((await s.prefer({ write_mode: "custom" })).json()).toEqual({ referencesOnlyByDefault: false, writing: { ...start, mode: "custom" } });
     expect((await s.prefer({ new_own_note: "ask" })).json()).toEqual({ referencesOnlyByDefault: false, writing: { ...start, mode: "custom", newOwnNote: "ask" } });
     expect((await s.prefer({ new_group_note: "auto", references_only_by_default: true })).json()).toEqual({
       referencesOnlyByDefault: true,
-      writing: { mode: "custom", newOwnNote: "ask", newGroupNote: "auto", groupsAutomatic: true },
+      writing: { ...start, mode: "custom", newOwnNote: "ask", newGroupNote: "auto" },
     });
-    for (const bad of [{}, { write_mode: "always" }, { new_own_note: "custom" }, { new_group_note: null }, { write_mode: "ask", extra: 1 }]) {
+    const custom = { ...start, mode: "custom", newOwnNote: "ask", newGroupNote: "auto" };
+    expect((await s.prefer({ edit_own_note: "auto" })).json()).toEqual({ referencesOnlyByDefault: true, writing: { ...custom, editOwnNote: "auto" } });
+    expect((await s.prefer({ edit_shared_note: "auto" })).json().writing).toEqual({ ...custom, editOwnNote: "auto", editSharedNote: "auto" });
+    expect((await s.prefer({ edit_own_note: "ask" })).json().writing).toEqual({ ...custom, editSharedNote: "auto" });
+    for (const bad of [{}, { write_mode: "always" }, { new_own_note: "custom" }, { new_group_note: null }, { edit_own_note: "custom" }, { edit_shared_note: null }, { write_mode: "ask", extra: 1 }]) {
       expect((await s.prefer(bad)).statusCode, JSON.stringify(bad)).toBe(400);
     }
 
@@ -152,7 +156,7 @@ describe("settings", () => {
     expect((await s.call(s.admin, "PATCH", url, { autoGroupWrites: "no" })).statusCode).toBe(400);
     expect((await s.call(s.admin, "PATCH", url, { autoGroupWrites: false })).json()).toEqual({ enabled: true, retentionDays: 90, autoGroupWrites: false });
     expect((await s.call(s.admin, "GET", url)).json()).toEqual({ enabled: true, retentionDays: 90, autoGroupWrites: false });
-    expect(await writing()).toEqual({ mode: "custom", newOwnNote: "ask", newGroupNote: "auto", groupsAutomatic: false });
+    expect(await writing()).toEqual({ ...custom, editSharedNote: "auto", groupsAutomatic: false });
     // Someone else's choices are untouched.
     expect(((await s.call(s.admin, "GET", "/api/ai/chat/status")).json() as ChatStatusDto).writing).toEqual({ ...start, groupsAutomatic: false });
   });

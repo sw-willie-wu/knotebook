@@ -166,7 +166,7 @@ describe("SettingsChatSection", () => {
   });
 });
 describe("SettingsChatSection: how AI writes notes", () => {
-  const WRITING: ChatWritingDto = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const WRITING: ChatWritingDto = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true };
   const withWriting = (writing: Partial<ChatWritingDto> = {}): ChatStatusDto => ({ ...ON, writing: { ...WRITING, ...writing } });
   const radio = (name: string) => screen.findByRole("radio", { name });
   const caution = () => screen.queryByText(i18n.t("settings.chat.writing.caution"));

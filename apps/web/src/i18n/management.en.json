@@ -432,6 +432,10 @@
           "label": "Notes chat creates on its own",
           "description": "How many notes AI chat may create for one person without asking first. Raising it lets chat create more on its own, and also more unwanted notes if text it reads misleads it. Lowering it makes people see a draft sooner; no request fails, and they can still create the note themselves."
         },
+        "rateAiChatAutoEdits": {
+          "label": "Notes chat changes on its own",
+          "description": "How many notes AI chat may change for one person in an hour before the person has seen the changes; a note counts once in each question. Raising it lets chat change more on its own, and also make more unwanted changes if text it reads misleads it. Lowering it makes people see suggestions sooner; no request fails, and they can still apply them themselves."
+        },
         "exportConcurrency": {
           "label": "Simultaneous packings",
           "description": "How many bulk downloads are packed at the same time. Other downloads wait their turn on the server. Keep it at or below the number of CPU cores."
