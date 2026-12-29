@@ -9,10 +9,8 @@ export interface PublicDoc {
 // Matches any element and any casing, not just the heading props the app writes: a client can put these attributes anywhere in the shared document.
 const KNOWLEDGE_ATTR_RE = /^knowledge/i;
 
-// Raw bytes, not the decoded doc: a removed attribute leaves its key (and, for a doc written with gc off, its old value) in the update. Latin-1 keeps one char per byte.
-export function bytesMayHoldKnowledge(bytes: Uint8Array): boolean {
-  return /knowledge/i.test(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1"));
-}
+// Fixed clientID for re-encoded public snapshots: hides collaborators' real clientIDs and keeps repeated encodes of the same state byte-for-byte identical.
+const PUBLIC_SNAPSHOT_CLIENT_ID = 1;
 
 // Iterative: columns and lists nest, and a pathological note must not overflow the stack.
 function stripKnowledgeLikeAttributes(fragment: Y.XmlFragment): void {
@@ -44,13 +42,13 @@ export function preparePublicDoc(stored: Uint8Array | null): PublicDoc {
     decoded.destroy();
     return { ...UNREADABLE };
   }
-  if (!bytesMayHoldKnowledge(stored)) return { ydocB64: Buffer.from(stored).toString("base64"), doc: decoded };
 
-  // `decoded` is our own copy. Its stripped state is copied into a fresh doc: deleting the attributes in place would leave their keys in the encoded history.
+  // Always rebuild into a fresh doc rather than serving `stored`: keeps CRDT history (deleted/overwritten text, tombstones) and collaborators' clientIDs out of public responses, as well as stripped knowledge attribute keys.
   decoded.transact(() => stripKnowledgeLikeAttributes(decoded.getXmlFragment(YDOC_FRAGMENT)));
   const clean = new Y.Doc();
+  clean.clientID = PUBLIC_SNAPSHOT_CLIENT_ID;
   const children = decoded.getXmlFragment(YDOC_FRAGMENT).toArray().map((child) => child.clone() as Y.XmlElement | Y.XmlText);
-  clean.getXmlFragment(YDOC_FRAGMENT).insert(0, children);
+  if (children.length > 0) clean.getXmlFragment(YDOC_FRAGMENT).insert(0, children);
   decoded.destroy();
   return { ydocB64: Buffer.from(Y.encodeStateAsUpdate(clean)).toString("base64"), doc: clean };
 }

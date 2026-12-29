@@ -341,7 +341,6 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [After a change that only turns the heading's text italic or into inline code, the icon can sit a little off for a moment.](./known-limitations/knowledge.md)
 - [While it is faded, the status icon has a lower contrast than 3:1 against the page.](./known-limitations/knowledge.md)
 - [In a very large note, typing in a heading is slower.](./known-limitations/knowledge.md)
-- [A very large note is slower to open as a public page if its headings were added or edited since version 0.18, or its text mentions the word "knowledge".](./known-limitations/knowledge.md)
 - [A card that is open while someone else changes the info keeps what it showed when it opened.](./known-limitations/knowledge.md)
 - [If the window crosses the phone width while the form is open, what you had typed and not saved is lost.](./known-limitations/knowledge.md)
 - [A heading can be marked as replaced by one that is itself outdated.](./known-limitations/knowledge.md)
@@ -628,7 +627,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 [Public pages](./known-limitations/public-pages.md): public links, custom public URLs and what anonymous readers can see.
 
 - [A public share page shows a snapshot that can lag the editors by a few seconds.](./known-limitations/public-pages.md)
-- [A public share exposes the note's full CRDT state, not just its rendered text.](./known-limitations/public-pages.md)
+- [A very large note is slower to open as a public page.](./known-limitations/public-pages.md)
 - [Images an anonymous reader already loaded survive revoking the public link, in that reader's browser cache.](./known-limitations/public-pages.md)
 - [An image block copied and pasted from another note breaks on the public page.](./known-limitations/public-pages.md)
 - [An image embedded by absolute same-origin URL breaks on the public page.](./known-limitations/public-pages.md)
