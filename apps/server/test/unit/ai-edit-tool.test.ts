@@ -137,6 +137,16 @@ describe("an accepted call", () => {
     expect(plan.mock.calls[0]![1]).toEqual([{ sectionId: "s1", action: "replace_text", find: "a\nb", markdown: "x\uFFFD\ny\nz \u{1F600}" }]);
   });
 
+  it("edits sent as `changes` are taken, but only when there are no `edits`", async () => {
+    const { tool, plan } = setup();
+    const call = (args: unknown) => tool.prepare(args, new AbortController().signal, 100_000);
+    expect((await call({ changes: [add("x")] })).kind).toBe("ok");
+    expect((await call({ edits: [add("y")], changes: [add("x")] })).kind).toBe("ok");
+    expect(plan.mock.calls.map(c => c[1])).toEqual([[{ sectionId: "s1", action: "add", markdown: "x" }], [{ sectionId: "s1", action: "add", markdown: "y" }]]);
+    expect((await call({ edits: [], changes: [add("x")] })).kind).toBe("refused");
+    expect((await call({ changes: "x" })).kind).toBe("refused");
+  });
+
   it("a find with another action is not passed on", async () => {
     const { prepare, plan } = setup();
     await prepare([{ ...add("x"), find: "y" }]);
@@ -245,6 +255,7 @@ describe("notes that can't be changed", () => {
 describe("edits that don't fit the note", () => {
   it.each<[NoteEditProblem, string]>([
     [{ index: 0, code: "section_not_found" }, "The note has no section with this id."],
+    [{ index: 0, code: "table_rows_only" }, "`markdown` is only table rows, without a header row and a separator line, so it would become plain text and not part of a table. To add rows to a table, use `replace_text` with the table's last row as `find`, and that row followed by the new rows as `markdown`."],
     [{ index: 0, code: "ambiguous" }, "`find` is in this section more than once. Copy more of the lines around it, so that it is there only once."],
     [{ index: 0, code: "overlap" }, "This edit changes text that another edit of this call changes too. Make them one edit."],
     [{ index: null, code: "unclosed_fence", fence: "~~~" }, "A code block that begins with ~~~ is never closed. Close it."],

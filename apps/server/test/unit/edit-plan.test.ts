@@ -168,6 +168,44 @@ describe("editPlan: where edits go", () => {
     expect((await edited(note, [{ in: "One", action: "replace_text", find: "2", markdown: "" }])).edits).toEqual(["rewrite a2 -> a"]);
     expect((await edited([P("a"), P("b")], [{ in: "", action: "replace_text", find: "a\n\nb", markdown: "" }])).edits).toEqual(["delete a|b"]);
   });
+  describe("rows without a header and a separator line", () => {
+    const table = { type: "table", content: { type: "tableContent", rows: [{ cells: ["h", "k"] }, { cells: ["r1", "s1"] }] } };
+    const add = (markdown: string): Ask[] => [{ in: "One", action: "add", markdown }];
+
+    it.each([
+      ["one row below a table", [table], "| r2 | s2 |"],
+      ["several, with blank lines around them", [table], "\n| r2 | s2 |\n| r3 | s3 |\n"],
+      ["without spaces, below a table", [table], "|r2|s2|"],
+      ["where there is no table", [P("a")], "| r2 | s2 |"],
+    ])("%s: refused, with the section's text", async (_what, blocks, markdown) => {
+      const { problems } = await refused([H("One"), ...blocks], add(markdown));
+      expect(codes(problems)).toEqual([[0, "table_rows_only"]]);
+      expect(problems[0]!.current).toContain("# One");
+    });
+
+    it.each([
+      ["a whole table", "| a | b |\n| --- | --- |\n| 1 | 2 |", "table"],
+      ["a whole table without spaces", "|a|b|\n|:-|-:|\n|1|2|", "table"],
+      ["rows in a code block", "```\n| a | b |\n```", "codeBlock"],
+      ["text with a bar in it", "Use a | b here", "paragraph"],
+      ["text before a line like a row", "As in\n| a | b |", "paragraph"],
+    ])("%s goes in, also below a table", async (_what, markdown, type) => {
+      const { r } = await edited([H("One"), table], add(markdown));
+      expect(r.edits[0]!.blocks[0]!.type).toBe(type);
+    });
+
+    it("text between bars goes in where there is no table", async () => {
+      expect((await edited([H("One"), P("a")], add("|x| + |y|"))).edits).toEqual(["insert a^- -> |x| + |y|"]);
+    });
+
+    it("the way the refusal names puts the row into the table", async () => {
+      const row = "| r1         | s1         |";
+      const { r } = await edited([H("One"), table], [{ in: "One", action: "replace_text", find: row, markdown: `${row}\n| r2 | s2 |` }]);
+      expect(r.edits.map(e => [e.target.kind, e.blocks.map(b => b.type)])).toEqual([["rewrite", ["table"]]]);
+      expect(JSON.stringify(r.edits[0]!.blocks)).toContain("s2");
+    });
+  });
+
   it("deleting a line inside a table or a list doesn't split it", async () => {
     const table = { type: "table", content: { type: "tableContent", rows: [{ cells: ["h"] }, { cells: ["r1"] }, { cells: ["r2"] }] } };
     const { r } = await edited([H("One"), table], [{ in: "One", action: "replace_text", find: "| r1         |", markdown: "" }]);

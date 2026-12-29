@@ -42,8 +42,8 @@ export function step0UserMessage(block: Step0Block | null, question: string, ope
 
 /** `noteId` is null until the note is created, and again once it has been deleted for good. */
 export interface StoredTurnNote { title: string; markdown: string; state: "draft" | "created" | "dropped"; noteId: string | null }
-/** The changes an answer proposed to one note, by what has become of them. `title` null: the person can't open the note now. */
-export interface StoredTurnEdits { title: string | null; pending: number; applied: number; dropped: number; reverted: number }
+/** The changes an answer proposed to one note, by what has become of them. `title` null: the person can't open the note now, and then there is no `source`. `details`: what they were, see `withEditDetails`. */
+export interface StoredTurnEdits { title: string | null; pending: number; applied: number; dropped: number; reverted: number; source?: { noteId: string; placeIds: readonly string[] }; details?: string }
 export interface StoredTurn { role: "user" | "assistant"; text: string; note?: StoredTurnNote; edits?: readonly StoredTurnEdits[] }
 
 export const NOTE_CUT_SENTENCE = "Only its end is shown above; say so if you rewrite it.";
@@ -61,15 +61,18 @@ export function noteLine(note: StoredTurnNote, cut = false): string {
 /** `e` as the person sees it now. */
 export function storedTurnEdits(e: ChatNoteEditsDto): StoredTurnEdits {
   const count = (state: ChatEditState) => e.places.filter(p => p.state === state).length;
-  return { title: e.note?.title ?? null, pending: count("pending"), applied: count("applied"), dropped: count("dropped"), reverted: count("reverted") };
+  const source = e.note === undefined ? {} : { source: { noteId: e.note.id, placeIds: e.places.map(p => p.id) } };
+  return { ...source, title: e.note?.title ?? null, pending: count("pending"), applied: count("applied"), dropped: count("dropped"), reverted: count("reverted") };
 }
+
+export const EDIT_STATE_WORDS: Record<ChatEditState, string> = { applied: "applied", pending: "waiting", dropped: "not applied", reverted: "undone" };
 
 export function editsLine(e: StoredTurnEdits): string {
   const total = e.pending + e.applied + e.dropped + e.reverted;
-  const states = [[e.applied, "applied"], [e.pending, "waiting"], [e.dropped, "not applied"], [e.reverted, "undone"]] as const;
+  const states = (["applied", "pending", "dropped", "reverted"] as const).map(s => [e[s], EDIT_STATE_WORDS[s]] as const);
   // As JSON, because someone else may have written the title: a line break in it would let it pass for text of its own.
   const where = e.title === null ? "a note the user can't open now" : JSON.stringify(truncateText(e.title).text);
-  return `[You proposed ${total} ${total === 1 ? "change" : "changes"} to ${where}: ${states.filter(([n]) => n > 0).map(([n, state]) => `${n} ${state}`).join(", ")}]`;
+  return `[You proposed ${total} ${total === 1 ? "change" : "changes"} to ${where}: ${states.filter(([n]) => n > 0).map(([n, state]) => `${n} ${state}`).join(", ")}${e.details === undefined ? "" : `.${e.details}`}]`;
 }
 
 const editsLines = (t: StoredTurn): string => (t.edits ?? []).map(editsLine).join("\n");
@@ -91,6 +94,7 @@ function trimmedAnswer(t: StoredTurn, max: number): string {
   if (t.note === undefined) {
     const lines = editsLines(t);
     if (lines === "") return endOf(full, max);
+    if (lines.length > max && t.edits!.some(e => e.details !== undefined)) return trimmedAnswer({ ...t, edits: t.edits!.map(e => ({ ...e, details: undefined })) }, max);
     return lines.length > max ? "" : endOf(full, max).trimStart();
   }
   const end = `${t.note.markdown}\n\n${noteLine(t.note)}`;

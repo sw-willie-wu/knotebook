@@ -73,12 +73,21 @@ const SECTION_CUT = "This section is too long to send whole; this is its beginni
 const FIND_MISSING = "`replace_text` needs `find`, the text to replace.";
 const ADD_EMPTY = "`add` needs text in `markdown`.";
 const OUT_OF_SCOPE = "This note isn't in this conversation's references, and the user limited the conversation to them, so its edits can't be made.";
+const TABLE_ROWS_ONLY =
+  "`markdown` is only table rows, without a header row and a separator line, so it would become plain text and not part of a table. To add rows to a table, use `replace_text` with the table's last row as `find`, and that row followed by the new rows as `markdown`.";
 const VIEWER = "The user can read this note but not change it, so its edits can't be made.";
 const NOT_EDITABLE = "This note's formatting can't be changed from a conversation, so its edits can't be made. Trying again won't help: tell the user that they have to change this note themselves.";
 const ONLY_OUTSIDE_MEDIA = "Nothing was left of these edits: they only put in images or media from other sites, which notes don't take from a conversation, so they can't be made.";
 const NO_CHANGE = "These edits leave the note exactly as it is, so there is nothing to change: it already says this, or all they put in were links to notes that can't be linked from it.";
 const tooManyNotes = (n: number, max: number) => `These edits are for ${n} notes; at most ${max} fit in one question.`;
 const tooManyPlaces = (n: number, max: number) => `These edits change ${n} places; at most ${max} fit in one question.`;
+
+/** Models sometimes name the list after what it holds. */
+function withEditsNamed(args: unknown): unknown {
+  if (args === null || typeof args !== "object") return args;
+  const { edits, changes } = args as { edits?: unknown; changes?: unknown };
+  return edits === undefined && changes !== undefined ? { edits: changes } : args;
+}
 
 type Stage = "correct" | "leave_out";
 interface Problem { edit?: number; note_id: string; section_id?: string; code: string; message: string }
@@ -99,6 +108,8 @@ function planProblemMessage(p: NoteEditProblem, hadRead: boolean): string {
         : "You haven't read this section to its end in this question, so it can't be replaced whole yet.";
     case "overlap":
       return "This edit changes text that another edit of this call changes too. Make them one edit.";
+    case "table_rows_only":
+      return TABLE_ROWS_ONLY;
     case "unclosed_fence":
       return `A code block that begins with ${p.fence ?? "```"} is never closed. Close it.`;
     default:
@@ -226,7 +237,7 @@ export function editNotesTool(o: EditNotesToolOpts): ChatEndingTool {
   return {
     def: { name: EDIT_NOTES_TOOL_NAME, description: description(o.maxNotes, o.maxPlaces), parameters: parameters() },
     async prepare(args, signal, remainingChars) {
-      const parsed = inputSchema.safeParse(args);
+      const parsed = inputSchema.safeParse(withEditsNamed(args));
       if (!parsed.success) return refused("invalid_arguments", invalidMessage(parsed.error), CORRECT_ARGUMENTS);
       const text = (s: string) => storable(s).replace(/\r\n?/g, "\n");
       const edits = parsed.data.edits.map(({ find, ...e }): EditArgs => ({ ...e, markdown: text(e.markdown), ...(e.action === "replace_text" && find !== undefined ? { find: text(find) } : {}) }));
