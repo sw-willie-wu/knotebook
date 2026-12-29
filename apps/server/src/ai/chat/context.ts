@@ -49,7 +49,8 @@ export const aroundQuestion = (hasReferences: boolean, openNote: OpenNote | null
 export interface StoredTurnNote { title: string; markdown: string; state: "draft" | "created" | "dropped"; noteId: string | null }
 /** The changes an answer proposed to one note, by what has become of them. `title` null: the person can't open the note now. */
 export interface StoredTurnEdits { title: string | null; pending: number; applied: number; dropped: number; reverted: number }
-export interface StoredTurn { role: "user" | "assistant"; text: string; note?: StoredTurnNote; edits?: readonly StoredTurnEdits[] }
+/** `editsUntold`: the model isn't told about `edits`. They still make the message an answer. */
+export interface StoredTurn { role: "user" | "assistant"; text: string; note?: StoredTurnNote; edits?: readonly StoredTurnEdits[]; editsUntold?: boolean }
 
 export const NOTE_CUT_SENTENCE = "Only its end is shown above; say so if you rewrite it.";
 
@@ -85,16 +86,16 @@ function condensedNoteLine(note: StoredTurnNote): string {
   return note.state === "created" && note.noteId !== null ? `${wrote} Read it again before you rewrite it.]` : `${wrote} Its full text is no longer shown here.]`;
 }
 
-const editsLines = (t: StoredTurn): string => (t.edits ?? []).map(editsLine).join("\n");
+const toldEdits = (t: StoredTurn): string[] => (t.editsUntold === true ? [] : (t.edits ?? []).map(editsLine));
+const editsLines = (t: StoredTurn): string => toldEdits(t).join("\n");
 /** Without the lines about what has become of its note and changes: those go stale, and can hold titles of notes the person may lose access to. */
 export const turnContent = (t: StoredTurn): string => [t.text, t.note?.markdown ?? ""].filter(s => s !== "").join("\n\n");
 const turnText = (t: StoredTurn): string => [t.text, ...(t.note === undefined ? [] : [t.note.markdown, noteLine(t.note)]), editsLines(t)].filter(s => s !== "").join("\n\n");
 
 type Measure = (s: string) => number;
-const charCount: Measure = s => s.length;
 
 /** The longest end of `text` that measures at most `max`. */
-export function endOf(text: string, max: number, measure: Measure = charCount): string {
+export function endOf(text: string, max: number, measure: Measure): string {
   let start = 0;
   for (let high = text.length; start < high; ) {
     const middle = (start + high) >> 1;
@@ -108,7 +109,7 @@ export function endOf(text: string, max: number, measure: Measure = charCount): 
 }
 
 /** Trimmed from the front, but the lines about the note or the changes are sent whole or not at all: their tail alone would mean nothing. */
-function trimmedAnswer(t: StoredTurn, max: number, measure: Measure = charCount): string {
+function trimmedAnswer(t: StoredTurn, max: number, measure: Measure): string {
   const full = turnText(t);
   if (measure(full) <= max) return full;
   if (t.note === undefined) {
@@ -124,50 +125,17 @@ function trimmedAnswer(t: StoredTurn, max: number, measure: Measure = charCount)
   return kept === "" ? line : `${kept}\n\n${line}`;
 }
 
-/** Earlier non-empty turns, newest pair always kept (answer trimmed from the front), then older question-and-answer pairs whole, newest first, returned oldest first. */
-export function buildChatHistory(turns: readonly StoredTurn[], historyChars: number): ChatWireMessage[] {
-  const kept = turns.map(t => ({ role: t.role, text: turnText(t), turn: t })).filter(t => t.text !== "");
-  if (kept.length === 0) return [];
-  let lastUser = -1;
-  for (let i = kept.length - 1; i >= 0; i--) if (kept[i]!.role === "user") { lastUser = i; break; }
-  const out: StoredTurn[] = [];
-  let used = 0;
-  let olderEnd = kept.length;
-  if (lastUser >= 0) {
-    const q = kept[lastUser]!;
-    const a = kept[lastUser + 1];
-    out.push(q);
-    used += q.text.length;
-    if (a !== undefined) {
-      const text = trimmedAnswer(a.turn, historyChars - q.text.length);
-      if (text !== "") {
-        out.push({ role: "assistant", text });
-        used += text.length;
-      }
-    }
-    olderEnd = lastUser;
-  }
-  const older: StoredTurn[] = [];
-  for (let i = olderEnd - 1; i >= 0; ) {
-    const t = kept[i]!;
-    // An answer goes in only with its question: alone it reads as the reply to whatever question comes before it.
-    const unit = t.role === "assistant" ? (i > 0 && kept[i - 1]!.role === "user" ? [kept[i - 1]!, t] : []) : [t];
-    const size = unit.reduce((n, m) => n + m.text.length, 0);
-    if (used + size > historyChars) break;
-    older.unshift(...unit);
-    used += size;
-    i -= Math.max(unit.length, 1);
-  }
-  return [...older, ...out].map(t => ({ role: t.role, content: t.text }));
-}
-
 export type SeqTurn = StoredTurn & { seq: number };
 /** Stands for the messages from `fromSeq` to `throughSeq`; earlier ones were too long to include. `atSeq`: the newest message when it was made. */
 export interface StoredSummary { fromSeq: number; throughSeq: number; text: string; atSeq: number }
 
+/** As much of a message as decides what can be condensed. */
+export interface TurnOutline { seq: number; role: string; text: string; note?: object; edits?: readonly unknown[] }
+const isAnswer = (t: TurnOutline): boolean => t.role === "assistant" && (t.text !== "" || t.note !== undefined || (t.edits ?? []).length > 0);
+
 /** Each question with what follows it. */
-export function exchangesOf(turns: readonly SeqTurn[]): SeqTurn[][] {
-  const out: SeqTurn[][] = [];
+export function exchangesOf<T extends TurnOutline>(turns: readonly T[]): T[][] {
+  const out: T[][] = [];
   for (const t of turns) {
     if (t.role === "user" || out.length === 0) out.push([t]);
     else out.at(-1)!.push(t);
@@ -176,13 +144,13 @@ export function exchangesOf(turns: readonly SeqTurn[]): SeqTurn[][] {
 }
 
 /** The start of what is never condensed or left out: the last question with anything in its answer, and the unanswered ones after it. */
-function latestFromSeq(turns: readonly SeqTurn[]): number {
+function latestFromSeq(turns: readonly TurnOutline[]): number {
   const exchanges = exchangesOf(turns);
-  const answered = exchanges.findLast(e => e.some(t => t.role === "assistant" && turnText(t) !== ""));
+  const answered = exchanges.findLast(e => e.some(isAnswer));
   return (answered ?? exchanges[0])?.[0]!.seq ?? 0;
 }
 
-export function condensableTurns(turns: readonly SeqTurn[], summary: StoredSummary | null): SeqTurn[] {
+export function condensableTurns<T extends TurnOutline>(turns: readonly T[], summary: StoredSummary | null): T[] {
   const latest = latestFromSeq(turns);
   return turns.filter(t => t.seq > (summary?.throughSeq ?? 0) && t.seq < latest);
 }
@@ -190,7 +158,7 @@ export function condensableTurns(turns: readonly SeqTurn[], summary: StoredSumma
 const SUMMARY_STATES_MAX = 10;
 
 function summaryLines(summary: StoredSummary, turns: readonly StoredTurn[]): string {
-  const states = turns.flatMap(t => [...(t.note === undefined ? [] : [condensedNoteLine(t.note)]), ...(t.edits ?? []).map(editsLine)]).slice(-SUMMARY_STATES_MAX);
+  const states = turns.flatMap(t => [...(t.note === undefined ? [] : [condensedNoteLine(t.note)]), ...toldEdits(t)]).slice(-SUMMARY_STATES_MAX);
   // As JSON, so that a line break in it can't start a line that passes for the user's own.
   return [SUMMARY_INTRO, JSON.stringify(summary.text), ...(states.length === 0 ? [] : [SUMMARY_STATES_INTRO, ...states]), QUESTION_LINE].join("\n");
 }
@@ -198,11 +166,12 @@ function summaryLines(summary: StoredSummary, turns: readonly StoredTurn[]): str
 /**
  * The summary, if any, and the messages after it. What doesn't fit into `max` is left out from the oldest question on, each with its answer;
  * the latest one stays, with its answer trimmed from the front if it must be. Of the unanswered questions after it, only the newest is sure to stay.
+ * `keepFree`: how much of `max` to leave unused by leaving out older questions; the latest answer isn't trimmed for it.
  * `omittedThroughSeq`: the newest message left out before the latest answered question.
  */
 export function buildCondensedHistory(
   turns: readonly SeqTurn[],
-  o: { max: number; measure(s: string): number; summary: StoredSummary | null },
+  o: { max: number; keepFree?: number; measure(s: string): number; summary: StoredSummary | null },
 ): { messages: ChatWireMessage[]; omittedThroughSeq: number | null } {
   const { summary, measure } = o;
   const through = summary?.throughSeq ?? 0;
@@ -237,6 +206,7 @@ export function buildCondensedHistory(
     if (text !== "") kept.splice(1, 0, { role: "assistant", content: text });
     room -= measure(text);
   }
+  room -= o.keepFree ?? 0;
   let first = older.length;
   while (first > 0 && older[first - 1]!.size <= room) room -= older[--first]!.size;
 
@@ -250,7 +220,7 @@ export function buildCondensedHistory(
 }
 
 /** `single`: there is only the latest question. `done`: all before it is in the summary. */
-export function condenseState(turns: readonly SeqTurn[], summary: StoredSummary | null): ChatUsageDto["condense"] {
+export function condenseState(turns: readonly TurnOutline[], summary: StoredSummary | null): ChatUsageDto["condense"] {
   if (condensableTurns(turns, summary).length > 0) return "ready";
   return summary === null ? "single" : "done";
 }

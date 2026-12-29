@@ -3,7 +3,7 @@ import { SITE_LIMITS } from "@knotebook/shared";
 import { CLOSING_MESSAGE } from "../../src/ai/chat/strings.js";
 import { SUMMARY_INTRO, SUMMARY_STATES_INTRO } from "../../src/ai/chat/condense-strings.js";
 import { measure } from "../../src/ai/chat/budget.js";
-import { buildChatHistory, buildCondensedHistory, buildStep0Block, condensableTurns, condenseState, inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO, step0UserMessage, type SeqTurn, type StoredSummary, type StoredTurn, type StoredTurnNote } from "../../src/ai/chat/context.js";
+import { buildCondensedHistory, buildStep0Block, condensableTurns, condenseState, inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO, step0UserMessage, type SeqTurn, type StoredSummary, type StoredTurn, type StoredTurnNote } from "../../src/ai/chat/context.js";
 import type { ReferenceForModel } from "../../src/mcp/tools/list-note-references.js";
 import { recordedStrings } from "./chat-upstream-fake.js";
 
@@ -110,23 +110,24 @@ describe("step 0: the conversation's references before the question", () => {
 describe("history sent with a follow-up", () => {
   const u = (text: string): StoredTurn => ({ role: "user", text });
   const a = (text: string): StoredTurn => ({ role: "assistant", text });
-  const total = (m: ReturnType<typeof buildChatHistory>) => m.reduce((n, x) => n + (x.content ?? "").length, 0);
+  const historyOf = (turns: readonly StoredTurn[], max: number) => buildCondensedHistory(turns.map((t, i) => ({ ...t, seq: i + 1 })), { max, measure: s => s.length, summary: null }).messages;
+  const total = (m: ReturnType<typeof historyOf>) => m.reduce((n, x) => n + (x.content ?? "").length, 0);
 
   it("stays within the limit", () => {
     const turns = Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? u("q".repeat(1_000)) : a("a".repeat(3_000))));
-    const out = buildChatHistory(turns, 12_000);
+    const out = historyOf(turns, 12_000);
     expect(total(out)).toBeLessThanOrEqual(12_000);
   });
 
   it("the newest pair is always kept, a long answer trimmed from the front", () => {
     const answer = `${"x".repeat(30_000)}${"y".repeat(10_000)}`;
-    const out = buildChatHistory([u("q".repeat(2_000)), a(answer)], 12_000);
+    const out = historyOf([u("q".repeat(2_000)), a(answer)], 12_000);
     expect(out).toEqual([{ role: "user", content: "q".repeat(2_000) }, { role: "assistant", content: "y".repeat(10_000) }]);
   });
 
   it("older messages go in whole, newest first, and come out in time order", () => {
     const turns = [u("u1".padEnd(3_000, ".")), a("a1".padEnd(3_000, ".")), u("u2".padEnd(3_000, ".")), a("a2".padEnd(3_000, ".")), u("u3".padEnd(1_000, ".")), a("a3".padEnd(1_000, "."))];
-    const out = buildChatHistory(turns, 8_500);
+    const out = historyOf(turns, 8_500);
     expect(out.map(m => (m.content ?? "").slice(0, 2))).toEqual(["u2", "a2", "u3", "a3"]);
     expect(out.map(m => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
     expect(total(out)).toBe(8_000);
@@ -134,34 +135,34 @@ describe("history sent with a follow-up", () => {
 
   it("an older answer goes in only with its question; a pair that doesn't fit whole stops the older ones", () => {
     const turns = [u("u1"), a("a1"), u("u2".padEnd(5_000, ".")), a("a2"), u("u3"), a("a3".padEnd(7_000, "."))];
-    const out = buildChatHistory(turns, 8_000);
+    const out = historyOf(turns, 8_000);
     expect(out.map(m => (m.content ?? "").slice(0, 2))).toEqual(["u3", "a3"]);
     expect(out[0]!.role).toBe("user");
-    expect(buildChatHistory(turns, 12_005).map(m => (m.content ?? "").slice(0, 2))).toEqual(["u2", "a2", "u3", "a3"]);
+    expect(historyOf(turns, 12_005).map(m => (m.content ?? "").slice(0, 2))).toEqual(["u2", "a2", "u3", "a3"]);
   });
 
   it("older messages that fill the limit exactly still go in", () => {
-    const out = buildChatHistory([u("u1".padEnd(1_000, ".")), a("a1".padEnd(1_000, ".")), u("u2".padEnd(1_000, ".")), a("a2".padEnd(1_000, "."))], 4_000);
+    const out = historyOf([u("u1".padEnd(1_000, ".")), a("a1".padEnd(1_000, ".")), u("u2".padEnd(1_000, ".")), a("a2".padEnd(1_000, "."))], 4_000);
     expect(out).toHaveLength(4);
   });
 
   it("at 1 000 000 characters, 100 pairs of 10 000 go in whole, and one character more drops the oldest pair", () => {
     const pair = (i: number, extra = "") => [u(`q${i}`.padEnd(2_000, ".")), a(`a${i}${extra}`.padEnd(8_000 + extra.length, "."))];
     const turns = Array.from({ length: 100 }, (_, i) => pair(i)).flat();
-    expect(buildChatHistory(turns, 1_000_000)).toEqual(turns.map(t => ({ role: t.role, content: t.text })));
+    expect(historyOf(turns, 1_000_000)).toEqual(turns.map(t => ({ role: t.role, content: t.text })));
     const over = [...pair(0, "x"), ...turns.slice(2)];
-    expect(buildChatHistory(over, 1_000_000)).toEqual(turns.slice(2).map(t => ({ role: t.role, content: t.text })));
+    expect(historyOf(over, 1_000_000)).toEqual(turns.slice(2).map(t => ({ role: t.role, content: t.text })));
   });
 
   it("the trimmed answer never starts with half a surrogate pair, and an answer with no room left is not sent empty", () => {
-    const out = buildChatHistory([u("q".repeat(2_000)), a(`${"x".repeat(4)}\u{1F600}${"y".repeat(9_999)}`)], 12_000);
+    const out = historyOf([u("q".repeat(2_000)), a(`${"x".repeat(4)}\u{1F600}${"y".repeat(9_999)}`)], 12_000);
     const first = out[1]!.content!.charCodeAt(0);
     expect(first >= 0xdc00 && first <= 0xdfff).toBe(false);
-    expect(buildChatHistory([u("q".repeat(8_000)), a("answer")], 8_000)).toEqual([{ role: "user", content: "q".repeat(8_000) }]);
+    expect(historyOf([u("q".repeat(8_000)), a("answer")], 8_000)).toEqual([{ role: "user", content: "q".repeat(8_000) }]);
   });
 
   it("empty answers (stopped, empty_answer) are not sent", () => {
-    const out = buildChatHistory([u("u1"), a(""), u("u2"), a("a2")], 12_000);
+    const out = historyOf([u("u1"), a(""), u("u2"), a("a2")], 12_000);
     expect(out).toEqual([{ role: "user", content: "u1" }, { role: "user", content: "u2" }, { role: "assistant", content: "a2" }]);
     expect(out.some(m => m.content === "")).toBe(false);
   });
@@ -172,7 +173,7 @@ describe("history sent with a follow-up", () => {
     const line = (state: string) => `(The text above is the note "Plan" that you wrote with create_note. ${state})`;
     const DRAFT = line("The user has not created it yet.");
     const DRAFT_CUT = line("The user has not created it yet. Only its end is shown above; say so if you rewrite it.");
-    const answerOf = (turn: StoredTurn, chars = 12_000) => buildChatHistory([u("q"), turn], chars)[1]?.content;
+    const answerOf = (turn: StoredTurn, chars = 12_000) => historyOf([u("q"), turn], chars)[1]?.content;
 
     it.each([
       ["draft", null, "The user has not created it yet."],
@@ -214,15 +215,15 @@ describe("history sent with a follow-up", () => {
     it("counts with its note when older pairs are fitted", () => {
       const turns = [u("u1"), withNote("a1", "n".repeat(1_000)), u("u2"), a("a2")];
       const size = 2 + `a1\n\n${"n".repeat(1_000)}\n\n${DRAFT}`.length + 4;
-      expect(buildChatHistory(turns, size)).toHaveLength(4);
-      expect(buildChatHistory(turns, size - 1)).toHaveLength(2);
+      expect(historyOf(turns, size)).toHaveLength(4);
+      expect(historyOf(turns, size - 1)).toHaveLength(2);
     });
   });
 
   describe("an answer that proposed changes", () => {
     const counts = { pending: 0, applied: 0, dropped: 0, reverted: 0 };
     const withEdits = (text: string, ...edits: Array<Partial<NonNullable<StoredTurn["edits"]>[number]>>): StoredTurn => ({ role: "assistant", text, edits: edits.map(e => ({ title: "Plan", ...counts, ...e })) });
-    const answerOf = (turn: StoredTurn, chars = 12_000) => buildChatHistory([u("q"), turn], chars)[1]?.content;
+    const answerOf = (turn: StoredTurn, chars = 12_000) => historyOf([u("q"), turn], chars)[1]?.content;
 
     it.each([
       [{ pending: 1, applied: 2 }, '[You proposed 3 changes to "Plan": 2 applied, 1 waiting]'],
@@ -251,16 +252,16 @@ describe("history sent with a follow-up", () => {
   });
 
   it("a newest question without an answer is still sent", () => {
-    expect(buildChatHistory([u("u1"), a("a1"), u("u2")], 12_000)).toEqual([{ role: "user", content: "u1" }, { role: "assistant", content: "a1" }, { role: "user", content: "u2" }]);
+    expect(historyOf([u("u1"), a("a1"), u("u2")], 12_000)).toEqual([{ role: "user", content: "u1" }, { role: "assistant", content: "a1" }, { role: "user", content: "u2" }]);
   });
 
   it("no stored turns, no history", () => {
-    expect(buildChatHistory([], 12_000)).toEqual([]);
-    expect(buildChatHistory([a("")], 12_000)).toEqual([]);
+    expect(historyOf([], 12_000)).toEqual([]);
+    expect(historyOf([a("")], 12_000)).toEqual([]);
   });
 
   it("the closing message is never stored, so it never comes back", () => {
-    const out = buildChatHistory([u("u1"), a("a1"), u("u2"), a("a2")], 12_000);
+    const out = historyOf([u("u1"), a("a1"), u("u2"), a("a2")], 12_000);
     expect(JSON.stringify(out)).not.toContain(CLOSING_MESSAGE);
   });
 });
@@ -270,19 +271,16 @@ describe("history with the earlier conversation condensed", () => {
   const u = (text: string): StoredTurn => ({ role: "user", text });
   const a = (text: string, more: Partial<StoredTurn> = {}): StoredTurn => ({ role: "assistant", text, ...more });
   const chars = (s: string) => s.length;
-  const build = (turns: readonly SeqTurn[], o: { max?: number; summary?: StoredSummary | null; measure?: (s: string) => number } = {}) =>
-    buildCondensedHistory(turns, { max: o.max ?? 1_000_000, measure: o.measure ?? chars, summary: o.summary ?? null });
+  const build = (turns: readonly SeqTurn[], o: { max?: number; keepFree?: number; summary?: StoredSummary | null; measure?: (s: string) => number } = {}) =>
+    buildCondensedHistory(turns, { max: o.max ?? 1_000_000, keepFree: o.keepFree, measure: o.measure ?? chars, summary: o.summary ?? null });
   const upTo = (throughSeq: number, text = "Sum") => ({ fromSeq: 1, throughSeq, text, atSeq: throughSeq + 2 });
   const note = (o: Partial<StoredTurnNote> = {}): StoredTurnNote => ({ title: "Plan", markdown: "## May", state: "draft", noteId: null, ...o });
   const edits = (o: object) => [{ title: "Budget", pending: 0, applied: 0, dropped: 0, reverted: 0, ...o }];
 
-  it("without a summary and with room for everything, is what it was before", () => {
-    for (const turns of [
-      numbered(u("u1"), a("a1"), u("u2"), a("a2", { note: note() }), u("u3"), a("a3", { edits: edits({ applied: 1 }) })),
-      numbered(u("u1"), a(""), u("u2"), a("a2"), u("u3"), u("u4"), a("")),
-      numbered(u("u1")),
-      [],
-    ]) expect(build(turns)).toEqual({ messages: buildChatHistory(turns, 1_000_000), omittedThroughSeq: null });
+  it("changes the model isn't told about still make the message an answer", () => {
+    const turns = numbered(u("u1"), a("a1"), u("u2"), a("", { edits: edits({ applied: 1 }), editsUntold: true }), u("u3"), a(""));
+    expect(condensableTurns(turns, null).map(t => t.seq)).toEqual([1, 2]);
+    expect(JSON.stringify([build(turns), build(turns, { summary: upTo(4) })])).not.toContain("You proposed");
   });
 
   it("puts the summary in front of the first message sent, as part of it", () => {
@@ -339,6 +337,11 @@ describe("history with the earlier conversation condensed", () => {
       expect(build(turns, { max: 12 }).omittedThroughSeq).toBeNull();
       expect(build(turns, { max: 11 })).toEqual({ messages: ["u2", "a2", "u3", "a3"].map((content, i) => ({ role: i % 2 ? "assistant" : "user", content })), omittedThroughSeq: 2 });
       expect(build(turns, { max: 7 })).toMatchObject({ messages: [{ content: "u3" }, { content: "a3" }], omittedThroughSeq: 4 });
+    });
+
+    it("room to keep free is made by leaving out older questions, never by trimming the latest answer", () => {
+      expect(build(turns, { max: 12, keepFree: 1 })).toEqual(build(turns, { max: 11 }));
+      expect(build(turns, { max: 12, keepFree: 1_000 })).toEqual({ messages: [{ role: "user", content: "u3" }, { role: "assistant", content: "a3" }], omittedThroughSeq: 4 });
     });
 
     it("the summary counts, and stays", () => {

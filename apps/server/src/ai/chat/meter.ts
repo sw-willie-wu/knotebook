@@ -90,7 +90,22 @@ export function createChatMeter({ budget, fixed, user, preloadedToolChars, ratio
     return estimated < report.estimated ? (report.tokens * estimated) / report.estimated : report.tokens + (estimated - report.estimated) * ratio;
   };
 
+  // Whichever the next request is: the tools go out without the closing message, and it without most of them.
+  const nextParts = (m: LoopMessages): UsageParts => partsOf(m, system + allTools + closingMessage);
+
   return {
+    /** The whole of the next request, before it goes out. */
+    predicted: (m: LoopMessages): number => predict(sum(nextParts(m))),
+    /** What the history may measure for the next request to stay `free` below `sendMax`. Negative when the rest alone is over it. */
+    historyMax(m: LoopMessages, free: number): number {
+      const parts = nextParts(m);
+      const target = budget.sendMax - free;
+      // The reverse of `predict`.
+      const estimated = report === null ? target / ratio : target < report.tokens ? (target * report.estimated) / report.tokens : report.estimated + (target - report.tokens) / ratio;
+      return Math.floor(estimated - (sum(parts) - parts.memory));
+    },
+    /** The most that so many characters can take. */
+    takes: (chars: number): number => (unit === "char" ? chars : chars * TOKENS_PER_CHAR * ratio),
     /** Called for each request as it goes out. */
     sending(m: LoopMessages, closing: boolean): void {
       const parts = partsOf(m, system + (closing ? closingTools + closingMessage : allTools));
@@ -106,10 +121,13 @@ export function createChatMeter({ budget, fixed, user, preloadedToolChars, ratio
       last = { ...last, total: tokens, reported: true };
     },
     last: () => last,
-    /** Characters a result may still have without the next request, whichever it is, going over `sendMax`. `calls`: how many calls still need a result. */
+    /**
+     * Characters a result may still have without the next request, whichever it is, going over `sendMax`; up to `readMin` in all also when it
+     * would, because the history can then be cut to fit. `calls`: how many calls still need a result.
+     */
     readable(m: LoopMessages, calls: number): number {
-      const left = budget.sendMax - predict(sum(partsOf(m, system + allTools + closingMessage)));
-      if (unit === "char") return Math.max(0, left);
+      const left = budget.sendMax - predict(sum(nextParts(m)));
+      if (unit === "char") return Math.max(0, left, budget.readMin - m.toolChars);
       // Every call gets a result, if only the refusal.
       return Math.max(0, Math.floor((left - calls * refusal * ratio) / Math.max(1, TOKENS_PER_CHAR * ratio)));
     },

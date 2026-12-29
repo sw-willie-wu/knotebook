@@ -175,7 +175,7 @@ describe("taking a conversation", () => {
 
   it("an entry never released is dropped, stopped and logged once it is older than any question can run", () => {
     vi.useFakeTimers();
-    const hold = SITE_LIMITS.aiChatTimeoutMs.max + 60_000;
+    const hold = SITE_LIMITS.aiChatTimeoutMs.max + 120_000 + 60_000;
     const log = quietLog();
     const running = createRunningChatQuestions(log);
     const leakedStop = vi.fn();
@@ -206,7 +206,7 @@ describe("taking a conversation", () => {
     vi.useFakeTimers();
     const running = createRunningChatQuestions(quietLog());
     taken(take(running, "a", "c1", { limit: 1 }));
-    vi.advanceTimersByTime(SITE_LIMITS.aiChatTimeoutMs.max + 60_001);
+    vi.advanceTimersByTime(SITE_LIMITS.aiChatTimeoutMs.max + 120_000 + 60_001);
     taken(take(running, "a", "c2", { limit: 1 }));
     expect(running.isAnswering("a", "c1")).toBe(false);
   });
@@ -216,7 +216,7 @@ describe("taking a conversation", () => {
     const running = createRunningChatQuestions(quietLog());
     const oldStop = vi.fn();
     taken(take(running, "a", "c1", { limit: 1, stop: oldStop }));
-    vi.advanceTimersByTime(SITE_LIMITS.aiChatTimeoutMs.max + 60_001);
+    vi.advanceTimersByTime(SITE_LIMITS.aiChatTimeoutMs.max + 120_000 + 60_001);
     taken(take(running, "a", "c1", { limit: 1 }));
     expect(oldStop).toHaveBeenCalledTimes(1);
   });

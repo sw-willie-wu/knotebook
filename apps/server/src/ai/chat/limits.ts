@@ -2,6 +2,9 @@ import type { SiteLimits } from "../../site-limits/store.js";
 import type { ChatLoopLimits } from "./loop.js";
 import type { ChatToolLimits } from "./tools.js";
 
+/** The longest a question waits for the earlier conversation to be condensed. Before the first request this comes on top of `aiChatTimeoutMs`. */
+export const CONDENSE_TIMEOUT_MS = 120_000;
+
 export interface ChatQuestionLimits { loop: ChatLoopLimits; tools: ChatToolLimits; historyChars: number; toolResultChars: number; referencesListChars: number }
 
 export function chatQuestionLimits(siteLimits: Pick<SiteLimits, "get">): ChatQuestionLimits {

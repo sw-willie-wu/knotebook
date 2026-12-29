@@ -10,6 +10,8 @@ export interface ChatBudget {
   condenseAt: number;
   /** A request is never planned above this. */
   sendMax: number;
+  /** Characters a question may read whatever the conversation takes: the history makes way for them. */
+  readMin: number;
 }
 
 // Not a setting: the usage display changes colour at the same share.
@@ -29,10 +31,10 @@ export function chatBudget(o: {
   if (o.contextTokens !== null) {
     const limit = o.contextTokens;
     const sendMax = Math.floor(limit - Math.max(limit * RESERVE_SHARE, Math.min(RESERVE_TOKENS, limit * RESERVE_MAX_SHARE)));
-    return { unit: "token", limit, sendMax, condenseAt: Math.min(Math.floor(limit * CONDENSE_AT), sendMax) };
+    return { unit: "token", limit, sendMax, condenseAt: Math.min(Math.floor(limit * CONDENSE_AT), sendMax), readMin: 0 };
   }
   const limit = o.fixedChars + o.limits.questionChars + o.limits.historyChars + o.limits.toolResultChars;
-  return { unit: "char", limit, sendMax: limit, condenseAt: Math.floor(limit * CONDENSE_AT) };
+  return { unit: "char", limit, sendMax: limit, condenseAt: Math.floor(limit * CONDENSE_AT), readMin: o.limits.toolResultChars };
 }
 
 // Han, kana, Hangul, Bopomofo, CJK punctuation and fullwidth forms.

@@ -7,6 +7,7 @@ import { accessQuery, noteAccessFromRow } from "../../../notes/service.js";
 import { storeSuggestionsInTx } from "../../edits/tx/suggestions.js";
 import type { NoteSuggestions } from "../../edits/types.js";
 import type { StoredReadRecord } from "../record.js";
+import type { StoredUsage } from "../stored-usage.js";
 import { insertChatNoteInTx, type NewChatNote } from "./notes.js";
 
 // Callers hold the conversation for its one question at a time, so no other write takes the same seq; the unique index is the last guard.
@@ -35,11 +36,11 @@ export async function insertUserMessageInTx(tx: Tx, m: { conversationId: string;
 /** `note` and `edits` are stored with the answer or not at all; `applying` as for `storeSuggestionsInTx`. A conversation deleted meanwhile fails the foreign key; callers report it as save_failed. */
 export async function insertAssistantMessageInTx(
   tx: Tx,
-  m: { userId: string; conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; withoutReferences: boolean; readRecord: StoredReadRecord | null; note: Omit<NewChatNote, "messageId"> | null; edits: readonly NoteSuggestions[]; applying: ReadonlySet<string> },
+  m: { userId: string; conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; withoutReferences: boolean; readRecord: StoredReadRecord | null; usage: StoredUsage | null; note: Omit<NewChatNote, "messageId"> | null; edits: readonly NoteSuggestions[]; applying: ReadonlySet<string> },
 ): Promise<string> {
   const [row] = await tx
     .insert(aiMessages)
-    .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "assistant", text: m.text, status: m.status, code: m.code, sourceNoteIds: [...m.sourceNoteIds], withoutReferences: m.withoutReferences, readRecord: m.readRecord })
+    .values({ conversationId: m.conversationId, seq: nextSeq(m.conversationId), role: "assistant", text: m.text, status: m.status, code: m.code, sourceNoteIds: [...m.sourceNoteIds], withoutReferences: m.withoutReferences, readRecord: m.readRecord, usage: m.usage })
     .returning({ id: aiMessages.id });
   await tx.update(aiConversations).set({ updatedAt: sql`now()`, unread: true }).where(eq(aiConversations.id, m.conversationId));
   if (m.note !== null) await insertChatNoteInTx(tx, { ...m.note, messageId: row!.id });

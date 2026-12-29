@@ -3,7 +3,7 @@ import type { PlannedNoteEdits } from "../edits/types.js";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamResponseTooLargeError, type ChatStepCall, type ChatStepResult, type ChatToolDef, type ChatWireMessage } from "../upstream.js";
 import type { ChatBudget } from "./budget.js";
 import type { FileRead } from "./file-reads.js";
-import { createChatMeter, type LoopMessages } from "./meter.js";
+import { createChatMeter, type ChatMeter, type LoopMessages } from "./meter.js";
 import type { StoredUsage } from "./stored-usage.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
 
@@ -59,8 +59,11 @@ export interface ChatLoopInput {
   modelId: string;
   /** Whether each model's server takes `stream_options`, and this model's key among them. */
   streamOptions: { taken: Map<string, boolean>; key: string };
-  /** Not called yet: to free `need` of the budget before a request. `signal` is the loop's own, so a stop or the time limit reaches it. */
-  makeRoom?(m: LoopMessages, need: number, signal: AbortSignal): Promise<LoopMessages>;
+  /**
+   * Called before every request but the first; the messages it returns are sent from then on. What it changes must be new objects: the meter
+   * keeps the size of those it has seen. `closing`: the request offers no more reads. `signal` is the loop's own, so a stop or the time limit reaches it.
+   */
+  makeRoom?(m: LoopMessages, o: { meter: ChatMeter; closing: boolean; signal: AbortSignal }): Promise<LoopMessages>;
   signal: AbortSignal;
   /** Sent instead of CLOSING_MESSAGE when the model has to answer without tools, or with `endingTools` only. */
   closingMessage?: string;
@@ -134,7 +137,8 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
     idle = setTimeout(() => stop("idle_timeout"), idleMs);
   };
 
-  const turn: ChatWireMessage[] = [];
+  let { history } = input;
+  let turn: ChatWireMessage[] = [];
   const sources: string[] = [];
   const toolCounts: Record<string, number> = {};
   // The executor knows every chat tool; a name this question wasn't offered (for example the attachment tool without an extractor) must still be refused.
@@ -151,7 +155,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   });
   let toolChars = input.preloadedToolChars;
   let readCut: ReadCut | undefined;
-  const current = (): LoopMessages => ({ history: input.history, turn, toolChars });
+  const current = (): LoopMessages => ({ history, turn, toolChars });
   let calls = 0;
   let steps = 0;
   let closingAfter: "budget" | "empty" | null = null;
@@ -208,12 +212,18 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       if (steps > 1 && !input.chargeStep()) return done("error", "too_many_requests", "");
       const closing = closingAfter !== null || steps >= limits.maxSteps;
       const afterEmpty = closingAfter === "empty";
-      const messages: ChatWireMessage[] = [{ role: "system", content: input.system }, ...input.history, { role: "user", content: input.user }, ...turn];
       stepText = "";
       stepSawCall = false;
       drafting = false;
       streamed = 0;
       const stepNo = steps;
+      if (steps > 1 && input.makeRoom !== undefined) {
+        const made = await input.makeRoom(current(), { meter, closing, signal: abort.signal });
+        if (stopCode !== null) break;
+        ({ history, toolChars } = made);
+        turn = [...made.turn];
+      }
+      const messages: ChatWireMessage[] = [{ role: "system", content: input.system }, ...history, { role: "user", content: input.user }, ...turn];
       activity("waiting");
       kick();
       meter.sending(current(), closing);

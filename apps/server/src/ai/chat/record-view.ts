@@ -121,6 +121,15 @@ function displayOf(read: StoredRead, lookup: ChatReadLookup): ChatToolDisplay | 
   }
 }
 
+/** The files the answer could read, by the names the reader may see now. */
+export function readFileNames(record: StoredReadRecord, lookup: ChatReadLookup): string[] {
+  return readableRows(record).flatMap(row => {
+    if (!("kind" in row) || (row.kind !== "attachment" && row.kind !== "reference_file") || !row.readable) return [];
+    const name = row.kind === "attachment" ? row.uploadId !== null && lookup.uploadName(row.uploadId) : row.itemId !== null && lookup.itemName(row.itemId, row.noteId);
+    return name ? [name] : [];
+  });
+}
+
 export function chatRecordDto(record: StoredReadRecord, lookup: ChatReadLookup): ChatRecordDto {
   const steps: ChatRecordStepDto[] = [];
   for (const { step, ...row } of readableRows(record)) {

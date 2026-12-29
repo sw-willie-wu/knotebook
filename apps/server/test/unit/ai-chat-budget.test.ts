@@ -7,7 +7,7 @@ const limits = { questionChars: 4_000, historyChars: 12_000, toolResultChars: 40
 
 describe("chatBudget", () => {
   it("without a context size the total is the fixed text plus the three limits, in characters", () => {
-    expect(chatBudget({ contextTokens: null, fixedChars: 15_001, limits })).toEqual({ unit: "char", limit: 71_001, sendMax: 71_001, condenseAt: 56_800 });
+    expect(chatBudget({ contextTokens: null, fixedChars: 15_001, limits })).toEqual({ unit: "char", limit: 71_001, sendMax: 71_001, condenseAt: 56_800, readMin: 40_000 });
   });
 
   it.each([
@@ -15,7 +15,7 @@ describe("chatBudget", () => {
     [65_536, 57_344, 52_428],
     [262_144, 235_929, 209_715],
   ])("a context of %i tokens sends at most %i and condenses at %i, whatever the character limits are", (contextTokens, sendMax, condenseAt) => {
-    const expected = { unit: "token", limit: contextTokens, sendMax, condenseAt };
+    const expected = { unit: "token", limit: contextTokens, sendMax, condenseAt, readMin: 0 };
     expect(chatBudget({ contextTokens, fixedChars: 15_000, limits })).toEqual(expected);
     expect(chatBudget({ contextTokens, fixedChars: 1, limits: { questionChars: 1, historyChars: 1, toolResultChars: 1 } })).toEqual(expected);
   });
