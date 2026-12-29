@@ -793,6 +793,9 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Images in a note that AI chat wrote belong to the note they came from.](./known-limitations/ai.md)
 - [Some content doesn't get into a note that AI chat wrote as the model wrote it.](./known-limitations/ai.md)
 - [Reverting the creation of a note that AI chat wrote leaves an empty note.](./known-limitations/ai.md)
+- [Replacing a whole section with AI chat can remove empty paragraphs in the middle of it.](./known-limitations/ai.md)
+- [Text that AI chat puts in the middle of a numbered list makes the items after it count from 1 again.](./known-limitations/ai.md)
+- [AI chat can't change a note that has two or more empty paragraphs in a row right before side-by-side columns or a colored list item.](./known-limitations/ai.md)
 - [After a rollback to a version without notes from AI chat, an open tab can't ask chat until it is reloaded.](./known-limitations/ai.md)
 - [On a phone, text typed into the list's question bar before its code has loaded is lost if that download fails.](./known-limitations/ai.md)
 

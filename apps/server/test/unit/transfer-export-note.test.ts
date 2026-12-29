@@ -150,6 +150,14 @@ describe("exportNoteForTransfer: other", () => {
     expect(ticked).toBe(true);
   }, 60_000);
 
+  it("a paragraph that starts with spaces in the middle of the note: aligned, and the lines keep the spaces", async () => {
+    for (const lead of [" ", "    ", "\t", "\u3000\u3000", "\u00a0"]) {
+      const ex = await exportNoteForTransfer(rt, await docWith([...paras(1), { type: "paragraph", content: `${lead}x\ny` }, ...paras(1)]), new Map(), { fields: DEFAULT_KNOWLEDGE_FIELD_VIEW });
+      expect(ex.lines).toEqual(["p0", "", `${lead}x\\`, "y", "", "p0"]);
+      expect(ex.segments!.map(s => [s.start, s.count])).toEqual([[0, 1], [2, 2], [5, 1]]);
+    }
+  });
+
   it("forceUnmergeable -> segments null, lineKinds all 0, body as usual", async () => {
     const doc = await docWith(byName("numbered start 5").blocks);
     const normal = await exportNoteForTransfer(rt, doc, new Map(), { fields: DEFAULT_KNOWLEDGE_FIELD_VIEW });

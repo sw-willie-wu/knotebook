@@ -41,6 +41,7 @@ import type { Decision } from "../../transfer/decide.js";
 import { measureTrial, type SizeMeasure } from "../note-size.js";
 import { versionFingerprint } from "../version-fingerprint.js";
 import type { VisibleNoteTarget } from "./candidates.js";
+import { editPlanOp, editTargetOp, type EditPlanDocOp, type EditPlanResult, type EditTargetDocOp, type EditTargetResult } from "./edit-plan.js";
 import { fingerprintForIds, fingerprintsOfGroups, outlineOf, topLevelSnapshot, type OutlineEntry } from "./fingerprint.js";
 import type { ParseDetail, ParseError } from "./markdown.js";
 import { KnowledgeWriteError, createdKnowledge, knowledgeIdsByBlock, knowledgeInfoById, type KnowledgeEditReport, type KnowledgeRenewal, type KnowledgeWriteReport } from "./knowledge-write.js";
@@ -125,7 +126,7 @@ export type SyncPlanDocOp = {
 };
 export type SyncApplyDocOp = { kind: "syncApply"; state: Uint8Array; plan: SyncPlan; normalizedId: string | null; noteId: string; fields: KnowledgeFieldView };
 export type SizeTrialDocOp = { kind: "sizeTrial"; state: Uint8Array; update: Uint8Array };
-export type DocOp = ReadDocOp | OutlineDocOp | ExportFileDocOp | EditDocOp | RevertDocOp | SyncPlanDocOp | SyncApplyDocOp | SizeTrialDocOp;
+export type DocOp = ReadDocOp | OutlineDocOp | ExportFileDocOp | EditDocOp | RevertDocOp | SyncPlanDocOp | SyncApplyDocOp | SizeTrialDocOp | EditPlanDocOp | EditTargetDocOp;
 
 export interface ReadDocResult {
   result: Omit<NoteContentDto, "lastEdited"> | Omit<NoteSectionDto, "lastEdited"> | "section_not_found";
@@ -166,6 +167,8 @@ export interface DocResults {
   syncPlan: SyncPlanDocResult;
   syncApply: SyncApplyDocResult | SyncApplyDocFailure;
   sizeTrial: SizeMeasure;
+  editPlan: EditPlanResult;
+  editTarget: EditTargetResult;
 }
 export type DocOpOf<K extends DocOp["kind"]> = Extract<DocOp, { kind: K }>;
 
@@ -226,20 +229,20 @@ function postOf(fork: Y.Doc, base: ReturnType<typeof baseOf>, diff: Uint8Array, 
   return post;
 }
 
-async function titlesFor(doc: Y.Doc, ask: AskFn): Promise<Map<string, string>> {
+export async function titlesFor(doc: Y.Doc, ask: AskFn): Promise<Map<string, string>> {
   const ids = extractLinkTargets(doc).slice(0, MAX_LINK_TARGETS);
   if (ids.length === 0) return new Map();
   return new Map((await ask({ kind: "titles", ids })) as TitlePairs);
 }
 
 /** `tokens`: written member values, resolved within the writer's reach. `ids`: stored members, named for export and for comparing with what is written. */
-async function membersFor(ask: AskFn, tokens: string[], ids: string[]): Promise<KnowledgeMemberMaps> {
+export async function membersFor(ask: AskFn, tokens: string[], ids: string[]): Promise<KnowledgeMemberMaps> {
   if (tokens.length === 0 && ids.length === 0) return { idOf: new Map(), handleOf: new Map() };
   const a = (await ask({ kind: "members", tokens, ids })) as MemberPairs;
   return { idOf: new Map(a.idOf), handleOf: new Map(a.handleOf) };
 }
 
-async function storedMemberHandles(ask: AskFn, current: ReadonlyMap<string, KnowledgeInfo>, fields: KnowledgeFieldView): Promise<ReadonlyMap<string, string>> {
+export async function storedMemberHandles(ask: AskFn, current: ReadonlyMap<string, KnowledgeInfo>, fields: KnowledgeFieldView): Promise<ReadonlyMap<string, string>> {
   return (await membersFor(ask, [], knowledgeMemberIdsIn(current.values(), fields))).handleOf;
 }
 
@@ -503,6 +506,10 @@ async function run(runtime: EditingRuntime, op: DocOp, ask: AskFn): Promise<DocR
       return syncApplyOp(runtime, op, ask);
     case "sizeTrial":
       return measureTrial(op.state, op.update);
+    case "editPlan":
+      return editPlanOp(runtime, op, ask);
+    case "editTarget":
+      return editTargetOp(runtime, op, ask);
   }
 }
 
