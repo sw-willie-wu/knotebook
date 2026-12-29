@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import io
 import re
 from pathlib import Path
@@ -54,41 +55,68 @@ _MAX_IMAGE_WIDTH_IN = 6.0
 
 
 class _NumberingTracker:
-    """Allocates a fresh OOXML w:num instance per numbered list so lists restart cleanly and honor `start`."""
+    """Allocates a fresh OOXML w:abstractNum + w:num pair per numbered list so counters never bleed across nested/later lists."""
 
     def __init__(self, doc: Any) -> None:
         self._num_el = doc.part.numbering_part.element
-        self._abstract_num_id = self._resolve_list_number_abstract_id(doc)
-        existing_ids = [
+        self._template_abstract = self._resolve_list_number_abstract(doc)
+        existing_abs = [
+            int(val)
+            for el in self._num_el.findall(qn("w:abstractNum"))
+            if (val := el.get(qn("w:abstractNumId"))) is not None and val.isdigit()
+        ]
+        self._next_abstract_id = (max(existing_abs) if existing_abs else 0) + 1
+        existing_nums = [
             int(val)
             for n in self._num_el.findall(qn("w:num"))
             if (val := n.get(qn("w:numId"))) is not None and val.isdigit()
         ]
-        self._next_num_id = (max(existing_ids) if existing_ids else 0) + 1
+        self._next_num_id = (max(existing_nums) if existing_nums else 0) + 1
 
-    def _resolve_list_number_abstract_id(self, doc: Any) -> str:
+    def _resolve_list_number_abstract(self, doc: Any) -> Any:
         style = doc.styles["List Number"]
         num_id_el = style.element.find(".//" + qn("w:numId"))
         style_num_id = num_id_el.get(qn("w:val")) if num_id_el is not None else None
+        abstract_id: str | None = None
         if style_num_id is not None:
             for n in self._num_el.findall(qn("w:num")):
                 if n.get(qn("w:numId")) == style_num_id:
                     abs_el = n.find(qn("w:abstractNumId"))
                     if abs_el is not None and abs_el.get(qn("w:val")) is not None:
-                        return str(abs_el.get(qn("w:val")))
-        # Fallback to first abstractNum if template differs.
-        first_abs = self._num_el.find(qn("w:abstractNum"))
-        if first_abs is not None and first_abs.get(qn("w:abstractNumId")) is not None:
-            return str(first_abs.get(qn("w:abstractNumId")))
-        return "0"
+                        abstract_id = str(abs_el.get(qn("w:val")))
+                        break
+        if abstract_id is not None:
+            for el in self._num_el.findall(qn("w:abstractNum")):
+                if el.get(qn("w:abstractNumId")) == abstract_id:
+                    return el
+        return self._num_el.find(qn("w:abstractNum"))
 
     def new_list(self, start: int = 1) -> int:
+        start_val = max(1, int(start))
+        abs_id = self._next_abstract_id
+        self._next_abstract_id += 1
         num_id = self._next_num_id
         self._next_num_id += 1
-        start_val = max(1, int(start))
+
+        if self._template_abstract is not None:
+            clone = copy.deepcopy(self._template_abstract)
+            clone.set(qn("w:abstractNumId"), str(abs_id))
+            for tag in ("w:nsid", "w:tmpl", "w:pStyle"):
+                for el in clone.findall(".//" + qn(tag)):
+                    parent = el.getparent()
+                    if parent is not None:
+                        parent.remove(el)
+            abstracts = self._num_el.findall(qn("w:abstractNum"))
+            if abstracts:
+                abstracts[-1].addnext(clone)
+            else:
+                self._num_el.insert(0, clone)
+        else:
+            abs_id = 0
+
         num_xml = parse_xml(
             f'<w:num {nsdecls("w")} w:numId="{num_id}">'
-            f'<w:abstractNumId w:val="{self._abstract_num_id}"/>'
+            f'<w:abstractNumId w:val="{abs_id}"/>'
             f'<w:lvlOverride w:ilvl="0"><w:startOverride w:val="{start_val}"/></w:lvlOverride>'
             "</w:num>"
         )
@@ -257,7 +285,9 @@ def _apply_block_format(paragraph: Any, block: dict[str, Any], indent_level: int
     if align is not None:
         paragraph.alignment = align
     if indent_level > 0:
-        paragraph.paragraph_format.left_indent = Inches(0.28 * indent_level)
+        btype = block.get("type")
+        base_in = 0.25 if btype in ("bulletListItem", "numberedListItem") else 0.0
+        paragraph.paragraph_format.left_indent = Inches(base_in + 0.28 * indent_level)
     bg_hex = _bg_hex_of(block.get("backgroundColor"))
     if bg_hex:
         _shade_paragraph(paragraph, bg_hex)
@@ -332,6 +362,7 @@ def _render_blocks(
     max_width_in: float = _MAX_IMAGE_WIDTH_IN,
 ) -> None:
     current_num_id: int | None = None
+    prev_btype: str | None = None
 
     for block in blocks:
         btype = block.get("type", "paragraph")
@@ -340,6 +371,9 @@ def _render_blocks(
 
         if btype != "numberedListItem":
             current_num_id = None
+
+        if btype == "table" and prev_btype == "table":
+            container.add_paragraph()
 
         if btype == "heading":
             level = max(1, min(6, int(block.get("level", 1))))
@@ -456,6 +490,9 @@ def _render_blocks(
 
         if children:
             _render_blocks(container, children, asset_paths, asset_meta, numbering, indent_level + 1, max_width_in)
+            prev_btype = None
+        else:
+            prev_btype = btype
 
 
 def render_docx(ir: dict[str, Any], asset_paths: dict[str, Path], out_path: Path) -> None:

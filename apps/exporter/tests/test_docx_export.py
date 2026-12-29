@@ -149,7 +149,7 @@ def test_prepare_image_transposes_exif_portrait_orientation(tmp_path: Path) -> N
         assert decoded.size == (60, 120)
 
 
-def test_numbered_lists_get_distinct_sequences_and_honor_start(tmp_path: Path) -> None:
+def test_numbered_lists_get_distinct_abstract_nums_indent_and_honor_start(tmp_path: Path) -> None:
     ir = {
         "schema_version": 1,
         "title": "Lists",
@@ -163,6 +163,7 @@ def test_numbered_lists_get_distinct_sequences_and_honor_start(tmp_path: Path) -
                 "content": [{"type": "text", "text": "First"}],
                 "children": [
                     {"id": "n1a", "type": "numberedListItem", "content": [{"type": "text", "text": "Nested 1"}]},
+                    {"id": "n1b", "type": "numberedListItem", "content": [{"type": "text", "text": "Nested 2"}]},
                 ],
             },
             {"id": "n2", "type": "numberedListItem", "content": [{"type": "text", "text": "Second"}]},
@@ -176,22 +177,80 @@ def test_numbered_lists_get_distinct_sequences_and_honor_start(tmp_path: Path) -
     render_docx(ir, {}, out)
     doc = Document(str(out))
 
+    num_part = doc.part.numbering_part.element
+    abstract_by_num: dict[str, str] = {}
+    for n in num_part.findall(qn("w:num")):
+        nid = str(n.get(qn("w:numId")))
+        abs_el = n.find(qn("w:abstractNumId"))
+        if abs_el is not None:
+            abstract_by_num[nid] = str(abs_el.get(qn("w:val")))
+
     num_by_text: dict[str, str] = {}
+    para_by_text: dict[str, object] = {}
     for p in doc.paragraphs:
+        para_by_text[p.text] = p
         num_el = p._p.find(".//" + qn("w:numId"))
         if num_el is not None:
             num_by_text[p.text] = str(num_el.get(qn("w:val")))
 
+    # Same list shares numId + abstractNumId; nested and later lists get distinct abstractNumIds.
     assert num_by_text["First"] == num_by_text["Second"]
-    assert num_by_text["Nested 1"] != num_by_text["First"]
+    assert num_by_text["Nested 1"] == num_by_text["Nested 2"]
     assert num_by_text["Starts at five"] == num_by_text["Six"]
-    assert num_by_text["Starts at five"] != num_by_text["First"]
+
+    abs_outer = abstract_by_num[num_by_text["First"]]
+    abs_nested = abstract_by_num[num_by_text["Nested 1"]]
+    abs_later = abstract_by_num[num_by_text["Starts at five"]]
+    assert len({abs_outer, abs_nested, abs_later}) == 3
+
+    # Cloned abstractNums must not carry w:nsid, w:tmpl, or w:pStyle.
+    for abs_id in (abs_outer, abs_nested, abs_later):
+        el = next(a for a in num_part.findall(qn("w:abstractNum")) if a.get(qn("w:abstractNumId")) == abs_id)
+        for tag in ("w:nsid", "w:tmpl", "w:pStyle"):
+            assert el.find(".//" + qn(tag)) is None
+
+    # Nested item must be indented beyond the style's 0.25 in base indent (0.25 + 0.28 = 0.53 in).
+    nested_p = para_by_text["Nested 1"]
+    assert nested_p.paragraph_format.left_indent is not None
+    assert round(nested_p.paragraph_format.left_indent.inches, 2) == 0.53
 
     # Check startOverride=5 on the second top-level list's w:num definition.
-    num_part = doc.part.numbering_part.element
     second_num = next(n for n in num_part.findall(qn("w:num")) if n.get(qn("w:numId")) == num_by_text["Starts at five"])
     start_override = second_num.find(".//" + qn("w:startOverride"))
     assert start_override is not None and start_override.get(qn("w:val")) == "5"
+
+
+def test_prepare_image_scales_16bit_greyscale_png_without_clipping_to_white(tmp_path: Path) -> None:
+    png16 = tmp_path / "gray16.png"
+    img = Image.new("I;16", (16, 16), color=0x4000)
+    img.save(png16, format="PNG")
+
+    prepared = prepare_image_for_office(png16)
+    assert prepared is not None
+    with Image.open(io.BytesIO(prepared.data)) as decoded:
+        pixel = decoded.convert("RGB").getpixel((0, 0))
+        assert pixel == (64, 64, 64)
+
+
+def test_consecutive_tables_are_separated_by_a_paragraph(tmp_path: Path) -> None:
+    ir = {
+        "schema_version": 1,
+        "title": "Two Tables",
+        "exportedAt": "2026-12-29T00:00:00.000Z",
+        "frameScripts": "off",
+        "assets": [],
+        "blocks": [
+            {"id": "t1", "type": "table", "rows": [[{"content": [{"type": "text", "text": "T1"}]}]]},
+            {"id": "t2", "type": "table", "rows": [[{"content": [{"type": "text", "text": "T2"}]}]]},
+        ],
+    }
+    out = tmp_path / "two-tables.docx"
+    render_docx(ir, {}, out)
+    doc = Document(str(out))
+    body_tags = [child.tag.split("}")[-1] for child in doc.element.body if child.tag.split("}")[-1] in ("p", "tbl")]
+    tbl_indices = [i for i, tag in enumerate(body_tags) if tag == "tbl"]
+    assert len(tbl_indices) == 2
+    assert tbl_indices[1] - tbl_indices[0] >= 2
 
 
 def test_tables_support_merged_cells_and_render_300_rows_quickly(tmp_path: Path) -> None:

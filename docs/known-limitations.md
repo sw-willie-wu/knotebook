@@ -566,6 +566,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 - [Formulas and Mermaid diagrams print as source text in Word and PDF.](./known-limitations/document-export.md)
 - [SVG images render in PDF, but fall back to a text placeholder in Word.](./known-limitations/document-export.md)
+- [Photos over 36 megapixels appear as placeholders in Word.](./known-limitations/document-export.md)
 - [HTML frames (`/frame`) never execute in Word or PDF and appear as placeholders.](./known-limitations/document-export.md)
 - [Video, audio, and generic file attachments appear by file name only.](./known-limitations/document-export.md)
 - [External image URLs are never fetched by the exporter.](./known-limitations/document-export.md)

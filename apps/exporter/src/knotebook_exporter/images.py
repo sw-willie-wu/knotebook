@@ -13,12 +13,21 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 MAX_IMAGE_PIXELS = 36_000_000
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS // 2
 
+_INT16_MODES = {"I", "I;16", "I;16B", "I;16L", "I;16N"}
+
 
 @dataclass(frozen=True)
 class PreparedImage:
     data: bytes
     width_px: int
     height_px: int
+
+
+def _scale_16bit_to_8bit(img: Image.Image) -> Image.Image:
+    """Scales 16-bit integer greyscale modes down to 8-bit 'L' so RGB conversion does not clip to solid white."""
+    # Pillow's point() on mode "I" expects a linear transform (multiply/add); convert "I;16*" to "I" first.
+    as_int = img if img.mode == "I" else img.convert("I")
+    return as_int.point(lambda p: p * (1.0 / 256.0)).convert("L")
 
 
 def prepare_image_for_office(path: Path) -> PreparedImage | None:
@@ -33,6 +42,9 @@ def prepare_image_for_office(path: Path) -> PreparedImage | None:
             width, height = img.size
             if width <= 0 or height <= 0 or width * height > MAX_IMAGE_PIXELS:
                 return None
+
+            if img.mode in _INT16_MODES:
+                img = _scale_16bit_to_8bit(img)
 
             buf = io.BytesIO()
             # Re-encode every image so stripped JPEGs (missing JFIF/Exif headers) and WebP/etc. always load in Word.
