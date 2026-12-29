@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { ChatMessageDto, ChatNoteDto, ChatStatusDto } from "@knotebook/shared";
+import type { ChatMessageDto, ChatNoteDto, ChatNoteEditsDto, ChatStatusDto } from "@knotebook/shared";
 import { CornerStack } from "@/components/CornerStack";
 import { useContentWidth } from "@/components/note-width";
 import { conversationColumn } from "@/components/ui/article-column";
@@ -14,6 +14,7 @@ import { useReferences } from "@/lib/references-context";
 import type { OpenChatState } from "@/lib/note-page-controls";
 import { cn } from "@/lib/utils";
 import { useConversationQuery } from "./chat-api";
+import { ChatEditsCard } from "./ChatEditsCard";
 import { ChatInput } from "./ChatInput";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
 import { NoteCard } from "./notes/NoteCard";
@@ -72,6 +73,11 @@ function answerNote(note: ChatNoteDto | undefined, stored: ChatMessageDto | null
   return { actions: <SaveAsNote messageId={stored.id} text={stored.text} {...props} /> };
 }
 
+/** The changes an answer made or suggested take the place of the list of what was read, as a note does. */
+function answerEdits(edits: ChatNoteEditsDto[] | undefined, linkState: OpenChatState | undefined, fresh?: ChatNoteEditsDto[]) {
+  return edits?.length ? { card: <ChatEditsCard edits={edits} linkState={linkState} fresh={fresh} /> } : {};
+}
+
 const RunItem = memo(function RunItem({
   conversationId,
   canSave,
@@ -109,6 +115,7 @@ const RunItem = memo(function RunItem({
         streaming={stored === null && run.phase !== "done"}
         linkState={linkState}
         {...answerNote(stored?.note ?? run.note, stored, canSave, { conversationId, linkState })}
+        {...answerEdits(stored?.edits ?? run.edits, linkState, run.endedOnScreen ? run.edits : undefined)}
       />
     </li>
   );
@@ -140,6 +147,7 @@ const StoredAnswer = memo(function StoredAnswer({
         streaming={false}
         linkState={linkState}
         {...answerNote(message.note, message, canSave, { conversationId, linkState })}
+        {...answerEdits(message.edits, linkState)}
       />
     </li>
   );

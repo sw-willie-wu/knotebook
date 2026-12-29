@@ -340,8 +340,8 @@ test("with the site switch off, the menu says so and a question that names a gro
   try {
     await openConversation(page, "auto");
     await modeButton(page, "Automatic").click();
-    await expect(page.getByRole("menu").getByText("This site doesn't allow writing group notes automatically.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("menuitemradio", { name: "Automatic", exact: true })).toHaveAccessibleDescription("Writes at once; group notes still ask first");
+    await expect(page.getByRole("menu").getByText("This site doesn't let AI write to group or shared notes on its own.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitemradio", { name: "Automatic", exact: true })).toHaveAccessibleDescription("Writes at once; group and shared notes still ask first");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
 

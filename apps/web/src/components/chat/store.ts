@@ -65,6 +65,8 @@ export interface ChatRun {
   note?: ChatNoteDto;
   /** From the `end` event: the changes to notes this answer made or suggested. */
   edits?: ChatNoteEditsDto[];
+  /** It ended while its conversation was on screen. */
+  endedOnScreen?: true;
 }
 
 export interface ChatSendError {
@@ -561,7 +563,7 @@ export function createChatStore(o: {
         const end: ChatRunEnd = code === undefined ? { status, messageId } : { status, code, messageId };
         const { conversationId } = ref.run;
         ref.endedOnScreen = isOnScreen(conversationId);
-        update(ref, { end, phase: "done", note, edits });
+        update(ref, { end, phase: "done", note, edits, ...(ref.endedOnScreen ? { endedOnScreen: true } : {}) });
         invalidate(chatKeys.conversations(userId));
         if (note?.state === "created") invalidate(["notes"]);
         if (edits !== undefined) rereadSuggestions();
