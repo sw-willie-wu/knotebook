@@ -409,7 +409,7 @@ describe("ChatInput", () => {
 });
 
 describe("ChatInput's mode button", () => {
-  const writing: ChatStatusDto["writing"] = { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const writing: ChatStatusDto["writing"] = { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true };
   const mode = () => screen.getByRole("button", { name: /^Writing notes/ });
   let answers: Array<(status: number) => void>;
 

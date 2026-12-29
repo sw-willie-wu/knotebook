@@ -227,7 +227,7 @@ describe("HomeAsk: references only as the default", () => {
 });
 
 describe("HomeAsk: how the new conversation writes notes", () => {
-  const WRITING: ChatStatusDto = { ...ALL_BY_DEFAULT, writing: { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true } };
+  const WRITING: ChatStatusDto = { ...ALL_BY_DEFAULT, writing: { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true } };
   const mode = () => screen.getByRole("button", { name: /^Writing notes/ });
 
   it("the mode button is the last before Send, opens its menu downwards, and its choice goes with the question", async () => {

@@ -1318,7 +1318,7 @@ describe("an answer's note", () => {
     sources: [{ noteId: NOTE, title: "Monday", groupId: null }],
     unavailableSources: 0,
   };
-  const WRITING: ChatStatusDto["writing"] = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const WRITING: ChatStatusDto["writing"] = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true };
   const saveButton = () => screen.queryByRole("button", { name: "Save as a note" });
   const answered = (o: Partial<ChatMessageDto> = {}) =>
     conversation([message(UMID, "user", "Q"), { ...message(AMID, "assistant", "An answer."), sources: [{ noteId: NOTE, title: "Monday" }], ...o }]);

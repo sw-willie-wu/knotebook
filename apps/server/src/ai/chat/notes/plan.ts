@@ -14,14 +14,14 @@ import { hasConfirmedGroup, loadAskedPlace } from "./place.js";
 
 export async function loadChatPreferences(db: Db, userId: string): Promise<{ referencesOnly: boolean; writing: ChatWritingDto }> {
   const [row] = await db
-    .select({ referencesOnly: users.chatReferencesOnly, mode: users.chatWriteMode, newOwnNote: users.chatNewOwnNote, newGroupNote: users.chatNewGroupNote, groupsAutomatic: siteSettings.aiChatAutoGroupWrites })
+    .select({ referencesOnly: users.chatReferencesOnly, mode: users.chatWriteMode, newOwnNote: users.chatNewOwnNote, newGroupNote: users.chatNewGroupNote, editOwnNote: users.chatEditOwnNote, editSharedNote: users.chatEditSharedNote, groupsAutomatic: siteSettings.aiChatAutoGroupWrites })
     .from(users)
     .leftJoin(siteSettings, eq(siteSettings.singleton, true))
     .where(eq(users.id, userId));
   // Without a row nothing may be written unasked.
   return {
     referencesOnly: row?.referencesOnly ?? false,
-    writing: { mode: row?.mode ?? "ask", newOwnNote: row?.newOwnNote ?? "ask", newGroupNote: row?.newGroupNote ?? "ask", groupsAutomatic: row?.groupsAutomatic ?? false },
+    writing: { mode: row?.mode ?? "ask", newOwnNote: row?.newOwnNote ?? "ask", newGroupNote: row?.newGroupNote ?? "ask", editOwnNote: row?.editOwnNote ?? "ask", editSharedNote: row?.editSharedNote ?? "ask", groupsAutomatic: row?.groupsAutomatic ?? false },
   };
 }
 

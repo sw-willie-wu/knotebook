@@ -526,6 +526,13 @@
       "when": 1798477254921,
       "tag": "0074_chat-notes",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798519719826,
+      "tag": "0075_chat-edits",
+      "breakpoints": true
     }
   ]
 }

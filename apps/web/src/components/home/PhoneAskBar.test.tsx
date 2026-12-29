@@ -376,7 +376,7 @@ describe("PhoneAskBar: the raised question box", () => {
   });
 
   it("stays raised while the sheet of the mode button is open, with the keyboard closed; the choice goes with the question", async () => {
-    await renderBar({ status: { ...ON, writing: { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true } } });
+    await renderBar({ status: { ...ON, writing: { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true } } });
     await chunkSettled();
     await raise();
     setKeyboard(300);

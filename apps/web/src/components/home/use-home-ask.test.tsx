@@ -239,7 +239,7 @@ describe("useHomeAsk: where the new conversation looks", () => {
 });
 
 describe("useHomeAsk: how the new conversation writes notes", () => {
-  const WRITING: ChatStatusDto = { ...ALL_BY_DEFAULT, writing: { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true } };
+  const WRITING: ChatStatusDto = { ...ALL_BY_DEFAULT, writing: { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true } };
   const sendOne = async (result: ReturnType<typeof setup>["result"]) => {
     act(() => result.current.ask.setText("Q"));
     act(() => result.current.ask.send());
