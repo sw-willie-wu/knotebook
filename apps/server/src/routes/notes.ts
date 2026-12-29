@@ -137,6 +137,7 @@ export interface NotesRouteDeps {
   storageLockTimeoutMs: number;
   exportQueue?: ExportQueue;
   exportTmpDir?: string;
+  exporter?: import("../exporter/service.js").ExporterService;
 }
 
 /** No access ('none': nonexistent or not shared) is always 404 so existence doesn't leak; 403 only when found but the role is insufficient. PATCH with a slug key needs changeSlug, with title also edit (#186). */

@@ -6,16 +6,20 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import {
+  EXPORTER_FORMATS,
   EXPORT_IR_VERSION,
   bindExportIrAssets,
   collectExportIrUploadIds,
   type ExportAssetMeta,
+  type ExportCapabilitiesDto,
   type ExportDocumentIr,
+  type ExporterFormat,
   type FrameScriptsPolicy,
 } from "@knotebook/shared";
 import type { CollabServer } from "../collab/server.js";
 import type { Db } from "../db/index.js";
 import { notes, siteSettings, uploads } from "../db/schema.js";
+import type { ExporterService } from "../exporter/service.js";
 import { sendError } from "../http/errors.js";
 import { sendDocReadError } from "../http/parse-errors.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
@@ -35,8 +39,10 @@ import { contentDisposition, uploadFilePath } from "../uploads/service.js";
 export const NOTE_EXPORT_ZIP_MAX_BYTES = 256 * 1024 * 1024;
 const EXPORT_IDLE_FALLBACK_MS = 60_000;
 
+const EXPORTER_FORMAT_SET = new Set<string>(EXPORTER_FORMATS);
+
 const exportQuerySchema = z.object({
-  format: z.enum(["markdown", "markdown-zip", "ir"]),
+  format: z.enum(["markdown", "markdown-zip", "ir", ...EXPORTER_FORMATS]),
 }).strict();
 
 export interface NoteExportRouteDeps {
@@ -46,6 +52,7 @@ export interface NoteExportRouteDeps {
   siteLimits?: SiteLimits;
   limiters: { contentRead: FixedWindowLimiter };
   uploadsDir: string;
+  exporter?: ExporterService;
   exportMaxZipBytes?: number;
   exportTmpDir?: string;
   /** Shared with bulk transfer; without it archives are not queued (unit setups only). */
@@ -115,6 +122,11 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
   const tmpDir = deps.exportTmpDir ?? EXPORT_TMP_DIR;
 
   return async function register(app: FastifyInstance): Promise<void> {
+    app.get("/api/notes/export-capabilities", { preHandler: app.authenticate }, async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return reply.send({ formats: deps.exporter ? deps.exporter.availableFormats() : [] } satisfies ExportCapabilitiesDto);
+    });
+
     if (!deps.collab || !deps.editing) return;
     const collab = deps.collab;
     const editing = deps.editing;
@@ -156,6 +168,132 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
         return reply.send(ir);
       }
 
+      const baseName = sanitizeTitle(note.title);
+
+      if (EXPORTER_FORMAT_SET.has(q.data.format)) {
+        const pluginFmt = q.data.format as ExporterFormat;
+        const exporter = deps.exporter;
+        const available = exporter ? exporter.availableFormats() : [];
+        if (!exporter || !available.includes(pluginFmt)) {
+          return sendError(reply, 503, "exporter_unavailable", "Document export plugin is not available for this format.");
+        }
+
+        let ir: ExportDocumentIr;
+        let diskPaths: Map<string, string>;
+        try {
+          ({ ir, diskPaths } = await buildNoteExportIr({ db: deps.db, collab, uploadsDir: deps.uploadsDir }, editing, id, note.title, userId));
+        } catch (err) {
+          const sent = sendDocReadError(reply, err);
+          if (sent) return sent;
+          throw err;
+        }
+
+        const sidecar = exporter.snapshot().sidecar;
+        const bodyCap = Math.min(maxZipBytes, sidecar?.maxBodyBytes ?? maxZipBytes);
+        const assetCap = sidecar?.maxAssets ?? 200;
+        if (ir.assets.length > assetCap) {
+          return sendError(reply, 413, "export_too_large", "This note has too many attachments to export at once.");
+        }
+        let totalAssetBytes = 0;
+        for (const a of ir.assets) {
+          totalAssetBytes += a.size;
+          if (totalAssetBytes > bodyCap) {
+            return sendError(reply, 413, "export_too_large", "This note's attachments are too large to export in one document.");
+          }
+        }
+
+        let ticket: ExportTicket | null = null;
+        if (deps.exportQueue) {
+          const waitAbort = new AbortController();
+          const onWaitClose = () => waitAbort.abort();
+          reply.raw.once("close", onWaitClose);
+          try {
+            ticket = await deps.exportQueue.acquire(userId, waitAbort.signal);
+          } catch (err) {
+            if (!(err instanceof ExportQueueError)) throw err;
+            if (err.reason === "aborted") {
+              reply.hijack();
+              return reply;
+            }
+            reply.header("retry-after", String(EXPORT_BUSY_RETRY_AFTER_S));
+            return sendError(reply, 429, "too_many_requests", exportQueueMessage[err.reason]);
+          } finally {
+            reply.raw.removeListener("close", onWaitClose);
+          }
+        }
+
+        const bundleZipPath = join(tmpDir, `${randomUUID()}.bundle.zip`);
+        const outputPath = join(tmpDir, `${randomUUID()}.${pluginFmt}`);
+        const ac = new AbortController();
+        const onClientClose = () => ac.abort();
+        reply.raw.once("close", onClientClose);
+
+        try {
+          await mkdir(tmpDir, { recursive: true, mode: 0o700 }).catch(() => {});
+          let out: WriteStream | null = null;
+          try {
+            out = createWriteStream(bundleZipPath, { flags: "wx", mode: 0o600 });
+            const writer = new ZipWriter(out, { signal: ac.signal });
+            await writer.addBuffer("document.json", Buffer.from(JSON.stringify(ir), "utf8"));
+            for (const a of ir.assets) {
+              const fp = diskPaths.get(a.id.toLowerCase());
+              if (fp) await writer.addFile(`assets/${a.id.toLowerCase()}`, fp);
+            }
+            await writer.finish();
+          } catch (err) {
+            if (out && !out.destroyed) out.destroy();
+            if (err instanceof ZipAbortError) {
+              reply.hijack();
+              return reply;
+            }
+            throw err;
+          }
+
+          const zipSize = (await stat(bundleZipPath)).size;
+          if (zipSize > bodyCap) {
+            return sendError(reply, 413, "export_too_large", "This note is too large to export in one document.");
+          }
+
+          const outcome = await exporter.exportBundle(pluginFmt, bundleZipPath, outputPath, ac.signal);
+          if (outcome.kind === "aborted") {
+            reply.hijack();
+            reply.raw.destroy();
+            return reply;
+          }
+          if (outcome.kind === "busy") {
+            reply.header("retry-after", String(outcome.retryAfterSec));
+            return sendError(reply, 503, "server_busy", "The document export plugin is busy. Try again in a moment.");
+          }
+          if (outcome.kind === "too_large") {
+            return sendError(reply, 413, "export_too_large", "This note is too large to export in one document.");
+          }
+          if (outcome.kind === "unsupported_format" || outcome.kind === "unauthorized") {
+            return sendError(reply, 503, "exporter_unavailable", "Document export plugin is not available for this format.");
+          }
+          if (outcome.kind !== "ok") {
+            return sendError(reply, 502, "export_failed", outcome.message);
+          }
+          ticket?.endPacking();
+
+          reply.hijack();
+          reply.raw.writeHead(200, {
+            "content-type": outcome.contentType,
+            "content-disposition": contentDisposition("attachment", `${baseName}.${pluginFmt}`),
+            "content-length": String(outcome.size),
+            "x-content-type-options": "nosniff",
+            "cache-control": "no-store",
+          });
+          const idleMs = deps.siteLimits ? deps.siteLimits.get("exportIdleMs") : EXPORT_IDLE_FALLBACK_MS;
+          await sendFile(outputPath, reply.raw, idleMs);
+        } finally {
+          reply.raw.removeListener("close", onClientClose);
+          await rm(bundleZipPath, { force: true }).catch(() => {});
+          await rm(outputPath, { force: true }).catch(() => {});
+          ticket?.release();
+        }
+        return reply;
+      }
+
       let bodyMarkdown: string;
       try {
         bodyMarkdown = await readNoteMarkdownForExport({ db: deps.db, collab }, editing, id, userId);
@@ -166,7 +304,6 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
       }
 
       const fullMarkdown = formatExportMarkdown(note.title, bodyMarkdown);
-      const baseName = sanitizeTitle(note.title);
 
       if (q.data.format === "markdown") {
         const buf = Buffer.from(fullMarkdown, "utf8");

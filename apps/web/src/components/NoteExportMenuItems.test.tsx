@@ -22,6 +22,11 @@ vi.mock("@/lib/wide-pointer", () => ({
   useWidePointer: () => widePointer,
 }));
 
+let pluginFormats: Array<"pdf" | "docx" | "pptx"> = [];
+vi.mock("@/api/exporter", () => ({
+  useExportCapabilities: () => ({ data: { formats: pluginFormats } }),
+}));
+
 function Harness() {
   const [open, setOpen] = useState(true);
   const [expanded, setExpanded] = useState(false);
@@ -60,6 +65,7 @@ function Harness() {
 describe("NoteExportMenuItems", () => {
   beforeEach(async () => {
     widePointer = false;
+    pluginFormats = [];
     downloadMock.mockReset();
     toastMock.mockReset();
     await i18n.changeLanguage("en");
@@ -69,7 +75,7 @@ describe("NoteExportMenuItems", () => {
     cleanup();
   });
 
-  it("expands in place on narrow/touch screens and triggers plain Markdown and attachment ZIP exports", async () => {
+  it("expands in place on narrow/touch screens and triggers built-in exports without plugin items when unconfigured", async () => {
     downloadMock.mockResolvedValue(undefined);
     render(<Harness />);
 
@@ -79,10 +85,25 @@ describe("NoteExportMenuItems", () => {
     fireEvent.click(exportTrigger);
     expect(screen.getByRole("menuitem", { name: "Markdown (plain text)" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "HTML (standalone)" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Word (.docx)" })).toBeNull();
     const zipItem = screen.getByRole("menuitem", { name: "Markdown (with attachments)" });
 
     fireEvent.click(zipItem);
     await waitFor(() => expect(downloadMock).toHaveBeenCalledWith("n-1", "My Note", "markdown-zip"));
+  });
+
+  it("dynamically appends plugin formats when exporter capabilities report them", async () => {
+    pluginFormats = ["docx", "pptx"];
+    downloadMock.mockResolvedValue(undefined);
+    render(<Harness />);
+
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Export" }));
+    const wordItem = screen.getByRole("menuitem", { name: "Word (.docx)" });
+    expect(screen.getByRole("menuitem", { name: "PowerPoint (.pptx)" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "PDF" })).toBeNull();
+
+    fireEvent.click(wordItem);
+    await waitFor(() => expect(downloadMock).toHaveBeenCalledWith("n-1", "My Note", "docx"));
   });
 
   it("shows a destructive toast with the translated error message when export fails", async () => {

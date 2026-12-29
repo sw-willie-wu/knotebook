@@ -722,6 +722,37 @@
           "queuedResult_other": "已排入 {{count}} 份檔案重新辨識。",
           "nothingQueued": "這次沒有排入任何檔案。可能有檔案正在處理中，可以稍後再試。"
         }
+      },
+      "exporter": {
+        "title": "文件匯出",
+        "status": {
+          "notConfigured": "未設定",
+          "connected": "已連線",
+          "unreachable": "連不到匯出外掛",
+          "unauthorized": "密鑰不符",
+          "incompatible": "版本不相容",
+          "notChecked": "尚未檢查"
+        },
+        "flavor": {
+          "standard": "標準版映像（Word、PowerPoint）",
+          "pdf": "PDF 版映像（PDF、Word、PowerPoint）"
+        },
+        "notConfigured": "若要讓筆記支援匯出成 Word（.docx）、PowerPoint（.pptx）或 PDF，請在這台伺服器旁執行匯出外掛，並設定 EXPORTER_URL 與 EXPORTER_SECRET。",
+        "docsLink": "設定說明",
+        "formats": {
+          "title": "支援格式",
+          "none": "尚未取得格式清單"
+        },
+        "limits": {
+          "title": "外掛限制",
+          "summary": "單次上限 {{size}} · 最多 {{assets}} 個附件 · 同時處理 {{concurrency}} 筆 · 逾時 {{timeout}} 秒"
+        },
+        "recheck": {
+          "title": "連線檢查",
+          "description": "立即重新查詢匯出外掛的健康狀態與支援格式清單。",
+          "button": "重新檢查",
+          "checking": "檢查中…"
+        }
       }
     },
     "invites": {

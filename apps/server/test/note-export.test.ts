@@ -74,11 +74,20 @@ describe("GET /api/notes/:id/export", () => {
       // Invalid format -> 400
       const badFormat = await ctx.app.inject({
         method: "GET",
-        url: `/api/notes/${note.id}/export?format=pdf`,
+        url: `/api/notes/${note.id}/export?format=exe`,
         headers: { cookie: await cookieFor(owner.id) },
       });
       expect(badFormat.statusCode).toBe(400);
       expect(badFormat.json().error.code).toBe("invalid_body");
+
+      // Plugin format when exporter is not configured -> 503 exporter_unavailable
+      const unconfiguredPlugin = await ctx.app.inject({
+        method: "GET",
+        url: `/api/notes/${note.id}/export?format=pdf`,
+        headers: { cookie: await cookieFor(owner.id) },
+      });
+      expect(unconfiguredPlugin.statusCode).toBe(503);
+      expect(unconfiguredPlugin.json().error.code).toBe("exporter_unavailable");
 
       // Owner, editor and viewer can export; stranger gets 404
       for (const [u, expected] of [
@@ -334,6 +343,83 @@ describe("GET /api/notes/:id/export", () => {
         { id: owned!.id.toLowerCase(), mime: "image/png", fileName: "owned.png", size: pngBytes.length },
       ]);
       expect(JSON.stringify(ir)).not.toContain("internal");
+    } finally {
+      await ctx.destroy();
+    }
+  });
+
+  it("delegates docx export to connected exporter plugin and exposes capabilities and admin status/recheck", async () => {
+    const fakeDocx = Buffer.from("PK\x03\x04fake-docx-bytes", "utf8");
+    let receivedBundleBytes: Buffer | null = null;
+    const { readFile } = await import("node:fs/promises");
+    const ctx = await buildCollabTestApp({
+      exporterClient: {
+        async checkHealth() {
+          return {
+            kind: "ok",
+            health: {
+              schema_version: 1,
+              spec_versions: [1],
+              tool: { name: "knotebook-exporter", release: "0.21.0", exporter_version: "0.1.0", flavor: "standard" },
+              engines: { docx: "python-docx 1.2.0", pptx: "python-pptx 1.0.2" },
+              capabilities: { formats: ["docx", "pptx"], max_concurrency: 2 },
+              limits: { max_body_bytes: 67_108_864, max_assets: 200, timeout_sec: 60 },
+            },
+          };
+        },
+        async exportBundle(_format, zipPath, outPath) {
+          receivedBundleBytes = await readFile(zipPath);
+          await writeFile(outPath, fakeDocx);
+          return {
+            kind: "ok",
+            contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            size: fakeDocx.length,
+          };
+        },
+      },
+    });
+    try {
+      const admin = await ctx.createUser({ email: "exp-admin@example.com", password: PASSWORD, isAdmin: true });
+      const member = await ctx.createUser({ email: "exp-member@example.com", password: PASSWORD });
+      const adminCookie = await cookieFor(admin.id);
+      const memberCookie = await cookieFor(member.id);
+
+      // Non-admin cannot access admin exporter routes
+      const forbidden = await ctx.app.inject({ method: "GET", url: "/api/admin/exporter", headers: { cookie: memberCookie } });
+      expect(forbidden.statusCode).toBe(403);
+
+      // Trigger manual recheck as admin -> transitions to connected
+      const recheck = await ctx.app.inject({ method: "POST", url: "/api/admin/exporter/check", headers: { cookie: adminCookie } });
+      expect(recheck.statusCode).toBe(200);
+      expect(recheck.json().status).toBe("connected");
+      expect(recheck.json().sidecar.formats).toEqual(["docx", "pptx"]);
+
+      // Members see available formats from export-capabilities
+      const caps = await ctx.app.inject({ method: "GET", url: "/api/notes/export-capabilities", headers: { cookie: memberCookie } });
+      expect(caps.statusCode).toBe(200);
+      expect(caps.json()).toEqual({ formats: ["docx", "pptx"] });
+
+      // Export a note as DOCX through the plugin
+      const note = await ctx.createNote(member.id);
+      await ctx.db.update(notes).set({ title: "Word 測試" }).where(eq(notes.id, note.id));
+      await writeMarkdown(ctx.app, note.id, memberCookie, "Hello plugin.");
+
+      const res = await ctx.app.inject({
+        method: "GET",
+        url: `/api/notes/${note.id}/export?format=docx`,
+        headers: { cookie: memberCookie },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      expect(res.headers["content-disposition"]).toContain(`filename*=UTF-8''${encodeURIComponent("Word 測試.docx")}`);
+      expect(res.rawPayload.equals(fakeDocx)).toBe(true);
+
+      // Verify bundle sent to plugin contains valid Export IR v1 document.json
+      expect(receivedBundleBytes).not.toBeNull();
+      const entries = parseZipEntries(receivedBundleBytes!);
+      const docJson = JSON.parse(entries.get("document.json")!.toString("utf8"));
+      expect(docJson.schema_version).toBe(1);
+      expect(docJson.title).toBe("Word 測試");
     } finally {
       await ctx.destroy();
     }

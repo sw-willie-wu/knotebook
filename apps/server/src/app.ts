@@ -47,6 +47,7 @@ import { adminContentRoutes } from "./routes/admin-content.js";
 import { adminVersionsRoutes } from "./routes/admin-versions.js";
 import { adminLimitsRoutes } from "./routes/admin-limits.js";
 import { adminExtractionRoutes } from "./routes/admin-extraction.js";
+import { adminExporterRoutes } from "./routes/admin-exporter.js";
 import { adminTrashRoutes } from "./routes/admin-trash.js";
 import { adminNotificationsRoutes } from "./routes/admin-notifications.js";
 import { notificationsRoutes } from "./routes/notifications.js";
@@ -116,6 +117,8 @@ import { createExtractionService, type ExtractionService } from "./extraction/sw
 import { createTextRetryHandler } from "./extraction/text-retry.js";
 import { createFileTextStates } from "./extraction/text-state.js";
 import type { ExtractionTxHooks } from "./extraction/tx/write-result.js";
+import type { ExporterClient } from "./exporter/client.js";
+import { createExporterService, type ExporterService } from "./exporter/service.js";
 import { MCP_SERVER_VERSION } from "./mcp/server-info.js";
 import { ExportQueue } from "./transfer/export-queue.js";
 
@@ -129,6 +132,8 @@ declare module "fastify" {
     extraction: ExtractionService;
     /** Shared across bulk transfer and single-note archive exports. */
     exportQueue: ExportQueue;
+    /** Inert when no exporter is configured. */
+    exporter: ExporterService;
     /** Accepts a Bearer token or a cookie session; see `auth/bearer.ts`. */
     authenticateTokenOrSession(
       required: RequiredScope,
@@ -217,6 +222,8 @@ export interface AppDeps {
   extractionTimers?: Timers;
   extractionTxHooks?: ExtractionTxHooks;
   extractionKickDebounceMs?: number;
+  startExporter?: boolean;
+  exporterClient?: ExporterClient;
   notificationPurgeFirstDelayMs?: number;
   notificationPurgeIntervalMs?: number;
   startAiChatPurge?: boolean;
@@ -588,6 +595,19 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     });
   }
 
+  const exporter = createExporterService({
+    exporter: deps.config.exporter,
+    log: app.log,
+    client: deps.exporterClient,
+  });
+  app.decorate("exporter", exporter);
+  if (exporter.configured) {
+    if (deps.startExporter) app.addHook("onListen", async () => exporter.start());
+    app.addHook("onClose", async () => {
+      await Promise.race([exporter.stop(), new Promise<void>(resolve => setTimeout(resolve, SCAN_STOP_GRACE_MS).unref())]);
+    });
+  }
+
   // Before any route registration: route plugins call app.authenticateTokenOrSession.
   app.decorate(
     "authenticateTokenOrSession",
@@ -717,6 +737,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       storageLockTimeoutMs,
       exportQueue,
       ...(deps.exportTmpDir === undefined ? {} : { exportTmpDir: deps.exportTmpDir }),
+      exporter,
     })
   );
   void app.register(noteVersionsRoutes({ db: deps.db, versions, writes, limiters: { edit: limiters.edit } }));
@@ -748,6 +769,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(pushRoutes({ db: deps.db, push: deps.push }));
   void app.register(adminLimitsRoutes({ db: deps.db, siteLimits: deps.siteLimits }));
   void app.register(adminExtractionRoutes({ db: deps.db, siteLimits: deps.siteLimits, extraction }));
+  void app.register(adminExporterRoutes({ exporter }));
   // Only with KNOTEBOOK_E2E_TEST_HOOKS=1 and a loopback PUBLIC_URL (config.ts).
   if (deps.config.testHooks) void app.register(testHookRoutes({ versions, push: deps.push }));
   // Same oneTimeLink* instances as passwordResetRoutes, so invite and reset attempts share one budget.

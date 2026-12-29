@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import { formatBytes, type SiteLimitCategory } from "@knotebook/shared";
 import { useExtractionStatus } from "@/api/extraction";
 import { useSiteLimits } from "@/api/siteLimits";
-import { ConnectionStatus, ExtractionRows, extractionErrorMessage, useExtractionSummary } from "./ExtractionStatus";
+import { ExporterPluginCard } from "./ExporterPluginCard";
+import { ExtractionRows, ConnectionStatus, extractionErrorMessage, useExtractionSummary } from "./ExtractionStatus";
 import { docsPageUrl } from "./about-links";
 import { SettingsGroup, SettingsPage } from "./SettingsLayout";
 import { categoryKeys, serverErrorMessage, SiteLimitsForm } from "./SettingsLimitsSection";
@@ -94,6 +95,7 @@ export function SettingsPluginsSection() {
   return (
     <SettingsPage title={t("admin.plugins.title")} description={t("admin.plugins.description")}>
       <ExtractionPlugin />
+      <ExporterPluginCard />
     </SettingsPage>
   );
 }

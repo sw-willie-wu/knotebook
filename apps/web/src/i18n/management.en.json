@@ -722,6 +722,37 @@
           "queuedResult_other": "Queued {{count}} files to recognise again.",
           "nothingQueued": "Nothing was queued this time. Some files may be busy right now; you can try again in a moment."
         }
+      },
+      "exporter": {
+        "title": "Document export",
+        "status": {
+          "notConfigured": "Not set up",
+          "connected": "Connected",
+          "unreachable": "Can't reach the exporter",
+          "unauthorized": "Secret doesn't match",
+          "incompatible": "Incompatible version",
+          "notChecked": "Not checked yet"
+        },
+        "flavor": {
+          "standard": "Standard image (Word, PowerPoint)",
+          "pdf": "PDF image (PDF, Word, PowerPoint)"
+        },
+        "notConfigured": "To export notes as Word (.docx), PowerPoint (.pptx), or PDF, run the exporter sidecar next to this server and set EXPORTER_URL and EXPORTER_SECRET.",
+        "docsLink": "Setup guide",
+        "formats": {
+          "title": "Available formats",
+          "none": "None reported yet"
+        },
+        "limits": {
+          "title": "Sidecar limits",
+          "summary": "Up to {{size}} per export · up to {{assets}} attachments · {{concurrency}} concurrent jobs · {{timeout}}s timeout"
+        },
+        "recheck": {
+          "title": "Connection check",
+          "description": "Re-query the exporter's health endpoint now to refresh its status and supported formats.",
+          "button": "Check again",
+          "checking": "Checking…"
+        }
       }
     },
     "invites": {

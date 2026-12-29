@@ -520,6 +520,7 @@ export async function buildCollabTestApp(
     chatKeepAliveTestHook?: AppDeps["chatKeepAliveTestHook"];
     chatBeforeTakeTestHook?: AppDeps["chatBeforeTakeTestHook"];
     chatCreatingNotes?: AppDeps["chatCreatingNotes"];
+    exporterClient?: AppDeps["exporterClient"];
   } = {}
 ): Promise<CollabTestCtx> {
   const editing = opts.editing ?? testEditingRuntime;
@@ -583,6 +584,7 @@ export async function buildCollabTestApp(
     chatKeepAliveTestHook: opts.chatKeepAliveTestHook,
     chatBeforeTakeTestHook: opts.chatBeforeTakeTestHook,
     chatCreatingNotes: opts.chatCreatingNotes,
+    exporterClient: opts.exporterClient,
   };
   const app = buildApp(deps, { logger: opts.logger ?? false, chatKeepAliveMs: opts.chatKeepAliveMs });
 

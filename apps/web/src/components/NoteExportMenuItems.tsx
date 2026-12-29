@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ExporterFormat } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
+import { useExportCapabilities } from "@/api/exporter";
 import { useWidePointer } from "@/lib/wide-pointer";
 import type { NoteExportFormat } from "@/lib/note-export";
 import {
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -23,16 +26,23 @@ export interface NoteExportMenuItemsProps {
   onModeChange: () => void;
 }
 
-const FORMATS: ReadonlyArray<{ format: NoteExportFormat; labelKey: string }> = [
+const BUILTIN_FORMATS: ReadonlyArray<{ format: NoteExportFormat; labelKey: string }> = [
   { format: "markdown", labelKey: "note.export.markdown" },
   { format: "markdown-zip", labelKey: "note.export.markdownZip" },
   { format: "html", labelKey: "note.export.html" },
 ];
 
+const PLUGIN_FORMAT_LABELS: Record<ExporterFormat, string> = {
+  pdf: "note.export.pdf",
+  docx: "note.export.docx",
+  pptx: "note.export.pptx",
+};
+
 /** Two forms (same criterion as `NoteWidthMenuItems`): nested submenu when wide and hoverable; in-place items when narrow or touch, with Esc collapsing first. */
 export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedChange, onCloseMenu, onModeChange }: NoteExportMenuItemsProps) {
   const { t } = useTranslation();
   const wide = useWidePointer();
+  const capabilities = useExportCapabilities();
   const prevWide = useRef(wide);
   useEffect(() => {
     if (prevWide.current === wide) return;
@@ -63,7 +73,8 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
   }
 
   const label = t("note.export.label");
-  const items = FORMATS.map(({ format, labelKey }) => (
+  const pluginFormats = capabilities.data?.formats ?? [];
+  const renderItem = (format: NoteExportFormat, labelKey: string) => (
     <DropdownMenuItem
       key={format}
       className={wide ? undefined : "pl-8"}
@@ -74,7 +85,18 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
     >
       {t(labelKey)}
     </DropdownMenuItem>
-  ));
+  );
+  const items = (
+    <>
+      {BUILTIN_FORMATS.map(({ format, labelKey }) => renderItem(format, labelKey))}
+      {pluginFormats.length > 0 && (
+        <>
+          {wide && <DropdownMenuSeparator />}
+          {pluginFormats.map((fmt) => renderItem(fmt, PLUGIN_FORMAT_LABELS[fmt]))}
+        </>
+      )}
+    </>
+  );
 
   if (wide) {
     return (

@@ -179,5 +179,7 @@ export const ERROR_CODES = [
   "limit_relation",
   "limit_relation_chat_rate",
   "export_too_large",
+  "exporter_unavailable",
+  "export_failed",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
