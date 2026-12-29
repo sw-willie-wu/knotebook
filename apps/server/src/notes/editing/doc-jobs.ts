@@ -28,6 +28,7 @@ import {
   type NoteOutlineEntry,
   type NoteSectionDto,
 } from "@knotebook/shared";
+import type { EditTarget } from "../../ai/edits/types.js";
 import type { TransferSegment } from "../../db/schema.js";
 import { hmacOf } from "../../transfer/base-hash.js";
 import { isLoneEmptyParagraph, matchesBase } from "../../transfer/decide.js";
@@ -41,6 +42,7 @@ import type { Decision } from "../../transfer/decide.js";
 import { measureTrial, type SizeMeasure } from "../note-size.js";
 import { versionFingerprint } from "../version-fingerprint.js";
 import type { VisibleNoteTarget } from "./candidates.js";
+import { checkTarget, guardForTarget, type TargetChanged } from "./edit-target.js";
 import { fingerprintForIds, fingerprintsOfGroups, outlineOf, topLevelSnapshot, type OutlineEntry } from "./fingerprint.js";
 import type { ParseDetail, ParseError } from "./markdown.js";
 import { KnowledgeWriteError, createdKnowledge, knowledgeIdsByBlock, knowledgeInfoById, type KnowledgeEditReport, type KnowledgeRenewal, type KnowledgeWriteReport } from "./knowledge-write.js";
@@ -101,6 +103,8 @@ export type EditDocOp = {
   op: EditOp;
   sectionId?: string;
   ifMatch?: string;
+  /** Never together with `sectionId` or `ifMatch` (not checked); `op` must be `opForTarget(target)`. */
+  target?: EditTarget;
   blocks?: AnyPartialBlock[];
   parseError?: { error: ParseError; detail?: ParseDetail; knowledge?: KnowledgeProblem };
   noteId: string;
@@ -139,7 +143,8 @@ export interface OutlineDocResult {
 }
 export type EditDocResult =
   | { ok: true; beforeBlocks: AnyBlock[]; afterIds: string[]; anchor: Anchor | null; post: DocPost; knowledge: KnowledgeEditReport }
-  | { ok: false; code: "section_not_found" | "fingerprint_mismatch" | "empty_section" | ParseError; detail?: ParseDetail; knowledge?: KnowledgeProblem };
+  | { ok: false; code: "section_not_found" | "fingerprint_mismatch" | "empty_section" | ParseError; detail?: ParseDetail; knowledge?: KnowledgeProblem }
+  | TargetChanged;
 export type RevertDocResult = { ok: true; reinsertedIds: string[]; removedSnapshot: AnyBlock[]; post: DocPost } | { ok: false; code: "stale" };
 export type SyncPlanDocResult = { budgetLeft: number } & (
   | { kind: "note_changed" }
@@ -247,7 +252,7 @@ export async function editOnFork(
   runtime: EditingRuntime,
   fork: Y.Doc,
   sv: Uint8Array,
-  plan: { op: EditOp; isEmptyDoc: boolean; section: OutlineEntry | undefined; keepIds?: boolean; knowledge?: { current: ReadonlyMap<string, KnowledgeInfo>; noteId: string; fields: KnowledgeFieldView; members: KnowledgeMemberMaps } },
+  plan: { op: EditOp; isEmptyDoc: boolean; section: Pick<OutlineEntry, "blockIds"> | undefined; keepIds?: boolean; knowledge?: { current: ReadonlyMap<string, KnowledgeInfo>; noteId: string; fields: KnowledgeFieldView; members: KnowledgeMemberMaps } },
   blocks: AnyPartialBlock[],
 ): Promise<{ diff: Uint8Array; beforeBlocks: AnyBlock[]; afterIds: string[]; anchor: Anchor | null; knowledge: KnowledgeEditReport }> {
   const { op, isEmptyDoc, section } = plan;
@@ -354,17 +359,20 @@ async function editOp(runtime: EditingRuntime, op: EditDocOp, ask: AskFn): Promi
   const fragment = fork.getXmlFragment(YDOC_FRAGMENT);
   const { outline, whole } = outlineOf(fragment);
   const isEmptyDoc = topLevelBlocks(fragment).length === 0;
-  const section = op.sectionId === undefined ? undefined : outline.find(o => o.sectionId === op.sectionId);
-  if (op.sectionId !== undefined && !section) return { ok: false, code: "section_not_found" };
+  const entry = op.sectionId === undefined ? undefined : outline.find(o => o.sectionId === op.sectionId);
+  if (op.sectionId !== undefined && !entry) return { ok: false, code: "section_not_found" };
+  const place = op.target === undefined ? undefined : checkTarget(fragment, op.target);
+  if (place?.ok === false) return { ok: false, code: "target_changed" };
+  const section = place ?? entry;
   const expect = op.ifMatch ?? null;
   const targetIds = op.op === "replace_all" || op.op === "append" ? null : section!.blockIds;
-  if (expect !== null && (targetIds === null ? whole : section!.fingerprint) !== expect) return { ok: false, code: "fingerprint_mismatch" };
+  if (expect !== null && (targetIds === null ? whole : entry!.fingerprint) !== expect) return { ok: false, code: "fingerprint_mismatch" };
   if (op.op === "delete_section" && (isEmptyDoc || section!.blockIds.length === 0)) return { ok: false, code: "empty_section" };
   if (op.parseError) return { ok: false, code: op.parseError.error, ...(op.parseError.detail ? { detail: op.parseError.detail } : {}), ...(op.parseError.knowledge ? { knowledge: op.parseError.knowledge } : {}) };
   // Empty doc: all three ops behave as replace_all (the normalized leftover paragraph gets replaced).
   const editKind: EditOp = isEmptyDoc ? "replace_all" : op.op;
   const blocks = op.blocks ?? [];
-  const guard: MergeGuard = expect === null ? { kind: "none" } : targetIds === null || isEmptyDoc ? { kind: "any" } : { kind: "blocks", items: containerItems(fragment, targetIds), anchors: [] };
+  const guard: MergeGuard = op.target !== undefined ? guardForTarget(fragment, op.target) : expect === null ? { kind: "none" } : targetIds === null || isEmptyDoc ? { kind: "any" } : { kind: "blocks", items: containerItems(fragment, targetIds), anchors: [] };
   const current = knowledgeInfoById(fragment);
   const members = await membersFor(ask, knowledgeMemberTokensIn(blocks as unknown as readonly KnowledgeBlockShape[], op.fields), knowledgeMemberIdsIn(current.values(), op.fields));
   let r: Awaited<ReturnType<typeof editOnFork>>;
