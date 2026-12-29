@@ -14,6 +14,7 @@ import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import { sameNoteId } from "@/lib/note-id";
 import { useNoteNavigation } from "@/lib/note-navigation-context";
+import type { FromChatState } from "@/lib/chat-return";
 import type { OpenChatState } from "@/lib/note-page-controls";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatText } from "./ChatText";
@@ -51,7 +52,7 @@ interface ChatAnswerProps {
  * A link to the note being viewed goes through the wikilink same-note path: navigating to `/notes/<id>` would leave the
  * note's canonical URL and remount the editor and the panel beside it.
  */
-export function useNoteLinks(linkState: OpenChatState | undefined) {
+export function useNoteLinks(linkState: OpenChatState | FromChatState | undefined) {
   const { open, link } = useNoteNavigation();
   const activate = useWikilinkActivate();
   const { currentNoteId } = useContext(BlockAnchorContext);

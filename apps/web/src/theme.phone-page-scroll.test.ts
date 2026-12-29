@@ -80,7 +80,7 @@ describe("page-level styles for phone page scrolling", () => {
   });
 
   it("note blocks (the target when scrolling to a paragraph or search result) carry scroll-margin-top = the header height NoteEditor measures; html sets no scroll-padding-top (when the header's own button regains focus the document isn't scrolled away)", () => {
-    const rule = phoneRule([`[${PHONE_PAGE_SCROLL_ATTR}] .bn-block-outer`, `[${PHONE_PAGE_SCROLL_ATTR}] .bn-block-content`]);
+    const rule = phoneRule([`[${PHONE_PAGE_SCROLL_ATTR}] .bn-block-outer`, `[${PHONE_PAGE_SCROLL_ATTR}] .bn-block-content`, `[${PHONE_PAGE_SCROLL_ATTR}] .kb-ai-edit-host`]);
     expect(rule).toMatch(new RegExp(`scroll-margin-top:\\s*var\\(${STICKY_TOP_VAR},\\s*0px\\);`));
     expect(css).not.toContain("scroll-padding-top");
   });

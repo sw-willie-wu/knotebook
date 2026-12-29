@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { ChatMessageDto, ChatNoteDto, ChatStatusDto } from "@knotebook/shared";
+import { useLocation } from "react-router";
+import type { ChatMessageDto, ChatNoteDto, ChatNoteEditsDto, ChatStatusDto } from "@knotebook/shared";
 import { CornerStack } from "@/components/CornerStack";
 import { useContentWidth } from "@/components/note-width";
 import { conversationColumn } from "@/components/ui/article-column";
@@ -8,12 +9,14 @@ import { Button } from "@/components/ui/button";
 import { ABOVE_BACKLINKS_ROW } from "@/components/ui/rows";
 import { FLOATING_PANEL_BOTTOM_ROW } from "@/components/versions/versions-panel-width";
 import { useChatHolder } from "@/lib/chat-holder";
+import { chatHistoryIdx, chatPlace, rememberChatPlace } from "@/lib/chat-return";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { usePanelFloats } from "@/lib/panel-placement";
 import { useReferences } from "@/lib/references-context";
 import type { OpenChatState } from "@/lib/note-page-controls";
 import { cn } from "@/lib/utils";
 import { useConversationQuery } from "./chat-api";
+import { ChatEditsCard, type ChatEditsLinkState } from "./ChatEditsCard";
 import { ChatInput } from "./ChatInput";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
 import { NoteCard } from "./notes/NoteCard";
@@ -72,6 +75,11 @@ function answerNote(note: ChatNoteDto | undefined, stored: ChatMessageDto | null
   return { actions: <SaveAsNote messageId={stored.id} text={stored.text} {...props} /> };
 }
 
+/** The changes an answer made or suggested take the place of the list of what was read, as a note does. */
+function answerEdits(edits: ChatNoteEditsDto[] | undefined, linkState: ChatEditsLinkState, fresh?: ChatNoteEditsDto[]) {
+  return edits?.length ? { card: <ChatEditsCard edits={edits} linkState={linkState} fresh={fresh} /> } : {};
+}
+
 const RunItem = memo(function RunItem({
   conversationId,
   canSave,
@@ -79,6 +87,7 @@ const RunItem = memo(function RunItem({
   question,
   stored,
   linkState,
+  editsLinkState,
   onRecordToggle,
 }: {
   conversationId: string;
@@ -87,6 +96,7 @@ const RunItem = memo(function RunItem({
   question: string;
   stored: ChatMessageDto | null;
   linkState: OpenChatState | undefined;
+  editsLinkState: ChatEditsLinkState;
   onRecordToggle: () => void;
 }) {
   const answer = answerStep(run.steps);
@@ -99,7 +109,17 @@ const RunItem = memo(function RunItem({
     <li className="space-y-3">
       <ChatQuestion text={question} />
       <ChatAnswer
-        steps={<RunSteps steps={record?.steps ?? readSteps} cut={record?.cut} status={end?.status ?? null} answering={text.trim() !== ""} onToggle={onRecordToggle} />}
+        steps={
+          <RunSteps
+            steps={record?.steps ?? readSteps}
+            cut={record?.cut}
+            status={end?.status ?? null}
+            answering={text.trim() !== ""}
+            sources={stored?.sources}
+            linkState={linkState}
+            onToggle={onRecordToggle}
+          />
+        }
         text={text}
         status={end?.status ?? null}
         code={end?.code}
@@ -109,6 +129,7 @@ const RunItem = memo(function RunItem({
         streaming={stored === null && run.phase !== "done"}
         linkState={linkState}
         {...answerNote(stored?.note ?? run.note, stored, canSave, { conversationId, linkState })}
+        {...answerEdits(stored?.edits ?? run.edits, editsLinkState, run.endedOnScreen ? run.edits : undefined)}
       />
     </li>
   );
@@ -119,18 +140,20 @@ const StoredAnswer = memo(function StoredAnswer({
   canSave,
   message,
   linkState,
+  editsLinkState,
   onRecordToggle,
 }: {
   conversationId: string;
   canSave: boolean;
   message: ChatMessageDto;
   linkState: OpenChatState | undefined;
+  editsLinkState: ChatEditsLinkState;
   onRecordToggle: () => void;
 }) {
   return (
     <li>
       <ChatAnswer
-        steps={message.record && <StoredRecord record={message.record} onToggle={onRecordToggle} />}
+        steps={message.record && <StoredRecord record={message.record} sources={message.sources} linkState={linkState} onToggle={onRecordToggle} />}
         text={message.text}
         status={message.status}
         code={message.code}
@@ -140,6 +163,7 @@ const StoredAnswer = memo(function StoredAnswer({
         streaming={false}
         linkState={linkState}
         {...answerNote(message.note, message, canSave, { conversationId, linkState })}
+        {...answerEdits(message.edits, editsLinkState)}
       />
     </li>
   );
@@ -155,10 +179,12 @@ interface ConversationViewProps {
   status: ChatStatusDto;
   /** Defaults to on for the page and off for the panel. */
   autoFocus?: boolean;
+  /** The note the panel sits beside. */
+  noteId?: string;
 }
 
 /** The caller owns a 404 for the conversation (it forgets it and shows its own page); here a 404 is only a line. */
-export function ConversationView({ conversationId, placement, status, autoFocus }: ConversationViewProps) {
+export function ConversationView({ conversationId, placement, status, autoFocus, noteId }: ConversationViewProps) {
   const { t } = useTranslation();
   const { store, snapshot } = useChatStore();
   const userId = useChatHolder().userId ?? "";
@@ -172,6 +198,11 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
   const phone = useIsPhone();
   // On a phone a note has no chat panel, so a link only opens the note.
   const linkState = useMemo<OpenChatState | undefined>(() => (phone ? undefined : { openChat: conversationId }), [phone, conversationId]);
+  const { key: entryKey } = useLocation();
+  const editsLinkState = useMemo<ChatEditsLinkState>(
+    () => (phone ? { fromChat: { id: conversationId, key: entryKey, idx: chatHistoryIdx() } } : { openChat: conversationId }),
+    [phone, conversationId, entryKey],
+  );
   const scope = useConversationScope(conversationId);
   const { nothingToRead } = scope;
   // The panel beside a note never lists the conversation's references; the page does while its references panel or sheet is open.
@@ -192,23 +223,45 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
 
   const followRef = useRef(true);
   const countRef = useRef(0);
+  const runCountRef = useRef(runs.length);
   const topRef = useRef(0);
   const observedWidthRef = useRef(0);
+  const remembers = phone && placement === "page";
+  // Where this history entry was left. Held until the person scrolls: answers reach their full height only after the first draw.
+  const returnToRef = useRef<number | null | undefined>(undefined);
+  if (returnToRef.current === undefined) returnToRef.current = remembers ? chatPlace(entryKey) : null;
+
+  const placedHeightRef = useRef(0);
+  const toPlace = useCallback((list: HTMLElement) => {
+    if (returnToRef.current != null) {
+      list.scrollTop = returnToRef.current;
+      placedHeightRef.current = list.scrollHeight;
+    } else if (followRef.current) list.scrollTop = list.scrollHeight;
+  }, []);
+  const rememberPlace = useCallback(() => {
+    if (remembers) rememberChatPlace(entryKey, returnToRef.current ?? (followRef.current ? null : topRef.current));
+  }, [remembers, entryKey]);
 
   useLayoutEffect(() => {
     followRef.current = true;
     countRef.current = 0;
   }, [conversationId]);
+  useLayoutEffect(() => rememberPlace(), [rememberPlace]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list === null) return;
     // A new question always brings the list to the bottom; a growing answer only while the person hasn't scrolled up.
-    if (items.length !== countRef.current) followRef.current = true;
+    if (items.length !== countRef.current) {
+      followRef.current = true;
+    }
+    // Not the item count: the stored messages can be read again after the runs of this tab are already shown.
+    if (runs.length > runCountRef.current) returnToRef.current = null;
+    runCountRef.current = runs.length;
     countRef.current = items.length;
-    if (followRef.current) list.scrollTop = list.scrollHeight;
+    toPlace(list);
     // The notice above the box, and a box narrowed beside the panel, take height from the list; another width wraps its text anew.
-  }, [items, nothingToRead, panelFloats, width]);
+  }, [items, runs.length, nothingToRead, panelFloats, width, toPlace]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -216,16 +269,23 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     // The formatted answer is drawn a moment after its text arrives, and the lines around the question box can wrap: neither is a new item.
     const observer = new ResizeObserver(() => {
       observedWidthRef.current = list.clientWidth;
-      if (followRef.current) list.scrollTop = list.scrollHeight;
+      toPlace(list);
     });
     observer.observe(list);
     observer.observe(list.firstElementChild!);
     return () => observer.disconnect();
-  }, []);
+  }, [toPlace]);
 
   const onScroll = () => {
     const list = listRef.current;
     if (list === null) return;
+    if (returnToRef.current != null) {
+      // Content that grew above moved the list, by the browser's scroll anchoring; the observer puts it back.
+      if (list.scrollHeight !== placedHeightRef.current) return;
+      const reached = Math.min(returnToRef.current, list.scrollHeight - list.clientHeight);
+      if (Math.abs(list.scrollTop - reached) <= 1) return;
+      returnToRef.current = null;
+    }
     // At a new width the browser's scroll anchoring moves the list before the observer above has run: the person didn't scroll, and the observer goes to the end.
     if (followRef.current && list.clientWidth !== observedWidthRef.current) {
       topRef.current = list.scrollTop;
@@ -235,15 +295,27 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     // Any step up stops following, however small: the next piece of text would otherwise undo a slow scroll before it gets 32 px away. A list that got shorter moves up too, but stays at its end.
     followRef.current = left < 1 || (left < 32 && list.scrollTop >= topRef.current);
     topRef.current = list.scrollTop;
+    rememberPlace();
+  };
+
+  // A scroll event alone can't tell the person from scroll anchoring while the answer is growing.
+  const onUserScroll = () => {
+    const list = listRef.current;
+    if (list === null || returnToRef.current === null) return;
+    returnToRef.current = null;
+    followRef.current = false;
+    topRef.current = list.scrollTop;
   };
 
   const onRecordToggle = useCallback(() => {
     const list = listRef.current;
     if (list === null) return;
+    returnToRef.current = null;
     // Rows opened at the end of the list are what the person wants to see now: following would push them up out of view.
     followRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 1;
     topRef.current = list.scrollTop;
-  }, []);
+    rememberPlace();
+  }, [rememberPlace]);
 
   const fillExample = (text: string) => {
     store.setDraft(conversationId, text);
@@ -265,6 +337,8 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
         aria-label={t("sidebar.chat")}
         data-note-text={page || undefined}
         onScroll={onScroll}
+        onWheel={onUserScroll}
+        onTouchMove={onUserScroll}
         className={cn("min-h-0 flex-1 overflow-y-auto pt-4 pb-1 outline-none", page ? "sm:[scrollbar-gutter:stable]" : "px-3")}
       >
         <div className={column}>
@@ -297,13 +371,13 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
             <ol className="space-y-6">
               {items.map((item) =>
                 item.kind === "run" ? (
-                  <RunItem key={item.key} conversationId={conversationId} canSave={canSave} run={item.run} question={item.question} stored={item.stored} linkState={linkState} onRecordToggle={onRecordToggle} />
+                  <RunItem key={item.key} conversationId={conversationId} canSave={canSave} run={item.run} question={item.question} stored={item.stored} linkState={linkState} editsLinkState={editsLinkState} onRecordToggle={onRecordToggle} />
                 ) : item.message.role === "user" ? (
                   <li key={item.message.id}>
                     <ChatQuestion text={item.message.text} />
                   </li>
                 ) : (
-                  <StoredAnswer key={item.message.id} conversationId={conversationId} canSave={canSave} message={item.message} linkState={linkState} onRecordToggle={onRecordToggle} />
+                  <StoredAnswer key={item.message.id} conversationId={conversationId} canSave={canSave} message={item.message} linkState={linkState} editsLinkState={editsLinkState} onRecordToggle={onRecordToggle} />
                 ),
               )}
             </ol>
@@ -313,7 +387,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
       <div className={cn("shrink-0", page ? "pb-2" : "px-3 pb-2", page && (panelFloats ? FLOATING_PANEL_BOTTOM_ROW : "sm:pr-[var(--scrollbar-size)]"))}>
         <div className={page && panelFloats ? "px-4" : column}>
           {/* Keyed so a queued upload never goes to the next conversation the panel shows. */}
-          <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} scope={scope} />
+          <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} scope={scope} noteId={noteId} />
         </div>
       </div>
       {page && (

@@ -174,7 +174,7 @@ export function ChatNotePanel({
     return (
       <Fragment key={conversationId}>
         <NotInReferences key={noteId} noteId={noteId} conversationId={conversationId} onAdded={(hadFocus) => noteAdded(conversationId, hadFocus)} />
-        <ConversationView conversationId={conversationId} placement="panel" status={data} autoFocus={pickedFor === conversationId} />
+        <ConversationView conversationId={conversationId} placement="panel" status={data} autoFocus={pickedFor === conversationId} noteId={noteId} />
       </Fragment>
     );
   }

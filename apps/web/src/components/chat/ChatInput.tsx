@@ -74,9 +74,11 @@ interface ChatInputProps {
   /** A toast confirms each add from "+": the conversation's references list isn't on screen. Read when the add succeeds. */
   confirmAdds?: boolean;
   scope: ConversationScope;
+  /** The note the box sits beside; none on the chat page. */
+  noteId?: string;
 }
 
-export function ChatInput({ conversationId, status, inputRef, confirmAdds = true, scope }: ChatInputProps) {
+export function ChatInput({ conversationId, status, inputRef, confirmAdds = true, scope, noteId }: ChatInputProps) {
   const { t, i18n } = useTranslation();
   const { store, snapshot } = useChatStore();
   const writeMode = useConversationWriteMode(conversationId);
@@ -177,7 +179,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   const canSend = !mine && !off && length > 0 && !over && scope.referencesOnly !== undefined;
 
   const send = () => {
-    if (canSend) store.ask(conversationId, draft.trim());
+    if (canSend) store.ask(conversationId, draft.trim(), undefined, noteId);
   };
   // The notice goes away with the button that was pressed, so "+" takes the focus first.
   const pickNotes = () => {

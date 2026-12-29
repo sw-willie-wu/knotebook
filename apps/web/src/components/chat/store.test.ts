@@ -18,6 +18,8 @@ interface StreamCall {
   question: string;
   referencesOnly: boolean | undefined;
   writeMode: ChatWriteMode | undefined;
+  edits: true | undefined;
+  noteId: string | undefined;
   signal: AbortSignal;
   emit(event: ChatStreamEvent): void;
   finish(result?: "ended" | "closed"): void;
@@ -35,6 +37,8 @@ function fakeStream() {
           question: o.question,
           referencesOnly: o.referencesOnly,
           writeMode: o.writeMode,
+          edits: o.edits,
+          noteId: o.noteId,
           signal: o.signal,
           emit: (event) => o.onEvent(event),
           finish: (result = "ended") => resolve(result),
@@ -1742,5 +1746,80 @@ describe("marking read", () => {
     store.markRead(OTHER, "a-gone");
     await flush();
     expect(reads).toHaveLength(1);
+  });
+});
+
+describe("suggested changes to notes", () => {
+  const NOTE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const OLD: ChatStatusDto = { enabled: true, available: true, questionMaxChars: 4000, answeringMax: 3 };
+  const EDITS = [{ automatic: false, leftOut: 0, places: [{ id: "s1", state: "pending" as const, blockId: "b1", canRevert: false }] }];
+
+  async function asked(status: ChatStatusDto | undefined, noteId?: string) {
+    const t = setup();
+    if (status !== undefined) t.queryClient.setQueryData(chatKeys.status("u1"), status);
+    t.store.ask(CID, "Q", undefined, noteId);
+    await settle();
+    return t;
+  }
+
+  it.each([
+    ["the status says the server takes them", { ...OLD, edits: true } as ChatStatusDto, true, NOTE],
+    ["the server is older", OLD, undefined, undefined],
+    ["the status isn't loaded", undefined, undefined, undefined],
+  ])("the question carries the new keys only when %s", async (_name, status, edits, noteId) => {
+    const { calls } = await asked(status, NOTE);
+    expect([calls[0]!.edits, calls[0]!.noteId]).toEqual([edits, noteId]);
+  });
+
+  it("a question asked away from a note names none", async () => {
+    const { calls } = await asked({ ...OLD, edits: true });
+    expect([calls[0]!.edits, calls[0]!.noteId]).toEqual([true, undefined]);
+  });
+
+  it("an end with changes keeps them on the run and has the notes' suggestions read again", async () => {
+    const { store, calls, invalidatedKeys } = await asked({ ...OLD, edits: true }, NOTE);
+    calls[0]!.emit(conversationEvent());
+    calls[0]!.emit({ type: "end", data: { status: "complete", messageId: AMID, edits: EDITS } });
+    expect(store.getSnapshot().runs[CID]![0]!.edits).toEqual(EDITS);
+    expect(invalidatedKeys()).toContainEqual(["edit-suggestions"]);
+    expect(invalidatedKeys()).toContainEqual(["note-edits"]);
+  });
+
+  it("an end without changes reads no suggestions", async () => {
+    const { calls, invalidatedKeys } = await asked({ ...OLD, edits: true }, NOTE);
+    calls[0]!.emit(conversationEvent());
+    calls[0]!.emit(endEvent("complete"));
+    expect(invalidatedKeys()).not.toContainEqual(["edit-suggestions"]);
+  });
+
+  it("a stopped answer that turns out to hold changes has the suggestions read again", async () => {
+    const t = setup();
+    t.fetchOne.mockResolvedValue(conversation([message(UMID, "user", "Q"), { ...STORED, edits: EDITS }]));
+    t.store.ask(CID, "Q");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    t.store.stop(CID);
+    await settle();
+    expect(t.invalidatedKeys()).toContainEqual(["edit-suggestions"]);
+  });
+
+  it("stopped while changes are being applied: the conversation is read until none is, then the suggestions once more", async () => {
+    const t = setup();
+    const key = chatKeys.conversation("u1", CID);
+    const answer = (edits: ChatMessageDto["edits"]) => conversation([message(UMID, "user", "Q"), { ...STORED, edits }]);
+    const rereads = () => t.invalidatedKeys().filter((k) => k?.[0] === "edit-suggestions").length;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    t.store.showOnScreen(CID);
+    t.fetchOne.mockResolvedValueOnce(answer([{ ...EDITS[0]!, applying: true }])).mockResolvedValue(answer(EDITS));
+    t.store.ask(CID, "Q");
+    await settle();
+    t.calls[0]!.emit(conversationEvent());
+    t.store.stop(CID);
+    await settle();
+    expect(rereads()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.queryClient.getQueryData<ChatConversationDto>(key)?.messages[1]?.edits).toEqual(EDITS);
+    expect(rereads()).toBe(2);
+    vi.unstubAllGlobals();
   });
 });

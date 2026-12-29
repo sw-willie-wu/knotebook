@@ -206,7 +206,7 @@ describe("AiChatSettingsGroup", () => {
     const { patches, invalidate } = setup({ settings: { enabled: true, retentionDays: 90, autoGroupWrites: true } });
     const sw = (await area()).getByRole("switch", { name: "Allow AI to write group notes automatically" });
     expect(sw).toBeChecked();
-    expect(sw).toHaveAccessibleDescription(enManagement.settings.ai.chat.autoGroupHelp);
+    expect(sw).toHaveAccessibleDescription(`${enManagement.settings.ai.chat.autoGroupHelp} ${enManagement.settings.ai.chat.autoGroupCaution}`);
     fireEvent.click(sw);
     await waitFor(() => expect(patches()).toEqual([{ autoGroupWrites: false }]));
     await waitFor(() => expect(sw).not.toBeChecked());

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
+import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatNoteEditsDto, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
 import type { ReferencesOwner } from "@/components/references/owner";
 import { setContentWidth } from "@/components/note-width";
 import { conversationColumn } from "@/components/ui/article-column";
@@ -14,6 +14,7 @@ import { chatKeys } from "@/api/ai-chat-status";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import "@/i18n/chat-strings";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { readFromChat, rememberChatPlace } from "@/lib/chat-return";
 import { NOOP_REFERENCES, ReferencesProvider, type ReferencesMode } from "@/lib/references-context";
 import { pressTrigger } from "@/test/menu-trigger";
 import type { ChatStreamEvent, fetchConversation, streamChatQuestion } from "./chat-api";
@@ -166,10 +167,10 @@ async function ask(text: string) {
 }
 
 const logRows = (log: HTMLElement) => within(log).queryAllByRole("listitem").map((li) => li.textContent);
+const records = () => screen.queryAllByRole("button", { name: /^Looked things up/ });
 const record = () => screen.queryByRole("button", { name: /^Looked things up/ });
-/** Opens the closed record and gives its rows. */
-function recordRows(): (string | null)[] {
-  const button = record()!;
+/** Opens a closed record and gives its rows. */
+function recordRows(button = record()!): (string | null)[] {
   expect(button).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(button);
   return [...document.getElementById(button.getAttribute("aria-controls")!)!.children].map((li) => li.textContent);
@@ -193,14 +194,15 @@ describe("ConversationView: the steps of a running question", () => {
     await ask("What changed?");
     await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Let me look."));
     expect(recordRows()).toEqual([LIST_ROW]);
-    const button = record();
+    const button = record()!;
     await v.emit(tool(1, SEARCH), delta(2, "Final answer."));
     server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "Final answer.")]);
     await v.emit(endEvent("complete"));
     await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.conversation(USER, CID))).toEqual(server));
-    expect(record()).toBe(button);
+    expect(records()).toHaveLength(2);
+    expect(records()[0]).toBe(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(button).toHaveAccessibleName("Looked things up 2 times");
+    expect(records()[1]).toHaveAttribute("aria-expanded", "false");
   });
 
   it("the stored record takes over in place: the same rows in the same opened list, with the names of now", async () => {
@@ -208,26 +210,27 @@ describe("ConversationView: the steps of a running question", () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Let me look."), tool(1, outline("Old name")), tool(1, SEARCH), delta(2, "Final answer."));
-    expect(recordRows()).toEqual([LIST_ROW, "Let me look.", "Read the outline of ‹Old name›", SEARCH_ROW]);
-    const button = record()!;
+    const button = records()[1]!;
+    expect(recordRows(button)).toEqual(["Read the outline of ‹Old name›", SEARCH_ROW]);
+    const words = screen.getByText("Let me look.");
     const list = document.getElementById(button.getAttribute("aria-controls")!)!;
     const before = [...list.children];
     const stored = (...tools: ChatToolDisplay[]) => ({ steps: [{ step: 0, text: "", tools: [LIST] }, { step: 1, text: "Let me look.", tools }] });
     server = conversation([message(UMID, "user", "What changed?"), { ...message(AMID, "assistant", "Final answer."), record: stored(outline("New name"), SEARCH) }]);
     await v.emit(endEvent("complete"));
-    expect(await screen.findByText("New name", { selector: "bdi" })).toBeInTheDocument();
-    expect(record()).toBe(button);
+    expect(await screen.findByText("New name", { selector: "ul bdi" })).toBeInTheDocument();
+    expect(records()[1]).toBe(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(button).toHaveAccessibleName("Looked things up 3 times");
+    expect(button).toHaveAccessibleName(/^Looked things up 2 times/);
     expect([...list.children]).toEqual(before);
     expect(list.isConnected).toBe(true);
-    expect(screen.getAllByText("Let me look.")).toHaveLength(1);
+    expect(screen.getAllByText("Let me look.")).toEqual([words]);
 
     server = conversation([server.messages[0]!, { ...server.messages[1]!, record: { ...stored({ kind: "unavailable", target: "note", readable: true }, SEARCH), cut: { reads: 2 } } }]);
     await v.rereadContent();
-    expect(await screen.findByText("Read a note you can't open now")).toBeInTheDocument();
+    expect(await screen.findByText("Read a note you can't open now", { selector: "li" })).toBeInTheDocument();
     expect(screen.queryByText("New name")).toBeNull();
-    expect(button).toHaveAccessibleName("Looked things up 5 times");
+    expect(button).toHaveAccessibleName(/^Looked things up 4 times/);
   });
 
   it("after a stop, a later copy of the answer wins over the one fetched right after it", async () => {
@@ -254,10 +257,11 @@ describe("ConversationView: the steps of a running question", () => {
     ]);
     setup();
     const answer = await screen.findByText("With a record.");
-    expect(screen.getAllByRole("button", { name: /^Looked things up/ })).toHaveLength(1);
-    expect(record()!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(record()).toHaveAccessibleName("Looked things up 2 times");
-    expect(recordRows()).toEqual([LIST_ROW, "Let me look.", SEARCH_ROW]);
+    const inOrder = [records()[0]!, screen.getByText("Let me look."), records()[1]!, answer];
+    expect(records()).toHaveLength(2);
+    inOrder.slice(1).forEach((el, i) => expect(inOrder[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+    expect(recordRows(records()[0])).toEqual([LIST_ROW]);
+    expect(recordRows(records()[1])).toEqual([SEARCH_ROW]);
     expect(screen.queryByRole("log")).toBeNull();
   });
 
@@ -296,18 +300,21 @@ describe("ConversationView: the steps of a running question", () => {
   });
 });
 
-describe("ConversationView: grey text and the answer", () => {
-  it("text streamed in a step moves into the record once that step calls a tool; the answer is only the last step", async () => {
+describe("ConversationView: the text between the reads and the answer", () => {
+  it("text streamed in a step stays in view, looking the same, once that step calls a tool; the answer is only the last step", async () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), delta(1, "Let me check."));
     expect(screen.getByText("Let me check.").closest(LIVE)).toBeNull();
+    const look = () => {
+      const words = screen.getByText("Let me check.");
+      return [words.outerHTML, words.parentElement!.className];
+    };
+    const streamed = look();
     await v.emit(tool(1, SEARCH));
-    expect(screen.queryByText("Let me check.")).toBeNull();
-    expect(recordRows()).toEqual(["Let me check.", SEARCH_ROW]);
-    const grey = screen.getByText("Let me check.");
-    expect(grey).toHaveClass("text-muted-foreground");
-    expect(grey.closest(LIVE)).toBeNull();
+    expect(look()).toEqual(streamed);
+    expect(recordRows()).toEqual([SEARCH_ROW]);
+    expect(screen.getByText("Let me check.").closest(LIVE)).toBeNull();
     await v.emit(delta(2, "Final answer."));
     const answer = screen.getByText("Final answer.");
     expect(answer.closest(LIVE)).toBeNull();
@@ -315,15 +322,55 @@ describe("ConversationView: grey text and the answer", () => {
     expect(screen.getAllByText(/Let me check\.|Final answer\./)).toHaveLength(2);
   });
 
-  it("a stop whose stored answer is empty turns the text of the last step grey", async () => {
+  it("Copy takes only the answer", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    server = conversation([
+      message("u1", "user", "One"),
+      { ...message("a1", "assistant", "Final answer."), record: { steps: [{ step: 1, text: "Let me check.", tools: [SEARCH] }] } },
+    ]);
+    setup();
+    await screen.findByText("Let me check.");
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Final answer."));
+  });
+
+  it("a link in text between the reads opens the note beside this conversation, as one in the answer does", async () => {
+    const link = `See [the plan](/notes/${NOTE}).`;
+    server = conversation([message("u1", "user", "One"), { ...message("a1", "assistant", link), record: { steps: [{ step: 1, text: link, tools: [SEARCH] }] } }]);
+    setup();
+    const links = await screen.findAllByRole("link", { name: "the plan" });
+    expect(links).toHaveLength(2);
+    expect(links[0]!.outerHTML).toBe(links[1]!.outerHTML);
+    fireEvent.click(links[0]!);
+    expect(where()).toMatchObject({ path: `/notes/${NOTE}`, state: { openChat: CID } });
+  });
+
+  it.each(["asked in this tab", "read from the server"])("a bare path in text between the reads gets the note's title and opens it beside this conversation: %s", async (from) => {
+    const stored = { ...message(AMID, "assistant", "Final answer."), sources: [{ noteId: NOTE, title: "Plan" }], record: { steps: [{ step: 1, text: `See /notes/${NOTE}`, tools: [SEARCH] }] } };
+    const messages = [message(UMID, "user", "What changed?"), stored];
+    if (from === "read from the server") server = conversation(messages);
+    const v = setup();
+    if (from === "asked in this tab") {
+      await ask("What changed?");
+      await v.emit(conversationEvent(), delta(1, `See /notes/${NOTE}`), tool(1, SEARCH), delta(2, "Final answer."));
+      server = conversation(messages);
+      await v.emit(endEvent("complete"));
+    }
+    await waitFor(() => expect(screen.getAllByRole("link", { name: "Plan" })).toHaveLength(2));
+    fireEvent.click(screen.getAllByRole("link", { name: "Plan" })[0]!);
+    expect(where()).toMatchObject({ path: `/notes/${NOTE}`, state: { openChat: CID } });
+  });
+
+  it("a stop whose stored answer is empty leaves the text of the last step in view, but not as an answer", async () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), delta(1, "Half a thought"));
     server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "", "stopped", "aborted")]);
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(screen.getByText("Half a thought")).toHaveClass("text-muted-foreground"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument());
+    expect(screen.getAllByText("Half a thought")).toHaveLength(1);
     expect(record()).toBeNull();
-    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
     expect(screen.getAllByText("What changed?")).toHaveLength(1);
   });
 });
@@ -570,6 +617,113 @@ describe("ConversationView: questions asked here line up with the stored message
   });
 });
 
+describe("ConversationView: coming back to a conversation on a phone", () => {
+  let height: number;
+  let top: number;
+  let resize: () => void;
+  const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+  beforeEach(() => {
+    stubLayoutTier("phone");
+    rememberChatPlace("default", null);
+    height = 1000;
+    top = 0;
+    const observers: (() => void)[] = [];
+    resize = () => act(() => observers.forEach((cb) => cb()));
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} unobserve() {} disconnect() {} });
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => height);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => 200);
+    // Set before the mount: the place is restored while the list is being put on screen.
+    Object.defineProperty(Element.prototype, "scrollTop", { configurable: true, get: () => top, set: (n: number) => { top = Math.max(0, Math.min(n, height - 200)); } });
+    server = conversation([message(UMID, "user", "First"), message(AMID, "assistant", "Done.")]);
+  });
+  afterEach(() => {
+    Object.defineProperty(Element.prototype, "scrollTop", original);
+    vi.restoreAllMocks();
+    rememberChatPlace("default", null);
+  });
+  const shown = async (o: SetupOptions = {}) => {
+    const v = setup(o);
+    await screen.findByText("Done.");
+    return { ...v, list: screen.getByRole("region", { name: "Chat" }) };
+  };
+  const scrollTo = (list: HTMLElement, to: number) => {
+    top = to;
+    fireEvent.scroll(list);
+  };
+
+  it("the list is where it was left, also once the answers are drawn to their full height", async () => {
+    const first = await shown();
+    expect(top).toBe(800);
+    scrollTo(first.list, 500);
+    first.unmount();
+    // Formatted text is drawn a moment later, so at first the list is too short for the place.
+    height = 400;
+    top = 0;
+    const second = await shown();
+    expect(top).toBe(200);
+    fireEvent.scroll(second.list);
+    height = 900;
+    resize();
+    expect(top).toBe(500);
+    // The browser keeps what is in view in place while text above it grows, and reports that before the observer runs.
+    height = 1000;
+    scrollTo(second.list, 600);
+    resize();
+    expect(top).toBe(500);
+  });
+
+  it("a scroll of the person's own ends that, and a new question goes to the end", async () => {
+    rememberChatPlace("default", 500);
+    const v = await shown();
+    expect(top).toBe(500);
+    scrollTo(v.list, 300);
+    resize();
+    expect(top).toBe(300);
+    v.unmount();
+    const again = await shown();
+    expect(top).toBe(300);
+    await ask("What changed?");
+    expect(again.calls).toHaveLength(1);
+    expect(top).toBe(800);
+  });
+
+  it("left at the end, it follows the answers as before", async () => {
+    const first = await shown();
+    scrollTo(first.list, 500);
+    scrollTo(first.list, 800);
+    first.unmount();
+    height = 1600;
+    await shown();
+    expect(top).toBe(1400);
+  });
+
+  it("a question asked here before doesn't lose the place while the messages are read again", async () => {
+    rememberChatPlace("default", 500);
+    await shown({ beforeMount: (store) => store.ask(CID, "What changed?") });
+    expect(top).toBe(500);
+  });
+
+  it("the person's own scroll counts also while the answer is growing", async () => {
+    rememberChatPlace("default", 500);
+    const { list } = await shown();
+    height = 1100;
+    fireEvent.wheel(list);
+    scrollTo(list, 460);
+    resize();
+    expect(top).toBe(460);
+  });
+
+  it("on a desktop, and in a panel, a conversation opens at its end", async () => {
+    rememberChatPlace("default", 500);
+    const panel = await shown({ placement: "panel" });
+    expect(top).toBe(800);
+    panel.unmount();
+    stubLayoutTier("docked");
+    await shown();
+    expect(top).toBe(800);
+  });
+});
+
 describe("ConversationView: scrolling", () => {
   it("a new width is not the person scrolling: the list goes on following the answer", async () => {
     const observers: (() => void)[] = [];
@@ -698,7 +852,7 @@ describe("ConversationView: the text being written stays in view", () => {
     expect(gap()).toBe(0);
   });
 
-  it("after a tall text moved into the record, in a low window", async () => {
+  it("after a tall text moved above the reads, in a low window", async () => {
     const v = setup();
     const { gap } = layout(screen.getByRole("region", { name: "Chat" }), 200, 40);
     await ask("What changed?");
@@ -912,6 +1066,28 @@ describe("ConversationView: links in an answer", () => {
     expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: null });
     fireEvent.click(screen.getByRole("link", { name: "Roadmap" }));
     expect(where()).toEqual({ path: `/notes/${NOTE}`, hash: "", state: null });
+  });
+
+  const edited = (): ChatNoteEditsDto[] => [
+    {
+      note: { id: OTHER, title: "Roadmap", path: "/n/alice/roadmap", groupName: null, own: true, canEdit: true },
+      automatic: false,
+      leftOut: 0,
+      places: [{ id: "p1", state: "pending", blockId: "k1", canRevert: false }],
+    },
+  ];
+
+  it("on a phone a change names the conversation to come back to; on a desktop the conversation goes along", async () => {
+    server = conversation([message(UMID, "user", "Shorten it"), { ...message(AMID, "assistant", "Shortened."), edits: edited() }]);
+    const { unmount } = setup();
+    fireEvent.click(await screen.findByRole("link", { name: "Go to the change" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: { openChat: CID } });
+    unmount();
+    stubLayoutTier("phone");
+    setup();
+    fireEvent.click(await screen.findByRole("link", { name: "Go to the change" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: { fromChat: { id: CID, key: "default", idx: null } } });
+    expect(readFromChat(where().state)).not.toBeNull();
   });
 
   describe("beside the note being viewed", () => {
