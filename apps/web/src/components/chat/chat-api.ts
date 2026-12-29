@@ -248,6 +248,7 @@ const NOTE_REASONS: ReadonlySet<string> = new Set<ChatNoteReason>(["group_unknow
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
+const FILE_UNITS: ReadonlySet<string> = new Set(["page", "slide", "sheet", "section"]);
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 
@@ -311,7 +312,10 @@ function isToolDisplay(d: unknown): d is ChatToolDisplay {
   }
 }
 
-/** Null for a shape the card can't draw. A reason this page doesn't know is left out: the card works without one. */
+const isNoteFile = (f: unknown) =>
+  isObject(f) && isStr(f.fileName) && isStr(f.unit) && FILE_UNITS.has(f.unit) && isCount(f.parts) && isCount(f.read) && (f.partly === undefined || isCount(f.partly)) && (f.noText === undefined || isCount(f.noText)) && (f.cut === undefined || f.cut === true);
+
+/** Null for a shape the card can't draw. A reason or files this page doesn't know are left out: the card works without them. */
 function toNote(d: unknown): ChatNoteDto | null {
   if (!isObject(d) || !isStr(d.id) || !isStr(d.state) || !NOTE_STATES.has(d.state) || !isStr(d.title)) return null;
   if (!isCount(d.leftOut) || !isCount(d.unavailableSources) || !Array.isArray(d.sources)) return null;
@@ -319,8 +323,12 @@ function toNote(d: unknown): ChatNoteDto | null {
   if (d.group !== null && !(isObject(d.group) && isStr(d.group.id) && isStr(d.group.name) && isCount(d.group.members))) return null;
   if (d.markdown !== undefined && !isStr(d.markdown)) return null;
   if (d.note !== undefined && !(isObject(d.note) && isStr(d.note.id) && isStr(d.note.path) && isBool(d.note.trashed) && isBool(d.note.canDelete))) return null;
-  const { reason, ...rest } = d;
-  return (isStr(reason) && NOTE_REASONS.has(reason) ? d : rest) as unknown as ChatNoteDto;
+  const { reason, files, ...rest } = d;
+  return {
+    ...rest,
+    ...(isStr(reason) && NOTE_REASONS.has(reason) ? { reason } : {}),
+    ...(Array.isArray(files) && files.every(isNoteFile) ? { files } : {}),
+  } as unknown as ChatNoteDto;
 }
 
 function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {

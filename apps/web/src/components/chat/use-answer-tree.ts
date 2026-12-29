@@ -51,7 +51,7 @@ export function useAnswerTree(text: string, streaming: boolean): AnswerTree | nu
   if (!s.plain && text !== "" && s.text !== text) {
     const due = s.startedAt + Math.max(MIN_INTERVAL_MS, INTERVAL_PER_PARSE * s.duration);
     // Only a text that extends the last one parsed may wait: when a later step's text replaces it, the old tree would show
-    // text that is now in the record above.
+    // text that is now shown above, between the reads.
     if (s.text === null || !streaming || !text.startsWith(s.text) || performance.now() >= due) parseInto(s, text);
     else dueAt = due;
   }

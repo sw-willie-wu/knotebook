@@ -1,5 +1,6 @@
 import type { ChatWireMessage } from "../upstream.js";
 import type { ReferenceForModel } from "../../mcp/tools/list-note-references.js";
+import { withoutReferenceId } from "./tools.js";
 
 export const REFERENCES_INTRO = "These are the references the user added to this conversation (JSON):";
 export const QUESTION_LINE = "The user's question:";
@@ -15,11 +16,12 @@ export function buildStep0Block(readable: readonly ReferenceForModel[], inaccess
   if (readable.length === 0 && inaccessible === 0) return null;
   const max = Math.min(o.referencesListChars, o.toolResultChars - STEP0_READING_RESERVE);
   const notListedText = o.limited === true ? notListedLimitedLine : notListedLine;
-  const render = (items: readonly ReferenceForModel[], notListed: number) =>
+  const listed = readable.map(withoutReferenceId);
+  const render = (items: readonly unknown[], notListed: number) =>
     [REFERENCES_INTRO, JSON.stringify(items), ...(inaccessible > 0 ? [inaccessibleLine(inaccessible)] : []), ...(notListed > 0 ? [notListedText(notListed)] : [])].join("\n");
   let kept = readable.length;
-  while (kept > 0 && render(readable.slice(0, kept), readable.length - kept).length > max) kept -= 1;
-  const text = render(readable.slice(0, kept), readable.length - kept);
+  while (kept > 0 && render(listed.slice(0, kept), readable.length - kept).length > max) kept -= 1;
+  const text = render(listed.slice(0, kept), readable.length - kept);
   return { text, chars: text.length, sent: readable.slice(0, kept), more: kept < readable.length };
 }
 

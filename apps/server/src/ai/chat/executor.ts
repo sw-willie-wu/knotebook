@@ -5,7 +5,7 @@ import { notes, spaceItems, uploads } from "../../db/schema.js";
 import { errorSummaryFields } from "../../lib/redact-db-error.js";
 import type { McpToolCtx } from "../../mcp/context.js";
 import { truncateText } from "../../mcp/limits.js";
-import { INTERNAL_MESSAGE } from "../../mcp/tool-result.js";
+import { INTERNAL_MESSAGE, toolError } from "../../mcp/tool-result.js";
 import { listNoteReferencesTool } from "../../mcp/tools/list-note-references.js";
 import { listNotes } from "../../mcp/tools/list-notes.js";
 import { ONE_FILE_MESSAGE, readNoteAttachment } from "../../mcp/tools/read-note-attachment.js";
@@ -13,11 +13,12 @@ import { readNoteOutline } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSection } from "../../mcp/tools/read-note-section.js";
 import { searchNotes } from "../../mcp/tools/search-notes.js";
 import type { NotesWithin } from "../../notes/search-sql.js";
+import { filePartRead, type FileRead } from "./file-reads.js";
 import type { ChatToolBudget, ChatToolExecutor, ChatToolOutcome } from "./loop.js";
 import { readConversationFile } from "./read-conversation-file.js";
-import { failedReasonFor, normalizeSectionArgs, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
-import { chatToolNames, inScope, type ChatScope } from "./scope.js";
-import { OUT_OF_SCOPE_MESSAGE, refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
+import { failedReasonFor, normalizePartArgs, normalizeSectionArgs, runReadFileParts, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
+import { chatToolNames, inScope, listedKinds, misplacedFile, type ChatScope } from "./scope.js";
+import { listedFileMessage, outOfScopeMessage, refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
 import {
   argumentsErrorMessage,
   chatToolSchemas,
@@ -28,6 +29,7 @@ import {
   projectOutline,
   projectReferences,
   projectSearch,
+  type AttachmentStructured,
   type ChatToolLimits,
   type ChatToolName,
   type ProjectedResult,
@@ -48,8 +50,9 @@ const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, rea
 /**
  * `conversationId` must be a conversation of `ctx.userId`, checked by the caller: reading a file of its references doesn't compare user_id.
  * `scope` null means all notes; required, so a caller can't leave the limit out by accident.
+ * `itemIds`: the library files of the conversation's references, limited or not; lower-case.
  */
-export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null }
+export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null; itemIds: ReadonlySet<string> }
 
 const failed = (reason: ChatFailedReason): ChatToolDisplay => ({ kind: "failed", reason });
 const refused = (code: ChatFailedReason, message: string): ChatToolOutcome => ({ kind: "refused", content: refusalContent(code, message), display: failed(code) });
@@ -62,6 +65,8 @@ export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
     async run(name, args, budget, signal) {
       if (!names.has(name)) return refused("unknown_tool", unknownToolMessage(name));
       const tool = name as ChatToolName;
+      const misplaced = o.hasExtractor ? misplacedFile(tool, args, o.itemIds, o.scope) : null;
+      if (misplaced !== null) return refused("invalid_arguments", listedFileMessage(misplaced));
       const schema = schemas[tool];
       const normalized = tool === "read_note_section" ? normalizeSectionArgs(args) : { args };
       if ("message" in normalized) return refused("invalid_arguments", normalized.message);
@@ -73,12 +78,15 @@ export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
         if (a.upload_id !== undefined && a.note_id === undefined) return refused("invalid_arguments", UPLOAD_NEEDS_NOTE_MESSAGE);
       }
       const ignored = ignoredArguments(schema, normalized.args);
+      const file = tool === "read_note_attachment" ? normalizePartArgs(parsed.data as Args) : { args: parsed.data as Args };
+      if ("message" in file) return refused("invalid_arguments", file.message);
       let sectionReads = 0;
       try {
         // Enforces the limit whatever the model was told; search and list pass here and get the ids to stay within from withinOf. Before any tool function, so a refusal costs no read.
-        if (o.scope !== null && !(await inScope(o.ctx.db, tool, parsed.data as Args, o.scope))) return refused("out_of_scope", OUT_OF_SCOPE_MESSAGE);
+        if (o.scope !== null && !(await inScope(o.ctx.db, tool, parsed.data as Args, o.scope))) return refused("out_of_scope", outOfScopeMessage(listedKinds(o.scope, o.hasExtractor)));
         if (tool === "read_note_section") return await readSectionsCall(o.ctx, parsed.data as ReadSectionsArgs, budget, o.limits.listChars, ignored, signal, () => (sectionReads += 1));
-        return await onePageCall(o, tool, fillLimit(tool, parsed.data as Args, o.limits), budget, ignored, signal);
+        if (file.partIds !== undefined) return await readFilePartsCall(o, file.args, file.partIds, budget, ignored, signal, () => (sectionReads += 1));
+        return await onePageCall(o, tool, fillLimit(tool, file.args, o.limits), budget, ignored, signal);
       } catch (err) {
         // A stop has to reach the loop as a throw: returned as a refusal, it would count as an ordinary tool result.
         if (signal.aborted) throw err;
@@ -104,17 +112,49 @@ async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args,
   throwIfStopped(signal);
   const max = listMax(tool, budget.chars, o.limits.listChars);
   // Each call goes through the MCP tool function, or readConversationFile for a file of the conversation's references; both authorize as ctx.userId themselves, and nothing is cached between calls.
-  const result = tool === "read_note_attachment" && filled.note_id === undefined
-    ? await readConversationFile(o.ctx, o.conversationId, filled as { space_item_id: string })
+  const result = tool === "read_note_attachment"
+    ? await readFilePart(o, filled)
     : await CALL[tool](filled as never, o.ctx, withinOf(o.scope), max - ignoredChars(ignored));
   if (result.isError) return refusedFromToolError(o.ctx, filled, result, signal);
   const structured = result.structuredContent as Args;
   const projected = PROJECT[tool](structured as never, filled as never, max, ignored);
   if (projected === "budget_exhausted") return { kind: "budget_exhausted" };
   const display = await displayFor(o.ctx, tool, filled, structured, projected.content, signal);
-  // Sources are notes only, and a file read from the conversation's references came through none.
-  const fileId = (filled.upload_id ?? filled.space_item_id) as string | undefined;
-  return { kind: "ok", content: projected.content, display, ...(fileId === undefined ? {} : { fileId }), ...(tool === "search_notes" || tool === "list_notes" || filled.note_id === undefined ? {} : { sourceNoteId: filled.note_id as string }) };
+  if (tool === "read_note_attachment") return { kind: "ok", content: projected.content, display, ...fileOutcome(filled, [structured as unknown as AttachmentStructured], (filled.offset as number | undefined) ?? 0) };
+  return { kind: "ok", content: projected.content, display, ...(tool === "search_notes" || tool === "list_notes" ? {} : { sourceNoteId: filled.note_id as string }) };
+}
+
+async function readFilePart(o: ChatExecutorOpts, args: Args): Promise<CallToolResult> {
+  if (args.note_id === undefined) return readConversationFile(o.ctx, o.conversationId, args as { space_item_id: string });
+  const result = await CALL.read_note_attachment(args as never, o.ctx);
+  const itemId = (args.space_item_id as string | undefined)?.toLowerCase();
+  // The note doesn't reference the file, but the conversation does.
+  return result.isError && itemId !== undefined && o.itemIds.has(itemId) && (result.structuredContent as { code?: string }).code === "not_found" ? toolError("not_found", listedFileMessage(itemId)) : result;
+}
+
+/** `results`: one or more parts of the same file. */
+function fileOutcome(args: Args, results: readonly AttachmentStructured[], offset: number): { fileId: string; fileRead: FileRead; sourceNoteId?: string } {
+  const { parts, status } = results[0]!.attachment;
+  return {
+    fileId: (args.upload_id ?? args.space_item_id) as string,
+    fileRead: { parts, cut: status === "partial", read: results.map(r => filePartRead(r.part, offset, r.truncated)) },
+    // Sources are notes only, and a file read from the conversation's references came through none.
+    ...(args.note_id === undefined ? {} : { sourceNoteId: args.note_id as string }),
+  };
+}
+
+async function readFilePartsCall(o: ChatExecutorOpts, args: Args, partIds: readonly string[], budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
+  const out = await runReadFileParts(partIds, id => {
+    onRead();
+    return readFilePart(o, { ...args, section_id: id });
+  }, budget, ignored, signal);
+  if (out.kind === "budget_exhausted") return out;
+  if (out.kind === "refused") {
+    const refusal = out.error === undefined ? { kind: "refused" as const, content: out.content, display: failed(out.reason) } : await refusedFromToolError(o.ctx, args, out.error, signal);
+    return { ...refusal, calls: out.calls };
+  }
+  const display = await displayFor(o.ctx, "read_note_attachment", args, out.read[0] as unknown as Args, out.content, signal);
+  return { kind: "ok", content: out.content, display, ...fileOutcome(args, out.read, 0), calls: out.calls };
 }
 
 async function readSectionsCall(ctx: McpToolCtx, args: ReadSectionsArgs, budget: ChatToolBudget, listChars: number, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
@@ -130,7 +170,7 @@ async function readSectionsCall(ctx: McpToolCtx, args: ReadSectionsArgs, budget:
   return { kind: "ok", content: out.content, display, sourceNoteId: args.note_id, calls: out.calls };
 }
 
-async function refusedFromToolError(ctx: McpToolCtx, filled: Args, result: CallToolResult, signal: AbortSignal): Promise<ChatToolOutcome> {
+async function refusedFromToolError(ctx: McpToolCtx, filled: Args, result: CallToolResult, signal: AbortSignal): Promise<Extract<ChatToolOutcome, { kind: "refused" }>> {
   const e = result.structuredContent as unknown as ToolErrorFields & { status?: "pending" | "unsupported" | "failed" };
   const content = toolErrorContent(e);
   if (e.code !== "not_extracted") return { kind: "refused", content, display: failed(failedReasonFor(e.code)) };

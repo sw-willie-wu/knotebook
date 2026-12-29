@@ -58,12 +58,30 @@ interface DraftFactsProps {
   onFollow?: () => void;
 }
 
+/** How much was read of each file that wasn't read whole. */
+function FilesRead({ files }: { files: ChatNoteDto["files"] }) {
+  const { t } = useTranslation();
+  return files?.map((file, i) => {
+    const more = [
+      ...(file.partly === undefined ? [] : [t("chat.note.fileRead.partly", { count: file.partly })]),
+      ...(file.noText === undefined ? [] : [t("chat.note.fileRead.noText", { count: file.noText })]),
+      ...(file.cut ? [t("chat.note.fileRead.cut")] : []),
+    ];
+    return (
+      <p key={i} className="[overflow-wrap:anywhere]">
+        {sentenceWithValue(t, `chat.note.fileRead.${file.unit}`, "file", file.fileName, { read: file.read, count: file.parts })}
+        {more.map((text) => t("chat.step.partSeparator") + text)}
+      </p>
+    );
+  });
+}
+
 /** What the draft was made from, and what won't be in the note. */
 function DraftFacts({ note, place, linkState, onFollow }: DraftFactsProps) {
   const { t } = useTranslation();
-  const { sources, unavailableSources, leftOut } = note;
+  const { sources, unavailableSources, leftOut, files } = note;
   const elsewhere = place.group === null ? 0 : sources.filter((s) => s.groupId !== place.group?.id).length;
-  if (sources.length === 0 && unavailableSources === 0 && leftOut === 0) return null;
+  if (sources.length === 0 && unavailableSources === 0 && leftOut === 0 && files === undefined) return null;
   return (
     <div className="min-w-40 flex-1 text-xs leading-[18px] text-muted-foreground">
       {sources.length > 0 && (
@@ -84,6 +102,7 @@ function DraftFacts({ note, place, linkState, onFollow }: DraftFactsProps) {
       )}
       {elsewhere > 0 && <p>{t("chat.note.sourcesElsewhere", { count: elsewhere })}</p>}
       {unavailableSources > 0 && <p>{t("chat.answer.unavailableSources", { count: unavailableSources })}</p>}
+      <FilesRead files={files} />
       {leftOut > 0 && <p>{t("chat.note.leftOut", { count: leftOut })}</p>}
     </div>
   );
@@ -210,6 +229,7 @@ export function NoteCard({ note: given, conversationId, linkState }: NoteCardPro
           leftOut: made.leftOut,
           sources: note.sources,
           unavailableSources: note.unavailableSources,
+          files: note.files,
           note: {
             id: made.note.id,
             path: made.note.path,
@@ -309,6 +329,9 @@ export function NoteCard({ note: given, conversationId, linkState }: NoteCardPro
           >
             <p className="font-semibold">{sentenceWithValue(t, "chat.note.created", "title", shownTitle)}</p>
             <CreatedPlace note={note} />
+            <div className="text-xs text-muted-foreground">
+              <FilesRead files={note.files} />
+            </div>
             {note.leftOut > 0 && <p className="text-xs text-muted-foreground">{t("chat.note.leftOut", { count: note.leftOut })}</p>}
           </Row>
         )}
