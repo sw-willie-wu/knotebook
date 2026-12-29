@@ -67,6 +67,34 @@ describe("a draft", () => {
     expect(screen.getByText("1 more note you can't open now")).toBeInTheDocument();
   });
 
+  it("says how much of each file was read, before and after it's created", async () => {
+    const files: ChatNoteDto["files"] = [
+      { fileName: "wells.pdf", unit: "page", parts: 240, read: 5 },
+      { fileName: "talk.pptx", unit: "slide", parts: 1, read: 0, partly: 1 },
+      { fileName: "costs.xlsx", unit: "sheet", parts: 9, read: 3, partly: 2, noText: 1, cut: true },
+      { fileName: "log.docx", unit: "section", parts: 4, read: 2 },
+    ];
+    const lines = [
+      "wells.pdf: read 5 of 240 pages",
+      "talk.pptx: read 0 of 1 slide; 1 more begun but not finished",
+      "costs.xlsx: read 3 of 9 sheets; 2 more begun but not finished; no text could be recognized in 1; this site has the text of only the beginning of the file",
+      "log.docx: read 2 of 4 sections",
+    ];
+    const shown = () => screen.getAllByText(/: read/).map((p) => p.textContent);
+    await show(draft({ sources: [], files }));
+    expect(shown()).toEqual(lines);
+    makes();
+    server.on[READ] = () => refused(500, "internal");
+    await press(button("Create note"));
+    expect(screen.getByText(/^Created/)).toBeInTheDocument();
+    expect(shown()).toEqual(lines);
+  });
+
+  it("says nothing about files when there is nothing to say", async () => {
+    await show(draft());
+    expect(screen.queryByText(/: read/)).not.toBeInTheDocument();
+  });
+
   it.each<[ChatNoteReason, RegExp]>([
     ["group_unknown", /^Couldn't tell which group you mean/],
     ["group_no_create", /^Your role in that group can't create notes/],

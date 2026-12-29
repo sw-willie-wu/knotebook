@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatToolDisplay } from "@knotebook/shared";
+import { SITE_LIMITS, type ChatToolDisplay } from "@knotebook/shared";
 import { createChatRecorder, RECORD_JSON_MAX, RECORD_ROWS_MAX, RECORD_TEXT_MAX, type StoredReadRecord } from "../../src/ai/chat/record.js";
 import { chatRecordDto, type ChatReadLookup } from "../../src/ai/chat/record-view.js";
 
@@ -142,7 +142,13 @@ describe("the caps", () => {
     const r = createChatRecorder();
     r.delta(100, "\n\u0001\"".repeat(RECORD_TEXT_MAX));
     for (let i = 0; i < 300; i++) r.read(100, { kind: "reference_file", noteId: NOTE, title: "t", fileName: "f", readable: false, reason: "unsupported" }, FILE);
+    // As many files, and as scattered parts, as one question can read.
+    for (let i = 0; i < SITE_LIMITS.aiChatMaxToolCalls.max; i++) {
+      const id = `33333333-3333-4333-8333-${String(i).padStart(12, "0")}`;
+      r.read(100, { kind: "reference_file", noteId: NOTE, title: "t", fileName: "f", readable: true }, id, { parts: 999_999, cut: true, read: [{ id: `sec${900_000 + i * 2}`, from: 0, to: 1, end: false, noText: false }] });
+    }
     const text = r.finish("x")!;
+    expect(text.files).toHaveLength(SITE_LIMITS.aiChatMaxToolCalls.max);
     expect(asJsonb(text).length).toBeLessThanOrEqual(RECORD_JSON_MAX);
     const reads = createChatRecorder();
     for (let i = 0; i < 300; i++) reads.read(100, { kind: "references", noteId: NOTE, title: "t", notes: 200, files: 200, links: 200, inaccessible: 200, more: false });

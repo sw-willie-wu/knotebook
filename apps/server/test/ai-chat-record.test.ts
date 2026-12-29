@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
-import type { ChatConversationDto, ChatMessageDto, ChatRecordStepDto, ChatToolDisplay } from "@knotebook/shared";
+import type { ChatConversationDto, ChatMessageDto, ChatNoteDto, ChatRecordStepDto, ChatToolDisplay } from "@knotebook/shared";
 import type { StoredReadRecord, StoredRow } from "../src/ai/chat/record.js";
-import { aiMessages, groupMembers, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
+import { aiChatNotes, aiMessages, groupMembers, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
 import { chatApp, type ChatEvent } from "./ai-chat-helpers.js";
 import { seedUpload } from "./copy-helpers.js";
 import { insertLibraryFile, PDF, seedExtraction } from "./extraction-helpers.js";
@@ -121,6 +121,50 @@ describe("an answer's record after a reload", () => {
     const conv = await s.create(alice);
     await s.ask(alice, conv, "hello");
     expect(await lastAnswer(s, alice, conv)).not.toHaveProperty("record");
+  });
+});
+
+describe("how much of a file was read, on the note's card", () => {
+  it("counts the pages read whole in this answer and the ones before it, before and after the note is created, and goes away when all are read", async () => {
+    const s = await chatApp({ extractor: true });
+    const alice = await seedUser(s.ctx.db);
+    const pages = Array.from({ length: 4 }, (_, i) => ({ number: i + 1, text: i === 1 ? "z".repeat(4_500) : `page ${i + 1}` }));
+    const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, pages, { fileName: "wells.pdf" });
+    const conv = await s.create(alice);
+    await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: file }] });
+    const asks = async (...reads: object[]) => {
+      s.setModel((_b, res, step) => writeSse(res, reads[step - 1] ? callReply("read_note_attachment", { space_item_id: file, ...reads[step - 1] }) : callReply("create_note", { title: "Wells", content: "Painted." })));
+      const { events } = await s.ask(alice, conv, "Make a note of the file", { write_mode: "ask" });
+      return (events.at(-1)!.data as { note: ChatNoteDto }).note;
+    };
+    const first = await asks({ section_ids: ["p1", "p2"] });
+    expect(first.files).toEqual([{ fileName: "wells.pdf", unit: "page", parts: 4, read: 1, partly: 1 }]);
+    expect((await storedRecord(s, conv))!.files).toEqual([{ source: "item", id: file, noteId: null, parts: 4, read: "p1", partly: "p2" }]);
+    const made = await s.call(alice, "POST", `/api/ai/chat/notes/${first.id}/create`, { title: "Wells" });
+    expect(made.statusCode, made.body).toBe(200);
+    expect((await lastAnswer(s, alice, conv)).note).toMatchObject({ state: "created", files: first.files });
+
+    // Reads nothing itself, so its note is made from what the answer before it read.
+    expect((await asks()).files).toEqual(first.files);
+    expect((await asks({ section_id: "p2" }, { section_id: "p2", offset: 4_000 }, { section_id: "p3" })).files).toEqual([{ fileName: "wells.pdf", unit: "page", parts: 4, read: 3 }]);
+    expect(await asks({ section_id: "p4" })).not.toHaveProperty("files");
+  });
+
+  it("a file the reader can't open now isn't named, and an answer from before this was kept has nothing", async () => {
+    const s = await chatApp();
+    const [alice, bob] = [await seedUser(s.ctx.db), await seedUser(s.ctx.db)];
+    const theirs = await insertLibraryFile(s.ctx.db, { ownerId: bob.id }, { fileName: "secret.pdf" });
+    const mine = await insertLibraryFile(s.ctx.db, { ownerId: alice.id }, { fileName: "mine.pdf" });
+    const files = [theirs, mine].map(id => ({ source: "item" as const, id, noteId: null, parts: 9, read: "p1" }));
+    const cards = [];
+    for (const record of [{ rows: [], files }, { rows: [] }]) {
+      const conv = await s.create(alice);
+      const [answer] = await s.ctx.db.insert(aiMessages).values({ conversationId: conv, seq: 1, role: "assistant", text: "a", status: "complete", readRecord: record }).returning();
+      await s.ctx.db.insert(aiChatNotes).values({ messageId: answer!.id, title: "T", markdown: "x", state: "draft" });
+      cards.push((await lastAnswer(s, alice, conv)).note!);
+    }
+    expect(cards[0]!.files).toEqual([{ fileName: "mine.pdf", unit: "page", parts: 9, read: 1 }]);
+    expect(cards[1]).not.toHaveProperty("files");
   });
 });
 

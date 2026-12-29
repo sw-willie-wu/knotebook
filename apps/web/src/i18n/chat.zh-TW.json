@@ -217,6 +217,15 @@
       "showAll": "看全文",
       "sources": "整理自 {{titles}}",
       "sourcesElsewhere_other": "有 {{count}} 篇不在這個群組，不會寫在筆記裡。",
+      "fileRead": {
+        "page_other": "{{file}}：讀了 {{read}}／{{count}} 頁",
+        "slide_other": "{{file}}：讀了 {{read}}／{{count}} 張投影片",
+        "sheet_other": "{{file}}：讀了 {{read}}／{{count}} 個工作表",
+        "section_other": "{{file}}：讀了 {{read}}／{{count}} 個段落",
+        "partly_other": "另有 {{count}} 個部分沒有讀完",
+        "noText_other": "{{count}} 個部分辨識不出文字",
+        "cut": "站台只有這個檔案前面一部分的文字"
+      },
       "leftOut_other": "有 {{count}} 個外部圖片或影音沒有放進來。",
       "create": "建立筆記",
       "drop": "取消",

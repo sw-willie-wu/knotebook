@@ -928,7 +928,7 @@ describe("step 0: the conversation's references", () => {
     expect(user.startsWith(REFERENCES_INTRO)).toBe(true);
     const lines = user.split("\n");
     const listed = JSON.parse(lines[1]!) as Array<Record<string, unknown>>;
-    expect(listed).toEqual([{ referenceId: refRows[0]!.id, kind: "note", accessible: true, noteId: readable.id, title: `Readable-${tag}` }]);
+    expect(listed).toEqual([{ kind: "note", accessible: true, noteId: readable.id, title: `Readable-${tag}` }]);
     expect(lines.slice(2)).toEqual(["2 more references you can't access right now.", QUESTION_LINE, "first question"]);
     for (const secret of [`Private-${tag}`, `Trashed-${tag}`, hidden.id, trashed.id, refRows[1]!.id, refRows[2]!.id]) expect(JSON.stringify(first)).not.toContain(secret);
     const shown = (await s.ctx.app.inject({ method: "GET", url: `/api/ai/chat/conversations/${conv}/references`, cookies: await cookieOf(s.asker.id) })).json() as { references: NoteReferenceDto[] };
@@ -963,16 +963,16 @@ describe("files and links in the conversation's references", () => {
     const file = await insertLibraryFile(s.ctx.db, { ownerId: alice.id }, { fileName: "report.pdf" });
     const [link] = await s.ctx.db.insert(spaceItems).values({ ownerId: alice.id, kind: "link", url: "https://example.com/page", title: "Example page" }).returning({ id: spaceItems.id });
     const conv = await s.create(alice);
-    const refs = await addItems(s, alice, conv, [{ kind: "item", itemId: link!.id }, { kind: "item", itemId: file }, { kind: "note", noteId: mine.id }]);
+    await addItems(s, alice, conv, [{ kind: "item", itemId: link!.id }, { kind: "item", itemId: file }, { kind: "note", noteId: mine.id }]);
     const from = s.up.requests.length;
     const { events } = await s.ask(alice, conv, "what is here?");
     expect(events[1]).toEqual({ event: "tool", data: { step: 0, display: { kind: "conversation_references", notes: 1, files: 1, links: 1, inaccessible: 0, more: false } } });
     const user = lastUser(s.up.requests[from]!).split("\n");
     expect(user[0]).toBe(REFERENCES_INTRO);
     expect(JSON.parse(user[1]!)).toEqual([
-      { referenceId: refs[0]!.id, kind: "note", accessible: true, noteId: mine.id, title: "Mine" },
-      { referenceId: refs[1]!.id, kind: "file", accessible: true, itemId: file, fileName: "report.pdf", mime: PDF, size: 1234 },
-      { referenceId: refs[2]!.id, kind: "link", accessible: true, itemId: link!.id, url: "https://example.com/page", title: "Example page" },
+      { kind: "note", accessible: true, noteId: mine.id, title: "Mine" },
+      { kind: "file", accessible: true, itemId: file, fileName: "report.pdf", mime: PDF, size: 1234 },
+      { kind: "link", accessible: true, itemId: link!.id, url: "https://example.com/page", title: "Example page" },
     ]);
   });
 

@@ -7,8 +7,8 @@ const SLOT = String.fromCharCode(0xe000);
 const FSI = "\u2068";
 const PDI = "\u2069";
 
-export function translatedParts(t: (key: string, options?: Record<string, unknown>) => string, key: string, name: string): string[] {
-  return t(key, { [name]: SLOT }).split(SLOT);
+export function translatedParts(t: (key: string, options?: Record<string, unknown>) => string, key: string, name: string, others?: Record<string, unknown>): string[] {
+  return t(key, { ...others, [name]: SLOT }).split(SLOT);
 }
 
 export function plainValue(value: string): string {
@@ -16,9 +16,9 @@ export function plainValue(value: string): string {
 }
 
 /** The translated sentence with one value spliced in after translation, cleaned and in its own <bdi>. */
-export function sentenceWithValue(t: TFunction, key: string, name: string, value: string): ReactNode {
+export function sentenceWithValue(t: TFunction, key: string, name: string, value: string, others?: Record<string, unknown>): ReactNode {
   const clean = cleanStepValue(value);
-  return translatedParts(t, key, name).flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i}>{clean}</bdi>, part]));
+  return translatedParts(t, key, name, others).flatMap((part, i) => (i === 0 ? [part] : [<bdi key={i}>{clean}</bdi>, part]));
 }
 
 /** The same sentence as plain text, for a toast: the cleaned value between U+2068 and U+2069, the plain-text form of `<bdi>`. */
