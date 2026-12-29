@@ -490,7 +490,7 @@
         },
         "aiChatMaxSteps": {
           "label": "Steps per question",
-          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 30,000 at 100). Fewer steps mean the model answers from less reading. The total read stays within the characters read per question. When raising this, also raise the reads per question (at the default 24, a model that reads one item per step stops reading after 24 steps) and the time per question. It can't be higher than the AI chat rate limit."
+          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 30,000 at 100). Fewer steps mean the model answers from less reading. The total read stays within what one question can read. When raising this, also raise the reads per question (at the default 24, a model that reads one item per step stops reading after 24 steps) and the time per question. It can't be higher than the AI chat rate limit."
         },
         "aiChatTimeoutMs": {
           "label": "Time per question",
@@ -538,11 +538,11 @@
         },
         "aiChatSearchLimit": {
           "label": "Notes per search",
-          "description": "The most notes one search returns to the model. More can be cut to fit, and each search uses more of the characters read per question; fewer can leave out the note a question needs, because a search has no next page."
+          "description": "The most notes one search returns to the model. More can be cut to fit, and each search uses more of the room for reading; fewer can leave out the note a question needs, because a search has no next page."
         },
         "aiChatListNotesLimit": {
           "label": "Notes per list",
-          "description": "The most notes one note list returns; the model can ask for the next ones. More has an effect only while the notes fit in the characters per list (about 14 to 31 notes in 8,000), so raise that too, and a longer list uses more of the characters read per question at once. Lower needs more calls to go through many notes, and each call uses one of the reads per question."
+          "description": "The most notes one note list returns; the model can ask for the next ones. More has an effect only while the notes fit in the characters per list (about 14 to 31 notes in 8,000), so raise that too, and a longer list uses more of the room for reading at once. Lower needs more calls to go through many notes, and each call uses one of the reads per question."
         },
         "aiChatConversationsPerUser": {
           "label": "Conversations per person",

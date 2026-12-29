@@ -301,6 +301,12 @@ describe("names and descriptions pinned per entry", () => {
     expect(get(managementZhTW, path)).toContain("沒填 context 大小的模型，超過");
   });
 
+  it.each<SiteLimitKey>(["aiChatMaxSteps", "aiChatSearchLimit", "aiChatListNotesLimit"])("%s: doesn't name the reading limit, which a model with a context size ignores", (key) => {
+    const path = `admin.limits.items.${key}.description`;
+    expect(get(managementEn, path)).not.toContain("characters read per question");
+    expect(get(managementZhTW, path)).not.toContain("「每題讀取的字元」");
+  });
+
   it.each<SiteLimitKey>(["extractFileMaxMib", "extractMaxPages", "extractTextMaxChars", "extractTimeoutMs"])("%s: files already extracted aren't extracted again on their own", (key) => {
     const path = `admin.limits.items.${key}.description`;
     expect(get(managementEn, path)).toMatch(/are not extracted again on their own\.$/);
