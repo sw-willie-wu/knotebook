@@ -350,7 +350,7 @@ const EDIT_STATES: ReadonlySet<string> = new Set<ChatEditState>(CHAT_EDIT_STATES
 const EDIT_REASONS: ReadonlySet<string> = new Set<ChatEditReason>(CHAT_EDIT_REASONS);
 
 function isEditPlace(p: unknown): boolean {
-  return isObject(p) && isStr(p.id) && isStr(p.state) && EDIT_STATES.has(p.state) && (p.blockId === null || isStr(p.blockId)) && isBool(p.canRevert);
+  return isObject(p) && isStr(p.id) && isStr(p.state) && EDIT_STATES.has(p.state) && (p.blockId === null || isStr(p.blockId)) && isBool(p.canRevert) && (p.section === undefined || isStr(p.section));
 }
 
 function isEditedNote(n: unknown): boolean {

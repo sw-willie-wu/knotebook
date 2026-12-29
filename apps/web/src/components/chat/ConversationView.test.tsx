@@ -1077,6 +1077,13 @@ describe("ConversationView: links in an answer", () => {
     },
   ];
 
+  it.each([["", true], [" \n", true], ["Shortened.", false]])("the card sums up the changes when the answer's text is %j: %s", async (text, summed) => {
+    server = conversation([message(UMID, "user", "Shorten it"), { ...message(AMID, "assistant", text), edits: edited() }]);
+    setup();
+    await screen.findByRole("link", { name: "Go to the change" });
+    expect(screen.queryByText("Suggested 1 change") !== null).toBe(summed);
+  });
+
   it("on a phone a change names the conversation to come back to; on a desktop the conversation goes along", async () => {
     server = conversation([message(UMID, "user", "Shorten it"), { ...message(AMID, "assistant", "Shortened."), edits: edited() }]);
     const { unmount } = setup();

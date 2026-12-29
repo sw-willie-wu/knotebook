@@ -861,6 +861,11 @@ describe("suggested changes to notes in the chat API", () => {
     expect(data?.edits).toEqual([ENTRY]);
   });
 
+  it("a place can name its section, and one that names it wrongly is left out", async () => {
+    const named = { ...PLACE, id: "s2", section: "" };
+    expect((await endWith([{ ...ENTRY, places: [named, { ...PLACE, section: 3 }] }]))?.edits).toEqual([{ ...ENTRY, places: [named] }]);
+  });
+
   it.each([[undefined], [null], ["x"], [[]]])("an end with edits %j has none", async (edits) => {
     expect(await endWith(edits)).not.toHaveProperty("edits");
   });

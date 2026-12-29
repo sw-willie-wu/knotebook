@@ -131,7 +131,8 @@ export interface ChatNoteEditsDto {
   automatic: boolean;
   reason?: ChatEditReason;
   leftOut: number;
-  places: Array<{ id: string; state: ChatEditState; blockId: string | null; canRevert: boolean }>;
+  /** `section`: the heading it is under, "" before the first one. Only for an answer without text, and left out when it can't be told. */
+  places: Array<{ id: string; state: ChatEditState; blockId: string | null; canRevert: boolean; section?: string }>;
 }
 /** One place's outcome of applying, dropping or undoing. `not_found` covers an id that doesn't exist and one that belongs to someone else. */
 export interface EditActionResult {

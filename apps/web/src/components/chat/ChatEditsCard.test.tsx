@@ -48,6 +48,43 @@ const card = (list: ChatNoteEditsDto[], fresh?: ChatNoteEditsDto[]) => renderInC
 const button = (name: string) => screen.queryByRole("button", { name });
 const jump = () => screen.queryByRole("link", { name: "Go to the change" });
 
+describe("an answer without text", () => {
+  const silent = (list: ChatNoteEditsDto[]) => renderInChat(<ChatEditsCard edits={list} withoutText />);
+  const at = (id: string, state: ChatEditState, section?: string) => place(id, state, section === undefined ? {} : { section });
+  const says = (text: string) => screen.queryAllByText((_t, el) => el?.tagName === "P" && el.textContent === text).length;
+
+  it.each<[string, ChatNoteEditsDto, string]>([
+    ["waiting", edits([at("p1", "pending", "Goals"), at("p2", "pending", "Schedule")]), "Suggested 2 changes: Goals, Schedule"],
+    ["applied later", edits([at("p1", "applied", "Goals")]), "Suggested 1 change: Goals"],
+    ["written at once, each section once", edits([at("p1", "applied", "Goals"), at("p2", "applied", "Goals"), at("p3", "reverted", "")], { automatic: true }), "Changed 3 places: Goals, Beginning"],
+    ["not all of it could be written", edits([at("p1", "applied", "Goals"), at("p2", "pending", "Goals")], { automatic: true }), "Suggested 2 changes: Goals"],
+    ["a section that isn't known", edits([at("p1", "applied", "Goals"), at("p2", "applied")], { automatic: true }), "Changed 2 places"],
+    ["none known", edits([at("p1", "pending")]), "Suggested 1 change"],
+    ["more than five", edits(["A", "B", "C", "D", "E", "F"].map((s, i) => at(`p${i}`, "pending", s))), "Suggested 6 changes: A, B, C, D, E, …"],
+  ])("one note, %s", async (_what, group, text) => {
+    await silent([group]);
+    expect(says(text)).toBe(1);
+  });
+
+  it("several notes: the rows have the number already, so only the sections are added", async () => {
+    await silent([edits([at("p1", "applied", "Goals"), at("p2", "applied", "Schedule")]), second([at("p3", "pending")])]);
+    expect(says("My notes · 2 changes · Goals, Schedule")).toBe(1);
+    expect(says("Home project · 1 waiting for you")).toBe(1);
+    expect(screen.queryByText(/Suggested|Changed \d+ place/)).toBeNull();
+  });
+
+  it("in Chinese", async () => {
+    await i18n.changeLanguage("zh-TW");
+    await silent([edits([at("p1", "applied", "目標"), at("p2", "applied", "")], { automatic: true })]);
+    expect(says("改了 2 處：目標、開頭")).toBe(1);
+  });
+
+  it("with text the card says none of it", async () => {
+    await card([edits([at("p1", "pending", "Goals")])]);
+    expect(screen.queryByText(/Suggested|Goals/)).toBeNull();
+  });
+});
+
 describe("one note", () => {
   it("waiting: says so and links to the change", async () => {
     await card([edits([place("p1", "pending")])]);
