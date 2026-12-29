@@ -401,6 +401,25 @@ export function collectExportIrUploadIds(blocks: readonly ExportBlock[]): string
   return [...seen];
 }
 
+/** Returns unique lowercase upload UUIDs referenced specifically by drawn image blocks or inline images. */
+export function collectExportIrImageUploadIds(blocks: readonly ExportBlock[]): string[] {
+  const seen = new Set<string>();
+  const addUrl = (url: string) => {
+    const id = extractNoteUploadIdFromUrl(url);
+    if (id) seen.add(id);
+  };
+  walkBlocks(
+    blocks,
+    block => {
+      if (block.type === "image") addUrl(block.url);
+    },
+    inline => {
+      if (inline.type === "inlineImage") addUrl(inline.url);
+    },
+  );
+  return [...seen];
+}
+
 /** Sets `assetId` on media blocks and inline images whose `/api/uploads/<uuid>` ID is present in `ownedIds` (lowercase). Mutates `blocks` in place. */
 export function bindExportIrAssets(blocks: ExportBlock[], ownedIds: ReadonlySet<string>): void {
   walkBlocks(

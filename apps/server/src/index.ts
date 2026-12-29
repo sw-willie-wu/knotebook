@@ -180,6 +180,7 @@ async function main(): Promise<void> {
       startAiChatPurge: true,
       startOrphanSweep: true,
       startExtraction: config.extractor !== null,
+      startExporter: config.exporter !== null,
       ...(config.testHooks ? { versionAutoScanIntervalMs: 1000 } : {}),
     },
     { webDist }

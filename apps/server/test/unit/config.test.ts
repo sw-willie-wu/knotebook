@@ -39,6 +39,7 @@ describe("loadConfig", () => {
       limitEnv: {},
       machine: expect.objectContaining({ cpus: expect.any(Number) }),
       extractor: null,
+      exporter: null,
     });
   });
   it("#175 pool fuses: both env overrides apply; empty string counts as unset; non-positive-integer -> throw", () => {

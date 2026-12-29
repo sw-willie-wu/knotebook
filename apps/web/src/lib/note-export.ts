@@ -1,7 +1,7 @@
-import type { ExportDocumentIr } from "@knotebook/shared";
+import type { ExportDocumentIr, ExporterFormat } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 
-export type NoteExportFormat = "markdown" | "markdown-zip" | "html";
+export type NoteExportFormat = "markdown" | "markdown-zip" | "html" | ExporterFormat;
 
 /** Extracts the suggested download filename from a Content-Disposition header (RFC 5987 `filename*` preferred). */
 export function parseContentDispositionFilename(header: string | null): string | null {
@@ -54,6 +54,12 @@ function sanitizeDownloadBase(title: string): string {
   return cleaned || "Untitled";
 }
 
+function extensionForFormat(format: Exclude<NoteExportFormat, "html">): string {
+  if (format === "markdown") return "md";
+  if (format === "markdown-zip") return "zip";
+  return format;
+}
+
 export async function downloadNoteExport(noteId: string, title: string, format: NoteExportFormat): Promise<void> {
   if (format === "html") {
     const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/export?format=ir`, {
@@ -77,8 +83,7 @@ export async function downloadNoteExport(noteId: string, title: string, format: 
   });
   if (!res.ok) await throwResponseError(res);
   const blob = await res.blob();
-  const ext = format === "markdown" ? "md" : "zip";
-  const fallback = `${sanitizeDownloadBase(title)}.${ext}`;
+  const fallback = `${sanitizeDownloadBase(title)}.${extensionForFormat(format)}`;
   const filename = parseContentDispositionFilename(res.headers.get("content-disposition")) ?? fallback;
   triggerBlobDownload(blob, filename);
 }

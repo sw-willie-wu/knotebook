@@ -752,6 +752,24 @@ The extractor is only on the `extractor` network, which `docker-compose.yml` mak
 
 The rest of this setup, and what isn't handled, is in [Known limitations](./known-limitations/attachment-text-extraction.md). To write a service of your own that `app` can use in its place, see [Writing your own extractor](./extractor-interface.md).
 
+## Document export (optional)
+
+Markdown (plain or with attachments ZIP) and standalone offline HTML export are built in. To also let readers download notes as **Word (`.docx`)** or **PDF**, enable the optional `exporter` sidecar service (`apps/exporter`):
+
+1. Generate a shared secret (at least 32 visible ASCII characters, no spaces) and add these lines to `.env`:
+
+   ```sh
+   COMPOSE_PROFILES=exporter          # or COMPOSE_PROFILES=extractor,exporter
+   EXPORTER_URL=http://exporter:8080
+   EXPORTER_SECRET=<32+ character secret>
+   ```
+
+   To include PDF export (Chromium + Noto Sans CJK fonts), also set `EXPORTER_IMAGE_SUFFIX=-pdf` (or build with `--build-arg FLAVOR=pdf`).
+2. Start the stack with `docker compose up -d`. The `exporter` container runs on an `internal: true` Docker network with no outbound internet access, read-only root filesystem, and dropped Linux capabilities.
+3. Check **Site admin → Plugins → Document export** to verify connection status, supported formats, and limits, or click **Check again** after updating the container.
+
+To implement a custom exporter in another language (e.g. Go, Rust, or Typst), see [Writing your own document exporter](./exporter-interface.md).
+
 ## Upgrading and rolling back
 
 Database migrations run automatically at startup and are idempotent — upgrading needs no manual steps beyond these:

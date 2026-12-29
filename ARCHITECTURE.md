@@ -16,7 +16,8 @@ Knotebook is a pnpm workspace (`pnpm-workspace.yaml`) with three packages and an
 | `e2e` | `@knotebook/e2e`: the Playwright suite, run against a Docker Compose stack (`docker-compose.yml` plus `docker-compose.e2e.yml`). `e2e/stubs` holds a fake OIDC provider, an AI stub and an extractor stub. |
 | `docker/Dockerfile` | The app image: builds all packages, deploys the server, and copies the web build next to it as `web-dist`. |
 | `apps/extractor` | The optional attachment text extractor: a Python service (managed with uv) that the server calls over HTTP, built as two images, standard and OCR. Its interface is in [Writing your own extractor](docs/extractor-interface.md). |
-| `docker-compose.yml` | The self-hosting stack: the `app` service, a bundled PostgreSQL (`db`, the `pgvector/pgvector:pg17` image), and the optional `extractor` service on an internal network, with a volume (`extractor_work`) for the file it is reading. |
+| `apps/exporter` | The optional document export sidecar: a Python service (managed with uv) that converts Export IR v1 bundles into Word (`.docx`) and (in the `-pdf` image) PDF. Its interface is in [Writing your own document exporter](docs/exporter-interface.md). |
+| `docker-compose.yml` | The self-hosting stack: the `app` service, a bundled PostgreSQL (`db`, the `pgvector/pgvector:pg17` image), and the optional `extractor` and `exporter` services on isolated internal networks with dedicated work volumes. |
 | `scripts` | Repository scripts: license check, bundle-size check, Markdown link check, release preparation, CHANGELOG section extraction, PWA icon generation, and the WSL wrappers for integration and e2e tests. Each `.mjs` has a `.test.mjs` next to it (`pnpm test:scripts`). |
 | `patches` | Patches applied to third-party packages with `pnpm patch` (see [Patched dependencies](#patched-dependencies)). |
 | `docs` | User, operator and contributor documentation. |

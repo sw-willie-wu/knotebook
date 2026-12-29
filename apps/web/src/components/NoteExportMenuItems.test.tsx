@@ -12,14 +12,21 @@ vi.mock("@/lib/note-export", () => ({
   downloadNoteExport: (...args: unknown[]) => downloadMock(...args),
 }));
 
-const toastMock = vi.fn();
+const toastMock = vi.fn<(...args: unknown[]) => string>(() => "toast-1");
+const dismissToastMock = vi.fn<(...args: unknown[]) => void>();
 vi.mock("@/components/ui/toast", () => ({
   toast: (...args: unknown[]) => toastMock(...args),
+  dismissToast: (...args: unknown[]) => dismissToastMock(...args),
 }));
 
 let widePointer = false;
 vi.mock("@/lib/wide-pointer", () => ({
   useWidePointer: () => widePointer,
+}));
+
+let pluginFormats: Array<"pdf" | "docx"> = [];
+vi.mock("@/api/exporter", () => ({
+  useExportCapabilities: () => ({ data: { formats: pluginFormats } }),
 }));
 
 function Harness() {
@@ -60,8 +67,11 @@ function Harness() {
 describe("NoteExportMenuItems", () => {
   beforeEach(async () => {
     widePointer = false;
+    pluginFormats = [];
     downloadMock.mockReset();
     toastMock.mockReset();
+    toastMock.mockReturnValue("toast-1");
+    dismissToastMock.mockReset();
     await i18n.changeLanguage("en");
   });
 
@@ -69,7 +79,7 @@ describe("NoteExportMenuItems", () => {
     cleanup();
   });
 
-  it("expands in place on narrow/touch screens and triggers plain Markdown and attachment ZIP exports", async () => {
+  it("expands in place on narrow/touch screens and triggers built-in exports without plugin items when unconfigured", async () => {
     downloadMock.mockResolvedValue(undefined);
     render(<Harness />);
 
@@ -79,10 +89,25 @@ describe("NoteExportMenuItems", () => {
     fireEvent.click(exportTrigger);
     expect(screen.getByRole("menuitem", { name: "Markdown (plain text)" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "HTML (standalone)" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Word (.docx)" })).toBeNull();
     const zipItem = screen.getByRole("menuitem", { name: "Markdown (with attachments)" });
 
     fireEvent.click(zipItem);
     await waitFor(() => expect(downloadMock).toHaveBeenCalledWith("n-1", "My Note", "markdown-zip"));
+    await waitFor(() => expect(dismissToastMock).toHaveBeenCalledWith("toast-1"));
+  });
+
+  it("dynamically appends plugin formats when exporter capabilities report them", async () => {
+    pluginFormats = ["pdf", "docx"];
+    downloadMock.mockResolvedValue(undefined);
+    render(<Harness />);
+
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Export" }));
+    const wordItem = screen.getByRole("menuitem", { name: "Word (.docx)" });
+    expect(screen.getByRole("menuitem", { name: "PDF" })).toBeInTheDocument();
+
+    fireEvent.click(wordItem);
+    await waitFor(() => expect(downloadMock).toHaveBeenCalledWith("n-1", "My Note", "docx"));
   });
 
   it("shows a destructive toast with the translated error message when export fails", async () => {
