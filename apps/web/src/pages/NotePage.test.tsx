@@ -893,6 +893,22 @@ describe("NotePage", () => {
       expect(screen.queryByTestId(BAR)).toBeNull();
     });
 
+    it("focus on a suggestion's button inside the editing area is not editing: the editing toolbar goes and the browse bar comes back", async () => {
+      await renderEditable();
+      const content = screen.getByTestId("mock-content");
+      act(() => content.focus());
+      expect(screen.getByTestId("mock-mobile-toolbar")).toBeInTheDocument();
+      const host = document.createElement("div");
+      host.className = "kb-ai-edit-host";
+      const apply = document.createElement("button");
+      host.appendChild(apply);
+      content.appendChild(host);
+      act(() => apply.focus());
+      expect(apply).toHaveFocus();
+      expect(screen.queryByTestId("mock-mobile-toolbar")).toBeNull();
+      expect(screen.getByTestId(BAR)).toBeInTheDocument();
+    });
+
     it("bottom space (fabClearance) moves with the floating button: present when not editing; absent when focus is in the editing area; present again on returning to the title", async () => {
       await renderEditable();
       const editor = () => screen.getByTestId("note-editor");

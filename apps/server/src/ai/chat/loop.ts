@@ -1,4 +1,5 @@
 import type { ChatActivityState, ChatEndCode, ChatFailedReason, ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
+import type { PlannedNoteEdits } from "../edits/types.js";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamResponseTooLargeError, type ChatStepCall, type ChatStepResult, type ChatToolDef, type ChatWireMessage } from "../upstream.js";
 import type { FileRead } from "./file-reads.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
@@ -29,11 +30,12 @@ export interface ChatToolExecutor {
 export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead } | { type: "activity"; state: ChatActivityState };
 export interface ProposedNote { title: string; content: string; group: string | null; leftOut: number }
 /** What an accepted call leaves for the route to carry out. */
-export type ChatEnding = { kind: "note"; note: ProposedNote };
-/** A tool whose accepted call ends the question. It isn't a read and counts toward no reading limit. */
+export type ChatEnding = { kind: "note"; note: ProposedNote } | { kind: "edits"; notes: PlannedNoteEdits[] };
+/** A tool whose accepted call ends the question. It isn't a read and takes none of the calls, but what a refusal sends back counts toward the characters. */
 export interface ChatEndingTool {
   def: ChatToolDef;
-  prepare(args: unknown, signal: AbortSignal): Promise<{ kind: "ok"; ending: ChatEnding } | { kind: "refused"; content: string }>;
+  /** `remainingChars`: how much the question can still send to the model, never negative. A refusal's first words may go over it; text from notes must not. */
+  prepare(args: unknown, signal: AbortSignal, remainingChars: number): Promise<{ kind: "ok"; ending: ChatEnding } | { kind: "refused"; content: string }>;
 }
 export interface ChatLoopInput {
   upstream: { baseUrl: string; apiKey?: string; model: string; hasStoredKey: boolean };
@@ -252,10 +254,11 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
           let content = refusalContent("invalid_arguments", INVALID_JSON_MESSAGE);
           if (args !== null) {
             activity("preparing");
-            const prepared = await ender.prepare(args.value, abort.signal);
+            const prepared = await ender.prepare(args.value, abort.signal, Math.max(0, limits.toolResultChars - toolChars));
             if (stopCode !== null) break;
             if (prepared.kind === "ok") return done("complete", undefined, out.text.trim() === "" ? "" : out.text, { ending: prepared.ending });
             content = prepared.content;
+            toolChars += content.length;
           }
           messages.push({ role: "tool", tool_call_id: call.id, content });
           continue;

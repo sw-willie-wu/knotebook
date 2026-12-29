@@ -70,6 +70,8 @@ import { oidcLinkRoutes } from "./routes/oidc-link.js";
 import { mcpRoutes, type McpRouteDeps } from "./routes/mcp.js";
 import { aiChatRoutes } from "./routes/ai-chat.js";
 import { aiChatNoteRoutes } from "./routes/ai-chat-notes.js";
+import { aiEditRoutes } from "./routes/ai-edits.js";
+import type { ApplyingEdits } from "./ai/edits/service.js";
 import type { CreatingNotes } from "./ai/chat/notes/create.js";
 import { createRunningChatQuestions, withChatStop } from "./ai/chat/running.js";
 import type { McpTestHooks } from "./mcp/hooks.js";
@@ -196,6 +198,10 @@ export interface AppDeps {
   chatBeforeTakeTestHook?: () => Promise<void>;
   /** Test-only: lets a test look at the drafts being created. */
   chatCreatingNotes?: CreatingNotes;
+  /** Test-only: the suggestions being written or dropped. */
+  chatApplyingEdits?: ApplyingEdits;
+  /** Test-only: how long one request to apply or revert suggestions goes on beginning places. */
+  chatEditBudgetMs?: number;
   slugPatchTestHook?: SlugPatchTestHook;
   noteCreateHooks?: NoteCreateHooks;
   groupTestHook?: GroupTestHook;
@@ -879,6 +885,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   };
   void app.register(mcpRoutes(mcpDeps));
   const creatingNotes: CreatingNotes = deps.chatCreatingNotes ?? new Set();
+  const applyingEdits: ApplyingEdits = deps.chatApplyingEdits ?? new Set();
   void app.register(
     aiChatRoutes({
       db: deps.db,
@@ -887,8 +894,9 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       siteLimits: deps.siteLimits,
       mcp: mcpDeps,
       publicOrigin: publicUrlIssuer(deps.config.publicUrl),
-      limiters: { aiChat: limiters.aiChat, edit: limiters.edit, chatAutoNote: limiters.chatAutoNote },
+      limiters: { aiChat: limiters.aiChat, edit: limiters.edit, chatAutoNote: limiters.chatAutoNote, chatAutoEdit: limiters.chatAutoEdit },
       creatingNotes,
+      applyingEdits,
       running: runningChat,
       fileTextStates,
       keepAliveMs: options.chatKeepAliveMs,
@@ -898,6 +906,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     })
   );
   void app.register(aiChatNoteRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit }, creating: creatingNotes }));
+  void app.register(aiEditRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit, contentRead: limiters.contentRead, aiChat: limiters.aiChat }, applying: applyingEdits, budgetMs: deps.chatEditBudgetMs, config: deps.config, runtime: deps.ai, siteLimits: deps.siteLimits, keepAliveMs: options.chatKeepAliveMs }));
 
   // Export needs live docs and mounts, so only with collab and editing.
   if (deps.collab && editing) {

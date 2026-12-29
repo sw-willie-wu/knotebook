@@ -6,6 +6,7 @@ import type { ChatConversationSummaryDto, ChatStatusDto } from "@knotebook/share
 import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
+import { editKeys } from "@/components/ai-edits/edits-api";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import { SidebarTabProvider } from "@/lib/sidebar-tab";
 import { mockWidePointer } from "@/test/wide-pointer";
@@ -135,6 +136,7 @@ describe("ChatSelectFooter", () => {
   ] as const)("while chat %s: a batch delete has the status read again only when it can't", async (_name, status, again) => {
     stub((ids) => json({ deleted: ids, skipped: [] }));
     const queryClient = renderShells(status);
+    queryClient.setQueryData(editKeys.list("note-1", "alice"), []);
     await enterSelect();
     fireEvent.click(box(1, C1));
     fireEvent.click(footerDelete(1));
@@ -142,6 +144,7 @@ describe("ChatSelectFooter", () => {
     await screen.findByText("Deleted 1 conversation.");
     await act(async () => {});
     expect(queryClient.getQueryState(chatKeys.status("alice"))!.isInvalidated).toBe(again);
+    expect(queryClient.getQueryState(editKeys.list("note-1", "alice"))!.isInvalidated).toBe(true);
   });
 
   it("Esc on the footer's Delete ends select mode and puts the focus on this shell's Select", async () => {

@@ -166,7 +166,7 @@ describe("SettingsChatSection", () => {
   });
 });
 describe("SettingsChatSection: how AI writes notes", () => {
-  const WRITING: ChatWritingDto = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const WRITING: ChatWritingDto = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true };
   const withWriting = (writing: Partial<ChatWritingDto> = {}): ChatStatusDto => ({ ...ON, writing: { ...WRITING, ...writing } });
   const radio = (name: string) => screen.findByRole("radio", { name });
   const caution = () => screen.queryByText(i18n.t("settings.chat.writing.caution"));
@@ -186,10 +186,10 @@ describe("SettingsChatSection: how AI writes notes", () => {
     expect(await radio("Automatic")).toBeChecked();
     expect(await radio("Ask")).not.toBeChecked();
     expect(await radio("Custom")).not.toBeChecked();
-    expect(screen.getByRole("radio", { name: "Ask" })).toHaveAccessibleDescription("You see each note first.");
-    expect(screen.getByRole("radio", { name: "Custom" })).toHaveAccessibleDescription("Choose for each.");
+    expect(screen.getByRole("radio", { name: "Ask" })).toHaveAccessibleDescription("You see everything first; it's written when you say so.");
+    expect(screen.getByRole("radio", { name: "Custom" })).toHaveAccessibleDescription("Choose for each of the four below.");
     expect(screen.getByRole("radio", { name: "Automatic" })).toHaveAccessibleDescription(
-      "New notes are created at once, also in groups when your question names the group. The first time in a group it asks.",
+      "Writes at once, including group notes and notes shared with you; asks first when it isn't sure which note or group you mean.",
     );
     expect(screen.queryByRole("combobox")).toBeNull();
   });
@@ -283,7 +283,7 @@ describe("SettingsChatSection: how AI writes notes", () => {
   it("Automatic with the site switch off: no caution, and the hint says group notes still ask", async () => {
     answers.status = () => json(withWriting({ mode: "auto", groupsAutomatic: false }));
     setup();
-    expect(await radio("Automatic")).toHaveAccessibleDescription("New notes in your space are created at once; group notes still ask first.");
+    expect(await radio("Automatic")).toHaveAccessibleDescription("Writes your own notes at once; group notes and notes shared with you still ask first.");
     expect(caution()).toBeNull();
   });
 
@@ -294,7 +294,7 @@ describe("SettingsChatSection: how AI writes notes", () => {
     expect(caution()).toBeNull();
   });
 
-  it("Custom shows the two choices; the caution waits for the group choice to be Automatic", async () => {
+  it("Custom shows its choices; the caution waits for a group or shared one to be Automatic", async () => {
     answers.status = () => json(withWriting({ mode: "custom" }));
     setup();
     await radio("Custom");
@@ -476,26 +476,88 @@ describe("SettingsChatSection: how AI writes notes", () => {
     });
   });
 
-  it("site switch off: the group choice is shown as Ask, disabled, with the reason, and the stored choice is not sent", async () => {
-    answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto", groupsAutomatic: false }));
+  const ROWS = [
+    ["New notes in My notes", "new_own_note", "newOwnNote"],
+    ["Changes to your own notes", "edit_own_note", "editOwnNote"],
+    ["New notes in a group", "new_group_note", "newGroupNote"],
+    ["Changes to group notes or notes shared with you", "edit_shared_note", "editSharedNote"],
+  ] as const;
+  const row = (name: string) => screen.getByRole("combobox", { name });
+
+  it("Custom lists the four choices in order, each showing what is stored", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", newOwnNote: "auto", editOwnNote: "ask", newGroupNote: "auto", editSharedNote: "ask" }));
     setup();
     await radio("Custom");
-    expect(groupChoice()).toBeDisabled();
-    expect(displayedLabel(groupChoice())).toBe("Ask");
+    const boxes = screen.getAllByRole("combobox");
+    expect(boxes).toEqual(ROWS.map(([name]) => row(name)));
+    expect(boxes.map(displayedLabel)).toEqual(["Automatic", "Ask", "Automatic", "Ask"]);
+  });
+
+  it.each(ROWS)("%s: choosing sends only %s", async (name, sent, field) => {
+    const before: ChatWritingDto = { ...WRITING, mode: "custom", newOwnNote: "ask" };
+    answers.status = () => json({ ...ON, writing: before });
+    answers.saveWriting = () => json({ referencesOnlyByDefault: false, writing: { ...before, [field]: "auto" } });
+    const queryClient = setup();
+    await radio("Custom");
+    fireEvent.click(row(name));
+    fireEvent.click(await screen.findByRole("option", { name: "Automatic" }));
+    await waitFor(() => expect(saves.map((s) => s.body)).toEqual([{ [sent]: "auto" }]));
+    await waitFor(() => expect(cached(queryClient)?.writing?.[field]).toBe("auto"));
+    expect(displayedLabel(row(name))).toBe("Automatic");
+  });
+
+  it.each(ROWS)("%s: a failed save puts the stored choice back with an error", async (name) => {
+    answers.status = () => json(withWriting({ mode: "custom", newOwnNote: "ask" }));
+    let finish!: (r: Response) => void;
+    answers.saveWriting = () => new Promise((resolve) => (finish = resolve));
+    setup();
+    await radio("Custom");
+    fireEvent.click(row(name));
+    fireEvent.click(await screen.findByRole("option", { name: "Automatic" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(displayedLabel(row(name))).toBe("Automatic");
+    await act(async () => finish(json({ error: { code: "internal", message: "boom" } }, 500)));
+    expect(await screen.findByRole("alert")).toHaveTextContent(FAILED);
+    expect(displayedLabel(row(name))).toBe("Ask");
+  });
+
+  it("Custom with changes to shared notes on Automatic shows the caution", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", editSharedNote: "auto" }));
+    setup();
+    await radio("Custom");
+    expect(caution()).toBeInTheDocument();
+  });
+
+  it("Custom with only your own notes on Automatic shows no caution", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", newOwnNote: "auto", editOwnNote: "auto" }));
+    setup();
+    await radio("Custom");
+    expect(caution()).toBeNull();
+  });
+
+  it("site switch off: both group choices are shown as Ask, disabled, with the reason, and the stored choices are not sent", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto", editSharedNote: "auto", groupsAutomatic: false }));
+    setup();
+    await radio("Custom");
+    for (const name of ["New notes in a group", "Changes to group notes or notes shared with you"]) {
+      expect(row(name)).toBeDisabled();
+      expect(displayedLabel(row(name))).toBe("Ask");
+    }
+    expect(row("Changes to your own notes")).toBeEnabled();
     expect(locked()).toBeInTheDocument();
     expect(caution()).toBeNull();
     expect(screen.getByRole("combobox", { name: "New notes in My notes" })).toBeEnabled();
     expect(saves).toEqual([]);
   });
 
-  it("switching to another mode and back with the site off sends no group choice", async () => {
-    answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto", groupsAutomatic: false }));
+  it("switching to another mode with the site off sends no group choice", async () => {
+    answers.status = () => json(withWriting({ mode: "custom", newGroupNote: "auto", editSharedNote: "auto", groupsAutomatic: false }));
     answers.saveWriting = (body) =>
       json({ referencesOnlyByDefault: false, writing: { ...WRITING, newGroupNote: "auto", groupsAutomatic: false, mode: body.write_mode } });
     setup();
     fireEvent.click(await radio("Ask"));
     await waitFor(() => expect(saves).toHaveLength(1));
-    expect(saves.every((save) => !("new_group_note" in (save.body as object)))).toBe(true);
+    expect(saves.map((s) => s.body)).toEqual([{ write_mode: "ask" }]);
   });
 
   it("in Traditional Chinese", async () => {
@@ -506,6 +568,8 @@ describe("SettingsChatSection: how AI writes notes", () => {
     expect(screen.getByRole("radio", { name: "自動" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "自訂" })).toBeChecked();
     expect(screen.getByText("AI 怎麼寫筆記")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "在群組建立新筆記" })).toBeInTheDocument();
+    expect(screen.getAllByRole("combobox")).toEqual(
+      ["在「我的筆記」建立新筆記", "修改自己的筆記", "在群組建立新筆記", "修改群組或別人分享的筆記"].map((name) => screen.getByRole("combobox", { name })),
+    );
   });
 });

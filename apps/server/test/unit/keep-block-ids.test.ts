@@ -149,7 +149,7 @@ describe("edit ops keep block ids (#551)", () => {
   it("revert of an id-keeping replace_section restores the old content, kept ids appear once, no duplicate ids", async () => {
     const st = await build(base());
     const { r, merged } = await edit(st, "replace_section", "A", [NH("A"), NP("one"), NP("two changed"), NP("three")]);
-    const rr = await rt.runDoc("u", {
+    const rr = await rt.runDoc<"revert">("u", {
       kind: "revert",
       state: Y.encodeStateAsUpdate(merged),
       othersShareAnchor: false,
@@ -177,7 +177,7 @@ describe("edit ops keep block ids (#551)", () => {
     const { r, merged } = await edit(st, "replace_section", "A", blocks);
     const row = { op, afterBlockIds: r.afterIds, afterFingerprint: r.post.afterFingerprint, beforeBlocks: r.beforeBlocks, anchor: r.anchor };
     const revert = async (state: Y.Doc) => {
-      const rr = await rt.runDoc("u", { kind: "revert", state: Y.encodeStateAsUpdate(state), othersShareAnchor: false, row } as never);
+      const rr = await rt.runDoc<"revert">("u", { kind: "revert", state: Y.encodeStateAsUpdate(state), othersShareAnchor: false, row } as never);
       if (rr === "too_complex" || !("ok" in rr)) throw new Error("revert");
       if (!rr.ok) return { ok: false as const, code: rr.code, doc: state };
       const next = new Y.Doc();

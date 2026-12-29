@@ -13,7 +13,7 @@ const PLACES: readonly AskedPlace[] = [OWN, UNKNOWN, ...BOOLS.flatMap(c => BOOLS
 interface Case { mode: ChatWriteMode; newOwnNote: ChatWriteChoice; newGroupNote: ChatWriteChoice; groupsAutomatic: boolean; place: AskedPlace }
 const ALL: Case[] = MODES.flatMap(mode => CHOICES.flatMap(newOwnNote => CHOICES.flatMap(newGroupNote => BOOLS.flatMap(groupsAutomatic => PLACES.map(place => ({ mode, newOwnNote, newGroupNote, groupsAutomatic, place }))))));
 /** The person's default is set to the opposite of the question's mode, so reading it shows. */
-const decide = (c: Case) => decideNewNote({ writing: { mode: c.mode === "ask" ? "auto" : "ask", newOwnNote: c.newOwnNote, newGroupNote: c.newGroupNote, groupsAutomatic: c.groupsAutomatic }, mode: c.mode, place: c.place });
+const decide = (c: Case) => decideNewNote({ writing: { mode: c.mode === "ask" ? "auto" : "ask", newOwnNote: c.newOwnNote, newGroupNote: c.newGroupNote, editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: c.groupsAutomatic }, mode: c.mode, place: c.place });
 
 describe("decideNewNote", () => {
   it("creates in exactly these cases out of all combinations", () => {

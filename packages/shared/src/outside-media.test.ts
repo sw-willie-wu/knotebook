@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeForLoadingDiagrams, diagramSources, dropOutsideMedia, framesToCode, onlyEmptyParagraphs, outsideMediaUrls } from "./outside-media.js";
+import { codeForLoadingDiagrams, diagramSources, dropOutsideMedia, frameSources, framesToCode, onlyEmptyParagraphs, outsideMediaUrls } from "./outside-media.js";
 
 const BASE = "https://notes.example/n/abc";
 const U = "0f8e1c9a-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
@@ -159,6 +159,25 @@ describe("framesToCode", () => {
     expect(framesToCode([columns([frame("<p>x</p>")], [frame("")])])).toEqual([columns([code([text("<p>x</p>")])], [code([])])]);
     const blocks = [para("a"), media("image", UPLOAD)];
     expect(framesToCode(blocks)).toBe(blocks);
+  });
+
+  it("a frame of the replaced text stays, also with the line breaks a fence changes; a new or changed one doesn't", () => {
+    const frame = (html: string): AnyBlock => ({ type: "frame", props: { html }, children: [] });
+    const kept = new Set(["<p>a</p>\r\n<p>b</p>\r\n"]);
+    const same = [columns([frame("<p>a</p>\n<p>b</p>")], [para("x")])];
+    expect(framesToCode(same, kept)).toBe(same);
+    expect(framesToCode([frame("<p>a</p>\n<p>c</p>")], kept)[0]!.type).toBe("codeBlock");
+    expect(framesToCode([frame("<p>a</p>")], new Set())[0]!.type).toBe("codeBlock");
+  });
+
+  it("the frames of the replaced text stay, nested ones and CRLF included, and a new one becomes code", () => {
+    const frame = (html: string, children: AnyBlock[] = []): AnyBlock => ({ type: "frame", props: { html }, children });
+    const before = [frame("<p>a</p>\r\n<p>b</p>\r\n"), para("x", [frame("<p>child</p>")]), columns([frame("<p>column</p>")], [para("y")])];
+    expect(frameSources(before)).toEqual(new Set(["<p>a</p>\r\n<p>b</p>\r\n", "<p>child</p>", "<p>column</p>"]));
+    expect(framesToCode(before, frameSources(before))).toBe(before);
+    const after = framesToCode([...before, frame("<p>new</p>")], frameSources(before));
+    expect(after.map(b => b.type)).toEqual(["frame", "paragraph", "columnList", "codeBlock"]);
+    expect(after.slice(0, 3)).toEqual(before);
   });
 });
 

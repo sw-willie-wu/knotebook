@@ -73,6 +73,9 @@ export const REFERENCESLAZY_RE = /^ReferencesLazy-[A-Za-z0-9_-]+\.js$/;
 // A references.* key that lives only in references.en.json: in entry or NotePage means references-strings is statically imported there, and it
 // must stay reachable from the ReferencesLazy chunk or the panel would render raw keys.
 export const REFERENCES_I18N_MARKER = 'removeOnlyHint';
+// Presence only catches a rename or the layer merging back; the marker, a key literal only SuggestionPlace.tsx has, catches a static import.
+export const EDIT_SUGGESTIONS_RE = /^EditSuggestionsLayer-[A-Za-z0-9_-]+\.js$/;
+export const EDIT_SUGGESTIONS_MARKER = 'editSuggestions.regenerating';
 // Presence only catches the chat page and its sidebar panel both going static or a rename; CHAT_I18N_MARKER and CHAT_KEY_RE catch a single static import.
 export const CHATLAZY_RE = /^ChatLazy-[A-Za-z0-9_-]+\.js$/;
 // A chat.copy.* key that lives only in chat.en.json (lazy chat strings): in entry or NotePage means chat-strings is statically imported there,
@@ -481,6 +484,20 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
       `參考資料面板的 chunk [${referencesChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${REFERENCES_I18N_MARKER}——參考資料字串包沒跟著面板載入` +
         `（或鍵改名了，請同步更新 REFERENCES_I18N_MARKER）`
     );
+  }
+
+  const editSuggestionsChunks = names.filter(name => EDIT_SUGGESTIONS_RE.test(name));
+  if (!editSuggestionsChunks.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(EDIT_SUGGESTIONS_MARKER))) {
+    throw new Error(
+      `找不到含 ${EDIT_SUGGESTIONS_MARKER} 的筆記建議層 lazy chunk（EditSuggestionsLayer-<hash>.js）——最可能的原因是它被 ` +
+        `EditSuggestionsLazy 的 \`lazy()\` 以外的地方靜態 import、併回 NotePage；若是 rollup 改了 chunk 命名慣例或鍵改名了，請更新本檢查，不要刪檢查`
+    );
+  }
+  // Rollup may split the note view out of NotePage, so everything a note loads statically is searched.
+  for (const name of new Set([entryName, ...notePageChunks].flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]))) {
+    if (readFileSync(join(assetsDir, name), 'utf8').includes(EDIT_SUGGESTIONS_MARKER)) {
+      throw new Error(`${name} 含筆記建議層的 marker ${EDIT_SUGGESTIONS_MARKER}——建議層被靜態 import；沒有建議的筆記不得下載它，只能經 EditSuggestionsLazy 載入`);
+    }
   }
 
   const chatChunks = names.filter(name => CHATLAZY_RE.test(name));

@@ -340,8 +340,8 @@ test("with the site switch off, the menu says so and a question that names a gro
   try {
     await openConversation(page, "auto");
     await modeButton(page, "Automatic").click();
-    await expect(page.getByRole("menu").getByText("This site doesn't allow writing group notes automatically.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("menuitemradio", { name: "Automatic", exact: true })).toHaveAccessibleDescription("Writes at once; group notes still ask first");
+    await expect(page.getByRole("menu").getByText("This site doesn't let AI write to group or shared notes on its own.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitemradio", { name: "Automatic", exact: true })).toHaveAccessibleDescription("Writes at once; group and shared notes still ask first");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toHaveCount(0);
 
@@ -376,7 +376,7 @@ test("Settings makes Custom the way new conversations start, and its choices dec
     await chooseSelectOption(page, group, "Automatic");
     await expect
       .poll(async () => ((await (await page.request.get("/api/ai/chat/status")).json()) as { writing: unknown }).writing)
-      .toEqual({ mode: "custom", newOwnNote: "ask", newGroupNote: "auto", groupsAutomatic: true });
+      .toEqual({ mode: "custom", newOwnNote: "ask", newGroupNote: "auto", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true });
 
     await openConversation(page);
     await expect(modeButton(page, "Custom")).toBeEnabled();

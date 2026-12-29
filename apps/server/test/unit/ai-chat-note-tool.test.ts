@@ -32,10 +32,11 @@ function tool(over: Partial<CreateNoteToolOpts> = {}) {
   return { ...t, groupFor };
 }
 const live = () => new AbortController().signal;
-const prepare = (args: unknown, over?: Partial<CreateNoteToolOpts>) => tool(over).prepare(args, live());
+const prepare = (args: unknown, over?: Partial<CreateNoteToolOpts>) => tool(over).prepare(args, live(), 10_000);
 const accepted = async (args: unknown, over?: Partial<CreateNoteToolOpts>) => {
   const r = await prepare(args, over);
   if (r.kind !== "ok") throw new Error(r.content);
+  if (r.ending.kind !== "note") throw new Error(r.ending.kind);
   return r.ending.note;
 };
 const repaired = (args: unknown) => repairNoteArguments(args)!;
@@ -195,9 +196,9 @@ describe("the check", () => {
 
   it("is made as creation makes it: with chat's label and rewrite, in the group the note would go into, else the person's own space", async () => {
     const t = tool({ groupFor: async name => (name === "Team" ? GROUP : null) });
-    await t.prepare({ title: "T", content: `See /notes/${NOTE}`, group: "Team" }, live());
-    await t.prepare({ title: "T", content: "x", group: "Nobody" }, live());
-    await t.prepare({ title: "T", content: "x" }, live());
+    await t.prepare({ title: "T", content: `See /notes/${NOTE}`, group: "Team" }, live(), 10_000);
+    await t.prepare({ title: "T", content: "x", group: "Nobody" }, live(), 10_000);
+    await t.prepare({ title: "T", content: "x" }, live(), 10_000);
     expect(t.groupFor.mock.calls).toEqual([["Team"], ["Nobody"], [null]]);
     const inputs = prepareContent.mock.calls.map(c => c[1]);
     expect(inputs.map(i => i.scope)).toEqual([{ groupId: GROUP }, { ownerId: USER }, { ownerId: USER }]);
@@ -232,7 +233,7 @@ describe("the check", () => {
   it("a stop is thrown on, before anything is parsed", async () => {
     const client = new AbortController();
     const t = tool({ groupFor: async () => (client.abort(), null) });
-    await expect(t.prepare({ title: "T", content: "x" }, client.signal)).rejects.toThrow();
+    await expect(t.prepare({ title: "T", content: "x" }, client.signal, 10_000)).rejects.toThrow();
     expect(prepareContent).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
   });

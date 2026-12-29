@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
+import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatNoteEditsDto, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
 import type { ReferencesOwner } from "@/components/references/owner";
 import { setContentWidth } from "@/components/note-width";
 import { conversationColumn } from "@/components/ui/article-column";
@@ -14,6 +14,7 @@ import { chatKeys } from "@/api/ai-chat-status";
 import { BlockAnchorContext, type BlockAnchorApi } from "@/hooks/block-anchor-context";
 import "@/i18n/chat-strings";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
+import { readFromChat, rememberChatPlace } from "@/lib/chat-return";
 import { NOOP_REFERENCES, ReferencesProvider, type ReferencesMode } from "@/lib/references-context";
 import { pressTrigger } from "@/test/menu-trigger";
 import type { ChatStreamEvent, fetchConversation, streamChatQuestion } from "./chat-api";
@@ -616,6 +617,113 @@ describe("ConversationView: questions asked here line up with the stored message
   });
 });
 
+describe("ConversationView: coming back to a conversation on a phone", () => {
+  let height: number;
+  let top: number;
+  let resize: () => void;
+  const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+  beforeEach(() => {
+    stubLayoutTier("phone");
+    rememberChatPlace("default", null);
+    height = 1000;
+    top = 0;
+    const observers: (() => void)[] = [];
+    resize = () => act(() => observers.forEach((cb) => cb()));
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} unobserve() {} disconnect() {} });
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => height);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => 200);
+    // Set before the mount: the place is restored while the list is being put on screen.
+    Object.defineProperty(Element.prototype, "scrollTop", { configurable: true, get: () => top, set: (n: number) => { top = Math.max(0, Math.min(n, height - 200)); } });
+    server = conversation([message(UMID, "user", "First"), message(AMID, "assistant", "Done.")]);
+  });
+  afterEach(() => {
+    Object.defineProperty(Element.prototype, "scrollTop", original);
+    vi.restoreAllMocks();
+    rememberChatPlace("default", null);
+  });
+  const shown = async (o: SetupOptions = {}) => {
+    const v = setup(o);
+    await screen.findByText("Done.");
+    return { ...v, list: screen.getByRole("region", { name: "Chat" }) };
+  };
+  const scrollTo = (list: HTMLElement, to: number) => {
+    top = to;
+    fireEvent.scroll(list);
+  };
+
+  it("the list is where it was left, also once the answers are drawn to their full height", async () => {
+    const first = await shown();
+    expect(top).toBe(800);
+    scrollTo(first.list, 500);
+    first.unmount();
+    // Formatted text is drawn a moment later, so at first the list is too short for the place.
+    height = 400;
+    top = 0;
+    const second = await shown();
+    expect(top).toBe(200);
+    fireEvent.scroll(second.list);
+    height = 900;
+    resize();
+    expect(top).toBe(500);
+    // The browser keeps what is in view in place while text above it grows, and reports that before the observer runs.
+    height = 1000;
+    scrollTo(second.list, 600);
+    resize();
+    expect(top).toBe(500);
+  });
+
+  it("a scroll of the person's own ends that, and a new question goes to the end", async () => {
+    rememberChatPlace("default", 500);
+    const v = await shown();
+    expect(top).toBe(500);
+    scrollTo(v.list, 300);
+    resize();
+    expect(top).toBe(300);
+    v.unmount();
+    const again = await shown();
+    expect(top).toBe(300);
+    await ask("What changed?");
+    expect(again.calls).toHaveLength(1);
+    expect(top).toBe(800);
+  });
+
+  it("left at the end, it follows the answers as before", async () => {
+    const first = await shown();
+    scrollTo(first.list, 500);
+    scrollTo(first.list, 800);
+    first.unmount();
+    height = 1600;
+    await shown();
+    expect(top).toBe(1400);
+  });
+
+  it("a question asked here before doesn't lose the place while the messages are read again", async () => {
+    rememberChatPlace("default", 500);
+    await shown({ beforeMount: (store) => store.ask(CID, "What changed?") });
+    expect(top).toBe(500);
+  });
+
+  it("the person's own scroll counts also while the answer is growing", async () => {
+    rememberChatPlace("default", 500);
+    const { list } = await shown();
+    height = 1100;
+    fireEvent.wheel(list);
+    scrollTo(list, 460);
+    resize();
+    expect(top).toBe(460);
+  });
+
+  it("on a desktop, and in a panel, a conversation opens at its end", async () => {
+    rememberChatPlace("default", 500);
+    const panel = await shown({ placement: "panel" });
+    expect(top).toBe(800);
+    panel.unmount();
+    stubLayoutTier("docked");
+    await shown();
+    expect(top).toBe(800);
+  });
+});
+
 describe("ConversationView: scrolling", () => {
   it("a new width is not the person scrolling: the list goes on following the answer", async () => {
     const observers: (() => void)[] = [];
@@ -958,6 +1066,28 @@ describe("ConversationView: links in an answer", () => {
     expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: null });
     fireEvent.click(screen.getByRole("link", { name: "Roadmap" }));
     expect(where()).toEqual({ path: `/notes/${NOTE}`, hash: "", state: null });
+  });
+
+  const edited = (): ChatNoteEditsDto[] => [
+    {
+      note: { id: OTHER, title: "Roadmap", path: "/n/alice/roadmap", groupName: null, own: true, canEdit: true },
+      automatic: false,
+      leftOut: 0,
+      places: [{ id: "p1", state: "pending", blockId: "k1", canRevert: false }],
+    },
+  ];
+
+  it("on a phone a change names the conversation to come back to; on a desktop the conversation goes along", async () => {
+    server = conversation([message(UMID, "user", "Shorten it"), { ...message(AMID, "assistant", "Shortened."), edits: edited() }]);
+    const { unmount } = setup();
+    fireEvent.click(await screen.findByRole("link", { name: "Go to the change" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: { openChat: CID } });
+    unmount();
+    stubLayoutTier("phone");
+    setup();
+    fireEvent.click(await screen.findByRole("link", { name: "Go to the change" }));
+    expect(where()).toEqual({ path: `/notes/${OTHER}`, hash: "#b-k1", state: { fromChat: { id: CID, key: "default", idx: null } } });
+    expect(readFromChat(where().state)).not.toBeNull();
   });
 
   describe("beside the note being viewed", () => {
@@ -1364,7 +1494,7 @@ describe("an answer's note", () => {
     sources: [{ noteId: NOTE, title: "Monday", groupId: null }],
     unavailableSources: 0,
   };
-  const WRITING: ChatStatusDto["writing"] = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const WRITING: ChatStatusDto["writing"] = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true };
   const saveButton = () => screen.queryByRole("button", { name: "Save as a note" });
   const answered = (o: Partial<ChatMessageDto> = {}) =>
     conversation([message(UMID, "user", "Q"), { ...message(AMID, "assistant", "An answer."), sources: [{ noteId: NOTE, title: "Monday" }], ...o }]);

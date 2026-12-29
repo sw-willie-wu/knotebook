@@ -265,7 +265,7 @@ describe("revert of an id-keeping rewrite while another client types inside an i
       anchor: null,
     };
 
-    const rr = await rt.runDoc("u", { kind: "revert", state: stateOf(live), othersShareAnchor: false, row: revertRow } as never);
+    const rr = await rt.runDoc<"revert">("u", { kind: "revert", state: stateOf(live), othersShareAnchor: false, row: revertRow } as never);
     if (rr === "too_complex" || !("ok" in rr) || !rr.ok) throw new Error("revert " + JSON.stringify(rr));
     const guard = rr.post.guard;
     expect(guard.kind).toBe("blocks");

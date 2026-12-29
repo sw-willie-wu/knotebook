@@ -110,6 +110,27 @@ describe("worker answers match the same-thread answers (every round-trip corpus 
     expect(checked).toBeGreaterThan(20);
   }, 600_000);
 
+  it("editPlan and editTarget", async () => {
+    const state = await stateWith([{ type: "heading", props: { level: 1 }, content: "One" }, { type: "paragraph", content: "text" }, { type: "image", props: { url: "https://example.com/a.png" } }]);
+    const outline = await rt.runDoc("u", { kind: "outline", state });
+    if (outline === DOC_TOO_COMPLEX) throw new Error("too complex");
+    const sectionId = outline.outline[1]!.sectionId;
+    const plan: DocOpOf<"editPlan"> = {
+      kind: "editPlan", state, owner: "u", groupId: null, candidates: [], siteOrigin: "http://localhost", budgetMs: 60_000, fields: DEFAULT_KNOWLEDGE_FIELD_VIEW,
+      edits: [{ sectionId, action: "replace_text", find: "text", markdown: "new" }, { sectionId, action: "add", markdown: "c\n\n![](https://example.com/b.png)" }],
+    };
+    const noIds = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === "id" ? undefined : v))) as unknown;
+    const p1 = await rt.runDoc("u", plan);
+    const p2 = await wrt.runDoc("u", { ...plan, state: new Uint8Array(state) });
+    expect(p1).toMatchObject({ ok: true, leftOut: 1, edits: [{ target: { kind: "rewrite" } }, { target: { kind: "insert" } }] });
+    expect(noIds(p2)).toEqual(noIds(p1));
+    if (p1 === DOC_TOO_COMPLEX || !p1.ok) throw new Error("unreachable");
+    const target = p1.edits[0]!.target;
+    const t1 = await rt.runDoc("u", { kind: "editTarget", state, target, fields: DEFAULT_KNOWLEDGE_FIELD_VIEW });
+    expect(t1).toMatchObject({ ok: true, changed: false, target, keep: { media: new Set(["https://example.com/a.png"]) } });
+    expect(await wrt.runDoc("u", { kind: "editTarget", state: new Uint8Array(state), target, fields: DEFAULT_KNOWLEDGE_FIELD_VIEW })).toEqual(t1);
+  }, 120_000);
+
   it("exportFile link titles are asked of the main thread via ask; the worker gets the same answer as the same-thread run", async () => {
     const target = "00000000-0000-4000-8000-000000000001";
     const state = await stateWith([{ type: "paragraph", content: [{ type: "wikilink", props: { targetNoteId: target, snapshotTitle: "舊標題", label: "" } }] }]);

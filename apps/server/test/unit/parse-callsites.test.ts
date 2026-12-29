@@ -41,13 +41,15 @@ describe("call sites of conversions (read-out and apply moved off the main threa
   it("readNoteContentFromDoc: the defining read.ts and doc-jobs.ts", () => {
     expect(mentioning("readNoteContentFromDoc")).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/read.ts"]);
   });
-  it("exportNoteForTransfer/exportNoteBody: the defining export-note.ts and doc-jobs.ts", () => {
-    expect(mentioning("exportNoteForTransfer")).toEqual(["notes/editing/doc-jobs.ts", "transfer/export-note.ts"]);
+  it("exportNoteForTransfer/exportNoteBody: the defining export-note.ts, doc-jobs.ts and edit-plan.ts, which runs inside a doc job", () => {
+    expect(mentioning("exportNoteForTransfer")).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/edit-plan.ts", "transfer/export-note.ts"]);
     expect(mentioning("exportNoteBody")).toEqual(["notes/editing/doc-jobs.ts", "transfer/export-note.ts"]);
   });
-  it("planSync/applySync: the defining file and doc-jobs.ts", () => {
-    expect(mentioning("planSync")).toEqual(["notes/editing/doc-jobs.ts", "transfer/sync-plan.ts"]);
+  it("planSync/applySync: the defining file, doc-jobs.ts and, for planSync, edit-plan.ts", () => {
+    expect(mentioning("planSync")).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/edit-plan.ts", "transfer/sync-plan.ts"]);
     expect(mentioning("applySync")).toEqual(["notes/editing/doc-jobs.ts", "transfer/sync-apply.ts"]);
+    expect(mentioning("editPlanOp")).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/edit-plan.ts"]);
+    expect(mentioning("editTargetOp")).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/edit-plan.ts"]);
   });
   it("prepareRevertOnFork: the defining revert-core.ts and doc-jobs.ts; editOnFork: doc-jobs.ts and apply.ts, used by apply-version (prepareEdit)", () => {
     expect(mentioning("prepareRevertOnFork")).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/revert-core.ts"]);
@@ -60,6 +62,6 @@ describe("call sites of conversions (read-out and apply moved off the main threa
       .filter(f => re.test(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1")))
       .map(f => path.relative(src, f).replaceAll("\\", "/"))
       .sort();
-    expect(hits).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/read.ts", "notes/editing/revert-core.ts", "notes/editing/session.ts", "notes/link-conversion.ts", "transfer/export-note.ts", "transfer/sync-apply.ts", "transfer/sync-plan.ts"]);
+    expect(hits).toEqual(["notes/editing/doc-jobs.ts", "notes/editing/edit-plan.ts", "notes/editing/read.ts", "notes/editing/revert-core.ts", "notes/editing/session.ts", "notes/link-conversion.ts", "transfer/export-note.ts", "transfer/sync-apply.ts", "transfer/sync-plan.ts"]);
   });
 });

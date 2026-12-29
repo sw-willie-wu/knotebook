@@ -29,7 +29,7 @@ export const READ_NOTE_SECTION_DESCRIPTION =
   `Read sections of one note as Markdown. Pass up to ${READ_SECTIONS_MAX} section ids of the same note in \`section_ids\` to read several in one call; each comes back whole up to ${MCP_SECTION_CHARS} characters, and sections that did not fit are listed in \`notSent\`, so read those in another call. While a section's \`truncated\` is true, pass only that id with \`nextOffset\` as \`offset\` to read on. Cite a section as [<section heading>](/notes/<note id>#b-<sectionId>), or [<note title>](/notes/<note id>) for \`_top\`.`;
 const NOTE_ID = "The note's id, as returned by search_notes, list_notes or the reference list.";
 // The same checks as the MCP section id field (`SEC`), so nothing reaches the note reader that MCP couldn't send; only the message is the chat's own.
-const CHAT_SECTION_ID = z.string().max(64, SECTION_ID_INVALID_MESSAGE).regex(SECTION_ID_RE, SECTION_ID_INVALID_MESSAGE).refine(noNul, SECTION_ID_INVALID_MESSAGE);
+export const CHAT_SECTION_ID = z.string().max(64, SECTION_ID_INVALID_MESSAGE).regex(SECTION_ID_RE, SECTION_ID_INVALID_MESSAGE).refine(noNul, SECTION_ID_INVALID_MESSAGE);
 
 // Field rules are the MCP tool's own (same zod field schemas, chat descriptions); z.object strips unknown keys rather than rejecting them.
 export function chatToolSchemas(l: ChatToolLimits) {

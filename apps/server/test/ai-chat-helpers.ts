@@ -69,7 +69,7 @@ export async function chatApp(o: { limiters?: Partial<Limiters>; storageLockTime
     if (res.statusCode !== 201) throw new Error(`create conversation: ${res.statusCode} ${res.body}`);
     return (res.json() as { id: string }).id;
   };
-  const ask = async (u: SeededUser, conversationId: string, question: string, extra: { references_only?: boolean; write_mode?: ChatWriteMode } = {}) => {
+  const ask = async (u: SeededUser, conversationId: string, question: string, extra: { references_only?: boolean; write_mode?: ChatWriteMode; edits?: true; note_id?: string } = {}) => {
     const res = await call(u, "POST", "/api/ai/chat/questions", { conversation_id: conversationId, question, ...extra });
     return { res, events: res.statusCode === 200 ? parseChatSse(res.body) : [] };
   };

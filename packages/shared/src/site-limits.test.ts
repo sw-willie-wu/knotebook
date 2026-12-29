@@ -3,9 +3,9 @@ import { LINK_URL_MAX } from "./references.js";
 import { SITE_LIMIT_KEYS, SITE_LIMITS, siteLimitDef, siteLimitStep, type SiteLimitDef } from "./site-limits.js";
 
 describe("site limits registry", () => {
-  it("48 entries, in the same order as SITE_LIMIT_KEYS", () => {
+  it("49 entries, in the same order as SITE_LIMIT_KEYS", () => {
     expect(SITE_LIMIT_KEYS).toEqual(Object.keys(SITE_LIMITS));
-    expect(SITE_LIMIT_KEYS).toHaveLength(48);
+    expect(SITE_LIMIT_KEYS).toHaveLength(49);
   });
 
   it("every default is within range and aligned to the step", () => {
@@ -77,6 +77,7 @@ describe("site limits registry", () => {
     rateTransferWrite: { type: "int", unit: "count", default: 30, min: 3, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
     rateAiChat: { type: "int", unit: "count", default: 120, min: 32, max: 1_000_000, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
     rateAiChatAutoNotes: { type: "int", unit: "count", default: 20, min: 1, max: 1_000_000, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
+    rateAiChatAutoEdits: { type: "int", unit: "count", default: 60, min: 1, max: 1_000_000, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
     exportConcurrency: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportMaxNotes: { type: "int", unit: "count", default: 3_000, min: 100, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
     exportPerUser: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },

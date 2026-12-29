@@ -200,6 +200,25 @@
       "stale": "The original text has changed since this was opened."
     }
   },
+  "editSuggestions": {
+    "bar_one": "AI changed {{count}} place",
+    "bar_other": "AI changed {{count}} places",
+    "prev": "Previous change",
+    "next": "Next change",
+    "applyAll": "Apply all",
+    "dropAll": "Cancel all",
+    "region": "AI suggestion {{n}} of {{total}}",
+    "regenerating": "Generating again…",
+    "stop": "Stop",
+    "backToChat": "Chat",
+    "unreachable": {
+      "apply": "Couldn't reach the server to apply this. Try again.",
+      "drop": "Couldn't reach the server to cancel this. Try again.",
+      "regenerate": "Couldn't reach the server to regenerate this. Try again."
+    },
+    "partial_one": "{{count}} couldn't be applied.",
+    "partial_other": "{{count}} couldn't be applied."
+  },
   "versions": {
     "bubble": "Version history",
     "title": "Version history",

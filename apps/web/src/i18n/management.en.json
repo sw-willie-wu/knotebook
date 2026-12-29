@@ -471,6 +471,10 @@
           "label": "Notes chat creates on its own",
           "description": "How many notes AI chat may create for one person without asking first. Raising it lets chat create more on its own, and also more unwanted notes if text it reads misleads it. Lowering it makes people see a draft sooner; no request fails, and they can still create the note themselves."
         },
+        "rateAiChatAutoEdits": {
+          "label": "Notes chat changes on its own",
+          "description": "How many notes AI chat may change for one person in an hour before the person has seen the changes; a note counts once in each question. Raising it lets chat change more on its own, and also make more unwanted changes if text it reads misleads it. Lowering it makes people see suggestions sooner; no request fails, and they can still apply them themselves."
+        },
         "exportConcurrency": {
           "label": "Simultaneous packings",
           "description": "How many bulk downloads are packed at the same time. Other downloads wait their turn on the server. Keep it at or below the number of CPU cores."
@@ -1226,7 +1230,8 @@
         "save": "Save",
         "retentionSaved": "Chat retention saved",
         "autoGroup": "Allow AI to write group notes automatically",
-        "autoGroupHelp": "On (the default): for people who chose Automatic, also under Custom, chat creates a group note at once when their question names the group; the first time in a group it asks. Members see the note at once, and text in notes can mislead the AI. Off: every group note is shown to the person first. Notes already created stay."
+        "autoGroupHelp": "On (the default): for people who chose Automatic, AI creates notes in groups at once, and changes group notes and notes shared with them at once. Off: all of these are shown to the person first and written only when they say so.",
+        "autoGroupCaution": "A group's members see automatic writes at once, and text in notes can mislead the AI. Every write is recorded and can be undone."
       }
     },
     "chat": {
@@ -1236,18 +1241,20 @@
       "referencesOnlyHint": "Answers then look only in the notes and files you add to a conversation's references. Conversations you already have aren't changed, and you can switch any conversation with the button in the question box.",
       "writing": {
         "title": "How AI writes notes",
-        "description": "New conversations start this way; you can change each one in its question box. AI doesn't delete or move notes, and every note it writes is recorded.",
-        "ask": "You see each note first.",
-        "auto": "New notes are created at once, also in groups when your question names the group. The first time in a group it asks.",
-        "custom": "Choose for each.",
+        "description": "New conversations start this way; you can change each one in its question box. AI doesn't delete or move notes, and every write is recorded and can be undone.",
+        "ask": "You see everything first; it's written when you say so.",
+        "auto": "Writes at once, including group notes and notes shared with you; asks first when it isn't sure which note or group you mean.",
+        "custom": "Choose for each of the four below.",
         "askLabel": "Ask",
         "autoLabel": "Automatic",
         "customLabel": "Custom",
-        "autoSiteOff": "New notes in your space are created at once; group notes still ask first.",
+        "autoSiteOff": "Writes your own notes at once; group notes and notes shared with you still ask first.",
         "ownNote": "New notes in My notes",
+        "editOwnNote": "Changes to your own notes",
         "groupNote": "New notes in a group",
-        "caution": "A group's members see a new note at once. Text in notes can also mislead the AI into writing something you didn't ask for.",
-        "locked": "This site doesn't allow writing group notes automatically, so this stays on Ask."
+        "editSharedNote": "Changes to group notes or notes shared with you",
+        "caution": "What is written to a group note is visible to others at once. Text in notes can also mislead the AI into writing something you didn't ask for.",
+        "locked": "This site doesn't allow writing group notes automatically, so these two stay on Ask."
       },
       "failed": "Couldn't save this setting. Try again.",
       "off": "AI chat isn't turned on for this site.",

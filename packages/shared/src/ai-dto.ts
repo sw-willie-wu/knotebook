@@ -89,8 +89,45 @@ export type ChatToolDisplay =
 export const CHAT_WRITE_MODES = ["ask", "auto", "custom"] as const;
 export type ChatWriteMode = (typeof CHAT_WRITE_MODES)[number];
 export type ChatWriteChoice = "ask" | "auto";
-/** `groupsAutomatic` is the site switch: false means group notes are always asked about first. */
-export interface ChatWritingDto { mode: ChatWriteMode; newOwnNote: ChatWriteChoice; newGroupNote: ChatWriteChoice; groupsAutomatic: boolean }
+/** `groupsAutomatic` is the site switch: false means group notes are always asked about first. `editSharedNote` covers group notes and notes others shared. */
+export interface ChatWritingDto { mode: ChatWriteMode; newOwnNote: ChatWriteChoice; newGroupNote: ChatWriteChoice; editOwnNote: ChatWriteChoice; editSharedNote: ChatWriteChoice; groupsAutomatic: boolean }
+
+export const CHAT_EDIT_KINDS = ["rewrite", "insert", "delete"] as const;
+export type ChatEditKind = (typeof CHAT_EDIT_KINDS)[number];
+export const CHAT_EDIT_STATES = ["pending", "applied", "dropped", "reverted"] as const;
+export type ChatEditState = (typeof CHAT_EDIT_STATES)[number];
+/** Why places that could have been written at once wait for the person. */
+export const CHAT_EDIT_REASONS = ["site_off", "not_named", "limit", "changed", "failed"] as const;
+export type ChatEditReason = (typeof CHAT_EDIT_REASONS)[number];
+
+export interface EditSuggestionDto {
+  id: string;
+  kind: ChatEditKind;
+  baseIds: string[];
+  prevId: string | null;
+  nextId: string | null;
+  blocks: unknown[];
+  leftOut: number;
+  /** The text it was made for has changed: it can only be made again or dropped. */
+  stale: boolean;
+}
+/** One note changed by an answer. */
+export interface ChatNoteEditsDto {
+  /** Left out when the reader can't open the note now. */
+  note?: { id: string; title: string; path: string; groupName: string | null; own: boolean; canEdit: boolean };
+  /** The server is changing the note right now. Read again until it is gone. */
+  applying?: true;
+  automatic: boolean;
+  reason?: ChatEditReason;
+  leftOut: number;
+  places: Array<{ id: string; state: ChatEditState; blockId: string | null; canRevert: boolean }>;
+}
+/** One place's outcome of applying, dropping or undoing. `not_found` covers an id that doesn't exist and one that belongs to someone else. */
+export interface EditActionResult {
+  id: string;
+  ok: boolean;
+  code?: "not_found" | "forbidden" | "changed" | "busy" | "too_large" | "already_decided" | "failed";
+}
 
 /** Why a note that could have been created at once is a draft, or why its place isn't the one asked for. */
 export type ChatNoteReason = "group_unknown" | "group_no_create" | "site_off" | "group_not_named" | "group_first" | "limit" | "failed";
@@ -130,8 +167,10 @@ export type ChatActivityState = "waiting" | "thinking" | "reading" | "drafting" 
 /** `title` comes only with `preparing`, once the note is accepted and is about to be created. */
 export interface ChatActivityEvent { state: ChatActivityState; title?: string }
 /** `messageId` is null only with `save_failed`, when no answer was stored. */
-export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode; note?: ChatNoteDto }
+export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode; note?: ChatNoteDto; edits?: ChatNoteEditsDto[] }
 export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true; writing?: ChatWritingDto;
+  /** The server takes `edits: true` with a question and can suggest changes to notes. */
+  edits?: true;
   /** Given only while chat is on and can't answer: whether the person has a conversation of their own. */
   hasConversations?: boolean }
 export interface ChatConversationSummaryDto { id: string; title: string | null; updatedAt: string; unread: boolean }
@@ -140,7 +179,7 @@ export interface ChatRecordStepDto { step: number; text: string; tools: ChatTool
 /** `cut`: the record was too long to keep whole and ends early; `reads` is how many reads are missing. */
 export interface ChatRecordDto { steps: ChatRecordStepDto[]; cut?: { reads: number } }
 /** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
-export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true; record?: ChatRecordDto; note?: ChatNoteDto }
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true; record?: ChatRecordDto; note?: ChatNoteDto; edits?: ChatNoteEditsDto[] }
 export interface ChatConversationDto { id: string; title: string | null; referencesOnly: boolean; writeMode?: ChatWriteMode; messages: ChatMessageDto[] }
 export interface ChatConversationUpdateDto { id: string; title: string | null; referencesOnly: boolean; writeMode?: ChatWriteMode }
 /** `not_found` covers an id that doesn't exist and one that belongs to someone else. */

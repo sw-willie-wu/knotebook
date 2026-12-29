@@ -158,7 +158,7 @@ describe("createAndOpenConversation", () => {
       available: true,
       questionMaxChars: 4000,
       answeringMax: 3,
-      writing: { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true },
+      writing: { mode: "custom", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true },
     });
     await start({ question: "Q", writeMode });
     expect(posts(LIST).map((c) => c.body)).toEqual([created]);

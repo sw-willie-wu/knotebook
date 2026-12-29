@@ -1,7 +1,7 @@
 import { pgTable, uuid, text, timestamp, date, boolean, integer, bigint, smallint, jsonb, customType, primaryKey, unique, uniqueIndex, index, check, foreignKey } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { ChatNoteDto, ChatNoteReason, ChatWriteChoice, ChatWriteMode, NoteWidth, TagColor } from "@knotebook/shared";
+import type { ChatEditKind, ChatEditReason, ChatEditState, ChatNoteDto, ChatNoteReason, ChatWriteChoice, ChatWriteMode, NoteWidth, TagColor } from "@knotebook/shared";
 import type { EncryptedApiKey } from "../ai/crypto.js";
 import type { EncryptedSecret } from "../lib/sealed-secret.js";
 import type { BulkRange } from "../auth/transfer-token.js";
@@ -66,10 +66,14 @@ export const users = pgTable("users", {
   chatWriteMode: text("chat_write_mode").$type<ChatWriteMode>().notNull().default("ask"),
   chatNewOwnNote: text("chat_new_own_note").$type<ChatWriteChoice>().notNull().default("auto"),
   chatNewGroupNote: text("chat_new_group_note").$type<ChatWriteChoice>().notNull().default("ask"),
+  chatEditOwnNote: text("chat_edit_own_note").$type<ChatWriteChoice>().notNull().default("ask"),
+  chatEditSharedNote: text("chat_edit_shared_note").$type<ChatWriteChoice>().notNull().default("ask"),
 }, t => [
   check("users_chat_write_mode_chk", sql`${t.chatWriteMode} in ('ask','auto','custom')`),
   check("users_chat_new_own_note_chk", sql`${t.chatNewOwnNote} in ('ask','auto')`),
   check("users_chat_new_group_note_chk", sql`${t.chatNewGroupNote} in ('ask','auto')`),
+  check("users_chat_edit_own_note_chk", sql`${t.chatEditOwnNote} in ('ask','auto')`),
+  check("users_chat_edit_shared_note_chk", sql`${t.chatEditSharedNote} in ('ask','auto')`),
   uniqueIndex("users_oidc_idx").on(t.oidcIssuer, t.oidcSub),
   // Deliberately not unique: OIDC's `oidc_conflict` detection relies on case-variant duplicates being possible
   // (docs/known-limitations.md); a unique index would turn that into a write error. migrate.test.ts pins this.
@@ -994,6 +998,43 @@ export const aiChatNotes = pgTable("ai_chat_notes", {
   check("ai_chat_notes_markdown_chk", sql`char_length(${t.markdown}) <= 40000`),
   check("ai_chat_notes_sources_chk", sql`cardinality(${t.sourceNoteIds}) <= 120`),
   check("ai_chat_notes_state_chk", sql`${t.state} in ('draft','created','dropped')`),
+]);
+
+/** A change to one place of a note, waiting for the person or already decided. "Undone" is not stored: it is `note_ai_edits.reverted_at` of `edit_id`. */
+export const aiEditSuggestions = pgTable("ai_edit_suggestions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  noteId: uuid("note_id").notNull().references(() => notes.id, { onDelete: "cascade" }),
+  /** Null is kept for a source other than chat. */
+  messageId: uuid("message_id").references(() => aiMessages.id, { onDelete: "cascade" }),
+  /** Counts through all notes of the message, so it also keeps the order of the notes; document order within a note. */
+  ord: integer("ord").notNull(),
+  kind: text("kind").$type<ChatEditKind>().notNull(),
+  baseIds: text("base_ids").array().notNull().default([]),
+  baseFps: text("base_fps").array().notNull().default([]),
+  prevId: text("prev_id"),
+  nextId: text("next_id"),
+  /** Emptied once applied or dropped. */
+  blocks: jsonb("blocks").$type<unknown[]>().notNull().default([]),
+  leftOut: integer("left_out").notNull().default(0),
+  state: text("state").$type<Exclude<ChatEditState, "reverted">>().notNull().default("pending"),
+  automatic: boolean("automatic").notNull().default(false),
+  reason: text("reason").$type<ChatEditReason>(),
+  editId: uuid("edit_id").references(() => noteAiEdits.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index("ai_edit_suggestions_pending_idx").on(t.userId, t.noteId).where(sql`${t.state} = 'pending'`),
+  // For the foreign-key actions: without these, deleting an answer, a note or an edit record scans the table.
+  index("ai_edit_suggestions_message_idx").on(t.messageId),
+  index("ai_edit_suggestions_note_idx").on(t.noteId),
+  index("ai_edit_suggestions_edit_idx").on(t.editId),
+  check("ai_edit_suggestions_kind_chk", sql`${t.kind} in ('rewrite','insert','delete')`),
+  check("ai_edit_suggestions_state_chk", sql`${t.state} in ('pending','applied','dropped')`),
+  check("ai_edit_suggestions_reason_chk", sql`${t.reason} in ('site_off','not_named','limit','changed','failed')`),
+  check("ai_edit_suggestions_base_chk", sql`cardinality(${t.baseIds}) = cardinality(${t.baseFps})`),
+  check("ai_edit_suggestions_insert_chk", sql`(${t.kind} = 'insert') = (cardinality(${t.baseIds}) = 0)`),
+  check("ai_edit_suggestions_edit_chk", sql`${t.editId} is null or ${t.state} = 'applied'`),
 ]);
 
 export const aiConversationReferences = pgTable("ai_conversation_references", {

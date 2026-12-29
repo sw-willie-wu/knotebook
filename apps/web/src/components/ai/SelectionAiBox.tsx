@@ -23,7 +23,6 @@ import {
   truncateCodePoints,
 } from "@knotebook/shared";
 import { verifyAnchor } from "@/ai/anchor";
-import { AI_OVERLAY_HOST_CLASS } from "@/collab/ai-overlay";
 import { blockRange, type BlockRange } from "@/ai/selection";
 import { Button } from "@/components/ui/button";
 import { Sparkles, X } from "@/components/ui/icons";
@@ -32,7 +31,8 @@ import { useSplitView } from "@/components/split/split-view-context";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { stickyTopInset } from "@/lib/page-scroll";
 import { activeAnchorOf, useAiSession, type AiTarget } from "./AiSession";
-import { LAYOUT_NOTICE_KEYS, SelectionAiResult, type BoxFocusTarget, type RunWithFocus } from "./SelectionAiResult";
+import { hasOnlyButtons, LAYOUT_NOTICE_KEYS, SelectionAiResult, type BoxFocusTarget, type RunWithFocus } from "./SelectionAiResult";
+import { OverlayHostContext } from "./use-ai-overlay-host";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -45,7 +45,6 @@ const QUICK_ICONS: Record<string, IconComponent> = {
 
 /** Left + right `border` (1px each): box width = block width + border, so the preview's text column equals the block width. */
 const BOX_BORDER_X = 2;
-const OVERLAY_HOST_SELECTOR = `.${AI_OVERLAY_HOST_CLASS}`;
 /** Space between the in-note preview and the action row below it, and the room the row keeps above the area's bottom edge. */
 const OVERLAY_GAP = 4;
 const OVERLAY_ACTION_RESERVE = 64;
@@ -134,6 +133,14 @@ export function SelectionAiBox() {
   overlayRef.current = overlay;
   const firstBlockIdRef = useRef(firstBlockId);
   firstBlockIdRef.current = firstBlockId;
+  // The in-note preview of this box's own result.
+  const ownHostRef = useRef<HTMLElement | null>(null);
+  const [hasOwnHost, setHasOwnHost] = useState(false);
+  const setOwnHost = useCallback((host: HTMLElement | null) => {
+    ownHostRef.current = host;
+    setHasOwnHost(host !== null);
+  }, []);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   // Written by the reference's getBoundingClientRect, which floating-ui calls before running the middleware.
   const anchorClipRef = useRef({ clipped: false, topInset: 0 });
   const from = position?.from;
@@ -171,11 +178,11 @@ export function SelectionAiBox() {
     const overlayRect = () => {
       // The in-note preview (#265) sits right after the anchored blocks: put the action row just below it so the dimmed blocks and the
       // diff stay readable. Pinned to the visible area's bottom when the preview runs past it, so Apply stays reachable.
-      const host = editor.domElement?.querySelector(OVERLAY_HOST_SELECTOR);
-      if (host) {
+      const host = ownHostRef.current;
+      if (host?.isConnected) {
         const hostRect = host.getBoundingClientRect();
         const area = visibleArea();
-        const y = Math.max(area.top, Math.min(hostRect.bottom + OVERLAY_GAP, area.bottom - OVERLAY_ACTION_RESERVE));
+        const y = Math.max(area.top, Math.min(hostRect.bottom + OVERLAY_GAP, area.bottom - Math.max(OVERLAY_ACTION_RESERVE, (boxRef.current?.offsetHeight ?? 0) + BOX_EDGE_PADDING)));
         return new DOMRect(hostRect.left, y, hostRect.width, 0);
       }
       const blockId = firstBlockIdRef.current;
@@ -194,7 +201,7 @@ export function SelectionAiBox() {
       apply({ availableHeight, elements }) {
         const viewHeight = (comparing ? editor.domElement?.closest("[data-split-side]")?.getBoundingClientRect().height : undefined) ?? window.innerHeight;
         // With the in-note preview the box is only the action row, pinned near the area's bottom, so the room below is not the limit.
-        const cap = editor.domElement?.querySelector(OVERLAY_HOST_SELECTOR)
+        const cap = ownHostRef.current?.isConnected
           ? Math.floor(viewHeight * 0.4)
           : Math.max(0, Math.floor(Math.min(viewHeight * 0.4, availableHeight)));
         elements.floating.style.setProperty("--kb-ai-box-max-h", `${cap}px`);
@@ -214,7 +221,6 @@ export function SelectionAiBox() {
 
   // floating-ui's transition mounts the box a render after the phase changes, so a layout effect keyed on phase alone sees a null ref;
   // track "mounted" in state and wait for it before moving focus.
-  const boxRef = useRef<HTMLDivElement | null>(null);
   const [boxEl, setBoxEl] = useState<HTMLDivElement | null>(null);
   const setBoxRef = useCallback((el: HTMLDivElement | null) => {
     boxRef.current = el;
@@ -307,6 +313,8 @@ export function SelectionAiBox() {
 
   // After a direct apply the anchor is the inserted block; its changes only affect Restore, not the "original changed" notice.
   const showStale = boxOpen && !anchorOk && !(state.phase === "done" && state.applied !== null);
+  // The buttons then float on the note by themselves. Any text in the box needs the frame to be readable over the note.
+  const bare = state.phase === "done" && hasOwnHost && hasOnlyButtons(state, anchorOk);
   const discardRow = (
     <div className="flex justify-end px-3 py-2">
       <Button type="button" variant="ghost" size="sm" onClick={() => run(() => session.close(), "editor")}>
@@ -333,8 +341,13 @@ export function SelectionAiBox() {
           data-kb-ai-box=""
           tabIndex={-1}
           onKeyDown={onKeyDown}
-          style={{ width: boxWidth }}
-          className="flex max-h-[var(--kb-ai-box-max-h,40vh)] max-w-[calc(100vw-16px)] flex-col overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md outline-none"
+          // Without a frame the box is only as wide as its buttons, so no invisible area covers the note; nor does it clip their shadows.
+          style={{ width: bare ? undefined : boxWidth }}
+          className={
+            bare
+              ? "flex w-max max-w-[calc(100vw-16px)] flex-col rounded-md text-popover-foreground outline-none"
+              : "flex max-h-[var(--kb-ai-box-max-h,40vh)] max-w-[calc(100vw-16px)] flex-col overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md outline-none"
+          }
         >
           {showStale && (
             <p role="status" className="px-3 pt-2 text-xs text-destructive">
@@ -445,7 +458,11 @@ export function SelectionAiBox() {
             </div>
           )}
 
-          {state.phase === "done" && <SelectionAiResult state={state} anchorOk={anchorOk} run={run} />}
+          {state.phase === "done" && (
+            <OverlayHostContext.Provider value={setOwnHost}>
+              <SelectionAiResult state={state} anchorOk={anchorOk} run={run} />
+            </OverlayHostContext.Provider>
+          )}
 
           {state.phase === "error" &&
             (anchorOk ? (

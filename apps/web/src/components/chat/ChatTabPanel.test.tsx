@@ -864,7 +864,7 @@ describe("ChatTabPanel select mode", () => {
     fireEvent.click(del);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Delete 2 conversations?")).toBeInTheDocument();
-    expect(within(dialog).getByText("Their questions and answers are deleted; the notes, files and links in their references aren't touched.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Their questions, answers and changes you haven't applied are deleted; the notes, files and links in their references aren't touched.")).toBeInTheDocument();
     expect(posts()).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(posts()).toEqual([{ ids: [C1, C3] }]));

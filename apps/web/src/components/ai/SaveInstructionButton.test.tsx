@@ -130,8 +130,11 @@ describe("SaveInstructionButton", () => {
     const { ai } = await mount();
     const region = await typedRun(ai);
     expect(within(region).getByRole("button", { name: "Save as my action" })).toBeInTheDocument();
-    const names = within(region).getAllByRole("button").map((b) => b.textContent);
-    expect(names.indexOf("Save as my action")).toBeLessThan(names.indexOf("Apply"));
+    const save = within(region).getByRole("button", { name: "Save as my action" });
+    expect(save).toHaveAttribute("aria-label", "Save as my action");
+    expect(save).toHaveAttribute("title", "Save as my action");
+    const names = within(region).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names.slice(-4)).toEqual(["Apply", "Cancel", "Regenerate", "Save as my action"]);
   });
 
   it("it is not offered while the result is still streaming", async () => {
@@ -297,6 +300,7 @@ describe("SaveInstructionButton", () => {
     const button = await screen.findByRole("button", { name: "Saved to my actions" });
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute("title", "Saved to my actions");
     fireEvent.click(button);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(personal.created).toHaveLength(1);
