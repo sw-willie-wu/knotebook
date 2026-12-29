@@ -7,6 +7,10 @@ import {
 } from "@knotebook/shared";
 import { renderMathMathML } from "@/lib/katex";
 import { renderMermaid } from "@/lib/mermaid";
+import {
+  EXPORT_FRAME_TOGGLE_SCRIPT,
+  renderExportFrameBlock,
+} from "@/lib/sandbox-frame/export-frame";
 import { tokenizeCode, type HighlightLines } from "@/present/code-highlight";
 
 export const HTML_INLINE_IMAGE_MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -14,15 +18,13 @@ export const HTML_INLINE_IMAGE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
 const NAMED_COLORS = new Set(["gray", "brown", "red", "orange", "yellow", "green", "blue", "purple", "pink"]);
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+const SITE_UPLOAD_URL_RE = /^\/api\/uploads\//i;
 const FONT_STYLE_ITALIC = 1;
 const FONT_STYLE_BOLD = 2;
 const FONT_STYLE_UNDERLINE = 4;
 const FONT_STYLE_STRIKETHROUGH = 8;
 
-const FRAME_CSP_STATIC =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; font-src data:; base-uri 'none'; form-action 'none'";
-const FRAME_CSP_RUN =
-  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
+type AssetMetaMap = ReadonlyMap<string, { fileName: string; size: number; mime: string }>;
 
 export interface HtmlRenderDeps {
   assetDataUris?: ReadonlyMap<string, string>;
@@ -66,15 +68,25 @@ function blockStyleAttrs(block: ExportBlock, extraClasses: string[] = [], extraS
   return parts.length > 0 ? ` ${parts.join(" ")}` : "";
 }
 
-function resolveAssetSrc(url: string, assetId: string | undefined, assetDataUris?: ReadonlyMap<string, string>): string {
+function resolveImageSrc(
+  url: string,
+  assetId: string | undefined,
+  assetDataUris?: ReadonlyMap<string, string>,
+): { kind: "src"; src: string } | { kind: "omitted" } {
   if (assetId) {
     const inlined = assetDataUris?.get(assetId.toLowerCase());
-    if (inlined) return inlined;
+    if (inlined) return { kind: "src", src: inlined };
+    return { kind: "omitted" };
   }
-  return url;
+  if (!url || SITE_UPLOAD_URL_RE.test(url)) return { kind: "omitted" };
+  return { kind: "src", src: url };
 }
 
-function renderInlines(inlines: readonly ExportInline[], assetDataUris?: ReadonlyMap<string, string>): string {
+function renderInlines(
+  inlines: readonly ExportInline[],
+  assetDataUris?: ReadonlyMap<string, string>,
+  assetMetaById?: AssetMetaMap,
+): string {
   let out = "";
   for (const node of inlines) {
     if (node.type === "hardBreak") {
@@ -86,17 +98,23 @@ function renderInlines(inlines: readonly ExportInline[], assetDataUris?: Readonl
       continue;
     }
     if (node.type === "link") {
-      out += `<a href="${escapeHtml(node.href)}" target="_blank" rel="noopener noreferrer">${renderInlines(node.content, assetDataUris)}</a>`;
+      out += `<a href="${escapeHtml(node.href)}" target="_blank" rel="noopener noreferrer">${renderInlines(node.content, assetDataUris, assetMetaById)}</a>`;
       continue;
     }
     if (node.type === "inlineImage") {
-      const src = resolveAssetSrc(node.url, node.assetId, assetDataUris);
-      if (!src) continue;
+      const resolved = resolveImageSrc(node.url, node.assetId, assetDataUris);
+      if (resolved.kind === "omitted") {
+        const meta = node.assetId ? assetMetaById?.get(node.assetId.toLowerCase()) : undefined;
+        const label = meta?.fileName || node.alt || "Image";
+        const sizeStr = meta ? ` (${formatFileSize(meta.size)})` : "";
+        out += `<span class="kn-attachment-inline">${escapeHtml(label)}${escapeHtml(sizeStr)} — image not included</span>`;
+        continue;
+      }
       const w = node.width ? ` width="${node.width}"` : "";
-      out += `<img class="kn-inline-img" src="${escapeHtml(src)}" alt="${escapeHtml(node.alt ?? "")}"${w}>`;
+      out += `<img class="kn-inline-img" src="${escapeHtml(resolved.src)}" alt="${escapeHtml(node.alt ?? "")}"${w}>`;
       continue;
     }
-    let chunk = escapeHtml(node.text);
+    let chunk = escapeHtml(node.text).replace(/\r?\n/g, "<br>");
     const s = node.styles;
     if (s) {
       if (s.code) chunk = `<code>${chunk}</code>`;
@@ -140,35 +158,27 @@ function renderHighlightTokens(lines: HighlightLines): string {
     .join("\n");
 }
 
-/** Wraps `/frame` HTML inside a standalone `srcdoc` with an explicit CSP meta tag; strips `<script>` tags when scripts are disallowed. */
-export function buildFrameSrcdoc(rawHtml: string, allowScripts: boolean): string {
-  const csp = allowScripts ? FRAME_CSP_RUN : FRAME_CSP_STATIC;
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
-  const bodyHtml = allowScripts ? rawHtml : rawHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
-  if (/<head[\s>]/i.test(bodyHtml)) {
-    return bodyHtml.replace(/<head(\s[^>]*)?>/i, (m) => `${m}${cspMeta}`);
-  }
-  return `<!doctype html><html><head><meta charset="utf-8">${cspMeta}</head><body>${bodyHtml}</body></html>`;
-}
-
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+interface RenderContext {
+  assetDataUris?: ReadonlyMap<string, string>;
+  assetMetaById: AssetMetaMap;
+  allowFrameScripts: boolean;
+  hasRunnableFrame: boolean;
+  mermaidTheme: "light" | "dark";
+  highlightCode?: HtmlRenderDeps["highlightCode"];
+  renderMath?: HtmlRenderDeps["renderMath"];
+  renderMermaid?: HtmlRenderDeps["renderMermaid"];
+}
+
 async function renderBlockList(
   blocks: readonly ExportBlock[],
   ir: ExportDocumentIr,
-  ctx: {
-    assetDataUris?: ReadonlyMap<string, string>;
-    assetMetaById: ReadonlyMap<string, { fileName: string; size: number; mime: string }>;
-    allowFrameScripts: boolean;
-    mermaidTheme: "light" | "dark";
-    highlightCode?: HtmlRenderDeps["highlightCode"];
-    renderMath?: HtmlRenderDeps["renderMath"];
-    renderMermaid?: HtmlRenderDeps["renderMermaid"];
-  },
+  ctx: RenderContext,
 ): Promise<string> {
   const parts: string[] = [];
   let i = 0;
@@ -187,9 +197,9 @@ async function renderBlockList(
         const nested = item.children ? await renderBlockList(item.children, ir, ctx) : "";
         if (item.type === "checkListItem") {
           const check = `<input type="checkbox" disabled${item.checked ? " checked" : ""}>`;
-          items.push(`<li${blockStyleAttrs(item)}>${check}<span>${renderInlines(item.content, ctx.assetDataUris)}</span>${nested}</li>`);
+          items.push(`<li${blockStyleAttrs(item)}>${check}<span>${renderInlines(item.content, ctx.assetDataUris, ctx.assetMetaById)}</span>${nested}</li>`);
         } else if (item.type === "bulletListItem" || item.type === "numberedListItem") {
-          items.push(`<li${blockStyleAttrs(item)}>${renderInlines(item.content, ctx.assetDataUris)}${nested}</li>`);
+          items.push(`<li${blockStyleAttrs(item)}>${renderInlines(item.content, ctx.assetDataUris, ctx.assetMetaById)}${nested}</li>`);
         }
         i += 1;
       }
@@ -207,33 +217,25 @@ async function renderBlockList(
 async function renderSingleBlock(
   block: ExportBlock,
   ir: ExportDocumentIr,
-  ctx: {
-    assetDataUris?: ReadonlyMap<string, string>;
-    assetMetaById: ReadonlyMap<string, { fileName: string; size: number; mime: string }>;
-    allowFrameScripts: boolean;
-    mermaidTheme: "light" | "dark";
-    highlightCode?: HtmlRenderDeps["highlightCode"];
-    renderMath?: HtmlRenderDeps["renderMath"];
-    renderMermaid?: HtmlRenderDeps["renderMermaid"];
-  },
+  ctx: RenderContext,
 ): Promise<string> {
   const nested = block.children ? `<div class="kn-children">${await renderBlockList(block.children, ir, ctx)}</div>` : "";
 
   switch (block.type) {
     case "heading": {
       const tag = `h${block.level}`;
-      const content = renderInlines(block.content, ctx.assetDataUris);
+      const content = renderInlines(block.content, ctx.assetDataUris, ctx.assetMetaById);
       if (block.isToggleable && nested) {
         return `<details class="kn-toggle" open><summary><${tag}${blockStyleAttrs(block)}>${content}</${tag}></summary>${nested}</details>`;
       }
       return `<${tag}${blockStyleAttrs(block)}>${content}</${tag}>${nested}`;
     }
     case "toggleListItem": {
-      const content = renderInlines(block.content, ctx.assetDataUris);
+      const content = renderInlines(block.content, ctx.assetDataUris, ctx.assetMetaById);
       return `<details class="kn-toggle" open><summary${blockStyleAttrs(block)}>${content}</summary>${nested}</details>`;
     }
     case "quote":
-      return `<blockquote${blockStyleAttrs(block)}>${renderInlines(block.content, ctx.assetDataUris)}${nested}</blockquote>`;
+      return `<blockquote${blockStyleAttrs(block)}>${renderInlines(block.content, ctx.assetDataUris, ctx.assetMetaById)}${nested}</blockquote>`;
     case "divider":
       return `<hr>${nested}`;
     case "codeBlock": {
@@ -260,9 +262,9 @@ async function renderSingleBlock(
       if (block.tooLarge) {
         return `<div class="kn-attachment">HTML block omitted (exceeds size limit)</div>${nested}`;
       }
-      const sandbox = ctx.allowFrameScripts ? "allow-scripts" : "";
-      const srcdoc = buildFrameSrcdoc(block.html, ctx.allowFrameScripts);
-      return `<iframe class="kn-frame" sandbox="${sandbox}" referrerpolicy="no-referrer" style="height:${block.height}px" srcdoc="${escapeHtml(srcdoc)}"></iframe>${nested}`;
+      const rendered = renderExportFrameBlock(block.html, block.height, ctx.allowFrameScripts);
+      if (rendered.hasRunnable) ctx.hasRunnableFrame = true;
+      return `${rendered.html}${nested}`;
     }
     case "table": {
       const headerRows = block.headerRows ?? 0;
@@ -281,7 +283,7 @@ async function renderSingleBlock(
               if (classes.length > 0) attrs.push(`class="${classes.join(" ")}"`);
               if (styles.length > 0) attrs.push(`style="${styles.join(";")}"`);
               const attrStr = attrs.length > 0 ? ` ${attrs.join(" ")}` : "";
-              return `<${tag}${attrStr}>${renderInlines(cell.content, ctx.assetDataUris)}</${tag}>`;
+              return `<${tag}${attrStr}>${renderInlines(cell.content, ctx.assetDataUris, ctx.assetMetaById)}</${tag}>`;
             })
             .join("");
           return `<tr>${cellsHtml}</tr>`;
@@ -299,14 +301,16 @@ async function renderSingleBlock(
       return `<div class="kn-columns">${colsHtml.join("")}</div>${nested}`;
     }
     case "image": {
-      const src = resolveAssetSrc(block.url, block.assetId, ctx.assetDataUris);
+      const resolved = resolveImageSrc(block.url, block.assetId, ctx.assetDataUris);
       const caption = block.caption ? `<figcaption>${escapeHtml(block.caption)}</figcaption>` : "";
-      if (!src) {
-        const label = block.name ?? block.caption ?? "Image";
-        return `<figure class="kn-figure"><div class="kn-attachment">${escapeHtml(label)}</div>${caption}</figure>${nested}`;
+      if (resolved.kind === "omitted") {
+        const meta = block.assetId ? ctx.assetMetaById.get(block.assetId.toLowerCase()) : undefined;
+        const label = meta?.fileName || block.name || block.caption || "Image";
+        const sizeStr = meta ? ` (${formatFileSize(meta.size)})` : "";
+        return `<figure class="kn-figure"><div class="kn-attachment"><strong>${escapeHtml(label)}</strong>${escapeHtml(sizeStr)} — Image not included in exported file</div>${caption}</figure>${nested}`;
       }
       const wStyle = block.previewWidth ? ` style="max-width:${block.previewWidth}px"` : "";
-      return `<figure class="kn-figure"><img src="${escapeHtml(src)}" alt="${escapeHtml(block.caption ?? block.name ?? "")}"${wStyle}>${caption}</figure>${nested}`;
+      return `<figure class="kn-figure"><img src="${escapeHtml(resolved.src)}" alt="${escapeHtml(block.caption ?? block.name ?? "")}"${wStyle}>${caption}</figure>${nested}`;
     }
     case "audio":
     case "video":
@@ -318,7 +322,7 @@ async function renderSingleBlock(
       return `<div class="kn-attachment"><strong>${escapeHtml(name)}</strong>${escapeHtml(sizeStr)}${caption}</div>${nested}`;
     }
     case "paragraph": {
-      const content = renderInlines(block.content, ctx.assetDataUris);
+      const content = renderInlines(block.content, ctx.assetDataUris, ctx.assetMetaById);
       return `<p${blockStyleAttrs(block)}>${content || "&nbsp;"}</p>${nested}`;
     }
     default:
@@ -399,7 +403,12 @@ pre.kn-code code { background: transparent; padding: 0; font-size: 0.875rem; }
 .kn-math math { font-size: 1.15em; }
 .kn-mermaid { margin: 1em 0; overflow-x: auto; text-align: center; }
 .kn-mermaid svg { max-width: 100%; height: auto; }
-.kn-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; margin: 1em 0; background: #fff; }
+.kn-frame-wrap { margin: 1em 0; }
+.kn-frame-bar { display: flex; justify-content: flex-end; margin-bottom: 0.35rem; }
+.kn-frame-btn { font: inherit; font-size: 0.8rem; line-height: 1.2; padding: 0.25rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--fg); cursor: pointer; }
+.kn-frame-btn:hover { opacity: 0.85; }
+.kn-frame-badge { font-size: 0.75rem; color: var(--muted); padding: 0.15rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.kn-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 .kn-table-wrap { margin: 1em 0; overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; vertical-align: top; text-align: left; }
@@ -414,6 +423,7 @@ th { background: var(--surface); font-weight: 600; }
 .kn-figure figcaption, .kn-caption { font-size: 0.875rem; color: var(--muted); margin-top: 0.35rem; }
 .kn-inline-img { max-width: 100%; height: auto; vertical-align: middle; border-radius: 4px; }
 .kn-attachment { margin: 0.75em 0; padding: 0.6rem 0.85rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 0.9rem; }
+.kn-attachment-inline { display: inline-block; padding: 0.1rem 0.4rem; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); font-size: 0.85em; color: var(--muted); }
 .kn-tc-gray { color: #787774; } .kn-tc-brown { color: #9f6b53; } .kn-tc-red { color: #d44c47; } .kn-tc-orange { color: #d9730d; }
 .kn-tc-yellow { color: #cb912f; } .kn-tc-green { color: #448361; } .kn-tc-blue { color: #337ea9; } .kn-tc-purple { color: #9065b0; } .kn-tc-pink { color: #c14c8a; }
 .kn-bg-gray { background-color: #f1f1ef; } .kn-bg-brown { background-color: #f4eeee; } .kn-bg-red { background-color: #fdebec; } .kn-bg-orange { background-color: #fbecdd; }
@@ -425,6 +435,7 @@ th { background: var(--surface); font-weight: 600; }
 @media print {
   body { padding: 0; background: #fff; color: #000; }
   main { max-width: none; }
+  .kn-frame-bar { display: none; }
 }
 `.trim();
 
@@ -433,19 +444,21 @@ export async function renderExportIrToHtml(ir: ExportDocumentIr, deps: HtmlRende
   const assetMetaById = new Map(ir.assets.map((a) => [a.id.toLowerCase(), a]));
   const allowFrameScripts = frameRunAllowed("member", ir.frameScripts);
   const mermaidTheme: "light" | "dark" = deps.theme === "dark" ? "dark" : "light";
-
-  const bodyHtml = await renderBlockList(ir.blocks, ir, {
+  const ctx: RenderContext = {
     assetDataUris: deps.assetDataUris,
     assetMetaById,
     allowFrameScripts,
+    hasRunnableFrame: false,
     mermaidTheme,
     highlightCode: deps.highlightCode ?? tokenizeCode,
     renderMath: deps.renderMath ?? renderMathMathML,
     renderMermaid: deps.renderMermaid ?? renderMermaid,
-  });
+  };
+
+  const bodyHtml = await renderBlockList(ir.blocks, ir, ctx);
 
   const title = ir.title.trim() || "Untitled";
-  return [
+  const lines = [
     "<!doctype html>",
     '<html lang="zh-Hant">',
     "<head>",
@@ -459,10 +472,12 @@ export async function renderExportIrToHtml(ir: ExportDocumentIr, deps: HtmlRende
     `<h1 class="kn-title">${escapeHtml(title)}</h1>`,
     bodyHtml,
     "</main>",
-    "</body>",
-    "</html>",
-    "",
-  ].join("\n");
+  ];
+  if (ctx.hasRunnableFrame) {
+    lines.push(`<script>${EXPORT_FRAME_TOGGLE_SCRIPT}</script>`);
+  }
+  lines.push("</body>", "</html>", "");
+  return lines.join("\n");
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -491,7 +506,7 @@ export async function inlineExportImages(ir: ExportDocumentIr): Promise<Map<stri
       totalBytes += buf.byteLength;
       result.set(asset.id.toLowerCase(), `data:${asset.mime};base64,${bytesToBase64(buf)}`);
     } catch {
-      // Best-effort inline: keep original URL fallback if fetch fails.
+      // Uninlined images fall back to a named placeholder instead of a broken /api/uploads/ link.
     }
   }
   return result;
