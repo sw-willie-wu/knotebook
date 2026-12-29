@@ -29,7 +29,7 @@ import { c, callReply, emptyReply, startFakeUpstream, textReply, writeSse, type 
 type Ev = { event: string; data: Record<string, unknown> };
 type Model = (body: ChatRequestBody, res: http.ServerResponse, step: number) => void;
 
-const WRITING = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+const WRITING = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", editOwnNote: "ask", editSharedNote: "ask", groupsAutomatic: true };
 const KEEP_ALIVE = ": keep-alive\n\n";
 const BLOCKS: Blk[] = [
   { id: "p0", text: "Intro before any heading." },
