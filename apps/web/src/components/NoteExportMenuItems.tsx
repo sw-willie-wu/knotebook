@@ -26,6 +26,7 @@ export interface NoteExportMenuItemsProps {
 const FORMATS: ReadonlyArray<{ format: NoteExportFormat; labelKey: string }> = [
   { format: "markdown", labelKey: "note.export.markdown" },
   { format: "markdown-zip", labelKey: "note.export.markdownZip" },
+  { format: "html", labelKey: "note.export.html" },
 ];
 
 /** Two forms (same criterion as `NoteWidthMenuItems`): nested submenu when wide and hoverable; in-place items when narrow or touch, with Esc collapsing first. */

@@ -5,13 +5,21 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, eq, isNull } from "drizzle-orm";
+import {
+  EXPORT_IR_VERSION,
+  bindExportIrAssets,
+  collectExportIrUploadIds,
+  type ExportAssetMeta,
+  type ExportDocumentIr,
+  type FrameScriptsPolicy,
+} from "@knotebook/shared";
 import type { CollabServer } from "../collab/server.js";
 import type { Db } from "../db/index.js";
-import { notes, uploads } from "../db/schema.js";
+import { notes, siteSettings, uploads } from "../db/schema.js";
 import { sendError } from "../http/errors.js";
 import { sendDocReadError } from "../http/parse-errors.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
-import { readNoteMarkdownForExport } from "../notes/editing/read.js";
+import { readNoteExportIrBlocks, readNoteMarkdownForExport } from "../notes/editing/read.js";
 import type { EditingRuntime } from "../notes/editing/runtime.js";
 import { extractNoteUploadIds, formatExportMarkdown, rewriteMarkdownUploads, type ExportUploadRow } from "../notes/export/markdown.js";
 import { ZipWriter } from "../notes/export/zip.js";
@@ -26,7 +34,7 @@ export const NOTE_EXPORT_ZIP_MAX_BYTES = 256 * 1024 * 1024;
 const EXPORT_IDLE_FALLBACK_MS = 60_000;
 
 const exportQuerySchema = z.object({
-  format: z.enum(["markdown", "markdown-zip"]),
+  format: z.enum(["markdown", "markdown-zip", "ir"]),
 }).strict();
 
 export interface NoteExportRouteDeps {
@@ -38,6 +46,63 @@ export interface NoteExportRouteDeps {
   uploadsDir: string;
   exportMaxZipBytes?: number;
   exportTmpDir?: string;
+}
+
+export async function buildNoteExportIr(
+  deps: Pick<NoteExportRouteDeps, "db" | "collab" | "uploadsDir">,
+  editing: EditingRuntime,
+  noteId: string,
+  title: string,
+  viewerId: string,
+): Promise<{ ir: ExportDocumentIr; diskPaths: Map<string, string> }> {
+  const [blocks, [settingsRow]] = await Promise.all([
+    readNoteExportIrBlocks({ db: deps.db, collab: deps.collab }, editing, noteId, viewerId),
+    deps.db.select({ frameScripts: siteSettings.frameScripts }).from(siteSettings).where(eq(siteSettings.singleton, true)).limit(1),
+  ]);
+  const frameScripts = (settingsRow?.frameScripts as FrameScriptsPolicy | undefined) ?? "off";
+  const referencedIds = new Set(collectExportIrUploadIds(blocks));
+  const assets: ExportAssetMeta[] = [];
+  const diskPaths = new Map<string, string>();
+  const ownedIds = new Set<string>();
+
+  if (referencedIds.size > 0) {
+    const rows = await deps.db
+      .select({ id: uploads.id, mime: uploads.mime, fileName: uploads.fileName })
+      .from(uploads)
+      .where(eq(uploads.noteId, noteId))
+      .orderBy(asc(uploads.createdAt), asc(uploads.id));
+
+    for (const row of rows) {
+      const lowerId = row.id.toLowerCase();
+      if (!referencedIds.has(lowerId)) continue;
+      const filePath = uploadFilePath(deps.uploadsDir, row.id);
+      let fileSize: number;
+      try {
+        const st = await stat(filePath);
+        if (!st.isFile()) continue;
+        fileSize = st.size;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw err;
+      }
+      ownedIds.add(lowerId);
+      diskPaths.set(lowerId, filePath);
+      assets.push({ id: lowerId, mime: row.mime, fileName: row.fileName ?? "", size: fileSize });
+    }
+  }
+
+  bindExportIrAssets(blocks, ownedIds);
+  return {
+    ir: {
+      schema_version: EXPORT_IR_VERSION,
+      title,
+      exportedAt: new Date().toISOString(),
+      frameScripts,
+      blocks,
+      assets,
+    },
+    diskPaths,
+  };
 }
 
 /** Register from notesRoutes so these routes share its encapsulation context. Cookie-only, read-only, no presence or shownLinks side effects. */
@@ -69,6 +134,21 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
 
       if (!deps.limiters.contentRead.consume(userId)) {
         return sendError(reply, 429, "too_many_requests", "Too many reads. Wait a moment and try again.");
+      }
+
+      if (q.data.format === "ir") {
+        let ir: ExportDocumentIr;
+        try {
+          ({ ir } = await buildNoteExportIr({ db: deps.db, collab, uploadsDir: deps.uploadsDir }, editing, id, note.title, userId));
+        } catch (err) {
+          const sent = sendDocReadError(reply, err);
+          if (sent) return sent;
+          throw err;
+        }
+        reply
+          .header("x-content-type-options", "nosniff")
+          .header("cache-control", "no-store");
+        return reply.send(ir);
       }
 
       let bodyMarkdown: string;

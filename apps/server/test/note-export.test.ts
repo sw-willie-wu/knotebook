@@ -251,4 +251,60 @@ describe("GET /api/notes/:id/export", () => {
       await ctx.destroy();
     }
   });
+
+  it("exports structured Export IR v1 JSON with frameScripts policy and only this note's referenced assets", async () => {
+    const ctx = await buildCollabTestApp();
+    try {
+      const owner = await ctx.createUser({ email: "exp-ir@example.com", password: PASSWORD });
+      const cookie = await cookieFor(owner.id);
+      const note = await ctx.createNote(owner.id);
+      const otherNote = await ctx.createNote(owner.id);
+      await ctx.db.update(notes).set({ title: "IR Note" }).where(eq(notes.id, note.id));
+
+      const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+      const [owned] = await ctx.db
+        .insert(uploads)
+        .values({ noteId: note.id, uploaderId: owner.id, chargedToId: owner.id, mime: "image/png", size: pngBytes.length, fileName: "owned.png" })
+        .returning();
+      const [foreign] = await ctx.db
+        .insert(uploads)
+        .values({ noteId: otherNote.id, uploaderId: owner.id, chargedToId: owner.id, mime: "image/png", size: pngBytes.length, fileName: "foreign.png" })
+        .returning();
+      await writeFile(uploadFilePath(ctx.uploadsDir, owned!.id), pngBytes);
+      await writeFile(uploadFilePath(ctx.uploadsDir, foreign!.id), pngBytes);
+
+      await writeMarkdown(
+        ctx.app,
+        note.id,
+        cookie,
+        [
+          "## Section",
+          "<!-- knotebook:knowledge\nwhen: internal\n-->",
+          "",
+          `![owned](/api/uploads/${owned!.id})`,
+          `![foreign](/api/uploads/${foreign!.id})`,
+        ].join("\n"),
+      );
+
+      const res = await ctx.app.inject({
+        method: "GET",
+        url: `/api/notes/${note.id}/export?format=ir`,
+        headers: { cookie },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+      expect(res.headers["cache-control"]).toBe("no-store");
+
+      const ir = res.json();
+      expect(ir.schema_version).toBe(1);
+      expect(ir.title).toBe("IR Note");
+      expect(["off", "members", "everyone"]).toContain(ir.frameScripts);
+      expect(ir.assets).toEqual([
+        { id: owned!.id.toLowerCase(), mime: "image/png", fileName: "owned.png", size: pngBytes.length },
+      ]);
+      expect(JSON.stringify(ir)).not.toContain("internal");
+    } finally {
+      await ctx.destroy();
+    }
+  });
 });

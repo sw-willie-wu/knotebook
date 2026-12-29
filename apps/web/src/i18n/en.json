@@ -124,6 +124,7 @@
       "label": "Export",
       "markdown": "Markdown (plain text)",
       "markdownZip": "Markdown (with attachments)",
+      "html": "HTML (standalone)",
       "failed": "Couldn't export this note."
     },
     "favorite": {

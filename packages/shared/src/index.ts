@@ -61,4 +61,5 @@ export * from "./comments.js";
 export * from "./push.js";
 export * from "./references.js";
 export * from "./extraction.js";
+export * from "./export-ir.js";
 export * from "./account-deletion.js";

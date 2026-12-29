@@ -124,6 +124,7 @@
       "label": "匯出",
       "markdown": "Markdown（純文字）",
       "markdownZip": "Markdown（含附件）",
+      "html": "HTML（離線單檔）",
       "failed": "無法匯出這篇筆記。"
     },
     "favorite": {

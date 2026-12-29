@@ -78,6 +78,7 @@ describe("NoteExportMenuItems", () => {
 
     fireEvent.click(exportTrigger);
     expect(screen.getByRole("menuitem", { name: "Markdown (plain text)" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "HTML (standalone)" })).toBeInTheDocument();
     const zipItem = screen.getByRole("menuitem", { name: "Markdown (with attachments)" });
 
     fireEvent.click(zipItem);

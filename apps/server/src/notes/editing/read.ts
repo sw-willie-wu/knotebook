@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as Y from "yjs";
-import { MAX_LINK_TARGETS, YDOC_FRAGMENT, blocksToNoteMarkdown, extractLinkTargets, wikilinksToLinks, type KnowledgeFieldView, type LastEditedDto, type NoteContentDto, type NoteSectionDto } from "@knotebook/shared";
+import { MAX_LINK_TARGETS, YDOC_FRAGMENT, blocksToNoteMarkdown, extractLinkTargets, wikilinksToLinks, type ExportBlock, type KnowledgeFieldView, type LastEditedDto, type NoteContentDto, type NoteSectionDto } from "@knotebook/shared";
 import type { CollabServer } from "../../collab/server.js";
 import type { Db } from "../../db/index.js";
 import { noteStates, notes, users } from "../../db/schema.js";
@@ -153,6 +153,14 @@ export async function readNoteMarkdownForExport(deps: Pick<ReadDeps, "db" | "col
   if (r === DOC_TOO_COMPLEX) throw new NoteReadTooComplexError();
   if (r.result === "section_not_found" || !("markdown" in r.result)) throw new Error("readNoteMarkdownForExport: unexpected read result");
   return r.result.markdown;
+}
+
+/** Structured Export IR v1 blocks without knowledge metadata and without touching shownLinks or presence. */
+export async function readNoteExportIrBlocks(deps: Pick<ReadDeps, "db" | "collab">, runtime: EditingRuntime, noteId: string, viewerId: string): Promise<ExportBlock[]> {
+  const { state } = await loadNoteState(deps, noteId);
+  const r = await runtime.runDoc(viewerId, { kind: "exportIr", state }, { ask: docAsk(deps.db, viewerId) });
+  if (r === DOC_TOO_COMPLEX) throw new NoteReadTooComplexError();
+  return r;
 }
 
 export async function readNoteOutline(deps: Pick<ReadDeps, "db" | "collab">, runtime: EditingRuntime, noteId: string, owner: string, locate?: string[]) {
