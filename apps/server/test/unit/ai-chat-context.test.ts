@@ -243,6 +243,16 @@ describe("history sent with a follow-up", () => {
       expect(answerOf(turn, lines.length)).toBeUndefined();
     });
 
+    it("the details of the changes stand in the line, and go before the line does", () => {
+      const bare = '[You proposed 1 change to "Plan": 1 waiting]';
+      const full = '[You proposed 1 change to "Plan": 1 waiting. DETAILS]';
+      const turn = withEdits("a".repeat(100), { pending: 1, details: " DETAILS" });
+      expect(answerOf(turn)).toBe(`${"a".repeat(100)}\n\n${full}`);
+      expect(answerOf(turn, 1 + full.length)).toBe(full);
+      expect(answerOf(turn, full.length)).toBe(`${"a".repeat(full.length - 1 - bare.length - 2)}\n\n${bare}`);
+      expect(answerOf(turn, bare.length)).toBeUndefined();
+    });
+
     it("an empty list changes nothing", () => {
       expect(answerOf(withEdits("Text"))).toBe("Text");
     });

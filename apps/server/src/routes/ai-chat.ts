@@ -52,6 +52,7 @@ import { noteEditPlanner, planChatEdits } from "../ai/edits/plan.js";
 import { applySuggestions, type ApplyingEdits } from "../ai/edits/service.js";
 import { EDIT_NOTES_MAX, EDIT_PLACES_MAX, editNotesTool } from "../ai/edits/tool.js";
 import type { NoteSuggestions } from "../ai/edits/types.js";
+import { withEditDetails } from "../ai/edits/told.js";
 import { loadChatEdits } from "../ai/edits/view.js";
 import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
 import { sendError } from "../http/errors.js";
@@ -384,13 +385,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             .where(and(eq(aiMessages.conversationId, conversationId), ne(aiMessages.id, userMessageId)))
             .orderBy(asc(aiMessages.seq));
           const earlierEdits = showsEdits ? await loadChatEdits(deps.db, userId, turns.flatMap(t => (t.role === "assistant" ? [t.id] : [])), deps.applyingEdits) : new Map<string, ChatNoteEditsDto[]>();
-          const history = buildChatHistory(
-            turns.map(({ id, role, text, note }): StoredTurn => {
-              const edits = earlierEdits.get(id)?.map(storedTurnEdits);
-              return { role: role as StoredTurn["role"], text, ...(note !== null ? { note } : {}), ...(edits !== undefined ? { edits } : {}) };
-            }),
-            q.historyChars,
-          );
+          const storedTurns = turns.map(({ id, role, text, note }): StoredTurn => {
+            const edits = earlierEdits.get(id)?.map(storedTurnEdits);
+            return { role: role as StoredTurn["role"], text, ...(note !== null ? { note } : {}), ...(edits !== undefined ? { edits } : {}) };
+          });
 
           // Built per question from the session: never cached across questions or people.
           const ctx = buildMcpToolCtx(app, deps.mcp, deps.publicOrigin, { log: request.log, userId, userHandle: user.handle, tokenId: null, authKind: "session", tokenScope: null });
@@ -403,6 +401,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           // Taken from the same rows as the list the model gets, and fixed until the answer ends.
           const listed = chatScopeOf(refs);
           const scope = limited ? listed : null;
+          const history = buildChatHistory(await withEditDetails(ctx, storedTurns, scope), q.historyChars);
           const kinds = listedKinds(listed, hasExtractor);
           withoutReferences = scope !== null && chatToolNames({ hasExtractor, scope }).length === 0;
           const stringScope = scope === null ? "all" : withoutReferences ? "nothing" : "limited";

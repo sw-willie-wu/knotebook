@@ -790,6 +790,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [One AI chat question ends with one new note or one set of changes.](./known-limitations/ai.md)
 - [A follow-up question about a long note that AI chat wrote sees only its end.](./known-limitations/ai.md)
 - [A long note can run into the limits of a question, and what was written of it is then lost.](./known-limitations/ai.md)
+- [Changing much of a long note in one question can run out of time, and then nothing is suggested.](./known-limitations/ai.md)
 - [The title and location you change on a note draft are not kept until you create the note.](./known-limitations/ai.md)
 - [AI chat can create the same note twice when something fails at the wrong moment.](./known-limitations/ai.md)
 - [Images in a note that AI chat wrote belong to the note they came from.](./known-limitations/ai.md)
