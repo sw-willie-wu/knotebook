@@ -298,7 +298,7 @@ describe("deleting a conversation", () => {
     for (const id of [busy, busy2]) {
       const refused = await s.call(alice, "DELETE", `/api/ai/chat/conversations/${id}`);
       expect(refused.statusCode).toBe(409);
-      expect(refused.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered. Wait for it to finish." });
+      expect(refused.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped." });
     }
     const bob = await seedUser(s.ctx.db);
     const theirs = await s.call(bob, "DELETE", `/api/ai/chat/conversations/${busy}`);
