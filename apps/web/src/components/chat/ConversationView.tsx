@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import type { ChatMessageDto, ChatNoteDto, ChatNoteEditsDto, ChatStatusDto } from "@knotebook/shared";
@@ -26,6 +26,7 @@ import type { ChatRun } from "./store";
 import { useChatStore } from "./use-chat-store";
 import { useConversationScope } from "./use-conversation-scope";
 import { useMarkRead } from "./use-mark-read";
+import { OmittedLine, SummaryDivider } from "./SummaryDivider";
 
 export type ConversationItem =
   | { kind: "message"; message: ChatMessageDto }
@@ -61,6 +62,11 @@ export function conversationItems(messages: readonly ChatMessageDto[], runs: rea
     if (!placed.has(r)) items.push({ kind: "run", run, key: `run:${r}`, question: run.question, stored: run.stored });
   });
   return items;
+}
+
+/** The stored messages an item draws: a run shows its question and its answer as one. */
+function messageIds(item: ConversationItem): (string | null | undefined)[] {
+  return item.kind === "message" ? [item.message.id] : [item.run.userMessageId, item.stored?.id, item.run.end?.messageId];
 }
 
 interface AnswerNoteProps {
@@ -128,6 +134,7 @@ const RunItem = memo(function RunItem({
         withoutReferences={(stored ?? run).withoutReferences}
         streaming={stored === null && run.phase !== "done"}
         linkState={linkState}
+        readCut={stored?.readCut}
         {...answerNote(stored?.note ?? run.note, stored, canSave, { conversationId, linkState })}
         {...answerEdits(stored?.edits ?? run.edits, editsLinkState, run.endedOnScreen ? run.edits : undefined)}
       />
@@ -162,6 +169,7 @@ const StoredAnswer = memo(function StoredAnswer({
         withoutReferences={message.withoutReferences}
         streaming={false}
         linkState={linkState}
+        readCut={message.readCut}
         {...answerNote(message.note, message, canSave, { conversationId, linkState })}
         {...answerEdits(message.edits, editsLinkState)}
       />
@@ -194,6 +202,8 @@ export function ConversationView({ conversationId, placement, status, autoFocus,
   const runs = snapshot.runs[conversationId] ?? NO_RUNS;
   const messages = content.data?.messages ?? NO_MESSAGES;
   const items = useMemo(() => conversationItems(messages, runs), [messages, runs]);
+  const summary = content.data?.summary;
+  const omitted = content.data?.omitted;
   useMarkRead(conversationId, content.isFetching ? null : (messages.at(-1)?.id ?? null));
   const phone = useIsPhone();
   // On a phone a note has no chat panel, so a link only opens the note.
@@ -369,17 +379,33 @@ export function ConversationView({ conversationId, placement, status, autoFocus,
           )}
           {items.length > 0 && (
             <ol className="space-y-6">
-              {items.map((item) =>
-                item.kind === "run" ? (
-                  <RunItem key={item.key} conversationId={conversationId} canSave={canSave} run={item.run} question={item.question} stored={item.stored} linkState={linkState} editsLinkState={editsLinkState} onRecordToggle={onRecordToggle} />
-                ) : item.message.role === "user" ? (
-                  <li key={item.message.id}>
-                    <ChatQuestion text={item.message.text} />
-                  </li>
-                ) : (
-                  <StoredAnswer key={item.message.id} conversationId={conversationId} canSave={canSave} message={item.message} linkState={linkState} editsLinkState={editsLinkState} onRecordToggle={onRecordToggle} />
-                ),
-              )}
+              {items.map((item) => {
+                const ids = messageIds(item);
+                const key = item.kind === "run" ? item.key : item.message.id;
+                return (
+                  <Fragment key={key}>
+                    {item.kind === "run" ? (
+                      <RunItem conversationId={conversationId} canSave={canSave} run={item.run} question={item.question} stored={item.stored} linkState={linkState} editsLinkState={editsLinkState} onRecordToggle={onRecordToggle} />
+                    ) : item.message.role === "user" ? (
+                      <li>
+                        <ChatQuestion text={item.message.text} />
+                      </li>
+                    ) : (
+                      <StoredAnswer conversationId={conversationId} canSave={canSave} message={item.message} linkState={linkState} editsLinkState={editsLinkState} onRecordToggle={onRecordToggle} />
+                    )}
+                    {summary !== undefined && ids.includes(summary.throughMessageId) && (
+                      <li>
+                        <SummaryDivider summary={summary} linkState={linkState} onToggle={onRecordToggle} />
+                      </li>
+                    )}
+                    {omitted !== undefined && ids.includes(omitted.throughMessageId) && (
+                      <li>
+                        <OmittedLine count={omitted.count} />
+                      </li>
+                    )}
+                  </Fragment>
+                );
+              })}
             </ol>
           )}
         </div>

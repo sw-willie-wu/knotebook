@@ -60,6 +60,16 @@ function duration(ms: number, t: TFunction): string {
 const ICON = "mt-[3px] size-3.5 shrink-0 overflow-visible";
 const STROKE = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
+export function ThinkingDots({ className }: { className: string }) {
+  return (
+    <svg data-icon="thinking-dots" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <circle className="kb-chat-dot" cx="4" cy="12" r="2.75" />
+      <circle className="kb-chat-dot" cx="12" cy="12" r="2.75" />
+      <circle className="kb-chat-dot" cx="20" cy="12" r="2.75" />
+    </svg>
+  );
+}
+
 function ProgressIcon({ progress }: { progress: Progress }) {
   switch (progress) {
     case "sending":
@@ -67,13 +77,7 @@ function ProgressIcon({ progress }: { progress: Progress }) {
       return <LoaderCircle className={`${ICON} motion-safe:animate-spin`} />;
     case "thinking":
     case "condensing":
-      return (
-        <svg data-icon="thinking-dots" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={ICON}>
-          <circle className="kb-chat-dot" cx="4" cy="12" r="2.75" />
-          <circle className="kb-chat-dot" cx="12" cy="12" r="2.75" />
-          <circle className="kb-chat-dot" cx="20" cy="12" r="2.75" />
-        </svg>
-      );
+      return <ThinkingDots className={ICON} />;
     case "reading":
       // Adapted from lucide `search` (ISC), as `pencil` below: the moving parts need elements of their own.
       return (
@@ -103,35 +107,46 @@ function ProgressIcon({ progress }: { progress: Progress }) {
   }
 }
 
-/** The line above the question box while its conversation is being answered. It keeps its height when there is nothing to say, so the box and the messages stay where they are. */
-export function RunProgress({ run }: { run: ChatRun | null; condensing?: boolean }) {
+/** Condensing by hand: the times are on the `performance.now()` clock. */
+interface Condensing {
+  startedAt: number;
+  at: number;
+}
+
+/** The line above the question box while its conversation is being answered or condensed. It keeps its height when there is nothing to say, so the box and the messages stay where they are. */
+export function RunProgress({ run, condensing }: { run: ChatRun | null; condensing?: Condensing }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => performance.now());
-  const running = run !== null;
+  const running = run !== null || condensing !== undefined;
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => setNow(performance.now()), TICK_MS);
     return () => clearInterval(timer);
   }, [running]);
-  const shown = useSteady(run === null ? null : progressOf(run, now));
+  const target = run !== null ? progressOf(run, now) : condensing === undefined ? null : now - condensing.at >= SILENT_AFTER_MS ? "silent" : "condensing";
+  const shown = useSteady(target);
   const title = run?.activity?.title;
-  const line = run === null ? null : shown === "creating" && title === undefined ? "preparing" : shown;
+  const line = !running ? null : shown === "creating" && title === undefined ? "preparing" : shown;
+  // Nothing is being answered then, so the warning speaks of condensing.
+  const silent = run === null ? "chat.condense.silent" : "chat.progress.silent";
+  const heardAt = run === null ? condensing?.at : run.activity?.at;
   const creating = line === "creating" && title !== undefined ? sentenceNoteTitle(title, t) : null;
   const state = line === null || line === "silent" || line === "creating" ? "" : t(line === "sending" ? "chat.input.sending" : `chat.progress.${line}`);
   const read = run === null || line === null || WITHOUT_READ.has(line) ? undefined : readsOf(stepRows(run.steps, t)).at(-1)?.display;
-  const elapsed = run === null ? 0 : now - run.startedAt;
+  const startedAt = run === null ? condensing?.startedAt : run.startedAt;
+  const elapsed = startedAt === undefined ? 0 : now - startedAt;
 
   return (
     <div data-testid="run-progress" className="@container mb-2 min-h-5 px-[18px] text-xs leading-5 text-muted-foreground">
       {/* The visible line changes every second, so only these are read out. */}
       <p aria-live="polite" className="sr-only">
-        {run?.phase === "sending" ? t("chat.input.sending") : line === "silent" ? t("chat.progress.silentBrief") : null}
+        {run?.phase === "sending" ? t("chat.input.sending") : line === "silent" ? t(`${silent}Brief`) : null}
       </p>
-      {run !== null && line !== null && (
+      {line !== null && (
         <div className="flex items-start gap-1.5">
           <ProgressIcon progress={line} />
           {line === "silent" ? (
-            <p className="min-w-0 tabular-nums break-words">{t("chat.progress.silent", { time: duration(now - (run.activity?.at ?? now), t) })}</p>
+            <p className="min-w-0 tabular-nums break-words">{t(silent, { time: duration(now - (heardAt ?? now), t) })}</p>
           ) : (
             <p
               title={creating !== null ? plainSentenceWithValue(t, "chat.progress.creating", "title", creating) : read && `${state} · ${stepText(read, t)}`}

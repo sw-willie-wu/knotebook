@@ -221,7 +221,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.end.upstream_error": "呼叫模型服務失敗。",
     "chat.end.save_failed": "回答沒能儲存，重新整理後不會出現。",
     "chat.errors.providerUnavailable": "AI 服務目前無法使用，請洽站台管理員。",
-    "chat.errors.rateLimited": "對話用量暫時到上限，請稍後再問。",
+    "chat.errors.rateLimited": "AI 對話次數暫時到上限，請稍後再試。",
     "chat.panel.empty": "這篇還沒有和你的對話關聯。開一條新對話，這篇會自動加進它的參考資料。",
     "chat.panel.added": "已把〈{{title}}〉加進這條對話的參考資料。",
     "chat.panel.notInReferences": "這篇不在這條對話的參考資料裡。",

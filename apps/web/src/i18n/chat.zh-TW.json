@@ -176,7 +176,7 @@
     },
     "errors": {
       "providerUnavailable": "AI 服務目前無法使用，請洽站台管理員。",
-      "rateLimited": "對話用量暫時到上限，請稍後再問。"
+      "rateLimited": "AI 對話次數暫時到上限，請稍後再試。"
     },
     "panel": {
       "related": "與這篇有關聯的對話",

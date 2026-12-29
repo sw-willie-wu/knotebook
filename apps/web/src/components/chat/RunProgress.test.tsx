@@ -308,3 +308,29 @@ describe("RunProgress", () => {
     expect(line()).toBe("模型服務已 1 分 16 秒沒有回應，太久會自動停止。");
   });
 });
+
+describe("RunProgress: condensing by hand", () => {
+  const WORKING = "Condensing the earlier conversation…";
+  const heard = () => ({ startedAt: performance.now(), at: performance.now() });
+
+  it("shows the dots, then the time, and empties when it is over", () => {
+    const view = render(<RunProgress run={null} condensing={heard()} />);
+    expect(line()).toBe(WORKING);
+    expect(icon()).toHaveAttribute("data-icon", "thinking-dots");
+    pass(6_000);
+    expect(line()).toMatch(/…6\s?s$/u);
+    view.rerender(<RunProgress run={null} />);
+    expect(line()).toBe("");
+  });
+
+  it("warns after 15 seconds without a word from the server, without speaking of an answer", () => {
+    const first = heard();
+    const view = render(<RunProgress run={null} condensing={first} />);
+    pass(16_000);
+    expect(line()).toMatch(/^No response from the model for 16\s?s\. Condensing stops if this goes on\.$/u);
+    expect(live()).toHaveTextContent("The model isn't responding. Condensing stops if this goes on.");
+    view.rerender(<RunProgress run={null} condensing={{ ...first, at: performance.now() }} />);
+    expect(line()).toContain(WORKING);
+    expect(live()).toHaveTextContent("");
+  });
+});

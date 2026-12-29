@@ -189,7 +189,7 @@
     },
     "errors": {
       "providerUnavailable": "The AI service isn't available right now. Ask the site admin.",
-      "rateLimited": "You've reached the chat usage limit for now. Ask again in a little while."
+      "rateLimited": "You've reached the AI chat limit for now. Try again in a little while."
     },
     "panel": {
       "related": "Conversations with this note",
