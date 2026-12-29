@@ -29,6 +29,11 @@
 // the end of the last section; without a new text the text is deleted. A change that isn't accepted is answered with `Not changed: `
 // and the code. A request without tools that has an earlier `<suggestion>` is one to make a change again: the answer is that text
 // followed by ` Second try.`, in 8 parts 250 ms apart.
+// `/usage/v1` and `/nousage/v1` are chat models for 124-ai-chat-usage. Both pass the chat check and answer `E2E usage answer (<tag>).`,
+// with the tag of `E2E-TAG(<tag>)`; `E2E-MEMORY` also says whether a summary of the earlier conversation came with the question. A
+// request to condense gets a summary that says how many messages it was given, or a 500 when they hold `E2E-NOSUMMARY`. `/usage`
+// reports the prompt tokens of `E2E-TOKENS(<n>)`, 4,096 without it, when asked to with `stream_options`, and `/usage/api/ps` says its
+// model runs with 16,384. `/nousage` answers 400 to `stream_options`.
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -66,7 +71,7 @@ function splitIntoChunks(text, n) {
   return chunks;
 }
 
-async function streamCompletions(res, { content, chunkCount, intervalMs }) {
+async function streamCompletions(res, { content, chunkCount, intervalMs, promptTokens }) {
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -83,6 +88,7 @@ async function streamCompletions(res, { content, chunkCount, intervalMs }) {
     res.write(`data: ${JSON.stringify(event)}\n\n`);
   }
 
+  if (promptTokens !== undefined) res.write(`data: ${JSON.stringify({ id, choices: [], usage: { prompt_tokens: promptTokens } })}\n\n`);
   res.write("data: [DONE]\n\n");
   res.end();
 }
@@ -213,6 +219,30 @@ async function chatStep(res, body) {
   return streamCompletions(res, { content: FINAL_CONTENT, chunkCount: 8, intervalMs: 0 });
 }
 
+function usageStep(res, body) {
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const reply = (content, promptTokens) => streamCompletions(res, { content, chunkCount: 4, intervalMs: 0, promptTokens });
+  // Before any keyword: what is to be condensed holds the earlier questions, keywords and all.
+  if (messages[0]?.role === "system" && messages[0].content.startsWith("You condense the earlier part of a conversation")) {
+    const input = messages[1].content;
+    if (input.includes("E2E-NOSUMMARY")) {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "no summary for this conversation" } }));
+      return;
+    }
+    const { earlierSummary, turns } = JSON.parse(input);
+    const earlier = earlierSummary === null ? "" : " It follows an earlier summary.";
+    return reply(`User's requests\n- Keep the answers short.\nKey content\n- Condensed ${turns.length} messages.${earlier}`);
+  }
+  if (Array.isArray(body?.tools) && body.tools.some(t => t?.function?.name === "ping")) return streamToolCall(res, "ping", {});
+  const question = messages.findLast(m => m?.role === "user")?.content ?? "";
+  const tag = /E2E-TAG\(([^)]+)\)/.exec(question)?.[1] ?? "untagged";
+  const sent = messages.some(m => m?.role === "user" && m.content.startsWith("Summary of the earlier part of this conversation"));
+  const memory = question.includes("E2E-MEMORY") ? ` ${sent ? "The summary was sent." : "No summary was sent."}` : "";
+  const tokens = Number(/E2E-TOKENS\((\d+)\)/.exec(question)?.[1] ?? 4096);
+  return reply(`E2E usage answer (${tag}).${memory}`, body?.stream_options?.include_usage ? tokens : undefined);
+}
+
 async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -255,6 +285,23 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "POST" && req.url === "/chat/chat/completions") {
       return await chatStep(res, parseJson(await readBody(req)));
+    }
+    if (req.method === "POST" && req.url === "/usage/v1/chat/completions") {
+      return await usageStep(res, parseJson(await readBody(req)));
+    }
+    if (req.method === "POST" && req.url === "/nousage/v1/chat/completions") {
+      const body = parseJson(await readBody(req));
+      if (body?.stream_options !== undefined) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "unknown field: stream_options" } }));
+        return;
+      }
+      return await usageStep(res, body);
+    }
+    if (req.method === "GET" && req.url === "/usage/api/ps") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ models: [{ name: "e2e-usage-model", model: "e2e-usage-model", context_length: 16384 }] }));
+      return;
     }
     if (req.method === "POST" && req.url === "/notools/chat/completions") {
       const body = parseJson(await readBody(req));
