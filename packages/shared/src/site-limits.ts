@@ -45,6 +45,7 @@ export const SITE_LIMITS = {
   rateTransferExport: { type: "int", unit: "count", default: 10, min: 1, max: 1_000_000, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
   rateTransferWrite: { type: "int", unit: "count", default: 30, min: 3, max: 1_000_000, category: "rateLimits", windowMs: 60_000, input: { unit: "count", step: 1 } },
   rateAiChat: { type: "int", unit: "count", default: 120, min: 32, max: 1_000_000, category: "rateLimits", windowMs: 600_000, input: { unit: "count", step: 1 } },
+  rateAiChatAutoNotes: { type: "int", unit: "count", default: 20, min: 1, max: 1_000_000, category: "rateLimits", windowMs: 3_600_000, input: { unit: "count", step: 1 } },
   exportConcurrency: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
   exportMaxNotes: { type: "int", unit: "count", default: 3_000, min: 100, max: 100_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },
   exportPerUser: { type: "int", unit: "count", default: 1, min: 1, max: 1_000, category: "bulkTransfer", input: { unit: "count", step: 1 } },

@@ -126,7 +126,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.page.notFound": "找不到這條對話",
     "chat.page.off": "這個站台沒有開啟 AI 對話",
     "chat.page.referencesToggle": "參考資料（{{count}}）",
-    "chat.page.empty": "問我任何你讀得到的筆記，或先在參考資料加入要我整理的筆記。回答附出處連結；我不會修改任何筆記。",
+    "chat.page.empty": "問我任何你讀得到的筆記，或先在參考資料加入要我整理的筆記。回答附出處連結；你要求時我可以寫成新筆記，不會修改現有的筆記。",
     "chat.input.stop": "停止",
     "chat.progress.waiting": "等待模型回應…",
     "chat.progress.thinking": "思考中…",
@@ -206,7 +206,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.scope.useAll": "改查所有筆記",
     "chat.scope.home": "新對話只查它的參考資料。",
     "chat.answer.withoutReferences": "提問時沒有可讀的參考資料，所以沒有讀任何筆記或檔案；這是依模型本身的知識回答的。",
-    "chat.page.emptyReferencesOnly": "問我這條對話參考資料裡的筆記與檔案。回答附出處連結；我不會修改任何筆記。",
+    "chat.page.emptyReferencesOnly": "問我這條對話參考資料裡的筆記與檔案。回答附出處連結；你要求時我可以寫成新筆記，不會修改現有的筆記。",
     "chat.page.cornerToggle": "面板按鈕",
     "chat.step.failed.out_of_scope": "不在這條對話參考資料裡的筆記或檔案",
   };
@@ -215,7 +215,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.input.atLimit": "{{titles}} are still being answered. Wait for one to finish, or stop one there.",
     "chat.input.titleInList": "‹{{title}}›",
     "chat.page.empty":
-      "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I don't change any note.",
+      "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I can write a new note when you ask, and I don't change existing ones.",
     "chat.unavailable.title": "Chat isn't available right now",
     "chat.unavailable.button": "{{label}} (chat isn't available right now)",
     "chat.unavailable.withReason": "Chat isn't available right now. {{reason}}",
@@ -249,12 +249,154 @@ describe("chat copy written in the design, word for word", () => {
     "chat.answer.withoutReferences":
       "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.",
     "chat.page.emptyReferencesOnly":
-      "Ask about the notes and files in this conversation's references. Answers link to their sources; I don't change any note.",
+      "Ask about the notes and files in this conversation's references. Answers link to their sources; I can write a new note when you ask, and I don't change existing ones.",
     "chat.page.cornerToggle": "Panel buttons",
     "chat.step.failed.out_of_scope": "A note or file that isn't in this conversation's references",
   };
   for (const [key, text] of Object.entries(ZH)) it(`zh ${key}`, () => expect(get(chatZhTW, key)).toBe(text));
   for (const [key, text] of Object.entries(EN)) it(`en ${key}`, () => expect(get(chatEn, key)).toBe(text));
+});
+
+describe("writing notes copy, word for word", () => {
+  const ZH: Record<string, string> = {
+    "chat.write.label": "寫筆記的方式：{{mode}}",
+    "chat.write.menuTitle": "這條對話怎麼寫筆記",
+    "chat.write.ask": "詢問",
+    "chat.write.askHint": "先給你看，你按了才寫",
+    "chat.write.auto": "自動",
+    "chat.write.autoHint": "直接寫；問題有提到群組名才寫進群組，第一次寫進某個群組時會先問",
+    "chat.write.autoHintSiteOff": "直接寫；群組筆記還是先問",
+    "chat.write.custom": "自訂",
+    "chat.write.customHint": "照「設定 → 對話」裡你選的",
+    "chat.write.siteOff": "這個站台沒有開放自動寫入群組筆記。",
+    "chat.write.openSettings": "到設定改「自訂」的內容",
+    "chat.write.failed": "無法變更寫筆記的方式，請再試一次。",
+    "chat.progress.drafting": "撰寫筆記中…",
+    "chat.progress.preparing": "準備筆記中…",
+    "chat.progress.creating": "正在建立筆記〈{{title}}〉…",
+    "chat.note.draft": "筆記草稿",
+    "chat.note.notYet": "還沒建立",
+    "chat.note.title": "標題",
+    "chat.note.place": "位置",
+    "chat.note.mine": "我的筆記",
+    "chat.note.groupPlace": "{{name}}（群組）",
+    "chat.note.groupWarning_other": "建立後，群組的 {{count}} 位成員馬上看得到。",
+    "chat.note.groupSees_other": "{{count}} 位成員看得到",
+    "chat.note.showAll": "看全文",
+    "chat.note.sources": "整理自 {{titles}}",
+    "chat.note.sourcesElsewhere_other": "有 {{count}} 篇不在這個群組，不會寫在筆記裡。",
+    "chat.note.leftOut_other": "有 {{count}} 個外部圖片或影音沒有放進來。",
+    "chat.note.create": "建立筆記",
+    "chat.note.drop": "取消",
+    "chat.note.created": "已建立〈{{title}}〉",
+    "chat.note.automatic": "自動建立",
+    "chat.note.open": "開啟",
+    "chat.note.trash": "移到垃圾桶",
+    "chat.note.undoTrash": "復原",
+    "chat.note.trashed": "〈{{title}}〉在垃圾桶裡",
+    "chat.note.gone": "這篇筆記現在打不開。",
+    "chat.note.dropped": "草稿沒有建立。",
+    "chat.note.again": "再看一次",
+    "chat.note.busy": "伺服器忙碌中，請稍後再試。",
+    "chat.note.error.folder_not_found": "那個資料夾已不存在，請選其他位置。",
+    "chat.note.error.group_not_found": "那個群組已不存在，請選其他位置。",
+    "chat.note.error.forbidden": "你不能在那裡建立筆記，請選其他位置。",
+    "chat.note.error.too_many_requests": "短時間內建立太多筆記，請一分鐘後再試。",
+    "chat.note.error.failed": "無法建立筆記，請再試一次。",
+    "chat.note.reason.group_unknown": "看不出是哪個群組：沒有群組叫這個名字，或不只一個。請選位置。",
+    "chat.note.reason.group_no_create": "你在那個群組的角色不能建立筆記，請選其他位置。",
+    "chat.note.reason.site_off": "這個站台寫入群組筆記前一律先詢問。",
+    "chat.note.reason.group_not_named": "你的問題裡沒有提到這個群組的名字，所以先給你看。",
+    "chat.note.reason.group_first": "要放進這個群組嗎？這是第一次由 AI 對話寫進這裡，所以先問你。按下「建立筆記」之後，自動模式就會直接寫進這個群組。",
+    "chat.note.reason.limit": "這個小時自動建立的筆記已到上限，所以先給你看。",
+    "chat.note.reason.failed": "自動建立沒有成功，可以在這裡再試一次。",
+    "chat.save.button": "存成筆記",
+    "chat.save.saved": "已存成筆記",
+    "chat.save.format": "這則回答有筆記放不下的格式，請改用複製。",
+  };
+  const EN: Record<string, string> = {
+    "chat.write.label": "Writing notes: {{mode}}",
+    "chat.write.menuTitle": "How this conversation writes notes",
+    "chat.write.ask": "Ask",
+    "chat.write.askHint": "You see it first; it's written when you say so",
+    "chat.write.auto": "Automatic",
+    "chat.write.autoHint": "Writes at once; in a group only when your question names it. The first time in a group it asks.",
+    "chat.write.autoHintSiteOff": "Writes at once; group notes still ask first",
+    "chat.write.custom": "Custom",
+    "chat.write.customHint": "As you chose in Settings → Chat",
+    "chat.write.siteOff": "This site doesn't allow writing group notes automatically.",
+    "chat.write.openSettings": "Change what Custom does in Settings",
+    "chat.write.failed": "Couldn't change how notes are written. Try again.",
+    "chat.progress.drafting": "Writing the note…",
+    "chat.progress.preparing": "Preparing the note…",
+    "chat.progress.creating": "Creating ‹{{title}}›…",
+    "chat.note.draft": "Note draft",
+    "chat.note.notYet": "Not created yet",
+    "chat.note.title": "Title",
+    "chat.note.place": "Location",
+    "chat.note.mine": "My notes",
+    "chat.note.groupPlace": "{{name}} (group)",
+    "chat.note.groupWarning_one": "The group's {{count}} member can see it as soon as it's created.",
+    "chat.note.groupWarning_other": "The group's {{count}} members can see it as soon as it's created.",
+    "chat.note.groupSees_one": "{{count}} member can see it",
+    "chat.note.groupSees_other": "{{count}} members can see it",
+    "chat.note.showAll": "Show all",
+    "chat.note.sources": "Made from {{titles}}",
+    "chat.note.sourcesElsewhere_one": "{{count}} note from outside this group won't be named in the note.",
+    "chat.note.sourcesElsewhere_other": "{{count}} notes from outside this group won't be named in the note.",
+    "chat.note.leftOut_one": "{{count}} outside image or media file was left out.",
+    "chat.note.leftOut_other": "{{count}} outside images or media files were left out.",
+    "chat.note.create": "Create note",
+    "chat.note.drop": "Cancel",
+    "chat.note.created": "Created ‹{{title}}›",
+    "chat.note.automatic": "Created automatically",
+    "chat.note.open": "Open",
+    "chat.note.trash": "Move to trash",
+    "chat.note.undoTrash": "Undo",
+    "chat.note.trashed": "‹{{title}}› is in the trash",
+    "chat.note.gone": "This note can't be opened now.",
+    "chat.note.dropped": "The draft wasn't created.",
+    "chat.note.again": "Look again",
+    "chat.note.busy": "The server is busy. Try again in a moment.",
+    "chat.note.error.folder_not_found": "That folder doesn't exist any more. Choose another location.",
+    "chat.note.error.group_not_found": "That group doesn't exist any more. Choose another location.",
+    "chat.note.error.forbidden": "You can't create notes there. Choose another location.",
+    "chat.note.error.too_many_requests": "Too many notes in a short time. Try again in a minute.",
+    "chat.note.error.failed": "The note couldn't be created. Try again.",
+    "chat.note.reason.group_unknown":
+      "Couldn't tell which group you mean: none of your groups, or more than one, has that name. Choose a location.",
+    "chat.note.reason.group_no_create": "Your role in that group can't create notes. Choose another location.",
+    "chat.note.reason.site_off": "This site always asks before writing a group note.",
+    "chat.note.reason.group_not_named": "Your question didn't name this group, so nothing was created yet.",
+    "chat.note.reason.group_first":
+      "Is this the right group? It's the first note AI chat would put here, so you are asked first. Once you create it, automatic mode writes to this group directly.",
+    "chat.note.reason.limit": "Chat has reached the number of notes it may create on its own this hour.",
+    "chat.note.reason.failed": "The note couldn't be created automatically. You can try again here.",
+    "chat.save.button": "Save as a note",
+    "chat.save.saved": "Saved as a note",
+    "chat.save.format": "This answer has something a note can't hold. Copy it instead.",
+  };
+  for (const [key, text] of Object.entries(ZH)) it(`zh ${key}`, () => expect(get(chatZhTW, key)).toBe(text));
+  for (const [key, text] of Object.entries(EN)) it(`en ${key}`, () => expect(get(chatEn, key)).toBe(text));
+
+  it("the member counts and the sources slot resolve with their counts and slots in both locales", () => {
+    expect(i18n.t("chat.note.groupWarning", { count: 1, lng: "en" })).toBe("The group's 1 member can see it as soon as it's created.");
+    expect(i18n.t("chat.note.groupWarning", { count: 3, lng: "en" })).toBe("The group's 3 members can see it as soon as it's created.");
+    expect(i18n.t("chat.note.groupWarning", { count: 1, lng: "zh-TW" })).toBe("建立後，群組的 1 位成員馬上看得到。");
+    expect(i18n.t("chat.note.leftOut", { count: 1, lng: "en" })).toBe("1 outside image or media file was left out.");
+    expect(i18n.t("chat.note.leftOut", { count: 2, lng: "zh-TW" })).toBe("有 2 個外部圖片或影音沒有放進來。");
+    expect(i18n.t("chat.note.sources", { titles: "‹A›, ‹B›", lng: "zh-TW" })).toBe("整理自 ‹A›, ‹B›");
+  });
+
+  it("the sentences that name a title or a group have exactly their slot", () => {
+    for (const bundle of [chatEn, chatZhTW]) {
+      expect(String(get(bundle, "chat.note.created")).match(/{{\w+}}/g)).toEqual(["{{title}}"]);
+      expect(String(get(bundle, "chat.note.trashed")).match(/{{\w+}}/g)).toEqual(["{{title}}"]);
+      expect(String(get(bundle, "chat.progress.creating")).match(/{{\w+}}/g)).toEqual(["{{title}}"]);
+      expect(String(get(bundle, "chat.note.groupPlace")).match(/{{\w+}}/g)).toEqual(["{{name}}"]);
+      expect(String(get(bundle, "chat.write.label")).match(/{{\w+}}/g)).toEqual(["{{mode}}"]);
+    }
+  });
 });
 
 describe("home and composer copy, word for word", () => {

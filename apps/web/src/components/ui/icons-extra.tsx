@@ -426,3 +426,33 @@ export function ArrowLeftRight(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+/** Adapted from lucide `hand` (ISC). */
+export function Hand(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="hand" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
+      <path d="M18 11V6a2 2 0 0 0-4 0" />
+      <path d="M14 10V4a2 2 0 0 0-4 0v2" />
+      <path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
+      <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+    </svg>
+  );
+}
+
+/** Adapted from lucide `zap` (ISC). */
+export function Zap(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="zap" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
+      <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+    </svg>
+  );
+}
+
+/** Adapted from lucide `sliders-horizontal` (ISC). */
+export function Sliders(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="sliders" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
+      <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4" />
+    </svg>
+  );
+}

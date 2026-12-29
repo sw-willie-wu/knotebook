@@ -39,6 +39,10 @@ interface ChatAnswerProps {
   withoutReferences?: boolean;
   streaming: boolean;
   steps?: ReactNode;
+  /** The note the answer proposed or made. It names what was read, so the list below the answer is left out. */
+  card?: ReactNode;
+  /** Buttons after Copy. */
+  actions?: ReactNode;
   /** Navigation state for the answer's links to other notes. */
   linkState?: OpenChatState;
 }
@@ -47,7 +51,7 @@ interface ChatAnswerProps {
  * A link to the note being viewed goes through the wikilink same-note path: navigating to `/notes/<id>` would leave the
  * note's canonical URL and remount the editor and the panel beside it.
  */
-function useNoteLinks(linkState: OpenChatState | undefined) {
+export function useNoteLinks(linkState: OpenChatState | undefined) {
   const { open, link } = useNoteNavigation();
   const activate = useWikilinkActivate();
   const { currentNoteId } = useContext(BlockAnchorContext);
@@ -68,7 +72,7 @@ function useNoteLinks(linkState: OpenChatState | undefined) {
     },
     [activate, currentNoteTarget, linkState, open],
   );
-  const onSourceClick = useCallback(
+  const onNoteClick = useCallback(
     (event: MouseEvent<HTMLAnchorElement>, href: string) => {
       if (!isPlainLeftClick(event)) return;
       const target = currentNoteTarget(href);
@@ -78,7 +82,7 @@ function useNoteLinks(linkState: OpenChatState | undefined) {
     },
     [activate, currentNoteTarget],
   );
-  return { onNavigate: linkState === undefined && currentNoteId === null ? undefined : openLink, onSourceClick, link };
+  return { onNavigate: linkState === undefined && currentNoteId === null ? undefined : openLink, openLink, onNoteClick, link };
 }
 
 function sourceTitle(title: string, t: TFunction): string {
@@ -88,7 +92,65 @@ function sourceTitle(title: string, t: TFunction): string {
 
 const NO_TITLES: ReadonlyMap<string, string> = new Map();
 
-export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, linkState }: ChatAnswerProps) {
+/** For links that are only an address. A shared map while there are no sources keeps the blocks' memo working: an answer that streams passes a new empty list on every delta. */
+export function useNoteTitles(sources: ChatMessageDto["sources"]): ReadonlyMap<string, string> {
+  const { t } = useTranslation();
+  return useMemo(() => (sources.length === 0 ? NO_TITLES : new Map(sources.map((s) => [s.noteId.toLowerCase(), sourceTitle(s.title, t)]))), [sources, t]);
+}
+
+export function NoteSourceLink({
+  source,
+  linkState,
+  onFollow,
+}: {
+  source: ChatMessageDto["sources"][number];
+  linkState: OpenChatState | undefined;
+  /** A plain click is about to open the note in this tab. */
+  onFollow?: () => void;
+}) {
+  const { t } = useTranslation();
+  const { onNoteClick, link } = useNoteLinks(linkState);
+  const href = wikilinkHref(source.noteId, "");
+  const noteLink = link({ href, noteId: source.noteId, state: linkState });
+  return (
+    <Link
+      to={noteLink.to}
+      state={noteLink.state}
+      onClick={(e) => {
+        if (isPlainLeftClick(e)) onFollow?.();
+        onNoteClick(e, href);
+        if (!e.defaultPrevented) noteLink.onClick(e);
+      }}
+      className="underline underline-offset-2"
+    >
+      <bdi>{sourceTitle(source.title, t)}</bdi>
+    </Link>
+  );
+}
+
+interface AnswerTextProps {
+  text: string;
+  streaming?: boolean;
+  onNavigate?: (href: string) => void;
+  noteTitles?: ReadonlyMap<string, string>;
+}
+
+/** Text a model wrote, as the safe subset of Markdown: links to notes are the only elements in it that lead anywhere. */
+export function AnswerText({ text, streaming = false, onNavigate, noteTitles }: AnswerTextProps) {
+  const tree = useAnswerTree(text, streaming);
+  if (tree === null) return <ChatText text={text} className={ANSWER_TEXT} onNavigate={onNavigate} noteTitles={noteTitles} />;
+  return (
+    <div className={ANSWER_TEXT}>
+      <ChatMarkdown tree={tree} onNavigate={onNavigate} noteTitles={noteTitles} />
+    </div>
+  );
+}
+
+// Only see-through, never removed: it keeps its place, and the keyboard and screen readers reach it at any time.
+export const ANSWER_BUTTON_REVEAL =
+  "opacity-0 transition-opacity group-hover/answer:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100";
+
+export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, card, actions, linkState }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState<false | "toast" | "quiet">(false);
   useEffect(() => {
@@ -96,14 +158,9 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
     const timer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
     return () => clearTimeout(timer);
   }, [copied]);
-  const { onNavigate, onSourceClick, link } = useNoteLinks(linkState);
+  const { onNavigate } = useNoteLinks(linkState);
   const hasText = text.trim() !== "";
-  const tree = useAnswerTree(text, streaming);
-  // While an answer streams, the caller passes a new empty list on every delta: a shared empty map keeps the blocks' memo working.
-  const noteTitles = useMemo(
-    () => (sources.length === 0 ? NO_TITLES : new Map(sources.map((s) => [s.noteId.toLowerCase(), sourceTitle(s.title, t)]))),
-    [sources, t],
-  );
+  const noteTitles = useNoteTitles(sources);
   const sentence = status !== null && status !== "complete" ? endSentence(code, text, t) : null;
   const statusWord = status === "stopped" ? t("chat.answer.stopped") : status === "error" && sentence === null ? t("chat.answer.error") : null;
 
@@ -123,14 +180,7 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
       {steps}
       {hasText && <p className="sr-only">{t("chat.answer.start")}</p>}
       {hasText && withoutReferences === true && <p className="text-xs text-muted-foreground">{t("chat.answer.withoutReferences")}</p>}
-      {text !== "" &&
-        (tree === null ? (
-          <ChatText text={text} className={ANSWER_TEXT} onNavigate={onNavigate} noteTitles={noteTitles} />
-        ) : (
-          <div className={ANSWER_TEXT}>
-            <ChatMarkdown tree={tree} onNavigate={onNavigate} noteTitles={noteTitles} />
-          </div>
-        ))}
+      {text !== "" && <AnswerText text={text} streaming={streaming} onNavigate={onNavigate} noteTitles={noteTitles} />}
       {(statusWord !== null || sentence !== null) && (
         <p className="text-sm text-muted-foreground">
           {statusWord !== null && <span className="font-medium">{statusWord}</span>}
@@ -138,6 +188,8 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
           {sentence}
         </p>
       )}
+      {/* Above the buttons, which take up a row even while they are see-through. */}
+      {card}
       {/* Always there, so that a copy without a toast is read out too. */}
       {!streaming && hasText && (
         <p aria-live="polite" className="sr-only">
@@ -145,42 +197,26 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
         </p>
       )}
       {!streaming && hasText && (
-        <RowIconButton
-          label={t(copied ? "chat.copy.done" : "chat.copy.button")}
-          icon={copied ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}
-          // Only see-through, never removed: it keeps its place, and the keyboard and screen readers reach it at any time.
-          className={cn(
-            "-ml-2 flex transition-opacity focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100",
-            copied !== false ? "opacity-100" : "opacity-0 group-hover/answer:opacity-100",
-            HEADER_ICON_HIT,
-          )}
-          onClick={() => void copy()}
-        />
+        <div className="-ml-2 flex gap-1 pointer-coarse:gap-2">
+          <RowIconButton
+            label={t(copied ? "chat.copy.done" : "chat.copy.button")}
+            icon={copied ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}
+            className={cn("flex", ANSWER_BUTTON_REVEAL, copied !== false && "opacity-100", HEADER_ICON_HIT)}
+            onClick={() => void copy()}
+          />
+          {actions}
+        </div>
       )}
-      {(sources.length > 0 || unavailableSources > 0) && (
+      {card === undefined && (sources.length > 0 || unavailableSources > 0) && (
         <div className="text-xs text-muted-foreground">
           <p>{t("chat.answer.read")}</p>
           {sources.length > 0 && (
             <ul className="mt-1 space-y-0.5">
-              {sources.map((source, i) => {
-                const href = wikilinkHref(source.noteId, "");
-                const noteLink = link({ href, noteId: source.noteId, state: linkState });
-                return (
-                  <li key={`${source.noteId}:${i}`}>
-                    <Link
-                      to={noteLink.to}
-                      state={noteLink.state}
-                      onClick={(e) => {
-                        onSourceClick(e, href);
-                        if (!e.defaultPrevented) noteLink.onClick(e);
-                      }}
-                      className="underline underline-offset-2"
-                    >
-                      <bdi>{sourceTitle(source.title, t)}</bdi>
-                    </Link>
-                  </li>
-                );
-              })}
+              {sources.map((source, i) => (
+                <li key={`${source.noteId}:${i}`}>
+                  <NoteSourceLink source={source} linkState={linkState} />
+                </li>
+              ))}
             </ul>
           )}
           {unavailableSources > 0 && <p className="mt-1">{t("chat.answer.unavailableSources", { count: unavailableSources })}</p>}

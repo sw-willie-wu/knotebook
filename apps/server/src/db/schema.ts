@@ -1,7 +1,7 @@
 import { pgTable, uuid, text, timestamp, date, boolean, integer, bigint, smallint, jsonb, customType, primaryKey, unique, uniqueIndex, index, check, foreignKey } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { NoteWidth, TagColor } from "@knotebook/shared";
+import type { ChatNoteDto, ChatNoteReason, ChatWriteChoice, ChatWriteMode, NoteWidth, TagColor } from "@knotebook/shared";
 import type { EncryptedApiKey } from "../ai/crypto.js";
 import type { EncryptedSecret } from "../lib/sealed-secret.js";
 import type { BulkRange } from "../auth/transfer-token.js";
@@ -62,7 +62,14 @@ export const users = pgTable("users", {
   pushAgentNotifications: boolean("push_agent_notifications").notNull().default(false),
   // Only the starting value of a new conversation; conversations that exist keep their own ai_conversations.references_only.
   chatReferencesOnly: boolean("chat_references_only").notNull().default(false),
+  // The starting value too, for ai_conversations.write_mode; the two choices below count only in a conversation whose mode is `custom`.
+  chatWriteMode: text("chat_write_mode").$type<ChatWriteMode>().notNull().default("ask"),
+  chatNewOwnNote: text("chat_new_own_note").$type<ChatWriteChoice>().notNull().default("auto"),
+  chatNewGroupNote: text("chat_new_group_note").$type<ChatWriteChoice>().notNull().default("ask"),
 }, t => [
+  check("users_chat_write_mode_chk", sql`${t.chatWriteMode} in ('ask','auto','custom')`),
+  check("users_chat_new_own_note_chk", sql`${t.chatNewOwnNote} in ('ask','auto')`),
+  check("users_chat_new_group_note_chk", sql`${t.chatNewGroupNote} in ('ask','auto')`),
   uniqueIndex("users_oidc_idx").on(t.oidcIssuer, t.oidcSub),
   // Deliberately not unique: OIDC's `oidc_conflict` detection relies on case-variant duplicates being possible
   // (docs/known-limitations.md); a unique index would turn that into a write error. migrate.test.ts pins this.
@@ -261,6 +268,7 @@ export const siteSettings = pgTable(
     aiChatEnabled: boolean("ai_chat_enabled").notNull().default(false),
     // NULL = keep conversations forever.
     aiChatRetentionDays: integer("ai_chat_retention_days").default(90),
+    aiChatAutoGroupWrites: boolean("ai_chat_auto_group_writes").notNull().default(true),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   t => [
@@ -931,10 +939,12 @@ export const aiConversations = pgTable("ai_conversations", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   unread: boolean("unread").notNull().default(false),
   referencesOnly: boolean("references_only").notNull().default(false),
+  writeMode: text("write_mode").$type<ChatWriteMode>().notNull().default("ask"),
 }, t => [
   index("ai_conversations_user_updated_idx").on(t.userId, t.updatedAt.desc()),
   index("ai_conversations_updated_idx").on(t.updatedAt),
   check("ai_conversations_title_chk", sql`${t.title} is null or char_length(${t.title}) between 1 and 200`),
+  check("ai_conversations_write_mode_chk", sql`${t.writeMode} in ('ask','auto','custom')`),
 ]);
 
 export const aiMessages = pgTable("ai_messages", {
@@ -959,6 +969,31 @@ export const aiMessages = pgTable("ai_messages", {
   check("ai_messages_sources_chk", sql`cardinality(${t.sourceNoteIds}) <= 120`),
   // CASE, because AND doesn't promise its order and jsonb_array_length fails on anything but an array.
   check("ai_messages_read_record_chk", sql`${t.readRecord} is null or (${t.role} = 'assistant' and case when jsonb_typeof(${t.readRecord}->'rows') = 'array' then jsonb_array_length(${t.readRecord}->'rows') <= 220 and char_length(${t.readRecord}::text) <= 100000 else false end)`),
+]);
+
+export const aiChatNotes = pgTable("ai_chat_notes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  messageId: uuid("message_id").notNull().references(() => aiMessages.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  markdown: text("markdown").notNull(),
+  groupId: uuid("group_id").references(() => groups.id, { onDelete: "set null" }),
+  sourceNoteIds: uuid("source_note_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  leftOut: integer("left_out").notNull().default(0),
+  state: text("state").$type<ChatNoteDto["state"]>().notNull().default("draft"),
+  automatic: boolean("automatic").notNull().default(false),
+  reason: text("reason").$type<ChatNoteReason>(),
+  /** Null with state `created`: the note was deleted for good. */
+  noteId: uuid("note_id").references(() => notes.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("ai_chat_notes_message_idx").on(t.messageId),
+  // For the two SET NULLs: without these, deleting a note or a group scans the table.
+  index("ai_chat_notes_note_idx").on(t.noteId),
+  index("ai_chat_notes_group_idx").on(t.groupId),
+  check("ai_chat_notes_title_chk", sql`char_length(${t.title}) between 1 and 200`),
+  check("ai_chat_notes_markdown_chk", sql`char_length(${t.markdown}) <= 40000`),
+  check("ai_chat_notes_sources_chk", sql`cardinality(${t.sourceNoteIds}) <= 120`),
+  check("ai_chat_notes_state_chk", sql`${t.state} in ('draft','created','dropped')`),
 ]);
 
 export const aiConversationReferences = pgTable("ai_conversation_references", {

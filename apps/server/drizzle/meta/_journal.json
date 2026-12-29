@@ -519,6 +519,13 @@
       "when": 1798465304530,
       "tag": "0073_chat-read-record",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798477254921,
+      "tag": "0074_chat-notes",
+      "breakpoints": true
     }
   ]
 }

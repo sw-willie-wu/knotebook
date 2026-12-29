@@ -42,8 +42,8 @@
       "off": "這個站台沒有開啟 AI 對話",
       "referencesToggle": "參考資料（{{count}}）",
       "referencesToggleLoading": "參考資料",
-      "empty": "問我任何你讀得到的筆記，或先在參考資料加入要我整理的筆記。回答附出處連結；我不會修改任何筆記。",
-      "emptyReferencesOnly": "問我這條對話參考資料裡的筆記與檔案。回答附出處連結；我不會修改任何筆記。",
+      "empty": "問我任何你讀得到的筆記，或先在參考資料加入要我整理的筆記。回答附出處連結；你要求時我可以寫成新筆記，不會修改現有的筆記。",
+      "emptyReferencesOnly": "問我這條對話參考資料裡的筆記與檔案。回答附出處連結；你要求時我可以寫成新筆記，不會修改現有的筆記。",
       "cornerToggle": "面板按鈕",
       "examples": [
         "把這條對話參考資料裡的筆記整理成重點。",
@@ -83,7 +83,10 @@
       "silent": "模型服務已 {{time}}沒有回應，太久會自動停止。",
       "silentBrief": "模型服務沒有回應，太久會自動停止。",
       "seconds": "{{seconds}} 秒",
-      "minutes": "{{minutes}} 分 {{seconds}} 秒"
+      "minutes": "{{minutes}} 分 {{seconds}} 秒",
+      "drafting": "撰寫筆記中…",
+      "preparing": "準備筆記中…",
+      "creating": "正在建立筆記〈{{title}}〉…"
     },
     "unavailable": {
       "title": "目前無法使用對話",
@@ -187,6 +190,67 @@
     },
     "sheet": {
       "back": "返回"
+    },
+    "write": {
+      "label": "寫筆記的方式：{{mode}}",
+      "menuTitle": "這條對話怎麼寫筆記",
+      "ask": "詢問",
+      "askHint": "先給你看，你按了才寫",
+      "auto": "自動",
+      "autoHint": "直接寫；問題有提到群組名才寫進群組，第一次寫進某個群組時會先問",
+      "autoHintSiteOff": "直接寫；群組筆記還是先問",
+      "custom": "自訂",
+      "customHint": "照「設定 → 對話」裡你選的",
+      "siteOff": "這個站台沒有開放自動寫入群組筆記。",
+      "openSettings": "到設定改「自訂」的內容",
+      "failed": "無法變更寫筆記的方式，請再試一次。"
+    },
+    "note": {
+      "draft": "筆記草稿",
+      "notYet": "還沒建立",
+      "title": "標題",
+      "place": "位置",
+      "mine": "我的筆記",
+      "groupPlace": "{{name}}（群組）",
+      "groupWarning_other": "建立後，群組的 {{count}} 位成員馬上看得到。",
+      "groupSees_other": "{{count}} 位成員看得到",
+      "showAll": "看全文",
+      "sources": "整理自 {{titles}}",
+      "sourcesElsewhere_other": "有 {{count}} 篇不在這個群組，不會寫在筆記裡。",
+      "leftOut_other": "有 {{count}} 個外部圖片或影音沒有放進來。",
+      "create": "建立筆記",
+      "drop": "取消",
+      "created": "已建立〈{{title}}〉",
+      "automatic": "自動建立",
+      "open": "開啟",
+      "trash": "移到垃圾桶",
+      "undoTrash": "復原",
+      "trashed": "〈{{title}}〉在垃圾桶裡",
+      "gone": "這篇筆記現在打不開。",
+      "dropped": "草稿沒有建立。",
+      "again": "再看一次",
+      "busy": "伺服器忙碌中，請稍後再試。",
+      "error": {
+        "folder_not_found": "那個資料夾已不存在，請選其他位置。",
+        "group_not_found": "那個群組已不存在，請選其他位置。",
+        "forbidden": "你不能在那裡建立筆記，請選其他位置。",
+        "too_many_requests": "短時間內建立太多筆記，請一分鐘後再試。",
+        "failed": "無法建立筆記，請再試一次。"
+      },
+      "reason": {
+        "group_unknown": "看不出是哪個群組：沒有群組叫這個名字，或不只一個。請選位置。",
+        "group_no_create": "你在那個群組的角色不能建立筆記，請選其他位置。",
+        "site_off": "這個站台寫入群組筆記前一律先詢問。",
+        "group_not_named": "你的問題裡沒有提到這個群組的名字，所以先給你看。",
+        "group_first": "要放進這個群組嗎？這是第一次由 AI 對話寫進這裡，所以先問你。按下「建立筆記」之後，自動模式就會直接寫進這個群組。",
+        "limit": "這個小時自動建立的筆記已到上限，所以先給你看。",
+        "failed": "自動建立沒有成功，可以在這裡再試一次。"
+      }
+    },
+    "save": {
+      "button": "存成筆記",
+      "saved": "已存成筆記",
+      "format": "這則回答有筆記放不下的格式，請改用複製。"
     }
   }
 }

@@ -16,6 +16,7 @@ import { resolveFolderAccess } from "../../folders/queries.js";
 import { newNoteFolderConsistent } from "../../folders/space.js";
 import { insertNoteWithAutoSlug } from "../../notes/create.js";
 import { loadCreateTarget } from "../../notes/create-target.js";
+import type { NewNoteVia } from "../../notes/editing/write-service.js";
 import { roleFromGroupFlags } from "../../notes/service.js";
 import type { SlugScope } from "../../notes/slug.js";
 import { GROUP_ID, MD, TITLE } from "../../notes/schemas.js";
@@ -107,7 +108,7 @@ const NO_CONTENT_SUPPORT_MESSAGE =
   "This deployment cannot create a note with content. Call create_note again without `content`.";
 const CREATE_FAILED_MESSAGE = "The note could not be created and nothing was stored. Try again.";
 
-export async function createNote(args: CreateNoteArgs, ctx: McpToolCtx): Promise<CallToolResult> {
+export async function createNote(args: CreateNoteArgs, ctx: McpToolCtx, via?: NewNoteVia): Promise<CallToolResult> {
   // Charged even without `content`, as REST's preHandler does.
   const denied = requireWriteScope(ctx);
   if (denied !== null) return denied;
@@ -162,6 +163,7 @@ export async function createNote(args: CreateNoteArgs, ctx: McpToolCtx): Promise
         content: args.content,
         scope: target.scope,
         folderId,
+        ...(via !== undefined ? { via } : {}),
       });
     } catch (err) {
       return mapCreateInsertFailure(err);

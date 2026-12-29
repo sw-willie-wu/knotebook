@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
+import type { ChatConversationDto, ChatEndCode, ChatMessageDto, ChatMessageStatus, ChatNoteDto, ChatStatusDto, ChatToolDisplay, NoteReferenceDto } from "@knotebook/shared";
 import type { ReferencesOwner } from "@/components/references/owner";
 import { setContentWidth } from "@/components/note-width";
 import { conversationColumn } from "@/components/ui/article-column";
@@ -1304,5 +1304,83 @@ describe("ConversationView's + menu", () => {
     expect(signals[0]!.aborted).toBe(true);
     await act(async () => undefined);
     expect(signals).toHaveLength(1);
+  });
+});
+
+describe("an answer's note", () => {
+  const DRAFT: ChatNoteDto = {
+    id: "77777777-7777-4777-8777-777777777777",
+    state: "draft",
+    title: "Last week",
+    markdown: "The draft's text.",
+    group: null,
+    leftOut: 0,
+    sources: [{ noteId: NOTE, title: "Monday", groupId: null }],
+    unavailableSources: 0,
+  };
+  const WRITING: ChatStatusDto["writing"] = { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true };
+  const saveButton = () => screen.queryByRole("button", { name: "Save as a note" });
+  const answered = (o: Partial<ChatMessageDto> = {}) =>
+    conversation([message(UMID, "user", "Q"), { ...message(AMID, "assistant", "An answer."), sources: [{ noteId: NOTE, title: "Monday" }], ...o }]);
+
+  it("a stored one is a card, which has the sources: no list of notes read, no button to save the answer", async () => {
+    server = answered({ note: DRAFT });
+    setup({ status: { writing: WRITING } });
+    expect(await screen.findByText("Note draft")).toBeInTheDocument();
+    expect(screen.getByText("An answer.")).toBeInTheDocument();
+    expect(screen.queryByText("Read for this answer")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Monday" })).toHaveLength(1);
+    expect(saveButton()).toBeNull();
+  });
+
+  it("an answer that is only a note still has its card", async () => {
+    server = answered({ text: "", note: DRAFT });
+    setup();
+    expect(await screen.findByText("Note draft")).toBeInTheDocument();
+  });
+
+  it("shows with the end of the answer, before the conversation is read again, and keeps what was typed when it is", async () => {
+    const { emit, call, rereadContent } = setup({ status: { writing: WRITING } });
+    await ask("Write it up");
+    await emit(conversationEvent(), delta(0, "Here it is."));
+    expect(screen.queryByText("Note draft")).not.toBeInTheDocument();
+    hold = new Promise(() => {});
+    await emit({ type: "end", data: { status: "complete", messageId: AMID, note: DRAFT } });
+    await act(async () => call().finish());
+    expect(screen.getByText("Note draft")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Week 52" } });
+    hold = null;
+    server = conversation([message(UMID, "user", "Write it up"), { ...message(AMID, "assistant", "Here it is."), note: { ...DRAFT, leftOut: 1 } }]);
+    await rereadContent();
+    expect(await screen.findByText("1 outside image or media file was left out.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveValue("Week 52");
+  });
+
+  it.each<[string, Partial<ChatMessageDto>, ChatStatusDto["writing"], boolean]>([
+    ["a complete answer", {}, WRITING, true],
+    ["a stopped answer", { status: "stopped" }, WRITING, true],
+    ["an answer that ended in an error", { status: "error", code: "upstream_error" }, WRITING, false],
+    ["an answer without text", { text: " " }, WRITING, false],
+    ["a server that can't save notes", {}, undefined, false],
+  ])("saving as a note: %s", async (_name, answer, writing, offered) => {
+    server = answered(answer);
+    setup({ status: { writing } });
+    expect(await screen.findByText("Read for this answer")).toBeInTheDocument();
+    expect(saveButton() !== null).toBe(offered);
+  });
+
+  it("an answer that isn't stored yet can't be saved", async () => {
+    const { emit, call, rereadContent } = setup({ status: { writing: WRITING } });
+    await ask("Q");
+    await emit(conversationEvent(), delta(0, "An answer."));
+    hold = new Promise(() => {});
+    await emit(endEvent("complete"));
+    await act(async () => call().finish());
+    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    expect(saveButton()).toBeNull();
+    hold = null;
+    server = answered();
+    await rereadContent();
+    await waitFor(() => expect(saveButton()).not.toBeNull());
   });
 });

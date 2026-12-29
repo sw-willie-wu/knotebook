@@ -226,6 +226,41 @@ describe("HomeAsk: references only as the default", () => {
   });
 });
 
+describe("HomeAsk: how the new conversation writes notes", () => {
+  const WRITING: ChatStatusDto = { ...ALL_BY_DEFAULT, writing: { mode: "ask", newOwnNote: "auto", newGroupNote: "ask", groupsAutomatic: true } };
+  const mode = () => screen.getByRole("button", { name: /^Writing notes/ });
+
+  it("the mode button is the last before Send, opens its menu downwards, and its choice goes with the question", async () => {
+    renderHome(WRITING);
+    expect(within(pill()).getAllByRole("button")).toEqual([plus(), screen.getByRole("button", { name: /^Looking in/ }), mode(), send()]);
+    fireEvent.change(field(), { target: { value: "Q" } });
+    pressTrigger(mode());
+    expect(await screen.findByRole("menu")).toHaveAttribute("data-side", "bottom");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Automatic" }));
+    expect(mode()).toHaveAccessibleName("Writing notes: Automatic");
+    fireEvent.click(send());
+    await waitFor(() => expect(posts("/api/ai/chat/questions")).toHaveLength(1));
+    expect(posts(CONVERSATIONS).map((c) => c.body)).toEqual([{ references_only: false, write_mode: "auto" }]);
+    expect(posts("/api/ai/chat/questions")[0]!.body).toMatchObject({ write_mode: "auto" });
+  });
+
+  it("a start from + passes it on, and the button is disabled while + is", async () => {
+    const uploads = deferredUploads();
+    server.maxUploadBytes = 1_000_000;
+    renderHome({ ...WRITING, writing: { ...WRITING.writing!, mode: "custom" } });
+    choose([new File(["x"], "a.pdf", { type: "application/pdf" })]);
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(mode()).toBeDisabled();
+    await act(async () => uploads[0]!.resolve());
+    await waitFor(() => expect(posts(CONVERSATIONS).map((c) => c.body)).toEqual([{ references_only: false, write_mode: "custom" }]));
+  });
+
+  it("no button when the server can't write notes", () => {
+    renderHome();
+    expect(screen.queryByRole("button", { name: /^Writing notes/ })).toBeNull();
+  });
+});
+
 describe("HomeAsk: uploading a file from +", () => {
   it("while the file is sent it is a chip in the pill with its progress, the box says what happens next, and nothing else can start", async () => {
     const pending = deferredUploads();

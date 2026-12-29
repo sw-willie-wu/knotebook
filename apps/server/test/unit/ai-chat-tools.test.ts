@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SITE_LIMITS, parseSiteNoteHref } from "@knotebook/shared";
 import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
-import { buildChatStrings, CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
+import { buildChatStrings, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
 import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
 import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
 import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
@@ -100,6 +100,23 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(rec.system.split("\n")).toContain(READING);
     const href = /for example \[[^\]]*\]\((\/notes\/[^)]+)\)/.exec(SOURCES)![1]!;
     expect(parseSiteNoteHref(href, "https://example.test")).toEqual({ path: { kind: "ref", ref: "5b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c90" }, anchorBlockId: "41fafadb6d" });
+  });
+
+  it("with create_note offered two lines differ, and its closing message says what to do before the usual one", () => {
+    for (const scope of ["all", "limited"] as const) {
+      const a = buildChatStrings({ hasExtractor: true, scope }).system.split("\n");
+      const b = buildChatStrings({ hasExtractor: true, scope, createNote: true }).system.split("\n");
+      expect(b).toHaveLength(a.length);
+      expect(b.filter((line, i) => line !== a[i])).toEqual([
+        "You answer the user inside a notes site. You can read with the tools you are given, and write a new note with create_note when the user asks for one. You can't change, move or delete anything, so never say you did or that you can.",
+        "When the user asks for a note, use create_note instead of writing the note in your answer. When they ask to rewrite part of a note, output only the new text in Markdown; the user copies it.",
+      ]);
+      expect(a.filter((line, i) => line !== b[i]).map(l => l.slice(0, 33))).toEqual(["You answer the user inside a note", "Content meant to become a note (\""]);
+    }
+    expect(CLOSING_WITH_NOTE_TOOL).toBe(
+      "No more notes or files can be read for this question. If the user asked for a note, call create_note now with what you have, and say in the sentences before the call what you did not read. Otherwise answer now. " +
+        CLOSING_MESSAGE.slice("No more tools can be called for this question. ".length),
+    );
   });
 
   it("without an extractor only the can't-read line differs", () => {

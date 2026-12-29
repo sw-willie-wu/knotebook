@@ -46,8 +46,8 @@
       "off": "AI chat isn't turned on for this site.",
       "referencesToggle": "References ({{count}})",
       "referencesToggleLoading": "References",
-      "empty": "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I don't change any note.",
-      "emptyReferencesOnly": "Ask about the notes and files in this conversation's references. Answers link to their sources; I don't change any note.",
+      "empty": "Ask about any note you can read, or first add the notes you want organised to References. Answers link to their sources; I can write a new note when you ask, and I don't change existing ones.",
+      "emptyReferencesOnly": "Ask about the notes and files in this conversation's references. Answers link to their sources; I can write a new note when you ask, and I don't change existing ones.",
       "cornerToggle": "Panel buttons",
       "examples": [
         "Summarise the notes in this conversation's references.",
@@ -87,7 +87,10 @@
       "silent": "No response from the model for {{time}}. The answer stops if this goes on.",
       "silentBrief": "The model isn't responding. The answer stops if this goes on.",
       "seconds": "{{seconds}} s",
-      "minutes": "{{minutes}} min {{seconds}} s"
+      "minutes": "{{minutes}} min {{seconds}} s",
+      "drafting": "Writing the note…",
+      "preparing": "Preparing the note…",
+      "creating": "Creating ‹{{title}}›…"
     },
     "unavailable": {
       "title": "Chat isn't available right now",
@@ -200,6 +203,71 @@
     },
     "sheet": {
       "back": "Back"
+    },
+    "write": {
+      "label": "Writing notes: {{mode}}",
+      "menuTitle": "How this conversation writes notes",
+      "ask": "Ask",
+      "askHint": "You see it first; it's written when you say so",
+      "auto": "Automatic",
+      "autoHint": "Writes at once; in a group only when your question names it. The first time in a group it asks.",
+      "autoHintSiteOff": "Writes at once; group notes still ask first",
+      "custom": "Custom",
+      "customHint": "As you chose in Settings → Chat",
+      "siteOff": "This site doesn't allow writing group notes automatically.",
+      "openSettings": "Change what Custom does in Settings",
+      "failed": "Couldn't change how notes are written. Try again."
+    },
+    "note": {
+      "draft": "Note draft",
+      "notYet": "Not created yet",
+      "title": "Title",
+      "place": "Location",
+      "mine": "My notes",
+      "groupPlace": "{{name}} (group)",
+      "groupWarning_one": "The group's {{count}} member can see it as soon as it's created.",
+      "groupWarning_other": "The group's {{count}} members can see it as soon as it's created.",
+      "groupSees_one": "{{count}} member can see it",
+      "groupSees_other": "{{count}} members can see it",
+      "showAll": "Show all",
+      "sources": "Made from {{titles}}",
+      "sourcesElsewhere_one": "{{count}} note from outside this group won't be named in the note.",
+      "sourcesElsewhere_other": "{{count}} notes from outside this group won't be named in the note.",
+      "leftOut_one": "{{count}} outside image or media file was left out.",
+      "leftOut_other": "{{count}} outside images or media files were left out.",
+      "create": "Create note",
+      "drop": "Cancel",
+      "created": "Created ‹{{title}}›",
+      "automatic": "Created automatically",
+      "open": "Open",
+      "trash": "Move to trash",
+      "undoTrash": "Undo",
+      "trashed": "‹{{title}}› is in the trash",
+      "gone": "This note can't be opened now.",
+      "dropped": "The draft wasn't created.",
+      "again": "Look again",
+      "busy": "The server is busy. Try again in a moment.",
+      "error": {
+        "folder_not_found": "That folder doesn't exist any more. Choose another location.",
+        "group_not_found": "That group doesn't exist any more. Choose another location.",
+        "forbidden": "You can't create notes there. Choose another location.",
+        "too_many_requests": "Too many notes in a short time. Try again in a minute.",
+        "failed": "The note couldn't be created. Try again."
+      },
+      "reason": {
+        "group_unknown": "Couldn't tell which group you mean: none of your groups, or more than one, has that name. Choose a location.",
+        "group_no_create": "Your role in that group can't create notes. Choose another location.",
+        "site_off": "This site always asks before writing a group note.",
+        "group_not_named": "Your question didn't name this group, so nothing was created yet.",
+        "group_first": "Is this the right group? It's the first note AI chat would put here, so you are asked first. Once you create it, automatic mode writes to this group directly.",
+        "limit": "Chat has reached the number of notes it may create on its own this hour.",
+        "failed": "The note couldn't be created automatically. You can try again here."
+      }
+    },
+    "save": {
+      "button": "Save as a note",
+      "saved": "Saved as a note",
+      "format": "This answer has something a note can't hold. Copy it instead."
     }
   }
 }

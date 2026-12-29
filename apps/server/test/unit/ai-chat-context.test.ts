@@ -135,6 +135,59 @@ describe("history sent with a follow-up", () => {
     expect(out.some(m => m.content === "")).toBe(false);
   });
 
+  describe("an answer with a note", () => {
+    const ID = "0b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c91";
+    const withNote = (text: string, markdown: string, o: Partial<NonNullable<StoredTurn["note"]>> = {}): StoredTurn => ({ role: "assistant", text, note: { title: "Plan", markdown, state: "draft", noteId: null, ...o } });
+    const line = (state: string) => `(The text above is the note "Plan" that you wrote with create_note. ${state})`;
+    const DRAFT = line("The user has not created it yet.");
+    const DRAFT_CUT = line("The user has not created it yet. Only its end is shown above; say so if you rewrite it.");
+    const answerOf = (turn: StoredTurn, chars = 12_000) => buildChatHistory([u("q"), turn], chars)[1]?.content;
+
+    it.each([
+      ["draft", null, "The user has not created it yet."],
+      ["dropped", null, "The user decided not to keep it."],
+      ["created", ID, `It was created: /notes/${ID}. The user may have changed it since.`],
+      ["created", null, "It was created and has since been deleted."],
+    ] as const)("sends the answer, the note's text, and its title and state (%s, %s)", (state, noteId, sentence) => {
+      expect(answerOf(withNote("Covers May.", "## May\n\nText", { state, noteId }))).toBe(`Covers May.\n\n## May\n\nText\n\n${line(sentence)}`);
+    });
+
+    it("is sent also when the answer itself is empty", () => {
+      expect(answerOf(withNote("", "## May"))).toBe(`## May\n\n${DRAFT}`);
+    });
+
+    it("trimmed: a cut in the answer's own text changes nothing else; one in the note's text is said", () => {
+      const markdown = `${"x".repeat(500)}${"y".repeat(500)}`;
+      const whole = `${markdown}\n\n${DRAFT}`;
+      const turn = withNote("a".repeat(100), markdown);
+      expect(answerOf(turn, 1 + 102 + whole.length)).toBe(`${"a".repeat(100)}\n\n${whole}`);
+      expect(answerOf(turn, 1 + 52 + whole.length)).toBe(`${"a".repeat(50)}\n\n${whole}`);
+      expect(answerOf(turn, 1 + whole.length)).toBe(whole);
+      const cut = answerOf(turn, whole.length)!;
+      expect(cut.endsWith(`yyy\n\n${DRAFT_CUT}`)).toBe(true);
+      expect(cut).toHaveLength(whole.length - 1);
+      expect(answerOf(turn, 1 + 202 + DRAFT_CUT.length)).toBe(`${"y".repeat(200)}\n\n${DRAFT_CUT}`);
+    });
+
+    it("the line is never cut itself: with room for nothing else it is sent alone, with less the answer is left out", () => {
+      const turn = withNote("", "y".repeat(500));
+      expect(answerOf(turn, 1 + DRAFT_CUT.length)).toBe(DRAFT_CUT);
+      expect(answerOf(turn, DRAFT_CUT.length)).toBeUndefined();
+    });
+
+    it("the note's kept end never starts with half a surrogate pair", () => {
+      const out = answerOf(withNote("", `${"x".repeat(200)}\u{1F600}yyy`), 1 + DRAFT_CUT.length + 2 + 4)!;
+      expect(out).toBe(`yyy\n\n${DRAFT_CUT}`);
+    });
+
+    it("counts with its note when older pairs are fitted", () => {
+      const turns = [u("u1"), withNote("a1", "n".repeat(1_000)), u("u2"), a("a2")];
+      const size = 2 + `a1\n\n${"n".repeat(1_000)}\n\n${DRAFT}`.length + 4;
+      expect(buildChatHistory(turns, size)).toHaveLength(4);
+      expect(buildChatHistory(turns, size - 1)).toHaveLength(2);
+    });
+  });
+
   it("a newest question without an answer is still sent", () => {
     expect(buildChatHistory([u("u1"), a("a1"), u("u2")], 12_000)).toEqual([{ role: "user", content: "u1" }, { role: "assistant", content: "a1" }, { role: "user", content: "u2" }]);
   });

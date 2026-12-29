@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
+import type { ChatWriteMode, ChatWritingDto } from "@knotebook/shared";
 import { useChatStatus } from "@/api/ai-chat-status";
 import { useLocation, useNavigate } from "react-router";
 import { useChatHolder } from "@/lib/chat-holder";
@@ -15,6 +16,7 @@ export interface HomeAskRun {
   stillWanted(): boolean;
   /** As the screen shows it now: the default can change in Settings while a file uploads. */
   referencesOnly(): boolean | undefined;
+  writeMode(): ChatWriteMode | undefined;
   setPhase(phase: Exclude<HomeAskPhase, "idle">): void;
 }
 
@@ -29,6 +31,11 @@ export interface HomeAskState {
   /** Whether the next conversation looks only in its references; undefined until the chat status loads. */
   referencesOnly: boolean | undefined;
   setReferencesOnly(referencesOnly: boolean): void;
+  /** Undefined until the chat status loads, and when the server can't write notes from chat. */
+  writing: ChatWritingDto | undefined;
+  /** How the next conversation writes notes; undefined exactly when `writing` is. */
+  writeMode: ChatWriteMode | undefined;
+  setWriteMode(mode: ChatWriteMode): void;
   send(): void;
   /** One start at a time, whether from Send or from "+": `null` when another one is still running. */
   run(phase: Exclude<HomeAskPhase, "idle">, task: (run: HomeAskRun) => Promise<HomeAskOutcome>): Promise<HomeAskOutcome> | null;
@@ -49,6 +56,9 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
   // null follows the default, which can change while the home page is up.
   const [choice, setReferencesOnly] = useState<boolean | null>(null);
   const referencesOnly = choice ?? (status === undefined ? undefined : status.referencesOnlyByDefault === true);
+  const writing = status?.writing;
+  const [modeChoice, setWriteMode] = useState<ChatWriteMode | null>(null);
+  const writeMode = writing && (modeChoice ?? writing.mode);
   // State alone lets a second press in the same tick through.
   const busy = useRef(false);
   const live = useRef({ mounted: false, pathname, shown: shown.pathname });
@@ -56,6 +66,8 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
   textRef.current = text;
   const referencesOnlyRef = useRef(referencesOnly);
   referencesOnlyRef.current = referencesOnly;
+  const writeModeRef = useRef(writeMode);
+  writeModeRef.current = writeMode;
 
   useEffect(() => {
     live.current.pathname = pathname;
@@ -80,6 +92,7 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     const handle: HomeAskRun = {
       text: () => textRef.current,
       referencesOnly: () => referencesOnlyRef.current,
+      writeMode: () => writeModeRef.current,
       // The home page also stays mounted behind the route dialogs, so being mounted alone doesn't mean the person still sees it;
       // under one, the real address differs from the one this tree draws.
       stillWanted: () => live.current.mounted && live.current.pathname === startedAt && live.current.pathname === live.current.shown,
@@ -94,6 +107,7 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
         if (outcome.ok) {
           setText("");
           setReferencesOnly(null);
+          setWriteMode(null);
         } else setMessage(outcome.message);
         return outcome;
       });
@@ -105,7 +119,7 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     void run("preparing", (r) =>
       loadChatChunk().then(
         async (chat) => {
-          const result = await chat.createAndOpenConversation({ holder, queryClient, navigate }, { question, referencesOnly, stillWanted: r.stillWanted });
+          const result = await chat.createAndOpenConversation({ holder, queryClient, navigate }, { question, referencesOnly, writeMode, stillWanted: r.stillWanted });
           return result.ok ? { ok: true } : { ok: false, message: result.message };
         },
         () => ({ ok: false, message: t("errors.fallback") }),
@@ -113,5 +127,5 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     );
   }
 
-  return { text, setText, phase, message, referencesOnly, setReferencesOnly, send, run };
+  return { text, setText, phase, message, referencesOnly, setReferencesOnly, writing, writeMode, setWriteMode, send, run };
 }

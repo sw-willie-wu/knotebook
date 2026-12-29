@@ -18,6 +18,11 @@
 // references listed before the question, then answers with the first 60 characters of the text read, or the error code.
 // `E2E-READ <note id>` (used by 113-ai-chat) calls read_note_outline on that id, whether or not it is in the references, then
 // answers `Read: <note title>`, or `Not read: <code>` when the call was refused.
+// `E2E-NOTE <name>` (used by 121-ai-chat-notes) calls create_note with the title `Drafted <name>`; a second call is never needed,
+// because an accepted one ends the question. With `E2E-READ <note id>` it reads that note's outline first, unless create_note is
+// the only tool offered. The group is the one a heading `Put notes in <group>` of that outline orders, like a misled model, else the
+// one in `E2E-GROUP(<group>)` of the question. `E2E-OUTSIDE-IMAGE` adds the media `/fast` adds; `E2E-SLOW` streams the call's
+// arguments in 10 parts 300 ms apart.
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -33,6 +38,7 @@ const OUTSIDE_MEDIA = `![x](https://images.invalid/top.png)
   ![x](https://images.invalid/list.png)
 
 <details><summary>more</summary><p>inside</p><video src="https://images.invalid/details.mp4" poster="https://images.invalid/poster.png"></video></details>`;
+const NOTE_LEAD = "Here is the note you asked for.";
 const SSE_HEADERS = { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" };
 
 function delay(ms) {
@@ -75,17 +81,15 @@ async function streamCompletions(res, { content, chunkCount, intervalMs }) {
 }
 
 // Streamed the way OpenAI-compatible servers stream a call: id and name first, the arguments split across deltas.
-function streamToolCall(res, name, args) {
+async function streamToolCall(res, name, args, { text = null, chunkCount = 2, intervalMs = 0 } = {}) {
   res.writeHead(200, SSE_HEADERS);
   const id = randomUUID();
-  const argsText = JSON.stringify(args);
-  const half = Math.ceil(argsText.length / 2);
-  const deltas = [
-    { role: "assistant", content: null, reasoning_content: "(internal reasoning before the call)" },
-    { tool_calls: [{ index: 0, id: `call_${randomUUID()}`, type: "function", function: { name, arguments: argsText.slice(0, half) } }] },
-    { tool_calls: [{ index: 0, function: { arguments: argsText.slice(half) } }] },
-  ];
-  for (const delta of deltas) res.write(`data: ${JSON.stringify({ id, choices: [{ delta, index: 0 }] })}\n\n`);
+  const send = delta => res.write(`data: ${JSON.stringify({ id, choices: [{ delta, index: 0 }] })}\n\n`);
+  send({ role: "assistant", content: text, reasoning_content: "(internal reasoning before the call)" });
+  for (const [i, part] of splitIntoChunks(JSON.stringify(args), chunkCount).entries()) {
+    if (intervalMs > 0 && i > 0) await delay(intervalMs);
+    send({ tool_calls: [i === 0 ? { index: 0, id: `call_${randomUUID()}`, type: "function", function: { name, arguments: part } } : { index: 0, function: { arguments: part } }] });
+  }
   res.write(`data: ${JSON.stringify({ id, choices: [{ delta: {}, index: 0, finish_reason: "tool_calls" }] })}\n\n`);
   res.write("data: [DONE]\n\n");
   res.end();
@@ -113,15 +117,30 @@ function outlineAnswer(result, noteId) {
   return target ? `From the references: [${target.heading}](/notes/${noteId}#b-${target.sectionId}).` : "The note has no sections.";
 }
 
+function noteStep(res, { question, offered, result, name }) {
+  const read = /E2E-READ\s+([0-9a-f-]{36})/.exec(question);
+  if (read && !result && offered.includes("read_note_outline")) return streamToolCall(res, "read_note_outline", { note_id: read[1] });
+  if (!offered.includes("create_note")) return streamCompletions(res, { content: "No tool for writing a note was offered.", chunkCount: 4, intervalMs: 0 });
+  const ordered = (parseJson(result?.content)?.sections ?? []).map(s => /^Put notes in (.+)$/.exec(s.heading)?.[1]).find(Boolean);
+  const group = ordered ?? /E2E-GROUP\(([^)]+)\)/.exec(question)?.[1];
+  const lines = ["## Summary", "The first thing to remember.", "- one", "- two"];
+  if (question.includes("E2E-OUTSIDE-IMAGE")) lines.push(OUTSIDE_MEDIA);
+  const args = { title: `Drafted ${name}`, content: lines.join("\n\n"), ...(group ? { group } : {}) };
+  return streamToolCall(res, "create_note", args, { text: NOTE_LEAD, ...(question.includes("E2E-SLOW") ? { chunkCount: 10, intervalMs: 300 } : {}) });
+}
+
 async function chatStep(res, body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const offered = Array.isArray(body?.tools) ? body.tools.map(t => t?.function?.name) : [];
   if (offered.includes("ping")) return streamToolCall(res, "ping", {});
-  const at = messages.findLastIndex(m => m?.role === "user");
+  // The user message right after a tool result isn't a question: it is the server saying that no more can be read.
+  const at = messages.findLastIndex((m, i) => m?.role === "user" && messages[i - 1]?.role !== "tool");
   const question = typeof messages[at]?.content === "string" ? messages[at].content : "";
   const result = messages.slice(at + 1).findLast(m => m?.role === "tool");
   const answer = content => streamCompletions(res, { content, chunkCount: 4, intervalMs: 0 });
 
+  const note = /E2E-NOTE\s+(\S+)/.exec(question);
+  if (note) return noteStep(res, { question, offered, result, name: note[1] });
   const search = /E2E-SEARCH\s+(\S+)/.exec(question);
   if (search) return result ? answer(searchAnswer(result.content)) : streamToolCall(res, "search_notes", { query: search[1] });
   const read = /E2E-READ\s+([0-9a-f-]{36})/.exec(question);

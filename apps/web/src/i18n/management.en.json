@@ -428,6 +428,10 @@
           "label": "AI chat",
           "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer. It can't be lower than the steps per question."
         },
+        "rateAiChatAutoNotes": {
+          "label": "Notes chat creates on its own",
+          "description": "How many notes AI chat may create for one person without asking first. Raising it lets chat create more on its own, and also more unwanted notes if text it reads misleads it. Lowering it makes people see a draft sooner; no request fails, and they can still create the note themselves."
+        },
         "exportConcurrency": {
           "label": "Simultaneous packings",
           "description": "How many bulk downloads are packed at the same time. Other downloads wait their turn on the server. Keep it at or below the number of CPU cores."
@@ -1140,12 +1144,14 @@
       "chat": {
         "title": "AI chat",
         "enabled": "Turn on AI chat",
-        "dataFlow": "When chat is on, the AI provider receives the questions people ask, their earlier questions and answers in the same conversation, and the text that chat reads to answer: parts of any note the person asking can read — including notes others shared with them and group notes — search excerpts, the titles, file names and link addresses in the conversation's references, and the extracted text of attachments and library files.",
+        "dataFlow": "When chat is on, the AI provider receives the questions people ask, their earlier questions and answers in the same conversation, including the notes chat wrote there, and the text that chat reads to answer: parts of any note the person asking can read — including notes others shared with them and group notes — search excerpts, the titles, file names and link addresses in the conversation's references, and the extracted text of attachments and library files.",
         "retention": "Keep conversations for (days)",
         "retentionHelp": "Counted from the last message. Conversations older than this are deleted at the hourly check (up to 20,000 each time) and can't be recovered: lowering it deletes the ones that are now older at the next check; raising it keeps conversations longer from then on but doesn't bring back ones already deleted.",
         "forever": "Keep forever",
         "save": "Save",
-        "retentionSaved": "Chat retention saved"
+        "retentionSaved": "Chat retention saved",
+        "autoGroup": "Allow AI to write group notes automatically",
+        "autoGroupHelp": "On (the default): for people who chose Automatic, also under Custom, chat creates a group note at once when their question names the group; the first time in a group it asks. Members see the note at once, and text in notes can mislead the AI. Off: every group note is shown to the person first. Notes already created stay."
       }
     },
     "chat": {
@@ -1153,6 +1159,21 @@
       "description": "How your new AI conversations start.",
       "referencesOnly": "New conversations look only in their references",
       "referencesOnlyHint": "Answers then look only in the notes and files you add to a conversation's references. Conversations you already have aren't changed, and you can switch any conversation with the button in the question box.",
+      "writing": {
+        "title": "How AI writes notes",
+        "description": "New conversations start this way; you can change each one in its question box. AI doesn't delete or move notes, and every note it writes is recorded.",
+        "ask": "You see each note first.",
+        "auto": "New notes are created at once, also in groups when your question names the group. The first time in a group it asks.",
+        "custom": "Choose for each.",
+        "askLabel": "Ask",
+        "autoLabel": "Automatic",
+        "customLabel": "Custom",
+        "autoSiteOff": "New notes in your space are created at once; group notes still ask first.",
+        "ownNote": "New notes in My notes",
+        "groupNote": "New notes in a group",
+        "caution": "A group's members see a new note at once. Text in notes can also mislead the AI into writing something you didn't ask for.",
+        "locked": "This site doesn't allow writing group notes automatically, so this stays on Ask."
+      },
       "failed": "Couldn't save this setting. Try again.",
       "off": "AI chat isn't turned on for this site.",
       "unavailable": "Chat isn't available right now."

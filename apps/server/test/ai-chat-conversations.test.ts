@@ -327,7 +327,7 @@ describe("renaming a conversation", () => {
   const rename = (s: Scene, u: SeededUser, id: string, payload: unknown) => s.call(u, "PATCH", `/api/ai/chat/conversations/${id}`, payload);
   const rowOf = async (s: Scene, id: string) => (await s.ctx.db.select().from(aiConversations).where(eq(aiConversations.id, id)))[0]!;
 
-  it("stores the trimmed title, answers {id, title, referencesOnly}, and leaves updatedAt alone", async () => {
+  it("stores the trimmed title, answers {id, title, referencesOnly, writeMode}, and leaves updatedAt alone", async () => {
     const s = await chatApp();
     const alice = await seedUser(s.ctx.db);
     const conv = await s.create(alice);
@@ -335,7 +335,7 @@ describe("renaming a conversation", () => {
     await s.setUpdatedAt(conv, stamp);
     const res = await rename(s, alice, conv.toUpperCase(), { title: "  Trip plan  " });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ id: conv, title: "Trip plan", referencesOnly: false });
+    expect(res.json()).toEqual({ id: conv, title: "Trip plan", referencesOnly: false, writeMode: "ask" });
     const row = await rowOf(s, conv);
     expect(row.title).toBe("Trip plan");
     expect(row.updatedAt).toEqual(stamp);
@@ -964,23 +964,23 @@ describe("admin chat settings", () => {
     const url = "/api/admin/ai/chat/settings";
     expect((await s.call(alice, "GET", url)).statusCode).toBe(403);
     expect((await s.call(alice, "PATCH", url, { enabled: false })).statusCode).toBe(403);
-    expect((await s.call(s.admin, "GET", url)).json()).toEqual({ enabled: true, retentionDays: 90 });
+    expect((await s.call(s.admin, "GET", url)).json()).toEqual({ enabled: true, retentionDays: 90, autoGroupWrites: true });
 
     for (const bad of [{ retentionDays: 0 }, { retentionDays: 3651 }, { retentionDays: 1.5 }, {}, { enabled: "yes" }, { enabled: true, extra: 1 }]) {
       const res = await s.call(s.admin, "PATCH", url, bad);
       expect(res.statusCode, JSON.stringify(bad)).toBe(400);
       expect(res.json().error.code).toBe("invalid_body");
     }
-    expect((await s.call(s.admin, "PATCH", url, { retentionDays: null })).json()).toEqual({ enabled: true, retentionDays: null });
-    expect((await s.call(s.admin, "PATCH", url, { retentionDays: 3650 })).json()).toEqual({ enabled: true, retentionDays: 3650 });
+    expect((await s.call(s.admin, "PATCH", url, { retentionDays: null })).json()).toEqual({ enabled: true, retentionDays: null, autoGroupWrites: true });
+    expect((await s.call(s.admin, "PATCH", url, { retentionDays: 3650 })).json()).toEqual({ enabled: true, retentionDays: 3650, autoGroupWrites: true });
 
     const status = async () => (await s.ctx.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(alice.id) })).json() as { enabled: boolean };
     expect((await status()).enabled).toBe(true);
-    expect((await s.call(s.admin, "PATCH", url, { enabled: false })).json()).toEqual({ enabled: false, retentionDays: 3650 });
+    expect((await s.call(s.admin, "PATCH", url, { enabled: false })).json()).toEqual({ enabled: false, retentionDays: 3650, autoGroupWrites: true });
     expect((await status()).enabled).toBe(false);
-    expect((await s.call(s.admin, "PATCH", url, { enabled: true, retentionDays: 1 })).json()).toEqual({ enabled: true, retentionDays: 1 });
+    expect((await s.call(s.admin, "PATCH", url, { enabled: true, retentionDays: 1 })).json()).toEqual({ enabled: true, retentionDays: 1, autoGroupWrites: true });
     expect((await status()).enabled).toBe(true);
-    expect((await s.call(s.admin, "GET", url)).json()).toEqual({ enabled: true, retentionDays: 1 });
+    expect((await s.call(s.admin, "GET", url)).json()).toEqual({ enabled: true, retentionDays: 1, autoGroupWrites: true });
   });
 });
 

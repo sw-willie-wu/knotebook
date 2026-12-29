@@ -140,7 +140,9 @@ describe("AiChatSettingsGroup", () => {
 
   it("a second click while the change is saving sends nothing more", async () => {
     let release: ((r: Response) => void) | undefined;
-    const pending = new Promise<Response>((resolve) => { release = resolve; });
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
     const { patches } = setup({ settings: { enabled: false, retentionDays: null }, patch: () => pending as unknown as Response });
     const sw = (await area()).getByRole("switch", { name: "Turn on AI chat" });
     fireEvent.click(sw);
@@ -193,5 +195,32 @@ describe("AiChatSettingsGroup", () => {
     setup({ settings: { enabled: true, retentionDays: 90 } });
     const classes = (await saveButton()).className.split(/\s+/);
     for (const solid of ["bg-brand-deep", "bg-brand", "bg-primary", "bg-destructive"]) expect(classes).not.toContain(solid);
+  });
+  it("an older server that doesn't send the switch shows none", async () => {
+    setup({ settings: { enabled: true, retentionDays: 90 } });
+    await area();
+    expect((await area()).queryByRole("switch", { name: "Allow AI to write group notes automatically" })).toBeNull();
+  });
+
+  it("the group-write switch shows the stored value and its help, and turning it off sends only that field", async () => {
+    const { patches, invalidate } = setup({ settings: { enabled: true, retentionDays: 90, autoGroupWrites: true } });
+    const sw = (await area()).getByRole("switch", { name: "Allow AI to write group notes automatically" });
+    expect(sw).toBeChecked();
+    expect(sw).toHaveAccessibleDescription(enManagement.settings.ai.chat.autoGroupHelp);
+    fireEvent.click(sw);
+    await waitFor(() => expect(patches()).toEqual([{ autoGroupWrites: false }]));
+    await waitFor(() => expect(sw).not.toBeChecked());
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["ai-chat"] });
+  });
+
+  it("a failed group-write change keeps the stored value and shows a toast", async () => {
+    setup({
+      settings: { enabled: true, retentionDays: 90, autoGroupWrites: true },
+      patch: () => res(500, { error: { code: "internal", message: "boom" } }),
+    });
+    const sw = (await area()).getByRole("switch", { name: "Allow AI to write group notes automatically" });
+    fireEvent.click(sw);
+    expect(await screen.findByText(i18n.t("errors.internal"))).toBeInTheDocument();
+    expect(sw).toBeChecked();
   });
 });

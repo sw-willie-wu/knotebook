@@ -1,5 +1,5 @@
 /**
- * The ai_messages CHECK numbers are the range maxima of the matching site limits, in schema.ts and in the latest migration that writes each
+ * The ai_messages and ai_chat_notes CHECK numbers are the range maxima of the matching site limits, in schema.ts and in the latest migration that writes each
  * CHECK, so raising a limit's maximum without a migration fails here.
  */
 import { readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { PgDialect, getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { SITE_LIMITS } from "@knotebook/shared";
 import { RECORD_JSON_MAX, RECORD_ROWS_MAX } from "../../src/ai/chat/record.js";
-import { aiMessages } from "../../src/db/schema.js";
+import { aiChatNotes, aiMessages } from "../../src/db/schema.js";
 
 const drizzleDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../drizzle");
 
@@ -39,16 +39,18 @@ function migrationCheckSql(name: string): string {
   throw new Error(`no migration adds ${name}`);
 }
 
-describe("ai_messages CHECKs match the site-limit range maxima", () => {
+describe("ai_messages and ai_chat_notes CHECKs match the site-limit range maxima", () => {
   it.each([
-    ["ai_messages_text_chk", `between 1 and ${SITE_LIMITS.aiChatQuestionChars.max}`],
-    ["ai_messages_text_chk", `<= ${SITE_LIMITS.aiChatStepTextChars.max}`],
-    ["ai_messages_sources_chk", `<= ${SITE_LIMITS.aiChatMaxToolCalls.max}`],
-    ["ai_messages_read_record_chk", `<= ${RECORD_ROWS_MAX}`],
-    ["ai_messages_read_record_chk", `<= ${RECORD_JSON_MAX}`],
-  ])("%s contains %s in schema.ts and in the migration", (name, fragment) => {
+    [aiMessages, "ai_messages_text_chk", `between 1 and ${SITE_LIMITS.aiChatQuestionChars.max}`],
+    [aiMessages, "ai_messages_text_chk", `<= ${SITE_LIMITS.aiChatStepTextChars.max}`],
+    [aiMessages, "ai_messages_sources_chk", `<= ${SITE_LIMITS.aiChatMaxToolCalls.max}`],
+    [aiMessages, "ai_messages_read_record_chk", `<= ${RECORD_ROWS_MAX}`],
+    [aiMessages, "ai_messages_read_record_chk", `<= ${RECORD_JSON_MAX}`],
+    [aiChatNotes, "ai_chat_notes_markdown_chk", `<= ${SITE_LIMITS.aiChatStepTextChars.max}`],
+    [aiChatNotes, "ai_chat_notes_sources_chk", `<= ${SITE_LIMITS.aiChatMaxToolCalls.max}`],
+  ])("$1 contains $2 in schema.ts and in the migration", (table, name, fragment) => {
     const bounded = new RegExp(`${fragment}(?!\\d)`);
-    expect(schemaCheckSql(aiMessages, name)).toMatch(bounded);
+    expect(schemaCheckSql(table, name)).toMatch(bounded);
     expect(migrationCheckSql(name)).toMatch(bounded);
   });
 });

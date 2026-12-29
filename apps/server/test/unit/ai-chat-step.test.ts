@@ -52,6 +52,15 @@ describe("streamChatStep tolerance fixtures", () => {
     expect(toolCallSignals).toBe(1);
   });
 
+  it("onToolCall gives each call's name as soon as it is known, null for a call that starts without one, before that piece's onNoText", async () => {
+    const piece = (index: number, fn: Record<string, unknown>, id?: string) => c({ tool_calls: [{ index, ...(id ? { id } : {}), function: fn }] });
+    const up = await startFakeUpstream((_b, res) =>
+      writeSse(res, [piece(0, { arguments: "" }, "a"), piece(0, { name: "list_notes" }), piece(0, { arguments: "{}" }), piece(1, { name: "create_note", arguments: "{}" }, "b"), c({}, "tool_calls")]));
+    const seen: unknown[] = [];
+    await streamChatStep(opts(up.baseUrl, { onToolCall: name => seen.push(name), onNoText: working => seen.push(working) }));
+    expect(seen).toEqual([null, true, "list_notes", true, true, "create_note", true, false]);
+  });
+
   it("arguments split per character, and the HTTP body split inside one UTF-8 character, stay intact", async () => {
     const raw = readFileSync(new URL("./__fixtures__/chat-sse/fragments.sse", import.meta.url));
     const cut = raw.indexOf(Buffer.from("🌧")) + 2;

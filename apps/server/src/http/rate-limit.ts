@@ -10,6 +10,7 @@ export const UPLOAD_LIMIT = { limit: SITE_LIMITS.rateUpload.default, windowMs: 6
 export const AI_LIMIT = { limit: SITE_LIMITS.rateAi.default, windowMs: 60_000 } as const;
 // One unit per model step, not per question, and separate from AI_LIMIT.
 export const AI_CHAT_LIMIT = { limit: SITE_LIMITS.rateAiChat.default, windowMs: 600_000 } as const;
+export const CHAT_AUTO_NOTE_LIMIT = { limit: SITE_LIMITS.rateAiChatAutoNotes.default, windowMs: 3_600_000 } as const;
 // Key = request.ip (no user yet). Login and callback each get their own limiter instance (#16): a shared one would charge two units per sign-in and halve the quota.
 export const OIDC_LIMIT = { limit: 30, windowMs: 60_000 } as const;
 export const REGISTER_LIMIT = { limit: 10, windowMs: 3_600_000 } as const;

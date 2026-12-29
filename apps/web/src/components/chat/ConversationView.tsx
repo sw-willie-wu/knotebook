@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { ChatMessageDto, ChatStatusDto } from "@knotebook/shared";
+import type { ChatMessageDto, ChatNoteDto, ChatStatusDto } from "@knotebook/shared";
 import { CornerStack } from "@/components/CornerStack";
 import { useContentWidth } from "@/components/note-width";
 import { conversationColumn } from "@/components/ui/article-column";
@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { useConversationQuery } from "./chat-api";
 import { ChatInput } from "./ChatInput";
 import { ChatAnswer, ChatQuestion } from "./ChatMessage";
+import { NoteCard } from "./notes/NoteCard";
+import { SaveAsNote } from "./notes/SaveAsNote";
 import { answerStep, RunSteps, StoredRecord } from "./RunSteps";
 import type { ChatRun } from "./store";
 import { useChatStore } from "./use-chat-store";
@@ -58,13 +60,29 @@ export function conversationItems(messages: readonly ChatMessageDto[], runs: rea
   return items;
 }
 
+interface AnswerNoteProps {
+  conversationId: string;
+  linkState: OpenChatState | undefined;
+}
+
+/** The answer's note, or for a stored answer without one the button that saves it as a note. */
+function answerNote(note: ChatNoteDto | undefined, stored: ChatMessageDto | null, canSave: boolean, props: AnswerNoteProps) {
+  if (note !== undefined) return { card: <NoteCard note={note} {...props} /> };
+  if (!canSave || stored === null || stored.status === "error" || stored.text.trim() === "") return {};
+  return { actions: <SaveAsNote messageId={stored.id} text={stored.text} {...props} /> };
+}
+
 const RunItem = memo(function RunItem({
+  conversationId,
+  canSave,
   run,
   question,
   stored,
   linkState,
   onRecordToggle,
 }: {
+  conversationId: string;
+  canSave: boolean;
   run: ChatRun;
   question: string;
   stored: ChatMessageDto | null;
@@ -90,16 +108,21 @@ const RunItem = memo(function RunItem({
         withoutReferences={(stored ?? run).withoutReferences}
         streaming={stored === null && run.phase !== "done"}
         linkState={linkState}
+        {...answerNote(stored?.note ?? run.note, stored, canSave, { conversationId, linkState })}
       />
     </li>
   );
 });
 
 const StoredAnswer = memo(function StoredAnswer({
+  conversationId,
+  canSave,
   message,
   linkState,
   onRecordToggle,
 }: {
+  conversationId: string;
+  canSave: boolean;
   message: ChatMessageDto;
   linkState: OpenChatState | undefined;
   onRecordToggle: () => void;
@@ -116,6 +139,7 @@ const StoredAnswer = memo(function StoredAnswer({
         withoutReferences={message.withoutReferences}
         streaming={false}
         linkState={linkState}
+        {...answerNote(message.note, message, canSave, { conversationId, linkState })}
       />
     </li>
   );
@@ -226,6 +250,8 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
     inputRef.current?.focus();
   };
 
+  // A server from before notes could be saved doesn't send `writing`.
+  const canSave = status.writing !== undefined;
   const page = placement === "page";
   // The page scrolls at the card's edge, so its column sits inside the scroll area; the box below leaves the same gutter to line up with it.
   const column = page ? conversationColumn(width) : undefined;
@@ -271,13 +297,13 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
             <ol className="space-y-6">
               {items.map((item) =>
                 item.kind === "run" ? (
-                  <RunItem key={item.key} run={item.run} question={item.question} stored={item.stored} linkState={linkState} onRecordToggle={onRecordToggle} />
+                  <RunItem key={item.key} conversationId={conversationId} canSave={canSave} run={item.run} question={item.question} stored={item.stored} linkState={linkState} onRecordToggle={onRecordToggle} />
                 ) : item.message.role === "user" ? (
                   <li key={item.message.id}>
                     <ChatQuestion text={item.message.text} />
                   </li>
                 ) : (
-                  <StoredAnswer key={item.message.id} message={item.message} linkState={linkState} onRecordToggle={onRecordToggle} />
+                  <StoredAnswer key={item.message.id} conversationId={conversationId} canSave={canSave} message={item.message} linkState={linkState} onRecordToggle={onRecordToggle} />
                 ),
               )}
             </ol>

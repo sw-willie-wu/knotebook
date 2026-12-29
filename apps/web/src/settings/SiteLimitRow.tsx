@@ -28,6 +28,7 @@ export const RECOMMENDED: Partial<Record<SiteLimitKey, { min: number; max: numbe
   rateTransferWrite: { min: 3, max: 300, risks: ["load", "runaway"] },
   rateExtractionRetry: { min: 3, max: 300, risks: ["extractorQueue"] },
   rateAiChat: { min: 32, max: 1_200, risks: ["modelCost"] },
+  rateAiChatAutoNotes: { min: 1, max: 200, risks: ["runaway"] },
   exportMaxNotes: { min: 100, max: 10_000, risks: ["packing", "archive"] },
 };
 
@@ -41,6 +42,7 @@ export function isSiteLimitKey(key: string): key is SiteLimitKey {
 
 const CHAT_UNITS: Partial<Record<SiteLimitKey, "steps" | "reads" | "characters" | "notes" | "conversations" | "messages" | "items">> = {
   rateAiChat: "steps",
+  rateAiChatAutoNotes: "notes",
   aiChatMaxSteps: "steps",
   aiChatMaxToolCalls: "reads",
   aiChatQuestionChars: "characters",

@@ -133,16 +133,17 @@ export async function updateNotificationSettingsInTx(tx: Tx, input: { retentionD
 }
 
 /** The route validates the range (CHECK `site_settings_ai_chat_retention_chk` is the backstop); `null` keeps conversations forever; only later cleanup rounds are affected. */
-export async function updateAiChatSettingsInTx(tx: Tx, input: { enabled?: boolean; retentionDays?: number | null }): Promise<AiChatSettingsDto> {
+export async function updateAiChatSettingsInTx(tx: Tx, input: { enabled?: boolean; retentionDays?: number | null; autoGroupWrites?: boolean }): Promise<AiChatSettingsDto> {
   await lockSiteSettingsInTx(tx);
   const [row] = await tx
     .update(siteSettings)
     .set({
       ...(input.enabled !== undefined ? { aiChatEnabled: input.enabled } : {}),
       ...(input.retentionDays !== undefined ? { aiChatRetentionDays: input.retentionDays } : {}),
+      ...(input.autoGroupWrites !== undefined ? { aiChatAutoGroupWrites: input.autoGroupWrites } : {}),
       updatedAt: sql`now()`,
     })
     .where(eq(siteSettings.singleton, true))
-    .returning({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays });
+    .returning({ enabled: siteSettings.aiChatEnabled, retentionDays: siteSettings.aiChatRetentionDays, autoGroupWrites: siteSettings.aiChatAutoGroupWrites });
   return row!;
 }

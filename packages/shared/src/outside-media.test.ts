@@ -110,6 +110,7 @@ describe("codeForLoadingDiagrams", () => {
     ["a CSS url()", "graph TD\n  style A fill:url (x)"],
     ["an init directive", '%%{init: {"theme":"dark"}}%%\ngraph TD'],
     ["front matter", "---\nconfig: {}\n---\ngraph TD"],
+    ["front matter after blank lines", "\n \t\n\r\n  ---\nconfig: {}\n---\ngraph TD"],
     ["an HTML image", "graph TD\n  A[<IMG src=x>]"],
     ["an HTML tag with an attribute", "sequenceDiagram\n  A->>B: <video src=x>"],
     ["a style tag", "sequenceDiagram\n  A->>B: <style>x</style>"],
@@ -119,6 +120,17 @@ describe("codeForLoadingDiagrams", () => {
     expect(codeForLoadingDiagrams([para("a", [diagram(code, "m1")])])).toEqual([
       para("a", [{ id: "m1", type: "codeBlock", props: { language: "text" }, content: [text(code)], children: [] }]),
     ]);
+  });
+
+  it("checks a diagram with very many blank lines quickly", () => {
+    const blocks = [diagram(`graph TD${"\n".repeat(39_000)}A --> B`)];
+    // The best of three, so a pause of the machine doesn't count.
+    const times = [1, 2, 3].map(() => {
+      const start = performance.now();
+      expect(codeForLoadingDiagrams(blocks)).toBe(blocks);
+      return performance.now() - start;
+    });
+    expect(Math.min(...times)).toBeLessThan(200);
   });
 
   it("a plain flowchart stays, and the same array comes back", () => {

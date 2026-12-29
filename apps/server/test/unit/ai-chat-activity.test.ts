@@ -111,6 +111,23 @@ describe("activity events", () => {
     expect(s.events).toEqual([waiting, thinking, thinking]);
   });
 
+  it("a call of a tool that ends the question is told as drafting, repeated every 3 s while its pieces keep coming", async () => {
+    const s = start({ endingTools: [{ def: { name: "create_note", description: "d", parameters: {} }, prepare: async () => ({ kind: "refused", content: "{}" }) }] });
+    await flush();
+    await s.write(reasoning(), c({ tool_calls: [{ index: 0, id: "k", type: "function", function: { name: "create_note", arguments: "{" } }] }));
+    expect(order(s.events)).toEqual(["waiting", "thinking", "drafting"]);
+    await s.pass(2_900);
+    await s.write(callPiece('"title":'));
+    expect(s.events).toHaveLength(3);
+    await s.pass(100);
+    await s.write(callPiece('"SECRET"'));
+    expect(s.events.slice(3)).toEqual([{ type: "activity", state: "drafting" }]);
+    await s.finish(callPiece("}"), c({}, "tool_calls"));
+    expect(order(s.events).slice(4)).toEqual(["preparing", "waiting"]);
+    await s.write(reasoning());
+    expect(s.events.at(-1)).toEqual(thinking);
+  });
+
   it("thinking again within 3 s of answer text is told at once", async () => {
     const s = start();
     await flush();

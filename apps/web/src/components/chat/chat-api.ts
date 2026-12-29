@@ -12,9 +12,12 @@ import {
   type ChatEndCode,
   type ChatEndEvent,
   type ChatMessageStatus,
+  type ChatNoteDto,
+  type ChatNoteReason,
   type ChatStatusDto,
   type ChatToolDisplay,
   type ChatToolEvent,
+  type ChatWriteMode,
   type NoteReferenceDto,
 } from "@knotebook/shared";
 import { chatKeys, useChatQueryRetry } from "@/api/ai-chat-status";
@@ -31,9 +34,12 @@ export function fetchConversations(signal?: AbortSignal, noteId?: string): Promi
   return api<{ conversations: ChatConversationSummaryDto[] }>(path, { signal }).then((body) => body.conversations);
 }
 
-/** With `noteId`, the new conversation starts with that note as its only reference. Without `referencesOnly`, the server takes the person's default. */
-export function createConversation(o: { noteId?: string; referencesOnly?: boolean } = {}): Promise<{ id: string }> {
-  return api<{ id: string }>(`${BASE}/conversations`, { method: "POST", body: JSON.stringify({ note_id: o.noteId, references_only: o.referencesOnly }) });
+/** With `noteId`, the new conversation starts with that note as its only reference. Without `referencesOnly` or `writeMode`, the server takes the person's default. */
+export function createConversation(o: { noteId?: string; referencesOnly?: boolean; writeMode?: ChatWriteMode } = {}): Promise<{ id: string }> {
+  return api<{ id: string }>(`${BASE}/conversations`, {
+    method: "POST",
+    body: JSON.stringify({ note_id: o.noteId, references_only: o.referencesOnly, write_mode: o.writeMode }),
+  });
 }
 
 export function fetchConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
@@ -41,10 +47,10 @@ export function fetchConversation(id: string, signal?: AbortSignal): Promise<Cha
 }
 
 /** The server trims the title and refuses an empty one, one over 200 UTF-16 units, and any line break. */
-export function updateConversation(id: string, change: { title?: string; referencesOnly?: boolean }): Promise<ChatConversationUpdateDto> {
+export function updateConversation(id: string, change: { title?: string; referencesOnly?: boolean; writeMode?: ChatWriteMode }): Promise<ChatConversationUpdateDto> {
   return api<ChatConversationUpdateDto>(conversationPath(id), {
     method: "PATCH",
-    body: JSON.stringify({ title: change.title, references_only: change.referencesOnly }),
+    body: JSON.stringify({ title: change.title, references_only: change.referencesOnly, write_mode: change.writeMode }),
   });
 }
 
@@ -209,7 +215,7 @@ export class ChatSendFail extends ApiFail {
 }
 
 const STATUS_REASONS: ReadonlySet<string> = new Set<NonNullable<ChatStatusDto["reason"]>>(["no_model", "anthropic_only", "not_checked", "reading_unavailable"]);
-const ACTIVITY_STATES: ReadonlySet<string> = new Set<ChatActivityState>(["waiting", "thinking", "reading"]);
+const ACTIVITY_STATES: ReadonlySet<string> = new Set<ChatActivityState>(["waiting", "thinking", "reading", "drafting", "preparing"]);
 const MESSAGE_STATUSES: ReadonlySet<string> = new Set<ChatMessageStatus>(["complete", "stopped", "error"]);
 const END_CODES: ReadonlySet<string> = new Set<ChatEndCode>([
   "step_limit",
@@ -236,6 +242,8 @@ const FAILED_REASONS: ReadonlySet<string> = new Set<string>([
   "out_of_scope",
 ]);
 const ATTACHMENT_REASONS: ReadonlySet<string> = new Set<string>(["pending", "unsupported", "failed"]);
+const NOTE_STATES: ReadonlySet<string> = new Set<ChatNoteDto["state"]>(["draft", "created", "dropped"]);
+const NOTE_REASONS: ReadonlySet<string> = new Set<ChatNoteReason>(["group_unknown", "group_no_create", "site_off", "group_not_named", "group_first", "limit", "failed"]);
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -303,6 +311,18 @@ function isToolDisplay(d: unknown): d is ChatToolDisplay {
   }
 }
 
+/** Null for a shape the card can't draw. A reason this page doesn't know is left out: the card works without one. */
+function toNote(d: unknown): ChatNoteDto | null {
+  if (!isObject(d) || !isStr(d.id) || !isStr(d.state) || !NOTE_STATES.has(d.state) || !isStr(d.title)) return null;
+  if (!isCount(d.leftOut) || !isCount(d.unavailableSources) || !Array.isArray(d.sources)) return null;
+  if (!d.sources.every((s: unknown) => isObject(s) && isStr(s.noteId) && isStr(s.title) && (s.groupId === null || isStr(s.groupId)))) return null;
+  if (d.group !== null && !(isObject(d.group) && isStr(d.group.id) && isStr(d.group.name) && isCount(d.group.members))) return null;
+  if (d.markdown !== undefined && !isStr(d.markdown)) return null;
+  if (d.note !== undefined && !(isObject(d.note) && isStr(d.note.id) && isStr(d.note.path) && isBool(d.note.trashed) && isBool(d.note.canDelete))) return null;
+  const { reason, ...rest } = d;
+  return (isStr(reason) && NOTE_REASONS.has(reason) ? d : rest) as unknown as ChatNoteDto;
+}
+
 function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
   if (!isObject(d)) return null;
   switch (event) {
@@ -315,13 +335,16 @@ function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
     case AI_CHAT_SSE_EVENTS.tool:
       return isCount(d.step) && isToolDisplay(d.display) ? { type: "tool", data: { step: d.step, display: d.display } } : null;
     case AI_CHAT_SSE_EVENTS.activity:
-      return isStr(d.state) && ACTIVITY_STATES.has(d.state) ? { type: "activity", data: { state: d.state as ChatActivityState } } : null;
+      if (!isStr(d.state) || !ACTIVITY_STATES.has(d.state)) return null;
+      return { type: "activity", data: { state: d.state as ChatActivityState, ...(isStr(d.title) ? { title: d.title } : {}) } };
     case AI_CHAT_SSE_EVENTS.end: {
       // `code` is left out, never null, when the answer is complete.
       if (!(d.messageId === null || isStr(d.messageId)) || !isStr(d.status) || !MESSAGE_STATUSES.has(d.status)) return null;
       if (d.code !== undefined && !(isStr(d.code) && END_CODES.has(d.code))) return null;
       const data: ChatEndEvent = { messageId: d.messageId, status: d.status as ChatMessageStatus };
       if (d.code !== undefined) data.code = d.code as ChatEndCode;
+      const note = toNote(d.note);
+      if (note !== null) data.note = note;
       return { type: "end", data };
     }
     default:
@@ -340,6 +363,8 @@ export async function streamChatQuestion(o: {
   question: string;
   /** For this question only; without it the conversation's own value counts. */
   referencesOnly?: boolean;
+  /** Without it the model can't write a note. A server from before it refuses the key, so it is given only when the status has `writing`. */
+  writeMode?: ChatWriteMode;
   signal: AbortSignal;
   onEvent: (e: ChatStreamEvent) => void;
 }): Promise<"ended" | "closed"> {
@@ -348,7 +373,7 @@ export async function streamChatQuestion(o: {
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     signal: o.signal,
-    body: JSON.stringify({ conversation_id: o.conversationId, question: o.question, references_only: o.referencesOnly }),
+    body: JSON.stringify({ conversation_id: o.conversationId, question: o.question, references_only: o.referencesOnly, write_mode: o.writeMode }),
   });
   if (!response.ok) {
     let body: unknown;

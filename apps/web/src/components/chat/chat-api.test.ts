@@ -415,6 +415,16 @@ describe("streamChatQuestion: before the stream", () => {
     expect(c.init?.signal).toBe(controller.signal);
   });
 
+  it("write_mode is sent as given when creating, changing and asking", async () => {
+    const fetchMock = stubFetch(() => jsonResponse(200, { id: CID, title: null, referencesOnly: false, writeMode: "auto" }));
+    await createConversation({ writeMode: "auto" });
+    await updateConversation(CID, { writeMode: "custom" });
+    expect([call(fetchMock).body, call(fetchMock, 1).body]).toEqual([{ write_mode: "auto" }, { write_mode: "custom" }]);
+    const asked = stubFetch(() => sseResponse([sse("end", { messageId: "m", status: "complete" })]));
+    await streamChatQuestion({ conversationId: CID, question: "Q?", writeMode: "ask", signal: new AbortController().signal, onEvent: () => undefined });
+    expect(call(asked).body).toEqual({ conversation_id: CID, question: "Q?", write_mode: "ask" });
+  });
+
   it.each([true, false])("sends references_only as given (%s)", async (referencesOnly) => {
     const fetchMock = stubFetch(() => sseResponse([sse("end", { messageId: "m", status: "complete" })]));
     await streamChatQuestion({ conversationId: CID, question: "Q?", referencesOnly, signal: new AbortController().signal, onEvent: () => undefined });
@@ -598,6 +608,60 @@ describe("streamChatQuestion: the stream", () => {
     ];
     const { events } = await streamAll([...bad.map((display) => sse("tool", { step: 1, display })), sse("tool", { step: 2, display: good })]);
     expect(events).toEqual([{ type: "tool", data: { step: 2, display: good } }]);
+  });
+
+  it("the activities of writing a note are known, and a title comes along only when it is text", async () => {
+    const { events } = await streamAll([
+      sse("activity", { state: "drafting" }),
+      sse("activity", { state: "preparing", title: "Plan" }),
+      sse("activity", { state: "preparing", title: 5 }),
+      sse("end", end),
+    ]);
+    expect(events.slice(0, 3).map((e) => e.data)).toEqual([{ state: "drafting" }, { state: "preparing", title: "Plan" }, { state: "preparing" }]);
+  });
+
+  describe("the end's note", () => {
+    const note = {
+      id: "d1",
+      state: "created",
+      title: "Plan",
+      group: { id: "g1", name: "Team", members: 3 },
+      leftOut: 1,
+      sources: [{ noteId: NOTE, title: "T", groupId: null }],
+      unavailableSources: 0,
+      automatic: true,
+      note: { id: NOTE, path: "/n/plan", trashed: false, canDelete: true },
+    };
+    const draft = { id: "d1", state: "draft", title: "Plan", markdown: "Text", group: null, leftOut: 0, sources: [], unavailableSources: 0 };
+    const received = async (value: unknown) => {
+      const { events } = await streamAll([sse("end", { ...end, note: value })]);
+      expect(events).toHaveLength(1);
+      return (events[0]!.data as { note?: unknown }).note;
+    };
+
+    it("is handed over whole", async () => {
+      expect(await received(note)).toEqual(note);
+      expect(await received({ ...draft, reason: "limit" })).toEqual({ ...draft, reason: "limit" });
+    });
+
+    it("a reason this page doesn't know is left out, the note stays", async () => {
+      expect(await received({ ...draft, reason: "new_reason" })).toEqual(draft);
+    });
+
+    it.each([
+      null,
+      "note",
+      { ...draft, state: "gone" },
+      { ...draft, title: 1 },
+      { ...draft, group: undefined },
+      { ...draft, group: { id: "g1", name: "Team" } },
+      { ...draft, sources: [{ noteId: NOTE }] },
+      { ...draft, leftOut: -1 },
+      { ...draft, markdown: 3 },
+      { ...note, note: { id: NOTE } },
+    ])("one the card can't draw is dropped and the end still counts: %j", async (value) => {
+      expect(await received(value)).toBeUndefined();
+    });
   });
 
   it("end: code is absent, not null, when the server leaves it out; kept when given; messageId may be null", async () => {

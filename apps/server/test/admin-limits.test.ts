@@ -41,7 +41,7 @@ describe("out of range", () => {
   const cases: SiteLimitKey[] = [
     "uploadMaxMib", "uploadMediaMaxMib",
     "parseWorkers", "parseWorkerMemoryMb", "parseTimeoutMs", "parseQueueWaitMs",
-    "rateTokenRead", "rateTokenWrite", "rateContentRead", "rateEdit", "rateSearch", "rateUpload", "rateAi", "rateTransferExport", "rateTransferWrite", "rateAiChat", "rateExtractionRetry",
+    "rateTokenRead", "rateTokenWrite", "rateContentRead", "rateEdit", "rateSearch", "rateUpload", "rateAi", "rateTransferExport", "rateTransferWrite", "rateAiChat", "rateAiChatAutoNotes", "rateExtractionRetry",
     "exportMaxNotes", "sessionTtlSeconds", "apiTokensPerUser",
     "aiChatMaxSteps", "aiChatTimeoutMs", "aiChatHistoryChars", "aiChatToolResultChars", "aiChatConversationsPerUser",
   ];

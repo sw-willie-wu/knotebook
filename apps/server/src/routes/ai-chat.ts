@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   AI_CHAT_SSE_EVENTS,
   canonicalNotePath,
+  CHAT_WRITE_MODES,
   SITE_LIMITS,
   type ChatConversationDto,
   type ChatConversationsDeleteResultDto,
@@ -12,13 +13,15 @@ import {
   type ChatEndCode,
   type ChatMessageDto,
   type ChatMessageStatus,
+  type ChatNoteDto,
+  type ChatNoteReason,
   type ChatStatusDto,
   type ChatToolDisplay,
   type NoteReferenceDto,
 } from "@knotebook/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/index.js";
-import { aiConversationReferences, aiConversations, aiMessages, siteSettings, spaceItems, users } from "../db/schema.js";
+import { aiChatNotes, aiConversationReferences, aiConversations, aiMessages, siteSettings, spaceItems, users } from "../db/schema.js";
 import { foreignKeyViolationConstraint, isLockTimeout } from "../db/pg-errors.js";
 import { AiKeyDecryptError, decryptApiKey } from "../ai/crypto.js";
 import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
@@ -29,11 +32,16 @@ import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
 import { chatQuestionLimits } from "../ai/chat/limits.js";
 import { normalizeConversationTitle, TITLE_MAX } from "../ai/chat/title.js";
 import { runChatLoop, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
+import { createFromDraft, type CreatingNotes } from "../ai/chat/notes/create.js";
+import { loadAskedPlace } from "../ai/chat/notes/place.js";
+import { loadChatPreferences, planChatNote, type ChatNotePlan } from "../ai/chat/notes/plan.js";
+import { createNoteTool } from "../ai/chat/notes/tool.js";
+import { loadChatNotes } from "../ai/chat/notes/view.js";
 import { createChatRecorder } from "../ai/chat/record.js";
 import { chatRecordDto, loadChatReadLookup } from "../ai/chat/record-view.js";
 import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { chatScopeOf, chatToolNames } from "../ai/chat/scope.js";
-import { buildChatStrings, CLOSING_WITHOUT_REFERENCES } from "../ai/chat/strings.js";
+import { buildChatStrings, CLOSING_WITH_NOTE_TOOL, CLOSING_WITHOUT_REFERENCES } from "../ai/chat/strings.js";
 import { buildChatTools } from "../ai/chat/tools.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
 import { withTextStates, type FileTextStates } from "../extraction/text-state.js";
@@ -60,7 +68,9 @@ export interface AiChatRouteDeps {
   /** The same object the MCP route gets, so chat reads share its limiter instances, write service, presence and hooks. */
   mcp: McpRouteDeps;
   publicOrigin: string;
-  limiters: { aiChat: FixedWindowLimiter; edit: FixedWindowLimiter };
+  limiters: { aiChat: FixedWindowLimiter; edit: FixedWindowLimiter; chatAutoNote: FixedWindowLimiter };
+  /** Shared with the routes that create notes from drafts. */
+  creatingNotes: CreatingNotes;
   /** Holds the conversations being answered; a revoked account or session stops its running questions there. */
   running: RunningChatQuestions;
   fileTextStates: FileTextStates;
@@ -73,7 +83,10 @@ export interface AiChatRouteDeps {
   chatBeforeTakeTestHook?: () => Promise<void>;
 }
 
-const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.string(), references_only: z.boolean().optional() }).strict();
+const writeMode = z.enum(CHAT_WRITE_MODES);
+const writeChoice = z.enum(["ask", "auto"]);
+// Without `write_mode`, as an older page sends it, the model can't write a note: that page has no way to show one.
+const questionBody = z.object({ conversation_id: z.string().uuid(), question: z.string(), references_only: z.boolean().optional(), write_mode: writeMode.optional() }).strict();
 
 const NO_ROUTE_MESSAGE = "No endpoint matches this method and path.";
 const AI_UNAVAILABLE_MESSAGE = "This AI service is unavailable right now. Contact the site admin.";
@@ -88,12 +101,15 @@ const ANSWERING_LIMIT_MESSAGE = "You already have the most conversations being a
 const CONVERSATION_REFERENCE_NOTE_FK = "ai_conversation_references_target_note_id_notes_id_fk";
 
 const listQuery = z.object({ note: z.string().optional() }).strict();
-const createBody = z.object({ note_id: z.string().uuid().optional(), references_only: z.boolean().optional() }).strict();
+const createBody = z.object({ note_id: z.string().uuid().optional(), references_only: z.boolean().optional(), write_mode: writeMode.optional() }).strict();
 const updateBody = z
-  .object({ title: z.string().optional(), references_only: z.boolean().optional() })
+  .object({ title: z.string().optional(), references_only: z.boolean().optional(), write_mode: writeMode.optional() })
   .strict()
-  .refine(b => b.title !== undefined || b.references_only !== undefined, "Give `title`, `references_only` or both.");
-const preferencesBody = z.object({ references_only_by_default: z.boolean() }).strict();
+  .refine(b => Object.values(b).some(v => v !== undefined), "Give at least one of `title`, `references_only` and `write_mode`.");
+const preferencesBody = z
+  .object({ references_only_by_default: z.boolean().optional(), write_mode: writeMode.optional(), new_own_note: writeChoice.optional(), new_group_note: writeChoice.optional() })
+  .strict()
+  .refine(b => Object.values(b).some(v => v !== undefined), "Give at least one preference to change.");
 const deleteBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(SITE_LIMITS.aiChatConversationsPerUser.max) }).strict();
 const INVALID_TITLE_MESSAGE = `A title must be 1 to ${TITLE_MAX} characters after trimming, on one line, with no NUL or unpaired surrogate.`;
 const referencesBody = z
@@ -164,8 +180,8 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const questionMaxChars = deps.siteLimits.get("aiChatQuestionChars");
       const answeringMax = deps.siteLimits.get("aiChatAnsweringPerUser");
       const enabled = await chatEnabled(deps.db);
-      const [own] = await deps.db.select({ referencesOnly: users.chatReferencesOnly }).from(users).where(eq(users.id, request.user!.id));
-      const common = { questionMaxChars, answeringMax, ...(own?.referencesOnly === true ? { referencesOnlyByDefault: true as const } : {}) };
+      const own = await loadChatPreferences(deps.db, request.user!.id);
+      const common = { questionMaxChars, answeringMax, ...(own.referencesOnly ? { referencesOnlyByDefault: true as const } : {}), writing: own.writing };
       const cantAnswer = async (reason: NonNullable<ChatStatusDto["reason"]>): Promise<ChatStatusDto> => ({
         enabled, available: false, reason, ...common, ...(enabled ? { hasConversations: await hasConversations(deps.db, request.user!.id) } : {}),
       });
@@ -179,9 +195,13 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
       const userId = request.user!.id;
       if (!deps.limiters.edit.consume(userId)) return sendError(reply, 429, "too_many_requests", TOO_MANY_REQUESTS_MESSAGE);
-      const referencesOnlyByDefault = parsed.data.references_only_by_default;
-      await deps.db.update(users).set({ chatReferencesOnly: referencesOnlyByDefault }).where(eq(users.id, userId));
-      return { referencesOnlyByDefault };
+      const p = parsed.data;
+      await deps.db
+        .update(users)
+        .set({ chatReferencesOnly: p.references_only_by_default, chatWriteMode: p.write_mode, chatNewOwnNote: p.new_own_note, chatNewGroupNote: p.new_group_note })
+        .where(eq(users.id, userId));
+      const own = await loadChatPreferences(deps.db, userId);
+      return { referencesOnlyByDefault: own.referencesOnly, writing: own.writing };
     });
 
     if (!canRead) return;
@@ -261,6 +281,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         const userMessageId = stored.id;
         // Settled here for the whole question: a switch pressed from now on counts from the next one.
         const limited = parsed.data.references_only ?? stored.referencesOnly;
+        const mode = parsed.data.write_mode;
         // Read once: a change saved while this question runs applies from the next question.
         const q = chatQuestionLimits(deps.siteLimits);
         const started = Date.now();
@@ -310,12 +331,18 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         let answerTried = false;
         // A limited question whose references hold nothing to read; stored with the answer, also when an internal error ends it.
         let withoutReferences = false;
+        // The draft this question has put into `creatingNotes` and must take out again; createFromDraft does so for the one it is given.
+        let heldDraft: string | null = null;
+        const release = (): void => {
+          if (heldDraft !== null) deps.creatingNotes.delete(heldDraft);
+          heldDraft = null;
+        };
         const recorder = createChatRecorder();
         const sendTool = (step: number, display: ChatToolDisplay, fileId?: string): void => {
           recorder.read(step, display, fileId);
           send(AI_CHAT_SSE_EVENTS.tool, { step, display });
         };
-        const saveAnswer = async (a: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[] }): Promise<string | null> => {
+        const saveAnswer = async (a: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; note: ChatNotePlan["draft"] | null }): Promise<string | null> => {
           answerTried = true;
           const readRecord = recorder.finish(a.text);
           try {
@@ -329,11 +356,12 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           send(AI_CHAT_SSE_EVENTS.conversation, { id: conversationId, title: conversation.title ?? title, userMessageId });
 
           const turns = await deps.db
-            .select({ role: aiMessages.role, text: aiMessages.text })
+            .select({ role: aiMessages.role, text: aiMessages.text, note: { title: aiChatNotes.title, markdown: aiChatNotes.markdown, state: aiChatNotes.state, noteId: aiChatNotes.noteId } })
             .from(aiMessages)
+            .leftJoin(aiChatNotes, eq(aiChatNotes.messageId, aiMessages.id))
             .where(and(eq(aiMessages.conversationId, conversationId), ne(aiMessages.id, userMessageId)))
             .orderBy(asc(aiMessages.seq));
-          const history = buildChatHistory(turns as StoredTurn[], q.historyChars);
+          const history = buildChatHistory(turns.map(({ role, text, note }): StoredTurn => ({ role: role as StoredTurn["role"], text, ...(note !== null ? { note } : {}) })), q.historyChars);
 
           // Built per question from the session: never cached across questions or people.
           const ctx = buildMcpToolCtx(app, deps.mcp, deps.publicOrigin, { log: request.log, userId, userHandle: user.handle, tokenId: null, authKind: "session", tokenScope: null });
@@ -368,17 +396,20 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
                   },
                 };
 
+          // With nothing to read the model has no tools at all; its answer can still be saved as a note.
+          const createNote = mode !== undefined && !withoutReferences && ctx.writes.available;
           const result: ChatLoopResult = await runChatLoop({
             upstream: { baseUrl: provider.baseUrl, apiKey, model: model.modelId, hasStoredKey: provider.apiKeyEncrypted !== null },
-            system: buildChatStrings({ hasExtractor, scope: stringScope }).system,
+            system: buildChatStrings({ hasExtractor, scope: stringScope, createNote }).system,
             history,
             user: step0UserMessage(block, question),
             preloadedToolChars: block?.chars ?? 0,
             tools: buildChatTools(q.tools, { hasExtractor, scope }),
+            ...(createNote ? { endingTools: [createNoteTool({ ctx, maxChars: q.loop.stepTextChars, groupFor: async name => (await loadAskedPlace(deps.db, userId, name, question)).groupId })] } : {}),
             executor,
             limits: q.loop,
             signal: clientGone.signal,
-            ...(withoutReferences ? { closingMessage: CLOSING_WITHOUT_REFERENCES } : {}),
+            ...(withoutReferences ? { closingMessage: CLOSING_WITHOUT_REFERENCES } : createNote ? { closingMessage: CLOSING_WITH_NOTE_TOOL } : {}),
             chargeStep: () => deps.limiters.aiChat.consume(userId),
             emit: e => {
               if (e.type === "delta") {
@@ -389,6 +420,19 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             },
           });
 
+          const plan =
+            result.ending === undefined || mode === undefined
+              ? null
+              : await planChatNote(
+                  { db: deps.db, limiter: deps.limiters.chatAutoNote, log: request.log },
+                  { userId, conversationId, note: result.ending.note, mode, question, ownSourceIds: result.sourceNoteIds, signal: clientGone.signal },
+                );
+          if (plan?.create) {
+            // Before the draft is stored, so nobody reads one that is about to be created as an ordinary draft.
+            heldDraft = plan.draft.id;
+            deps.creatingNotes.add(heldDraft);
+          }
+
           const answer = {
             conversationId,
             // Postgres text can't hold U+0000; the rest is kept exactly as the model wrote it and is never rendered here.
@@ -396,10 +440,33 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             status: result.status,
             code: result.code ?? null,
             sourceNoteIds: result.sourceNoteIds,
+            note: plan?.draft ?? null,
           };
           const messageId = await saveAnswer(answer);
+          let noteState: "draft" | "created" | null = null;
+          let noteReason: ChatNoteReason | null = null;
+          let note: ChatNoteDto | undefined;
+          if (plan !== null && messageId !== null) {
+            noteState = "draft";
+            noteReason = plan.draft.reason;
+            if (plan.create && !clientGone.signal.aborted) {
+              const { id: draftId, title: noteTitle, groupId } = plan.draft;
+              send(AI_CHAT_SSE_EVENTS.activity, { state: "preparing", title: noteTitle });
+              heldDraft = null;
+              const made = await createFromDraft({ db: deps.db, creating: deps.creatingNotes }, { ctx, draftId, title: noteTitle, place: { groupId, folderId: null }, automatic: true });
+              if (made.ok) noteState = "created";
+              else noteReason = "failed";
+            }
+            release();
+            try {
+              note = (await loadChatNotes(deps.db, userId, [messageId], deps.creatingNotes)).get(messageId);
+            } catch (err) {
+              // Everything is stored, so the question ends well; reading the conversation again shows the note.
+              request.log.error({ userId, conversationId, ...errorSummaryFields(err) }, "AI chat note could not be read back");
+            }
+          }
           if (messageId === null) send(AI_CHAT_SSE_EVENTS.end, { messageId: null, status: "error", code: "save_failed" });
-          else send(AI_CHAT_SSE_EVENTS.end, { messageId, status: result.status, ...(result.code ? { code: result.code } : {}) });
+          else send(AI_CHAT_SSE_EVENTS.end, { messageId, status: result.status, ...(result.code ? { code: result.code } : {}), ...(note !== undefined ? { note } : {}) });
 
           const failure = result.upstreamFailure;
           // Never the error itself or its body: a fetch error can carry user:pass@ from the base URL, and the body can echo the request, which holds note text.
@@ -414,7 +481,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
                   urlHasCredentials: urlHasCredentials(provider.baseUrl),
                   ...fetchErrorSummary(failure.error),
                 };
-          request.log.info({ userId, conversationId, aiModelId: model.id, providerId: provider.id, steps: result.steps, toolCounts: result.toolCounts, toolChars: result.toolChars, end: messageId === null ? "save_failed" : (result.code ?? "complete"), ms: Date.now() - started, ...upstreamFields }, "AI chat question");
+          request.log.info({ userId, conversationId, aiModelId: model.id, providerId: provider.id, steps: result.steps, toolCounts: result.toolCounts, toolChars: result.toolChars, end: messageId === null ? "save_failed" : (result.code ?? "complete"), note: noteState, noteReason, ms: Date.now() - started, ...upstreamFields }, "AI chat question");
           if (result.code === "internal") {
             // Only the summary: the message of a non-database error can carry note text or query parameters.
             request.log.error({ userId, conversationId, end: "internal", ...errorSummaryFields(result.internalError) }, "AI chat question ended with an internal error");
@@ -422,11 +489,12 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         } catch (err) {
           request.log.error({ userId, conversationId, end: "internal", ...errorSummaryFields(err) }, "AI chat question ended with an internal error");
           if (!answerTried) {
-            const messageId = await saveAnswer({ conversationId, text: "", status: "error", code: "internal", sourceNoteIds: [] });
+            const messageId = await saveAnswer({ conversationId, text: "", status: "error", code: "internal", sourceNoteIds: [], note: null });
             send(AI_CHAT_SSE_EVENTS.end, messageId === null ? { messageId: null, status: "error", code: "save_failed" } : { messageId, status: "error", code: "internal" });
             request.log.info({ conversationId, userId, aiModelId: model.id, providerId: provider.id, end: messageId === null ? "save_failed" : "internal", ms: Date.now() - started }, "AI chat question");
           }
         } finally {
+          release();
           stopKeepAlive();
           clientGone.abort();
           if (!raw.writableEnded) raw.end();
@@ -511,7 +579,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const noteId = parsed.data.note_id?.toLowerCase() ?? null;
       let out;
       try {
-        out = await deps.db.transaction(tx => createAiConversationInTx(tx, { userId, limit, lockTimeoutMs, noteId, referencesOnly: parsed.data.references_only }));
+        out = await deps.db.transaction(tx => createAiConversationInTx(tx, { userId, limit, lockTimeoutMs, noteId, referencesOnly: parsed.data.references_only, writeMode: parsed.data.write_mode }));
       } catch (err) {
         if (isLockTimeout(err)) return sendError(reply, 409, "server_busy", SERVER_BUSY_MESSAGE);
         // The note was deleted for good after the readable check; the conversation is rolled back with the reference.
@@ -527,7 +595,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const id = idParam((request.params as { id: string }).id);
       if (id === null) return notFound(reply);
       const userId = request.user!.id;
-      const [conversation] = await deps.db.select({ id: aiConversations.id, title: aiConversations.title, referencesOnly: aiConversations.referencesOnly }).from(aiConversations).where(and(eq(aiConversations.id, id), eq(aiConversations.userId, userId))).limit(1);
+      const [conversation] = await deps.db.select({ id: aiConversations.id, title: aiConversations.title, referencesOnly: aiConversations.referencesOnly, writeMode: aiConversations.writeMode }).from(aiConversations).where(and(eq(aiConversations.id, id), eq(aiConversations.userId, userId))).limit(1);
       if (conversation === undefined) return notFound(reply);
       const rows = await deps.db
         .select({ id: aiMessages.id, role: aiMessages.role, text: aiMessages.text, status: aiMessages.status, code: aiMessages.code, createdAt: aiMessages.createdAt, sourceNoteIds: aiMessages.sourceNoteIds, withoutReferences: aiMessages.withoutReferences, readRecord: aiMessages.readRecord })
@@ -536,7 +604,9 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
         .orderBy(asc(aiMessages.seq));
       // Re-checked on every read: a note shared earlier, now unshared, trashed or deleted, keeps only its count, and its reads lose its name.
       const lookup = await loadChatReadLookup(deps.db, userId, rows.flatMap(r => r.sourceNoteIds), rows.flatMap(r => r.readRecord ?? []));
+      const chatNotes = await loadChatNotes(deps.db, userId, rows.flatMap(r => (r.role === "assistant" ? [r.id] : [])), deps.creatingNotes);
       const messages: ChatMessageDto[] = rows.map(r => {
+        const note = chatNotes.get(r.id);
         const sources = r.sourceNoteIds.flatMap(noteId => {
           const title = lookup.notes.get(noteId)?.title;
           return title === undefined ? [] : [{ noteId, title }];
@@ -552,9 +622,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           unavailableSources: r.sourceNoteIds.length - sources.length,
           ...(r.withoutReferences ? { withoutReferences: true as const } : {}),
           ...(r.readRecord !== null ? { record: chatRecordDto(r.readRecord, lookup) } : {}),
+          ...(note !== undefined ? { note } : {}),
         };
       });
-      return { id: conversation.id, title: conversation.title, referencesOnly: conversation.referencesOnly, messages } satisfies ChatConversationDto;
+      return { id: conversation.id, title: conversation.title, referencesOnly: conversation.referencesOnly, writeMode: conversation.writeMode, messages } satisfies ChatConversationDto;
     });
 
     app.post("/api/ai/chat/conversations/delete", { preHandler: app.authenticate }, async (request, reply) => {
@@ -591,12 +662,12 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       if (!(await chatEnabled(deps.db))) return sendError(reply, 404, "not_found", NO_ROUTE_MESSAGE);
       const userId = request.user!.id;
       if (!deps.limiters.edit.consume(userId)) return tooManyRequests(reply);
-      // No updated_at: neither change is activity, and retention and the list order go by it.
+      // No updated_at: none of these changes is activity, and retention and the list order go by it.
       const [updated] = await deps.db
         .update(aiConversations)
-        .set({ title, referencesOnly: parsed.data.references_only })
+        .set({ title, referencesOnly: parsed.data.references_only, writeMode: parsed.data.write_mode })
         .where(and(eq(aiConversations.userId, userId), eq(aiConversations.id, id)))
-        .returning({ id: aiConversations.id, title: aiConversations.title, referencesOnly: aiConversations.referencesOnly });
+        .returning({ id: aiConversations.id, title: aiConversations.title, referencesOnly: aiConversations.referencesOnly, writeMode: aiConversations.writeMode });
       if (updated === undefined) return notFound(reply);
       return updated satisfies ChatConversationUpdateDto;
     });
