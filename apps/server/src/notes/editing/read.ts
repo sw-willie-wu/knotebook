@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import * as Y from "yjs";
-import { MAX_LINK_TARGETS, YDOC_FRAGMENT, blocksToNoteMarkdown, extractLinkTargets, wikilinksToLinks, type KnowledgeFieldView, type LastEditedDto, type NoteContentDto, type NoteSectionDto } from "@knotebook/shared";
+import { MAX_LINK_TARGETS, YDOC_FRAGMENT, blocksToNoteMarkdown, extractLinkTargets, wikilinksToLinks, type ExportBlock, type KnowledgeFieldView, type LastEditedDto, type NoteContentDto, type NoteSectionDto } from "@knotebook/shared";
 import type { CollabServer } from "../../collab/server.js";
 import type { Db } from "../../db/index.js";
 import { noteStates, notes, users } from "../../db/schema.js";
@@ -84,10 +84,10 @@ export function toNoteMarkdown(
   editor: EditorSession["editor"],
   blocks: EditorSession["editor"]["document"],
   titles: ReadonlyMap<string, string>,
-  fields: KnowledgeFieldView,
+  fields?: KnowledgeFieldView,
   handleOf: ReadonlyMap<string, string> = new Map(),
 ): string {
-  return blocksToNoteMarkdown(editor, wikilinksToLinks(blocks, id => titles.get(id.toLowerCase())), { knowledge: { fields, handleOf } });
+  return blocksToNoteMarkdown(editor, wikilinksToLinks(blocks, id => titles.get(id.toLowerCase())), fields ? { knowledge: { fields, handleOf } } : undefined);
 }
 
 async function exportMarkdown(
@@ -95,7 +95,7 @@ async function exportMarkdown(
   doc: Y.Doc,
   ids: Set<string> | undefined,
   titles: ReadonlyMap<string, string>,
-  fields: KnowledgeFieldView,
+  fields: KnowledgeFieldView | undefined,
   handleOf: ReadonlyMap<string, string>,
   onShown?: (shown: ShownLinks) => void,
 ): Promise<string> {
@@ -120,7 +120,7 @@ export async function readNoteContentFromDoc(
   section: string | undefined,
   titles: ReadonlyMap<string, string>,
   onShown: ((shown: ShownLinks) => void) | undefined,
-  fields: KnowledgeFieldView,
+  fields: KnowledgeFieldView | undefined,
   handleOf: ReadonlyMap<string, string> = new Map(),
 ): Promise<Omit<NoteContentDto, "lastEdited"> | Omit<NoteSectionDto, "lastEdited"> | "section_not_found"> {
   const { outline, whole } = outlineOf(doc.getXmlFragment(YDOC_FRAGMENT));
@@ -144,6 +144,23 @@ export async function readNoteContent(deps: ReadDeps, runtime: EditingRuntime, n
   if (r === DOC_TOO_COMPLEX) throw new NoteReadTooComplexError();
   if (memo && r.shown) memo.record(viewerId, r.shown);
   return r.result;
+}
+
+/** Clean Markdown export without knowledge comments and without touching shownLinks or presence. */
+export async function readNoteMarkdownForExport(deps: Pick<ReadDeps, "db" | "collab">, runtime: EditingRuntime, noteId: string, viewerId: string): Promise<string> {
+  const { state } = await loadNoteState(deps, noteId);
+  const r = await runtime.runDoc(viewerId, { kind: "read", state, wantShown: false }, { ask: docAsk(deps.db, viewerId) });
+  if (r === DOC_TOO_COMPLEX) throw new NoteReadTooComplexError();
+  if (r.result === "section_not_found" || !("markdown" in r.result)) throw new Error("readNoteMarkdownForExport: unexpected read result");
+  return r.result.markdown;
+}
+
+/** Structured Export IR v1 blocks without knowledge metadata and without touching shownLinks or presence. */
+export async function readNoteExportIrBlocks(deps: Pick<ReadDeps, "db" | "collab">, runtime: EditingRuntime, noteId: string, viewerId: string): Promise<ExportBlock[]> {
+  const { state } = await loadNoteState(deps, noteId);
+  const r = await runtime.runDoc(viewerId, { kind: "exportIr", state }, { ask: docAsk(deps.db, viewerId) });
+  if (r === DOC_TOO_COMPLEX) throw new NoteReadTooComplexError();
+  return r;
 }
 
 export async function readNoteOutline(deps: Pick<ReadDeps, "db" | "collab">, runtime: EditingRuntime, noteId: string, owner: string, locate?: string[]) {

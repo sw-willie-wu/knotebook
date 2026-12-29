@@ -31,6 +31,7 @@ function setup(server: Server) {
     if (url === STATUS_URL && method === "GET") return Promise.resolve(server.statusGet ? server.statusGet() : res(200, server.status));
     if (url === LIMITS_URL && method === "GET") return Promise.resolve(server.limitsGet ? server.limitsGet() : res(200, server.limits));
     if (url === LIMITS_URL && method === "PATCH") return Promise.resolve(res(200, server.limits));
+    if (url === "/api/admin/exporter" && method === "GET") return Promise.resolve(res(200, { status: "not_configured", checkedAt: null, sidecar: null }));
     throw new Error(`unexpected fetch: ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -71,12 +72,15 @@ describe("SettingsPluginsSection (site admin plugins page)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("one entry, attachment text extraction: progress, OCR switch and recognise-again rows, then the five limits in the same list", async () => {
+  it("shows attachment text extraction and document export cards, with extraction progress, OCR, recognise-again and the five limits", async () => {
     setup({ status: extractionStatusDto(), limits: siteLimitsDto() });
     expect(await screen.findByRole("heading", { level: 1, name: "Plugins" })).toBeInTheDocument();
     expect(screen.getByText(/Optional services this site can connect to/)).toBeInTheDocument();
     await limitsLoaded();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Attachment text extraction"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Attachment text extraction",
+      "Document export",
+    ]);
     expect(screen.queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
     const c = card();
     const rows = c.getAllByRole("group");

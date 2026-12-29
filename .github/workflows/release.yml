@@ -51,6 +51,7 @@ concurrency:
 env:
   IMAGE: ghcr.io/sw-willie-wu/knotebook
   EXTRACTOR_IMAGE: ghcr.io/sw-willie-wu/knotebook-extractor
+  EXPORTER_IMAGE: ghcr.io/sw-willie-wu/knotebook-exporter
 
 jobs:
   resolve:
@@ -72,6 +73,7 @@ jobs:
       latest: ${{ steps.decide.outputs.latest }}
       minor_latest: ${{ steps.decide.outputs.minor_latest }}
       extractor: ${{ steps.decide.outputs.extractor }}
+      exporter: ${{ steps.decide.outputs.exporter }}
       attachments: ${{ steps.attach.outputs.ready }}
     steps:
       # 輸入一律經 env 傳進 shell（不直接把 ${{ inputs.* }} 內插進指令，避免 script injection）。
@@ -181,8 +183,9 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
             echo "latest=$([ "$MAX" = "$VERSION" ] && echo true || echo false)"
             echo "minor_latest=$([ "$MAX_MINOR" = "$VERSION" ] && echo true || echo false)"
-            # Tags made before the extractor existed can still be published again: they get the app image only.
+            # Tags made before the extractor or exporter existed can still be published again without them.
             echo "extractor=$([ -f apps/extractor/Dockerfile ] && echo true || echo false)"
+            echo "exporter=$([ -f apps/exporter/Dockerfile ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
           echo "$TAG（$(git rev-parse --short HEAD)）：新 tag=$CREATE_TAG，最大版本 $MAX，該 minor 線最大 $MAX_MINOR"
 
@@ -199,6 +202,7 @@ jobs:
           TAG: ${{ steps.decide.outputs.tag }}
           VERSION: ${{ steps.decide.outputs.version }}
           EXTRACTOR: ${{ steps.decide.outputs.extractor }}
+          EXPORTER: ${{ steps.decide.outputs.exporter }}
         run: |
           set -euo pipefail
           if ! yq -e '.services.app.image' docker-compose.yml > /dev/null; then
@@ -226,22 +230,32 @@ jobs:
                   del(.services.extractor.build)
                   | .services.extractor.image = "ghcr.io/sw-willie-wu/knotebook-extractor:${KNOTEBOOK_VERSION:-" + strenv(V) + "}${EXTRACTOR_IMAGE_SUFFIX:-}"
                   | (.services.extractor.image | key) head_comment = "The published image of this release (linux/amd64, linux/arm64). Set EXTRACTOR_IMAGE_SUFFIX=-ocr in .env for the image with OCR.")
+              | with(select(.services | has("exporter"));
+                  del(.services.exporter.build)
+                  | .services.exporter.image = "ghcr.io/sw-willie-wu/knotebook-exporter:${KNOTEBOOK_VERSION:-" + strenv(V) + "}${EXPORTER_IMAGE_SUFFIX:-}"
+                  | (.services.exporter.image | key) head_comment = "The published image of this release (linux/amd64, linux/arm64). Set EXPORTER_IMAGE_SUFFIX=-pdf in .env for the image with PDF support.")
             ' docker-compose.yml
           } > "$out/docker-compose.yml"
           grep -q '^# KNOTEBOOK_VERSION=' .env.example
           sed -E "s/^# KNOTEBOOK_VERSION=.*/# KNOTEBOOK_VERSION=$VERSION/" .env.example > "$out/env.example"
           # 在沒有 repo 的目錄裡解析一次：app 只有 image（預設標籤＝本版）、沒有 build。
-          # Without --profile extractor that service is left out of the output and only schema-checked (a missing image passes).
+          # Without --profile extractor/exporter those services are left out of the output and only schema-checked (a missing image passes).
           cp "$out/docker-compose.yml" "$check/docker-compose.yml"
           cp "$out/env.example" "$check/.env"
-          config() { docker compose --project-directory "$check" -f "$check/docker-compose.yml" --profile extractor config --format json; }
-          config | jq -e --arg img "$IMAGE:$VERSION" --arg ximg "$EXTRACTOR_IMAGE:$VERSION" --arg extractor "$EXTRACTOR" '
+          config() { docker compose --project-directory "$check" -f "$check/docker-compose.yml" --profile extractor --profile exporter config --format json; }
+          config | jq -e --arg img "$IMAGE:$VERSION" --arg ximg "$EXTRACTOR_IMAGE:$VERSION" --arg extractor "$EXTRACTOR" --arg eimg "$EXPORTER_IMAGE:$VERSION" --arg exporter "$EXPORTER" '
             .services.app.image == $img and .services.app.build == null
             and (if $extractor == "true"
               then .services.extractor.image == $ximg and .services.extractor.build == null
-              else (.services | has("extractor") | not) end)'
+              else (.services | has("extractor") | not) end)
+            and (if $exporter == "true"
+              then .services.exporter.image == $eimg and .services.exporter.build == null
+              else (.services | has("exporter") | not) end)'
           if [ "$EXTRACTOR" = true ]; then
             EXTRACTOR_IMAGE_SUFFIX=-ocr config | jq -e --arg ximg "$EXTRACTOR_IMAGE:$VERSION-ocr" '.services.extractor.image == $ximg'
+          fi
+          if [ "$EXPORTER" = true ]; then
+            EXPORTER_IMAGE_SUFFIX=-pdf config | jq -e --arg eimg "$EXPORTER_IMAGE:$VERSION-pdf" '.services.exporter.image == $eimg'
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
 
@@ -264,7 +278,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [app, extractor-standard, extractor-ocr]
+        image: [app, extractor-standard, extractor-ocr, exporter-standard, exporter-pdf]
         platform: [linux/amd64, linux/arm64]
         include:
           - platform: linux/amd64
@@ -283,6 +297,15 @@ jobs:
             file: apps/extractor/Dockerfile
             flavor: ocr
             suffix: -ocr
+          - image: exporter-standard
+            context: apps/exporter
+            file: apps/exporter/Dockerfile
+            flavor: standard
+          - image: exporter-pdf
+            context: apps/exporter
+            file: apps/exporter/Dockerfile
+            flavor: pdf
+            suffix: -pdf
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -291,10 +314,10 @@ jobs:
     steps:
       - name: Prepare
         id: prep
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         env:
           PLATFORM: ${{ matrix.platform }}
-          REPOSITORY: ${{ matrix.image == 'app' && env.IMAGE || env.EXTRACTOR_IMAGE }}
+          REPOSITORY: ${{ matrix.image == 'app' && env.IMAGE || (startsWith(matrix.image, 'exporter-') && env.EXPORTER_IMAGE || env.EXTRACTOR_IMAGE) }}
           FLAVOR: ${{ matrix.flavor }}
           VERSION: ${{ needs.resolve.outputs.version }}
         run: |
@@ -303,13 +326,13 @@ jobs:
             echo "PLATFORM_PAIR=${PLATFORM//\//-}"
             echo "REPOSITORY=$REPOSITORY"
           } >> "$GITHUB_ENV"
-          # The app's Dockerfile has no FLAVOR or RELEASE; RELEASE is the version the extractor reports in /v1/health.
+          # The app's Dockerfile has no FLAVOR or RELEASE; RELEASE is the version the sidecar reports in /v1/health.
           if [ -n "$FLAVOR" ]; then
             printf 'build_args<<EOF\nFLAVOR=%s\nRELEASE=%s\nEOF\n' "$FLAVOR" "$VERSION" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout the release commit
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
@@ -320,7 +343,7 @@ jobs:
       # revision 明寫：workflow_run／dispatch 時 github.sha 是 main 或分支頭，不一定是發版 commit。
       - name: Docker meta
         id: meta
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REPOSITORY }}
@@ -332,7 +355,7 @@ jobs:
           labels: org.opencontainers.image.revision=${{ needs.resolve.outputs.sha }}
 
       - name: Log in to GHCR
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -340,13 +363,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: docker/setup-buildx-action@v4
 
       # context 必須明寫 "."：預設是 github.ref 的 Git context，會 build 到 main／分支頭而不是發版 commit。
       - name: Build and push by digest
         id: build
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
@@ -359,7 +382,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ env.PLATFORM_PAIR }}
 
       - name: Export digest
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
@@ -367,7 +390,7 @@ jobs:
           touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
 
       - name: Upload digest
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.image }}-${{ env.PLATFORM_PAIR }}
@@ -381,10 +404,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [app, extractor-standard, extractor-ocr]
+        image: [app, extractor-standard, extractor-ocr, exporter-standard, exporter-pdf]
         include:
           - image: extractor-ocr
             suffix: -ocr
+          - image: exporter-pdf
+            suffix: -pdf
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -392,13 +417,13 @@ jobs:
       packages: write
     steps:
       - name: Prepare
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         env:
-          REPOSITORY: ${{ matrix.image == 'app' && env.IMAGE || env.EXTRACTOR_IMAGE }}
+          REPOSITORY: ${{ matrix.image == 'app' && env.IMAGE || (startsWith(matrix.image, 'exporter-') && env.EXPORTER_IMAGE || env.EXTRACTOR_IMAGE) }}
         run: echo "REPOSITORY=$REPOSITORY" >> "$GITHUB_ENV"
 
       - name: Download digests
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/digests
@@ -406,7 +431,7 @@ jobs:
           merge-multiple: true
 
       - name: Log in to GHCR
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -414,13 +439,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: docker/setup-buildx-action@v4
 
       # annotations 打在 index 上：multi-arch 映像的 org.opencontainers.image.source 等資訊要在這層。
       - name: Docker meta
         id: meta
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         uses: docker/metadata-action@v6
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index
@@ -435,7 +460,7 @@ jobs:
 
       # 參數用陣列組：annotation 值（例如 repo 描述）可能含空白。
       - name: Create the multi-arch manifest and push the tags
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         working-directory: ${{ runner.temp }}/digests
         run: |
           set -euo pipefail
@@ -450,7 +475,7 @@ jobs:
           docker buildx imagetools create "${args[@]}"
 
       - name: Verify every tag carries linux/amd64 and linux/arm64
-        if: matrix.image == 'app' || needs.resolve.outputs.extractor == 'true'
+        if: matrix.image == 'app' || (startsWith(matrix.image, 'extractor-') && needs.resolve.outputs.extractor == 'true') || (startsWith(matrix.image, 'exporter-') && needs.resolve.outputs.exporter == 'true')
         run: |
           set -euo pipefail
           jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON" | while IFS= read -r t; do
@@ -555,6 +580,7 @@ jobs:
           LATEST: ${{ needs.resolve.outputs.latest }}
           MINOR_LATEST: ${{ needs.resolve.outputs.minor_latest }}
           EXTRACTOR: ${{ needs.resolve.outputs.extractor }}
+          EXPORTER: ${{ needs.resolve.outputs.exporter }}
         run: |
           set -euo pipefail
           point() {
@@ -578,4 +604,8 @@ jobs:
           if [ "$EXTRACTOR" = true ]; then
             point "$EXTRACTOR_IMAGE" ""
             point "$EXTRACTOR_IMAGE" -ocr
+          fi
+          if [ "$EXPORTER" = true ]; then
+            point "$EXPORTER_IMAGE" ""
+            point "$EXPORTER_IMAGE" -pdf
           fi

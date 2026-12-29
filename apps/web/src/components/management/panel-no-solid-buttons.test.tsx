@@ -122,6 +122,22 @@ const PANEL3_GETS: Record<string, unknown> = {
     ],
   },
   "/api/admin/extraction": extractionStatusDto(),
+  "/api/admin/exporter": {
+    status: "connected",
+    checkedAt: T,
+    sidecar: {
+      name: "knotebook-exporter",
+      release: "0.21.0",
+      exporterVersion: "1",
+      flavor: "standard",
+      engines: { docx: "python-docx 1.2.0" },
+      formats: ["docx"],
+      maxConcurrency: 2,
+      maxBodyBytes: 67_108_864,
+      maxAssets: 200,
+      timeoutSec: 60,
+    },
+  },
 };
 
 function json(body: unknown): Response {

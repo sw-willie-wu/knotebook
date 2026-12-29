@@ -20,9 +20,12 @@ test-results/
 playwright-report/
 
 apps/extractor/.venv/
+apps/exporter/.venv/
 **/__pycache__/
 apps/extractor/.pytest_cache/
 apps/extractor/.ruff_cache/
+apps/exporter/.pytest_cache/
+apps/exporter/.ruff_cache/
 
 # Claude Code 的 agent worktree / 暫存（不屬專案檔案；曾經被 git add -A 吞進去過）
 .claude/

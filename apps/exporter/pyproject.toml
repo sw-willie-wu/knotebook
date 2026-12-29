@@ -1,0 +1,31 @@
+[project]
+name = "knotebook-exporter"
+version = "0.0.0"
+description = "Optional sidecar that exports Knotebook notes to Word and PDF"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "python-docx",
+    "pillow",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+package = true
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+markers = ["pdf: needs the PDF image (Chromium and CJK fonts)"]

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "error": {
+    "code": "busy",
+    "message": "Exporter is at maximum concurrency. Retry shortly."
+  }
+}

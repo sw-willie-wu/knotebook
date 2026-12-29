@@ -172,6 +172,8 @@ test("41-2 wide stacked keyboard: ArrowRight opens a submenu level (Move here fo
   // Wait for focus to reach the next item before each press, otherwise an extra press overshoots to "Copy to...".
   const mainItems = page.getByRole("menu").locator('[role="menuitem"]:not([data-disabled])');
   await expect(mainItems.first()).toBeFocused();
+  // Export loads lazily behind a disabled placeholder; wait for it so the enabled item count doesn't shift mid-loop.
+  await expect(page.getByRole("menuitem", { name: "Export", exact: true })).toHaveAttribute("aria-haspopup", "menu");
   const moveToIndex = await moveTo.evaluate((el) => {
     const menu = el.closest('[role="menu"]');
     return menu === null ? -1 : Array.from(menu.querySelectorAll('[role="menuitem"]:not([data-disabled])')).indexOf(el);

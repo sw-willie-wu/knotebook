@@ -26,11 +26,13 @@ export function sendFile(path: string, out: Writable, idleMs: number): Promise<S
       settled = true;
       disarm();
       out.removeListener("close", onClose);
+      out.removeListener("finish", onFinish);
       rs.destroy();
       if (r !== "done" && !out.destroyed) out.destroy();
       resolve(r);
     };
     const onClose = () => settle(out.writableFinished ? "done" : "client_closed");
+    const onFinish = () => settle("done");
     out.once("close", onClose);
     out.on("error", () => {});
     if (out.destroyed) return settle("client_closed");
@@ -47,7 +49,8 @@ export function sendFile(path: string, out: Writable, idleMs: number): Promise<S
     });
     rs.on("end", () => {
       arm();
-      out.end(() => settle("done"));
+      out.once("finish", onFinish);
+      out.end();
     });
   });
 }
