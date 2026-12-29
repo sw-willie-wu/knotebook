@@ -166,10 +166,10 @@ async function ask(text: string) {
 }
 
 const logRows = (log: HTMLElement) => within(log).queryAllByRole("listitem").map((li) => li.textContent);
+const records = () => screen.queryAllByRole("button", { name: /^Looked things up/ });
 const record = () => screen.queryByRole("button", { name: /^Looked things up/ });
-/** Opens the closed record and gives its rows. */
-function recordRows(): (string | null)[] {
-  const button = record()!;
+/** Opens a closed record and gives its rows. */
+function recordRows(button = record()!): (string | null)[] {
   expect(button).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(button);
   return [...document.getElementById(button.getAttribute("aria-controls")!)!.children].map((li) => li.textContent);
@@ -193,14 +193,15 @@ describe("ConversationView: the steps of a running question", () => {
     await ask("What changed?");
     await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Let me look."));
     expect(recordRows()).toEqual([LIST_ROW]);
-    const button = record();
+    const button = record()!;
     await v.emit(tool(1, SEARCH), delta(2, "Final answer."));
     server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "Final answer.")]);
     await v.emit(endEvent("complete"));
     await waitFor(() => expect(v.queryClient.getQueryData(chatKeys.conversation(USER, CID))).toEqual(server));
-    expect(record()).toBe(button);
+    expect(records()).toHaveLength(2);
+    expect(records()[0]).toBe(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(button).toHaveAccessibleName("Looked things up 2 times");
+    expect(records()[1]).toHaveAttribute("aria-expanded", "false");
   });
 
   it("the stored record takes over in place: the same rows in the same opened list, with the names of now", async () => {
@@ -208,26 +209,27 @@ describe("ConversationView: the steps of a running question", () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), tool(0, LIST), delta(1, "Let me look."), tool(1, outline("Old name")), tool(1, SEARCH), delta(2, "Final answer."));
-    expect(recordRows()).toEqual([LIST_ROW, "Let me look.", "Read the outline of ‹Old name›", SEARCH_ROW]);
-    const button = record()!;
+    const button = records()[1]!;
+    expect(recordRows(button)).toEqual(["Read the outline of ‹Old name›", SEARCH_ROW]);
+    const words = screen.getByText("Let me look.");
     const list = document.getElementById(button.getAttribute("aria-controls")!)!;
     const before = [...list.children];
     const stored = (...tools: ChatToolDisplay[]) => ({ steps: [{ step: 0, text: "", tools: [LIST] }, { step: 1, text: "Let me look.", tools }] });
     server = conversation([message(UMID, "user", "What changed?"), { ...message(AMID, "assistant", "Final answer."), record: stored(outline("New name"), SEARCH) }]);
     await v.emit(endEvent("complete"));
-    expect(await screen.findByText("New name", { selector: "bdi" })).toBeInTheDocument();
-    expect(record()).toBe(button);
+    expect(await screen.findByText("New name", { selector: "ul bdi" })).toBeInTheDocument();
+    expect(records()[1]).toBe(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(button).toHaveAccessibleName("Looked things up 3 times");
+    expect(button).toHaveAccessibleName(/^Looked things up 2 times/);
     expect([...list.children]).toEqual(before);
     expect(list.isConnected).toBe(true);
-    expect(screen.getAllByText("Let me look.")).toHaveLength(1);
+    expect(screen.getAllByText("Let me look.")).toEqual([words]);
 
     server = conversation([server.messages[0]!, { ...server.messages[1]!, record: { ...stored({ kind: "unavailable", target: "note", readable: true }, SEARCH), cut: { reads: 2 } } }]);
     await v.rereadContent();
-    expect(await screen.findByText("Read a note you can't open now")).toBeInTheDocument();
+    expect(await screen.findByText("Read a note you can't open now", { selector: "li" })).toBeInTheDocument();
     expect(screen.queryByText("New name")).toBeNull();
-    expect(button).toHaveAccessibleName("Looked things up 5 times");
+    expect(button).toHaveAccessibleName(/^Looked things up 4 times/);
   });
 
   it("after a stop, a later copy of the answer wins over the one fetched right after it", async () => {
@@ -254,10 +256,11 @@ describe("ConversationView: the steps of a running question", () => {
     ]);
     setup();
     const answer = await screen.findByText("With a record.");
-    expect(screen.getAllByRole("button", { name: /^Looked things up/ })).toHaveLength(1);
-    expect(record()!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(record()).toHaveAccessibleName("Looked things up 2 times");
-    expect(recordRows()).toEqual([LIST_ROW, "Let me look.", SEARCH_ROW]);
+    const inOrder = [records()[0]!, screen.getByText("Let me look."), records()[1]!, answer];
+    expect(records()).toHaveLength(2);
+    inOrder.slice(1).forEach((el, i) => expect(inOrder[i]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+    expect(recordRows(records()[0])).toEqual([LIST_ROW]);
+    expect(recordRows(records()[1])).toEqual([SEARCH_ROW]);
     expect(screen.queryByRole("log")).toBeNull();
   });
 
@@ -296,18 +299,21 @@ describe("ConversationView: the steps of a running question", () => {
   });
 });
 
-describe("ConversationView: grey text and the answer", () => {
-  it("text streamed in a step moves into the record once that step calls a tool; the answer is only the last step", async () => {
+describe("ConversationView: the text between the reads and the answer", () => {
+  it("text streamed in a step stays in view, looking the same, once that step calls a tool; the answer is only the last step", async () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), delta(1, "Let me check."));
     expect(screen.getByText("Let me check.").closest(LIVE)).toBeNull();
+    const look = () => {
+      const words = screen.getByText("Let me check.");
+      return [words.outerHTML, words.parentElement!.className];
+    };
+    const streamed = look();
     await v.emit(tool(1, SEARCH));
-    expect(screen.queryByText("Let me check.")).toBeNull();
-    expect(recordRows()).toEqual(["Let me check.", SEARCH_ROW]);
-    const grey = screen.getByText("Let me check.");
-    expect(grey).toHaveClass("text-muted-foreground");
-    expect(grey.closest(LIVE)).toBeNull();
+    expect(look()).toEqual(streamed);
+    expect(recordRows()).toEqual([SEARCH_ROW]);
+    expect(screen.getByText("Let me check.").closest(LIVE)).toBeNull();
     await v.emit(delta(2, "Final answer."));
     const answer = screen.getByText("Final answer.");
     expect(answer.closest(LIVE)).toBeNull();
@@ -315,15 +321,55 @@ describe("ConversationView: grey text and the answer", () => {
     expect(screen.getAllByText(/Let me check\.|Final answer\./)).toHaveLength(2);
   });
 
-  it("a stop whose stored answer is empty turns the text of the last step grey", async () => {
+  it("Copy takes only the answer", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    server = conversation([
+      message("u1", "user", "One"),
+      { ...message("a1", "assistant", "Final answer."), record: { steps: [{ step: 1, text: "Let me check.", tools: [SEARCH] }] } },
+    ]);
+    setup();
+    await screen.findByText("Let me check.");
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Final answer."));
+  });
+
+  it("a link in text between the reads opens the note beside this conversation, as one in the answer does", async () => {
+    const link = `See [the plan](/notes/${NOTE}).`;
+    server = conversation([message("u1", "user", "One"), { ...message("a1", "assistant", link), record: { steps: [{ step: 1, text: link, tools: [SEARCH] }] } }]);
+    setup();
+    const links = await screen.findAllByRole("link", { name: "the plan" });
+    expect(links).toHaveLength(2);
+    expect(links[0]!.outerHTML).toBe(links[1]!.outerHTML);
+    fireEvent.click(links[0]!);
+    expect(where()).toMatchObject({ path: `/notes/${NOTE}`, state: { openChat: CID } });
+  });
+
+  it.each(["asked in this tab", "read from the server"])("a bare path in text between the reads gets the note's title and opens it beside this conversation: %s", async (from) => {
+    const stored = { ...message(AMID, "assistant", "Final answer."), sources: [{ noteId: NOTE, title: "Plan" }], record: { steps: [{ step: 1, text: `See /notes/${NOTE}`, tools: [SEARCH] }] } };
+    const messages = [message(UMID, "user", "What changed?"), stored];
+    if (from === "read from the server") server = conversation(messages);
+    const v = setup();
+    if (from === "asked in this tab") {
+      await ask("What changed?");
+      await v.emit(conversationEvent(), delta(1, `See /notes/${NOTE}`), tool(1, SEARCH), delta(2, "Final answer."));
+      server = conversation(messages);
+      await v.emit(endEvent("complete"));
+    }
+    await waitFor(() => expect(screen.getAllByRole("link", { name: "Plan" })).toHaveLength(2));
+    fireEvent.click(screen.getAllByRole("link", { name: "Plan" })[0]!);
+    expect(where()).toMatchObject({ path: `/notes/${NOTE}`, state: { openChat: CID } });
+  });
+
+  it("a stop whose stored answer is empty leaves the text of the last step in view, but not as an answer", async () => {
     const v = setup();
     await ask("What changed?");
     await v.emit(conversationEvent(), delta(1, "Half a thought"));
     server = conversation([message(UMID, "user", "What changed?"), message(AMID, "assistant", "", "stopped", "aborted")]);
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(screen.getByText("Half a thought")).toHaveClass("text-muted-foreground"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument());
+    expect(screen.getAllByText("Half a thought")).toHaveLength(1);
     expect(record()).toBeNull();
-    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
     expect(screen.getAllByText("What changed?")).toHaveLength(1);
   });
 });
@@ -698,7 +744,7 @@ describe("ConversationView: the text being written stays in view", () => {
     expect(gap()).toBe(0);
   });
 
-  it("after a tall text moved into the record, in a low window", async () => {
+  it("after a tall text moved above the reads, in a low window", async () => {
     const v = setup();
     const { gap } = layout(screen.getByRole("region", { name: "Chat" }), 200, 40);
     await ask("What changed?");
