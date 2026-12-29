@@ -1,5 +1,5 @@
 import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
-import { copyChatText, type ChatNoteCreatedDto, type ChatNoteDto, type ErrorCode } from "@knotebook/shared";
+import type { ChatNoteCreatedDto, ChatNoteDto, ErrorCode } from "@knotebook/shared";
 import type { Db } from "../../../db/index.js";
 import { aiChatNotes, aiConversations, aiMessages, groups } from "../../../db/schema.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_CROSS_SPACE_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../../../folders/messages.js";
@@ -10,6 +10,7 @@ import { FOLDER_NEEDS_EDIT_MESSAGE, NEW_NOTE_FOLDER_CROSS_SPACE_MESSAGE } from "
 import type { ToolErrorPayload } from "../../../mcp/tool-result.js";
 import { createNote } from "../../../mcp/tools/create-note.js";
 import { chatNoteVia } from "./content.js";
+import { withCheckedNoteLinks } from "./links.js";
 import { loadReachableNotes, readableSources } from "./view.js";
 
 /** Drafts being created, by draft id. One object for both route files, made in `app.ts`. */
@@ -81,8 +82,10 @@ async function writeNote(ctx: McpToolCtx, n: { title: string; text: string; sour
   const { groupId, folderId } = n.place;
   const sources = await readableSources(ctx.db, ctx.userId, n.sourceNoteIds);
   const { via, leftOut } = chatNoteVia({ sources, title: n.title, groupId, base: ctx.publicOrigin });
+  // Only here is it certain where the note goes, and so who will read the titles.
+  const content = await withCheckedNoteLinks(ctx.db, ctx.userId, n.text, ctx.publicOrigin, { groupId });
   const result = await createNote(
-    { title: n.title, content: copyChatText(n.text, ctx.publicOrigin), ...(groupId !== null ? { group_id: groupId } : {}), ...(folderId !== null ? { folder_id: folderId } : {}) },
+    { title: n.title, content, ...(groupId !== null ? { group_id: groupId } : {}), ...(folderId !== null ? { folder_id: folderId } : {}) },
     ctx,
     via,
   );

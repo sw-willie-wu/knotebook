@@ -1,10 +1,13 @@
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { canonicalNotePath, type ChatNoteDto } from "@knotebook/shared";
+import { canonicalNotePath, type ChatNoteDto, type ChatNoteFileDto } from "@knotebook/shared";
 import type { Db } from "../../../db/index.js";
 import { aiChatNotes, aiConversations, aiMessages, groupMembers, groupRoles, groups, noteShares, notes, users } from "../../../db/schema.js";
 import { visibleNoteTargets } from "../../../notes/editing/candidates.js";
 import { noteAccessFromRow, trashRightFromRow } from "../../../notes/service.js";
+import { fileReadSum, readableFileReads, type StoredFileRead } from "../file-reads.js";
+import { loadChatReadLookup } from "../record-view.js";
+import type { StoredRow } from "../record.js";
 import type { ChatNoteSource } from "./content.js";
 
 // One array parameter: a full conversation can name more ids than a statement has parameters.
@@ -70,12 +73,39 @@ async function readerCounts(db: Db, groupIds: readonly string[]): Promise<Map<st
   return new Map(rows.map(r => [r.id, r.n]));
 }
 
+/**
+ * By message id: the files its answer read and didn't read whole. When it read none, those of the newest earlier answer that did, as with source notes.
+ * What earlier answers of the conversation read of the same files counts too: the model had those answers before it.
+ */
+async function loadUnfinishedFiles(db: Db, userId: string, answers: readonly { messageId: string; conversationId: string; seq: number }[]): Promise<Map<string, ChatNoteFileDto[]>> {
+  if (answers.length === 0) return new Map();
+  const files = sql<unknown>`${aiMessages.readRecord}->'files'`;
+  const rows = await db
+    .select({ conversationId: aiMessages.conversationId, seq: aiMessages.seq, files })
+    .from(aiMessages)
+    .where(and(among(aiMessages.conversationId, answers.map(a => a.conversationId)), sql`${files} is not null`))
+    .orderBy(asc(aiMessages.seq));
+  const records = rows.map(r => ({ ...r, files: readableFileReads(r.files) })).filter(r => r.files.length > 0);
+  if (records.length === 0) return new Map();
+  const asRow = (f: StoredFileRead): StoredRow =>
+    f.source === "upload" ? { step: 0, kind: "attachment", noteId: f.noteId!, uploadId: f.id, readable: true } : { step: 0, kind: "reference_file", noteId: f.noteId, itemId: f.id, readable: true };
+  const lookup = await loadChatReadLookup(db, userId, [], records.map(r => ({ rows: r.files.map(asRow) })));
+  return new Map(answers.map(a => {
+    const upTo = records.filter(r => r.conversationId === a.conversationId && r.seq <= a.seq);
+    return [a.messageId, (upTo.at(-1)?.files ?? []).flatMap(f => {
+      const sum = fileReadSum(upTo.flatMap(r => r.files.filter(other => other.id === f.id)));
+      const fileName = sum === null ? null : f.source === "upload" ? lookup.uploadName(f.id) : lookup.itemName(f.id, f.noteId);
+      return sum === null || fileName === null ? [] : [{ fileName, ...sum }];
+    })];
+  }));
+}
+
 /** By message id, only for answers of the person's own conversations. The number of queries doesn't depend on how many there are. */
 export async function loadChatNotes(db: Db, userId: string, messageIds: readonly string[], creating: ReadonlySet<string>): Promise<Map<string, ChatNoteDto>> {
   if (messageIds.length === 0) return new Map();
   const before = new Set(creating);
   const rows = await db
-    .select({ note: aiChatNotes })
+    .select({ note: aiChatNotes, conversationId: aiMessages.conversationId, seq: aiMessages.seq })
     .from(aiChatNotes)
     .innerJoin(aiMessages, eq(aiMessages.id, aiChatNotes.messageId))
     .innerJoin(aiConversations, eq(aiConversations.id, aiMessages.conversationId))
@@ -89,7 +119,10 @@ export async function loadChatNotes(db: Db, userId: string, messageIds: readonly
   const readers = await readerCounts(db, [...suggested.keys(), ...[...reachable.values()].flatMap(n => (n.group === null ? [] : [n.group.id]))]);
   const sources = new Map((await readableSources(db, userId, [...new Set(all.flatMap(n => n.sourceNoteIds))])).map(s => [s.noteId, s]));
 
+  const unfinished = await loadUnfinishedFiles(db, userId, rows.map(r => ({ messageId: r.note.messageId, conversationId: r.conversationId, seq: r.seq })));
+
   return new Map(all.map((n): [string, ChatNoteDto] => {
+    const files = unfinished.get(n.messageId) ?? [];
     const note = n.state === "created" && n.noteId !== null ? reachable.get(n.noteId) : undefined;
     const group = n.state === "created" ? note?.group : n.groupId === null ? undefined : suggested.get(n.groupId);
     const readable = n.sourceNoteIds.flatMap(id => sources.get(id) ?? []);
@@ -103,6 +136,7 @@ export async function loadChatNotes(db: Db, userId: string, messageIds: readonly
       leftOut: n.leftOut,
       sources: readable,
       unavailableSources: n.sourceNoteIds.length - readable.length,
+      ...(files.length > 0 ? { files } : {}),
       ...(n.automatic ? { automatic: true as const } : {}),
       ...(n.reason !== null ? { reason: n.reason } : {}),
       ...(note !== undefined ? { note: { id: n.noteId!, path: note.path, trashed: note.trashed, canDelete: note.canDelete } } : {}),

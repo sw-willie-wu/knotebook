@@ -99,7 +99,17 @@ const RunItem = memo(function RunItem({
     <li className="space-y-3">
       <ChatQuestion text={question} />
       <ChatAnswer
-        steps={<RunSteps steps={record?.steps ?? readSteps} cut={record?.cut} status={end?.status ?? null} answering={text.trim() !== ""} onToggle={onRecordToggle} />}
+        steps={
+          <RunSteps
+            steps={record?.steps ?? readSteps}
+            cut={record?.cut}
+            status={end?.status ?? null}
+            answering={text.trim() !== ""}
+            sources={stored?.sources}
+            linkState={linkState}
+            onToggle={onRecordToggle}
+          />
+        }
         text={text}
         status={end?.status ?? null}
         code={end?.code}
@@ -130,7 +140,7 @@ const StoredAnswer = memo(function StoredAnswer({
   return (
     <li>
       <ChatAnswer
-        steps={message.record && <StoredRecord record={message.record} onToggle={onRecordToggle} />}
+        steps={message.record && <StoredRecord record={message.record} sources={message.sources} linkState={linkState} onToggle={onRecordToggle} />}
         text={message.text}
         status={message.status}
         code={message.code}

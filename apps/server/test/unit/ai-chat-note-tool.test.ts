@@ -28,7 +28,7 @@ afterEach(() => {
 
 function tool(over: Partial<CreateNoteToolOpts> = {}) {
   const groupFor = vi.fn(over.groupFor ?? (async () => null));
-  const t = createNoteTool({ ctx: { writes, log: { warn } as never, userId: USER, tokenId: null, publicOrigin: ORIGIN }, maxChars: 1_000, ...over, groupFor });
+  const t = createNoteTool({ ctx: { writes, log: { warn } as never, userId: USER, tokenId: null, publicOrigin: ORIGIN }, maxChars: 1_000, checkLinks: async text => text, ...over, groupFor });
   return { ...t, groupFor };
 }
 const live = () => new AbortController().signal;
@@ -52,7 +52,7 @@ describe("what the model is offered", () => {
           title: { type: "string", description: "The note's title, on one line." },
           content: {
             type: "string",
-            description: "The whole note in Markdown, without the title. Use headings from ##, lists and tables. Link notes as in your answers. No HTML and no images from other sites. The site adds a line with the notes it was made from.",
+            description: "The whole note in Markdown, without the title. Use headings from ##, lists and tables. Link notes and name files as in your answers. No HTML and no images from other sites. The site adds a line with the notes it was made from.",
           },
           group: { type: "string", description: "Only when the user's latest message says which group the note goes in: the group's name exactly as the user wrote it. Otherwise leave it out." },
         },
@@ -187,7 +187,13 @@ describe("the check", () => {
     expect(prepareContent).not.toHaveBeenCalled();
   });
 
-  it("is made as creation makes it: with chat's label and rewrite, bare note addresses as links, in the group the note would go into, else the person's own space", async () => {
+  it("the size limit holds for the text the draft keeps, which can be longer than the model's", async () => {
+    const r = await prepare({ title: "T", content: "x".repeat(20) }, { maxChars: 20, checkLinks: async text => `${text}y` });
+    expect(r).toEqual({ kind: "refused", content: refusalContent("content_too_long", "The note's text has 21 characters; at most 20 fit. Make it shorter.") });
+    expect(prepareContent).not.toHaveBeenCalled();
+  });
+
+  it("is made as creation makes it: with chat's label and rewrite, in the group the note would go into, else the person's own space", async () => {
     const t = tool({ groupFor: async name => (name === "Team" ? GROUP : null) });
     await t.prepare({ title: "T", content: `See /notes/${NOTE}`, group: "Team" }, live());
     await t.prepare({ title: "T", content: "x", group: "Nobody" }, live());
@@ -196,7 +202,19 @@ describe("the check", () => {
     const inputs = prepareContent.mock.calls.map(c => c[1]);
     expect(inputs.map(i => i.scope)).toEqual([{ groupId: GROUP }, { ownerId: USER }, { ownerId: USER }]);
     expect(inputs[0]).toMatchObject({ userId: USER, tokenId: null, via: { agentLabel: CHAT_AGENT_LABEL } });
-    expect(inputs[0]!.content).toContain(`](/notes/${NOTE})`);
+  });
+
+  it("the draft has the text as the link check for a draft left it, and creation is tried with the text the note would have", async () => {
+    const checkLinks = vi.fn<CreateNoteToolOpts["checkLinks"]>(async (text, use) => (use === "draft" ? text.replace(" [/notes/x]", "") : `${text} For ${use.groupId}.`));
+    const note = await accepted({ title: "T", content: "```md\nWells [/notes/x].\n```" }, { checkLinks, groupFor: async () => "g1" });
+    expect(checkLinks.mock.calls).toEqual([["Wells [/notes/x].", "draft"], ["Wells.", { groupId: "g1" }]]);
+    expect(note.content).toBe("Wells.");
+    expect(prepareContent.mock.calls[0]![1].content).toBe("Wells. For g1.");
+  });
+
+  it("text the link check empties is refused", async () => {
+    expect(await prepare({ title: "T", content: "[/notes/x]" }, { checkLinks: async () => " " })).toEqual({ kind: "refused", content: refusalContent("empty_content", writeFailureMessage("empty_content")) });
+    expect(prepareContent).not.toHaveBeenCalled();
   });
 
   it("a busy parser is refused, so the model can call again", async () => {

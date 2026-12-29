@@ -129,6 +129,8 @@ export interface EditActionResult {
 
 /** Why a note that could have been created at once is a draft, or why its place isn't the one asked for. */
 export type ChatNoteReason = "group_unknown" | "group_no_create" | "site_off" | "group_not_named" | "group_first" | "limit" | "failed";
+/** How much of a file was read for a note. `read`, `partly` (begun, not finished) and `noText` (nothing could be recognised) count parts, each in one of them only. `cut`: the site has the text of only the file's beginning, so `parts` isn't the whole file. */
+export interface ChatNoteFileDto { fileName: string; unit: "page" | "slide" | "sheet" | "section"; parts: number; read: number; partly?: number; noText?: number; cut?: true }
 export interface ChatNoteDto {
   id: string;
   state: "draft" | "created" | "dropped";
@@ -144,6 +146,8 @@ export interface ChatNoteDto {
   leftOut: number;
   sources: Array<{ noteId: string; title: string; groupId: string | null }>;
   unavailableSources: number;
+  /** Files that weren't read whole, as far as the reader can open them now. */
+  files?: ChatNoteFileDto[];
   automatic?: true;
   reason?: ChatNoteReason;
   /** Created and still reachable, in the trash included. */

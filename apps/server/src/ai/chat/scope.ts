@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
-import type { NoteReferenceDto } from "@knotebook/shared";
+import { UUID_RE, type NoteReferenceDto } from "@knotebook/shared";
 import type { Db } from "../../db/index.js";
 import { uploads } from "../../db/schema.js";
+import type { ChatListed } from "./strings.js";
 import { CHAT_TOOL_NAMES, type ChatToolName } from "./tools.js";
 
 /** What one question of a conversation limited to its references may read. Lower-case ids. */
@@ -17,6 +18,8 @@ export function chatScopeOf(references: readonly NoteReferenceDto[]): ChatScope 
   }
   return { noteIds, itemIds };
 }
+
+export const listedKinds = (references: ChatScope, hasExtractor: boolean): ChatListed => ({ notes: references.noteIds.size > 0, files: hasExtractor && references.itemIds.size > 0 });
 
 /** What `inScope` checks for each tool; `false`: not offered in a limited conversation. A new chat tool doesn't compile until it has a line here. */
 export const LIMITED_TOOLS = {
@@ -34,8 +37,26 @@ export function chatToolNames(o: { hasExtractor: boolean; scope: ChatScope | nul
   const { scope } = o;
   const available = CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment" || o.hasExtractor);
   if (scope === null) return available;
-  if (scope.noteIds.size === 0 && (scope.itemIds.size === 0 || !o.hasExtractor)) return [];
+  const { notes, files } = listedKinds(scope, o.hasExtractor);
+  if (!notes) return files ? ["read_note_attachment"] : [];
   return available.filter(n => LIMITED_TOOLS[n] !== false);
+}
+
+/**
+ * The file of the conversation's references a call means, when its id stands where a note's or an upload's belongs, or comes with an id that keeps it from being read. `args` are the model's own, not checked yet.
+ * Looks only at ids the model was given, so nothing is told about any other.
+ */
+export function misplacedFile(tool: ChatToolName, args: unknown, itemIds: ReadonlySet<string>, scope: ChatScope | null): string | null {
+  if (LIMITED_TOOLS[tool] === "filter" || args === null || typeof args !== "object") return null;
+  const given = args as Record<string, unknown>;
+  const id = (key: string) => (typeof given[key] === "string" ? (given[key] as string).trim().toLowerCase().replace(/^.*\//s, "") : "");
+  const noteId = id("note_id");
+  const misplaced = [noteId, id("upload_id")].find(v => itemIds.has(v));
+  if (misplaced !== undefined) return misplaced;
+  const itemId = id("space_item_id");
+  if (tool !== "read_note_attachment" || !itemIds.has(itemId)) return null;
+  const wrongNote = given.note_id !== undefined && (!UUID_RE.test(noteId) || (scope !== null && !scope.noteIds.has(noteId)));
+  return wrongNote || given.upload_id !== undefined ? itemId : null;
 }
 
 /** `args` already passed the tool's schema. A "filter" tool is always in scope: the executor hands it the ids to search in. */
