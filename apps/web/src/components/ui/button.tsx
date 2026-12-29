@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
  *
  * Exception 1b: the question box's round Send/Stop button is 36px (`h-9 w-9` over `icon`), as are the plain icon buttons beside it (`components/composer/box-button.ts`), because they sit inside a rounded container that is itself at least 48px high (`components/composer/Composer.tsx`). The quiet "new note" text button under the home page's question box is a stand-alone `ghost` (see the ghost entry below).
  *
+ * Exception 1c: the icon buttons under an AI suggestion are 28px, 44×40 on phone (`components/ai/ResultButtons.tsx`).
+ *
  * Exception 2: unauthenticated/account card pages use `size="lg"` (44px, `h-11`), inputs raised with `className="h-11"`: LoginPage, RegisterPage, ResetPasswordPage, LinkAccountPage, ChangePasswordPage (its form is 44px only with `tone="page"`), AuthorizePage.
  * Same card pages keep one size across navigation, and the login page is passed through daily for a single button (touch target). Same size on desktop and phone; `lg` text is 16px, deliberately one step above the 14px labels.
  * `ui/button.lg-scope.guard.test.ts` pins the page list (`LG_SIZE`) and blocks any other `"lg"` literal (`LG_LITERAL`; `ChangePasswordForm.tsx` writes `lg` conditionally by tone, so it is only in that guard's allow list). Checkboxes and checkbox rows (the scope boxes on the authorize page) are not enlarged. To widen, edit this comment and then the guard.

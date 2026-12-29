@@ -43,19 +43,90 @@ describe("AI overlay decoration", () => {
     expect(JSON.stringify(editor.document)).toBe(before);
   });
 
-  it("hide removes it; a stale host does not remove a newer overlay", () => {
+  const hosts = () => Array.from(container.querySelectorAll(`.${AI_OVERLAY_HOST_CLASS}`));
+  const expectHosts = (...expected: HTMLElement[]) => {
+    const shown = hosts();
+    expect(shown).toHaveLength(expected.length);
+    expected.forEach((host, i) => expect(shown[i]).toBe(host));
+  };
+  const targets = () => Array.from(container.querySelectorAll(`.${AI_OVERLAY_TARGET_CLASS}`), (el) => el.textContent);
+
+  it("shows two overlays side by side and hiding one leaves the other", () => {
     ({ editor, container } = mount());
     const view = editor._tiptapEditor.view;
     const first = showAiOverlay(view, ["b"])!;
     const second = showAiOverlay(view, ["c"])!;
-    // A second show without a hide replaces the first host instead of keeping it.
-    expect(container.querySelectorAll(`.${AI_OVERLAY_HOST_CLASS}`)).toHaveLength(1);
-    expect(container.querySelector(`.${AI_OVERLAY_HOST_CLASS}`)).toBe(second);
+    expectHosts(first, second);
+    expect(targets()).toEqual(["target one", "target two"]);
     hideAiOverlay(view, first);
-    expect(container.querySelectorAll(`.${AI_OVERLAY_TARGET_CLASS}`)).toHaveLength(1);
+    expectHosts(second);
+    expect(targets()).toEqual(["target two"]);
+    // A host that is already gone removes nothing.
+    hideAiOverlay(view, first);
+    expectHosts(second);
     hideAiOverlay(view, second);
-    expect(container.querySelector(`.${AI_OVERLAY_TARGET_CLASS}`)).toBeNull();
-    expect(container.querySelector(`.${AI_OVERLAY_HOST_CLASS}`)).toBeNull();
+    expectHosts();
+    expect(targets()).toEqual([]);
+  });
+
+  it("keeps two overlays on the same block independent, in the order they were shown", () => {
+    ({ editor, container } = mount());
+    const view = editor._tiptapEditor.view;
+    const first = showAiOverlay(view, ["b"])!;
+    const second = showAiOverlay(view, ["b"])!;
+    expectHosts(first, second);
+    hideAiOverlay(view, first);
+    expectHosts(second);
+    expect(targets()).toEqual(["target one"]);
+  });
+
+  it("does not fade the anchored blocks with fade: false", () => {
+    ({ editor, container } = mount());
+    const host = showAiOverlay(editor._tiptapEditor.view, ["b"], { fade: false })!;
+    expect(targets()).toEqual([]);
+    expect(host.previousElementSibling?.textContent).toContain("target one");
+  });
+
+  it("places the host ahead of the first anchored block with before: true", () => {
+    ({ editor, container } = mount());
+    const host = showAiOverlay(editor._tiptapEditor.view, ["a"], { before: true, fade: false })!;
+    expect(host.isConnected).toBe(true);
+    expect(host.previousElementSibling).toBeNull();
+    expect(host.nextElementSibling?.textContent).toContain("above");
+  });
+
+  it("puts what follows a block ahead of what precedes the next one, whichever was shown first", () => {
+    ({ editor, container } = mount());
+    const view = editor._tiptapEditor.view;
+    const beforeC = showAiOverlay(view, ["c"], { before: true })!;
+    const afterB = showAiOverlay(view, ["b"])!;
+    expectHosts(afterB, beforeC);
+  });
+
+  it("keeps every overlay attached while the document is edited", () => {
+    ({ editor, container } = mount());
+    const view = editor._tiptapEditor.view;
+    const first = showAiOverlay(view, ["b"])!;
+    const second = showAiOverlay(view, ["c"])!;
+    editor.updateBlock("a", { content: "typed something much longer above" });
+    editor.insertBlocks([{ type: "paragraph", content: "new" }], "a", "after");
+    expectHosts(first, second);
+    expect(targets()).toEqual(["target one", "target two"]);
+    expect(first.previousElementSibling?.textContent).toContain("target one");
+    expect(second.previousElementSibling?.textContent).toContain("target two");
+  });
+
+  it("adds nothing to the undo history", () => {
+    ({ editor, container } = mount());
+    const view = editor._tiptapEditor.view;
+    const seen: unknown[] = [];
+    const dispatch = view.dispatch.bind(view);
+    view.dispatch = (tr) => {
+      seen.push([tr.docChanged, tr.getMeta("addToHistory")]);
+      dispatch(tr);
+    };
+    hideAiOverlay(view, showAiOverlay(view, ["b"])!);
+    expect(seen).toEqual([[false, false], [false, false]]);
   });
 
   it("keeps mouse and drag events inside the host from reaching the note editor", () => {
