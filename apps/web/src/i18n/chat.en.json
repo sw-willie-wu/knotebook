@@ -14,11 +14,11 @@
     },
     "delete": {
       "title": "Delete this conversation?",
-      "body": "Its questions and answers are deleted; the notes, files and links in its references aren't touched.",
+      "body": "Its questions, answers and changes you haven't applied are deleted; the notes, files and links in its references aren't touched.",
       "confirm": "Delete",
       "titleMany_one": "Delete {{count}} conversation?",
       "titleMany_other": "Delete {{count}} conversations?",
-      "bodyMany": "Their questions and answers are deleted; the notes, files and links in their references aren't touched.",
+      "bodyMany": "Their questions, answers and changes you haven't applied are deleted; the notes, files and links in their references aren't touched.",
       "doneMany_one": "Deleted {{count}} conversation.",
       "doneMany_other": "Deleted {{count}} conversations.",
       "busySkipped_one": "{{count}} conversation is still being answered and wasn't deleted.",
