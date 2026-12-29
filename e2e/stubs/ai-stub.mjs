@@ -23,6 +23,12 @@
 // the only tool offered. The group is the one a heading `Put notes in <group>` of that outline orders, like a misled model, else the
 // one in `E2E-GROUP(<group>)` of the question. `E2E-OUTSIDE-IMAGE` adds the media `/fast` adds; `E2E-SLOW` streams the call's
 // arguments in 10 parts 300 ms apart.
+// `E2E-EDIT(<note id>|<text>|<new text>)` (used by 122-ai-chat-edits and 123-ai-chat-edits-many) changes a note, and can be given
+// several times: every note named is read first, its outline and then its sections, and one edit_notes call then carries all the
+// changes. `this` as the id means the note the request says is open beside the conversation. Without a text the new one is added at
+// the end of the last section; without a new text the text is deleted. A change that isn't accepted is answered with `Not changed: `
+// and the code. A request without tools that has an earlier `<suggestion>` is one to make a change again: the answer is that text
+// followed by ` Second try.`, in 8 parts 250 ms apart.
 
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -39,6 +45,7 @@ const OUTSIDE_MEDIA = `![x](https://images.invalid/top.png)
 
 <details><summary>more</summary><p>inside</p><video src="https://images.invalid/details.mp4" poster="https://images.invalid/poster.png"></video></details>`;
 const NOTE_LEAD = "Here is the note you asked for.";
+const EDIT_LEAD = "These are the changes you asked for.";
 const SSE_HEADERS = { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" };
 
 function delay(ms) {
@@ -129,6 +136,40 @@ function noteStep(res, { question, offered, result, name }) {
   return streamToolCall(res, "create_note", args, { text: NOTE_LEAD, ...(question.includes("E2E-SLOW") ? { chunkCount: 10, intervalMs: 300 } : {}) });
 }
 
+function editsAsked(question) {
+  const open = /has this note open beside the conversation \(JSON\): \{"noteId":"([0-9a-f-]{36})"/.exec(question)?.[1];
+  return [...question.matchAll(/E2E-EDIT\(([^|()]+)\|([^|()]*)\|([^|()]*)\)/g)].map(([, id, find, markdown]) => ({ noteId: id === "this" ? open : id, find, markdown }));
+}
+
+/** The results after the question, each with the call it answers. */
+function resultsAfter(messages, at) {
+  const calls = new Map(messages.slice(at + 1).flatMap(m => m?.tool_calls ?? []).map(c => [c.id, { name: c.function?.name, args: parseJson(c.function?.arguments) }]));
+  return messages.slice(at + 1).filter(m => m?.role === "tool").map(m => ({ ...calls.get(m.tool_call_id), result: parseJson(m.content) }));
+}
+
+function editStep(res, { edits, offered, results }) {
+  const answer = content => streamCompletions(res, { content, chunkCount: 4, intervalMs: 0 });
+  if (!offered.includes("edit_notes")) return answer("Not changed: no tool for it was offered.");
+  if (edits.some(e => e.noteId === undefined)) return answer("Not changed: no note is open.");
+  const refused = results.find(r => r.result?.code !== undefined);
+  if (refused) return answer(`Not changed: ${[refused.result.code, ...(refused.result.problems ?? []).map(p => p.code)].join(", ")}`);
+  const resultOf = (name, noteId) => results.find(r => r.name === name && r.args?.note_id === noteId)?.result;
+  const noteIds = [...new Set(edits.map(e => e.noteId))];
+  for (const id of noteIds) {
+    const outline = resultOf("read_note_outline", id);
+    if (!outline) return streamToolCall(res, "read_note_outline", { note_id: id });
+    if (!resultOf("read_note_section", id)) return streamToolCall(res, "read_note_section", { note_id: id, section_ids: outline.sections.map(s => s.sectionId) });
+  }
+  const args = {
+    edits: edits.map(({ noteId, find, markdown }) => {
+      // A section's text includes its subsections, so the last one that has it is the closest.
+      const section = resultOf("read_note_section", noteId).sections.findLast(s => s.markdown.includes(find));
+      return { note_id: noteId, section_id: section?.id ?? "_top", ...(find === "" ? { action: "add" } : { action: "replace_text", find }), markdown };
+    }),
+  };
+  return streamToolCall(res, "edit_notes", args, { text: EDIT_LEAD });
+}
+
 async function chatStep(res, body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const offered = Array.isArray(body?.tools) ? body.tools.map(t => t?.function?.name) : [];
@@ -139,6 +180,10 @@ async function chatStep(res, body) {
   const result = messages.slice(at + 1).findLast(m => m?.role === "tool");
   const answer = content => streamCompletions(res, { content, chunkCount: 4, intervalMs: 0 });
 
+  const earlier = offered.length === 0 ? /<suggestion>\n([\s\S]*)\n<\/suggestion>/.exec(question) : null;
+  if (earlier) return streamCompletions(res, { content: `${earlier[1]} Second try.`, chunkCount: 8, intervalMs: 250 });
+  const edits = editsAsked(question);
+  if (edits.length > 0) return editStep(res, { edits, offered, results: resultsAfter(messages, at) });
   const note = /E2E-NOTE\s+(\S+)/.exec(question);
   if (note) return noteStep(res, { question, offered, result, name: note[1] });
   const search = /E2E-SEARCH\s+(\S+)/.exec(question);
