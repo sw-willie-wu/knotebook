@@ -157,9 +157,10 @@ export function AiChatSettingsGroup() {
                 {t("settings.ai.chat.autoGroup")}
               </label>
             </div>
-            <p id="ai-chat-auto-group-help" className="text-sm text-muted-foreground">
-              {t("settings.ai.chat.autoGroupHelp")}
-            </p>
+            <div id="ai-chat-auto-group-help" className="space-y-1 text-sm text-muted-foreground">
+              <p>{t("settings.ai.chat.autoGroupHelp")}</p>
+              <p>{t("settings.ai.chat.autoGroupCaution")}</p>
+            </div>
           </div>
         )}
         <RetentionForm current={query.data.retentionDays} />
