@@ -1,5 +1,6 @@
 import type { ChatConversationDto, ChatSummaryDto, ChatUsageDto } from "@knotebook/shared";
-import { condenseState, type StoredSummary, type TurnOutline } from "./context.js";
+import { measure } from "./budget.js";
+import { buildCondensedHistory, condenseState, type SeqTurn, type StoredSummary, type TurnOutline } from "./context.js";
 import { usageRatio } from "./meter.js";
 import { readFileNames, type ChatReadLookup } from "./record-view.js";
 import type { StoredReadRecord } from "./record.js";
@@ -23,7 +24,7 @@ export function conversationUsage(messages: readonly MessageUsage[], summary: (S
   const condense = condenseState(messages, summary);
   const last = messages.findLast(m => m.usage !== null);
   // Condensing by hand is newer than every answer up to `atSeq`.
-  if (summary !== null && summary.usage !== null && (last === undefined || last.seq <= summary.atSeq)) return chatUsageDto(summary.usage, { condense, estimatedAfterCondensing: true });
+  if (summary?.usage && condensedByHandSince(summary, last?.seq ?? 0)) return chatUsageDto(summary.usage, { condense, estimatedAfterCondensing: true });
   return last === undefined ? undefined : chatUsageDto(last.usage!, { condense });
 }
 
@@ -52,5 +53,34 @@ export function chatSummaryDto(
       return title === undefined ? [] : [{ noteId, title }];
     }),
     fileNames: [...new Set(covered.flatMap(m => (m.readRecord === null ? [] : readFileNames(m.readRecord, lookup))))],
+  };
+}
+
+/** Whether the summary was made by hand after the answer at `seq`. */
+export const condensedByHandSince = (summary: (StoredSummary & { usage: StoredUsage | null }) | null, seq: number): boolean =>
+  summary !== null && summary.usage !== null && summary.atSeq >= seq;
+
+/** Whether condensing failed for the newest answer with a usage, and hasn't been done by hand since. */
+export function lastCondenseFailed(messages: readonly MessageUsage[], summary: (StoredSummary & { usage: StoredUsage | null }) | null): boolean {
+  const last = messages.findLast(m => m.usage !== null);
+  return last?.usage?.condenseFailed === true && !condensedByHandSince(summary, last.seq);
+}
+
+/** `last` with the memory the summary leaves; in its own unit and limit, which may not be those of the model in use now. */
+export function usageAfterCondensing(turns: readonly SeqTurn[], last: StoredUsage, summary: StoredSummary): StoredUsage {
+  const { fixed, question, read } = last.parts;
+  const ratio = last.unit === "token" ? usageRatio(last.total, fixed + last.parts.memory + question + read) : 1;
+  // A question never sends more than the limit: what doesn't fit is left out or trimmed.
+  const max = Math.max(0, Math.floor(last.limit / ratio - (fixed + question + read)));
+  const sent = buildCondensedHistory(turns, { max, measure: s => measure(last.unit, s), summary }).messages;
+  const memory = sent.reduce((n, m) => n + measure(last.unit, m.content ?? ""), 0);
+  return {
+    unit: last.unit,
+    limit: last.limit,
+    total: Math.round((fixed + memory + question + read) * ratio),
+    reported: false,
+    parts: { fixed, memory, question, read },
+    modelId: last.modelId,
+    summary: true,
   };
 }
