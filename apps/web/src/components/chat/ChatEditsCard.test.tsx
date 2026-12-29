@@ -179,6 +179,14 @@ describe("one note", () => {
     await press(button("Undo")!);
     expect(screen.getByRole("alert")).toHaveTextContent(i18n.t("errors.internal"));
   });
+
+  it("says when undoing couldn't reach the server", async () => {
+    server.on[REVERT] = () => Promise.reject(new TypeError("Failed to fetch"));
+    await card([edits([place("p1", "applied")])]);
+    await press(button("Undo")!);
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't reach the server to undo this. Try again.");
+    expect(button("Undo")).toBeEnabled();
+  });
 });
 
 describe("a passage changed since", () => {
@@ -267,7 +275,7 @@ describe("a passage changed since", () => {
 
   it.each([
     ["a refusal", "errors.internal", async () => new Response(JSON.stringify({ error: { code: "internal", message: "no" } }), { status: 500 })],
-    ["a lost connection", "errors.fallback", async () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a lost connection", "chat.edits.unreachable.regenerate", async () => Promise.reject(new TypeError("Failed to fetch"))],
   ])("says when generating again fails: %s", async (_, key, answer) => {
     stale();
     await card([edits([place("p1", "pending")])]);

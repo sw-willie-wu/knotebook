@@ -26,7 +26,7 @@ export function SuggestionBar({ position, total, onStep, onApplyAll, onDropAll, 
   };
   const label = t("editSuggestions.bar", { count: total });
   return (
-    <div role="group" aria-label={label} data-testid="edit-suggestion-bar" className="@container border-b border-border">
+    <div role="group" aria-label={label} data-testid="edit-suggestion-bar" className="@container min-w-0 flex-1">
       <div className="flex min-h-11 flex-wrap items-center gap-x-3 px-5 py-1.5 text-sm max-sm:px-3">
         {/* In a narrow column the position alone says it; the group still carries the name. */}
         <span className="hidden @md:inline">{label}</span>

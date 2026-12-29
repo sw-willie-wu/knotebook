@@ -264,6 +264,10 @@
       "revert": "撤回",
       "revertAll": "全部撤回",
       "revertFailed": "無法撤回：這段後來被改過。",
+      "unreachable": {
+        "revert": "連不上伺服器，無法撤回，請再試一次。",
+        "regenerate": "連不上伺服器，無法重新產生，請再試一次。"
+      },
       "notesChanged_other": "已修改 {{count}} 篇筆記",
       "notesWaiting_other": "{{count}} 篇筆記有修改等你決定",
       "places_other": "改了 {{count}} 處",

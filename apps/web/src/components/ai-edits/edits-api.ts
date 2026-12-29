@@ -54,6 +54,9 @@ export function rereadEdits(queryClient: QueryClient, userId: string): Promise<v
   return queryClient.invalidateQueries({ queryKey: editKeys.all });
 }
 
+/** Whether the request failed without an answer: `fetch`, and reading a stream it opened, then reject with a TypeError. */
+export const isUnreachable = (err: unknown): boolean => err instanceof TypeError;
+
 export type EditAction = "apply" | "drop" | "revert";
 
 /** Once a batch has gone through, a later refusal no longer rejects: its places and those not sent come back as `failed`. */

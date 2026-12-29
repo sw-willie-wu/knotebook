@@ -211,6 +211,11 @@
     "regenerating": "重新產生中…",
     "stop": "停止",
     "backToChat": "對話",
+    "unreachable": {
+      "apply": "連不上伺服器，無法套用，請再試一次。",
+      "drop": "連不上伺服器，無法取消，請再試一次。",
+      "regenerate": "連不上伺服器，無法重新產生，請再試一次。"
+    },
     "partial_one": "有 {{count}} 處沒有套用成功。",
     "partial_other": "有 {{count}} 處沒有套用成功。"
   },

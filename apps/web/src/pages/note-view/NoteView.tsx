@@ -43,6 +43,7 @@ import { FavoriteToggle } from "@/components/FavoriteToggle";
 import { ChunkLoadBeacon, LazyRouteErrorBoundary, LazyRouteLoading } from "@/components/ErrorBoundary";
 import { LastEditedLabel } from "@/components/LastEditedLabel";
 import { NoteEditor } from "@/components/NoteEditor";
+import { BackToChat } from "@/components/ai-edits/BackToChat";
 import { NoteTagRow } from "@/components/tags/NoteTagRow";
 import { applyHashTags, currentNoteTagNames, preloadHashTagBatch } from "@/components/tags/hash-tag-apply";
 import { openTagEntry, type TagEntryOptions } from "@/components/tags/tag-entry";
@@ -741,6 +742,7 @@ export function NoteView({
               // When focus isn't in the editor, page-level Ctrl+Z also undoes this note (#430); not while presenting.
               pageUndoShortcut={!presenting && active}
               tourEditor={first}
+              belowHeaderSlot={phone && first ? <BackToChat /> : undefined}
               headerSlot={
                 // The header spans the full card width (#115): a single-row header is itself the content row, title left, controls right;
                 // `px-5` (20px) lines up with the body's left edge below md. Don't put the article column back on the header;

@@ -211,6 +211,11 @@
     "regenerating": "Generating again…",
     "stop": "Stop",
     "backToChat": "Chat",
+    "unreachable": {
+      "apply": "Couldn't reach the server to apply this. Try again.",
+      "drop": "Couldn't reach the server to cancel this. Try again.",
+      "regenerate": "Couldn't reach the server to regenerate this. Try again."
+    },
     "partial_one": "{{count}} couldn't be applied.",
     "partial_other": "{{count}} couldn't be applied."
   },

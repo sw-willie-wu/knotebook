@@ -10,7 +10,7 @@ import "@/i18n/note-page-strings";
 import { useChatHolder } from "@/lib/chat-holder";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { visibleHeightOf } from "@/lib/page-scroll";
-import { editKeys, rereadEdits, streamRegenerate, useEditAction, type EditAction } from "./edits-api";
+import { editKeys, isUnreachable, rereadEdits, streamRegenerate, useEditAction, type EditAction } from "./edits-api";
 import { nextCurrent, useIntactPlaces, useStableSuggestions } from "./suggestion-places";
 import { SuggestionBar } from "./SuggestionBar";
 import { SuggestionPlace } from "./SuggestionPlace";
@@ -67,7 +67,8 @@ export function EditSuggestionsLayer({ noteId, suggestions: listed, barSlot, scr
   }, []);
 
   const errorText = useCallback(
-    (err: unknown) => {
+    (err: unknown, action: "apply" | "drop" | "regenerate") => {
+      if (isUnreachable(err)) return t(`editSuggestions.unreachable.${action}`);
       const code = err instanceof ApiFail ? err.code : "";
       if (code === "changed" || code === "gone") return t("ai.box.stale");
       return t(`errors.${code}`, { defaultValue: t("errors.fallback") });
@@ -88,7 +89,7 @@ export function EditSuggestionsLayer({ noteId, suggestions: listed, barSlot, scr
 
   const { mutateAsync } = useEditAction();
   const act = useCallback(
-    async (action: EditAction, ids: string[]) => {
+    async (action: Exclude<EditAction, "revert">, ids: string[]) => {
       setBusy((prev) => new Set([...prev, ...ids]));
       const focused = document.activeElement;
       const hadFocus = barSlot?.contains(focused) === true || ids.some((id) => hosts.current.get(id)?.contains(focused));
@@ -96,7 +97,7 @@ export function EditSuggestionsLayer({ noteId, suggestions: listed, barSlot, scr
       try {
         results = await mutateAsync({ action, ids });
       } catch (err) {
-        toast({ title: errorText(err), variant: "destructive" });
+        toast({ title: errorText(err, action), variant: "destructive" });
       }
       // A place that is gone or decided elsewhere has nothing left to drop.
       const failed = results.filter((r) => !r.ok && (action === "apply" || (r.code !== "not_found" && r.code !== "already_decided"))).length;
@@ -145,7 +146,7 @@ export function EditSuggestionsLayer({ noteId, suggestions: listed, barSlot, scr
         // If the reread fails, the earlier text must not stay on screen: applying would write this one.
         queryClient.setQueryData<EditSuggestionDto[]>(editKeys.list(noteId, userId), (list) => list?.map((s) => (s.id === id ? made : s)));
       } catch (err) {
-        if (!controller.signal.aborted) toast({ title: errorText(err), variant: "destructive" });
+        if (!controller.signal.aborted) toast({ title: errorText(err, "regenerate"), variant: "destructive" });
       }
       await rereadEdits(queryClient, userId);
       // Stopped, and possibly started once more, while this one was finishing.

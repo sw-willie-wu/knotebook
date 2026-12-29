@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from "react-router";
 import * as Y from "yjs";
@@ -10,6 +10,7 @@ import type { CollabState } from "@/collab/connection";
 import { ThemeProvider } from "@/theme";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ActiveNoteProvider } from "@/lib/active-note";
+import { rememberChatPlace } from "@/lib/chat-return";
 import { AppShellLayout } from "@/components/AppShellLayout";
 import { __resetCornerStackForTests } from "@/components/corner-stack-state";
 import { OWNER_PERMS } from "@/test/fixtures";
@@ -372,6 +373,34 @@ describe("NotePage chat panel: a conversation named in the navigation state", ()
     await waitFor(() => expect(lastLocation.state).toEqual({ other: 1 }));
     expect(chatPanel()).toBeNull();
     expect(screen.queryByTestId("chat-sheet")).toBeNull();
+  });
+
+  describe("a note opened from a change listed in a conversation", () => {
+    const state = { fromChat: { id: C1, key: "chat-entry", idx: 0 } };
+    const header = () => document.querySelector<HTMLElement>("[data-note-header-slot]")!;
+    const back = () => within(header()).queryByRole("link", { name: "Chat" });
+    beforeEach(() => rememberChatPlace("chat-entry", null));
+
+    it("on a phone the way back is in the pinned header, and stays once the address is the note's own; a viewer has it too", async () => {
+      stubLayoutTier("phone");
+      collab.state = { phase: "connected", role: "viewer" };
+      renderPage({ pathname: `/notes/${NOTE_A}`, hash: "#b-x1", state });
+      await waitFor(() => expect(back()).not.toBeNull());
+      await waitFor(() => expect(lastLocation.pathname).toBe(PATH_A));
+      expect(back()).toHaveAttribute("href", `/chat/${C1}`);
+    });
+
+    it("not when the note was opened directly, nor from 640 px up", async () => {
+      stubLayoutTier("phone");
+      renderPage();
+      await noteShown("My Note");
+      expect(back()).toBeNull();
+      cleanup();
+      stubLayoutTier("docked");
+      renderPage({ pathname: PATH_A, state });
+      await noteShown("My Note");
+      expect(back()).toBeNull();
+    });
   });
 
   it("chat switched off: no Chat button, and the key is dropped", async () => {

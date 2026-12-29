@@ -415,6 +415,8 @@ export interface NoteEditorProps {
   noteId: string;
   /** A plain `ReactNode`: a new node each render does not rebuild the editor. */
   headerSlot?: ReactNode;
+  /** At the start of the row under the header, which the bar of the suggestions shares. */
+  belowHeaderSlot?: ReactNode;
   /** Sits in the article column above the editor, outside its contenteditable, so it never enters the shared document. A slot that renders nothing leaves no gap. */
   contentTopSlot?: ReactNode;
   /** Undefined when the viewer cannot change this note's tags: `/tag` is not listed then. */
@@ -454,6 +456,7 @@ export function NoteEditor({
   user,
   noteId,
   headerSlot,
+  belowHeaderSlot,
   contentTopSlot,
   tagEntry,
   footerSlot,
@@ -785,7 +788,9 @@ export function NoteEditor({
           {/* phone: header slot owns the notch safe area and is pinned (opaque) */}
           <div ref={headerSlotRef} data-note-header-slot="" className="max-sm:sticky max-sm:top-0 max-sm:z-30 max-sm:bg-card max-sm:pt-[env(safe-area-inset-top)]">
             {headerSlot}
-            <div ref={setSuggestionBarSlot} />
+            <div ref={setSuggestionBarSlot} className="flex items-center border-border not-empty:border-b">
+              {belowHeaderSlot}
+            </div>
           </div>
           {showOutline && (
             <NoteOutline

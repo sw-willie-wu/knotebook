@@ -54,7 +54,7 @@ function stubServer(initial: EditSuggestionDto[]) {
     reads: 0,
     failReads: false,
     actions: [] as Array<{ action: string; ids: string[]; answer: (results?: EditActionResult[]) => void; refuse: (code: string) => void; disconnect: () => void }>,
-    streams: [] as Array<{ id: string; signal: AbortSignal; send: (event: string, data: unknown) => void; end: () => void }>,
+    streams: [] as Array<{ id: string; signal: AbortSignal; send: (event: string, data: unknown) => void; end: () => void; fail: (err: unknown) => void }>,
     aiCalls: [] as Array<{ send: (event: string, data: unknown) => void; end: () => void }>,
   };
   const stream = (signal: AbortSignal) => {
@@ -62,7 +62,7 @@ function stubServer(initial: EditSuggestionDto[]) {
     const body = new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) });
     signal.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")));
     const send = (event: string, data: unknown) => controller.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-    return { response: new Response(body, { headers: { "Content-Type": "text/event-stream" } }), send, end: () => controller.close() };
+    return { response: new Response(body, { headers: { "Content-Type": "text/event-stream" } }), send, end: () => controller.close(), fail: (err: unknown) => controller.error(err) };
   };
   vi.stubGlobal(
     "fetch",
@@ -91,7 +91,7 @@ function stubServer(initial: EditSuggestionDto[]) {
       const id = /^\/api\/ai\/edit-suggestions\/([^/]+)\/regenerate$/.exec(url)?.[1];
       if (id !== undefined) {
         const s = stream(init!.signal!);
-        server.streams.push({ id, signal: init!.signal!, send: s.send, end: s.end });
+        server.streams.push({ id, signal: init!.signal!, send: s.send, end: s.end, fail: s.fail });
         return s.response;
       }
       if (url === "/api/ai") {
@@ -336,13 +336,28 @@ describe("several places", () => {
       await waitFor(() => expect(server.actions).toHaveLength(1));
       expect(button(place(1, 1), "Apply")).toBeDisabled();
       server.actions[0]!.disconnect();
-      expect(await screen.findByText("An unexpected error occurred.")).toBeInTheDocument();
+      expect(await screen.findByText("Couldn't reach the server to apply this. Try again.")).toBeInTheDocument();
       await ready(1);
     } finally {
       act(() => onlineManager.setOnline(true));
     }
     await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
     expect(server.actions).toHaveLength(1);
+    await ready(1);
+  });
+
+  it("cancelling and regenerating say so too when the server can't be reached", async () => {
+    const { server } = mount([rewrite(1)]);
+    await ready(1);
+    fireEvent.click(button(place(1, 1), "Cancel"));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    server.actions[0]!.disconnect();
+    expect(await screen.findByText("Couldn't reach the server to cancel this. Try again.")).toBeInTheDocument();
+    await ready(1);
+    fireEvent.click(button(place(1, 1), "Regenerate"));
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    server.streams[0]!.fail(new TypeError("network error"));
+    expect(await screen.findByText("Couldn't reach the server to regenerate this. Try again.")).toBeInTheDocument();
     await ready(1);
   });
 

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { wikilinkHref, type ChatEditState, type ChatNoteEditsDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
-import { rereadEdits, streamRegenerate, useEditAction, useEditSuggestions } from "@/components/ai-edits/edits-api";
+import { isUnreachable, rereadEdits, streamRegenerate, useEditAction, useEditSuggestions } from "@/components/ai-edits/edits-api";
 import { Button } from "@/components/ui/button";
 import { cardSurface } from "@/components/ui/card";
 import { ChevronRight } from "@/components/ui/icons";
@@ -13,6 +13,7 @@ import { CircleCheck, PenLine } from "@/components/ui/icons-extra";
 import { isPlainLeftClick } from "@/components/wikilink/useWikilinkClick";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { useChatHolder } from "@/lib/chat-holder";
+import type { FromChatState } from "@/lib/chat-return";
 import { sameNoteId } from "@/lib/note-id";
 import type { OpenChatState } from "@/lib/note-page-controls";
 import { cn } from "@/lib/utils";
@@ -34,10 +35,13 @@ const revertable = (group: ChatNoteEditsDto) => (group.note?.canEdit ? group.pla
 const reasonText = (group: ChatNoteEditsDto, t: TFunction) =>
   group.reason === undefined || inState(group, "pending").length === 0 ? "" : t(`chat.edits.reason.${group.reason}`, { defaultValue: "" });
 
+/** What the note opened from the card is told: the conversation to show beside it or, on a phone, the one to come back to. */
+export type ChatEditsLinkState = OpenChatState | FromChatState;
+
 interface LinkProps {
   note: Note;
   blockId: string | null | undefined;
-  linkState: OpenChatState | undefined;
+  linkState: ChatEditsLinkState | undefined;
 }
 
 /** Opens the note at the change; the note already beside the panel only scrolls there. */
@@ -84,7 +88,7 @@ function useRegenerate() {
         const code = err instanceof ApiFail ? err.code : undefined;
         if (code === "gone") setGone((before) => new Set(before).add(id));
         else {
-          setErrorKeys(code === "changed" ? ["chat.edits.reason.changed"] : [`errors.${code}`, "errors.fallback"]);
+          setErrorKeys(isUnreachable(err) ? ["chat.edits.unreachable.regenerate"] : code === "changed" ? ["chat.edits.reason.changed"] : [`errors.${code}`, "errors.fallback"]);
           break;
         }
       }
@@ -99,7 +103,10 @@ type Revert = ReturnType<typeof useEditAction>;
 
 function revertErrors(revert: Revert, group: ChatNoteEditsDto, t: TFunction): string[] {
   const still = new Set(inState(group, "applied").map((p) => p.id));
-  if (revert.isError) return revert.variables?.ids.some((id) => still.has(id)) ? [t([`errors.${revert.error.code}`, "errors.fallback"])] : [];
+  if (revert.isError) {
+    if (!revert.variables?.ids.some((id) => still.has(id))) return [];
+    return [t(isUnreachable(revert.error) ? "chat.edits.unreachable.revert" : [`errors.${revert.error.code}`, "errors.fallback"])];
+  }
   const lines = (revert.data ?? []).flatMap((result) => {
     if (result.ok || !still.has(result.id) || result.code === "not_found" || result.code === "already_decided") return [];
     return [t(result.code === "changed" ? "chat.edits.revertFailed" : result.code === "forbidden" ? "chat.edits.noAccess" : "errors.fallback")];
@@ -129,7 +136,7 @@ function statusText(group: ChatNoteEditsDto, t: TFunction): string {
 }
 
 interface CardProps {
-  linkState: OpenChatState | undefined;
+  linkState: ChatEditsLinkState | undefined;
   revert: Revert;
   onRevert: (ids: string[]) => void;
   focusCard: () => void;
@@ -286,7 +293,7 @@ function ListHeading({ edits }: { edits: ChatNoteEditsDto[] }) {
 
 interface ChatEditsCardProps {
   edits: ChatNoteEditsDto[];
-  linkState?: OpenChatState;
+  linkState?: ChatEditsLinkState;
   /** The changes of an answer that ended in this tab, as its end reported them. */
   fresh?: ChatNoteEditsDto[];
 }
