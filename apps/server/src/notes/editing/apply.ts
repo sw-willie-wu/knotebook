@@ -2,6 +2,7 @@ import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { Block, PartialBlock } from "@blocknote/core";
 import * as Y from "yjs";
 import { AI_EDITS_RETENTION, YDOC_FRAGMENT, topLevelBlocks, type EditOp, type KnowledgeIgnoredItem, type KnowledgeProblem, type NoteOutlineEntry } from "@knotebook/shared";
+import type { EditTarget } from "../../ai/edits/types.js";
 import type { CollabServer } from "../../collab/server.js";
 import type { VersionService } from "../../collab/versions.js";
 import { docClock } from "../../collab/store.js";
@@ -15,6 +16,7 @@ import type { VisibleNoteTarget } from "./candidates.js";
 import { checkExpectations, fingerprintForIds, fingerprintsOfGroups, outlineOf, type OutlineEntry } from "./fingerprint.js";
 import { siteOriginOf, type ParseDetail, type ParseError } from "./markdown.js";
 import { DOC_TOO_COMPLEX, editOnFork, stateEquals, type DocPost } from "./doc-jobs.js";
+import type { TargetChanged } from "./edit-target.js";
 import { isEmptyKnowledgeReport, type KnowledgeWriteReport } from "./knowledge-write.js";
 import type { LiveWatch } from "./live-watch.js";
 import { ParserBusyError, type ParseOutcome } from "./parse-core.js";
@@ -61,7 +63,10 @@ type Anchor = { block_id: string; position: "before" | "after" };
 
 export interface ApplyInput {
   noteId: string; userId: string; tokenId: string | null; agentLabel: string | null; op: EditOp;
-  sectionId?: string; markdown?: string; ifMatch?: string; candidates: readonly VisibleNoteTarget[];
+  sectionId?: string; markdown?: string; ifMatch?: string;
+  /** Never together with `sectionId` or `ifMatch` (not checked); `op` must be `opForTarget(target)`. */
+  target?: EditTarget;
+  candidates: readonly VisibleNoteTarget[];
   blocks?: AnyPartialBlock[]; unbound?: number;
   /** With `blocks` (the create path, parsed earlier): how many knowledge comments the parse ignored, and the comment lines it did not know. */
   ignoredKnowledgeComments?: number;
@@ -266,7 +271,9 @@ export async function prepareEdit(
   return { ...r, unbound, ...(written ? { written } : {}) };
 }
 
-export async function applyEdit(deps: ApplyDeps, input: ApplyInput): Promise<ApplyResult> {
+export async function applyEdit(deps: ApplyDeps, input: ApplyInput & { target?: undefined }): Promise<ApplyResult>;
+export async function applyEdit(deps: ApplyDeps, input: ApplyInput): Promise<ApplyResult | TargetChanged>;
+export async function applyEdit(deps: ApplyDeps, input: ApplyInput): Promise<ApplyResult | TargetChanged> {
   const b = await prepareBlocks(deps, input);
   const parseError = "error" in b ? { error: b.error, ...(b.detail ? { detail: b.detail } : {}), ...(b.knowledge ? { knowledge: b.knowledge } : {}) } : undefined;
   const blocks = "error" in b ? undefined : b.blocks;
@@ -283,6 +290,7 @@ export async function applyEdit(deps: ApplyDeps, input: ApplyInput): Promise<App
           kind: "edit", state, op: input.op, noteId: input.noteId, fields,
           ...(input.sectionId !== undefined ? { sectionId: input.sectionId } : {}),
           ...(input.ifMatch !== undefined ? { ifMatch: input.ifMatch } : {}),
+          ...(input.target !== undefined ? { target: input.target } : {}),
           ...(blocks !== undefined && input.op !== "delete_section" ? { blocks } : {}),
           ...(parseError ? { parseError } : {}),
         },

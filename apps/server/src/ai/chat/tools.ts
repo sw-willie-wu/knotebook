@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SECTION_ID_RE } from "@knotebook/shared";
 import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
+import { SECTION_ID_RE as PART_ID_RE } from "../../extraction/read-text.js";
 import { MCP_PAGE_MAX, MCP_SECTION_CHARS, truncateText } from "../../mcp/limits.js";
 import { searchNotesInput } from "../../mcp/tools/search-notes.js";
 import { listNotesInput } from "../../mcp/tools/list-notes.js";
@@ -12,8 +13,8 @@ import { UPLOAD_ID } from "../../mcp/tools/read-note-image.js";
 import { noNul } from "../../notes/schemas.js";
 import { SEARCH_MATCHES_PER_NOTE } from "../../notes/search-sql.js";
 import type { ChatToolDef } from "../upstream.js";
-import { chatToolNames, type ChatScope } from "./scope.js";
-import { INVALID_ARGUMENTS_MESSAGE, SECTION_ID_INVALID_MESSAGE } from "./strings.js";
+import { chatToolNames, listedKinds, type ChatScope } from "./scope.js";
+import { CITE_FILE, INVALID_ARGUMENTS_MESSAGE, SECTION_ID_INVALID_MESSAGE } from "./strings.js";
 
 export const CHAT_TOOL_NAMES = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"] as const;
 export type ChatToolName = (typeof CHAT_TOOL_NAMES)[number];
@@ -21,11 +22,14 @@ export type ChatToolName = (typeof CHAT_TOOL_NAMES)[number];
 export interface ChatToolLimits { searchLimit: number; listNotesLimit: number; listChars: number }
 
 export const READ_SECTIONS_MAX = 10;
+export const READ_PARTS_MAX = 10;
+// More than READ_PARTS_MAX isn't refused: a model that asks for a whole file at once gets the first ones and the rest in `notSent`.
+const PART_IDS_MAX = 200;
 export const READ_NOTE_SECTION_DESCRIPTION =
-  `Read sections of one note as Markdown. Pass up to ${READ_SECTIONS_MAX} section ids of the same note in \`section_ids\` to read several in one call; each comes back whole up to ${MCP_SECTION_CHARS} characters, and sections that did not fit are listed in \`notSent\`, so read those in another call. While a section's \`truncated\` is true, pass only that id with \`nextOffset\` as \`offset\` to read on. Cite a section as [<section heading>](/notes/<note id>#b-<sectionId>), or /notes/<note id> for \`_top\`.`;
+  `Read sections of one note as Markdown. Pass up to ${READ_SECTIONS_MAX} section ids of the same note in \`section_ids\` to read several in one call; each comes back whole up to ${MCP_SECTION_CHARS} characters, and sections that did not fit are listed in \`notSent\`, so read those in another call. While a section's \`truncated\` is true, pass only that id with \`nextOffset\` as \`offset\` to read on. Cite a section as [<section heading>](/notes/<note id>#b-<sectionId>), or [<note title>](/notes/<note id>) for \`_top\`.`;
 const NOTE_ID = "The note's id, as returned by search_notes, list_notes or the reference list.";
 // The same checks as the MCP section id field (`SEC`), so nothing reaches the note reader that MCP couldn't send; only the message is the chat's own.
-const CHAT_SECTION_ID = z.string().max(64, SECTION_ID_INVALID_MESSAGE).regex(SECTION_ID_RE, SECTION_ID_INVALID_MESSAGE).refine(noNul, SECTION_ID_INVALID_MESSAGE);
+export const CHAT_SECTION_ID = z.string().max(64, SECTION_ID_INVALID_MESSAGE).regex(SECTION_ID_RE, SECTION_ID_INVALID_MESSAGE).refine(noNul, SECTION_ID_INVALID_MESSAGE);
 
 // Field rules are the MCP tool's own (same zod field schemas, chat descriptions); z.object strips unknown keys rather than rejecting them.
 export function chatToolSchemas(l: ChatToolLimits) {
@@ -59,16 +63,27 @@ export function chatToolSchemas(l: ChatToolLimits) {
       upload_id: UPLOAD_ID.optional().describe("The file's upload id; `/api/uploads/<id>` is accepted too."),
       space_item_id: readNoteAttachmentInput.space_item_id.describe("A library file's `itemId`. Give this or `upload_id`, not both."),
       section_id: readNoteAttachmentInput.section_id.describe("The part's id, such as `p1`; for a search_notes match in a file, its `sectionId` unless it is `_refs`. Omit it to start at the first part."),
-      offset: readNoteAttachmentInput.offset.describe("Where to resume in the part, in characters. Use `nextOffset` from the previous call."),
+      section_ids: z.array(z.string().regex(PART_ID_RE)).min(1).max(PART_IDS_MAX).optional().describe(`Instead of \`section_id\`: 1 to ${READ_PARTS_MAX} part ids of this file, such as \`p1\`, \`p2\`, \`p3\`, to read in one call.`),
+      offset: readNoteAttachmentInput.offset.describe("Where to resume in the part, in characters. Only with one part; use `nextOffset` from the previous call."),
     }),
   } satisfies Record<ChatToolName, z.AnyZodObject>;
 }
 
-export function chatToolDescriptions(l: ChatToolLimits, o: { hasExtractor: boolean; limited: boolean }): Record<ChatToolName, string> {
+/** For a question that can read only library files: without the ids of notes and uploads, and with no word of the tools it isn't offered. */
+const filesOnlySchema = (s: ReturnType<typeof chatToolSchemas>["read_note_attachment"]) =>
+  s.omit({ note_id: true, upload_id: true }).extend({
+    space_item_id: s.shape.space_item_id.describe("The file's `itemId` from the reference list before the question."),
+    section_id: s.shape.section_id.describe("The part's id, such as `p1`. Omit it to start at the first part."),
+  });
+
+export function chatToolDescriptions(l: ChatToolLimits, o: { hasExtractor: boolean; limited: boolean; filesOnly?: boolean }): Record<ChatToolName, string> {
   const which = o.limited ? "in this conversation's references" : "the user can read";
   const libraryFiles = o.limited
     ? ""
     : " For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`.";
+  const attached = o.filesOnly === true
+    ? ""
+    : ` For a file attached in a note's body (the /api/uploads/<id> in a file block, or \`attachment.uploadId\` of a search_notes match), pass \`note_id\` and \`upload_id\`.${libraryFiles}`;
   return {
     search_notes: `Search the notes ${which} by keywords in titles and body text. Returns up to ${l.searchLimit} notes, each with up to ${SEARCH_MATCHES_PER_NOTE} matching sections (sectionId, heading, a short excerpt). There is no next page: if more notes matched than were sent, search again with more specific keywords.`,
     list_notes: `List the notes ${which}, most recently updated first, up to ${l.listNotesLimit} per call; a page can hold fewer, to keep the result small. While \`nextCursor\` isn't null there are more: pass it back as \`cursor\`.`,
@@ -77,15 +92,16 @@ export function chatToolDescriptions(l: ChatToolLimits, o: { hasExtractor: boole
     list_note_references: o.hasExtractor
       ? "List the references a note cites: other notes (read them with read_note_outline), library files (read their extracted text with read_note_attachment, passing this note's id as `note_id` and the file's `itemId` as `space_item_id`) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more."
       : "List the references a note cites: other notes (read them with read_note_outline), library files (only the name is known; their content can't be read here) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.",
-    read_note_attachment: `Read the text the site extracted from a file, one part (page, slide, sheet or section) at a time, up to ${MCP_SECTION_CHARS} characters per call. For a file attached in a note's body (the /api/uploads/<id> in a file block, or \`attachment.uploadId\` of a search_notes match), pass \`note_id\` and \`upload_id\`.${libraryFiles} For a library file in the reference list before the question, pass only \`space_item_id\`. Omit section_id to start at the first part, then follow \`nextSectionId\`; while \`truncated\` is true, pass \`nextOffset\` as \`offset\`.`,
+    read_note_attachment: `Read the text the site extracted from a file, by part (page, slide, sheet or section), up to ${MCP_SECTION_CHARS} characters of each.${attached} For a library file in the reference list before the question, pass only \`space_item_id\`. Omit section_id to start at the first part; \`parts\` in the result is how many there are. Then pass up to ${READ_PARTS_MAX} ids together in \`section_ids\` rather than one at a time; parts that were not sent are listed in \`notSent\`, and \`more\` says why; when none are, go on from \`nextSectionId\`. While a part's \`truncated\` is true, pass only that id with \`nextOffset\` as \`offset\` to read on. ${CITE_FILE}`,
   };
 }
 
 export function buildChatTools(l: ChatToolLimits, opts: { hasExtractor: boolean; scope: ChatScope | null }): ChatToolDef[] {
   const schemas = chatToolSchemas(l);
-  const descriptions = chatToolDescriptions(l, { hasExtractor: opts.hasExtractor, limited: opts.scope !== null });
+  const filesOnly = opts.scope !== null && !listedKinds(opts.scope, opts.hasExtractor).notes;
+  const descriptions = chatToolDescriptions(l, { hasExtractor: opts.hasExtractor, limited: opts.scope !== null, filesOnly });
   return chatToolNames(opts).map(name => {
-    const parameters = toJsonSchemaCompat(schemas[name]) as Record<string, unknown>;
+    const parameters = toJsonSchemaCompat(filesOnly && name === "read_note_attachment" ? filesOnlySchema(schemas[name]) : schemas[name]) as Record<string, unknown>;
     // The converter adds a draft-07 `$schema` key that the tool definitions sent to models never carried.
     delete parameters.$schema;
     return { name, description: descriptions[name], parameters };
@@ -109,7 +125,7 @@ export function ignoredArguments(schema: z.AnyZodObject, args: unknown): string[
 
 // Once per result, however many sections it holds; `<sectionId>` stays a placeholder because the ids are right next to it.
 export const sectionNote = (noteId: string) =>
-  `Cite a section as [<section heading>](/notes/${noteId}#b-<sectionId>), or /notes/${noteId} for _top.`;
+  `Cite a section as [<section heading>](/notes/${noteId}#b-<sectionId>), or [<note title>](/notes/${noteId}) for _top.`;
 export const NOT_SENT_SPLIT = "These sections were not sent; read them separately.";
 export const NOT_SENT_BUDGET = "The reading budget for this question is used up: these sections can't be read in this question, so don't request them again.";
 export const TRUNCATED_BUDGET = "The reading budget for this question is used up: the rest of any section whose `truncated` is true can't be read in this question, so don't request its next page.";
@@ -170,6 +186,28 @@ function fitted<T>(items: readonly T[], body: (kept: number) => unknown, max: nu
   return fit === "none" ? "budget_exhausted" : { content: JSON.stringify(body(fit.kept)) };
 }
 
+export const NOT_SENT_FILE_PARTS = "These parts were not sent; pass them in `section_ids` of your next call.";
+const PART_CITED = { page: "page", slide: "slide", sheet: "sheet", section: "section" } as const;
+export interface AttachmentPart { id: string; kind: keyof typeof PART_CITED; number: number; text: string; notRecognized?: true }
+export interface AttachmentStructured { attachment: { name: string; status: string; parts: number }; part: AttachmentPart; truncated: boolean; nextOffset: number | null; nextSectionId: string | null }
+export type FilePartEntry = AttachmentPart & { truncated: boolean; nextOffset: number | null };
+
+const fileNote = (s: AttachmentStructured) => `Cite this file in plain text, never as a link: (${s.attachment.name}, ${PART_CITED[s.part.kind]} ${s.part.number}).`;
+
+/** `last` is the result of the last part sent. Without `nextSectionId` while parts were held back: following it would skip them. */
+export function filePartsResult(o: { last?: AttachmentStructured; parts: readonly (FilePartEntry | { id: string; code: "section_not_found" })[]; notSent?: readonly string[]; more?: string; code?: string; ignored?: readonly string[] }): string {
+  const notSent = o.notSent ?? [];
+  return JSON.stringify({
+    ...(o.last !== undefined ? { attachment: o.last.attachment } : {}),
+    parts: o.parts,
+    ...(notSent.length > 0 ? { notSent } : o.last !== undefined ? { nextSectionId: o.last.nextSectionId } : {}),
+    ...(o.more !== undefined ? { more: o.more } : {}),
+    ...(o.code !== undefined ? { code: o.code } : {}),
+    ...(o.last !== undefined ? { note: fileNote(o.last) } : {}),
+    ...withIgnored(o.ignored ?? []),
+  });
+}
+
 export interface OutlineStructured { note: unknown; folder: unknown; totalChars: number; sections: readonly unknown[]; truncated: boolean; nextSectionOffset: number | null; lastEdited: unknown; titleFingerprint?: string; knowledgeFields?: unknown }
 
 export function projectOutline(s: OutlineStructured, args: { note_id: string; section_offset?: number }, max: number, ignored: Ignored = []): ProjectedResult {
@@ -188,10 +226,15 @@ export function projectOutline(s: OutlineStructured, args: { note_id: string; se
   }, max);
 }
 
-export interface ReferencesStructured { noteId: string; references: readonly unknown[]; nextOffset: number | null }
+/** The id of the reference itself opens nothing in chat, and a model takes it for the id of what it points to. */
+export function withoutReferenceId<T extends { referenceId: string }>({ referenceId: _id, ...rest }: T): Omit<T, "referenceId"> {
+  return rest;
+}
+
+export interface ReferencesStructured { noteId: string; references: readonly { referenceId: string }[]; nextOffset: number | null }
 
 export function projectReferences(s: ReferencesStructured, args: { note_id: string; offset?: number }, max: number, ignored: Ignored = []): ProjectedResult {
-  const rest = s.references;
+  const rest = s.references.map(withoutReferenceId);
   return fitted(rest, kept => ({
     noteId: s.noteId,
     references: rest.slice(0, kept),
@@ -223,6 +266,6 @@ export function projectSearch(s: SearchStructured, _args: { query: string; keywo
 }
 
 /** One page of text: sent whole or not at all. */
-export function projectAttachment(s: Record<string, unknown>, _args: { note_id?: string; upload_id?: string; space_item_id?: string; section_id?: string; offset?: number }, max: number, ignored: Ignored = []): ProjectedResult {
-  return whole(s, max, ignored);
+export function projectAttachment(s: AttachmentStructured, _args: { note_id?: string; upload_id?: string; space_item_id?: string; section_id?: string; offset?: number }, max: number, ignored: Ignored = []): ProjectedResult {
+  return whole({ ...s, note: fileNote(s) }, max, ignored);
 }

@@ -215,6 +215,11 @@ const NAMED: { file: string; const?: string; literal?: string; why: string }[] =
   { file: "routes/oauth.ts", const: "RATE_LIMITED_MESSAGE", why: "同上" },
   { file: "ai/chat/notes/content.ts", literal: '"整理自："', why: "資料：寫進中文筆記的來源行" },
   { file: "ai/chat/notes/content.ts", literal: '"、"', why: "資料：中文筆記來源行的分隔符" },
+  { file: "ai/chat/notes/links.ts", const: "OPENING", why: "資料：清掉站內連結時比對的標點" },
+  { file: "ai/chat/notes/links.ts", const: "CLOSING", why: "資料：清掉站內連結時比對的標點" },
+  { file: "ai/chat/notes/links.ts", const: "SEPARATORS", why: "資料：清掉站內連結時比對的標點" },
+  { file: "ai/chat/notes/links.ts", const: "STOPS", why: "資料：清掉站內連結時比對的標點" },
+  { file: "ai/edits/decide.ts", const: "QUOTES", why: "資料：比對問題裡引號括住的筆記標題" },
   {
     file: "ai/chat/notes/place.ts",
     literal: '"all any as at be by do for go he here in is it me my new no note notes now of on one or our so that them these this those to up us we you 筆記 笔记 ノート"',

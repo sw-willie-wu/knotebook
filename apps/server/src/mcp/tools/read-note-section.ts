@@ -87,7 +87,8 @@ export interface ReadNoteSectionArgs {
   offset?: number;
 }
 
-export async function readNoteSection(args: ReadNoteSectionArgs, ctx: McpToolCtx): Promise<CallToolResult> {
+/** `onFingerprint` gets the whole section's fingerprint for every page, also where the result leaves it out. */
+export async function readNoteSection(args: ReadNoteSectionArgs, ctx: McpToolCtx, onFingerprint?: (fingerprint: string) => void): Promise<CallToolResult> {
   const access = await authorizeNoteRead(ctx, args.note_id, args.section_id);
   if (!access.ok) return access.error;
   // Unreachable over HTTP (registered only with collab and editing); `ctx.editing` is optional in the types; `runTool()` turns it into `internal`.
@@ -105,6 +106,7 @@ export async function readNoteSection(args: ReadNoteSectionArgs, ctx: McpToolCtx
   if (!("section" in result)) throw new Error("readNoteContent 帶了 section 卻回整篇形");
 
   const { id, level, chars, markdown, fingerprint } = result.section;
+  onFingerprint?.(fingerprint);
   const offset = args.offset ?? 0;
   // Slices with `truncateCodeUnits` (raw length, never splitting a surrogate pair; not `truncateText`, see `limits.ts`). `nextOffset` is `offset + length actually returned`, not `+ 4000`: when the cut backed
   // off one unit inside a surrogate pair, a fixed 4000 would give both pages a lone surrogate, silently (serialization doesn't fail).

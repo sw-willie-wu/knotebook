@@ -41,13 +41,17 @@ function matchKey(line: string): string {
 
 const NUM_PREFIX = /^(\d+)\. /;
 
-function matchAt(W: readonly string[], pos: number, per: readonly string[], numbered: boolean): number {
+function matchAt(W: readonly string[], pos: number, per: readonly string[], type: string | null): number {
   if (pos + per.length > W.length) return -1;
   let delta = 0;
   for (let k = 0; k < per.length; k++) {
     let w = W[pos + k]!;
     let p = per[k]!;
-    if (k === 0 && numbered) {
+    if (k === 0 && type === "paragraph") {
+      // Exporting a paragraph on its own drops the whitespace it starts with; the whole-note export keeps it.
+      w = w.trimStart();
+      p = p.trimStart();
+    } else if (k === 0 && type === "numberedListItem") {
       const mw = NUM_PREFIX.exec(w);
       const mp = NUM_PREFIX.exec(p);
       if (mw && mp) {
@@ -157,7 +161,7 @@ export function alignSegments(
           }
           continue;
         }
-        const c = matchAt(Wk, p, per, types[f.i] === "numberedListItem");
+        const c = matchAt(Wk, p, per, types[f.i]!);
         if (c >= 0) {
           f.perMatched = true;
           f.seg = { idx: [f.i], start: p, count: c };
@@ -185,7 +189,7 @@ export function alignSegments(
           const sep = sepAt(f.sepK++);
           if (!blanks(f.pos, sep)) continue;
           const p = f.pos + sep;
-          const c = matchAt(Wk, p, f.group, false);
+          const c = matchAt(Wk, p, f.group, null);
           if (c >= 0) {
             const idx: number[] = [];
             for (let k = f.i; k <= f.j; k++) idx.push(k);

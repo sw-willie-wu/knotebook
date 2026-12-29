@@ -3,16 +3,20 @@ import type { ChatFailedReason } from "@knotebook/shared";
 import { truncateText } from "../../mcp/limits.js";
 import type { ChatToolBudget } from "./loop.js";
 import { refusalContent } from "./strings.js";
-import { NOT_SENT_BUDGET, NOT_SENT_SPLIT, sectionsResult, toSectionEntry, TRUNCATED_BUDGET, type SectionsResultPart } from "./tools.js";
+import { filePartsResult, NOT_SENT_BUDGET, NOT_SENT_FILE_PARTS, NOT_SENT_SPLIT, READ_PARTS_MAX, sectionsResult, toSectionEntry, TRUNCATED_BUDGET, type AttachmentStructured, type FilePartEntry, type SectionEntry } from "./tools.js";
 
 export const OFFSET_NEEDS_ONE_ID_MESSAGE = "`offset` can only be given with exactly one id in `section_ids`.";
 export const BOTH_SECTION_FORMS_MESSAGE = "Give `section_ids` or `section_id`, not both.";
 export interface ReadSectionsArgs { note_id: string; section_ids: string[]; offset?: number }
 export type SectionReader = (args: { note_id: string; section_id: string; offset?: number }) => Promise<CallToolResult>;
-export type ReadSectionsOutcome =
-  | { kind: "ok"; content: string; count: number; calls: number }
-  | { kind: "refused"; content: string; reason: ChatFailedReason; calls: number }
-  | { kind: "budget_exhausted" };
+/** One page as MCP `read_note_section` gives it. */
+export type SectionStructured = { section: { id: string; level: number; chars: number; markdown: string; fingerprint?: string }; truncated: boolean; nextOffset: number | null; lastEdited: unknown };
+/** `error`: the first read's own, when nothing was read because of it. */
+type PartsRefused = { kind: "refused"; content: string; reason: ChatFailedReason; calls: number; error?: CallToolResult };
+/** `read`: the pages whose text was sent, in order. */
+export type ReadSectionsOutcome = { kind: "ok"; content: string; count: number; read: SectionStructured[]; calls: number } | PartsRefused | { kind: "budget_exhausted" };
+/** `read`: the results whose text was sent, in order. */
+export type ReadFilePartsOutcome = { kind: "ok"; content: string; read: AttachmentStructured[]; calls: number } | PartsRefused | { kind: "budget_exhausted" };
 
 /** The loop waits for a running tool after a stop rather than ending first, so every read checks; a query already running isn't interrupted. */
 export function throwIfStopped(signal: AbortSignal): void {
@@ -26,6 +30,18 @@ export function normalizeSectionArgs(args: unknown): { args: unknown } | { messa
   const { section_id: id, ...rest } = args as Record<string, unknown>;
   if (typeof id !== "string") return { args };
   return { args: { ...rest, section_ids: [id] } };
+}
+
+export const BOTH_PART_FORMS_MESSAGE = "Give `section_id` or `section_ids`, not both.";
+
+/** A file's arguments with one part named by `section_id`, or two or more by `partIds`. */
+export function normalizePartArgs(args: Record<string, unknown>): { args: Record<string, unknown>; partIds?: string[] } | { message: string } {
+  const { section_ids: given, ...rest } = args;
+  if (given === undefined) return { args };
+  if (rest.section_id !== undefined) return { message: BOTH_PART_FORMS_MESSAGE };
+  const partIds = [...new Set(given as string[])];
+  if (partIds.length === 1) return { args: { ...rest, section_id: partIds[0] } };
+  return rest.offset === undefined ? { args: rest, partIds } : { message: OFFSET_NEEDS_ONE_ID_MESSAGE };
 }
 
 export interface ToolErrorFields { code: string; message: string }
@@ -43,7 +59,18 @@ export function toolErrorContent(e: ToolErrorFields): string {
 const MORE_RESERVE = [NOT_SENT_BUDGET, TRUNCATED_BUDGET].join(" ");
 const CODE_RESERVE = "too_many_requests";
 
-type SectionStructured = Parameters<typeof toSectionEntry>[0] & { lastEdited: unknown };
+type NotFoundPart = { id: string; code: "section_not_found" };
+
+/** `build` gets the results whose text is in `parts`, so it can take what stands once per call from them. */
+interface PartsCall<S, P> {
+  ids: readonly string[];
+  read(id: string): Promise<CallToolResult>;
+  toPart(s: S): P;
+  /** Not read in this call whatever room is left; they end `notSent`. */
+  later?: readonly string[];
+  build(o: { parts: readonly (P | NotFoundPart)[]; read: readonly S[]; notSent?: readonly string[]; more?: string; code?: string }): string;
+  splitMessage: string;
+}
 
 export async function runReadSections(
   args: ReadSectionsArgs,
@@ -54,17 +81,63 @@ export async function runReadSections(
   signal: AbortSignal,
 ): Promise<ReadSectionsOutcome> {
   const ids = [...new Set(args.section_ids)];
-  if (args.offset !== undefined && ids.length !== 1) {
-    return { kind: "refused", content: refusalContent("invalid_arguments", OFFSET_NEEDS_ONE_ID_MESSAGE), reason: "invalid_arguments", calls: 0 };
-  }
-  const sent: SectionsResultPart[] = [];
-  let count = 0;
+  if (args.offset !== undefined && ids.length !== 1) return offsetRefused();
+  const out = await runReadParts<SectionStructured, SectionEntry>(
+    {
+      ids,
+      read: id => read({ note_id: args.note_id, section_id: id, ...(args.offset !== undefined ? { offset: args.offset } : {}) }),
+      toPart: toSectionEntry,
+      build: ({ parts, read: sent, ...rest }) => sectionsResult({ noteId: args.note_id, sections: parts, ...rest, lastEdited: sent[0]?.lastEdited, ignored }),
+      splitMessage: NOT_SENT_SPLIT,
+    },
+    budget,
+    listChars,
+    signal,
+  );
+  if (out.kind === "budget_exhausted") return out;
+  return out.kind === "ok"
+    ? { kind: "ok", content: out.content, count: out.read.length, read: out.read, calls: out.calls }
+    : { kind: "refused", content: out.content, reason: out.reason, calls: out.calls };
+}
+
+const offsetRefused = (): PartsRefused => ({ kind: "refused", content: refusalContent("invalid_arguments", OFFSET_NEEDS_ONE_ID_MESSAGE), reason: "invalid_arguments", calls: 0 });
+
+/** Two or more parts of one file, of which the first `READ_PARTS_MAX` are read; a single one keeps the one-part result. Like that one, only what is left of the question bounds it, not the size of a list. */
+export async function runReadFileParts(
+  ids: readonly string[],
+  read: (id: string) => Promise<CallToolResult>,
+  budget: ChatToolBudget,
+  ignored: readonly string[],
+  signal: AbortSignal,
+): Promise<ReadFilePartsOutcome> {
+  return runReadParts<AttachmentStructured, FilePartEntry>(
+    {
+      ids: ids.slice(0, READ_PARTS_MAX),
+      later: ids.slice(READ_PARTS_MAX),
+      read,
+      toPart: s => ({ ...s.part, truncated: s.truncated, nextOffset: s.nextOffset }),
+      build: ({ read: sent, ...rest }) => filePartsResult({ ...rest, last: sent.at(-1), ignored }),
+      splitMessage: NOT_SENT_FILE_PARTS,
+    },
+    budget,
+    budget.chars,
+    signal,
+  );
+}
+
+async function runReadParts<S, P extends { truncated: boolean }>(
+  { ids, later = [], read, toPart, build, splitMessage }: PartsCall<S, P>,
+  budget: ChatToolBudget,
+  listChars: number,
+  signal: AbortSignal,
+): Promise<{ kind: "ok"; content: string; read: S[]; calls: number } | PartsRefused | { kind: "budget_exhausted" }> {
+  const sent: (P | NotFoundPart)[] = [];
+  const results: S[] = [];
   let called = 0;
-  let lastEdited: unknown;
   let stopAt = ids.length;
   let stopCause: "split" | "budget" | undefined;
   let code: string | undefined;
-  let refusal: { content: string; reason: ChatFailedReason } | undefined;
+  let refusal: { content: string; reason: ChatFailedReason; error: CallToolResult } | undefined;
   for (let i = 0; i < ids.length; i++) {
     if (called === budget.calls) {
       stopAt = i;
@@ -73,15 +146,15 @@ export async function runReadSections(
     }
     throwIfStopped(signal);
     const id = ids[i]!;
-    const r = await read({ note_id: args.note_id, section_id: id, ...(args.offset !== undefined ? { offset: args.offset } : {}) });
+    const r = await read(id);
     called += 1;
-    let part: SectionsResultPart;
-    let edited = lastEdited;
+    let part: P | NotFoundPart;
+    let structured: S | undefined;
     if (r.isError) {
       const e = r.structuredContent as unknown as ToolErrorFields;
       if (e.code === "section_not_found") part = { id, code: "section_not_found" };
       else if (i === 0) {
-        refusal = { content: toolErrorContent(e), reason: failedReasonFor(e.code) };
+        refusal = { content: toolErrorContent(e), reason: failedReasonFor(e.code), error: r };
         break;
       } else {
         stopAt = i;
@@ -90,34 +163,33 @@ export async function runReadSections(
         break;
       }
     } else {
-      const s = r.structuredContent as unknown as SectionStructured;
-      part = toSectionEntry(s);
-      edited ??= s.lastEdited;
+      structured = r.structuredContent as unknown as S;
+      part = toPart(structured);
     }
-    const max = count === 0 ? budget.chars : Math.min(listChars, budget.chars);
-    const measured = sectionsResult({ noteId: args.note_id, sections: [...sent, part], notSent: ids.slice(i + 1), more: MORE_RESERVE, code: CODE_RESERVE, lastEdited: edited, ignored });
+    const withThis = structured === undefined ? results : [...results, structured];
+    const max = results.length === 0 ? budget.chars : Math.min(listChars, budget.chars);
+    const measured = build({ parts: [...sent, part], read: withThis, notSent: [...ids.slice(i + 1), ...later], more: MORE_RESERVE, code: CODE_RESERVE });
     if (measured.length > max) {
-      if (count === 0) return { kind: "budget_exhausted" };
+      if (results.length === 0) return { kind: "budget_exhausted" };
       stopAt = i;
       // Cut by the per-call size, the section can still fit a later call of its own; cut by what is left of the question, it never will.
       stopCause = listChars < budget.chars ? "split" : "budget";
       break;
     }
     sent.push(part);
-    lastEdited = edited;
-    if ("markdown" in part) count += 1;
+    if (structured !== undefined) results.push(structured);
   }
-  const notSent = ids.slice(stopAt);
+  const notSent = [...ids.slice(stopAt), ...later];
   const cause = called === budget.calls ? "budget" : stopCause;
   const lastPageCut = called === budget.calls && sent.some(s => "truncated" in s && s.truncated);
   const budgetMore = lastPageCut ? [NOT_SENT_BUDGET, TRUNCATED_BUDGET].join(" ") : NOT_SENT_BUDGET;
-  const more = notSent.length > 0 ? (cause === "budget" ? budgetMore : NOT_SENT_SPLIT) : lastPageCut ? TRUNCATED_BUDGET : undefined;
-  const content = sectionsResult({ noteId: args.note_id, sections: sent, notSent, more, code, lastEdited, ignored });
+  const more = notSent.length > 0 ? (cause === "budget" ? budgetMore : splitMessage) : lastPageCut ? TRUNCATED_BUDGET : undefined;
+  const content = build({ parts: sent, read: results, notSent, more, code });
   const outcome = refusal
     ? { kind: "refused" as const, ...refusal }
-    : count === 0
+    : results.length === 0
       ? { kind: "refused" as const, content, reason: code === undefined ? ("section_not_found" as const) : failedReasonFor(code) }
-      : { kind: "ok" as const, content, count };
+      : { kind: "ok" as const, content, read: results };
   return {
     ...outcome,
     calls: called,

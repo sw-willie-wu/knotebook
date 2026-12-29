@@ -1,5 +1,8 @@
+import type { ChatEditState, ChatNoteEditsDto } from "@knotebook/shared";
 import type { ChatWireMessage } from "../upstream.js";
+import { truncateText } from "../../mcp/limits.js";
 import type { ReferenceForModel } from "../../mcp/tools/list-note-references.js";
+import { withoutReferenceId } from "./tools.js";
 
 export const REFERENCES_INTRO = "These are the references the user added to this conversation (JSON):";
 export const QUESTION_LINE = "The user's question:";
@@ -15,21 +18,33 @@ export function buildStep0Block(readable: readonly ReferenceForModel[], inaccess
   if (readable.length === 0 && inaccessible === 0) return null;
   const max = Math.min(o.referencesListChars, o.toolResultChars - STEP0_READING_RESERVE);
   const notListedText = o.limited === true ? notListedLimitedLine : notListedLine;
-  const render = (items: readonly ReferenceForModel[], notListed: number) =>
+  const listed = readable.map(withoutReferenceId);
+  const render = (items: readonly unknown[], notListed: number) =>
     [REFERENCES_INTRO, JSON.stringify(items), ...(inaccessible > 0 ? [inaccessibleLine(inaccessible)] : []), ...(notListed > 0 ? [notListedText(notListed)] : [])].join("\n");
   let kept = readable.length;
-  while (kept > 0 && render(readable.slice(0, kept), readable.length - kept).length > max) kept -= 1;
-  const text = render(readable.slice(0, kept), readable.length - kept);
+  while (kept > 0 && render(listed.slice(0, kept), readable.length - kept).length > max) kept -= 1;
+  const text = render(listed.slice(0, kept), readable.length - kept);
   return { text, chars: text.length, sent: readable.slice(0, kept), more: kept < readable.length };
 }
 
-export function step0UserMessage(block: Step0Block | null, question: string): string {
-  return block === null ? question : `${block.text}\n${QUESTION_LINE}\n${question}`;
+/** `outsideReferences`: the conversation is limited to its references and this note isn't one of them. */
+export interface OpenNote { id: string; title: string; outsideReferences: boolean }
+
+export function openNoteLine(n: OpenNote): string {
+  const note = JSON.stringify({ noteId: n.id, title: truncateText(n.title).text });
+  return `The user has this note open beside the conversation (JSON): ${note}. When they say "this note", they mean it, not one of the references.${n.outsideReferences ? " It isn't in this conversation's references, and the user limited the conversation to them, so it can't be used for this question: say so if they ask about it." : ""}`;
+}
+
+export function step0UserMessage(block: Step0Block | null, question: string, openNote: OpenNote | null = null): string {
+  const before = [...(block === null ? [] : [block.text]), ...(openNote === null ? [] : [openNoteLine(openNote)])];
+  return before.length === 0 ? question : [...before, QUESTION_LINE, question].join("\n");
 }
 
 /** `noteId` is null until the note is created, and again once it has been deleted for good. */
 export interface StoredTurnNote { title: string; markdown: string; state: "draft" | "created" | "dropped"; noteId: string | null }
-export interface StoredTurn { role: "user" | "assistant"; text: string; note?: StoredTurnNote }
+/** The changes an answer proposed to one note, by what has become of them. `title` null: the person can't open the note now. */
+export interface StoredTurnEdits { title: string | null; pending: number; applied: number; dropped: number; reverted: number }
+export interface StoredTurn { role: "user" | "assistant"; text: string; note?: StoredTurnNote; edits?: readonly StoredTurnEdits[] }
 
 export const NOTE_CUT_SENTENCE = "Only its end is shown above; say so if you rewrite it.";
 
@@ -43,7 +58,22 @@ export function noteLine(note: StoredTurnNote, cut = false): string {
   return `(The text above is the note "${note.title}" that you wrote with create_note. ${noteStateSentence(note)}${cut ? ` ${NOTE_CUT_SENTENCE}` : ""})`;
 }
 
-const turnText = (t: StoredTurn): string => (t.note === undefined ? t.text : [t.text, t.note.markdown, noteLine(t.note)].filter(s => s !== "").join("\n\n"));
+/** `e` as the person sees it now. */
+export function storedTurnEdits(e: ChatNoteEditsDto): StoredTurnEdits {
+  const count = (state: ChatEditState) => e.places.filter(p => p.state === state).length;
+  return { title: e.note?.title ?? null, pending: count("pending"), applied: count("applied"), dropped: count("dropped"), reverted: count("reverted") };
+}
+
+export function editsLine(e: StoredTurnEdits): string {
+  const total = e.pending + e.applied + e.dropped + e.reverted;
+  const states = [[e.applied, "applied"], [e.pending, "waiting"], [e.dropped, "not applied"], [e.reverted, "undone"]] as const;
+  // As JSON, because someone else may have written the title: a line break in it would let it pass for text of its own.
+  const where = e.title === null ? "a note the user can't open now" : JSON.stringify(truncateText(e.title).text);
+  return `[You proposed ${total} ${total === 1 ? "change" : "changes"} to ${where}: ${states.filter(([n]) => n > 0).map(([n, state]) => `${n} ${state}`).join(", ")}]`;
+}
+
+const editsLines = (t: StoredTurn): string => (t.edits ?? []).map(editsLine).join("\n");
+const turnText = (t: StoredTurn): string => [t.text, ...(t.note === undefined ? [] : [t.note.markdown, noteLine(t.note)]), editsLines(t)].filter(s => s !== "").join("\n\n");
 
 /** The last `max` characters. */
 function endOf(text: string, max: number): string {
@@ -54,10 +84,15 @@ function endOf(text: string, max: number): string {
   return text.slice(start);
 }
 
-/** Trimmed from the front, but the line about the note is sent whole or not at all: its tail alone would mean nothing. */
+/** Trimmed from the front, but the lines about the note or the changes are sent whole or not at all: their tail alone would mean nothing. */
 function trimmedAnswer(t: StoredTurn, max: number): string {
   const full = turnText(t);
-  if (full.length <= max || t.note === undefined) return endOf(full, max);
+  if (full.length <= max) return full;
+  if (t.note === undefined) {
+    const lines = editsLines(t);
+    if (lines === "") return endOf(full, max);
+    return lines.length > max ? "" : endOf(full, max).trimStart();
+  }
   const end = `${t.note.markdown}\n\n${noteLine(t.note)}`;
   if (end.length <= max) return endOf(full, max);
   const line = noteLine(t.note, true);

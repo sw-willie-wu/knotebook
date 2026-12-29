@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import type { ChatConversationDto, ChatStatusDto, NoteReferenceDto } from "@knotebook/shared";
-import { CLOSING_MESSAGE, CLOSING_WITHOUT_REFERENCES, OUT_OF_SCOPE_MESSAGE, READING, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
+import { CLOSING_MESSAGE, CLOSING_WITHOUT_REFERENCES, listedFileMessage, outOfScopeMessage, READING, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
 import { aiConversationReferences, aiConversations, aiMessages, noteReferences, noteShares, siteSettings, spaceItems, uploads, users } from "../src/db/schema.js";
 import type { Limiters } from "../src/http/limiters.js";
 import { FixedWindowLimiter } from "../src/http/rate-limit.js";
@@ -15,7 +15,9 @@ import type { Blk } from "./search-doc.js";
 import { seedIndexedNote } from "./search-helpers.js";
 import { c, callReply, emptyReply, textReply, writeSse, type ChatRequestBody } from "./unit/chat-upstream-fake.js";
 
-const OUT_OF_SCOPE = refusalContent("out_of_scope", OUT_OF_SCOPE_MESSAGE);
+const outOfScope = (notes: boolean, files: boolean) => refusalContent("out_of_scope", outOfScopeMessage({ notes, files }));
+const OUT_OF_SCOPE = outOfScope(true, false);
+const useFile = (id: string, code = "invalid_arguments") => refusalContent(code, listedFileMessage(id));
 const SCOPE_NOTHING = "Scope: the user limited this conversation to its references, and there is no note or file in them that you can read now.";
 const SCOPE_LIMITED = "Scope: the user limited this conversation to its references. You can search, list and read only";
 const text = (t: string): Blk[] => [{ id: "p0", text: t }];
@@ -112,15 +114,19 @@ describe("the boundary: one person who can read everything asked for", () => {
       ["read_note_outline", { note_id: id }],
       ["read_note_section", { note_id: id, section_ids: ["_top"] }],
       ["read_note_attachment", { note_id: id, upload_id: insideUpload }],
-      ["read_note_attachment", { note_id: id, space_item_id: insideFile }],
     ]);
     // `note_id` is in the references here: the file itself decides.
     for (const id of [outsideUpload, randomUUID(), theirUpload]) refused.push(["read_note_attachment", { note_id: inside.id, upload_id: id }]);
     for (const id of [outsideFile, randomUUID(), theirFile]) refused.push(["read_note_attachment", { space_item_id: id }], ["read_note_attachment", { note_id: inside.id, space_item_id: id }]);
     const no = await s.run(conv, refused);
-    expect(no.results).toEqual(refused.map(() => OUT_OF_SCOPE));
+    expect(no.results).toEqual(refused.map(() => outOfScope(true, true)));
     expect(displays(no.events).slice(1).map(d => d.display)).toEqual(refused.map(() => ({ kind: "failed", reason: "out_of_scope" })));
     expect(no.reads).toBe(0);
+
+    // The file is one the model was given; what it is told of the note beside it is the same for all three.
+    const beside = await s.run(conv, [outside.id, randomUUID(), theirs.id].map((id): Call => ["read_note_attachment", { note_id: id, space_item_id: insideFile }]));
+    expect(beside.results).toEqual(Array(3).fill(useFile(insideFile)));
+    expect(beside.reads).toBe(0);
 
     // The same ids without the limit, so what refused them above was the limit and nothing else.
     const open = await s.run(conv, [
@@ -129,6 +135,44 @@ describe("the boundary: one person who can read everything asked for", () => {
     ], { references_only: false });
     expect(open.results.map(codeOf)).toEqual([undefined, undefined]);
     expect(open.results[1]).toContain("Outside upload.");
+  });
+
+  it("only a file in the references: its id in the wrong place is put right before any read is charged, and any other id gets one sentence that says how to read it", async () => {
+    const s = await scene({ extractor: true });
+    const bob = await seedUser(s.db);
+    const outside = await s.own("Outside", "Outside text.");
+    const theirs = await seedIndexedNote(s.db, { ownerId: bob.id }, "Private to Bob", text("Secret."));
+    const file = await seedLibraryFileWithText(s.db, { ownerId: s.alice.id }, [{ number: 1, text: "Inside file." }]);
+    const otherFile = await seedLibraryFileWithText(s.db, { ownerId: s.alice.id }, [{ number: 1, text: "Outside file." }]);
+    const theirFile = await seedLibraryFileWithText(s.db, { ownerId: bob.id }, [{ number: 1, text: "Secret file." }]);
+    const conv = await s.limited({ items: [file] });
+    const slips: Call[] = [
+      ["read_note_outline", { note_id: file }],
+      ["read_note_section", { note_id: file, section_ids: ["p1"] }],
+      ["read_note_attachment", { note_id: file }],
+      ["read_note_attachment", { note_id: file, space_item_id: file }],
+      ["read_note_attachment", { upload_id: file }],
+      ["read_note_attachment", { note_id: outside.id, space_item_id: file }],
+      ["read_note_attachment", { note_id: "", space_item_id: file }],
+    ];
+    const slipped = await s.run(conv, slips);
+    expect(slipped.results).toEqual(slips.map(([name]) => (name === "read_note_attachment" ? useFile(file) : refusalContent("unknown_tool", unknownToolMessage(name)))));
+    expect(slipped.reads).toBe(0);
+    const other = await s.run(conv, [
+      ...[outside.id, randomUUID(), theirs.id].map((id): Call => ["read_note_attachment", { note_id: id, upload_id: randomUUID() }]),
+      ...[otherFile, randomUUID(), theirFile].map((id): Call => ["read_note_attachment", { space_item_id: id }]),
+    ]);
+    expect(other.results).toEqual(Array(6).fill(outOfScope(false, true)));
+    expect(systemOf(other.requests[0]!)).toContain("How to read: the references hold only library files");
+
+    // Without the limit: the same slips, and a note that doesn't reference the file.
+    const open = await s.run(conv, slips, { references_only: false });
+    expect(open.results).toEqual(slips.map((_, i) => useFile(file, i === 5 ? "not_found" : "invalid_arguments")));
+    expect(systemOf(open.requests[0]!)).toContain("How to read: when the question is about the library files listed before it");
+    const notListed = await s.run(conv, [["read_note_outline", { note_id: theirFile }], ["read_note_outline", { note_id: randomUUID() }], ["read_note_attachment", { note_id: outside.id, space_item_id: theirFile }], ["read_note_attachment", { note_id: outside.id, space_item_id: randomUUID() }]], { references_only: false });
+    expect(notListed.results[0]).toBe(notListed.results[1]);
+    expect(notListed.results[2]).toBe(notListed.results[3]);
+    expect(notListed.results.join()).not.toContain("library file in the list");
   });
 
   it("what a referenced note links to or cites stays out, and list_note_references isn't offered; a cited file can be read once it is added itself", async () => {
@@ -462,16 +506,20 @@ describe("a limited question with something to read", () => {
     expect(codeOf(r.results[1]!)).toBeUndefined();
   });
 
-  it("only a library file, with an extractor: it is read, and search and list find no notes", async () => {
+  it("only a library file, with an extractor: it is the only tool's to read, and the others don't exist", async () => {
     const s = await scene({ extractor: true });
     await s.own("Outside", "Outside text.");
     const f = await seedLibraryFileWithText(s.db, { ownerId: s.alice.id }, [{ number: 1, text: "File text." }]);
     const conv = await s.limited({ items: [f] });
-    const r = await s.run(conv, [["read_note_attachment", { space_item_id: f }], ["search_notes", { query: "Outside" }], ["list_notes", {}]]);
+    const others: Call[] = [["search_notes", { query: "Outside" }], ["list_notes", {}], ["read_note_outline", { note_id: f }], ["read_note_section", { note_id: f, section_ids: ["_top"] }]];
+    const r = await s.run(conv, [["read_note_attachment", { space_item_id: f }], ...others]);
+    expect(offered(r.requests[0]!)).toEqual(["read_note_attachment"]);
     expect(r.results[0]).toContain("File text.");
-    expect(r.results.slice(1).map(x => found(x).notes)).toEqual([[], []]);
+    expect(r.results.slice(1)).toEqual(others.map(([name]) => refusalContent("unknown_tool", unknownToolMessage(name))));
     expect(displays(r.events).map(d => d.display.kind)).not.toContain("no_references");
-    expect(systemOf(r.requests[0]!)).toContain("the library files in that list.");
+    expect(systemOf(r.requests[0]!)).toContain("You can read only the library files in the list before the question.");
+    const open = await s.run(conv, [], { references_only: false });
+    expect(offered(open.requests[0]!)).toHaveLength(6);
   });
 });
 

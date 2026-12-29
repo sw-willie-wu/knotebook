@@ -84,4 +84,31 @@ describe("public note responses and knowledge info", () => {
     expect(res.body).not.toContain(Buffer.from([1, 2, 3, 4, 5]).toString("base64"));
     expect(res.json().links).toEqual([]);
   });
+
+  it("strip deleted text and collaborator clientIDs from plain notes without knowledge info in both link forms", async () => {
+    const { app, db } = await buildTestApp();
+    const owner = await seedUser(db);
+    const tok = token();
+    const note = await seedNote(db, { ownerId: owner.id }, { title: "Plain", publicToken: tok, publicSlug: "plain-pub" });
+
+    const doc = new Y.Doc({ gc: false });
+    doc.clientID = 424242;
+    const t = text("deleted-secret-draft visible-public-text");
+    doc.getXmlFragment(YDOC_FRAGMENT).insert(0, [el("blockGroup", {}, [el("blockContainer", { id: "p1" }, [el("paragraph", {}, [t])])])]);
+    t.delete(0, "deleted-secret-draft ".length);
+    const stored = Buffer.from(Y.encodeStateAsUpdate(doc));
+    expect(stored.includes(Buffer.from("deleted-secret-draft", "utf8"))).toBe(true);
+    await db.insert(noteStates).values({ noteId: note.id, ydoc: stored, version: 1 });
+
+    for (const url of [`/api/public/notes/${tok}`, `/api/public/notes/${owner.handle}/plain-pub`]) {
+      const res = await app.inject({ method: "GET", url });
+      expect(res.statusCode, url).toBe(200);
+      const outBytes = Buffer.from(res.json().ydoc as string, "base64");
+      expect(outBytes.includes(Buffer.from("deleted-secret-draft", "utf8")), url).toBe(false);
+      expect([...Y.decodeStateVector(Y.encodeStateVectorFromUpdate(outBytes)).keys()], url).toEqual([1]);
+      const decoded = new Y.Doc();
+      Y.applyUpdate(decoded, outBytes);
+      expect(decoded.getXmlFragment(YDOC_FRAGMENT).toString(), url).toContain("visible-public-text");
+    }
+  });
 });

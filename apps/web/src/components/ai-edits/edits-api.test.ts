@@ -142,6 +142,82 @@ describe("useEditAction", () => {
     expect(s.queryClient.getQueryState(editKeys.list(NOTE, "alice"))?.isInvalidated).toBe(true);
   });
 
+  /** Answers each request with the first `counts[i]` of its ids; past the end of `counts`, `otherwise` decides. */
+  const inBatches = (counts: number[], otherwise: () => Response | Promise<Response> = () => json({ results: [] })) => {
+    let requests = 0;
+    return stubFetch((_url, init) => {
+      const count = counts[requests++];
+      return count === undefined ? otherwise() : json({ results: done(sent(init).slice(0, count)) });
+    });
+  };
+
+  it.each(["apply", "revert"] as const)("%s: sends what an answer left out again, in the order given", async (action) => {
+    const fetchMock = inBatches([2, 1, 2]);
+    const s = setup();
+    const { result } = renderHook(() => useEditAction(), { wrapper: s.wrapper });
+    const given = ["s5", "s1", "s4", "s2", "s3"];
+    await act(async () => {
+      await expect(result.current.mutateAsync({ action, ids: given })).resolves.toEqual(done(given));
+    });
+    expect(fetchMock.mock.calls.map(([, init]) => sent(init))).toEqual([given, ["s4", "s2", "s3"], ["s2", "s3"]]);
+  });
+
+  it("what an answer left out of the first 40 goes before the ids not sent yet", async () => {
+    const fetchMock = inBatches([39, 40]);
+    const s = setup();
+    const { result } = renderHook(() => useEditAction(), { wrapper: s.wrapper });
+    await act(() => result.current.mutateAsync({ action: "apply", ids: ids(42) }));
+    expect(fetchMock.mock.calls.map(([, init]) => sent(init))).toEqual([ids(42).slice(0, 40), ["s39", "s40", "s41"]]);
+  });
+
+  it("keeps the outcomes it has when the connection drops", async () => {
+    const fetchMock = inBatches([2], () => Promise.reject(new TypeError("Failed to fetch")));
+    const s = setup();
+    const { result } = renderHook(() => useEditAction(), { wrapper: s.wrapper });
+    await act(async () => {
+      await expect(result.current.mutateAsync({ action: "revert", ids: ids(4) })).resolves.toEqual([
+        ...done(ids(2)),
+        { id: "s2", ok: false, code: "failed" },
+        { id: "s3", ok: false, code: "failed" },
+      ]);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([[[]], [[1]]])("stops at an answer without any outcome (answered before: %j)", async (counts) => {
+    const fetchMock = inBatches(counts);
+    const s = setup();
+    const { result } = renderHook(() => useEditAction(), { wrapper: s.wrapper });
+    const answered = counts.length;
+    await act(async () => {
+      await expect(result.current.mutateAsync({ action: "apply", ids: ids(3) })).resolves.toEqual([
+        ...done(ids(answered)),
+        ...ids(3).slice(answered).map((id) => ({ id, ok: false, code: "failed" })),
+      ]);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(counts.length + 1);
+  });
+
+  it.each([
+    ["apply", 1],
+    ["drop", 2],
+  ] as const)("%s: once the control is gone, %i request(s) in all", async (action, requests) => {
+    let release: (() => void) | undefined;
+    const fetchMock = stubFetch((_url, init) => new Promise<Response>((resolve) => (release = () => resolve(json({ results: done(sent(init)) })))));
+    const s = setup();
+    const { result, unmount } = renderHook(() => useEditAction(), { wrapper: s.wrapper });
+    const outcome = result.current.mutateAsync({ action, ids: ids(41) });
+    await waitFor(() => expect(release).toBeDefined());
+    unmount();
+    for (let sentSoFar = 1; sentSoFar <= requests; sentSoFar++) {
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(sentSoFar));
+      release!();
+    }
+    const results = await outcome;
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+    expect(results.filter((r) => !r.ok).map((r) => r.id)).toEqual(requests === 1 ? ["s40"] : []);
+  });
+
   it("stays pending until the list on screen has been read again", async () => {
     let release: (() => void) | undefined;
     let reads = 0;

@@ -74,8 +74,6 @@ These are the limitations to know before you deploy Knotebook or trust it with y
 
 ## Sharing and groups
 
-- **A public link publishes the note's whole collaborative document.** The public page's data is the note's full editing state, which includes collaboration internals and can include traces of edit history, not only the text shown. See [A public share exposes the note's full CRDT state, not just its rendered text](./known-limitations/public-pages.md).
-
 - **Revoking access doesn't remove images a browser already has.** Images are cached by the browser for a long time, so someone whose share was revoked, or who read a public link before it was revoked, can keep seeing images they already loaded. The note content itself stops at once. See [Revoked upload access can still be served from a browser's cache](./known-limitations/uploads.md) and [Images an anonymous reader already loaded survive revoking the public link](./known-limitations/public-pages.md).
 
 - **A custom public URL shows your username and can be guessed.** Under corporate SSO a username is often the internal account name. Share the token link instead when that matters. See [A custom public URL reveals your username, and is meant to be guessable](./known-limitations/public-pages.md).

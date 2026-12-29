@@ -6,6 +6,7 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { resolveKnowledgeForWrite, sanitizeKnowledgeForWrite, type EditOp, type KnowledgeBlockShape, type KnowledgeFieldView, type KnowledgeProblem } from "@knotebook/shared";
+import type { EditTarget, PlannedEdit } from "../../ai/edits/types.js";
 import { currentAgentLabel } from "../../auth/agent-label.js";
 import type { CollabServer } from "../../collab/server.js";
 import type { VersionService } from "../../collab/versions.js";
@@ -36,6 +37,7 @@ import { applyEdit, mergeAtBase, recordableAfter, StaleBase, updateNoteLinks, ty
 import { DOC_TOO_COMPLEX, type AskFn, type SyncApplyDocResult } from "./doc-jobs.js";
 import { applyVersionEdit, type ApplyVersionFailureCode, type ApplyVersionInput } from "./apply-version.js";
 import { visibleNoteTargets, type VisibleNoteTarget } from "./candidates.js";
+import { opForTarget, type TargetChanged } from "./edit-target.js";
 import { docAsk, loadNoteState } from "./read.js";
 import { siteOriginOf, type ParseDetail, type ParsedMarkdown, type ParseError } from "./markdown.js";
 import { isEmptyKnowledgeReport, type KnowledgeWriteReport } from "./knowledge-write.js";
@@ -49,6 +51,7 @@ import { ShownLinkTexts, shownLinkTextsOf } from "./shown-link-texts.js";
 
 export type ApplyOk = Extract<ApplyResult, { ok: true }>;
 export type ApplyFailureCode = Extract<ApplyResult, { ok: false }>["code"];
+export type PlannedEditFailureCode = ApplyFailureCode | TargetChanged["code"];
 export type RevertOk = Extract<RevertResult, { ok: true }>;
 export type RevertFailureCode = Extract<RevertResult, { ok: false }>["code"];
 
@@ -266,6 +269,33 @@ export class NoteWriteService {
     if (!result.ok) return { ok: false, kind: "apply", code: result.code, ...(result.detail ? { detail: result.detail } : {}), ...(result.knowledge ? { knowledge: result.knowledge } : {}) };
     // Target from post-edit `afterBlockIds`, not `sectionId` (a heading id that replace_section/delete_section may have replaced).
     this.touch(input.noteId, input.tokenId, input.userHandle, agentLabel, presenceTargetForWrite(input.op, result.afterBlockIds));
+    return { ok: true, result, agentLabel };
+  }
+
+  /** For a feature of the site acting for the person: the content is already parsed, and there is no token, so no presence is shown. The caller must have checked that `userId` may edit the note. */
+  async applyPlannedEdit(
+    log: FastifyBaseLogger,
+    input: { noteId: string; userId: string; agentLabel: string; edit: PlannedEdit }
+  ): Promise<WriteOutcome<ApplyOk, PlannedEditFailureCode> | ParserBusy | TooLarge> {
+    const { noteId, userId, agentLabel, edit } = input;
+    // A rewrite that leaves no block behind is recorded without anything to find it by, so it could never be reverted.
+    const target: EditTarget = edit.target.kind === "rewrite" && edit.blocks.length === 0 ? { ...edit.target, kind: "delete" } : edit.target;
+    const applyDeps = this.applyDeps(log);
+    let result: ApplyResult | TargetChanged;
+    try {
+      result = await this.queue.run(
+        noteId,
+        () => applyEdit(applyDeps, { noteId, userId, tokenId: null, agentLabel, op: opForTarget(target), target, blocks: edit.blocks, candidates: [] }),
+        this.deps.queueWaitMs
+      );
+    } catch (err) {
+      if (err instanceof QueueBusyError) return { ok: false, kind: "busy" };
+      if (err instanceof NoteGoneError) return { ok: false, kind: "gone" };
+      if (err instanceof NoteTooLargeError) return { ok: false, kind: "too_large", limitBytes: err.limitBytes };
+      if (err instanceof ParserBusyError) return { ok: false, kind: "parser_busy" };
+      throw err;
+    }
+    if (!result.ok) return { ok: false, kind: "apply", code: result.code, ...(result.detail ? { detail: result.detail } : {}), ...(result.knowledge ? { knowledge: result.knowledge } : {}) };
     return { ok: true, result, agentLabel };
   }
 

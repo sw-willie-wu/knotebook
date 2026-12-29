@@ -1,5 +1,6 @@
 import { SITE_LIMITS, type ChatToolDisplay } from "@knotebook/shared";
 import { escapedLength, truncateText } from "../../mcp/limits.js";
+import { createFileReads, type FileRead, type StoredFileRead } from "./file-reads.js";
 
 type DisplayOf<K extends ChatToolDisplay["kind"]> = Extract<ChatToolDisplay, { kind: K }>;
 type Unreadable = Pick<DisplayOf<"attachment">, "readable" | "reason">;
@@ -16,8 +17,8 @@ export type StoredRead =
   | ({ kind: "attachment"; noteId: string; uploadId: string | null } & Unreadable)
   | ({ kind: "reference_file"; noteId: string | null; itemId: string | null } & Unreadable);
 export type StoredRow = { step: number } & ({ text: string } | StoredRead);
-/** `cut.reads`: how many reads were left out, pages of a note list in a row counted once. */
-export interface StoredReadRecord { rows: StoredRow[]; cut?: { reads: number } }
+/** `cut.reads`: how many reads were left out, pages of a note list in a row counted once. `files` holds every file read, also when its rows were left out; a record from before it was kept has none. */
+export interface StoredReadRecord { rows: StoredRow[]; cut?: { reads: number }; files?: StoredFileRead[] }
 
 /** Both are also in ai_messages_read_record_chk. A question at the highest limits has this many reads and texts at most, except for reads refused after its allowance ran out. */
 export const RECORD_ROWS_MAX = SITE_LIMITS.aiChatMaxToolCalls.max + SITE_LIMITS.aiChatMaxSteps.max;
@@ -27,7 +28,7 @@ export const RECORD_TEXT_MAX = SITE_LIMITS.aiChatStepTextChars.max;
 
 export interface ChatRecorder {
   delta(step: number, text: string): void;
-  read(step: number, display: ChatToolDisplay, fileId?: string): void;
+  read(step: number, display: ChatToolDisplay, fileId?: string, fileRead?: FileRead): void;
   /** `answer` is the text as it will be stored. */
   finish(answer: string): StoredReadRecord | null;
 }
@@ -65,6 +66,7 @@ function storedRead(display: ChatToolDisplay, fileId: string | undefined): Store
 /** Fed with the events the asker is sent, in order, so that nothing they weren't shown is stored. */
 export function createChatRecorder(): ChatRecorder {
   const rows: StoredRow[] = [];
+  const files = createFileReads();
   let room = RECORD_TEXT_MAX;
   let cut: { reads: number } | undefined;
   let afterList = false;
@@ -99,8 +101,11 @@ export function createChatRecorder(): ChatRecorder {
       }
       pending.text += text;
     },
-    read(step, display, fileId) {
+    read(step, display, fileId, fileRead) {
       flush();
+      if (fileRead !== undefined && fileId !== undefined && (display.kind === "attachment" || display.kind === "reference_file")) {
+        files.add({ source: display.kind === "attachment" ? "upload" : "item", id: fileId.toLowerCase(), noteId: display.noteId?.toLowerCase() ?? null }, fileRead);
+      }
       const read = storedRead(display, fileId);
       if (read === null) return;
       const samePages = read.kind === "list" && afterList;
@@ -109,7 +114,8 @@ export function createChatRecorder(): ChatRecorder {
     },
     finish(answer) {
       if (answer === "") flush();
-      return rows.length === 0 ? null : { rows, ...(cut ? { cut } : {}) };
+      const read = files.stored();
+      return rows.length === 0 ? null : { rows, ...(cut ? { cut } : {}), ...(read.length > 0 ? { files: read } : {}) };
     },
   };
 }

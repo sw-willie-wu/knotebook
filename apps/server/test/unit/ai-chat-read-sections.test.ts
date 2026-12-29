@@ -3,18 +3,23 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { runChatLoop, type ChatLoopLimits, type ChatToolBudget, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import {
   BOTH_SECTION_FORMS_MESSAGE,
+  BOTH_PART_FORMS_MESSAGE,
+  normalizePartArgs,
   normalizeSectionArgs,
   OFFSET_NEEDS_ONE_ID_MESSAGE,
+  runReadFileParts,
   runReadSections,
   type ReadSectionsArgs,
   type SectionReader,
 } from "../../src/ai/chat/read-sections.js";
 import { refusalContent } from "../../src/ai/chat/strings.js";
-import { chatToolSchemas, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, sectionsResult, TRUNCATED_BUDGET, type SectionEntry, type SectionsResultPart } from "../../src/ai/chat/tools.js";
+import { chatToolSchemas, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_FILE_PARTS, NOT_SENT_SPLIT, sectionsResult, TRUNCATED_BUDGET, type SectionEntry, type SectionsResultPart } from "../../src/ai/chat/tools.js";
 import { toolError, toolResult } from "../../src/mcp/tool-result.js";
 import { callReply, recordedStrings, startFakeUpstream, textReply, writeSse } from "./chat-upstream-fake.js";
 
 const rec = recordedStrings();
+// Changed after the recording: the address of a `_top` section has link text too.
+const withLinkText = (recorded: string) => recorded.replace(/or (\/notes\/[0-9a-f-]{36}) for _top\./, "or [<note title>]($1) for _top.");
 type Recorded = { sections: SectionsResultPart[]; notSent?: string[]; more?: string; lastEdited?: unknown; note: string };
 const parsed = (k: keyof typeof rec.toolResults) => JSON.parse(rec.toolResults[k]) as Recorded;
 const noteIdOf = (r: Recorded) => /\/notes\/([0-9a-f-]{36})#/.exec(r.note)![1]!;
@@ -69,7 +74,7 @@ describe("the recorded multi-section results, rebuilt", () => {
       const read = recordedReader(r);
       const out = await run({ note_id: noteIdOf(r), section_ids: idsOf(r) }, read, budget(40_000, calls));
       expect(out).toMatchObject({ kind: "ok", count: 5, calls: 5 });
-      expect(contentOf(out)).toBe(rec.toolResults.sections);
+      expect(contentOf(out)).toBe(withLinkText(rec.toolResults.sections));
       expect(JSON.parse(contentOf(out))).not.toHaveProperty("more");
     }
   });
@@ -80,13 +85,13 @@ describe("the recorded multi-section results, rebuilt", () => {
     const out = await run({ note_id: noteIdOf(r), section_ids: idsOf(r) }, read, budget(40_000, 1));
     expect(read).toHaveBeenCalledTimes(1);
     expect(out).toMatchObject({ kind: "ok", count: 1, calls: 1 });
-    expect(contentOf(out)).toBe(rec.toolResults.sections_not_sent_budget);
+    expect(contentOf(out)).toBe(withLinkText(rec.toolResults.sections_not_sent_budget));
   });
 
   it("the last read stops inside a long section: TRUNCATED_BUDGET right after `sections`", async () => {
     const r = parsed("sections_truncated_budget");
     const out = await run({ note_id: noteIdOf(r), section_ids: idsOf(r) }, recordedReader(r), budget(40_000, 4));
-    expect(contentOf(out)).toBe(rec.toolResults.sections_truncated_budget);
+    expect(contentOf(out)).toBe(withLinkText(rec.toolResults.sections_truncated_budget));
     expect(Object.keys(JSON.parse(contentOf(out)))).toEqual(["sections", "more", "lastEdited", "note"]);
   });
 
@@ -102,7 +107,7 @@ describe("the recorded multi-section results, rebuilt", () => {
     const out = await run({ note_id: noteIdOf(r), section_ids: idsOf(r) }, read, budget(40_000, 3));
     expect(read).toHaveBeenCalledTimes(3);
     expect(out).toMatchObject({ kind: "ok", count: 3, calls: 3 });
-    expect(contentOf(out)).toBe(rec.toolResults.sections_not_sent_truncated_budget);
+    expect(contentOf(out)).toBe(withLinkText(rec.toolResults.sections_not_sent_truncated_budget));
     expect(JSON.parse(contentOf(out)).more).toBe(`${NOT_SENT_BUDGET} ${TRUNCATED_BUDGET}`);
   });
 
@@ -239,7 +244,7 @@ describe("errors from a section read", () => {
     const r = parsed("section_not_found");
     const read = fakeReader({ "ead5...": toolError("section_not_found", "No section with that id.") });
     const out = await run({ note_id: noteIdOf(r), section_ids: ["ead5..."] }, read, budget(40_000, 24));
-    expect(out).toEqual({ kind: "refused", content: rec.toolResults.section_not_found, reason: "section_not_found", calls: 1 });
+    expect(out).toEqual({ kind: "refused", content: withLinkText(rec.toolResults.section_not_found), reason: "section_not_found", calls: 1 });
   });
 });
 
@@ -360,5 +365,102 @@ describe("no read after a stop", () => {
     expect(result.internalError).toBeUndefined();
     expect(read).toHaveBeenCalledTimes(1);
     expect(up.requests).toHaveLength(1);
+  });
+});
+
+describe("several parts of a file in one call", () => {
+  const PARTS = 240;
+  const filePart = (id: string, text: string, o: { truncated?: boolean; next?: string | null } = {}): CallToolResult => {
+    const number = Number(id.slice(1));
+    return toolResult({
+      attachment: { spaceItemId: "f", name: "report.pdf", mimeType: "application/pdf", status: "done", parts: PARTS },
+      part: { id, kind: "page", number, format: "text", source: "text_layer", text },
+      truncated: o.truncated ?? false,
+      nextOffset: o.truncated ? text.length : null,
+      nextSectionId: o.next === undefined ? `p${number + 1}` : o.next,
+    });
+  };
+  const runParts = (ids: string[], replies: (id: string) => CallToolResult, b: ChatToolBudget, ignored: string[] = []) => {
+    const read = vi.fn(async (id: string) => replies(id));
+    return { read, out: runReadFileParts(ids, read, b, ignored, signal()) };
+  };
+  const contentOfParts = (o: Awaited<ReturnType<typeof runReadFileParts>>) => {
+    if (o.kind === "budget_exhausted") throw new Error("budget_exhausted");
+    return JSON.parse(o.content) as Record<string, unknown> & { parts: Array<Record<string, unknown>> };
+  };
+
+  it("sends the parts in order, what the file is once, and where to go on", async () => {
+    const { read, out } = runParts(["p1", "p2", "p3"], id => filePart(id, `text ${id}`), budget(40_000, 24), ["limit"]);
+    const r = await out;
+    expect(r).toMatchObject({ kind: "ok", calls: 3 });
+    expect(read.mock.calls.map(c => c[0])).toEqual(["p1", "p2", "p3"]);
+    expect(contentOfParts(r)).toEqual({
+      attachment: { spaceItemId: "f", name: "report.pdf", mimeType: "application/pdf", status: "done", parts: PARTS },
+      parts: ["p1", "p2", "p3"].map((id, i) => ({ id, kind: "page", number: i + 1, format: "text", source: "text_layer", text: `text ${id}`, truncated: false, nextOffset: null })),
+      nextSectionId: "p4",
+      note: "Cite this file in plain text, never as a link: (report.pdf, page 3).",
+      ignoredArguments: ["limit"],
+    });
+  });
+
+  it("what doesn't fit is listed, not lost, and the result stays within the budget", async () => {
+    const r = await runParts(["p1", "p2", "p3", "p4"], id => filePart(id, "x".repeat(4_000)), budget(10_000, 24)).out;
+    const b = contentOfParts(r);
+    expect(b.parts.map(p => p.id)).toEqual(["p1", "p2"]);
+    expect(b.notSent).toEqual(["p3", "p4"]);
+    expect(b).not.toHaveProperty("nextSectionId");
+    expect(b.more).toBe(NOT_SENT_BUDGET);
+    expect(JSON.stringify(b).length).toBeLessThanOrEqual(10_000);
+    // The part that didn't fit was read, and so counts as a call, but isn't among the ones sent.
+    expect(r).toMatchObject({ calls: 3 });
+    expect(r.kind === "ok" && r.read.map(s => s.part.id)).toEqual(["p1", "p2"]);
+  });
+
+  it("ten full pages aren't cut at the size of a list result", async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `p${i + 1}`);
+    expect(contentOfParts(await runParts(ids, id => filePart(id, "x".repeat(4_000)), budget(60_000, 24)).out).parts).toHaveLength(10);
+  });
+
+  it("of more than ten, the first ten are read and the rest listed in order, also in what is measured", async () => {
+    const ids = Array.from({ length: 13 }, (_, i) => `p${i + 2}`);
+    const { read, out } = runParts(ids, id => filePart(id, "x"), budget(60_000, 24));
+    const r = await out;
+    expect(read.mock.calls.map(c => c[0])).toEqual(ids.slice(0, 10));
+    expect(r).toMatchObject({ kind: "ok", calls: 10 });
+    expect(contentOfParts(r)).toMatchObject({ notSent: ids.slice(10), more: NOT_SENT_FILE_PARTS });
+    expect(contentOfParts(r)).not.toHaveProperty("nextSectionId");
+    expect(contentOfParts(await runParts(ids, id => filePart(id, "x"), budget(60_000, 10)).out)).toMatchObject({ notSent: ids.slice(10), more: NOT_SENT_BUDGET });
+    const many = Array.from({ length: 200 }, (_, i) => `p${i + 1}`);
+    const tight = await runParts(many, id => filePart(id, "x".repeat(1_000)), budget(6_000, 24)).out;
+    expect(tight.kind === "ok" && tight.content.length).toBeLessThanOrEqual(6_000);
+    expect([...contentOfParts(tight).parts.map(p => p.id), ...(contentOfParts(tight).notSent as string[])]).toEqual(many);
+  });
+
+  it("each part is a call: with two left, two are read", async () => {
+    const { read, out } = runParts(["p1", "p2", "p3"], id => filePart(id, "x"), budget(40_000, 2));
+    expect(contentOfParts(await out)).toMatchObject({ notSent: ["p3"], more: NOT_SENT_BUDGET });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("an unknown part has its own mark; a refusal halfway lists the rest", async () => {
+    const missing = contentOfParts(await runParts(["p1", "p999", "p2"], id => (id === "p999" ? toolError("section_not_found", "No such part.") : filePart(id, "x")), budget(40_000, 24)).out);
+    expect(missing.parts[1]).toEqual({ id: "p999", code: "section_not_found" });
+    expect(missing.nextSectionId).toBe("p3");
+    const halfway = contentOfParts(await runParts(["p1", "p2", "p3"], id => (id === "p2" ? toolError("too_many_requests", "Slow down.") : filePart(id, "x")), budget(40_000, 24)).out);
+    expect(halfway).toMatchObject({ notSent: ["p2", "p3"], code: "too_many_requests", more: NOT_SENT_FILE_PARTS });
+  });
+
+  it("refused at the first part, with the reader's own error; nothing fits: the budget is used up", async () => {
+    const error = toolError("not_extracted", "Not yet.", { status: "pending" });
+    expect(await runParts(["p1", "p2"], () => error, budget(40_000, 24)).out).toMatchObject({ kind: "refused", calls: 1, error });
+    expect(await runParts(["p1", "p2"], id => filePart(id, "x".repeat(4_000)), budget(1_000, 24)).out).toEqual({ kind: "budget_exhausted" });
+  });
+
+  it("arguments: one id is the single form, two forms and an offset for several are refused", () => {
+    expect(normalizePartArgs({ space_item_id: "f", section_ids: ["p1", "p1"], offset: 5 })).toEqual({ args: { space_item_id: "f", section_id: "p1", offset: 5 } });
+    expect(normalizePartArgs({ space_item_id: "f", section_ids: ["p2", "p1", "p2"] })).toEqual({ args: { space_item_id: "f" }, partIds: ["p2", "p1"] });
+    expect(normalizePartArgs({ space_item_id: "f", section_id: "p1" })).toEqual({ args: { space_item_id: "f", section_id: "p1" } });
+    expect(normalizePartArgs({ section_id: "p1", section_ids: ["p2"] })).toEqual({ message: BOTH_PART_FORMS_MESSAGE });
+    expect(normalizePartArgs({ section_ids: ["p1", "p2"], offset: 0 })).toEqual({ message: OFFSET_NEEDS_ONE_ID_MESSAGE });
   });
 });

@@ -1,5 +1,7 @@
 import type { ChatActivityState, ChatEndCode, ChatFailedReason, ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
+import type { PlannedNoteEdits } from "../edits/types.js";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamResponseTooLargeError, type ChatStepCall, type ChatStepResult, type ChatToolDef, type ChatWireMessage } from "../upstream.js";
+import type { FileRead } from "./file-reads.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
 
 export interface ChatLoopLimits {
@@ -16,23 +18,24 @@ export interface ChatToolBudget {
   chars: number;
   calls: number;
 }
-/** `fileId`: the upload or library item an attachment or file display names; the display itself has only the name. */
+/** `fileId`: the upload or library item an attachment or file display names; the display itself has only the name. `fileRead`: what the result holds of it. */
 export type ChatToolOutcome =
-  | { kind: "ok"; content: string; display: ChatToolDisplay; fileId?: string; sourceNoteId?: string; calls?: number }
+  | { kind: "ok"; content: string; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead; sourceNoteId?: string; calls?: number }
   | { kind: "refused"; content: string; display: ChatToolDisplay; fileId?: string; calls?: number }
   | { kind: "budget_exhausted" };
 export interface ChatToolExecutor {
   has(name: string): boolean;
   run(name: string, args: unknown, budget: ChatToolBudget, signal: AbortSignal): Promise<ChatToolOutcome>;
 }
-export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay; fileId?: string } | { type: "activity"; state: ChatActivityState };
+export type ChatLoopEvent = { type: "delta"; step: number; text: string } | { type: "tool"; step: number; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead } | { type: "activity"; state: ChatActivityState };
 export interface ProposedNote { title: string; content: string; group: string | null; leftOut: number }
 /** What an accepted call leaves for the route to carry out. */
-export type ChatEnding = { kind: "note"; note: ProposedNote };
-/** A tool whose accepted call ends the question. It isn't a read and counts toward no reading limit. */
+export type ChatEnding = { kind: "note"; note: ProposedNote } | { kind: "edits"; notes: PlannedNoteEdits[] };
+/** A tool whose accepted call ends the question. It isn't a read and takes none of the calls, but what a refusal sends back counts toward the characters. */
 export interface ChatEndingTool {
   def: ChatToolDef;
-  prepare(args: unknown, signal: AbortSignal): Promise<{ kind: "ok"; ending: ChatEnding } | { kind: "refused"; content: string }>;
+  /** `remainingChars`: how much the question can still send to the model, never negative. A refusal's first words may go over it; text from notes must not. */
+  prepare(args: unknown, signal: AbortSignal, remainingChars: number): Promise<{ kind: "ok"; ending: ChatEnding } | { kind: "refused"; content: string }>;
 }
 export interface ChatLoopInput {
   upstream: { baseUrl: string; apiKey?: string; model: string; hasStoredKey: boolean };
@@ -94,7 +97,7 @@ function parseArguments(call: ChatStepCall): { value: unknown } | null {
   }
 }
 
-type CallResult = { content: string; chars: number; sourceNoteId?: string; display: ChatToolDisplay; fileId?: string };
+type CallResult = { content: string; chars: number; sourceNoteId?: string; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead };
 
 export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult> {
   const { limits } = input;
@@ -251,10 +254,11 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
           let content = refusalContent("invalid_arguments", INVALID_JSON_MESSAGE);
           if (args !== null) {
             activity("preparing");
-            const prepared = await ender.prepare(args.value, abort.signal);
+            const prepared = await ender.prepare(args.value, abort.signal, Math.max(0, limits.toolResultChars - toolChars));
             if (stopCode !== null) break;
             if (prepared.kind === "ok") return done("complete", undefined, out.text.trim() === "" ? "" : out.text, { ending: prepared.ending });
             content = prepared.content;
+            toolChars += content.length;
           }
           messages.push({ role: "tool", tool_call_id: call.id, content });
           continue;
@@ -275,7 +279,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
         }
         toolChars += r.chars;
         if (r.sourceNoteId !== undefined && !sources.includes(r.sourceNoteId)) sources.push(r.sourceNoteId);
-        emit({ type: "tool", step: stepNo, display: r.display, ...(r.fileId !== undefined ? { fileId: r.fileId } : {}) });
+        emit({ type: "tool", step: stepNo, display: r.display, ...(r.fileId !== undefined ? { fileId: r.fileId } : {}), ...(r.fileRead !== undefined ? { fileRead: r.fileRead } : {}) });
         messages.push({ role: "tool", tool_call_id: call.id, content: r.content });
       }
       if (stopCode === null && steps >= limits.maxSteps) return done("stopped", "step_limit", out.text);
@@ -321,6 +325,6 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
     if (outcome.kind !== "budget_exhausted" && outcome.calls !== undefined && outcome.calls > 1) calls += outcome.calls - 1;
     if (outcome.kind === "refused") return { content: outcome.content, chars: 0, display: outcome.display, fileId: outcome.fileId };
     if (outcome.kind === "budget_exhausted" || outcome.content.length > remaining) return "exhausted";
-    return { content: outcome.content, chars: outcome.content.length, sourceNoteId: outcome.sourceNoteId, display: outcome.display, fileId: outcome.fileId };
+    return { content: outcome.content, chars: outcome.content.length, sourceNoteId: outcome.sourceNoteId, display: outcome.display, fileId: outcome.fileId, fileRead: outcome.fileRead };
   }
 }

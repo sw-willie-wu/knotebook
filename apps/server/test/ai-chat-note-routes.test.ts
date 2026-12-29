@@ -497,6 +497,34 @@ describe("what the page gets", () => {
   });
 });
 
+describe("titles of the notes it points to", () => {
+  it.each(["a draft for their own space", "a draft for that group", "an answer"])("%s: put into a group, only that group's notes get theirs; in their own space, all", async from => {
+    const s = await scene();
+    const [sales, other] = await Promise.all(["Sales", "Other"].map(name => seedGroup(s.db, name, [{ userId: s.alice.id, role: "member" }])));
+    const [own, ours, theirs] = await Promise.all([seedNote(s.db, { ownerId: s.alice.id }, { title: "Private title" }), seedNote(s.db, { groupId: sales!.id }, { title: "Team plan" }), seedNote(s.db, { groupId: other!.id }, { title: "Other title" })]);
+    const text = `Own [/notes/${own.id}#b-1].\n\nOurs /notes/${ours.id}.\n\nTheirs /notes/${theirs.id}.`;
+    const make = async (body: Record<string, unknown>) => {
+      const res = from === "an answer" ? await s.save(await s.message({ text }), body) : await s.create((await s.draft({ markdown: text, ...(from === "a draft for that group" ? { groupId: sales!.id } : {}) })).id, body);
+      expect([200, 201], res.body).toContain(res.statusCode);
+      return s.contentOf((res.json() as ChatNoteCreatedDto).note.id);
+    };
+    const shared = await make({ group_id: sales!.id });
+    for (const part of ["Own.", `Ours [Team plan](/notes/${ours.id}).`, "Theirs."]) expect(shared).toContain(part);
+    for (const hidden of ["Private title", "Other title", own.id, theirs.id]) expect(shared).not.toContain(hidden);
+    const personal = await make({});
+    for (const part of [`[Private title](/notes/${own.id}#b-1)`, `[Team plan](/notes/${ours.id})`, `[Other title](/notes/${theirs.id})`]) expect(personal).toContain(part);
+  });
+
+  it("a draft that is nothing but the address of a note outside the group can't be put there, and stays", async () => {
+    const s = await scene();
+    const sales = await seedGroup(s.db, "Sales", [{ userId: s.alice.id, role: "member" }]);
+    const own = await seedNote(s.db, { ownerId: s.alice.id }, { title: "Private title" });
+    const d = await s.draft({ markdown: `/notes/${own.id}` });
+    expect(failed(await s.create(d.id, { group_id: sales.id }))).toEqual([400, "empty_content"]);
+    expect(await s.row(d.id)).toMatchObject({ state: "draft" });
+  });
+});
+
 describe("saving an answer", () => {
   it("makes a note of the stored text, with a bare path as a link", async () => {
     const s = await scene();

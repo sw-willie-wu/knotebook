@@ -35,6 +35,8 @@ export interface ExportNoteOptions {
   yieldFn?: () => Promise<void>;
   forceUnmergeable?: boolean;
   linkHash?: (targetId: string, text: string) => string;
+  /** Given the top-level blocks while they are mounted. Not called for an empty doc. */
+  inspect?: (blocks: EditorSession["editor"]["document"]) => void;
   fields: KnowledgeFieldView;
   handleOf?: ReadonlyMap<string, string>;
 }
@@ -85,6 +87,7 @@ export async function exportNoteForTransfer(
     await yieldFn();
     yields++;
     const top = s.editor.document;
+    opts.inspect?.(top);
     const body = toNoteMarkdown(s.editor, top, titles, fields, handleOf);
     await yieldFn();
     yields++;

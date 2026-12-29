@@ -341,7 +341,6 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [After a change that only turns the heading's text italic or into inline code, the icon can sit a little off for a moment.](./known-limitations/knowledge.md)
 - [While it is faded, the status icon has a lower contrast than 3:1 against the page.](./known-limitations/knowledge.md)
 - [In a very large note, typing in a heading is slower.](./known-limitations/knowledge.md)
-- [A very large note is slower to open as a public page if its headings were added or edited since version 0.18, or its text mentions the word "knowledge".](./known-limitations/knowledge.md)
 - [A card that is open while someone else changes the info keeps what it showed when it opened.](./known-limitations/knowledge.md)
 - [If the window crosses the phone width while the form is open, what you had typed and not saved is lost.](./known-limitations/knowledge.md)
 - [A heading can be marked as replaced by one that is itself outdated.](./known-limitations/knowledge.md)
@@ -628,7 +627,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 [Public pages](./known-limitations/public-pages.md): public links, custom public URLs and what anonymous readers can see.
 
 - [A public share page shows a snapshot that can lag the editors by a few seconds.](./known-limitations/public-pages.md)
-- [A public share exposes the note's full CRDT state, not just its rendered text.](./known-limitations/public-pages.md)
+- [A very large note is slower to open as a public page.](./known-limitations/public-pages.md)
 - [Images an anonymous reader already loaded survive revoking the public link, in that reader's browser cache.](./known-limitations/public-pages.md)
 - [An image block copied and pasted from another note breaks on the public page.](./known-limitations/public-pages.md)
 - [An image embedded by absolute same-origin URL breaks on the public page.](./known-limitations/public-pages.md)
@@ -747,6 +746,9 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A long AI chat conversation sends only its newer messages to the model.](./known-limitations/ai.md)
 - [AI chat can't read the pages behind links, and reads a file only once its text has been extracted.](./known-limitations/ai.md)
 - [One AI chat question can read only so much.](./known-limitations/ai.md)
+- [AI chat can't read a long file whole in one question.](./known-limitations/ai.md)
+- [How much of a file was read is shown only on a note's card, and can be too low.](./known-limitations/ai.md)
+- [A made-up link to a note is taken out of the notes AI chat writes, but not out of its answers.](./known-limitations/ai.md)
 - [When an AI chat question reaches its steps per question, the model is asked to answer from what it read, and it doesn't always do so.](./known-limitations/ai.md)
 - [Setting History sent with a question larger than the model's context makes every question in a long conversation fail.](./known-limitations/ai.md)
 - [A search whose hits are full of control characters can end an AI chat question's reading.](./known-limitations/ai.md)
@@ -793,6 +795,9 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Images in a note that AI chat wrote belong to the note they came from.](./known-limitations/ai.md)
 - [Some content doesn't get into a note that AI chat wrote as the model wrote it.](./known-limitations/ai.md)
 - [Reverting the creation of a note that AI chat wrote leaves an empty note.](./known-limitations/ai.md)
+- [Replacing a whole section with AI chat can remove empty paragraphs in the middle of it.](./known-limitations/ai.md)
+- [Text that AI chat puts in the middle of a numbered list makes the items after it count from 1 again.](./known-limitations/ai.md)
+- [AI chat can't change a note that has two or more empty paragraphs in a row right before side-by-side columns or a colored list item.](./known-limitations/ai.md)
 - [After a rollback to a version without notes from AI chat, an open tab can't ask chat until it is reloaded.](./known-limitations/ai.md)
 - [On a phone, text typed into the list's question bar before its code has loaded is lost if that download fails.](./known-limitations/ai.md)
 

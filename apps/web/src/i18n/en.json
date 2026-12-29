@@ -510,6 +510,8 @@
     "text_retry_too_large": "This file is still larger than the site reads text from.",
     "text_retry_unavailable": "The text of this file can't be read again right now.",
     "ai_chat_unavailable": "Chat isn't available on this site right now. Contact the site admin.",
+    "already_decided": "This change has already been applied or cancelled, or a newer one took its place.",
+    "busy": "This change is being written or generated. Try again in a moment.",
     "chat_busy": "This conversation is still being answered. Wait for it to finish, or stop it first.",
     "chat_answering_limit": "Too many of your conversations are being answered at once. Wait for one to finish, or stop one.",
     "conversation_full": "This conversation is already long. Start a new one.",

@@ -648,6 +648,12 @@ describe("streamChatQuestion: the stream", () => {
       expect(await received({ ...draft, reason: "new_reason" })).toEqual(draft);
     });
 
+    it("files this page can't show are left out, the note stays", async () => {
+      const file = { fileName: "a.pdf", unit: "page", parts: 9, read: 1, partly: 1, noText: 2, cut: true };
+      expect(await received({ ...draft, files: [file] })).toEqual({ ...draft, files: [file] });
+      for (const files of [null, "a.pdf", [null], [{ ...file, unit: "chapter" }], [{ ...file, read: "1" }], [{ ...file, cut: 1 }]]) expect(await received({ ...draft, files })).toEqual(draft);
+    });
+
     it.each([
       null,
       "note",
