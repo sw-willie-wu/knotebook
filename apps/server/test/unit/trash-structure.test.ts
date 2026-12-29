@@ -92,6 +92,7 @@ type Disposition = { excludes?: number; trashOnly?: number; includes?: number; w
 const REGISTRY: Record<string, Disposition> = {
   "ai/chat/executor.ts": { excludes: 1 },
   "ai/chat/notes/view.ts": { includes: 1, why: "a chat answer also shows its note while that is in the trash; what the person may see is decided per row after the read, for a trashed note by the trash right" },
+  "ai/edits/plan.ts": { excludes: 1 },
   "ai/edits/tx/suggestions.ts": { includes: 1, why: "a note trashed since the change was planned keeps its suggestion for after a restore; only one deleted for good must be skipped" },
   "ai/edits/view.ts": { excludes: 1 },
   // Preview lists every note the account owns, trashed ones flagged.

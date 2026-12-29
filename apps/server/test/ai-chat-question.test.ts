@@ -225,7 +225,7 @@ describe("gating", () => {
     const conv = await s.conversation();
     const status = async () => (await s.ctx.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(s.asker.id) })).json();
 
-    expect(await status()).toEqual({ enabled: false, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING });
+    expect(await status()).toEqual({ enabled: false, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING, edits: true });
     let r = await s.ask(conv, "hello");
     expect(r.res.statusCode).toBe(404);
     expect(r.res.json().error.code).toBe("not_found");
@@ -234,17 +234,17 @@ describe("gating", () => {
     r = await s.ask(conv, "hello");
     expect(r.res.statusCode).toBe(503);
     expect(r.res.json().error).toMatchObject({ code: "ai_chat_unavailable", reason: "not_checked" });
-    expect(await status()).toEqual({ enabled: true, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING, hasConversations: true });
+    expect(await status()).toEqual({ enabled: true, available: false, reason: "not_checked", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING, edits: true, hasConversations: true });
 
     await s.markChecked();
-    expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000, answeringMax: 3, writing: WRITING });
+    expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000, answeringMax: 3, writing: WRITING, edits: true });
 
     for (const question of ["   ", "x".repeat(4_001), "a\u0000b", "a\ud800b"]) {
       r = await s.ask(conv, question);
       expect(r.res.statusCode, JSON.stringify(question.slice(0, 8))).toBe(400);
       expect(r.res.json().error.code).toBe("invalid_body");
     }
-    const extra = await s.ctx.app.inject({ method: "POST", url: "/api/ai/chat/questions", cookies: await cookieOf(s.asker.id), payload: { conversation_id: conv, question: "hi", note_id: conv } });
+    const extra = await s.ctx.app.inject({ method: "POST", url: "/api/ai/chat/questions", cookies: await cookieOf(s.asker.id), payload: { conversation_id: conv, question: "hi", noteId: conv } });
     expect(extra.statusCode).toBe(400);
     const anon = await s.ctx.app.inject({ method: "POST", url: "/api/ai/chat/questions", payload: { conversation_id: conv, question: "hi" } });
     expect(anon.statusCode).toBe(401);
@@ -291,13 +291,13 @@ describe("gating", () => {
   it("status reports answeringMax and follows a saved change", async () => {
     const s = await scene();
     const status = async () => (await s.ctx.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(s.asker.id) })).json();
-    expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000, answeringMax: 3, writing: WRITING });
+    expect(await status()).toEqual({ enabled: true, available: true, questionMaxChars: 4_000, answeringMax: 3, writing: WRITING, edits: true });
     await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 1 });
     expect((await status()).answeringMax).toBe(1);
     await s.ctx.siteLimits.update(s.admin.id, { aiChatAnsweringPerUser: 5 });
     expect((await status()).answeringMax).toBe(5);
     await s.setEnabled(false);
-    expect(await status()).toEqual({ enabled: false, available: true, questionMaxChars: 4_000, answeringMax: 5, writing: WRITING });
+    expect(await status()).toEqual({ enabled: false, available: true, questionMaxChars: 4_000, answeringMax: 5, writing: WRITING, edits: true });
   });
 
   it("without collab and editing, status says reading_unavailable and the question route doesn't exist", async () => {
@@ -305,7 +305,7 @@ describe("gating", () => {
     const u = await seedUser(t.db);
     const res = await t.app.inject({ method: "GET", url: "/api/ai/chat/status", cookies: await cookieOf(u.id) });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ enabled: false, available: false, reason: "reading_unavailable", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING });
+    expect(res.json()).toEqual({ enabled: false, available: false, reason: "reading_unavailable", questionMaxChars: 4_000, answeringMax: 3, writing: WRITING, edits: true });
     const post = await t.app.inject({ method: "POST", url: "/api/ai/chat/questions", cookies: await cookieOf(u.id), payload: { conversation_id: randomUUID(), question: "hi" } });
     expect(post.statusCode).toBe(404);
   });
@@ -1282,9 +1282,9 @@ describe("an exception in the route after the stream starts", () => {
     const s = await scene();
     const conv = await s.conversation();
     const realSelect = s.ctx.db.select.bind(s.ctx.db);
-    // The history query is the only select of exactly { role, text, note } on this request.
+    // The history query is the only select of exactly { id, role, text, note } on this request.
     const spy = vi.spyOn(s.ctx.db, "select").mockImplementation(((fields?: Record<string, unknown>) => {
-      if (fields !== undefined && Object.keys(fields).join(",") === "role,text,note") throw new Error(MARKER);
+      if (fields !== undefined && Object.keys(fields).join(",") === "id,role,text,note") throw new Error(MARKER);
       return realSelect(fields as never);
     }) as never);
     const mark = s.kaMark();

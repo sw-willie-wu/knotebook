@@ -1,3 +1,4 @@
+import type { ChatEditState, ChatNoteEditsDto } from "@knotebook/shared";
 import type { ChatWireMessage } from "../upstream.js";
 import { truncateText } from "../../mcp/limits.js";
 import type { ReferenceForModel } from "../../mcp/tools/list-note-references.js";
@@ -55,6 +56,12 @@ function noteStateSentence(note: StoredTurnNote): string {
 
 export function noteLine(note: StoredTurnNote, cut = false): string {
   return `(The text above is the note "${note.title}" that you wrote with create_note. ${noteStateSentence(note)}${cut ? ` ${NOTE_CUT_SENTENCE}` : ""})`;
+}
+
+/** `e` as the person sees it now. */
+export function storedTurnEdits(e: ChatNoteEditsDto): StoredTurnEdits {
+  const count = (state: ChatEditState) => e.places.filter(p => p.state === state).length;
+  return { title: e.note?.title ?? null, pending: count("pending"), applied: count("applied"), dropped: count("dropped"), reverted: count("reverted") };
 }
 
 export function editsLine(e: StoredTurnEdits): string {

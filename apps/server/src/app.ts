@@ -848,6 +848,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   };
   void app.register(mcpRoutes(mcpDeps));
   const creatingNotes: CreatingNotes = deps.chatCreatingNotes ?? new Set();
+  const applyingEdits: ApplyingEdits = deps.chatApplyingEdits ?? new Set();
   void app.register(
     aiChatRoutes({
       db: deps.db,
@@ -856,8 +857,9 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
       siteLimits: deps.siteLimits,
       mcp: mcpDeps,
       publicOrigin: publicUrlIssuer(deps.config.publicUrl),
-      limiters: { aiChat: limiters.aiChat, edit: limiters.edit, chatAutoNote: limiters.chatAutoNote },
+      limiters: { aiChat: limiters.aiChat, edit: limiters.edit, chatAutoNote: limiters.chatAutoNote, chatAutoEdit: limiters.chatAutoEdit },
       creatingNotes,
+      applyingEdits,
       running: runningChat,
       fileTextStates,
       keepAliveMs: options.chatKeepAliveMs,
@@ -867,7 +869,6 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     })
   );
   void app.register(aiChatNoteRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit }, creating: creatingNotes }));
-  const applyingEdits: ApplyingEdits = deps.chatApplyingEdits ?? new Set();
   void app.register(aiEditRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit, contentRead: limiters.contentRead }, applying: applyingEdits, budgetMs: deps.chatEditBudgetMs }));
 
   // Export needs live docs and mounts, so only with collab and editing.

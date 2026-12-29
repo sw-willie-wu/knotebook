@@ -122,11 +122,12 @@ describe("what the model is offered", () => {
 describe("an accepted call", () => {
   it("one plan per note, in the order of the call, with its edits as the planner takes them", async () => {
     const { prepare, plan } = setup((_e, id) => ok([place(id)], [place(id)], id === A ? 2 : 0));
-    const r = await prepare([replace("a", "b", { note: B.toUpperCase() }), add("x"), replace("c", "", { note: B })]);
+    const { signal } = new AbortController();
+    const r = await prepare([replace("a", "b", { note: B.toUpperCase() }), add("x"), replace("c", "", { note: B })], undefined, signal);
     expect(r).toEqual({ kind: "ok", ending: { kind: "edits", notes: [{ noteId: B, edits: [place(B)], leftOut: 0 }, { noteId: A, edits: [place(A)], leftOut: 2 }] } });
     expect(plan.mock.calls).toEqual([
-      [B, [{ sectionId: "s1", action: "replace_text", find: "a", markdown: "b" }, { sectionId: "s1", action: "replace_text", find: "c", markdown: "" }], null],
-      [A, [{ sectionId: "s1", action: "add", markdown: "x" }], null],
+      [B, [{ sectionId: "s1", action: "replace_text", find: "a", markdown: "b" }, { sectionId: "s1", action: "replace_text", find: "c", markdown: "" }], null, signal],
+      [A, [{ sectionId: "s1", action: "add", markdown: "x" }], null, signal],
     ]);
   });
 
