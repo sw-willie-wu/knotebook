@@ -419,6 +419,11 @@ test("84-8 a file that is not an image is refused: pasted into a cell it leaves 
 
 test("84-9 leaving the note while an image uploads: the image still lands in its cell", async ({ page }) => {
   test.setTimeout(120_000);
+  // The write waits for the file to be decoded; slowed down, it always comes well after the upload's response.
+  await page.addInitScript(() => {
+    const decode = window.createImageBitmap.bind(window) as (blob: ImageBitmapSource) => Promise<ImageBitmap>;
+    window.createImageBitmap = ((blob: ImageBitmapSource) => new Promise((resolve) => setTimeout(resolve, 500)).then(() => decode(blob))) as typeof createImageBitmap;
+  });
   const { note, errors } = await startNote(page, "leave");
   const held = await holdUploads(page);
 
@@ -432,20 +437,16 @@ test("84-9 leaving the note while an image uploads: the image still lands in its
   await page.getByRole("button", { name: "New note", exact: true }).click();
   await expect(page).not.toHaveURL(new RegExp(note.path));
   await expect(editorLocator(page).locator("td", { hasText: "ab" })).toHaveCount(0);
+  // Sent once the image is written into the note. The upload's own response comes before the write, and a page load in between drops it.
+  const finished = page.waitForResponse((r) => /\/api\/uploads\/[^/]+\/finished$/.test(new URL(r.url()).pathname));
   held.release();
   expect((await posted).status()).toBe(201);
+  await finished;
 
+  await openNote(page, note);
   await expect
-    .poll(
-      async () => {
-        await openNote(page, note);
-        const cells = await cellsOf(page);
-        const last = cells[2]?.[1];
-        return typeof last === "object" ? last.url.startsWith("/api/uploads/") : false;
-      },
-      { timeout: 30_000, intervals: [1_000, 2_000, 3_000] },
-    )
-    .toBe(true);
+    .poll(async () => (await cellsOf(page))[2], { timeout: 15_000 })
+    .toEqual(["ab", { url: expect.stringMatching(/^\/api\/uploads\//), name: "away.png", width: 100 }]);
   await loadedImage(page, "ab");
   expectNoPageErrors(errors);
 });
