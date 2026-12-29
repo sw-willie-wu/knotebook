@@ -81,6 +81,18 @@ describe("alignSegments", () => {
     expect(alignSegments(["a  b"], [["a b"]], [P_], noGroup).segs).toBeNull();
   });
 
+  it("whitespace a paragraph starts with is ignored on its first line only, and for no other type", () => {
+    for (const lead of [" ", "    ", "\t", "\u3000\u3000", "\u00a0"]) {
+      expect(alignSegments(["a", "", `${lead}b`, "", "c"], [["a"], ["b"], ["c"]], [P_, P_, P_], noGroup).segs).toEqual([
+        { idx: [0], start: 0, count: 1 },
+        { idx: [1], start: 2, count: 1 },
+        { idx: [2], start: 4, count: 1 },
+      ]);
+    }
+    expect(alignSegments(["b\\", "  c"], [["b\\", "c"]], [P_], noGroup).segs).toBeNull();
+    expect(alignSegments([" b"], [["b"]], ["heading"], noGroup).segs).toBeNull();
+  });
+
   it("trailing whitespace is ignored (lineKey)", () => {
     expect(idxOf(alignSegments(["* a ", "\t", "b"], [["* a"], ["b  "]], [BUL, P_], noGroup).segs)).toEqual([[0], [1]]);
   });
