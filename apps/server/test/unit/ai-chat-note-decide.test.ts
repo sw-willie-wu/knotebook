@@ -7,8 +7,8 @@ const CHOICES: readonly ChatWriteChoice[] = ["ask", "auto"];
 const BOOLS = [true, false] as const;
 const OWN: AskedPlace = { kind: "own" };
 const UNKNOWN: AskedPlace = { kind: "unknown" };
-const group = (canCreate: boolean, named: boolean): AskedPlace => ({ kind: "group", canCreate, named });
-const PLACES: readonly AskedPlace[] = [OWN, UNKNOWN, ...BOOLS.flatMap(c => BOOLS.map(n => group(c, n)))];
+const group = (canCreate: boolean, named: boolean, confirmed = true): AskedPlace => ({ kind: "group", canCreate, named, confirmed });
+const PLACES: readonly AskedPlace[] = [OWN, UNKNOWN, ...BOOLS.flatMap(c => BOOLS.flatMap(n => BOOLS.map(f => group(c, n, f))))];
 
 interface Case { mode: ChatWriteMode; newOwnNote: ChatWriteChoice; newGroupNote: ChatWriteChoice; groupsAutomatic: boolean; place: AskedPlace }
 const ALL: Case[] = MODES.flatMap(mode => CHOICES.flatMap(newOwnNote => CHOICES.flatMap(newGroupNote => BOOLS.flatMap(groupsAutomatic => PLACES.map(place => ({ mode, newOwnNote, newGroupNote, groupsAutomatic, place }))))));
@@ -19,14 +19,14 @@ describe("decideNewNote", () => {
   it("creates in exactly these cases out of all combinations", () => {
     const key = (c: Case) => [c.mode, `own:${c.newOwnNote}`, `group:${c.newGroupNote}`, `site:${c.groupsAutomatic}`, c.place.kind].join(" ");
     const created = ALL.filter(c => decide(c).create);
-    expect(ALL).toHaveLength(144);
+    expect(ALL).toHaveLength(240);
     expect(created.map(key).sort()).toEqual([
       ...CHOICES.flatMap(o => CHOICES.flatMap(g => BOOLS.map(s => `auto own:${o} group:${g} site:${s} own`))),
       ...CHOICES.flatMap(g => BOOLS.map(s => `custom own:auto group:${g} site:${s} own`)),
       ...CHOICES.flatMap(o => CHOICES.map(g => `auto own:${o} group:${g} site:true group`)),
       ...CHOICES.map(o => `custom own:${o} group:auto site:true group`),
     ].sort());
-    for (const c of created) if (c.place.kind === "group") expect(c.place).toEqual(group(true, true));
+    for (const c of created) if (c.place.kind === "group") expect(c.place).toEqual(group(true, true, true));
     for (const c of created) expect(decide(c)).toEqual({ create: true });
   });
 
@@ -47,6 +47,12 @@ describe("decideNewNote", () => {
     ["site switch off, group named", { groupsAutomatic: false }, "site_off"],
     ["group not named", { place: group(true, false) }, "group_not_named"],
     ["custom, group not named", { mode: "custom", place: group(true, false) }, "group_not_named"],
+    ["the name comes before the confirmation", { place: group(true, false, false) }, "group_not_named"],
+    ["the site switch comes before the confirmation", { groupsAutomatic: false, place: group(true, true, false) }, "site_off"],
+    ["group not confirmed", { place: group(true, true, false) }, "group_first"],
+    ["custom, group not confirmed", { mode: "custom", place: group(true, true, false) }, "group_first"],
+    ["confirmation not looked up", { place: { kind: "group", canCreate: true, named: true } }, "group_first"],
+    ["ask mode, group not confirmed", { mode: "ask", place: group(true, true, false) }, undefined],
   ])("a draft: %s", (_name, over, reason) => {
     expect(decide({ ...base, ...over })).toEqual(reason === undefined ? { create: false } : { create: false, reason });
   });

@@ -72,6 +72,7 @@ describe("a draft", () => {
     ["group_no_create", /^Your role in that group can't create notes/],
     ["site_off", /^This site always asks/],
     ["group_not_named", /^Your question didn't name this group/],
+    ["group_first", /^Is this the right group\?/],
     ["limit", /^Chat has reached the number of notes/],
     ["failed", /^The note couldn't be created automatically/],
   ])("says why it wasn't created at once: %s", async (reason, text) => {

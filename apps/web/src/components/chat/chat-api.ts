@@ -243,7 +243,7 @@ const FAILED_REASONS: ReadonlySet<string> = new Set<string>([
 ]);
 const ATTACHMENT_REASONS: ReadonlySet<string> = new Set<string>(["pending", "unsupported", "failed"]);
 const NOTE_STATES: ReadonlySet<string> = new Set<ChatNoteDto["state"]>(["draft", "created", "dropped"]);
-const NOTE_REASONS: ReadonlySet<string> = new Set<ChatNoteReason>(["group_unknown", "group_no_create", "site_off", "group_not_named", "limit", "failed"]);
+const NOTE_REASONS: ReadonlySet<string> = new Set<ChatNoteReason>(["group_unknown", "group_no_create", "site_off", "group_not_named", "group_first", "limit", "failed"]);
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);

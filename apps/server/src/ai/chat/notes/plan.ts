@@ -10,7 +10,7 @@ import type { ProposedNote } from "../loop.js";
 import type { NewChatNote } from "../tx/notes.js";
 import { answerSourceIds } from "./create.js";
 import { decideNewNote } from "./decide.js";
-import { loadAskedPlace } from "./place.js";
+import { hasConfirmedGroup, loadAskedPlace } from "./place.js";
 
 export async function loadChatPreferences(db: Db, userId: string): Promise<{ referencesOnly: boolean; writing: ChatWritingDto }> {
   const [row] = await db
@@ -46,7 +46,10 @@ export async function planChatNote(
     const { writing } = await loadChatPreferences(d.db, userId);
     const { place, groupId } = await loadAskedPlace(d.db, userId, note.group, i.question);
     const draft = { ...base, groupId, sourceNoteIds };
-    const decision = decideNewNote({ writing, mode, place });
+    let decision = decideNewNote({ writing, mode, place });
+    if (decision.reason === "group_first" && place.kind === "group" && groupId !== null) {
+      decision = decideNewNote({ writing, mode, place: { ...place, confirmed: await hasConfirmedGroup(d.db, userId, groupId) } });
+    }
     if (!decision.create) return { create: false, draft: { ...draft, reason: decision.reason ?? null } };
     if (i.signal.aborted) return { create: false, draft: { ...draft, reason: null } };
     if (!d.limiter.consume(userId)) return { create: false, draft: { ...draft, reason: "limit" } };

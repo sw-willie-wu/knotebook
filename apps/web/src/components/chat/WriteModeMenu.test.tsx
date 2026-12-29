@@ -84,7 +84,7 @@ describe("WriteModeMenu", () => {
     expect(within(menu).getByText("How this conversation writes notes")).toBeInTheDocument();
     expect(within(menu).getAllByRole("menuitemradio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
     expect(row("Ask")).toHaveAccessibleDescription("You see it first; it's written when you say so");
-    expect(row("Automatic")).toHaveAccessibleDescription("Writes at once; in a group only when your question names it");
+    expect(row("Automatic")).toHaveAccessibleDescription("Writes at once; in a group only when your question names it. The first time in a group it asks.");
     expect(row("Custom")).toHaveAccessibleDescription("As you chose in Settings → Chat");
     expect(within(menu).queryByText(/This site doesn't allow/)).toBeNull();
     fireEvent.click(row("Automatic"));

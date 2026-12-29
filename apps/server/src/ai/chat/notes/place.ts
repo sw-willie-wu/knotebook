@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import { groupMembers, groupRoles, groups } from "../../../db/schema.js";
+import { and, eq } from "drizzle-orm";
+import { aiChatNotes, aiConversations, aiMessages, groupMembers, groupRoles, groups } from "../../../db/schema.js";
 import type { DbOrTx } from "../../../db/tx.js";
 import type { AskedPlace } from "./decide.js";
 
@@ -76,4 +76,16 @@ export async function loadAskedPlace(db: DbOrTx, userId: string, asked: string |
     .innerJoin(groupRoles, eq(groupRoles.id, groupMembers.roleId))
     .where(eq(groupMembers.userId, userId));
   return resolveAskedPlace(memberOf, asked, question);
+}
+
+/** Whether the person has created a chat note in this group themselves. Notes made automatically don't count: they would keep the group open after the conversation it was confirmed in is deleted. */
+export async function hasConfirmedGroup(db: DbOrTx, userId: string, groupId: string): Promise<boolean> {
+  const rows = await db
+    .select({ confirmedBy: aiChatNotes.id })
+    .from(aiChatNotes)
+    .innerJoin(aiMessages, eq(aiMessages.id, aiChatNotes.messageId))
+    .innerJoin(aiConversations, eq(aiConversations.id, aiMessages.conversationId))
+    .where(and(eq(aiConversations.userId, userId), eq(aiChatNotes.groupId, groupId), eq(aiChatNotes.state, "created"), eq(aiChatNotes.automatic, false)))
+    .limit(1);
+  return rows.length > 0;
 }

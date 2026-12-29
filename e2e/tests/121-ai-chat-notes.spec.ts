@@ -23,6 +23,7 @@ const NOTE_LEAD = "Here is the note you asked for.";
 const FIRST_LINE = "The first thing to remember.";
 const AUTO_GROUP_SWITCH = "Allow AI to write group notes automatically";
 const NOT_NAMED = "Your question didn't name this group, so nothing was created yet.";
+const FIRST_IN_GROUP = "Is this the right group? It's the first note AI chat would put here, so you are asked first. Once you create it, automatic mode writes to this group directly.";
 const SITE_OFF = "This site always asks before writing a group note.";
 const GROUP_WARNING = "The group's 2 members can see it as soon as it's created.";
 
@@ -269,13 +270,22 @@ test("in Automatic mode, chosen in the question box, the note is created at once
   expect(((await stored.json()) as { writeMode: string }).writeMode).toBe("auto");
 });
 
-test("in Automatic mode a question that names a group creates the note there at once, and another member can open it", async ({ browser }) => {
+test("in Automatic mode the first note for a group the question names is a draft; once it is created, the next is made there at once, and another member can open it", async ({ browser }) => {
   test.setTimeout(120_000);
   const page = desk.page;
   await openConversation(page, "auto");
+  const chat = chatRegion(page);
+  const first = `Drafted first-${RUN}`;
+  await ask(page, `E2E-NOTE first-${RUN} E2E-GROUP(${GROUP})`);
+  await expect(chat.getByText(FIRST_IN_GROUP, { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(placeButton(chat)).toHaveAccessibleName(`Location ${GROUP} (group)`);
+  expect(await notesTitled(page, first)).toEqual([]);
+  await createButton(chat).click();
+  await expect(chat.getByText(`Created ‹${first}›`, { exact: true })).toBeVisible();
+  expect(await notesTitled(page, first)).toMatchObject([{ groupId }]);
+
   const title = `Drafted group-${RUN}`;
   await ask(page, `E2E-NOTE group-${RUN} E2E-READ ${source.id} E2E-GROUP(${GROUP})`);
-  const chat = chatRegion(page);
   await expect(chat.getByText(`Created ‹${title}›`, { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(chat.getByText(`Created automatically · ${GROUP} (group) · 2 members can see it`, { exact: true })).toBeVisible();
 

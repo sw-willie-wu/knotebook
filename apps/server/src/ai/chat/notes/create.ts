@@ -1,7 +1,7 @@
 import { and, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { copyChatText, type ChatNoteCreatedDto, type ChatNoteDto, type ErrorCode } from "@knotebook/shared";
 import type { Db } from "../../../db/index.js";
-import { aiChatNotes, aiConversations, aiMessages } from "../../../db/schema.js";
+import { aiChatNotes, aiConversations, aiMessages, groups } from "../../../db/schema.js";
 import { FOLDER_NOT_FOUND_MESSAGE, NOTE_FOLDER_CROSS_SPACE_MESSAGE, NOTE_FOLDER_ROLE_FORBIDDEN_MESSAGE } from "../../../folders/messages.js";
 import { GROUP_NOT_FOUND_MESSAGE } from "../../../groups/queries.js";
 import { errorSummaryFields } from "../../../lib/redact-db-error.js";
@@ -99,11 +99,13 @@ function unexpected(ctx: McpToolCtx, err: unknown): CreateChatNoteFailure {
 }
 
 /** The note exists by now, so a failure here must not read as "not created". */
-async function markCreated(d: ChatNoteDeps, ctx: McpToolCtx, draftId: string, made: ChatNoteCreatedDto, automatic: boolean): Promise<void> {
+async function markCreated(d: ChatNoteDeps, ctx: McpToolCtx, draftId: string, made: ChatNoteCreatedDto, i: { groupId: string | null; automatic: boolean }): Promise<void> {
+  // Looked up rather than set: the group can be gone by now, and a failing foreign key would leave the row a draft.
+  const groupId = sql`(select ${groups.id} from ${groups} where ${groups.id} = ${i.groupId}::uuid)`;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       // Whatever the state: a cancel can have crossed the start of the creation. No row is fine too, the conversation may be gone.
-      await d.db.update(aiChatNotes).set({ state: "created", noteId: made.note.id, automatic, leftOut: made.leftOut, reason: null }).where(eq(aiChatNotes.id, draftId));
+      await d.db.update(aiChatNotes).set({ state: "created", noteId: made.note.id, groupId, automatic: i.automatic, leftOut: made.leftOut, reason: null }).where(eq(aiChatNotes.id, draftId));
       return;
     } catch (err) {
       ctx.log.error({ userId: ctx.userId, draftId, noteId: made.note.id, attempt, ...errorSummaryFields(err) }, "AI chat draft could not be marked as created");
@@ -131,7 +133,7 @@ async function createHeldDraft(d: ChatNoteDeps, i: CreateFromDraftInput): Promis
     return note === undefined ? NOTE_GONE : { ok: true, created: { note: { id: draft.noteId!, title: note.title, path: note.path }, leftOut: draft.leftOut } };
   }
   const out = await writeNote(ctx, { title: i.title, text: draft.markdown, sourceNoteIds: draft.sourceNoteIds, place: i.place });
-  if (out.ok) await markCreated(d, ctx, draftId, out.created, i.automatic);
+  if (out.ok) await markCreated(d, ctx, draftId, out.created, { groupId: i.place.groupId, automatic: i.automatic });
   return out;
 }
 

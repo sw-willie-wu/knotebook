@@ -83,6 +83,17 @@ async function scene(o: { autoLimit?: number; editLimit?: number } = {}) {
     };
     return { events: (): ChatEvent[] => parseChatSse(body), close };
   };
+  /** An answer whose note Alice put into the group herself, unless `over` says otherwise. */
+  const confirm = async (groupId: string, over: { userId?: string; automatic?: boolean; state?: ChatNoteDto["state"] } = {}) => {
+    const [conversation] = await db.insert(aiConversations).values({ userId: over.userId ?? alice.id }).returning();
+    const [message] = await db.insert(aiMessages).values({ conversationId: conversation!.id, seq: 1, role: "assistant", text: "Here it is.", status: "complete" }).returning();
+    await db.insert(aiChatNotes).values({ messageId: message!.id, title: "Earlier", markdown: "Earlier.", groupId, state: over.state ?? "created", automatic: over.automatic ?? false });
+  };
+  /** What the card's button does. */
+  const pressCreate = async (note: ChatNoteDto, groupId: string | null) => {
+    const res = await s.call(alice, "POST", `/api/ai/chat/notes/${note.id}/create`, { title: note.title, ...(groupId === null ? {} : { group_id: groupId }) });
+    expect(res.statusCode, res.body).toBe(200);
+  };
   const noteRows = () => db.select().from(notes).orderBy(asc(notes.createdAt));
   const drafts = () => db.select().from(aiChatNotes);
   const answers = async (id: string) => (await db.select().from(aiMessages).where(eq(aiMessages.conversationId, id)).orderBy(asc(aiMessages.seq))).filter(m => m.role === "assistant");
@@ -110,7 +121,7 @@ async function scene(o: { autoLimit?: number; editLimit?: number } = {}) {
   const someoneWaits = () =>
     until("a query waiting for a lock", async () => (await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows.length > 0);
   const questionLines = () => logs.filter(l => l.msg === "AI chat question");
-  return { ...s, db, alice, creating, logs, questionLines, proposes, read, lastNote, ask, once, open, noteRows, drafts, answers, prefer, setSite, lock, someoneWaits, setGroupHook: (h: GroupTestHook) => (groupHook = h) };
+  return { ...s, db, alice, creating, logs, questionLines, proposes, read, lastNote, ask, once, open, confirm, pressCreate, noteRows, drafts, answers, prefer, setSite, lock, someoneWaits, setGroupHook: (h: GroupTestHook) => (groupHook = h) };
 }
 type Scene = Awaited<ReturnType<typeof scene>>;
 
@@ -239,7 +250,7 @@ describe("from a question to a note", () => {
 
   it("custom: the choice for the place decides, as it stands after the model has answered", async () => {
     const s = await scene();
-    await team(s);
+    await s.confirm((await team(s)).id);
     const outcome = async (group?: string) => {
       s.proposes(group === undefined ? {} : { group });
       return (await s.once("custom", "Make a note in Sales")).end.note!;
@@ -283,6 +294,7 @@ describe("groups", () => {
   it("named in the question: created there; not named: a draft with the group suggested", async () => {
     const s = await scene();
     const g = await team(s);
+    await s.confirm(g.id);
     s.proposes({ group: "sales" });
     const made = (await s.once("auto", "Put a note about the trip in Sales")).end.note!;
     expect(made).toMatchObject({ state: "created", automatic: true, group: { id: g.id, name: "Sales" } });
@@ -340,6 +352,7 @@ describe("groups", () => {
     const s = await scene();
     for (const [name, mode, reason] of [["Sales", "ask", null], ["Marketing", "auto", "failed"]] as const) {
       const g = await team(s, name);
+      await s.confirm(g.id);
       let unlock!: () => Promise<void>;
       s.proposes({ group: name }, async () => (unlock = await s.lock("lock table ai_messages in exclusive mode")));
       const id = await s.create(s.alice);
@@ -355,6 +368,78 @@ describe("groups", () => {
     }
     expect(await s.noteRows()).toEqual([]);
     expect(s.creating.size).toBe(0);
+  });
+});
+
+describe("the first note for a group", () => {
+  const PUT_IT = "Put it in Sales";
+
+  it("is a draft; once the person has created it the next one is automatic, until its conversation is deleted", async () => {
+    const s = await scene();
+    const g = await team(s);
+    s.proposes({ group: "Sales" });
+    const first = await s.once("auto", PUT_IT);
+    expect(first.end.note).toMatchObject({ state: "draft", reason: "group_first", group: { id: g.id, name: "Sales" } });
+    expect(first.end.note).not.toHaveProperty("automatic");
+    expect(titled(first.events)).toEqual([]);
+    expect(s.questionLines().at(-1)).toMatchObject({ note: "draft", noteReason: "group_first" });
+    // An unanswered draft confirms nothing.
+    expect((await s.once("auto", PUT_IT)).end.note).toMatchObject({ state: "draft", reason: "group_first" });
+    expect(await s.noteRows()).toEqual([]);
+
+    await s.pressCreate(first.end.note!, g.id);
+    expect((await s.once("auto", PUT_IT)).end.note).toMatchObject({ state: "created", automatic: true, group: { id: g.id } });
+    expect((await s.noteRows()).map(n => n.groupId)).toEqual([g.id, g.id]);
+
+    expect((await s.call(s.alice, "DELETE", `/api/ai/chat/conversations/${first.id}`)).statusCode).toBe(204);
+    expect((await s.once("auto", PUT_IT)).end.note).toMatchObject({ state: "draft", reason: "group_first" });
+  });
+
+  it("put into another group: that one is confirmed, not the suggested one", async () => {
+    const s = await scene();
+    await team(s);
+    const design = await team(s, "Design");
+    s.proposes({ group: "Sales" });
+    await s.pressCreate((await s.once("auto", PUT_IT)).end.note!, design.id);
+    await s.pressCreate((await s.once("auto", PUT_IT)).end.note!, null);
+    expect((await s.once("auto", PUT_IT)).end.note).toMatchObject({ state: "draft", reason: "group_first" });
+    s.proposes({ group: "Design" });
+    expect((await s.once("auto", "Put it in Design")).end.note).toMatchObject({ state: "created", automatic: true, group: { id: design.id } });
+  });
+
+  it.each<[string, (s: Scene, groupId: string) => Promise<void>]>([
+    ["another person's note there", async (s, id) => s.confirm(id, { userId: (await seedUser(s.db)).id })],
+    ["a note created there automatically", (s, id) => s.confirm(id, { automatic: true })],
+    ["a draft for it that was cancelled", (s, id) => s.confirm(id, { state: "dropped" })],
+    ["the person's own note in another group", async s => s.confirm((await team(s, "Design")).id)],
+  ])("doesn't count: %s", async (_name, before) => {
+    const s = await scene();
+    const g = await team(s);
+    await before(s, g.id);
+    s.proposes({ group: "Sales" });
+    expect((await s.once("auto", PUT_IT)).end.note).toMatchObject({ state: "draft", reason: "group_first" });
+    await s.confirm(g.id);
+    expect((await s.once("auto", PUT_IT)).end.note!.state).toBe("created");
+  });
+
+  it("a confirmation that can't be looked up gives a draft", async () => {
+    const s = await scene();
+    await s.confirm((await team(s)).id);
+    s.proposes({ group: "Sales" });
+    const realSelect = s.db.select.bind(s.db);
+    let failed = 0;
+    // The lookup is the only select of exactly { confirmedBy }.
+    const spy = vi.spyOn(s.db, "select").mockImplementation(((fields?: Record<string, unknown>) => {
+      if (fields !== undefined && Object.keys(fields).join(",") === "confirmedBy") {
+        failed += 1;
+        throw new Error("no connection");
+      }
+      return realSelect(fields as never);
+    }) as never);
+    onTestFinished(() => spy.mockRestore());
+    expect((await s.once("auto", PUT_IT)).end).toMatchObject({ status: "complete", note: { state: "draft", reason: "failed" } });
+    expect(failed).toBe(1);
+    expect(await s.noteRows()).toEqual([]);
   });
 });
 
@@ -430,6 +515,7 @@ describe("a stop", () => {
   it("while the note is being created: the conversation says so, and the note is there afterwards", async () => {
     const s = await scene();
     const g = await team(s);
+    await s.confirm(g.id);
     let go!: () => void;
     let reached = false;
     const held = new Promise<void>(r => (go = r));
@@ -487,7 +573,7 @@ describe("when something fails", () => {
 
   it("creation throws: `end` still comes, with the draft and `failed`, and nothing is held", async () => {
     const s = await scene();
-    await team(s);
+    await s.confirm((await team(s)).id);
     s.setGroupHook(async point => {
       if (point === "membership-checked") throw new Error("SECRET-TITLE");
     });

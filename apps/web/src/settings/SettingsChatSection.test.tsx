@@ -189,7 +189,7 @@ describe("SettingsChatSection: how AI writes notes", () => {
     expect(screen.getByRole("radio", { name: "Ask" })).toHaveAccessibleDescription("You see each note first.");
     expect(screen.getByRole("radio", { name: "Custom" })).toHaveAccessibleDescription("Choose for each.");
     expect(screen.getByRole("radio", { name: "Automatic" })).toHaveAccessibleDescription(
-      "New notes are created at once, also in groups when your question names the group.",
+      "New notes are created at once, also in groups when your question names the group. The first time in a group it asks.",
     );
     expect(screen.queryByRole("combobox")).toBeNull();
   });

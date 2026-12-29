@@ -139,12 +139,18 @@ describe("creating from a draft", () => {
     const s = await scene();
     const g = await seedGroup(s.db, "Team", [{ userId: s.alice.id, role: "member" }]);
     const [folder] = await s.db.insert(folders).values({ kind: "group", groupId: g.id, name: "Trips" }).returning();
-    const d = await s.draft();
+    const suggested = await seedGroup(s.db, "Other", [{ userId: s.alice.id, role: "member" }]);
+    const d = await s.draft({ groupId: suggested.id });
     const res = await s.create(d.id, { group_id: g.id.toUpperCase(), folder_id: folder!.id });
     expect(res.statusCode).toBe(200);
     const { note } = res.json() as ChatNoteCreatedDto;
     expect(note.path).toBe(`/g/${g.id}/trip`);
     expect((await s.db.select({ groupId: notes.groupId, folderId: notes.folderId }).from(notes).where(eq(notes.id, note.id)))[0]).toEqual({ groupId: g.id, folderId: folder!.id });
+    // The row keeps where the note went, not where it was meant to go.
+    expect((await s.row(d.id))!.groupId).toBe(g.id);
+    const own = await s.draft({ groupId: suggested.id });
+    expect((await s.create(own.id)).statusCode).toBe(200);
+    expect((await s.row(own.id))!.groupId).toBeNull();
   });
 
   it("the right to create taken away since the draft, a missing group and a missing folder are refused, and the draft stays", async () => {
@@ -328,6 +334,21 @@ describe("when something fails", () => {
     expect(out.ok && [out.created.note.id]).toEqual(await s.noteIds());
     expect(await s.row(d.id)).toMatchObject({ state: "draft", reason: null });
     expect(s.creating.size).toBe(0);
+  });
+
+  it("the group is gone by the time the draft is marked: it is marked all the same", async () => {
+    const s = await scene();
+    const g = await seedGroup(s.db, "Team", [{ userId: s.alice.id, role: "member" }]);
+    const d = await s.draft();
+    const release = await s.lock(`select 1 from ai_chat_notes where id = '${d.id}' for update`);
+    const creation = s.run(d.id, { place: { groupId: g.id, folderId: null } });
+    await s.someoneWaits();
+    const [noteId] = await s.noteIds();
+    await s.db.update(notes).set({ groupId: null, ownerId: s.alice.id }).where(eq(notes.id, noteId!));
+    await s.db.delete(groups).where(eq(groups.id, g.id));
+    await release();
+    expect(await creation).toMatchObject({ ok: true });
+    expect(await s.row(d.id)).toMatchObject({ state: "created", noteId, groupId: null });
   });
 
   it.each([false, true])("an unexpected error gives 500, lets the draft go, and it can be created again (automatic %s)", async automatic => {

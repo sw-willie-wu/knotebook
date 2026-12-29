@@ -93,7 +93,7 @@ export type ChatWriteChoice = "ask" | "auto";
 export interface ChatWritingDto { mode: ChatWriteMode; newOwnNote: ChatWriteChoice; newGroupNote: ChatWriteChoice; groupsAutomatic: boolean }
 
 /** Why a note that could have been created at once is a draft, or why its place isn't the one asked for. */
-export type ChatNoteReason = "group_unknown" | "group_no_create" | "site_off" | "group_not_named" | "limit" | "failed";
+export type ChatNoteReason = "group_unknown" | "group_no_create" | "site_off" | "group_not_named" | "group_first" | "limit" | "failed";
 export interface ChatNoteDto {
   id: string;
   state: "draft" | "created" | "dropped";
