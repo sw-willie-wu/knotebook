@@ -27,12 +27,15 @@ import { foreignKeyViolationConstraint, isLockTimeout } from "../db/pg-errors.js
 import { AiKeyDecryptError, decryptApiKey } from "../ai/crypto.js";
 import { loadAiSnapshot, resolveChatModel } from "../ai/resolve.js";
 import type { AiRuntime } from "../ai/runtime.js";
-import { buildChatHistory, buildStep0Block, step0UserMessage, storedTurnEdits, type OpenNote, type StoredTurn } from "../ai/chat/context.js";
+import { aroundQuestion, buildChatHistory, buildStep0Block, step0UserMessage, storedTurnEdits, type OpenNote, type StoredTurn } from "../ai/chat/context.js";
+import { chatBudget } from "../ai/chat/budget.js";
 import { createChatToolExecutor } from "../ai/chat/executor.js";
 import type { FileRead } from "../ai/chat/file-reads.js";
 import { createSseKeepAlive } from "../ai/chat/keep-alive.js";
 import { chatQuestionLimits } from "../ai/chat/limits.js";
+import { chatFixedChars, referencesRoom, type ChatFixedText } from "../ai/chat/meter.js";
 import { normalizeConversationTitle, TITLE_MAX } from "../ai/chat/title.js";
+import { toolCheckFingerprint } from "../ai/chat/tool-check.js";
 import { runChatLoop, type ChatEndingTool, type ChatLoopResult, type ChatToolExecutor } from "../ai/chat/loop.js";
 import { createFromDraft, type CreatingNotes } from "../ai/chat/notes/create.js";
 import { withCheckedNoteLinks } from "../ai/chat/notes/links.js";
@@ -406,12 +409,6 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           const kinds = listedKinds(listed, hasExtractor);
           withoutReferences = scope !== null && chatToolNames({ hasExtractor, scope }).length === 0;
           const stringScope = scope === null ? "all" : withoutReferences ? "nothing" : "limited";
-          const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, toolResultChars: q.loop.toolResultChars, limited: stringScope === "limited" && kinds.notes });
-          if (block !== null) {
-            const sentOf = (kind: NoteReferenceDto["kind"]) => block.sent.filter(r => r.kind === kind).length;
-            sendTool(0, { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more });
-          }
-          if (withoutReferences) sendTool(0, { kind: "no_references" });
           // One the person can't read now is treated as if it hadn't been sent.
           const [open] = showsEdits && parsed.data.note_id !== undefined ? await visibleNoteTargets(deps.db, userId, [parsed.data.note_id]) : [];
           const openNote: OpenNote | null = open === undefined ? null : { id: open.id, title: open.title, outsideReferences: scope !== null && !scope.noteIds.has(open.id) };
@@ -439,18 +436,34 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             ...(createNote ? [createNoteTool({ ctx, maxChars: q.loop.stepTextChars, checkLinks: (text, use) => withCheckedNoteLinks(deps.db, userId, text, ctx.publicOrigin, use), groupFor: async name => (await loadAskedPlace(deps.db, userId, name, question)).groupId })] : []),
             ...(editNotes ? [editNotesTool({ ctx, scope, readFingerprints, maxNotes: EDIT_NOTES_MAX, maxPlaces: EDIT_PLACES_MAX, maxChars: q.loop.stepTextChars, plan: noteEditPlanner(ctx) })] : []),
           ];
+          const fixed: ChatFixedText = { system: buildChatStrings(told).system, tools: buildChatTools(q.tools, { hasExtractor, scope }), endingTools: endingTools.map(t => t.def), closingMessage: closingMessage(told) };
+          const around = aroundQuestion(refs.length > 0, openNote);
+          const budget = chatBudget({ contextTokens: null, fixedChars: chatFixedChars(fixed, around), limits: { questionChars: questionMax, historyChars: q.historyChars, toolResultChars: q.toolResultChars } });
+          const ratio = 1;
+          const roomChars = referencesRoom({ budget, ratio, fixed, user: around + question, history, toolResultChars: q.toolResultChars });
+          const block = buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, roomChars, limited: stringScope === "limited" && kinds.notes });
+          if (block !== null) {
+            const sentOf = (kind: NoteReferenceDto["kind"]) => block.sent.filter(r => r.kind === kind).length;
+            sendTool(0, { kind: "conversation_references", notes: sentOf("note"), files: sentOf("file"), links: sentOf("link"), inaccessible, more: block.more });
+          }
+          if (withoutReferences) sendTool(0, { kind: "no_references" });
+
           const result: ChatLoopResult = await runChatLoop({
             upstream: { baseUrl: provider.baseUrl, apiKey, model: model.modelId, hasStoredKey: provider.apiKeyEncrypted !== null },
-            system: buildChatStrings(told).system,
+            system: fixed.system,
             history,
             user: step0UserMessage(block, question, openNote),
             preloadedToolChars: block?.chars ?? 0,
-            tools: buildChatTools(q.tools, { hasExtractor, scope }),
+            tools: fixed.tools,
             endingTools,
             executor,
             limits: q.loop,
             signal: clientGone.signal,
-            closingMessage: closingMessage(told),
+            closingMessage: fixed.closingMessage,
+            budget,
+            ratio,
+            modelId: model.id,
+            streamOptions: { taken: deps.runtime.takesStreamOptions, key: toolCheckFingerprint(provider, model) },
             chargeStep: () => deps.limiters.aiChat.consume(userId),
             emit: e => {
               if (e.type === "delta") {

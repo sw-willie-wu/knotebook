@@ -37,11 +37,11 @@ describe("chatQuestionLimits", () => {
         idleMs: 60_002,
         stepTextChars: 30_003,
         maxToolCalls: 44,
-        toolResultChars: 50_005,
         responseBytes: 9_000_006,
       },
       tools: { searchLimit: 17, listNotesLimit: 3, listChars: 12_008 },
       historyChars: 20_009,
+      toolResultChars: 50_005,
       referencesListChars: 6_010,
     });
   });

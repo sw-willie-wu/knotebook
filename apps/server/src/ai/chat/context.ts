@@ -13,10 +13,10 @@ export const notListedLimitedLine = (n: number) => `${n} more references were no
 
 export interface Step0Block { text: string; chars: number; sent: ReferenceForModel[]; more: boolean }
 
-/** `readable` must hold only what the asking user can read now: anything else is only counted, never named. `limited`: the question can search and read only its references. The block's length counts against the per-question read total. */
-export function buildStep0Block(readable: readonly ReferenceForModel[], inaccessible: number, o: { referencesListChars: number; toolResultChars: number; limited?: boolean }): Step0Block | null {
+/** `readable` must hold only what the asking user can read now: anything else is only counted, never named. `limited`: the question can search and read only its references. The block's length counts against what the question can read: `roomChars`. */
+export function buildStep0Block(readable: readonly ReferenceForModel[], inaccessible: number, o: { referencesListChars: number; roomChars: number; limited?: boolean }): Step0Block | null {
   if (readable.length === 0 && inaccessible === 0) return null;
-  const max = Math.min(o.referencesListChars, o.toolResultChars - STEP0_READING_RESERVE);
+  const max = Math.min(o.referencesListChars, o.roomChars - Math.min(STEP0_READING_RESERVE, Math.floor(o.roomChars / 2)));
   const notListedText = o.limited === true ? notListedLimitedLine : notListedLine;
   const listed = readable.map(withoutReferenceId);
   const render = (items: readonly unknown[], notListed: number) =>
@@ -39,6 +39,10 @@ export function step0UserMessage(block: Step0Block | null, question: string, ope
   const before = [...(block === null ? [] : [block.text]), ...(openNote === null ? [] : [openNoteLine(openNote)])];
   return before.length === 0 ? question : [...before, QUESTION_LINE, question].join("\n");
 }
+
+/** What step0UserMessage adds to the list and the question. */
+export const aroundQuestion = (hasReferences: boolean, openNote: OpenNote | null): string =>
+  step0UserMessage(hasReferences ? { text: "", chars: 0, sent: [], more: false } : null, "", openNote);
 
 /** `noteId` is null until the note is created, and again once it has been deleted for good. */
 export interface StoredTurnNote { title: string; markdown: string; state: "draft" | "created" | "dropped"; noteId: string | null }

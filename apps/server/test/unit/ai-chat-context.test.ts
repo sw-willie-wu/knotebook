@@ -6,7 +6,7 @@ import type { ReferenceForModel } from "../../src/mcp/tools/list-note-references
 import { recordedStrings } from "./chat-upstream-fake.js";
 
 const withoutIds = (items: readonly ReferenceForModel[]) => items.map(({ referenceId: _id, ...rest }) => rest);
-const DEFAULTS = { referencesListChars: SITE_LIMITS.aiChatReferencesListChars.default, toolResultChars: SITE_LIMITS.aiChatToolResultChars.default };
+const DEFAULTS = { referencesListChars: SITE_LIMITS.aiChatReferencesListChars.default, roomChars: SITE_LIMITS.aiChatToolResultChars.default };
 
 describe("step 0: the conversation's references before the question", () => {
   it("rebuilds the recorded user message from its list and question, without the references' own ids", () => {
@@ -52,7 +52,7 @@ describe("step 0: the conversation's references before the question", () => {
 
   it("200 links: cut to whole items within the read total minus the reserve, and the cut ones counted", () => {
     const links: ReferenceForModel[] = Array.from({ length: 200 }, (_, i) => ({ referenceId: `r${i}`, kind: "link", accessible: true, itemId: `i${i}`, url: `https://example.test/${"p".repeat(1_950)}${i}` }));
-    const block = buildStep0Block(links, 0, { referencesListChars: 200_000, toolResultChars: 16_000 })!;
+    const block = buildStep0Block(links, 0, { referencesListChars: 200_000, roomChars: 16_000 })!;
     expect(block.chars).toBeLessThanOrEqual(8_000);
     expect(block.more).toBe(true);
     const fits = (k: number) => [REFERENCES_INTRO, JSON.stringify(withoutIds(links.slice(0, k))), notListedLine(200 - k)].join("\n").length <= 8_000;
@@ -99,7 +99,7 @@ describe("step 0: the conversation's references before the question", () => {
 
   it("referencesListChars caps the list when it is the smaller of the two", () => {
     const notes: ReferenceForModel[] = Array.from({ length: 200 }, (_, i) => ({ referenceId: `r${i}`, kind: "note", accessible: true, noteId: `n${i}`, title: "t".repeat(100) }));
-    const block = buildStep0Block(notes, 0, { referencesListChars: 4_000, toolResultChars: 200_000 })!;
+    const block = buildStep0Block(notes, 0, { referencesListChars: 4_000, roomChars: 200_000 })!;
     expect(block.chars).toBeLessThanOrEqual(4_000);
     expect(block.chars).toBeGreaterThan(3_500);
   });

@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
-import { runChatLoop, type ChatLoopEvent, type ChatLoopLimits, type ChatToolBudget, type ChatToolExecutor } from "../../src/ai/chat/loop.js";
+import { runChatLoop, type ChatLoopEvent, type ChatToolBudget, type ChatToolExecutor } from "../../src/ai/chat/loop.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
+import { loopInput, type LoopLimits } from "./chat-loop-input.js";
 import { callReply, CLOSING_ADDED, recorded, recordedStrings, startFakeUpstream, startReplay, textReply, writeRecorded, writeSse, type FakeHandler, type FakeUpstream } from "./chat-upstream-fake.js";
 
 const SIX = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"];
@@ -21,22 +22,22 @@ const fake = (): ChatToolExecutor & { run: ReturnType<typeof vi.fn> } => ({
     };
   }),
 });
-const LIMITS: ChatLoopLimits = { maxSteps: 16, timeoutMs: 30_000, idleMs: 30_000, stepTextChars: 40_000, maxToolCalls: 24, toolResultChars: 40_000, responseBytes: 16_777_216 };
+const LIMITS: LoopLimits = { maxSteps: 16, timeoutMs: 30_000, idleMs: 30_000, stepTextChars: 40_000, maxToolCalls: 24, toolResultChars: 40_000, responseBytes: 16_777_216 };
 const ANSWER = "Answer after the recording.";
 const answerAfter: FakeHandler = (_b, res) => writeSse(res, textReply(ANSWER));
 
-async function loop(up: FakeUpstream, limits: Partial<ChatLoopLimits> = {}) {
+async function loop(up: FakeUpstream, limits: Partial<LoopLimits> = {}) {
   const exec = fake();
   const events: ChatLoopEvent[] = [];
   let charged = 0;
-  const result = await runChatLoop({
+  const { usage: _usage, ...result } = await runChatLoop(loopInput({
     upstream: { baseUrl: up.baseUrl, model: "m", hasStoredKey: false },
     system: "sys", history: [], user: "q", preloadedToolChars: 0,
     tools: SIX.map(name => ({ name, description: "d", parameters: { type: "object", properties: {} } })),
     executor: exec,
     limits: { ...LIMITS, ...limits },
     signal: new AbortController().signal, chargeStep: () => (charged++, true), emit: e => events.push(e),
-  });
+  }));
   return { result, requests: up.requests, raw: up.raw, exec, events: joinDeltas(events.filter(e => e.type !== "activity")), charged: () => charged };
 }
 /** Step n of the question is the given recorded response; other steps use `rest`. */

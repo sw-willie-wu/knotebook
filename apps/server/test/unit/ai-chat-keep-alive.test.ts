@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHAT_KEEP_ALIVE_MS, createSseKeepAlive } from "../../src/ai/chat/keep-alive.js";
-import { runChatLoop, type ChatLoopLimits } from "../../src/ai/chat/loop.js";
+import { runChatLoop } from "../../src/ai/chat/loop.js";
+import { loopInput, type LoopLimits } from "./chat-loop-input.js";
 import { c, startFakeUpstream } from "./chat-upstream-fake.js";
 
 const LINE = ": keep-alive\n\n";
@@ -65,20 +66,20 @@ describe("keep-alive on fake timers", () => {
 });
 
 describe("keep-alive does not let a question outlive its limits", () => {
-  const limits = (o: Partial<ChatLoopLimits>): ChatLoopLimits => ({
+  const limits = (o: Partial<LoopLimits>): LoopLimits => ({
     maxSteps: 4, timeoutMs: 5_000, idleMs: 300, stepTextChars: 40_000, maxToolCalls: 24, toolResultChars: 40_000, responseBytes: 16_777_216, ...o,
   });
-  const run = async (upstream: { baseUrl: string }, l: ChatLoopLimits) => {
+  const run = async (upstream: { baseUrl: string }, l: LoopLimits) => {
     const out: string[] = [];
     const ka = createSseKeepAlive(s => out.push(s), 50);
     const started = Date.now();
-    const result = await runChatLoop({
+    const result = await runChatLoop(loopInput({
       upstream: { baseUrl: upstream.baseUrl, model: "m", hasStoredKey: false },
       system: "s", history: [], user: "q", preloadedToolChars: 0, tools: [],
       executor: { has: () => false, run: async () => ({ kind: "budget_exhausted" }) },
       limits: l, signal: new AbortController().signal, chargeStep: () => true,
       emit: () => ka.sent(),
-    });
+    }));
     ka.stop();
     return { result, ms: Date.now() - started, out };
   };

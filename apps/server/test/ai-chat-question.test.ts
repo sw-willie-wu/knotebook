@@ -368,6 +368,7 @@ describe("a question", () => {
     expect(events[0]!.data).toEqual({ id: conv, title: "What is in my notes?", userMessageId: user.id });
     expect(user).toMatchObject({ text: "What is in my notes?", status: "complete", code: null });
     expect(answer).toMatchObject({ text: "<img src=x onerror=1> **b** z", status: "complete", code: null, sourceNoteIds: [] });
+    expect(Object.keys(s.requests()[0]!)).toEqual(["model", "stream", "messages", "tools"]);
     const [row] = await s.ctx.db.select({ title: aiConversations.title, updatedAt: aiConversations.updatedAt }).from(aiConversations).where(eq(aiConversations.id, conv));
     expect(row!.title).toBe("What is in my notes?");
     expect(row!.updatedAt.getTime()).toBeGreaterThan(Date.parse("2020-01-01T00:00:00Z"));

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { runChatLoop, type ChatLoopEvent, type ChatLoopInput, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
+import { runChatLoop, type ChatLoopEvent, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
+import { loopInput, type LoopInput } from "./chat-loop-input.js";
 import { c, callReply } from "./chat-upstream-fake.js";
 
 const flush = async () => {
@@ -7,7 +8,7 @@ const flush = async () => {
 };
 
 /** A model whose every response is written by the test, on fake timers. */
-function start(over: Partial<ChatLoopInput> = {}) {
+function start(over: Partial<LoopInput> = {}) {
   const encoder = new TextEncoder();
   const responses: ReadableStreamDefaultController<Uint8Array>[] = [];
   vi.stubGlobal(
@@ -25,7 +26,7 @@ function start(over: Partial<ChatLoopInput> = {}) {
   const events: ChatLoopEvent[] = [];
   const client = new AbortController();
   onTestFinished(() => client.abort());
-  const running = runChatLoop({
+  const running = runChatLoop(loopInput({
     upstream: { baseUrl: "http://model.test/v1", model: "m", hasStoredKey: false },
     system: "sys",
     history: [],
@@ -38,7 +39,7 @@ function start(over: Partial<ChatLoopInput> = {}) {
     chargeStep: () => true,
     emit: e => events.push(e),
     ...over,
-  });
+  }));
   const write = async (...pieces: unknown[]) => {
     for (const p of pieces) responses.at(-1)!.enqueue(encoder.encode(typeof p === "string" ? p : `data: ${JSON.stringify(p)}\n\n`));
     await flush();

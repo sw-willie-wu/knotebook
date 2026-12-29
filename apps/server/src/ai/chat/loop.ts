@@ -1,7 +1,10 @@
 import type { ChatActivityState, ChatEndCode, ChatFailedReason, ChatMessageStatus, ChatToolDisplay } from "@knotebook/shared";
 import type { PlannedNoteEdits } from "../edits/types.js";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamResponseTooLargeError, type ChatStepCall, type ChatStepResult, type ChatToolDef, type ChatWireMessage } from "../upstream.js";
+import type { ChatBudget } from "./budget.js";
 import type { FileRead } from "./file-reads.js";
+import { createChatMeter, type LoopMessages } from "./meter.js";
+import type { StoredUsage } from "./stored-usage.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
 
 export interface ChatLoopLimits {
@@ -10,7 +13,6 @@ export interface ChatLoopLimits {
   idleMs: number;
   stepTextChars: number;
   maxToolCalls: number;
-  toolResultChars: number;
   responseBytes: number;
 }
 /** `calls` includes the call being run. */
@@ -18,9 +20,11 @@ export interface ChatToolBudget {
   chars: number;
   calls: number;
 }
-/** `fileId`: the upload or library item an attachment or file display names; the display itself has only the name. `fileRead`: what the result holds of it. */
+/** Why a question stopped reading: no room for more text, or no calls left. */
+export type ReadCut = NonNullable<StoredUsage["readCut"]>;
+/** `cut`: the result leaves out what was asked for, and the question can't read it any more. `fileId`: the upload or library item an attachment or file display names; the display itself has only the name. `fileRead`: what the result holds of it. */
 export type ChatToolOutcome =
-  | { kind: "ok"; content: string; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead; sourceNoteId?: string; calls?: number }
+  | { kind: "ok"; content: string; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead; sourceNoteId?: string; calls?: number; cut?: ReadCut }
   | { kind: "refused"; content: string; display: ChatToolDisplay; fileId?: string; calls?: number }
   | { kind: "budget_exhausted" };
 export interface ChatToolExecutor {
@@ -48,6 +52,15 @@ export interface ChatLoopInput {
   endingTools?: readonly ChatEndingTool[];
   executor: ChatToolExecutor;
   limits: ChatLoopLimits;
+  budget: ChatBudget;
+  /** See ChatMeterOpts. */
+  ratio: number;
+  /** `ai_models.id` */
+  modelId: string;
+  /** Whether each model's server takes `stream_options`, and this model's key among them. */
+  streamOptions: { taken: Map<string, boolean>; key: string };
+  /** Not called yet: to free `need` of the budget before a request. `signal` is the loop's own, so a stop or the time limit reaches it. */
+  makeRoom?(m: LoopMessages, need: number, signal: AbortSignal): Promise<LoopMessages>;
   signal: AbortSignal;
   /** Sent instead of CLOSING_MESSAGE when the model has to answer without tools, or with `endingTools` only. */
   closingMessage?: string;
@@ -64,6 +77,8 @@ export interface ChatLoopResult {
   toolCalls: number;
   toolCounts: Record<string, number>;
   toolChars: number;
+  /** Of the last request sent; null when none was. */
+  usage: StoredUsage | null;
   /** Only with status `complete`; `answer` is then the text before the call and can be empty. */
   ending?: ChatEnding;
   upstreamFailure?: { requestChars: number; status?: number; bodyLength?: number; error: unknown };
@@ -97,7 +112,7 @@ function parseArguments(call: ChatStepCall): { value: unknown } | null {
   }
 }
 
-type CallResult = { content: string; chars: number; sourceNoteId?: string; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead };
+type CallResult = { content: string; chars: number; sourceNoteId?: string; display: ChatToolDisplay; fileId?: string; fileRead?: FileRead; cut?: ReadCut };
 
 export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult> {
   const { limits } = input;
@@ -119,14 +134,24 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
     idle = setTimeout(() => stop("idle_timeout"), idleMs);
   };
 
-  const messages: ChatWireMessage[] = [{ role: "system", content: input.system }, ...input.history, { role: "user", content: input.user }];
+  const turn: ChatWireMessage[] = [];
   const sources: string[] = [];
   const toolCounts: Record<string, number> = {};
   // The executor knows every chat tool; a name this question wasn't offered (for example the attachment tool without an extractor) must still be refused.
   const offered = new Set(input.tools.map(t => t.name));
   const endingTools = new Map((input.endingTools ?? []).map(t => [t.def.name, t]));
   const endingDefs = [...endingTools.values()].map(t => t.def);
+  const closingText = input.closingMessage ?? CLOSING_MESSAGE;
+  const meter = createChatMeter({
+    budget: input.budget,
+    ratio: input.ratio,
+    fixed: { system: input.system, tools: input.tools, endingTools: endingDefs, closingMessage: closingText },
+    user: input.user,
+    preloadedToolChars: input.preloadedToolChars,
+  });
   let toolChars = input.preloadedToolChars;
+  let readCut: ReadCut | undefined;
+  const current = (): LoopMessages => ({ history: input.history, turn, toolChars });
   let calls = 0;
   let steps = 0;
   let closingAfter: "budget" | "empty" | null = null;
@@ -160,6 +185,10 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
     const state = drafting ? "drafting" : "thinking";
     if ((working && shown !== state) || performance.now() - shownAt >= ACTIVITY_REPEAT_MS) activity(state);
   };
+  const usage = (): StoredUsage | null => {
+    const last = meter.last();
+    return last === null ? null : { unit: input.budget.unit, limit: input.budget.limit, ...last, modelId: input.modelId, ...(readCut === undefined ? {} : { readCut }) };
+  };
   const done = (status: ChatMessageStatus, code: ChatEndCode | undefined, answer: string, extra: Partial<ChatLoopResult> = {}): ChatLoopResult => ({
     status,
     ...(code ? { code } : {}),
@@ -169,6 +198,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
     toolCalls: calls,
     toolCounts,
     toolChars,
+    usage: usage(),
     ...extra,
   });
 
@@ -178,12 +208,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       if (steps > 1 && !input.chargeStep()) return done("error", "too_many_requests", "");
       const closing = closingAfter !== null || steps >= limits.maxSteps;
       const afterEmpty = closingAfter === "empty";
-      const body = buildChatRequestBody({
-        model: input.upstream.model,
-        messages: closing ? closingStepMessages(messages, input.closingMessage) : messages,
-        tools: closing ? endingDefs : [...input.tools, ...endingDefs],
-      });
-      requestChars = body.length;
+      const messages: ChatWireMessage[] = [{ role: "system", content: input.system }, ...input.history, { role: "user", content: input.user }, ...turn];
       stepText = "";
       stepSawCall = false;
       drafting = false;
@@ -191,37 +216,49 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       const stepNo = steps;
       activity("waiting");
       kick();
+      meter.sending(current(), closing);
       inStep = true;
-      const out = await streamChatStep({
-        baseUrl: input.upstream.baseUrl,
-        apiKey: input.upstream.apiKey,
-        body,
-        step: stepNo,
-        signal: abort.signal,
-        maxBytes: limits.responseBytes,
-        onActivity: kick,
-        onNoText: noText,
-        onToolCall: name => {
-          stepSawCall = true;
-          if (name !== null && endingTools.has(name)) drafting = true;
-        },
-        onText: t => {
-          const room = limits.stepTextChars - stepText.length;
-          if (t.length > room) {
-            stepText += t.slice(0, room);
-            stop("answer_limit");
-            return;
-          }
-          stepText += t;
-          // While the step has only whitespace it may still turn out to be an empty step, which sends no text.
-          if (streamed === 0 && t.trim() === "") return noText(false);
-          shown = "writing";
-          shownAt = performance.now();
-          emit({ type: "delta", step: stepNo, text: stepText.slice(streamed) });
-          streamed = stepText.length;
-        },
-      });
+      const ask = (includeUsage: boolean): Promise<ChatStepResult> => {
+        const body = buildChatRequestBody({
+          model: input.upstream.model,
+          messages: closing ? closingStepMessages(messages, closingText) : messages,
+          tools: closing ? endingDefs : [...input.tools, ...endingDefs],
+          includeUsage,
+        });
+        requestChars = body.length;
+        return streamChatStep({
+          baseUrl: input.upstream.baseUrl,
+          apiKey: input.upstream.apiKey,
+          body,
+          step: stepNo,
+          signal: abort.signal,
+          maxBytes: limits.responseBytes,
+          onActivity: kick,
+          onNoText: noText,
+          onToolCall: name => {
+            stepSawCall = true;
+            if (name !== null && endingTools.has(name)) drafting = true;
+          },
+          onText: t => {
+            const room = limits.stepTextChars - stepText.length;
+            if (t.length > room) {
+              stepText += t.slice(0, room);
+              stop("answer_limit");
+              return;
+            }
+            stepText += t;
+            // While the step has only whitespace it may still turn out to be an empty step, which sends no text.
+            if (streamed === 0 && t.trim() === "") return noText(false);
+            shown = "writing";
+            shownAt = performance.now();
+            emit({ type: "delta", step: stepNo, text: stepText.slice(streamed) });
+            streamed = stepText.length;
+          },
+        });
+      };
+      const out = await askForUsage(ask);
       inStep = false;
+      meter.reported(out.promptTokens);
       clearTimeout(idle);
       if (stopCode !== null) break;
 
@@ -242,9 +279,9 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       }
       if (closing && !out.calls.some(call => endingTools.has(call.name))) return afterEmpty ? done("error", "empty_answer", "") : done("stopped", "step_limit", out.text);
 
-      messages.push(assistantToolCallMessage(out));
-      let exhausted = false;
-      for (const call of out.calls) {
+      turn.push(assistantToolCallMessage(out));
+      let exhausted: ReadCut | undefined;
+      for (const [i, call] of out.calls.entries()) {
         if (stopCode !== null) break;
         const ender = endingTools.get(call.name);
         if (ender !== undefined) {
@@ -254,36 +291,38 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
           let content = refusalContent("invalid_arguments", INVALID_JSON_MESSAGE);
           if (args !== null) {
             activity("preparing");
-            const prepared = await ender.prepare(args.value, abort.signal, Math.max(0, limits.toolResultChars - toolChars));
+            const prepared = await ender.prepare(args.value, abort.signal, meter.readable(current(), out.calls.length - i));
             if (stopCode !== null) break;
             if (prepared.kind === "ok") return done("complete", undefined, out.text.trim() === "" ? "" : out.text, { ending: prepared.ending });
             content = prepared.content;
             toolChars += content.length;
           }
-          messages.push({ role: "tool", tool_call_id: call.id, content });
+          turn.push({ role: "tool", tool_call_id: call.id, content });
           continue;
         }
         if (closing) {
           // Not run, but answered: a request in which a call has no result is refused by model services.
-          messages.push({ role: "tool", tool_call_id: call.id, content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE) });
+          turn.push({ role: "tool", tool_call_id: call.id, content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE) });
           continue;
         }
-        const r = await runOne(call, exhausted);
+        const r = await runOne(call, exhausted, out.calls.length - i);
         // A result that arrives after a stop is dropped: not sent, not counted, not a source.
         if (stopCode !== null) break;
-        if (r === "exhausted") {
-          exhausted = true;
+        if ("exhausted" in r) {
+          exhausted = r.exhausted;
+          readCut ??= r.exhausted;
           emit({ type: "tool", step: stepNo, display: failed("budget_exhausted") });
-          messages.push({ role: "tool", tool_call_id: call.id, content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE) });
+          turn.push({ role: "tool", tool_call_id: call.id, content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE) });
           continue;
         }
         toolChars += r.chars;
+        readCut ??= r.cut;
         if (r.sourceNoteId !== undefined && !sources.includes(r.sourceNoteId)) sources.push(r.sourceNoteId);
         emit({ type: "tool", step: stepNo, display: r.display, ...(r.fileId !== undefined ? { fileId: r.fileId } : {}), ...(r.fileRead !== undefined ? { fileRead: r.fileRead } : {}) });
-        messages.push({ role: "tool", tool_call_id: call.id, content: r.content });
+        turn.push({ role: "tool", tool_call_id: call.id, content: r.content });
       }
       if (stopCode === null && steps >= limits.maxSteps) return done("stopped", "step_limit", out.text);
-      if (exhausted) closingAfter = "budget";
+      if (exhausted !== undefined) closingAfter = "budget";
     }
   } catch (err) {
     if (stopCode === null) {
@@ -308,23 +347,41 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
   // A step that had started calling tools has no answer text worth keeping.
   return done("stopped", code, stepSawCall || stepText.trim() === "" ? "" : stepText);
 
-  async function runOne(call: ChatStepCall, exhausted: boolean): Promise<CallResult | "exhausted"> {
+  /** Asks without `stream_options` when the server refuses it. Remembered only once the same request has worked without it, and never of a server that has taken it before: some answer 400 now and then for a tool call their model got wrong. */
+  async function askForUsage(ask: (includeUsage: boolean) => Promise<ChatStepResult>): Promise<ChatStepResult> {
+    const { taken, key } = input.streamOptions;
+    if (input.budget.unit === "char" || taken.get(key) === false) return ask(false);
+    try {
+      const out = await ask(true);
+      taken.set(key, true);
+      return out;
+    } catch (err) {
+      if (stopCode !== null || !(err instanceof UpstreamError) || (err.status !== 400 && err.status !== 422)) throw err;
+      kick();
+      const out = await ask(false);
+      if (!taken.has(key)) taken.set(key, false);
+      return out;
+    }
+  }
+
+  async function runOne(call: ChatStepCall, exhausted: ReadCut | undefined, callsLeft: number): Promise<CallResult | { exhausted: ReadCut }> {
     calls += 1;
     const known = offered.has(call.name) && input.executor.has(call.name);
     const key = known ? call.name : "unknown";
     toolCounts[key] = (toolCounts[key] ?? 0) + 1;
     const refused = (reason: ChatFailedReason, message: string): CallResult => ({ content: refusalContent(reason, message), chars: 0, display: failed(reason) });
-    if (exhausted || calls > limits.maxToolCalls) return "exhausted";
+    if (exhausted !== undefined) return { exhausted };
+    if (calls > limits.maxToolCalls) return { exhausted: "calls" };
     if (!known) return refused("unknown_tool", unknownToolMessage(call.name));
     const args = parseArguments(call);
     if (args === null) return refused("invalid_arguments", INVALID_JSON_MESSAGE);
-    const remaining = limits.toolResultChars - toolChars;
+    const remaining = meter.readable(current(), callsLeft);
     if (shown !== "reading") activity("reading");
     // The signal only asks a running tool to stop; the loop still waits for it, so the total time can't end a question before the executor returns.
     const outcome = await input.executor.run(call.name, args.value, { chars: remaining, calls: limits.maxToolCalls - calls + 1 }, abort.signal);
     if (outcome.kind !== "budget_exhausted" && outcome.calls !== undefined && outcome.calls > 1) calls += outcome.calls - 1;
     if (outcome.kind === "refused") return { content: outcome.content, chars: 0, display: outcome.display, fileId: outcome.fileId };
-    if (outcome.kind === "budget_exhausted" || outcome.content.length > remaining) return "exhausted";
-    return { content: outcome.content, chars: outcome.content.length, sourceNoteId: outcome.sourceNoteId, display: outcome.display, fileId: outcome.fileId, fileRead: outcome.fileRead };
+    if (outcome.kind === "budget_exhausted" || outcome.content.length > remaining) return { exhausted: "room" };
+    return { content: outcome.content, chars: outcome.content.length, sourceNoteId: outcome.sourceNoteId, display: outcome.display, fileId: outcome.fileId, fileRead: outcome.fileRead, cut: outcome.cut };
   }
 }

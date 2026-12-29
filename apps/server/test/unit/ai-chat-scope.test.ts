@@ -222,7 +222,7 @@ describe("what the model is told", () => {
 
   it("a cut reference list carries the limited line only in a limited question, and stays within the size", () => {
     const refs = Array.from({ length: 60 }, (_, i): ReferenceForModel => ({ referenceId: `r${i}`, kind: "note", accessible: true, noteId: NOTE, title: "t".repeat(100) }));
-    const size = { referencesListChars: 4_000, toolResultChars: 200_000 };
+    const size = { referencesListChars: 4_000, roomChars: 200_000 };
     const limited = buildStep0Block(refs, 0, { ...size, limited: true })!;
     const all = buildStep0Block(refs, 0, size)!;
     expect(limited.more && all.more).toBe(true);
