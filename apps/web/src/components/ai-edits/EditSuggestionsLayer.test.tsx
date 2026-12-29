@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { onlineManager } from "@tanstack/react-query";
-import { AI_SSE_EVENTS, REWRITE_ACTION_ID, type EditActionResult, type EditSuggestionDto } from "@knotebook/shared";
+import { AI_SSE_EVENTS, REWRITE_ACTION_ID, type ChatStatusDto, type EditActionResult, type EditSuggestionDto } from "@knotebook/shared";
 import { BlockNoteEditor } from "@blocknote/core";
 import i18n from "@/i18n";
 import { AI_OVERLAY_TARGET_CLASS, createAiOverlayExtension } from "@/collab/ai-overlay";
@@ -48,11 +48,15 @@ const rewrite = (n: number, more: Partial<EditSuggestionDto> = {}): EditSuggesti
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
+const CHAT_ON: Partial<ChatStatusDto> = { enabled: true, available: true, edits: true };
+
 /** The server's list, and requests that answer when the test says so. */
 function stubServer(initial: EditSuggestionDto[]) {
   const server = {
     list: initial,
     reads: 0,
+    status: CHAT_ON as Partial<ChatStatusDto> | Promise<Partial<ChatStatusDto>>,
+    statusReads: 0,
     failReads: false,
     actions: [] as Array<{ action: string; ids: string[]; open: boolean; answer: (results?: EditActionResult[]) => void; refuse: (code: string) => void; disconnect: () => void }>,
     streams: [] as Array<{ id: string; signal: AbortSignal; send: (event: string, data: unknown) => void; end: () => void; fail: (err: unknown) => void }>,
@@ -69,6 +73,10 @@ function stubServer(initial: EditSuggestionDto[]) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url === "/api/ai/chat/status") {
+        server.statusReads += 1;
+        return json(await server.status);
+      }
       if (url === "/api/notes/note-2/edit-suggestions") return json({ suggestions: [] });
       if (url === "/api/notes/note-1/edit-suggestions") {
         server.reads += 1;
@@ -129,8 +137,9 @@ function Session() {
   return null;
 }
 
-function mount(list: EditSuggestionDto[], { enabled = true, doc = DOC as unknown[], scrollRoot = null as HTMLElement | null } = {}) {
+function mount(list: EditSuggestionDto[], { enabled = true, doc = DOC as unknown[], scrollRoot = null as HTMLElement | null, status = CHAT_ON as ReturnType<typeof stubServer>["status"] } = {}) {
   const server = stubServer(list);
+  server.status = status;
   editor = BlockNoteEditor.create({ schema: noteSchema, initialContent: doc as never, _tiptapOptions: { extensions: [createAiOverlayExtension()] } } as never) as unknown as AnyEditor;
   document.body.appendChild(barSlot);
   const tree = (on: boolean, noteId = "note-1") => (
@@ -184,6 +193,74 @@ describe("when anything is read or loaded", () => {
     await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
     expect(loaded.layer).toBe(0);
     expect(barSlot).toBeEmptyDOMElement();
+  });
+
+  it.each<[string, Partial<ChatStatusDto>]>([
+    ["is off", { ...CHAT_ON, enabled: false }],
+    ["can't answer and the person has no conversation", { ...CHAT_ON, available: false, reason: "no_model", hasConversations: false }],
+    ["can't change notes", { enabled: true, available: true }],
+  ])("while chat %s the list isn't read; once it can, it is", async (_name, status) => {
+    const { server } = mount([rewrite(1)], { status });
+    await waitFor(() => expect(server.statusReads).toBe(1));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    expect(server.reads).toBe(0);
+    server.status = CHAT_ON;
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    await ready(1);
+    expect(server.reads).toBe(1);
+  });
+
+  it("while chat can't answer, someone with a conversation still sees the suggestions and can apply them", async () => {
+    const { server } = mount([rewrite(1)], { status: { ...CHAT_ON, available: false, reason: "no_model", hasConversations: true } });
+    await ready(1);
+    fireEvent.click(button(place(1, 1), "Apply"));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    server.actions[0]!.answer();
+    await waitFor(() => expect(places()).toHaveLength(0));
+  });
+
+  it("chat turned off while all are being applied: the rest is still sent", async () => {
+    const { server } = mount([rewrite(1), rewrite(2)]);
+    await ready(2);
+    fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    server.status = { ...CHAT_ON, enabled: false };
+    const statusReads = server.statusReads;
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(server.statusReads).toBeGreaterThan(statusReads));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    act(() => void editor.updateBlock("b1", { content: "first new text" } as never));
+    server.actions[0]!.answer([{ id: "s1", ok: true }]);
+    await waitFor(() => expect(server.actions).toHaveLength(2));
+    expect(server.actions[1]!.ids).toEqual(["s2"]);
+    act(() => void editor.updateBlock("b2", { content: "second new text" } as never));
+    server.actions[1]!.answer();
+    await waitFor(() => expect(places()).toHaveLength(0));
+    expect(screen.queryByText(/couldn't be applied/)).toBeNull();
+  });
+
+  it("chat turned off with suggestions on screen: one that is dropped goes away", async () => {
+    const { server } = mount([rewrite(1), rewrite(2)]);
+    await ready(2);
+    server.status = { ...CHAT_ON, enabled: false };
+    const statusReads = server.statusReads;
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(server.statusReads).toBeGreaterThan(statusReads));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    fireEvent.click(button(place(1, 2), "Cancel"));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    server.actions[0]!.answer();
+    await waitFor(() => expect(places()).toHaveLength(1));
+  });
+
+  it("the list isn't read before the chat status is known", async () => {
+    let answer!: (status: Partial<ChatStatusDto>) => void;
+    const { server } = mount([rewrite(1)], { status: new Promise((resolve) => (answer = resolve)) });
+    await waitFor(() => expect(server.statusReads).toBe(1));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    expect(server.reads).toBe(0);
+    answer(CHAT_ON);
+    await ready(1);
   });
 
   it("losing the right to edit takes the marks away, though the list was read before", async () => {
