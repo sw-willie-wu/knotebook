@@ -42,6 +42,17 @@ export interface AdminAiModelDto {
   enabled: boolean;
   createdAt: string;
   toolCheck: { result: ToolCheckResult; checkedAt: string; stale: boolean } | null;
+  /** Null: not given. */
+  contextTokens: number | null;
+}
+
+/** The sizes a model's context may be given as, in tokens. */
+export const AI_CONTEXT_TOKENS = { min: 16_384, max: 10_000_000 } as const;
+
+export interface ContextSizeResult {
+  contextTokens: number | null;
+  /** False when the number is only what the model itself supports: the server may be running it with less. */
+  certain: boolean;
 }
 
 export interface AdminAiActionDto {
@@ -158,16 +169,45 @@ export interface ChatNoteDto {
 /** Answer to creating from a draft and to saving an answer. */
 export interface ChatNoteCreatedDto { note: { id: string; title: string; path: string }; leftOut: number }
 
+export type UsageUnit = "token" | "char";
+/** `fixed`: instructions and tools. `memory`: the summary and earlier turns. `read`: what was read for this question. */
+export interface UsageParts { fixed: number; memory: number; question: number; read: number }
+export interface ChatUsageDto {
+  unit: UsageUnit;
+  limit: number;
+  total: number;
+  /** Add up to `total`. */
+  parts: UsageParts;
+  reported: boolean;
+  summary?: true;
+  /** Worked out after condensing by hand; the next answer replaces it. */
+  estimatedAfterCondensing?: true;
+  /** Whether there is anything to condense: `single` when there is only one exchange, `done` when all the earlier ones are in the summary. */
+  condense: "ready" | "single" | "done";
+}
+/** `skipped`: how many of the earliest messages were too long to include. */
+export interface ChatSummaryDto {
+  throughMessageId: string;
+  text: string;
+  skipped: number;
+  sources: Array<{ noteId: string; title: string }>;
+  fileNames: string[];
+}
+/** Why the answer may not have read everything: it ran out of room or of reads. */
+export type ChatReadCut = "room" | "calls";
+
 export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", activity: "activity", end: "end" } as const;
 export interface ChatConversationEvent { id: string; title: string | null; userMessageId: string }
 export interface ChatDeltaEvent { step: number; text: string }
 export interface ChatToolEvent { step: number; display: ChatToolDisplay }
-/** `waiting`: a request was just sent to the model. `thinking`: the model is sending something other than answer text. `reading`: the server is running a read. `drafting`: the model is writing a note. `preparing`: the server checks or creates it. */
-export type ChatActivityState = "waiting" | "thinking" | "reading" | "drafting" | "preparing";
+/** `condensing`: the earlier conversation is being summarized. `waiting`: a request was just sent to the model. `thinking`: the model is sending something other than answer text. `reading`: the server is running a read. `drafting`: the model is writing a note. `preparing`: the server checks or creates it. */
+export type ChatActivityState = "waiting" | "thinking" | "reading" | "drafting" | "preparing" | "condensing";
 /** `title` comes only with `preparing`, once the note is accepted and is about to be created. */
 export interface ChatActivityEvent { state: ChatActivityState; title?: string }
 /** `messageId` is null only with `save_failed`, when no answer was stored. */
-export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode; note?: ChatNoteDto; edits?: ChatNoteEditsDto[] }
+export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode; note?: ChatNoteDto; edits?: ChatNoteEditsDto[]; usage?: ChatUsageDto }
+/** The end of condensing by hand. `ok` is true once anything was condensed, even if some is left. */
+export type ChatCondenseEndEvent = { ok: true; usage: ChatUsageDto; summary: ChatSummaryDto } | { ok: false };
 export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true; writing?: ChatWritingDto;
   /** The server takes `edits: true` with a question and can suggest changes to notes. */
   edits?: true;
@@ -179,8 +219,9 @@ export interface ChatRecordStepDto { step: number; text: string; tools: ChatTool
 /** `cut`: the record was too long to keep whole and ends early; `reads` is how many reads are missing. */
 export interface ChatRecordDto { steps: ChatRecordStepDto[]; cut?: { reads: number } }
 /** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
-export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true; record?: ChatRecordDto; note?: ChatNoteDto; edits?: ChatNoteEditsDto[] }
-export interface ChatConversationDto { id: string; title: string | null; referencesOnly: boolean; writeMode?: ChatWriteMode; messages: ChatMessageDto[] }
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true; record?: ChatRecordDto; note?: ChatNoteDto; edits?: ChatNoteEditsDto[]; readCut?: ChatReadCut }
+/** `omitted`: messages that weren't sent to the model because they couldn't be condensed, `throughMessageId` being the newest of them. */
+export interface ChatConversationDto { id: string; title: string | null; referencesOnly: boolean; writeMode?: ChatWriteMode; messages: ChatMessageDto[]; usage?: ChatUsageDto; summary?: ChatSummaryDto; omitted?: { throughMessageId: string; count: number } }
 export interface ChatConversationUpdateDto { id: string; title: string | null; referencesOnly: boolean; writeMode?: ChatWriteMode }
 /** `not_found` covers an id that doesn't exist and one that belongs to someone else. */
 export interface ChatConversationsDeleteResultDto { deleted: string[]; skipped: Array<{ id: string; reason: "chat_busy" | "not_found" }> }

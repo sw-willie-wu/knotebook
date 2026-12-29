@@ -11,6 +11,7 @@ import type { Db } from "../src/db/index.js";
 import { hashPassword } from "../src/auth/password.js";
 import { decryptApiKey, encryptApiKey } from "../src/ai/crypto.js";
 import { createAiRuntime } from "../src/ai/runtime.js";
+import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
 
 const VALID_PASSWORD = "correct-horse-battery";
 
@@ -59,6 +60,7 @@ async function insertModel(db: Db, providerId: string, overrides: Partial<typeof
       purpose: "chat",
       isDefault: overrides.isDefault ?? false,
       enabled: overrides.enabled ?? true,
+      contextTokens: overrides.contextTokens,
     })
     .returning();
   return row;
@@ -877,6 +879,55 @@ describe("models CRUD", () => {
     expect(res.statusCode).toBe(200);
     const found = res.json().models.find((m: { modelId: string }) => m.modelId === "shape-model");
     expect(found).toMatchObject({ providerId: provider.id, displayName: "Model A", purpose: "chat", enabled: true });
+  });
+});
+
+describe("a model's context size", () => {
+  async function adminWithProvider(email: string) {
+    const { app, db } = await buildTestApp();
+    const admin = await insertUser(db, { isAdmin: true, email });
+    const cookies = { [SESSION_COOKIE]: await cookieFor(admin.id) };
+    return { app, db, cookies, provider: await insertProvider(db) };
+  }
+
+  it("is null unless given, kept by a PATCH that leaves it out, and cleared by null", async () => {
+    const { app, cookies, provider } = await adminWithProvider("alice-ctx@example.com");
+    const create = async (modelId: string, extra: object) =>
+      (await app.inject({ method: "POST", url: "/api/admin/ai/models", cookies, payload: { providerId: provider.id, modelId, displayName: modelId, ...extra } })).json();
+    expect(await create("none", {})).toMatchObject({ contextTokens: null });
+    expect(await create("null", { contextTokens: null })).toMatchObject({ contextTokens: null });
+    const model = await create("given", { contextTokens: 16_384 });
+    expect(model).toMatchObject({ contextTokens: 16_384 });
+
+    const patch = async (payload: object) => (await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${model.id}`, cookies, payload })).json();
+    expect(await patch({ displayName: "Renamed" })).toMatchObject({ contextTokens: 16_384 });
+    expect(await patch({ contextTokens: 10_000_000 })).toMatchObject({ contextTokens: 10_000_000 });
+    const listed = (await app.inject({ method: "GET", url: "/api/admin/ai/models", cookies })).json();
+    expect(listed.models.find((m: { id: string }) => m.id === model.id)).toMatchObject({ contextTokens: 10_000_000 });
+    expect(await patch({ contextTokens: null })).toMatchObject({ contextTokens: null });
+  });
+
+  it("changing it keeps the capability check result current", async () => {
+    const { app, db, cookies, provider } = await adminWithProvider("carol-ctx@example.com");
+    const model = await insertModel(db, provider.id);
+    await db.update(aiModels).set({ toolCheck: "supported", toolCheckAt: new Date(), toolCheckFingerprint: toolCheckFingerprint(provider, model) });
+    for (const contextTokens of [32_768, null]) {
+      const res = await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${model.id}`, cookies, payload: { contextTokens } });
+      expect(res.json()).toMatchObject({ contextTokens, toolCheck: { result: "supported", stale: false } });
+    }
+  });
+
+  it.each([16_383, 10_000_001, 20_000.5, "32768", 0])("refuses %j on create and on change", async contextTokens => {
+    const { app, db, cookies, provider } = await adminWithProvider("bob-ctx@example.com");
+    const model = await insertModel(db, provider.id, { contextTokens: 32_768 });
+    for (const res of [
+      await app.inject({ method: "POST", url: "/api/admin/ai/models", cookies, payload: { providerId: provider.id, modelId: "other", displayName: "Other", contextTokens } }),
+      await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${model.id}`, cookies, payload: { contextTokens } }),
+    ]) {
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: { code: "invalid_body" } });
+    }
+    expect((await db.select().from(aiModels))).toMatchObject([{ contextTokens: 32_768 }]);
   });
 });
 

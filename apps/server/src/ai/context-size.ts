@@ -1,12 +1,6 @@
+import type { ContextSizeResult } from "@knotebook/shared";
 import { fetchErrorSummary, type FetchErrorSummary } from "../lib/fetch-error-summary.js";
 import { readBoundedSseLines } from "./upstream.js";
-
-/** Finds a model's context size on the model server (#779). The OpenAI API has no field for it, so this asks in the places servers are known to put it. */
-export interface ContextSizeResult {
-  contextTokens: number | null;
-  /** False when the number is only what the model itself supports: the server may be running it with less. */
-  certain: boolean;
-}
 
 export type ContextSizeSource = "ps" | "show" | "models";
 
@@ -43,6 +37,7 @@ function serverRoot(baseUrl: string): string {
   return url.origin + url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "");
 }
 
+/** Finds a model's context size on the model server (#779). The OpenAI API has no field for it, so this asks in the places servers are known to put it. */
 export async function lookupContextSize(o: { baseUrl: string; apiKey?: string; model: string; timeoutMs?: number }): Promise<ContextSizeLookup> {
   async function getJson(source: ContextSizeSource, url: string, body?: object): Promise<{ json?: unknown; failure?: ContextSizeFailure }> {
     const headers: Record<string, string> = body === undefined ? {} : { "content-type": "application/json" };

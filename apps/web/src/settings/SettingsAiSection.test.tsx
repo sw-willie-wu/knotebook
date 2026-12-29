@@ -54,6 +54,7 @@ const MODEL_A1: AdminAiModelDto = {
   enabled: true,
   createdAt: "2026-01-01T00:00:00.000Z",
   toolCheck: null,
+  contextTokens: null,
 };
 
 const MODEL_B1: AdminAiModelDto = {
@@ -66,6 +67,7 @@ const MODEL_B1: AdminAiModelDto = {
   enabled: true,
   createdAt: "2026-01-01T00:00:00.000Z",
   toolCheck: null,
+  contextTokens: null,
 };
 
 const ACTION_BUILTIN: AdminAiActionDto = {

@@ -82,6 +82,7 @@
     "progress": {
       "waiting": "Waiting for the model…",
       "thinking": "Thinking…",
+      "condensing": "Condensing the earlier conversation…",
       "reading": "Looking through notes and files…",
       "writing": "Writing the answer…",
       "silent": "No response from the model for {{time}}. The answer stops if this goes on.",

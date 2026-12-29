@@ -11,12 +11,12 @@ import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
 import { visibleNoteBranches } from "../src/notes/list-query.js";
-import { agentNotificationReads, aiChatNotes, aiEditSuggestions, aiConversationReferences, aiConversations, aiMessages, aiModels, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteComments, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, spaceItemExtractions, spaceItemSegments, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
+import { agentNotificationReads, aiChatNotes, aiEditSuggestions, aiConversationReferences, aiConversationSummaries, aiConversations, aiMessages, aiModels, apiTokens, attachmentExtractions, attachmentSegments, authProviders, folders, groupMembers, groupRoles, groups, noteAiEdits, noteComments, noteFavorites, noteKnowledge, noteKnowledgeState, notePlacements, noteRedirects, notes, oauthClients, oauthCodes, noteSearchSections, noteSearchState, noteLinkConversion, noteReferenceEvents, noteReferences, noteTags, noteVersions, notifications, personalAiActions, handleRenames, oauthRequests, oneTimeLinks, sessions, siteLimitChanges, siteLimits, siteSettings, spaceItemExtractions, spaceItemSegments, storagePlans, tags, transferBases, transferCreates, transferTokens, userAvatars, userIdentities, users } from "../src/db/schema.js";
 
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0075_snapshot.json";
+const SNAPSHOT_FILE = "meta/0076_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -33,7 +33,7 @@ describe("runMigrations", () => {
     await runMigrations(db); // freshDb already ran it once; this is the second run
     const r = await pool.query(`select table_name from information_schema.tables where table_schema='public'`);
     const tableNames = r.rows.map(x => x.table_name);
-    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "personal_ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events", "agent_notification_reads", "attachment_extractions", "attachment_segments", "space_item_extractions", "space_item_segments", "ai_conversations", "ai_messages", "ai_conversation_references", "ai_chat_notes", "ai_edit_suggestions"])
+    for (const t of ["users", "instance_setup", "notes", "note_states", "note_state_backups", "note_shares", "note_links", "uploads", "ai_providers", "ai_models", "ai_actions", "personal_ai_actions", "handles", "api_tokens", "oauth_clients", "oauth_requests", "oauth_codes", "note_ai_edits", "groups", "group_members", "group_roles", "note_redirects", "auth_providers", "user_identities", "site_settings", "note_search_sections", "note_search_state", "transfer_tokens", "storage_plans", "note_versions", "note_link_conversion", "handle_renames", "one_time_links", "folders", "note_placements", "transfer_bases", "transfer_creates", "sessions", "site_limits", "site_limit_changes", "note_favorites", "user_avatars", "tags", "note_tags", "note_knowledge", "note_knowledge_state", "knowledge_field_defs", "knowledge_field_overrides", "note_comments", "note_comment_mentions", "comment_notified", "notifications", "notification_seen", "note_comment_reads", "push_subscriptions", "push_vapid_keys", "space_items", "note_references", "note_reference_events", "agent_notification_reads", "attachment_extractions", "attachment_segments", "space_item_extractions", "space_item_segments", "ai_conversations", "ai_messages", "ai_conversation_references", "ai_chat_notes", "ai_edit_suggestions", "ai_conversation_summaries"])
       expect(tableNames).toContain(t);
   });
 
@@ -1502,7 +1502,8 @@ describe("0009_api-tokens", () => {
       ],
       space_item_segments: ["item_id", "ord", "kind", "number", "label", "format", "source", "text"],
       ai_conversations: ["id", "user_id", "title", "created_at", "updated_at", "unread", "references_only", "write_mode"],
-      ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at", "without_references", "read_record"],
+      ai_messages: ["id", "conversation_id", "seq", "role", "text", "status", "code", "source_note_ids", "created_at", "without_references", "read_record", "usage"],
+      ai_conversation_summaries: ["conversation_id", "from_seq", "through_seq", "text", "at_seq", "usage", "created_at"],
       ai_conversation_references: ["id", "conversation_id", "target_note_id", "target_item_id", "added_at"],
       ai_chat_notes: ["id", "message_id", "title", "markdown", "group_id", "source_note_ids", "left_out", "state", "automatic", "reason", "note_id", "created_at"],
       ai_edit_suggestions: [
@@ -1556,6 +1557,7 @@ describe("0009_api-tokens", () => {
       ["ai_conversation_references", aiConversationReferences],
       ["ai_chat_notes", aiChatNotes],
       ["ai_edit_suggestions", aiEditSuggestions],
+      ["ai_conversation_summaries", aiConversationSummaries],
     ] as const) {
       const cfg = getTableConfig(decl);
       // declared column names = DB column names = the hardcoded expectation here (three-way alignment, red if any side drifts)
@@ -5735,7 +5737,7 @@ describe("0071_chat-references-only", () => {
     expect(before.messages).toHaveLength(2);
     expect(await rows("users")).toEqual(before.users.map(r => ({ ...r, chat_references_only: false, chat_write_mode: "ask", chat_new_own_note: "auto", chat_new_group_note: "ask", chat_edit_own_note: "ask", chat_edit_shared_note: "ask" })));
     expect(await rows("ai_conversations")).toEqual(before.conversations.map(r => ({ ...r, references_only: false, write_mode: "ask" })));
-    expect(await rows("ai_messages")).toEqual(before.messages.map(r => ({ ...r, without_references: false, read_record: null })));
+    expect(await rows("ai_messages")).toEqual(before.messages.map(r => ({ ...r, without_references: false, read_record: null, usage: null })));
   });
 });
 
@@ -5847,7 +5849,7 @@ describe("0073_chat-read-record", () => {
     await runMigrations(db);
     expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
     expect(before).toHaveLength(2);
-    expect(await messages()).toEqual(before.map(r => ({ ...r, read_record: null })));
+    expect(await messages()).toEqual(before.map(r => ({ ...r, read_record: null, usage: null })));
     expect(await file()).toBe(node);
     // What the previous version writes, after a rollback.
     await pool.query(`insert into ai_messages (conversation_id, seq, role, text, status, source_note_ids, without_references) values ($1, 3, 'assistant', 'b', 'complete', '{}', false)`, [conversationId]);
@@ -5877,7 +5879,7 @@ describe("0074_chat-notes", () => {
     const added: Record<(typeof tables)[number], Record<string, unknown>> = {
       users: { chat_write_mode: "ask", chat_new_own_note: "auto", chat_new_group_note: "ask", chat_edit_own_note: "ask", chat_edit_shared_note: "ask" },
       ai_conversations: { write_mode: "ask" },
-      ai_messages: {},
+      ai_messages: { usage: null },
       site_settings: { ai_chat_auto_group_writes: true },
     };
     const rows = async (table: string) => (await pool.query(`select * from ${table} order by 1`)).rows as Array<Record<string, unknown>>;
@@ -6075,5 +6077,72 @@ describe("0075_chat-edits", () => {
       "CREATE INDEX ai_edit_suggestions_note_idx ON public.ai_edit_suggestions USING btree (note_id)",
       "CREATE INDEX ai_edit_suggestions_pending_idx ON public.ai_edit_suggestions USING btree (user_id, note_id) WHERE (state = 'pending'::text)",
     ]);
+  });
+});
+
+describe("0076_chat-context-usage", () => {
+  const TAG = "0076_chat-context-usage";
+  const PREV_TAG = "0075_chat-edits";
+  const refused = (constraint: string) => ({ code: "23514", constraint });
+  const one = async (pool: Pool, sql: string, params: unknown[] = []): Promise<string> => (await pool.query(sql, params)).rows[0].id;
+
+  async function seed(pool: Pool) {
+    const user = await one(pool, `insert into users (email, display_name) values ('alice-cu@example.com', 'A') returning id`);
+    const conversation = await one(pool, `insert into ai_conversations (user_id, title) values ($1, 'Trip') returning id`, [user]);
+    const question = await one(pool, `insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 1, 'user', 'q', 'complete') returning id`, [conversation]);
+    const answer = await one(pool, `insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 2, 'assistant', 'a', 'complete') returning id`, [conversation]);
+    const provider = await one(pool, `insert into ai_providers (name, type, base_url) values ('p', 'openai_compatible', 'http://model.example/v1') returning id`);
+    const model = await one(pool, `insert into ai_models (provider_id, model_id, display_name) values ($1, 'm', 'M') returning id`, [provider]);
+    return { user, conversation, question, answer, model };
+  }
+
+  it("existing models and messages have neither, no table is rewritten, and what the previous version writes still works", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    const { conversation } = await seed(pool);
+    const tables = ["ai_models", "ai_messages"] as const;
+    const rows = async (table: string) => (await pool.query(`select * from ${table} order by id`)).rows as Array<Record<string, unknown>>;
+    const file = async (table: string) => (await pool.query(`select pg_relation_filenode($1::regclass) as node`, [table])).rows[0].node as number;
+    const before = await Promise.all(tables.map(async t => ({ rows: await rows(t), file: await file(t) })));
+
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(await rows("ai_models")).toEqual(before[0]!.rows.map(r => ({ ...r, context_tokens: null })));
+    expect(await rows("ai_messages")).toEqual(before[1]!.rows.map(r => ({ ...r, usage: null })));
+    expect(await Promise.all(tables.map(file))).toEqual(before.map(b => b.file));
+    // What the previous version writes, after a rollback.
+    await pool.query(`insert into ai_messages (conversation_id, seq, role, text, status) values ($1, 3, 'user', 'q', 'complete')`, [conversation]);
+  });
+
+  it("a context size is null or 16384 to 10000000, and can be cleared", async () => {
+    const { pool } = await freshDb();
+    const { model } = await seed(pool);
+    const set = (v: number | null) => pool.query(`update ai_models set context_tokens = $1 where id = $2`, [v, model]);
+    for (const v of [16_384, 10_000_000, null]) await set(v);
+    for (const v of [0, 16_383, 10_000_001]) await expect(set(v), String(v)).rejects.toMatchObject(refused("ai_models_context_tokens_chk"));
+  });
+
+  it("usage is null or, on an answer only, an object of at most 2000 characters", async () => {
+    const { pool } = await freshDb();
+    const { question, answer } = await seed(pool);
+    const set = (id: string, v: string | null) => pool.query(`update ai_messages set usage = $1 where id = $2`, [v, id]);
+    // `{"k": "…"}` as jsonb writes it is 9 characters around the value.
+    const sized = (length: number) => JSON.stringify({ k: "x".repeat(length - 9) });
+    for (const v of ["{}", sized(2_000), null]) await set(answer, v);
+    for (const v of ["[]", "1", '"a"', "null", sized(2_001)]) await expect(set(answer, v), v.slice(0, 20)).rejects.toMatchObject(refused("ai_messages_usage_chk"));
+    await set(question, null);
+    await expect(set(question, "{}")).rejects.toMatchObject(refused("ai_messages_usage_chk"));
+  });
+
+  it("one summary per conversation, of 1 to 8000 characters, gone with the conversation", async () => {
+    const { pool } = await freshDb();
+    const { conversation } = await seed(pool);
+    const add = (text: string) => pool.query(`insert into ai_conversation_summaries (conversation_id, from_seq, through_seq, text, at_seq) values ($1, 1, 2, $2, 2) returning *`, [conversation, text]);
+    for (const text of ["", "s".repeat(8_001)]) await expect(add(text)).rejects.toMatchObject(refused("ai_conversation_summaries_text_chk"));
+    const { rows: [row] } = await add("s".repeat(8_000));
+    expect(row).toMatchObject({ usage: null, created_at: expect.any(Date) });
+    await expect(add("s")).rejects.toMatchObject({ code: "23505" });
+    await pool.query(`delete from ai_conversations where id = $1`, [conversation]);
+    expect((await pool.query(`select 1 from ai_conversation_summaries`)).rowCount).toBe(0);
   });
 });

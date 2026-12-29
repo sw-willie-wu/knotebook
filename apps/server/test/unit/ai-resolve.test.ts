@@ -28,6 +28,7 @@ function model(overrides: Partial<AiModelRow> = {}): AiModelRow {
     toolCheck: null,
     toolCheckAt: null,
     toolCheckFingerprint: null,
+    contextTokens: null,
     ...overrides,
   };
 }

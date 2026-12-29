@@ -66,6 +66,7 @@ function ProgressIcon({ progress }: { progress: Progress }) {
     case "waiting":
       return <LoaderCircle className={`${ICON} motion-safe:animate-spin`} />;
     case "thinking":
+    case "condensing":
       return (
         <svg data-icon="thinking-dots" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={ICON}>
           <circle className="kb-chat-dot" cx="4" cy="12" r="2.75" />

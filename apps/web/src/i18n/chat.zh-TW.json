@@ -78,6 +78,7 @@
     "progress": {
       "waiting": "等待模型回應…",
       "thinking": "思考中…",
+      "condensing": "正在整理較早的對話…",
       "reading": "查找筆記與檔案中…",
       "writing": "撰寫回答中…",
       "silent": "模型服務已 {{time}}沒有回應，太久會自動停止。",

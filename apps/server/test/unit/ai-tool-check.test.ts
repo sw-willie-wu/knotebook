@@ -163,7 +163,7 @@ describe("toolCheckState", () => {
   const at = new Date("2026-02-03T04:05:06.789Z");
   const model = (over: Partial<AiModelRow>): AiModelRow => ({
     id: "m1", providerId: "p1", modelId: "m", displayName: "M", purpose: "chat", isDefault: false, enabled: true, createdAt: new Date("2026-01-01T00:00:00Z"),
-    toolCheck: null, toolCheckAt: null, toolCheckFingerprint: null, ...over,
+    toolCheck: null, toolCheckAt: null, toolCheckFingerprint: null, contextTokens: null, ...over,
   });
   const current = "e8beeaecf2468622454573d125ec069c28de1fbbf595883d44e1fa13ceb233a5";
 

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import {
+  AI_CONTEXT_TOKENS,
   BUILTIN_ACTION_IDS,
   INSTRUCT_ACTION_ID,
   aiActionKind,
@@ -132,6 +133,8 @@ function toProviderDto(row: ProviderListRow, runtime: AiRuntime): AdminAiProvide
 
 const contextSizeSchema = z.object({ modelId: z.string().min(1) });
 
+const contextTokensSchema = z.number().int().min(AI_CONTEXT_TOKENS.min).max(AI_CONTEXT_TOKENS.max).nullable().optional();
+
 const createModelSchema = z.object({
   providerId: z.string().uuid(),
   modelId: z.string().min(1),
@@ -139,6 +142,7 @@ const createModelSchema = z.object({
   purpose: z.literal("chat").optional(),
   isDefault: z.boolean().optional(),
   enabled: z.boolean().optional(),
+  contextTokens: contextTokensSchema,
 });
 
 const patchModelSchema = z.object({
@@ -148,6 +152,7 @@ const patchModelSchema = z.object({
   purpose: z.literal("chat").optional(),
   isDefault: z.boolean().optional(),
   enabled: z.boolean().optional(),
+  contextTokens: contextTokensSchema,
 });
 
 type AiModelRow = typeof aiModels.$inferSelect;
@@ -166,6 +171,7 @@ function toModelDto(row: AiModelRow, provider: AiProviderRow | undefined): Admin
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
     toolCheck: toolCheckState(row, provider),
+    contextTokens: row.contextTokens,
   };
 }
 
@@ -444,7 +450,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
     app.post("/api/admin/ai/models", { preHandler: app.requireAdmin }, async (request, reply) => {
       const parsed = createModelSchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
-      const { providerId, modelId, displayName, isDefault, enabled } = parsed.data;
+      const { providerId, modelId, displayName, isDefault, enabled, contextTokens } = parsed.data;
 
       try {
         const row = await deps.db.transaction(async tx => {
@@ -454,7 +460,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
           }
           const [inserted] = await tx
             .insert(aiModels)
-            .values({ providerId, modelId, displayName, purpose: "chat", isDefault: isDefault ?? false, enabled: enabled ?? true })
+            .values({ providerId, modelId, displayName, purpose: "chat", isDefault: isDefault ?? false, enabled: enabled ?? true, contextTokens })
             .returning();
           return inserted;
         });
@@ -473,7 +479,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
 
       const parsed = patchModelSchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
-      const { providerId, modelId, displayName, isDefault, enabled } = parsed.data;
+      const { providerId, modelId, displayName, isDefault, enabled, contextTokens } = parsed.data;
 
       const values: Partial<typeof aiModels.$inferInsert> = {};
       if (providerId !== undefined) values.providerId = providerId;
@@ -481,6 +487,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       if (displayName !== undefined) values.displayName = displayName;
       if (enabled !== undefined) values.enabled = enabled;
       if (isDefault !== undefined) values.isDefault = isDefault;
+      if (contextTokens !== undefined) values.contextTokens = contextTokens;
 
       if (Object.keys(values).length === 0) {
         return sendError(reply, 400, "invalid_body", "Invalid request body: send at least one field.");
