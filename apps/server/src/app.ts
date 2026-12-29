@@ -869,7 +869,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     })
   );
   void app.register(aiChatNoteRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit }, creating: creatingNotes }));
-  void app.register(aiEditRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit, contentRead: limiters.contentRead }, applying: applyingEdits, budgetMs: deps.chatEditBudgetMs }));
+  void app.register(aiEditRoutes({ db: deps.db, mcp: mcpDeps, publicOrigin: publicUrlIssuer(deps.config.publicUrl), limiters: { edit: limiters.edit, contentRead: limiters.contentRead, aiChat: limiters.aiChat }, applying: applyingEdits, budgetMs: deps.chatEditBudgetMs, config: deps.config, runtime: deps.ai, siteLimits: deps.siteLimits, keepAliveMs: options.chatKeepAliveMs }));
 
   // Export needs live docs and mounts, so only with collab and editing.
   if (deps.collab && editing) {

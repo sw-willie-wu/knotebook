@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import * as Y from "yjs";
 import {
+  KNOWLEDGE_PENDING_ID_PREFIX,
   MAX_HTML_DEPTH,
   YDOC_FRAGMENT,
   codeForLoadingDiagrams,
@@ -29,7 +30,7 @@ import type { VisibleNoteTarget } from "./candidates.js";
 import { decodeState, membersFor, storedMemberHandles, titlesFor, type AskFn } from "./doc-jobs.js";
 import { outlineOf, topLevelSnapshot } from "./fingerprint.js";
 import { knowledgeInfoById } from "./knowledge-write.js";
-import type { ParseDetail } from "./markdown.js";
+import { siteOriginOf, type ParseDetail } from "./markdown.js";
 import { toNoteMarkdown } from "./read.js";
 import type { EditingRuntime } from "./runtime.js";
 import { EditorSession, pickBlocks, topLevelBlocksById } from "./session.js";
@@ -78,7 +79,8 @@ export type EditPlanDocOp = {
   budgetMs: number;
   fields: KnowledgeFieldView;
 };
-export type EditTargetDocOp = { kind: "editTarget"; state: Uint8Array; target: EditTarget; fields: KnowledgeFieldView };
+/** `previous`: blocks to show as Markdown, which the note need not hold. */
+export type EditTargetDocOp = { kind: "editTarget"; state: Uint8Array; target: EditTarget; previous?: AnyPartialBlock[]; fields: KnowledgeFieldView };
 
 /** What the note already loads from outside, which new content may keep. */
 export interface OutsideKeep {
@@ -87,8 +89,14 @@ export interface OutsideKeep {
   frames: Set<string>;
 }
 
-/** `target`: where the change goes now; `markdown`: its text now, "" for an insert. `gone`: none of its blocks is left. */
-export type EditTargetResult = { ok: true; changed: boolean; target: EditTarget; markdown: string; keep: OutsideKeep } | { ok: false; code: "gone" };
+/**
+ * `target`: where the change goes now; `markdown`: its text now, "" for an insert. `gone`: none of its blocks is left.
+ * `existing`: the notes the whole note links to. `prevType`: the type of the block right above the place. `start`: the number the
+ * list item the target begins with is set to start at.
+ */
+export type EditTargetResult =
+  | { ok: true; changed: boolean; target: EditTarget; markdown: string; previousMarkdown: string; keep: OutsideKeep; existing: ExistingNoteLinks; prevType: string | null; start?: number }
+  | { ok: false; code: "gone" };
 
 function outsideKeepOf(blocks: readonly unknown[], base: string): OutsideKeep {
   return { media: outsideMediaUrls(blocks, base), diagrams: diagramSources(blocks), frames: frameSources(blocks) };
@@ -700,18 +708,55 @@ function targetNow(target: EditTarget, current: Y.XmlFragment): { changed: boole
   return { changed: !same, target: now };
 }
 
+/** The Markdown of a few blocks loses the spaces at its start; full-width ones there indent the paragraph. */
+function withIndent(first: { type: string; content?: unknown } | undefined, markdown: string): string {
+  const inline = first?.type === "paragraph" && Array.isArray(first.content) ? (first.content[0] as { type?: unknown; text?: unknown } | undefined) : undefined;
+  const indent = inline?.type === "text" && typeof inline.text === "string" ? /^[\u3000\u00a0]*/.exec(inline.text)![0] : "";
+  return markdown.startsWith(indent) ? markdown : indent + markdown;
+}
+
 export async function editTargetOp(runtime: EditingRuntime, op: EditTargetDocOp, ask: AskFn): Promise<EditTargetResult> {
   const doc = decodeState(op.state);
   const current = doc.getXmlFragment(YDOC_FRAGMENT);
   const now = targetNow(op.target, current);
   if (now === null) return { ok: false, code: "gone" };
+  // Read before the mount, which can change the document.
+  const above = now.target.kind === "insert" ? now.target.prevId : null;
+  const { ids, types } = topLevelSnapshot(current);
+  const prevType = now.target.kind === "insert" ? (above === null ? null : (types[ids.indexOf(above)] ?? null)) : (types[ids.indexOf(now.target.ids[0]!) - 1] ?? null);
+  const linked = extractLinkTargets(doc);
   const titles = await titlesFor(doc, ask);
   const handleOf = await storedMemberHandles(ask, knowledgeInfoById(current), op.fields);
+  let found: Omit<Extract<EditTargetResult, { ok: true }>, "previousMarkdown">;
   const s = await EditorSession.open(runtime, doc);
   try {
     const keep = outsideKeepOf(s.editor.document, runtime.baseUrl);
-    const markdown = now.target.kind === "insert" ? "" : toNoteMarkdown(s.editor, pickBlocks(topLevelBlocksById(s.editor), now.target.ids), titles, op.fields, handleOf);
-    return { ok: true, ...now, markdown, keep };
+    const blocks = now.target.kind === "insert" ? [] : pickBlocks(topLevelBlocksById(s.editor), now.target.ids);
+    const markdown = now.target.kind === "insert" ? "" : withIndent(blocks[0], toNoteMarkdown(s.editor, blocks, titles, op.fields, handleOf));
+    const whole = toNoteMarkdown(s.editor, s.editor.document, titles, op.fields, handleOf);
+    const first = blocks[0];
+    const start = first?.type === "numberedListItem" ? first.props.start : undefined;
+    found = { ok: true, ...now, markdown, keep, existing: existingNoteLinks(whole, siteOriginOf(runtime.baseUrl), linked), prevType, ...(start === undefined ? {} : { start }) };
+  } finally {
+    s.close();
+  }
+  return { ...found, previousMarkdown: await markdownOf(runtime, op.previous ?? [], op.fields, ask) };
+}
+
+/** Blocks that aren't in a document, as the Markdown a note holding them would read as. */
+async function markdownOf(runtime: EditingRuntime, blocks: AnyPartialBlock[], fields: KnowledgeFieldView, ask: AskFn): Promise<string> {
+  if (blocks.length === 0) return "";
+  const scratch = new Y.Doc();
+  const s = await EditorSession.open(runtime, scratch);
+  try {
+    s.editor.insertBlocks(blocks, s.editor.document[0]!.id, "after");
+    const titles = await titlesFor(scratch, ask);
+    const handleOf = await storedMemberHandles(ask, knowledgeInfoById(scratch.getXmlFragment(YDOC_FRAGMENT)), fields);
+    // The first is the empty paragraph the mount put in.
+    const written = s.editor.document.slice(1);
+    const markdown = withIndent(written[0], toNoteMarkdown(s.editor, written, titles, fields, handleOf));
+    // Text with a pending id is refused when it is read back; without an id the knowledge gets a new one.
+    return markdown.replace(new RegExp(`^id: ${KNOWLEDGE_PENDING_ID_PREFIX}\\d+\\n`, "gm"), "");
   } finally {
     s.close();
   }

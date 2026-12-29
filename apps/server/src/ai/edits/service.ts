@@ -11,7 +11,8 @@ import { targetOf } from "./view.js";
 
 /** Suggestions being written or dropped, by id. One object for every route that reads or decides them. */
 export type ApplyingEdits = Set<string>;
-export interface EditServiceDeps { db: Db; applying: ApplyingEdits }
+/** `generating`: places a new suggestion is being made for. They read as waiting, but can't be decided meanwhile. */
+export interface EditServiceDeps { db: Db; applying: ApplyingEdits; generating?: ReadonlySet<string> }
 
 type Code = NonNullable<EditActionResult["code"]>;
 
@@ -106,7 +107,7 @@ export async function applySuggestions(
   try {
     const own = new Set((await findOwn(deps.db, ctx.userId, ids)).map(r => r.id));
     // Only the person's own: someone else's id must not read as busy, nor be held against its owner.
-    if (!i.automatic) held = claim(deps.applying, ids.filter(id => own.has(id)));
+    if (!i.automatic) held = claim(deps.applying, ids.filter(id => own.has(id) && !deps.generating?.has(id)));
     const results: EditActionResult[] = [];
     for (const id of ids) {
       if (i.signal?.aborted || outOfTime(from, i.automatic ? undefined : i.budgetMs, results.length)) break;
@@ -132,7 +133,7 @@ export async function dropSuggestions(deps: EditServiceDeps, i: { userId: string
   const ids = normalized(i.ids);
   const own = new Set((await findOwn(deps.db, i.userId, ids)).map(r => r.id));
   // Held like a write: one starting meanwhile would otherwise read the row as still pending.
-  const held = claim(deps.applying, ids.filter(id => own.has(id)));
+  const held = claim(deps.applying, ids.filter(id => own.has(id) && !deps.generating?.has(id)));
   try {
     const dropped = held.size === 0 ? [] : await deps.db
       .update(aiEditSuggestions)

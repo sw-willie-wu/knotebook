@@ -50,7 +50,7 @@ function headingText(line: string): string {
 const closes = (line: Fence | null, open: Fence): boolean => line !== null && line.info === "" && line.mark.startsWith(open.mark);
 
 /** Models often wrap the whole note in one Markdown fence, with ordinary code fences inside it that Markdown itself would not nest. */
-function withoutOuterFence(content: string): string {
+export function withoutOuterFence(content: string): string {
   const lines = content.trim().split("\n");
   const open = fenceOf(lines[0]!);
   if (open === null || lines.length < 2 || !/^(?:markdown|md)?$/i.test(open.info) || !closes(fenceOf(lines.at(-1)!), open)) return content;
