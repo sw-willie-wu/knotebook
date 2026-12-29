@@ -158,6 +158,7 @@ describe("transaction structure guard (#175)", () => {
         "space-items/tx/library.ts",
         "transfer/tx/record-file-sync.ts",
         "auth/tx/admin-site-limits.ts",
+        "ai/chat/tx/summaries.ts",
       ]),
     );
   });
