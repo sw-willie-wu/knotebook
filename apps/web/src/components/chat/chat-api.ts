@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   AI_CHAT_SSE_EVENTS,
+  CHAT_EDIT_REASONS,
+  CHAT_EDIT_STATES,
   type ChatActivityEvent,
   type ChatActivityState,
   type ChatConversationDto,
@@ -9,9 +11,12 @@ import {
   type ChatConversationSummaryDto,
   type ChatConversationUpdateDto,
   type ChatDeltaEvent,
+  type ChatEditReason,
+  type ChatEditState,
   type ChatEndCode,
   type ChatEndEvent,
   type ChatMessageStatus,
+  type ChatNoteEditsDto,
   type ChatNoteDto,
   type ChatNoteReason,
   type ChatStatusDto,
@@ -43,7 +48,7 @@ export function createConversation(o: { noteId?: string; referencesOnly?: boolea
 }
 
 export function fetchConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
-  return api<ChatConversationDto>(conversationPath(id), { signal });
+  return api<ChatConversationDto>(conversationPath(id), { signal }).then(withCheckedEdits);
 }
 
 /** The server trims the title and refuses an empty one, one over 200 UTF-16 units, and any line break. */
@@ -323,6 +328,42 @@ function toNote(d: unknown): ChatNoteDto | null {
   return (isStr(reason) && NOTE_REASONS.has(reason) ? d : rest) as unknown as ChatNoteDto;
 }
 
+const EDIT_STATES: ReadonlySet<string> = new Set<ChatEditState>(CHAT_EDIT_STATES);
+const EDIT_REASONS: ReadonlySet<string> = new Set<ChatEditReason>(CHAT_EDIT_REASONS);
+
+function isEditPlace(p: unknown): boolean {
+  return isObject(p) && isStr(p.id) && isStr(p.state) && EDIT_STATES.has(p.state) && (p.blockId === null || isStr(p.blockId)) && isBool(p.canRevert);
+}
+
+function isEditedNote(n: unknown): boolean {
+  return isObject(n) && isStr(n.id) && isStr(n.title) && isStr(n.path) && (n.groupName === null || isStr(n.groupName)) && isBool(n.own) && isBool(n.canEdit);
+}
+
+/** A place in a state this page doesn't know is left out, and so is a note left with none; a reason it doesn't know is dropped. */
+function toEdits(d: unknown): ChatNoteEditsDto[] | undefined {
+  if (!Array.isArray(d)) return undefined;
+  const edits = d.flatMap((e: unknown) => {
+    if (!isObject(e) || !isBool(e.automatic) || !isCount(e.leftOut) || !Array.isArray(e.places)) return [];
+    if (e.note !== undefined && !isEditedNote(e.note)) return [];
+    const places = e.places.filter(isEditPlace);
+    if (places.length === 0) return [];
+    const { reason, ...rest } = e;
+    return [{ ...rest, places, ...(isStr(reason) && EDIT_REASONS.has(reason) ? { reason } : {}) } as unknown as ChatNoteEditsDto];
+  });
+  return edits.length > 0 ? edits : undefined;
+}
+
+function withCheckedEdits(conversation: ChatConversationDto): ChatConversationDto {
+  if (!conversation.messages.some((m) => m.edits !== undefined)) return conversation;
+  const messages = conversation.messages.map((m) => {
+    if (m.edits === undefined) return m;
+    const { edits, ...rest } = m;
+    const checked = toEdits(edits);
+    return checked === undefined ? rest : { ...rest, edits: checked };
+  });
+  return { ...conversation, messages };
+}
+
 function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
   if (!isObject(d)) return null;
   switch (event) {
@@ -345,6 +386,8 @@ function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
       if (d.code !== undefined) data.code = d.code as ChatEndCode;
       const note = toNote(d.note);
       if (note !== null) data.note = note;
+      const edits = toEdits(d.edits);
+      if (edits !== undefined) data.edits = edits;
       return { type: "end", data };
     }
     default:
@@ -365,6 +408,10 @@ export async function streamChatQuestion(o: {
   referencesOnly?: boolean;
   /** Without it the model can't write a note. A server from before it refuses the key, so it is given only when the status has `writing`. */
   writeMode?: ChatWriteMode;
+  /** The model may suggest changes to notes. Like `noteId`, given only when the status has `edits`: an older server refuses the key. */
+  edits?: true;
+  /** The note the question is asked beside. */
+  noteId?: string;
   signal: AbortSignal;
   onEvent: (e: ChatStreamEvent) => void;
 }): Promise<"ended" | "closed"> {
@@ -373,7 +420,7 @@ export async function streamChatQuestion(o: {
     headers: { "Content-Type": "application/json" },
     credentials: "include",
     signal: o.signal,
-    body: JSON.stringify({ conversation_id: o.conversationId, question: o.question, references_only: o.referencesOnly, write_mode: o.writeMode }),
+    body: JSON.stringify({ conversation_id: o.conversationId, question: o.question, references_only: o.referencesOnly, write_mode: o.writeMode, edits: o.edits, note_id: o.noteId }),
   });
   if (!response.ok) {
     let body: unknown;

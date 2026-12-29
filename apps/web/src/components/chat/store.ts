@@ -7,12 +7,15 @@ import type {
   ChatMessageDto,
   ChatMessageStatus,
   ChatNoteDto,
+  ChatNoteEditsDto,
   ChatRecordStepDto,
   ChatStatusDto,
   ChatWriteMode,
 } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
+import { NOTE_EDITS_QUERY_KEY } from "@/api/noteEdits";
+import { editKeys } from "@/components/ai-edits/edits-api";
 import type { ChatHolder } from "@/lib/chat-holder";
 import { ChatSendFail, fetchConversation, markConversationRead, streamChatQuestion, updateConversation, type ChatAnswering, type ChatStreamEvent } from "./chat-api";
 
@@ -39,6 +42,10 @@ export interface ChatRun {
   referencesOnly?: boolean;
   /** Undefined when the server can't write notes from chat. */
   writeMode?: ChatWriteMode;
+  /** The server takes suggested changes; kept from when it was asked, like the note below. */
+  suggestsEdits?: true;
+  /** The note it was asked beside, sent only with `suggestsEdits`. */
+  noteId?: string;
   /** The server found no reference to read for this question. */
   withoutReferences?: true;
   userMessageId: string | null;
@@ -56,6 +63,8 @@ export interface ChatRun {
   stored: ChatMessageDto | null;
   /** From the `end` event: the note this answer made or proposed, shown before the conversation is read again. */
   note?: ChatNoteDto;
+  /** From the `end` event: the changes to notes this answer made or suggested. */
+  edits?: ChatNoteEditsDto[];
 }
 
 export interface ChatSendError {
@@ -89,8 +98,8 @@ export interface ChatStore {
   subscribe(listener: () => void): () => void;
   getSnapshot(): ChatStoreSnapshot;
   setDraft(conversationId: string, text: string): void;
-  /** `writeMode` is for a conversation that was just created and isn't loaded yet. */
-  ask(conversationId: string, question: string, writeMode?: ChatWriteMode): void;
+  /** `writeMode` is for a conversation that was just created and isn't loaded yet; `noteId` is the note beside the question box. */
+  ask(conversationId: string, question: string, writeMode?: ChatWriteMode, noteId?: string): void;
   stop(conversationId: string): void;
   forgetConversation(conversationId: string): void;
   abortRunning(): void;
@@ -119,8 +128,8 @@ export function showsUnread(snapshot: ChatStoreSnapshot, conversationId: string,
 const STOP_REFETCH_ATTEMPTS = 5;
 const BUSY_SEND_ATTEMPTS = 5;
 const RETRY_INTERVAL_MS = 1000;
-const CREATING_QUICK_READS = 30;
-const CREATING_SLOW_INTERVAL_MS = 5000;
+const WRITING_QUICK_READS = 30;
+const WRITING_SLOW_INTERVAL_MS = 5000;
 // A stopped question normally frees its slot within a second or two; a refusal at the limit later than this is taken as real.
 const LIMIT_RETRY_AFTER_STOP_MS = 10_000;
 
@@ -139,8 +148,9 @@ function storedAnswer(conversation: ChatConversationDto, userMessageId: string):
   return next?.role === "assistant" ? next : null;
 }
 
-function hasNoteBeingCreated(conversation: ChatConversationDto | undefined): boolean {
-  return conversation?.messages.some((m) => m.note?.creating === true) ?? false;
+/** The server is creating a note or changing notes that this conversation shows. */
+function hasWritesUnderWay(conversation: ChatConversationDto | undefined): boolean {
+  return conversation?.messages.some((m) => m.note?.creating === true || m.edits?.some((e) => e.applying === true)) ?? false;
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -190,8 +200,8 @@ export function createChatStore(o: {
   const withdrawn = new Map<string, AbortController>();
   /** The last save asked for in each conversation, until it ends. */
   const saves: Record<SavedSetting, Map<string, Promise<void>>> = { referencesOnly: new Map(), writeMode: new Map() };
-  /** Conversations on screen with a note being created, each with what stops its reads. */
-  const creatingReads = new Map<string, AbortController>();
+  /** Conversations on screen with a write under way, each with what stops its reads. */
+  const writingReads = new Map<string, AbortController>();
 
   function commit(next: ChatStoreSnapshot): void {
     snapshot = next;
@@ -229,8 +239,8 @@ export function createChatStore(o: {
       if (sent) for (const [messageId, state] of [...sent]) if (state === "failed") sent.delete(messageId);
     }
     commit({ ...snapshot, onScreen: next });
-    for (const id of Object.keys(before)) if (!(id in next)) stopCreatingReads(id);
-    for (const id of Object.keys(next)) if (!(id in before)) readWhileCreating(id, true);
+    for (const id of Object.keys(before)) if (!(id in next)) stopWritingReads(id);
+    for (const id of Object.keys(next)) if (!(id in before)) readWhileWriting(id, true);
   }
 
   function conversationKey(conversationId: string) {
@@ -241,29 +251,31 @@ export function createChatStore(o: {
     return queryClient.getQueryData<ChatConversationDto>(conversationKey(conversationId));
   }
 
-  function stopCreatingReads(conversationId: string): void {
-    creatingReads.get(conversationId)?.abort();
-    creatingReads.delete(conversationId);
+  function stopWritingReads(conversationId: string): void {
+    writingReads.get(conversationId)?.abort();
+    writingReads.delete(conversationId);
   }
 
   /** Starts, keeps or stops the reads for what the cache holds now. After a 404 the entry stays, so nothing starts again until the conversation leaves the screen. */
-  function readWhileCreating(conversationId: string, atOnce = false): void {
-    if (!hasNoteBeingCreated(cachedConversation(conversationId))) {
-      stopCreatingReads(conversationId);
+  function readWhileWriting(conversationId: string, atOnce = false): void {
+    if (!hasWritesUnderWay(cachedConversation(conversationId))) {
+      // A note's own list leaves suggestions out while they are being applied, so the ones left over show only once it is read again.
+      if (writingReads.has(conversationId)) rereadSuggestions();
+      stopWritingReads(conversationId);
       return;
     }
-    if (creatingReads.has(conversationId) || !isOnScreen(conversationId)) return;
+    if (writingReads.has(conversationId) || !isOnScreen(conversationId)) return;
     const controller = new AbortController();
-    creatingReads.set(conversationId, controller);
-    void rereadCreating(conversationId, controller, atOnce);
+    writingReads.set(conversationId, controller);
+    void rereadWriting(conversationId, controller, atOnce);
   }
 
-  async function rereadCreating(conversationId: string, controller: AbortController, atOnce: boolean): Promise<void> {
+  async function rereadWriting(conversationId: string, controller: AbortController, atOnce: boolean): Promise<void> {
     const { signal } = controller;
     live.set(controller, conversationId);
     try {
       for (let tries = 0; ; tries++) {
-        if (tries > 0 || !atOnce) await wait(tries < CREATING_QUICK_READS ? RETRY_INTERVAL_MS : CREATING_SLOW_INTERVAL_MS, signal);
+        if (tries > 0 || !atOnce) await wait(tries < WRITING_QUICK_READS ? RETRY_INTERVAL_MS : WRITING_SLOW_INTERVAL_MS, signal);
         if (signal.aborted) return;
         const before = cachedConversation(conversationId);
         try {
@@ -292,7 +304,7 @@ export function createChatStore(o: {
     }
     stopWatchingCache = queryClient.getQueryCache().subscribe(({ type, query }) => {
       if (type !== "updated" && type !== "removed") return;
-      for (const id of Object.keys(snapshot.onScreen)) if (query.queryHash === hashKey(conversationKey(id))) readWhileCreating(id);
+      for (const id of Object.keys(snapshot.onScreen)) if (query.queryHash === hashKey(conversationKey(id))) readWhileWriting(id);
     });
   }
 
@@ -390,6 +402,16 @@ export function createChatStore(o: {
     return queryClient.getQueryData<ChatStatusDto>(chatKeys.status(userId))?.writing !== undefined;
   }
 
+  function takesEdits(): boolean {
+    return queryClient.getQueryData<ChatStatusDto>(chatKeys.status(userId))?.edits === true;
+  }
+
+  /** An answer with changes has stored suggestions for open notes to show, and may have written some notes itself. */
+  function rereadSuggestions(): void {
+    invalidate(editKeys.all);
+    invalidate(NOTE_EDITS_QUERY_KEY("").slice(0, -1));
+  }
+
   function update(ref: RunRef, patch: Partial<ChatRun>): void {
     const old = ref.run;
     const next: ChatRun = { ...old, ...patch };
@@ -465,6 +487,7 @@ export function createChatStore(o: {
     if (result === null) return;
     queryClient.setQueryData(chatKeys.conversation(userId, conversationId), result.conversation);
     update(ref, { stored: result.found });
+    if (result.found.edits !== undefined) rereadSuggestions();
     if (ref.endedOnScreen) markRead(conversationId, result.found.id);
   }
 
@@ -534,13 +557,14 @@ export function createChatStore(o: {
         return;
       }
       case "end": {
-        const { status, code, messageId, note } = event.data;
+        const { status, code, messageId, note, edits } = event.data;
         const end: ChatRunEnd = code === undefined ? { status, messageId } : { status, code, messageId };
         const { conversationId } = ref.run;
         ref.endedOnScreen = isOnScreen(conversationId);
-        update(ref, { end, phase: "done", note });
+        update(ref, { end, phase: "done", note, edits });
         invalidate(chatKeys.conversations(userId));
         if (note?.state === "created") invalidate(["notes"]);
+        if (edits !== undefined) rereadSuggestions();
         // After the list invalidation, so the read request's cancel stops the fetch it started.
         if (ref.endedOnScreen && messageId !== null) markRead(conversationId, messageId);
         if (status === "complete") invalidate(chatKeys.conversation(userId, conversationId));
@@ -580,7 +604,7 @@ export function createChatStore(o: {
   }
 
   async function execute(ref: RunRef): Promise<void> {
-    const { conversationId, question, referencesOnly, writeMode } = ref.run;
+    const { conversationId, question, referencesOnly, writeMode, suggestsEdits, noteId } = ref.run;
     const controller = new AbortController();
     const { signal } = controller;
     live.set(controller, conversationId);
@@ -601,6 +625,8 @@ export function createChatStore(o: {
             question,
             referencesOnly,
             writeMode,
+            edits: suggestsEdits,
+            noteId,
             signal,
             // Frames already read can still arrive after a stop; they belong to a run that is over.
             onEvent: (event) => {
@@ -663,7 +689,7 @@ export function createChatStore(o: {
       if (snapshot.drafts[conversationId] === text && !(conversationId in snapshot.sendError)) return;
       commit({ ...snapshot, drafts: { ...snapshot.drafts, [conversationId]: text }, sendError: without(snapshot.sendError, conversationId) });
     },
-    ask(conversationId, question, writeMode) {
+    ask(conversationId, question, writeMode, noteId) {
       if (conversationId in snapshot.runningById) {
         commit({ ...snapshot, sendError: { ...snapshot.sendError, [conversationId]: { code: "chat_busy" } } });
         return;
@@ -672,7 +698,9 @@ export function createChatStore(o: {
       withdrawn.get(conversationId)?.abort();
       withdrawn.delete(conversationId);
       const referencesOnly = shownReferencesOnly(conversationId);
+      const suggests = takesEdits() ? { suggestsEdits: true as const, noteId } : {};
       const run: ChatRun = {
+        ...suggests,
         conversationId,
         question,
         referencesOnly,
@@ -716,7 +744,7 @@ export function createChatStore(o: {
       reads.delete(conversationId);
       saves.referencesOnly.delete(conversationId);
       saves.writeMode.delete(conversationId);
-      stopCreatingReads(conversationId);
+      stopWritingReads(conversationId);
       commit({
         ...snapshot,
         runs: without(snapshot.runs, conversationId),

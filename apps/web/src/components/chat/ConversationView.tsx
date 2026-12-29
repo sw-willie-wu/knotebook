@@ -155,10 +155,12 @@ interface ConversationViewProps {
   status: ChatStatusDto;
   /** Defaults to on for the page and off for the panel. */
   autoFocus?: boolean;
+  /** The note the panel sits beside. */
+  noteId?: string;
 }
 
 /** The caller owns a 404 for the conversation (it forgets it and shows its own page); here a 404 is only a line. */
-export function ConversationView({ conversationId, placement, status, autoFocus }: ConversationViewProps) {
+export function ConversationView({ conversationId, placement, status, autoFocus, noteId }: ConversationViewProps) {
   const { t } = useTranslation();
   const { store, snapshot } = useChatStore();
   const userId = useChatHolder().userId ?? "";
@@ -313,7 +315,7 @@ export function ConversationView({ conversationId, placement, status, autoFocus 
       <div className={cn("shrink-0", page ? "pb-2" : "px-3 pb-2", page && (panelFloats ? FLOATING_PANEL_BOTTOM_ROW : "sm:pr-[var(--scrollbar-size)]"))}>
         <div className={page && panelFloats ? "px-4" : column}>
           {/* Keyed so a queued upload never goes to the next conversation the panel shows. */}
-          <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} scope={scope} />
+          <ChatInput key={conversationId} conversationId={conversationId} status={status} inputRef={inputRef} confirmAdds={confirmAdds} scope={scope} noteId={noteId} />
         </div>
       </div>
       {page && (

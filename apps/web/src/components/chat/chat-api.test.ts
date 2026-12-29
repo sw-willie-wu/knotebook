@@ -723,3 +723,53 @@ describe("streamChatQuestion: the stream", () => {
     expect(cancelled).toBe(true);
   });
 });
+
+describe("suggested changes to notes in the chat API", () => {
+  const PLACE = { id: "s1", state: "applied", blockId: "b1", canRevert: true };
+  const ENTRY = { note: { id: NOTE, title: "Plan", path: `/notes/${NOTE}`, groupName: null, own: true, canEdit: true }, automatic: true, leftOut: 0, places: [PLACE] };
+
+  async function endWith(edits: unknown) {
+    const { events } = await streamAll([`event: end\ndata: ${JSON.stringify({ messageId: "m1", status: "complete", edits })}\n\n`]);
+    expect(events).toHaveLength(1);
+    return events[0]!.type === "end" ? events[0]!.data : undefined;
+  }
+
+  it("the question carries edits and note_id only when they are given", async () => {
+    const fetchMock = stubFetch(() => sseResponse([]));
+    const ask = (extra: { edits?: true; noteId?: string }) =>
+      streamChatQuestion({ conversationId: CID, question: "Q?", signal: new AbortController().signal, onEvent: () => {}, ...extra });
+    await ask({});
+    await ask({ edits: true, noteId: NOTE });
+    expect(call(fetchMock).body).toEqual({ conversation_id: CID, question: "Q?" });
+    expect(call(fetchMock, 1).body).toEqual({ conversation_id: CID, question: "Q?", edits: true, note_id: NOTE });
+  });
+
+  it("the end event carries the notes changed, a note the reader can't open without one", async () => {
+    const closed = { automatic: false, reason: "not_named", leftOut: 2, places: [{ ...PLACE, state: "pending", blockId: null, canRevert: false }] };
+    expect((await endWith([ENTRY, closed]))?.edits).toEqual([ENTRY, closed]);
+  });
+
+  it("leaves out a reason and a state it doesn't know, and keeps the rest", async () => {
+    const data = await endWith([
+      { ...ENTRY, reason: "new_reason", places: [PLACE, { ...PLACE, id: "s2", state: "queued" }] },
+      { ...ENTRY, places: [{ ...PLACE, state: "queued" }] },
+      { ...ENTRY, places: "none" },
+      { ...ENTRY, note: { id: NOTE } },
+    ]);
+    expect(data?.edits).toEqual([ENTRY]);
+  });
+
+  it.each([[undefined], [null], ["x"], [[]]])("an end with edits %j has none", async (edits) => {
+    expect(await endWith(edits)).not.toHaveProperty("edits");
+  });
+
+  it("a read conversation is checked the same way", async () => {
+    const stored = { id: "m1", role: "assistant", text: "Done", status: "complete", createdAt: "2026-01-01T00:00:00.000Z", sources: [], unavailableSources: 0 };
+    stubFetch(() =>
+      jsonResponse(200, { id: CID, title: null, referencesOnly: false, messages: [{ ...stored, edits: [{ ...ENTRY, reason: "new_reason" }] }, { ...stored, id: "m2", edits: [{}] }] }),
+    );
+    const read = await fetchConversation(CID);
+    expect(read.messages[0]!.edits).toEqual([ENTRY]);
+    expect(read.messages[1]).toEqual({ ...stored, id: "m2" });
+  });
+});
