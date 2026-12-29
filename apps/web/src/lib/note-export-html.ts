@@ -463,6 +463,7 @@ export async function renderExportIrToHtml(ir: ExportDocumentIr, deps: HtmlRende
     '<html lang="zh-Hant">',
     "<head>",
     '<meta charset="utf-8">',
+    '<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${escapeHtml(title)}</title>`,
     `<style>${EXPORT_HTML_CSS}</style>`,

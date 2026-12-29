@@ -69,6 +69,7 @@ describe("note-export-html", () => {
     });
 
     expect(html).toContain("<!doctype html>");
+    expect(html).toContain('<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="frame-src \'none\'">');
     expect(html).toContain("<title>離線測試 &lt;Note&gt;</title>");
     expect(html).toContain("<p>Line one<br>Line two</p>");
     expect(html).toContain('src="data:image/png;base64,AAAA"');
