@@ -75,6 +75,7 @@ import type { CopyReferencesInput } from "../references/copy-to-space.js";
 import { noteContentRoutes } from "./note-content.js";
 import { noteExportRoutes } from "./note-export.js";
 import { noteSharingRoutes } from "./note-sharing.js";
+import type { ExportQueue } from "../transfer/export-queue.js";
 
 
 // A non-UUID id is 404 from the route, byte-identical to a nonexistent one.
@@ -134,6 +135,8 @@ export interface NotesRouteDeps {
   /** Handed to trash/service.ts, which deletes files after a permanent delete commits. */
   uploadsDir: string;
   storageLockTimeoutMs: number;
+  exportQueue?: ExportQueue;
+  exportTmpDir?: string;
 }
 
 /** No access ('none': nonexistent or not shared) is always 404 so existence doesn't leak; 403 only when found but the role is insufficient. PATCH with a slug key needs changeSlug, with title also edit (#186). */

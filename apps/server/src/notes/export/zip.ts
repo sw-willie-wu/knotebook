@@ -82,6 +82,10 @@ function endStream(out: Writable): Promise<void> {
   });
 }
 
+export class ZipAbortError extends Error {
+  override name = "ZipAbortError";
+}
+
 /**
  * Minimal PKZIP 2.0 streaming writer for single-note exports (well within 32-bit ZIP limits).
  * Buffer entries use DEFLATE by default; disk files stream via STORE with a data descriptor so
@@ -92,21 +96,28 @@ export class ZipWriter {
   private offset = 0;
   private readonly dosTime: number;
   private readonly dosDate: number;
+  private readonly signal?: AbortSignal;
   private streamError: Error | null = null;
 
   constructor(
     private readonly out: Writable,
-    opts: { mtime?: Date } = {},
+    opts: { mtime?: Date; signal?: AbortSignal } = {},
   ) {
     const { dosTime, dosDate } = toDosTimeDate(opts.mtime ?? new Date());
     this.dosTime = dosTime;
     this.dosDate = dosDate;
+    this.signal = opts.signal;
     this.out.on("error", (err: Error) => {
       this.streamError ??= err;
     });
   }
 
+  private checkAborted(): void {
+    if (this.signal?.aborted) throw new ZipAbortError("ZIP packing aborted.");
+  }
+
   private async emit(buf: Buffer): Promise<void> {
+    this.checkAborted();
     if (this.streamError) throw this.streamError;
     await writeChunk(this.out, buf);
     this.offset += buf.length;

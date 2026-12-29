@@ -1,4 +1,4 @@
-import { createWriteStream } from "node:fs";
+import { createWriteStream, type WriteStream } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -22,11 +22,13 @@ import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { readNoteExportIrBlocks, readNoteMarkdownForExport } from "../notes/editing/read.js";
 import type { EditingRuntime } from "../notes/editing/runtime.js";
 import { extractNoteUploadIds, formatExportMarkdown, rewriteMarkdownUploads, type ExportUploadRow } from "../notes/export/markdown.js";
-import { ZipWriter } from "../notes/export/zip.js";
+import { ZipAbortError, ZipWriter } from "../notes/export/zip.js";
 import { resolveRole, UUID_RE } from "../notes/service.js";
 import type { SiteLimits } from "../site-limits/store.js";
+import { exportQueueMessage } from "./transfer.js";
 import { sendFile } from "../transfer/export-send.js";
-import { EXPORT_TMP_DIR } from "../transfer/export-stream.js";
+import { ExportQueueError, type ExportQueue, type ExportTicket } from "../transfer/export-queue.js";
+import { EXPORT_BUSY_RETRY_AFTER_S, EXPORT_TMP_DIR } from "../transfer/export-stream.js";
 import { sanitizeTitle } from "../transfer/paths.js";
 import { contentDisposition, uploadFilePath } from "../uploads/service.js";
 
@@ -46,6 +48,8 @@ export interface NoteExportRouteDeps {
   uploadsDir: string;
   exportMaxZipBytes?: number;
   exportTmpDir?: string;
+  /** Shared with bulk transfer; without it archives are not queued (unit setups only). */
+  exportQueue?: ExportQueue;
 }
 
 export async function buildNoteExportIr(
@@ -115,7 +119,8 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
     const collab = deps.collab;
     const editing = deps.editing;
 
-    app.get("/api/notes/:id/export", { preHandler: app.authenticate }, async (request, reply) => {
+    // `exposeHeadRoute: false`: a HEAD would build the archive and take a queue slot.
+    app.get("/api/notes/:id/export", { preHandler: app.authenticate, exposeHeadRoute: false }, async (request, reply) => {
       const { id } = request.params as { id: string };
       if (!UUID_RE.test(id)) return sendError(reply, 404, "not_found", "No note with that id.");
       const q = exportQuerySchema.safeParse(request.query ?? {});
@@ -207,19 +212,57 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
 
       const { markdown: rewrittenMarkdown, assets } = rewriteMarkdownUploads(fullMarkdown, available);
       const pathById = new Map(available.map(a => [a.id.toLowerCase(), a.path]));
-      const tmpPath = join(tmpDir, `${randomUUID()}.zip`);
-      await mkdir(tmpDir, { recursive: true, mode: 0o700 }).catch(() => {});
 
-      try {
-        const out = createWriteStream(tmpPath, { flags: "wx", mode: 0o600 });
-        const writer = new ZipWriter(out);
-        await writer.addBuffer(`${baseName}.md`, Buffer.from(rewrittenMarkdown, "utf8"));
-        for (const asset of assets) {
-          const filePath = pathById.get(asset.uploadId.toLowerCase());
-          if (!filePath) continue;
-          await writer.addFile(`assets/${asset.assetName}`, filePath);
+      // Archives share the bulk-transfer queue so temp files on disk stay bounded per person and site-wide.
+      let ticket: ExportTicket | null = null;
+      if (deps.exportQueue) {
+        const waitAbort = new AbortController();
+        const onWaitClose = () => waitAbort.abort();
+        reply.raw.once("close", onWaitClose);
+        try {
+          ticket = await deps.exportQueue.acquire(userId, waitAbort.signal);
+        } catch (err) {
+          if (!(err instanceof ExportQueueError)) throw err;
+          if (err.reason === "aborted") {
+            reply.hijack();
+            return reply;
+          }
+          reply.header("retry-after", String(EXPORT_BUSY_RETRY_AFTER_S));
+          return sendError(reply, 429, "too_many_requests", exportQueueMessage[err.reason]);
+        } finally {
+          reply.raw.removeListener("close", onWaitClose);
         }
-        await writer.finish();
+      }
+
+      const tmpPath = join(tmpDir, `${randomUUID()}.zip`);
+      try {
+        await mkdir(tmpDir, { recursive: true, mode: 0o700 }).catch(() => {});
+        const packAbort = new AbortController();
+        const onPackClose = () => packAbort.abort();
+        reply.raw.once("close", onPackClose);
+        let out: WriteStream | null = null;
+        try {
+          out = createWriteStream(tmpPath, { flags: "wx", mode: 0o600 });
+          const writer = new ZipWriter(out, { signal: packAbort.signal });
+          await writer.addBuffer(`${baseName}.md`, Buffer.from(rewrittenMarkdown, "utf8"));
+          for (const asset of assets) {
+            const filePath = pathById.get(asset.uploadId.toLowerCase());
+            if (!filePath) continue;
+            await writer.addFile(`assets/${asset.assetName}`, filePath);
+          }
+          await writer.finish();
+        } catch (err) {
+          // Close the descriptor before the finally below removes the file.
+          if (out && !out.destroyed) out.destroy();
+          if (err instanceof ZipAbortError) {
+            reply.hijack();
+            return reply;
+          }
+          throw err;
+        } finally {
+          reply.raw.removeListener("close", onPackClose);
+        }
+        ticket?.endPacking();
 
         const zipSize = (await stat(tmpPath)).size;
         reply.hijack();
@@ -235,6 +278,7 @@ export function noteExportRoutes(deps: NoteExportRouteDeps) {
         await sendFile(tmpPath, reply.raw, idleMs);
       } finally {
         await rm(tmpPath, { force: true }).catch(() => {});
+        ticket?.release();
       }
       return reply;
     });

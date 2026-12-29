@@ -252,6 +252,37 @@ describe("GET /api/notes/:id/export", () => {
     }
   });
 
+  it("refuses a second archive by the same person while the first holds the shared export queue's per-person slot", async () => {
+    const ctx = await buildCollabTestApp();
+    try {
+      const owner = await ctx.createUser({ email: "exp-queue@example.com", password: PASSWORD });
+      const cookie = await cookieFor(owner.id);
+      const note = await ctx.createNote(owner.id);
+      await writeMarkdown(ctx.app, note.id, cookie, "Queued text.");
+
+      // Stands in for a bulk transfer or another archive still running for this person (exportPerUser defaults to 1).
+      const ticket = await ctx.app.exportQueue.acquire(owner.id);
+      const busy = await ctx.app.inject({ method: "GET", url: `/api/notes/${note.id}/export?format=markdown-zip`, headers: { cookie } });
+      expect(busy.statusCode).toBe(429);
+      expect(busy.headers["retry-after"]).toBe("30");
+      expect(busy.json().error.code).toBe("too_many_requests");
+
+      // Plain Markdown writes no temp file and is not queued.
+      const plain = await ctx.app.inject({ method: "GET", url: `/api/notes/${note.id}/export?format=markdown`, headers: { cookie } });
+      expect(plain.statusCode).toBe(200);
+
+      ticket.release();
+      const ok = await ctx.app.inject({ method: "GET", url: `/api/notes/${note.id}/export?format=markdown-zip`, headers: { cookie } });
+      expect(ok.statusCode).toBe(200);
+      expect(ctx.app.exportQueue.running).toBe(0);
+
+      const head = await ctx.app.inject({ method: "HEAD", url: `/api/notes/${note.id}/export?format=markdown-zip`, headers: { cookie } });
+      expect(head.statusCode).toBe(404);
+    } finally {
+      await ctx.destroy();
+    }
+  });
+
   it("exports structured Export IR v1 JSON with frameScripts policy and only this note's referenced assets", async () => {
     const ctx = await buildCollabTestApp();
     try {

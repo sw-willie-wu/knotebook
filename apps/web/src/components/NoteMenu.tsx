@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -53,7 +53,13 @@ import { usePresentEntry } from "@/present/usePresentEntry";
 import { tourTarget } from "@/lib/tour-targets";
 
 const GroupTransferDialog = lazy(() => import("@/components/share/GroupTransferDialog").then((m) => ({ default: m.GroupTransferDialog })));
-const loadExportMenuItems = () => import("@/components/NoteExportMenuItems");
+// The menu-open preload and `lazy` share one import so a failed chunk reaches the boundary; a failure is forgotten so a retry fetches again.
+let exportMenuItemsImport: Promise<typeof import("@/components/NoteExportMenuItems")> | null = null;
+const loadExportMenuItems = () =>
+  (exportMenuItemsImport ??= import("@/components/NoteExportMenuItems").catch((err: unknown) => {
+    exportMenuItemsImport = null;
+    throw err;
+  }));
 const NoteExportMenuItems = lazy(() => loadExportMenuItems().then((m) => ({ default: m.NoteExportMenuItems })));
 
 export interface NoteMenuProps {
@@ -368,7 +374,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
         phoneSheet
         open={menuOpen}
         onOpenChange={(open) => {
-          if (open) void loadExportMenuItems();
+          if (open) void loadExportMenuItems().catch(() => {});
           setMenuOpen(open);
           resetMenu();
         }}
@@ -548,19 +554,6 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
                 }}
               />
             )}
-            <Suspense fallback={null}>
-              <NoteExportMenuItems
-                noteId={note.id}
-                noteTitle={note.title}
-                expanded={exportExpanded}
-                onExpandedChange={(open) => {
-                  setExportExpanded(open);
-                  if (open) setWidthExpanded(false);
-                }}
-                onCloseMenu={closeAndReset}
-                onModeChange={closeAndReset}
-              />
-            </Suspense>
             {/* Keep `preventDefault` (focus-trap rule above); no test guards this line. */}
             <DropdownMenuItem
               onSelect={(event) => {
@@ -572,6 +565,28 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               <MessageCircle className="mr-2 h-4 w-4" />
               {t("note.menu.aiEdits")}
             </DropdownMenuItem>
+            <SidebarLazyBoundary
+              chunk="exportMenu"
+              fallback={
+                <DropdownMenuItem disabled>
+                  <span aria-hidden="true" className="mr-2 inline-block h-4 w-4 shrink-0" />
+                  {t("note.export.label")}
+                </DropdownMenuItem>
+              }
+              errorClassName="px-2 py-1.5 text-xs"
+            >
+              <NoteExportMenuItems
+                noteId={note.id}
+                noteTitle={note.title}
+                expanded={exportExpanded}
+                onExpandedChange={(open) => {
+                  setExportExpanded(open);
+                  if (open) setWidthExpanded(false);
+                }}
+                onCloseMenu={closeAndReset}
+                onModeChange={closeAndReset}
+              />
+            </SidebarLazyBoundary>
           </DropdownMenuMainLevel>
           {/* wide: stacked Radix submenus; narrow/touch: in-place levels */}
           <GroupTransferMenuItems

@@ -59,4 +59,34 @@ describe("rewriteMarkdownUploads", () => {
     expect(assets[0]!.assetName).not.toMatch(/[/:*?<>\\]/);
     expect(assets[0]!.assetName.endsWith(".pdf")).toBe(true);
   });
+
+  it("leaves upload URLs inside fenced code blocks and inline code spans as literal text", () => {
+    const md = [
+      "```md",
+      `![in fence](/api/uploads/${ID1})`,
+      "```",
+      "~~~",
+      `<img src="/api/uploads/${ID2}">`,
+      "~~~",
+      `Use \`![x](/api/uploads/${ID1})\` or \`\` /api/uploads/${ID2} \`\` in docs.`,
+      `![real](/api/uploads/${ID1})`,
+    ].join("\n");
+    expect(extractNoteUploadIds(md)).toEqual([ID1]);
+
+    const { markdown, assets } = rewriteMarkdownUploads(md, [
+      { id: ID1, mime: "image/png", fileName: "a.png" },
+      { id: ID2, mime: "image/png", fileName: "b.png" },
+    ]);
+    expect(assets).toEqual([{ uploadId: ID1, assetName: "a.png" }]);
+    expect(markdown).toContain(`![in fence](/api/uploads/${ID1})`);
+    expect(markdown).toContain(`<img src="/api/uploads/${ID2}">`);
+    expect(markdown).toContain(`\`![x](/api/uploads/${ID1})\``);
+    expect(markdown).toContain(`\`\` /api/uploads/${ID2} \`\``);
+    expect(markdown).toContain("![real](./assets/a.png)");
+  });
+
+  it("treats an unclosed fence as code to the end and an unmatched backtick as text", () => {
+    expect(extractNoteUploadIds(`a \` b\n\n![x](/api/uploads/${ID1})\n\n\` c`)).toEqual([ID1]);
+    expect(extractNoteUploadIds(`![x](/api/uploads/${ID1})\n\n\`\`\`\n![y](/api/uploads/${ID2})`)).toEqual([ID1]);
+  });
 });

@@ -123,6 +123,8 @@ export interface TransferRouteDeps {
   };
   writes: NoteWriteService;
   siteLimits: SiteLimits;
+  /** Shared across bulk transfer and single-note archive exports so per-user disk bounds apply to both. */
+  exportQueue?: ExportQueue;
   /** Test only: where export temp files go. */
   exportTmpDir?: string;
   testHooks?: TransferTestHooks;
@@ -139,15 +141,17 @@ export function transferRoutes(deps: TransferRouteDeps) {
     const requireBulkWrite = auth.requireBulk("write");
     const key = deriveTransferKey(deps.config.appSecret);
     const fileDeps = { db: deps.db, collab: deps.collab, editing: deps.editing, key, keyId: transferKeyId(key) };
-    const queue = new ExportQueue(() => ({
+    const queue = deps.exportQueue ?? new ExportQueue(() => ({
       concurrency: deps.siteLimits.get("exportConcurrency"),
       perUser: deps.siteLimits.get("exportPerUser"),
       queueMax: deps.siteLimits.get("exportQueueMax"),
       waitMs: deps.siteLimits.get("exportQueueWaitMs"),
     }));
     // A changed limit applies at once: a raised concurrency starts waiters now.
-    const offLimits = deps.siteLimits.onChange(() => queue.kick());
-    app.addHook("onClose", async () => offLimits());
+    if (!deps.exportQueue) {
+      const offLimits = deps.siteLimits.onChange(() => queue.kick());
+      app.addHook("onClose", async () => offLimits());
+    }
     await cleanExportDir(deps.exportTmpDir);
     const site = publicUrlIssuer(deps.config.publicUrl);
 
