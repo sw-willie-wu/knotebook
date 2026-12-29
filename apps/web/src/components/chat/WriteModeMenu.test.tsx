@@ -84,9 +84,9 @@ describe("WriteModeMenu", () => {
     expect(within(menu).getByText("How this conversation writes notes")).toBeInTheDocument();
     expect(within(menu).getAllByRole("menuitemradio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
     expect(row("Ask")).toHaveAccessibleDescription("You see it first; it's written when you say so");
-    expect(row("Automatic")).toHaveAccessibleDescription("Writes at once; in a group only when your question names it. The first time in a group it asks.");
+    expect(row("Automatic")).toHaveAccessibleDescription("Writes at once; asks first for a note or group you didn't point to, and for your first new note in a group.");
     expect(row("Custom")).toHaveAccessibleDescription("As you chose in Settings → Chat");
-    expect(within(menu).queryByText(/This site doesn't allow/)).toBeNull();
+    expect(within(menu).queryByText(/This site doesn't let AI/)).toBeNull();
     fireEvent.click(row("Automatic"));
     expect(onChange).not.toHaveBeenCalled();
     pressTrigger(trigger());
@@ -98,8 +98,8 @@ describe("WriteModeMenu", () => {
     show({ groupsAutomatic: false });
     pressTrigger(trigger());
     const menu = await screen.findByRole("menu");
-    expect(row("Automatic")).toHaveAccessibleDescription("Writes at once; group notes still ask first");
-    const reason = within(menu).getByText("This site doesn't allow writing group notes automatically.");
+    expect(row("Automatic")).toHaveAccessibleDescription("Writes at once; group and shared notes still ask first");
+    const reason = within(menu).getByText("This site doesn't let AI write to group or shared notes on its own.");
     expect(reason.parentElement!.querySelector("svg")).toHaveAttribute("data-icon", "lock");
   });
 

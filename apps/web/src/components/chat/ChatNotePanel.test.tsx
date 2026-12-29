@@ -185,7 +185,7 @@ function setup(o: SetupOptions = {}) {
     current.abortRunning = () => next.abortRunning();
     view.rerender(tree(o.noteId ?? NOTE));
   };
-  return { ...view, store, signals, queryClient, onClose, rerenderNote, switchTo };
+  return { ...view, store, stream, signals, queryClient, onClose, rerenderNote, switchTo };
 }
 
 const heading = () => screen.getByRole("heading", { level: 2 });
@@ -609,5 +609,27 @@ describe("ChatNotePanel: placement", () => {
     stubLayoutTier("overlay");
     setup({ initial: C1 });
     expect(screen.getByTestId("chat-panel")).toHaveClass("absolute", "z-20", "shadow-lg");
+  });
+});
+
+describe("ChatNotePanel: the note a question is asked beside", () => {
+  it("sends the panel's own note with the question, the other one after a switch", async () => {
+    status = { ...status, edits: true };
+    const v = setup({ initial: C1, noteId: NOTE });
+    v.queryClient.setQueryData(chatKeys.status(USER), status);
+    const ask = async (text: string) => {
+      const input = await screen.findByRole("textbox");
+      await waitFor(() => expect(input).toBeEnabled());
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    };
+    await ask("Change the dates");
+    await waitFor(() => expect(v.stream).toHaveBeenCalledTimes(1));
+    expect(v.stream.mock.calls[0]![0]).toMatchObject({ conversationId: C1, edits: true, noteId: NOTE });
+    v.rerenderNote(OTHER_NOTE, true, C1);
+    act(() => v.store.stop(C1));
+    await ask("And the title");
+    await waitFor(() => expect(v.stream).toHaveBeenCalledTimes(2));
+    expect(v.stream.mock.calls[1]![0]).toMatchObject({ noteId: OTHER_NOTE });
   });
 });

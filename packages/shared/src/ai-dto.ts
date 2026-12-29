@@ -115,6 +115,8 @@ export interface EditSuggestionDto {
 export interface ChatNoteEditsDto {
   /** Left out when the reader can't open the note now. */
   note?: { id: string; title: string; path: string; groupName: string | null; own: boolean; canEdit: boolean };
+  /** The server is changing the note right now. Read again until it is gone. */
+  applying?: true;
   automatic: boolean;
   reason?: ChatEditReason;
   leftOut: number;
