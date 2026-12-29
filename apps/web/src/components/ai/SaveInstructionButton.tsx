@@ -2,7 +2,9 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChunkLoadBeacon, LazyRouteErrorBoundary } from "@/components/ErrorBoundary";
 import { Button } from "@/components/ui/button";
+import { BookmarkCheck, BookmarkPlus } from "@/components/ui/icons-extra";
 import type { AiRequest } from "./AiSession";
+import { resultButtonClass, type ResultButtonSize } from "./ResultButtons";
 
 // Load only this way: a static import moves the dialog and the management strings into the NotePage chunk.
 const PersonalAiActionDialog = lazy(() =>
@@ -13,7 +15,7 @@ const PersonalAiActionDialog = lazy(() =>
 const savedRequests = new WeakSet<AiRequest>();
 
 /** Offered only for a typed instruction: a run started from a saved action always carries its label. */
-export function SaveInstructionButton({ request }: { request: AiRequest }) {
+export function SaveInstructionButton({ request, size = "desktop" }: { request: AiRequest; size?: ResultButtonSize }) {
   const { t } = useTranslation();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [requested, setRequested] = useState(false);
@@ -22,6 +24,9 @@ export function SaveInstructionButton({ request }: { request: AiRequest }) {
 
   if (request.kind !== "instruct" || request.label !== undefined || request.instruction === undefined) return null;
 
+  const name = saved ? t("ai.box.instructionSaved") : t("ai.box.saveInstruction");
+  const Icon = saved ? BookmarkCheck : BookmarkPlus;
+
   return (
     <>
       {/* aria-disabled, not disabled: the button stays focusable so focus can return to it when the dialog closes. */}
@@ -29,7 +34,11 @@ export function SaveInstructionButton({ request }: { request: AiRequest }) {
         ref={buttonRef}
         type="button"
         variant="ghost"
-        size="sm"
+        size="icon"
+        title={name}
+        aria-label={name}
+        // Set apart from the three that act on the suggestion.
+        className={resultButtonClass(size, "ml-1.5 aria-disabled:opacity-50")}
         aria-disabled={saved ? "true" : undefined}
         onClick={() => {
           if (saved) return;
@@ -37,7 +46,7 @@ export function SaveInstructionButton({ request }: { request: AiRequest }) {
           setOpen(true);
         }}
       >
-        {saved ? t("ai.box.instructionSaved") : t("ai.box.saveInstruction")}
+        <Icon className="h-4 w-4" />
       </Button>
       {requested && (
         <LazyRouteErrorBoundary
@@ -45,7 +54,7 @@ export function SaveInstructionButton({ request }: { request: AiRequest }) {
           chunk="saveInstructionDialog"
           frame="inline"
           crashMessageKey="errors.fallback"
-          inlineErrorClassName="px-3 py-2"
+          inlineErrorClassName="rounded-md bg-popover px-3 py-2"
         >
           <Suspense fallback={null}>
             <ChunkLoadBeacon chunk="saveInstructionDialog" />

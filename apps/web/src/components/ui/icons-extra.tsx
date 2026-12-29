@@ -456,3 +456,24 @@ export function Sliders(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+/** Adapted from lucide `bookmark-plus` (ISC). */
+export function BookmarkPlus(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="bookmark-plus" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+      <path d="M12 7v6" />
+      <path d="M15 10H9" />
+    </svg>
+  );
+}
+
+/** Adapted from lucide `bookmark-check` (ISC). */
+export function BookmarkCheck(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="bookmark-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+      <path d="m9 10 2 2 4-4" />
+    </svg>
+  );
+}
