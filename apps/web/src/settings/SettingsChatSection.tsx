@@ -33,7 +33,7 @@ function WritingChoice({
       </span>
       <Select
         variant="field"
-        className="w-32 shrink-0"
+        className="w-32 shrink-0 pointer-coarse:w-36"
         aria-labelledby={labelId}
         value={value}
         disabled={disabled}
@@ -54,8 +54,10 @@ function WritingSettings({ writing, userId }: { writing: ChatWritingDto; userId:
   const shownMode = unsaved.writeMode ?? writing.mode;
   const shownOwn = unsaved.newOwnNote ?? writing.newOwnNote;
   const shownGroup = unsaved.newGroupNote ?? writing.newGroupNote;
-  const groupAutomatic = !groupsLocked && shownGroup === "auto";
-  const caution = !groupsLocked && (shownMode === "auto" || (shownMode === "custom" && groupAutomatic));
+  const shownEditOwn = unsaved.editOwnNote ?? writing.editOwnNote;
+  const shownEditShared = unsaved.editSharedNote ?? writing.editSharedNote;
+  const othersSee = shownGroup === "auto" || shownEditShared === "auto";
+  const caution = !groupsLocked && (shownMode === "auto" || (shownMode === "custom" && othersSee));
   const hints: Record<ChatWriteMode, string> = {
     ask: t("settings.chat.writing.ask"),
     auto: t(groupsLocked ? "settings.chat.writing.autoSiteOff" : "settings.chat.writing.auto"),
@@ -114,14 +116,25 @@ function WritingSettings({ writing, userId }: { writing: ChatWritingDto; userId:
                       onChange={(newOwnNote) => save({ newOwnNote })}
                     />
                     <WritingChoice
+                      label={t("settings.chat.writing.editOwnNote")}
+                      value={shownEditOwn}
+                      onChange={(editOwnNote) => save({ editOwnNote })}
+                    />
+                    <WritingChoice
                       label={t("settings.chat.writing.groupNote")}
                       value={groupsLocked ? "ask" : shownGroup}
                       disabled={groupsLocked}
                       onChange={(newGroupNote) => save({ newGroupNote })}
                     />
+                    <WritingChoice
+                      label={t("settings.chat.writing.editSharedNote")}
+                      value={groupsLocked ? "ask" : shownEditShared}
+                      disabled={groupsLocked}
+                      onChange={(editSharedNote) => save({ editSharedNote })}
+                    />
                   </div>
                   {(groupsLocked || caution) && (
-                    <div className="pb-3 pt-2">
+                    <div className="border-t border-border pb-3 pt-2">
                       {groupsLocked ? (
                         <p className="flex items-start gap-2 text-sm text-muted-foreground">
                           <Lock className="mt-0.5 size-4 shrink-0" />

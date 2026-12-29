@@ -13,6 +13,8 @@ export interface ChatWritingChange {
   writeMode?: ChatWriteMode;
   newOwnNote?: ChatWriteChoice;
   newGroupNote?: ChatWriteChoice;
+  editOwnNote?: ChatWriteChoice;
+  editSharedNote?: ChatWriteChoice;
 }
 
 function usePreferenceMutation<V>(userId: string, toBody: (variables: V) => Record<string, unknown>, mutationKey?: MutationKey) {
@@ -60,10 +62,12 @@ export function useUpdateChatWriting(userId: string) {
   const mutationKey = ["chat-writing", userId];
   const { mutate } = usePreferenceMutation<ChatWritingChange>(
     userId,
-    ({ writeMode, newOwnNote, newGroupNote }) => ({
+    ({ writeMode, newOwnNote, newGroupNote, editOwnNote, editSharedNote }) => ({
       ...(writeMode !== undefined && { write_mode: writeMode }),
       ...(newOwnNote !== undefined && { new_own_note: newOwnNote }),
       ...(newGroupNote !== undefined && { new_group_note: newGroupNote }),
+      ...(editOwnNote !== undefined && { edit_own_note: editOwnNote }),
+      ...(editSharedNote !== undefined && { edit_shared_note: editSharedNote }),
     }),
     mutationKey,
   );
