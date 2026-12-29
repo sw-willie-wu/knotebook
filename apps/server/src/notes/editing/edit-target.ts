@@ -18,9 +18,14 @@ export function opForTarget(target: EditTarget): EditOp {
 }
 
 /** `blockIds`: the blocks to rewrite or delete, or the one to insert after (none: the start of the note). Reads only the Yjs structure, so it also runs where no editor can be mounted. */
-export function checkTarget(fragment: Y.XmlFragment, target: EditTarget): { ok: true; blockIds: string[] } | { ok: false } {
+export function checkTarget(
+  fragment: Y.XmlFragment,
+  target: EditTarget,
+  // Of this same `fragment`: whoever checks several places computes them once, since each time is a pass over the whole note.
+  known?: ReturnType<typeof topLevelFingerprints>,
+): { ok: true; blockIds: string[] } | { ok: false } {
   if (intoEmptyNote(target)) return topLevelBlocks(fragment).length === 0 || isLoneEmptyParagraph(fragment) ? { ok: true, blockIds: [] } : { ok: false };
-  const { ids, fps } = topLevelFingerprints(fragment);
+  const { ids, fps } = known ?? topLevelFingerprints(fragment);
   if (target.kind === "insert") {
     const { prevId, nextId } = target;
     const next = prevId === null ? 0 : ids.indexOf(prevId) + 1;
