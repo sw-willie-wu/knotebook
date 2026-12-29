@@ -200,6 +200,20 @@
       "stale": "原文已變更。"
     }
   },
+  "editSuggestions": {
+    "bar_one": "AI 改了 {{count}} 處",
+    "bar_other": "AI 改了 {{count}} 處",
+    "prev": "上一處",
+    "next": "下一處",
+    "applyAll": "全部套用",
+    "dropAll": "全部取消",
+    "region": "AI 建議，第 {{n}} 處，共 {{total}} 處",
+    "regenerating": "重新產生中…",
+    "stop": "停止",
+    "backToChat": "對話",
+    "partial_one": "有 {{count}} 處沒有套用成功。",
+    "partial_other": "有 {{count}} 處沒有套用成功。"
+  },
   "versions": {
     "bubble": "版本歷史",
     "title": "版本歷史",

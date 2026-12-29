@@ -98,6 +98,7 @@ import { VERSIONS_ERROR_FRAME, VersionsLazyBoundary } from "@/components/version
 import { FLOATING_PANEL_PREVIEW_MARGIN, useVersionsPanelWidth } from "@/components/versions/versions-panel-width";
 import { useFloatingPanelDismiss, useNoteHeaderHeight } from "@/components/versions/floating-panel";
 import { PHONE_EDIT_TOOLBAR_CLEARANCE_PX, SelectionAiController } from "@/components/ai/SelectionAiController";
+import { EditSuggestionsLazy } from "@/components/ai-edits/EditSuggestionsLazy";
 import { cornerStackFootprint } from "@/components/corner-stack-geometry";
 import { PHONE_FAB_FOOTPRINT_PX } from "@/components/sidebar/PhoneListFabs";
 import { MobileEditToolbar } from "@/components/editor/mobile/MobileEditToolbar";
@@ -469,6 +470,7 @@ export function NoteEditor({
 }: NoteEditorProps) {
   const { t, i18n } = useTranslation();
   const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
+  const [suggestionBarSlot, setSuggestionBarSlot] = useState<HTMLElement | null>(null);
   const columnElRef = useRef<HTMLElement | null>(null);
   columnElRef.current = columnEl;
   // While any drag runs, floating layers like ⋮⋮ must not take pointer events so the drop reaches the editor (`index.css`).
@@ -783,6 +785,7 @@ export function NoteEditor({
           {/* phone: header slot owns the notch safe area and is pinned (opaque) */}
           <div ref={headerSlotRef} data-note-header-slot="" className="max-sm:sticky max-sm:top-0 max-sm:z-30 max-sm:bg-card max-sm:pt-[env(safe-area-inset-top)]">
             {headerSlot}
+            <div ref={setSuggestionBarSlot} />
           </div>
           {showOutline && (
             <NoteOutline
@@ -855,6 +858,7 @@ export function NoteEditor({
                 >
                   {/* sole owner of the formatting toolbar controller and AI box; NoteEditorView never touches AI context */}
                   <SelectionAiController />
+                  <EditSuggestionsLazy noteId={noteId} enabled={editable && synced} barSlot={hasPreview ? null : suggestionBarSlot} scrollRoot={scrollEl} />
                   {!editable && <ViewerCommentToolbar />}
                 </NoteEditorView>
                 </FrameRunContext.Provider>
