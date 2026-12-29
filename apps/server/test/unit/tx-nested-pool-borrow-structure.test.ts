@@ -268,6 +268,7 @@ describe("transaction structure guard (#175)", () => {
       if (n > 0) counts[r] = n;
     }
     expect(counts).toEqual({
+      "ai/edits/regenerate.ts": 1, // store a suggestion made again (replaceSuggestionInTx)
       "auth/bootstrap.ts": 1,
       "notes/editing/apply.ts": 1,
       "notes/editing/revert.ts": 1,

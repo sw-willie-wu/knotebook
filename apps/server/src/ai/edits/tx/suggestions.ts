@@ -2,6 +2,7 @@ import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { aiEditSuggestions, notes } from "../../../db/schema.js";
 import type { Tx } from "../../../db/tx.js";
 import type { EditTarget, NoteSuggestions } from "../types.js";
+import { targetOf } from "../view.js";
 
 /** The person's undecided suggestions that a new one for `target` replaces: same blocks, or an insert after the same block. */
 function replacedBy(target: EditTarget) {
@@ -49,4 +50,26 @@ export async function storeSuggestionsInTx(
     }));
   });
   if (rows.length > 0) await tx.insert(aiEditSuggestions).values(rows);
+}
+
+type SuggestionRow = typeof aiEditSuggestions.$inferSelect;
+
+/**
+ * Puts a suggestion made again in the place of `seen`. "decided": it was applied or dropped, or is no longer over the same blocks,
+ * since `seen` was read; "missing": the row is gone.
+ */
+export async function replaceSuggestionInTx(
+  tx: Tx,
+  s: {
+    seen: SuggestionRow;
+    made: Pick<SuggestionRow, "kind" | "baseIds" | "baseFps" | "prevId" | "nextId" | "blocks" | "leftOut">;
+  },
+): Promise<"saved" | "decided" | "missing"> {
+  const own = and(eq(aiEditSuggestions.id, s.seen.id), eq(aiEditSuggestions.userId, s.seen.userId));
+  // Locked, so that a newer answer can't drop it between the look and the write.
+  const [now] = await tx.select().from(aiEditSuggestions).where(own).for("update");
+  if (now === undefined) return "missing";
+  if (now.state !== "pending" || JSON.stringify(targetOf(now)) !== JSON.stringify(targetOf(s.seen))) return "decided";
+  await tx.update(aiEditSuggestions).set({ ...s.made, reason: null, updatedAt: sql`now()` }).where(own);
+  return "saved";
 }
