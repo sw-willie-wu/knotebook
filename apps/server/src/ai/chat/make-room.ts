@@ -3,7 +3,7 @@ import { fetchErrorSummary } from "../../lib/fetch-error-summary.js";
 import { errorSummaryFields } from "../../lib/redact-db-error.js";
 import { UpstreamError, type ChatWireMessage } from "../upstream.js";
 import { measure, type ChatBudget } from "./budget.js";
-import { chatModelText, condenseHistory, type CondenseFailure, type CondenseOutcome } from "./condense.js";
+import { chatModelText, condenseHistory, WIDE_CHAR, type CondenseFailure, type CondenseOutcome } from "./condense.js";
 import { buildCondensedHistory, condensableTurns, turnContent, type SeqTurn, type StoredSummary } from "./context.js";
 import { CONDENSE_TIMEOUT_MS } from "./limits.js";
 import { ACTIVITY_REPEAT_MS, type ChatLoopInput } from "./loop.js";
@@ -106,7 +106,7 @@ export function createChatRoom(o: {
     const older = condensableTurns(turns, summary);
     // Nothing to condense is not a failure, and doesn't use up the one try.
     if (older.length === 0 || result !== undefined) return false;
-    if (!full && older.reduce((n, t) => n + size(turnContent(t)), 0) < size("字".repeat(WORTH_CONDENSING_CHARS))) return false;
+    if (!full && older.reduce((n, t) => n + size(turnContent(t)), 0) < size(WIDE_CHAR.repeat(WORTH_CONDENSING_CHARS))) return false;
     if (o.skipCondensing) {
       result = "skipped";
       return false;

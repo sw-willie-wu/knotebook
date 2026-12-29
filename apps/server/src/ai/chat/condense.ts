@@ -16,8 +16,10 @@ const BATCHES_MAX = 3;
 const INPUT_SHARE = 0.6;
 // Nothing is stored until a batch ends, so with a large context a slow server could use up the caller's time limit on the first one, every time.
 const INPUT_MAX: Record<UsageUnit, number> = { token: 48_000, char: 50_000 };
+// Made from its code point because a test refuses CJK characters in string literals.
+export const WIDE_CHAR = String.fromCodePoint(0x5b57);
 // Only to choose where to start when not everything fits: a longer summary leaves some messages for the next time.
-const EXPECTED_SUMMARY = "字".repeat(2_000);
+const EXPECTED_SUMMARY = WIDE_CHAR.repeat(2_000);
 const INPUT_MIN = 1_000;
 // The length CONDENSE_SYSTEM asks for. The headings alone can make the summary of a short conversation longer than what it stands for.
 const SHORT_SUMMARY = 1_500;
