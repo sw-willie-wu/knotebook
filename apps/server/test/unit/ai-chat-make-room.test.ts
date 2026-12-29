@@ -6,7 +6,7 @@ import { runChatLoop, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { condenseConversation, createChatRoom } from "../../src/ai/chat/make-room.js";
 import { chatFixedChars, createChatMeter, type ChatMeter, type LoopMessages } from "../../src/ai/chat/meter.js";
 import type { StoredUsage } from "../../src/ai/chat/stored-usage.js";
-import { carriedRatio, conversationUsage, omittedMessages, type MessageUsage } from "../../src/ai/chat/usage-view.js";
+import { carriedRatio, conversationUsage, lastCondenseFailed, omittedMessages, usageAfterCondensing, type MessageUsage } from "../../src/ai/chat/usage-view.js";
 import type { Db } from "../../src/db/index.js";
 import { loopInput, type LoopInput } from "./chat-loop-input.js";
 import { c, callReply, startFakeUpstream, textReply, writeSse, type FakeHandler } from "./chat-upstream-fake.js";
@@ -367,5 +367,37 @@ describe("the usage of a conversation", () => {
     expect(omittedMessages(all, summaryTo(2))).toEqual({ throughMessageId: "a2", count: 4 });
     expect(omittedMessages(all, summaryTo(6))).toBeUndefined();
     expect(omittedMessages(messages(usage({ omittedThroughSeq: 2 }), usage()), null)).toBeUndefined();
+  });
+});
+
+describe("condensed by hand", () => {
+  const stored: StoredUsage = { unit: "token", limit: 65_536, total: 30_000, reported: true, parts: { fixed: 4_000, memory: 9_000, question: 1_000, read: 1_000 }, modelId: "m", omittedThroughSeq: 2, condenseFailed: true, readCut: "calls" };
+
+  it("replaces the memory, keeps the other parts, the unit and the model's ratio, and drops what the answer had to say", () => {
+    const usage = usageAfterCondensing(conversation(20_000, 100), stored, summaryTo(2));
+    expect(usage.parts).toMatchObject({ fixed: 4_000, question: 1_000, read: 1_000 });
+    expect(usage.parts.memory).toBeGreaterThan(30);
+    expect(usage.parts.memory).toBeLessThan(500);
+    expect(usage.total).toBe(Math.round((6_000 + usage.parts.memory) * 2));
+    expect(usage).toMatchObject({ unit: "token", limit: 65_536, modelId: "m", reported: false, summary: true });
+    for (const key of ["omittedThroughSeq", "condenseFailed", "readCut"]) expect(usage).not.toHaveProperty(key);
+  });
+
+  it.each([
+    ["char", 60_000, 60_000],
+    ["token", 65_536, 30_000],
+  ] as const)("counts no more of the conversation than fits: %s", (unit, limit, total) => {
+    const usage = usageAfterCondensing(conversation(100, 20_000, 20_000, 20_000, 100), { ...stored, unit, limit, total }, summaryTo(2));
+    expect(usage.total).toBeLessThanOrEqual(limit);
+    expect(usage.total).toBeGreaterThan(limit / 2);
+  });
+
+  it("a failure counts until condensing is done by hand after that answer", () => {
+    const messages: MessageUsage[] = [{ seq: 1, role: "user", text: "q", usage: null }, { seq: 2, role: "assistant", text: "a", usage: stored }];
+    const at = (atSeq: number, usage: StoredUsage | null) => ({ fromSeq: 1, throughSeq: 1, text: "Asked\nFound", atSeq, usage });
+    expect(lastCondenseFailed(messages, null)).toBe(true);
+    expect(lastCondenseFailed(messages, at(2, null))).toBe(true);
+    expect(lastCondenseFailed(messages, at(1, stored))).toBe(true);
+    expect(lastCondenseFailed(messages, at(2, stored))).toBe(false);
   });
 });
