@@ -120,6 +120,12 @@
       "delete": "Delete",
       "chat": "Chat"
     },
+    "export": {
+      "label": "Export",
+      "markdown": "Markdown (plain text)",
+      "markdownZip": "Markdown (with attachments)",
+      "failed": "Couldn't export this note."
+    },
     "favorite": {
       "label": "Favorite",
       "added": "Added to favorites",
@@ -519,6 +525,7 @@
     "chat_saved_not_started": "Saved in your personal space's library, but a new conversation couldn't be started.",
     "limit_relation": "The idle limit for a step can't be longer than the time per question.",
     "limit_relation_chat_rate": "The AI chat rate limit can't be lower than the steps per question. The two are in different sections: save the rate limit first when raising both, and the steps first when lowering both.",
+    "export_too_large": "This note's attachments are too large to export in one archive.",
     "fallback": "An unexpected error occurred."
   },
   "split": {

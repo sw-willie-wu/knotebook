@@ -91,7 +91,7 @@ export interface DocPost {
   guard: MergeGuard;
 }
 
-export type ReadDocOp = { kind: "read"; state: Uint8Array; section?: string; wantShown: boolean; fields: KnowledgeFieldView };
+export type ReadDocOp = { kind: "read"; state: Uint8Array; section?: string; wantShown: boolean; fields?: KnowledgeFieldView };
 /** `locate`: block ids (at any depth) whose top-level block the result reports in `located`. */
 export type OutlineDocOp = { kind: "outline"; state: Uint8Array; locate?: string[] };
 export type ExportFileDocOp = { kind: "exportFile"; state: Uint8Array; key: Uint8Array; salt: Uint8Array; forceUnmergeable?: boolean; fields: KnowledgeFieldView };
@@ -342,7 +342,7 @@ export async function editOnFork(
 async function readOp(runtime: EditingRuntime, op: ReadDocOp, ask: AskFn): Promise<ReadDocResult> {
   const doc = decodeState(op.state);
   const titles = await titlesFor(doc, ask);
-  const handleOf = await storedMemberHandles(ask, knowledgeInfoById(doc.getXmlFragment(YDOC_FRAGMENT)), op.fields);
+  const handleOf = op.fields ? await storedMemberHandles(ask, knowledgeInfoById(doc.getXmlFragment(YDOC_FRAGMENT)), op.fields) : new Map<string, string>();
   let shown: ShownLinks | undefined;
   const result = await readNoteContentFromDoc(runtime, doc, op.section, titles, op.wantShown ? s => (shown = s) : undefined, op.fields, handleOf);
   return shown ? { result, shown } : { result };

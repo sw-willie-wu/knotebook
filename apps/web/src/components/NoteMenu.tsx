@@ -1,4 +1,4 @@
-import { lazy, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -53,6 +53,8 @@ import { usePresentEntry } from "@/present/usePresentEntry";
 import { tourTarget } from "@/lib/tour-targets";
 
 const GroupTransferDialog = lazy(() => import("@/components/share/GroupTransferDialog").then((m) => ({ default: m.GroupTransferDialog })));
+const loadExportMenuItems = () => import("@/components/NoteExportMenuItems");
+const NoteExportMenuItems = lazy(() => loadExportMenuItems().then((m) => ({ default: m.NoteExportMenuItems })));
 
 export interface NoteMenuProps {
   note: NoteDto;
@@ -257,10 +259,12 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
   const [groupExpanded, setGroupExpanded] = useState<GroupTransferKind | null>(null);
   const [paths, setPaths] = useState<DestPaths>(EMPTY_DEST_PATHS);
   const [widthExpanded, setWidthExpanded] = useState(false);
+  const [exportExpanded, setExportExpanded] = useState(false);
   const resetMenu = () => {
     setGroupExpanded(null);
     setPaths(EMPTY_DEST_PATHS);
     setWidthExpanded(false);
+    setExportExpanded(false);
   };
   // Programmatic close does not call `onOpenChange(false)`, so reset here.
   const closeAndReset = () => {
@@ -364,6 +368,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
         phoneSheet
         open={menuOpen}
         onOpenChange={(open) => {
+          if (open) void loadExportMenuItems();
           setMenuOpen(open);
           resetMenu();
         }}
@@ -404,6 +409,9 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
             if (widthExpanded) {
               event.preventDefault();
               setWidthExpanded(false);
+            } else if (exportExpanded) {
+              event.preventDefault();
+              setExportExpanded(false);
             } else if (groupExpanded !== null) {
               event.preventDefault();
               setGroupExpanded(null);
@@ -540,6 +548,19 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
                 }}
               />
             )}
+            <Suspense fallback={null}>
+              <NoteExportMenuItems
+                noteId={note.id}
+                noteTitle={note.title}
+                expanded={exportExpanded}
+                onExpandedChange={(open) => {
+                  setExportExpanded(open);
+                  if (open) setWidthExpanded(false);
+                }}
+                onCloseMenu={closeAndReset}
+                onModeChange={closeAndReset}
+              />
+            </Suspense>
             {/* Keep `preventDefault` (focus-trap rule above); no test guards this line. */}
             <DropdownMenuItem
               onSelect={(event) => {

@@ -120,6 +120,12 @@
       "delete": "刪除",
       "chat": "對話"
     },
+    "export": {
+      "label": "匯出",
+      "markdown": "Markdown（純文字）",
+      "markdownZip": "Markdown（含附件）",
+      "failed": "無法匯出這篇筆記。"
+    },
     "favorite": {
       "label": "最愛",
       "added": "已加入最愛",
@@ -519,6 +525,7 @@
     "chat_saved_not_started": "已存進你個人的空間資料庫，但無法開始新對話。",
     "limit_relation": "每步閒置時限不能比每題總時間長。",
     "limit_relation_chat_rate": "「AI 對話」速率限制不能低於「每題步數」。這兩項在不同區塊：一起調高時先存速率限制，一起調低時先存每題步數。",
+    "export_too_large": "這篇筆記的附件太大，無法一次打包匯出。",
     "fallback": "發生未預期的錯誤。"
   },
   "split": {

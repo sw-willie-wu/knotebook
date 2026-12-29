@@ -73,6 +73,7 @@ import { StorageQuotaExceeded } from "../storage/tx/quota.js";
 import { precheckDetail, quotaErrorDetail } from "../storage/usage.js";
 import type { CopyReferencesInput } from "../references/copy-to-space.js";
 import { noteContentRoutes } from "./note-content.js";
+import { noteExportRoutes } from "./note-export.js";
 import { noteSharingRoutes } from "./note-sharing.js";
 
 
@@ -337,6 +338,7 @@ export function notesRoutes(deps: NotesRouteDeps) {
     });
 
     await noteContentRoutes(deps)(app);
+    await noteExportRoutes(deps)(app);
 
     // ⚠ A closure over deps.db: must not be called inside a transaction (at ~10 concurrent requests the pool deadlocks permanently). A group note has no owner → null.
     async function ownerHandleOf(ownerId: string | null): Promise<string | null> {
