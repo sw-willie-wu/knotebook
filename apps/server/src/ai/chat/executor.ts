@@ -15,6 +15,7 @@ import { searchNotes } from "../../mcp/tools/search-notes.js";
 import type { NotesWithin } from "../../notes/search-sql.js";
 import { filePartRead, type FileRead } from "./file-reads.js";
 import type { ChatToolBudget, ChatToolExecutor, ChatToolOutcome } from "./loop.js";
+import type { ReadFingerprints } from "./read-fingerprints.js";
 import { readConversationFile } from "./read-conversation-file.js";
 import { failedReasonFor, normalizePartArgs, normalizeSectionArgs, runReadFileParts, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
 import { chatToolNames, inScope, listedKinds, misplacedFile, type ChatScope } from "./scope.js";
@@ -50,9 +51,10 @@ const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, rea
 /**
  * `conversationId` must be a conversation of `ctx.userId`, checked by the caller: reading a file of its references doesn't compare user_id.
  * `scope` null means all notes; required, so a caller can't leave the limit out by accident.
+ * `readFingerprints`: filled with the sections read to their end; the results never hold them.
  * `itemIds`: the library files of the conversation's references, limited or not; lower-case.
  */
-export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null; itemIds: ReadonlySet<string> }
+export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null; itemIds: ReadonlySet<string>; readFingerprints?: ReadFingerprints }
 
 const failed = (reason: ChatFailedReason): ChatToolDisplay => ({ kind: "failed", reason });
 const refused = (code: ChatFailedReason, message: string): ChatToolOutcome => ({ kind: "refused", content: refusalContent(code, message), display: failed(code) });
@@ -84,7 +86,7 @@ export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
       try {
         // Enforces the limit whatever the model was told; search and list pass here and get the ids to stay within from withinOf. Before any tool function, so a refusal costs no read.
         if (o.scope !== null && !(await inScope(o.ctx.db, tool, parsed.data as Args, o.scope))) return refused("out_of_scope", outOfScopeMessage(listedKinds(o.scope, o.hasExtractor)));
-        if (tool === "read_note_section") return await readSectionsCall(o.ctx, parsed.data as ReadSectionsArgs, budget, o.limits.listChars, ignored, signal, () => (sectionReads += 1));
+        if (tool === "read_note_section") return await readSectionsCall(o, parsed.data as ReadSectionsArgs, budget, ignored, signal, () => (sectionReads += 1));
         if (file.partIds !== undefined) return await readFilePartsCall(o, file.args, file.partIds, budget, ignored, signal, () => (sectionReads += 1));
         return await onePageCall(o, tool, fillLimit(tool, file.args, o.limits), budget, ignored, signal);
       } catch (err) {
@@ -157,13 +159,18 @@ async function readFilePartsCall(o: ChatExecutorOpts, args: Args, partIds: reado
   return { kind: "ok", content: out.content, display, ...fileOutcome(args, out.read, 0), calls: out.calls };
 }
 
-async function readSectionsCall(ctx: McpToolCtx, args: ReadSectionsArgs, budget: ChatToolBudget, listChars: number, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
+async function readSectionsCall({ ctx, limits, readFingerprints }: ChatExecutorOpts, args: ReadSectionsArgs, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
+  const fingerprints = new Map<string, string>();
   const out = await runReadSections(args, a => {
     onRead();
-    return readNoteSection(a, ctx);
-  }, budget, listChars, ignored, signal);
+    return readNoteSection(a, ctx, fp => fingerprints.set(a.section_id, fp));
+  }, budget, limits.listChars, ignored, signal);
   if (out.kind === "budget_exhausted") return out;
   if (out.kind === "refused") return { kind: "refused", content: out.content, display: failed(out.reason), calls: out.calls };
+  for (const { section, nextOffset } of out.read) {
+    const fingerprint = fingerprints.get(section.id);
+    if (fingerprint !== undefined) readFingerprints?.addPage(args.note_id, section.id, { offset: args.offset ?? 0, nextOffset, fingerprint });
+  }
   throwIfStopped(signal);
   const title = await titleOf(ctx, args.note_id);
   const display: ChatToolDisplay = new Set(args.section_ids).size === 1 ? { kind: "section", noteId: args.note_id, title } : { kind: "sections", noteId: args.note_id, title, count: out.count };

@@ -1,6 +1,6 @@
 import { escapeLinkText, extractRefUuid, parseSiteNoteHref, resolveFromList, wikilinkHref, type SiteNotePath } from "@knotebook/shared";
 import type { Db } from "../../../db/index.js";
-import { visibleNoteTargets } from "../../../notes/editing/candidates.js";
+import { visibleNoteTargets, type VisibleNoteTarget } from "../../../notes/editing/candidates.js";
 
 type Range = readonly [start: number, end: number];
 /** `text` null: the address itself is what shows. */
@@ -77,10 +77,22 @@ function bareStartAllowed(text: string, i: number, absolute: boolean): boolean {
   return UNSPACED_RE.test(before) && (absolute || !/\S*$/.exec(text.slice(Math.max(0, i - 300), i))![0].includes("://"));
 }
 
+export const mayLinkNotes = (text: string): boolean => /\/(?:notes|n|g)\//.test(text);
+
 function findNoteLinks(text: string, siteOrigin: string): NoteLink[] {
-  if (!/\/(?:notes|n|g)\//.test(text)) return [];
+  if (!mayLinkNotes(text)) return [];
   const code = codeRanges(text);
-  const inCode = (i: number): boolean => code.some(([from, to]) => i >= from && i < to);
+  // The ranges are in order and don't overlap; a whole note can have thousands of them, and as many links.
+  const inCode = (i: number): boolean => {
+    let lo = 0;
+    let hi = code.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (code[mid]![1] <= i) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < code.length && code[lo]![0] <= i;
+  };
   const out: NoteLink[] = [];
   const bareRe = barePathRe(siteOrigin);
   const bare = (from: number, to: number): void => {
@@ -215,6 +227,10 @@ export async function withCheckedNoteLinks(db: Db, userId: string, text: string,
   const ids = links.map(l => (l.path.kind === "ref" ? (extractRefUuid(l.path.ref) ?? "") : null));
   // A `/n/` or `/g/` address has no id to ask for.
   const targets = await visibleNoteTargets(db, userId, ids.includes(null) ? undefined : [...new Set(ids as string[])]);
+  return withTargets(text, links, targets, use);
+}
+
+function withTargets(text: string, links: readonly NoteLink[], targets: readonly VisibleNoteTarget[], use: NoteLinksFor): string {
   return replaceLinks(text, links, link => {
     const target = resolveFromList(link.path, targets);
     const source = text.slice(link.start, link.end);
@@ -228,4 +244,31 @@ export async function withCheckedNoteLinks(db: Db, userId: string, text: string,
     // An unescaped bar would end the table cell.
     return `[${(/^[ \t]*\|/.test(lineOf(text, link.start)) ? title.replaceAll("|", "\\|") : title) || href}](${href})`;
   });
+}
+
+/** The notes a text links to, apart from those whose address itself is what shows. */
+export interface ExistingNoteLinks { linked: Set<string>; bare: Set<string> }
+
+function targetKey(path: SiteNotePath): string {
+  if (path.kind === "ref") return extractRefUuid(path.ref) ?? path.ref;
+  return `${path.kind}/${path.kind === "n" ? path.handle : path.groupId}/${path.slug}`;
+}
+
+/** `ids`: notes linked from parts that `text` shows in another form. */
+export function existingNoteLinks(text: string, siteOrigin: string, ids: readonly string[]): ExistingNoteLinks {
+  const out: ExistingNoteLinks = { linked: new Set(ids.map(id => id.toLowerCase())), bare: new Set() };
+  for (const link of findNoteLinks(text, siteOrigin)) out[link.text === null ? "bare" : "linked"].add(targetKey(link.path));
+  return out;
+}
+
+/**
+ * The same as `withCheckedNoteLinks` for a text that changes a note: only links that `isNew` accepts are looked at, and those to a note that the note already linked to stay as written, since someone else may have put them there.
+ * A bare address stays only where the note showed a bare one too; otherwise it would be a way around the rule for a group's notes. `targets`: all notes the person can read now.
+ */
+export function withCheckedNewNoteLinks(text: string, siteOrigin: string, o: { targets: readonly VisibleNoteTarget[]; groupId: string | null; existing: ExistingNoteLinks; isNew(start: number, end: number): boolean }): string {
+  const links = findNoteLinks(text, siteOrigin).filter(({ start, end, text: shown, path }) => {
+    const key = targetKey(path);
+    return o.isNew(start, end) && !o.existing.bare.has(key) && !(shown !== null && o.existing.linked.has(key));
+  });
+  return links.length === 0 ? text : withTargets(text, links, o.targets, { groupId: o.groupId });
 }

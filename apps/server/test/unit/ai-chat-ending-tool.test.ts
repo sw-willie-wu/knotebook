@@ -58,7 +58,7 @@ describe("a tool whose accepted call ends the question", () => {
     expect(r.requests).toHaveLength(1);
     expect(offered(r.requests[0]!)).toEqual(["list_notes", "create_note"]);
     expect(last(r.requests[0]!)).toEqual({ role: "user", content: "question" });
-    expect(r.prepare).toHaveBeenCalledExactlyOnceWith(args("Plan"), expect.any(AbortSignal));
+    expect(r.prepare).toHaveBeenCalledExactlyOnceWith(args("Plan"), expect.any(AbortSignal), LIMITS.toolResultChars);
     expect(r.result).toMatchObject({ status: "complete", answer: "Covers May.", steps: 1, ending: proposed("Plan") });
     expect(r.result.code).toBeUndefined();
     expect(r.toolEvents).toEqual([]);
@@ -163,6 +163,42 @@ describe("a refused note", () => {
     const boom = new Error("boom");
     const { result } = await ask(() => note("Plan"), {}, noteTool(async () => Promise.reject(boom)));
     expect(result).toMatchObject({ status: "error", code: "internal", answer: "", internalError: boom });
+  });
+});
+
+describe("the characters a refusal sends back", () => {
+  it("are taken from what is left for reads and for the next refusal, never below zero", async () => {
+    const big = refusalContent("edits_refused", "x".repeat(6_000));
+    const tool = noteTool(async () => ({ kind: "refused", content: big }));
+    const r = await ask((_b, n) => (n === 1 ? note("a", "k1") : n === 2 ? both(["list_notes", {}], ["create_note", args("b")]) : n === 3 ? note("c", "k3") : textReply("ok")), {}, tool);
+    expect(tool.prepare.mock.calls.map(c => c[2])).toEqual([10_000, 10_000 - big.length - 11, 0]);
+    expect(r.run.mock.calls.map(c => (c as unknown[])[2])).toEqual([{ chars: 10_000 - big.length, calls: 24 }]);
+    expect(r.result.toolChars).toBe(3 * big.length + 11);
+  });
+});
+
+describe("two such tools", () => {
+  const notes = [{ noteId: "n1", edits: [], leftOut: 0 }];
+  const editTool = (prepare: ChatEndingTool["prepare"]) => ({ def: { name: "edit_notes", description: "e", parameters: { type: "object", properties: {} } }, prepare: vi.fn(prepare) });
+  const accepts = () => editTool(async () => ({ kind: "ok", ending: { kind: "edits", notes } }));
+
+  it("both are offered, also in the last step, and the first accepted call is the one that counts", async () => {
+    for (const order of [["create_note", "edit_notes"], ["edit_notes", "create_note"]] as const) {
+      const note1 = noteTool();
+      const edit = accepts();
+      const r = await ask(() => both([order[0], args("Plan")], [order[1], args("Plan")]), { endingTools: [note1, edit], limits: { ...LIMITS, maxSteps: 1 } });
+      expect(offered(r.requests[0]!)).toEqual(["create_note", "edit_notes"]);
+      expect(r.result.ending).toEqual(order[0] === "create_note" ? proposed("Plan") : { kind: "edits", notes });
+      expect(note1.prepare.mock.calls.length + edit.prepare.mock.calls.length).toBe(1);
+    }
+  });
+
+  it("changes refused for the third time in the last step end step_limit with that step's text", async () => {
+    const edit = editTool(async () => ({ kind: "refused", content: REFUSED }));
+    const r = await ask((_b, n) => [c({ content: `Try ${n}.` }), ...callReply("edit_notes", {}, `k${n}`)], { endingTools: [edit], limits: { ...LIMITS, maxSteps: 3 } });
+    expect(edit.prepare).toHaveBeenCalledTimes(3);
+    expect(r.result).toMatchObject({ status: "stopped", code: "step_limit", answer: "Try 3.", steps: 3 });
+    expect(r.result.ending).toBeUndefined();
   });
 });
 

@@ -9,9 +9,12 @@ export const OFFSET_NEEDS_ONE_ID_MESSAGE = "`offset` can only be given with exac
 export const BOTH_SECTION_FORMS_MESSAGE = "Give `section_ids` or `section_id`, not both.";
 export interface ReadSectionsArgs { note_id: string; section_ids: string[]; offset?: number }
 export type SectionReader = (args: { note_id: string; section_id: string; offset?: number }) => Promise<CallToolResult>;
+/** One page as MCP `read_note_section` gives it. */
+export type SectionStructured = { section: { id: string; level: number; chars: number; markdown: string; fingerprint?: string }; truncated: boolean; nextOffset: number | null; lastEdited: unknown };
 /** `error`: the first read's own, when nothing was read because of it. */
 type PartsRefused = { kind: "refused"; content: string; reason: ChatFailedReason; calls: number; error?: CallToolResult };
-export type ReadSectionsOutcome = { kind: "ok"; content: string; count: number; calls: number } | PartsRefused | { kind: "budget_exhausted" };
+/** `read`: the pages whose text was sent, in order. */
+export type ReadSectionsOutcome = { kind: "ok"; content: string; count: number; read: SectionStructured[]; calls: number } | PartsRefused | { kind: "budget_exhausted" };
 /** `read`: the results whose text was sent, in order. */
 export type ReadFilePartsOutcome = { kind: "ok"; content: string; read: AttachmentStructured[]; calls: number } | PartsRefused | { kind: "budget_exhausted" };
 
@@ -56,7 +59,6 @@ export function toolErrorContent(e: ToolErrorFields): string {
 const MORE_RESERVE = [NOT_SENT_BUDGET, TRUNCATED_BUDGET].join(" ");
 const CODE_RESERVE = "too_many_requests";
 
-type SectionStructured = Parameters<typeof toSectionEntry>[0] & { lastEdited: unknown };
 type NotFoundPart = { id: string; code: "section_not_found" };
 
 /** `build` gets the results whose text is in `parts`, so it can take what stands once per call from them. */
@@ -94,7 +96,7 @@ export async function runReadSections(
   );
   if (out.kind === "budget_exhausted") return out;
   return out.kind === "ok"
-    ? { kind: "ok", content: out.content, count: out.read.length, calls: out.calls }
+    ? { kind: "ok", content: out.content, count: out.read.length, read: out.read, calls: out.calls }
     : { kind: "refused", content: out.content, reason: out.reason, calls: out.calls };
 }
 

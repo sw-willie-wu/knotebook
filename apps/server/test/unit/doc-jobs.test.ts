@@ -116,7 +116,7 @@ describe("worker answers match the same-thread answers (every round-trip corpus 
     if (outline === DOC_TOO_COMPLEX) throw new Error("too complex");
     const sectionId = outline.outline[1]!.sectionId;
     const plan: DocOpOf<"editPlan"> = {
-      kind: "editPlan", state, owner: "u", candidates: [], siteOrigin: "http://localhost", budgetMs: 60_000, fields: DEFAULT_KNOWLEDGE_FIELD_VIEW,
+      kind: "editPlan", state, owner: "u", groupId: null, candidates: [], siteOrigin: "http://localhost", budgetMs: 60_000, fields: DEFAULT_KNOWLEDGE_FIELD_VIEW,
       edits: [{ sectionId, action: "replace_text", find: "text", markdown: "new" }, { sectionId, action: "add", markdown: "c\n\n![](https://example.com/b.png)" }],
     };
     const noIds = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === "id" ? undefined : v))) as unknown;

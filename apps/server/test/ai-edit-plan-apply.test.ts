@@ -128,7 +128,7 @@ async function open(blocks: readonly Blk[] | null) {
   const sectionId = async (heading: string) => outlineOf((await doc()).getXmlFragment(YDOC_FRAGMENT)).outline.find(s => s.heading === heading)!.sectionId;
   const plan = async (edits: NoteEditRequest[]) => {
     const r = await testEditingRuntime.runDoc(userId, {
-      kind: "editPlan", state: Y.encodeStateAsUpdate(await doc()), owner: userId, edits, candidates: [], siteOrigin: "http://localhost", budgetMs: 60_000, fields,
+      kind: "editPlan", state: Y.encodeStateAsUpdate(await doc()), owner: userId, edits, groupId: null, candidates: [], siteOrigin: "http://localhost", budgetMs: 60_000, fields,
     });
     if (r === "too_complex") throw new Error("too complex");
     return r;

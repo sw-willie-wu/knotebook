@@ -8,7 +8,8 @@ export interface MemberGroup { id: string; name: string; canCreate: boolean }
 export interface ResolvedPlace { place: AskedPlace; groupId: string | null }
 
 const MIN_NAME_CHARS = 2;
-const ASKED_NAME_MAX = 1_000;
+/** Longer names are never looked for: normalizing takes quadratic time on a long run of combining marks. */
+export const NAME_CHARS_MAX = 1_000;
 // ー is listed by itself because its Script is Common.
 const UNSPACED = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]`;
 // Combining marks, joiners and the soft hyphen stand inside a word: Indic vowel signs are marks, and pasted text has soft hyphens.
@@ -21,27 +22,29 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const PLAIN_WORDS = new Set("all any as at be by do for go he here in is it me my new no note notes now of on one or our so that them these this those to up us we you 筆記 笔记 ノート".split(" "));
 
 const asWritten = (s: string): string => s.normalize("NFKC").trim().replace(/\s+/g, " ");
-const normalized = (s: string): string => asWritten(s).toLowerCase();
+export const normalized = (s: string): string => asWritten(s).toLowerCase();
 
-function occurrences(text: string, part: string): number[] {
+// Graphemes, not code points: one emoji can be several code points.
+export const graphemeCount = (s: string): number => [...graphemes.segment(s)].length;
+
+export function occurrences(text: string, part: string): number[] {
   const at: number[] = [];
   for (let i = text.indexOf(part); i !== -1; i = text.indexOf(part, i + 1)) at.push(i);
   return at;
 }
 
-/** Whether the question contains the name, and not only inside a longer word or inside the longer name of another group. `memberNames`: the names of all the person's groups; this one may be among them. */
-export function questionNamesGroup(question: string, groupName: string, memberNames: readonly string[]): boolean {
-  const name = normalized(groupName);
-  // Graphemes, not code points: one emoji can be several code points.
-  if ([...graphemes.segment(name)].length < MIN_NAME_CHARS) return false;
+/** Whether the question contains the name, and not only inside a longer word or inside a longer one of `otherNames`: the names of everything of its kind the person can see, this one too if need be. */
+export function questionNames(question: string, ownName: string, otherNames: readonly string[]): boolean {
+  const name = normalized(ownName);
+  if (graphemeCount(name) < MIN_NAME_CHARS) return false;
   const written = asWritten(question);
   const text = written.toLowerCase();
-  const nameAsWritten = asWritten(groupName);
+  const nameAsWritten = asWritten(ownName);
   const plainWord = PLAIN_WORDS.has(name);
   if (plainWord && nameAsWritten === name) return false;
   const startsInWord = STARTS_IN_WORD.test(name);
   const endsInWord = ENDS_IN_WORD.test(name);
-  const longerNames = memberNames.map(normalized).filter(n => n !== name).flatMap(longer => occurrences(longer, name).map(offset => ({ longer, offset })));
+  const longerNames = otherNames.map(normalized).filter(n => n !== name).flatMap(longer => occurrences(longer, name).map(offset => ({ longer, offset })));
   return occurrences(text, name).some(at => {
     const end = at + name.length;
     // Lower-casing can change the length, and then the places don't match.
@@ -56,12 +59,11 @@ export function questionNamesGroup(question: string, groupName: string, memberNa
 /** `asked` is the group the model gave, null when it gave none. `question` must be only what the person typed: the message sent to the model also holds titles of references, and those must not count as naming a group. */
 export function resolveAskedPlace(memberOf: readonly MemberGroup[], asked: string | null, question: string): ResolvedPlace {
   if (asked === null) return { place: { kind: "own" }, groupId: null };
-  // Normalizing takes quadratic time on a long run of combining marks, and the model can send megabytes.
-  const wanted = asked.length > ASKED_NAME_MAX ? null : normalized(asked);
+  const wanted = asked.length > NAME_CHARS_MAX ? null : normalized(asked);
   const [group, another] = memberOf.filter(g => normalized(g.name) === wanted);
   if (group === undefined || another !== undefined) return { place: { kind: "unknown" }, groupId: null };
   return {
-    place: { kind: "group", canCreate: group.canCreate, named: questionNamesGroup(question, group.name, memberOf.map(g => g.name)) },
+    place: { kind: "group", canCreate: group.canCreate, named: questionNames(question, group.name, memberOf.map(g => g.name)) },
     groupId: group.canCreate ? group.id : null,
   };
 }

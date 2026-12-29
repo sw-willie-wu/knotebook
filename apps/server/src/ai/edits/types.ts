@@ -12,3 +12,6 @@ export type EditTarget =
   | { kind: "insert"; prevId: string | null; nextId: string | null };
 
 export interface PlannedEdit { target: EditTarget; blocks: AnyPartialBlock[]; leftOut: number }
+
+/** What an answer changes in one note. `leftOut` also counts outside media whose place isn't in `edits` because nothing else was left of it. */
+export interface PlannedNoteEdits { noteId: string; edits: PlannedEdit[]; leftOut: number }

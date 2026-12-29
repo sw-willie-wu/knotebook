@@ -429,7 +429,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           });
 
           const plan =
-            result.ending === undefined || mode === undefined
+            result.ending?.kind !== "note" || mode === undefined
               ? null
               : await planChatNote(
                   { db: deps.db, limiter: deps.limiters.chatAutoNote, log: request.log },

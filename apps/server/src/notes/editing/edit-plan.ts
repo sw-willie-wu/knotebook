@@ -6,6 +6,7 @@ import {
   codeForLoadingDiagrams,
   diagramSources,
   dropOutsideMedia,
+  extractLinkTargets,
   frameSources,
   framesToCode,
   knowledgeMemberIdsIn,
@@ -14,6 +15,7 @@ import {
   type KnowledgeFieldView,
   type KnowledgeProblem,
 } from "@knotebook/shared";
+import { existingNoteLinks, mayLinkNotes, withCheckedNewNoteLinks, type ExistingNoteLinks } from "../../ai/chat/notes/links.js";
 import type { AnyPartialBlock, EditTarget, PlannedEdit } from "../../ai/edits/types.js";
 import type { TransferSegment } from "../../db/schema.js";
 import { listFamily } from "../../transfer/align.js";
@@ -68,6 +70,9 @@ export type EditPlanDocOp = {
   state: Uint8Array;
   owner: string;
   edits: NoteEditRequest[];
+  /** The note's own group. A bare address in new text gets no title when its note is outside it. */
+  groupId: string | null;
+  /** All notes `owner` can read now: new links to any other note are taken out. */
   candidates: readonly VisibleNoteTarget[];
   siteOrigin: string;
   budgetMs: number;
@@ -389,15 +394,45 @@ function withoutLooseLineBreaks(lines: readonly string[], touched: Set<number>, 
   return out;
 }
 
+type CheckLinks = (before: readonly string[], text: string, added: ReadonlyArray<readonly [from: number, to: number]>) => string;
+
+/** The lines at the end of `lines` that decide whether what follows is code. */
+function openContext(lines: readonly string[]): string[] {
+  for (let i = 0; i < lines.length; i++) {
+    if (!FENCE.test(lines[i]!)) continue;
+    const end = containerEnd(lines, i);
+    if (end === -1) return [lines[i]!];
+    i = end;
+  }
+  let from = lines.length;
+  while (from > 0 && !isBlank(lines[from - 1]!)) from--;
+  return lines.slice(from);
+}
+
+function linkChecker(op: EditPlanDocOp, note: NoteText, doc: Y.Doc): CheckLinks {
+  let existing: ExistingNoteLinks | undefined;
+  return (before, text, added) => {
+    if (!mayLinkNotes(text)) return text;
+    existing ??= existingNoteLinks(note.text, op.siteOrigin, extractLinkTargets(doc));
+    const context = openContext(before).map(l => `${l}\n`).join("");
+    const at = context.length;
+    const isNew = (start: number, end: number) => start >= at && added.some(([from, to]) => start <= at + to && end >= at + from);
+    return withCheckedNewNoteLinks(context + text, op.siteOrigin, { targets: op.candidates, groupId: op.groupId, existing, isNew }).slice(at);
+  };
+}
+
 /** Diffs only the lines the cuts touch: over the whole note, a line outside them could be paired with an equal one elsewhere and count as changed. */
-async function applyCuts(note: NoteText, lineKinds: readonly number[], cuts: readonly Cut[]): Promise<{ lines: string[]; diff: LineDiff }> {
+async function applyCuts(note: NoteText, lineKinds: readonly number[], cuts: readonly Cut[], checkLinks: CheckLinks): Promise<{ lines: string[]; diff: LineDiff }> {
   const key = randomBytes(32);
   const salt = newSalt();
   const out: string[] = [];
   const touched = new Set<number>();
   const pair = new Int32Array(note.lines.length).fill(-1);
   const diff: LineDiff = { pair, overflow: false, anchored: 0, degradedLines: 0, maxDepthSeen: 0, checkpoints: 0, work: 0 };
-  if (note.lines.length === 0) return { lines: cuts.map(c => c.text).join("").split("\n"), diff };
+  if (note.lines.length === 0) {
+    const text = cuts.map(c => c.text).join("");
+    return { lines: checkLinks([], text, [[0, text.length]]).split("\n"), diff };
+  }
   let line = 0;
   const copyUntil = (end: number) => {
     for (; line < end; line++) {
@@ -410,16 +445,25 @@ async function applyCuts(note: NoteText, lineKinds: readonly number[], cuts: rea
     let last = first;
     let at = note.startOf(first);
     let text = "";
+    const added: Array<[number, number]> = [];
     for (; i < cuts.length && note.lineAt(cuts[i]!.from) <= last; i++) {
       const c = cuts[i]!;
-      text += note.text.slice(at, c.from) + c.text;
+      text += note.text.slice(at, c.from);
+      added.push([text.length, text.length + c.text.length]);
+      text += c.text;
       at = c.to;
       last = Math.max(last, note.lineAt(c.to));
     }
     copyUntil(first);
     const end = last + 1;
     text += note.text.slice(at, note.endOf(last));
-    const changed = text.split("\n").filter(l => l !== NO_LINE);
+    const checked = checkLinks(out, text, added);
+    // Text that was only such links would otherwise delete what it was to replace.
+    if (checked !== text && isBlank(checked)) {
+      copyUntil(end);
+      continue;
+    }
+    const changed = checked.split("\n").filter(l => l !== NO_LINE);
     const old = note.lines.slice(first, end);
     if (changed.length > 0) {
       const h = baseHashes(key, salt, { body: "", title: "", tags: [], lines: old, kinds: lineKinds.slice(first, end) });
@@ -565,7 +609,8 @@ async function placesOf(
 }
 
 export async function editPlanOp(runtime: EditingRuntime, op: EditPlanDocOp, ask: AskFn): Promise<EditPlanResult> {
-  const current = decodeState(op.state).getXmlFragment(YDOC_FRAGMENT);
+  const doc = decodeState(op.state);
+  const current = doc.getXmlFragment(YDOC_FRAGMENT);
   const cur = topLevelSnapshot(current);
   const { outline } = outlineOf(current);
   const knowledge = knowledgeInfoById(current);
@@ -603,7 +648,7 @@ export async function editPlanOp(runtime: EditingRuntime, op: EditPlanDocOp, ask
   }
   if (problems.length > 0) return { ok: false, code: "refused", problems: problems.sort((a, b) => a.index! - b.index!) };
 
-  const { lines, diff } = await applyCuts(note, ex.lineKinds, cuts);
+  const { lines, diff } = await applyCuts(note, ex.lineKinds, cuts, linkChecker(op, note, doc));
   if (lines.every(isBlank)) {
     const edits = deletionsOf(ex.segments, diff.pair);
     return { ok: true, edits, unsplit: edits, leftOut: 0 };

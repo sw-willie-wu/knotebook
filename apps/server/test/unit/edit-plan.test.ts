@@ -39,10 +39,10 @@ const candidates: VisibleNoteTarget[] = [{ id: SHAPE_LINK_TARGET, title: SHAPE_T
 const frag = (doc: Y.Doc) => doc.getXmlFragment(YDOC_FRAGMENT);
 const sectionOf = (doc: Y.Doc, heading: string) => outlineOf(frag(doc)).outline.find(s => s.heading === heading)!;
 type Ask = Omit<NoteEditRequest, "sectionId"> & { in: string };
-async function planOf(doc: Y.Doc, asks: Ask[]): Promise<EditPlanResult> {
+async function planOf(doc: Y.Doc, asks: Ask[], over: { groupId?: string; candidates?: VisibleNoteTarget[] } = {}): Promise<EditPlanResult> {
   const edits = asks.map(({ in: heading, ...e }) => ({ ...e, sectionId: sectionOf(doc, heading)?.sectionId ?? heading }));
   const state = Y.encodeStateAsUpdate(doc);
-  const r = await rt.runDoc("alice", { kind: "editPlan", state, owner: "alice", edits, candidates, siteOrigin: TEST_SITE, budgetMs: 60_000, fields }, { ask });
+  const r = await rt.runDoc("alice", { kind: "editPlan", state, owner: "alice", edits, groupId: null, candidates, siteOrigin: TEST_SITE, budgetMs: 60_000, fields, ...over }, { ask });
   if (r === "too_complex") throw new Error("too complex");
   return r;
 }
@@ -404,7 +404,7 @@ describe("editPlan: notes and content it can't take", () => {
   });
   it("no time left for parsing is too complex", async () => {
     const doc = await docWith(rt, [P("a")]);
-    const r = await rt.runDoc("alice", { kind: "editPlan", state: Y.encodeStateAsUpdate(doc), owner: "alice", edits: [{ sectionId: "_top", action: "add", markdown: "x" }], candidates, siteOrigin: TEST_SITE, budgetMs: 0, fields }, { ask });
+    const r = await rt.runDoc("alice", { kind: "editPlan", state: Y.encodeStateAsUpdate(doc), owner: "alice", edits: [{ sectionId: "_top", action: "add", markdown: "x" }], groupId: null, candidates, siteOrigin: TEST_SITE, budgetMs: 0, fields }, { ask });
     expect(r).toEqual({ ok: false, code: "too_complex" });
   });
 });
@@ -460,6 +460,101 @@ describe("editPlan: content from outside", () => {
     const added = done(await planOf(doc, [{ in: "One", action: "add", markdown: [frame, frame.replaceAll("old", "new"), diagram, diagram.replaceAll("x.png", "y.png")].join("\n\n") }]));
     expect(added.edits.flatMap(e => e.blocks.map(b => b.type))).toEqual(["frame", "codeBlock", "mermaid", "codeBlock"]);
     expect(added.leftOut).toBe(0);
+  });
+});
+
+describe("editPlan: links to notes", () => {
+  const GONE = "00000000-0000-4000-8000-00000000dead";
+  const PRIVATE = "00000000-0000-4000-8000-00000000beef";
+  const G = "aaaaaaaa-1111-4111-8111-111111111111";
+  const [OWN, TEAM] = ["5b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c90", "7b0c2f7e-8d1a-4e3b-9c6f-2a7d4e1b8c92"];
+  const readable: VisibleNoteTarget[] = [
+    { id: OWN, title: "Own | plan", slug: "own-plan", groupId: null, ownerHandle: "alice" },
+    { id: TEAM, title: "Team plan", slug: "team-plan", groupId: G, ownerHandle: null },
+  ];
+  const wiki = (id: string, title: string): Blk => ({ type: "wikilink", props: { targetNoteId: id, snapshotTitle: title, label: "" } });
+  const T = (text: string): Blk => ({ type: "text", text, styles: {} });
+  const inlineOf = (v: unknown): string => {
+    if (Array.isArray(v)) return v.map(inlineOf).join("");
+    if (v === null || typeof v !== "object") return "";
+    const o = v as Blk;
+    if (o.type === "text") return String(o.text);
+    if (o.type === "link") return `<${inlineOf(o.content)}|${String(o.href)}>`;
+    if (o.type === "wikilink") return `<${String((o.props as Blk).snapshotTitle)}|${String((o.props as Blk).targetNoteId)}>`;
+    return inlineOf(o.content) + inlineOf(o.children);
+  };
+  async function written(blocks: Blk[], edit: Omit<Ask, "in">, groupId?: string) {
+    const r = done(await planOf(await docWith(rt, [H("One"), ...blocks]), [{ in: "One", ...edit }], { candidates: readable, ...(groupId === undefined ? {} : { groupId }) }));
+    return r.edits.flatMap(e => (e.target.kind === "delete" ? ["(delete)"] : e.blocks.map(b => inlineOf(b))));
+  }
+  const instead = (find: string, markdown: string) => ({ action: "replace_text" as const, find, markdown });
+
+  it.each<[string, string, string]>([
+    ["a link to a missing note keeps its text", `See [the survey](/notes/${GONE}#b-1) now.`, "See the survey now."],
+    ["a bare address of a missing note goes", `See this (/notes/${GONE}).`, "See this."],
+    ["a bare address gets the title", `See /notes/${OWN}`, `See <Own | plan|${OWN}>`],
+    ["one by owner and slug too", "See /n/alice/own-plan now", `See <Own | plan|${OWN}> now`],
+  ])("%s", async (_what, markdown, expected) => {
+    expect(await written([P("a"), P("b")], instead("a", markdown))).toEqual([expected]);
+    expect(await written([P("a"), P("b")], { action: "add", markdown })).toEqual([expected]);
+    expect(await written([E()], { action: "add", markdown })).toEqual([expected]);
+  });
+
+  it("in a group's note, only that group's notes get their title; no id or slug of another is left", async () => {
+    const markdown = `See /notes/${OWN}, ${TEST_SITE}/n/alice/own-plan and /g/${G}/team-plan`;
+    const [text] = await written([P("a")], instead("a", markdown), G);
+    expect(text).toContain(`<Team plan|${TEAM}>`);
+    expect(text).not.toMatch(new RegExp(`Own|own-plan|${OWN}`));
+  });
+
+  it("a link that the note already had stays, wherever the new text puts it", async () => {
+    const note = [{ type: "paragraph", content: [T("Read "), wiki(PRIVATE, "Budget"), T(" first.")] }, P("Next")];
+    const link = `[Budget](/notes/${PRIVATE})`;
+    const kept = `<Budget|/notes/${PRIVATE}>`;
+    expect(await written(note, instead(`Read ${link} first.`, `Read ${link} before [x](/notes/${GONE}).`), G)).toEqual([`Read ${kept} before x.`]);
+    expect(await written(note, instead("Next", `As in ${link}`))).toEqual([`As in ${kept}`]);
+    expect(await written(note, instead(" first", " last"))).toEqual([`Read ${kept} last.`]);
+    // Only the title that the note shows may be told, not that a bare address could be opened.
+    expect(await written(note, instead("Next", `As in /notes/${PRIVATE}`))).toEqual(["As in"]);
+  });
+
+  it("a link in a coloured paragraph, which is read as HTML, counts as one the note had", async () => {
+    const note = [{ type: "paragraph", props: { textColor: "red" }, content: [T("Read "), wiki(PRIVATE, "Budget")] }, P("Next")];
+    expect(await written(note, instead("Next", `As in [Budget](/notes/${PRIVATE})`))).toEqual([`As in <Budget|/notes/${PRIVATE}>`]);
+  });
+
+  it("a bare address that the note already had stays bare, in a group too", async () => {
+    const note = [P(`Read /notes/${OWN} and /notes/${GONE} first.`), P("b")];
+    expect(await written(note, instead(`Read /notes/${OWN} and /notes/${GONE} first.`, `Read /notes/${OWN} and /notes/${GONE} last.`), G)).toEqual([`Read /notes/${OWN} and /notes/${GONE} last.`]);
+    expect(await written(note, instead("first", "last"), G)).toEqual([`Read /notes/${OWN} and /notes/${GONE} last.`]);
+  });
+
+  it("closes the hole with the text around the edit, and escapes a title in a table that is already there", async () => {
+    expect(await written([P("Go there now.")], instead("there ", `/notes/${GONE} `))).toEqual(["Go now."]);
+    expect(await written([P("Go there.")], instead(" there", ` /notes/${GONE}`))).toEqual(["Go."]);
+    const table = { type: "table", content: { type: "tableContent", rows: [{ cells: ["a", "b"] }, { cells: ["left", "right"] }] } };
+    const r = done(await planOf(await docWith(rt, [H("One"), table]), [{ in: "One", ...instead("left", `/notes/${OWN}`) }], { candidates: readable }));
+    const rows = (r.edits[0]!.blocks[0]!.content as { rows: Array<{ cells: unknown[] }> }).rows;
+    expect(rows[1]!.cells.map(inlineOf)).toEqual([`<Own | plan|${OWN}>`, "right"]);
+  });
+
+  it("leaves code alone, also when only the edit is inside the code block", async () => {
+    expect(await written([P("a")], instead("a", `Call \`/notes/${GONE}\``))).toEqual([`Call /notes/${GONE}`]);
+    expect(await written([CODE("x\n\ny\nz"), P("a")], instead("y", `get("/notes/${GONE}") [y](/notes/${GONE})`))).toEqual([`x\n\nget("/notes/${GONE}") [y](/notes/${GONE})\nz`]);
+  });
+
+  it("text that was nothing but such links changes nothing, and deletes nothing", async () => {
+    const fake = `/notes/${GONE}`;
+    expect(await written([P("a"), P("b")], instead("a", fake))).toEqual([]);
+    expect(await written([B("a"), B("b")], instead("* a", `* ${fake}`))).toEqual([]);
+    expect(await written([P("a"), P("b")], { action: "add", markdown: fake })).toEqual([]);
+    expect(await written([E()], { action: "add", markdown: fake })).toEqual([]);
+    expect(await written([P("a"), P("b")], instead("a", `a ${fake}`))).toEqual([]);
+    expect(await written([P("a"), P("b")], { action: "add", markdown: `c\n\n${fake}` })).toEqual(["c"]);
+    expect(await written([P("a"), P("b")], instead("a", `c\n\n${fake}`))).toEqual(["c"]);
+    expect(await written([P("a"), P("b")], instead("b", `b\n\n${fake}`))).toEqual([]);
+    const empty = await rt.runDoc("alice", { kind: "editPlan", state: Y.encodeStateAsUpdate(new Y.Doc()), owner: "alice", edits: [{ sectionId: "_top", action: "add", markdown: fake }], groupId: null, candidates: readable, siteOrigin: TEST_SITE, budgetMs: 60_000, fields }, { ask });
+    expect(empty).toEqual({ ok: true, edits: [], unsplit: [], leftOut: 0 });
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { questionNamesGroup, resolveAskedPlace, type MemberGroup } from "../../src/ai/chat/notes/place.js";
+import { questionNames, resolveAskedPlace, type MemberGroup } from "../../src/ai/chat/notes/place.js";
 
-describe("questionNamesGroup", () => {
+describe("questionNames", () => {
   it.each<[string, string, string]>([
     ["between spaces and a comma", "AI", "Put it in AI, please"],
     ["at both ends of the question", "AI", "AI"],
@@ -30,7 +30,7 @@ describe("questionNamesGroup", () => {
     ["a name with regular expression characters", "C++ (core)", "in C++ (core), please"],
     ["a name that begins and ends with symbols, next to letters", "[ops]", "x[ops]x"],
   ])("named: %s", (_what, name, question) => {
-    expect(questionNamesGroup(question, name, [name])).toBe(true);
+    expect(questionNames(question, name, [name])).toBe(true);
   });
 
   it.each<[string, string, string]>([
@@ -64,11 +64,11 @@ describe("questionNamesGroup", () => {
     ["a dot in the name is only a dot", "a.i", "axi"],
     ["different spacing", "Design Team", "DesignTeam"],
   ])("not named: %s", (_what, name, question) => {
-    expect(questionNamesGroup(question, name, [name])).toBe(false);
+    expect(questionNames(question, name, [name])).toBe(false);
   });
 });
 
-describe("questionNamesGroup with a longer name among the person's groups", () => {
+describe("questionNames with a longer name among the person's groups", () => {
   it.each<[string, string, string[], string, boolean]>([
     ["only the longer name", "Sales", ["Sales EU"], "put it in Sales EU", false],
     ["the longer name itself", "Sales EU", ["Sales"], "put it in Sales EU", true],
@@ -88,7 +88,7 @@ describe("questionNamesGroup with a longer name among the person's groups", () =
     ["partly overlapping names, the second", "EU Team", ["Sales EU"], "in Sales EU Team", true],
     ["a longer name that isn't in the question", "Sales", ["Sales EU"], "in Sales", true],
   ])("%s", (_what, name, others, question, named) => {
-    expect(questionNamesGroup(question, name, [name, ...others])).toBe(named);
+    expect(questionNames(question, name, [name, ...others])).toBe(named);
   });
 });
 
