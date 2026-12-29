@@ -104,6 +104,7 @@ CI (`.github/workflows/ci.yml`) runs all of the following on every pull request,
 | Server integration tests (needs Docker) | `pnpm --filter @knotebook/server test:integration` |
 | End-to-end tests (needs Docker) | see below |
 | The attachment text extractor (only when it changed) | see [The attachment text extractor](#the-attachment-text-extractor) |
+| The document exporter (only when it changed) | see [The document exporter](#the-document-exporter) |
 
 `pnpm test` runs the shared, web and server suites together, server integration tests included.
 
@@ -166,6 +167,28 @@ KNOTEBOOK_VERSION=dev bash apps/extractor/scripts/container_test.sh standard   #
 ```
 
 `scripts/check_licenses.py` applies the same rule as `pnpm check-licenses` to the Python packages, and also fails on a native library bundled inside a wheel that isn't listed, with its license, in its `BUNDLED_LIBRARIES`. A change to the extractor's dependencies updates that list and the extractor section of [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). The HTTP interface between the server and the extractor is in [Writing your own extractor](docs/extractor-interface.md); a change to it updates the examples in `apps/extractor/contract/v1/examples/`, which the tests of both sides read.
+
+### The document exporter
+
+`apps/exporter` is a second Python project managed with uv (Python 3.12, separate from the pnpm workspace) that converts single notes into Word (`.docx`) and, in the `-pdf` flavour, PDF. CI's `exporter` job runs these when `apps/exporter`, a `docker-compose*.yml` file or the workflow changed:
+
+```sh
+cd apps/exporter
+uv sync --locked
+uv run --no-sync ruff check
+uv run --no-sync pytest -m "not pdf"
+uv run --no-sync python scripts/check_licenses.py
+```
+
+The container tests build both images and run real document conversions against the `exporter` service of `docker-compose.yml`:
+
+```sh
+docker build --build-arg FLAVOR=standard -t ghcr.io/sw-willie-wu/knotebook-exporter:dev apps/exporter
+docker build --build-arg FLAVOR=pdf -t ghcr.io/sw-willie-wu/knotebook-exporter:dev-pdf apps/exporter
+KNOTEBOOK_VERSION=dev bash apps/exporter/scripts/container_test.sh standard   # and: ... pdf
+```
+
+The HTTP interface between the server and the exporter is in [Writing your own document exporter](docs/exporter-interface.md); a change to it updates the examples in `apps/exporter/contract/v1/examples/`, which the tests of both sides read.
 
 ## Conventions
 

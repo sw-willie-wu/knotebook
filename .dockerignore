@@ -18,5 +18,6 @@ apps/server/uploads/
 e2e/
 !e2e/package.json
 
-# The extractor sidecar has its own build context; in this one, any change to it would invalidate the app's COPY . . layer.
+# The extractor and exporter sidecars have their own build contexts; any change to them would invalidate the app's COPY . . layer.
 apps/extractor/
+apps/exporter/

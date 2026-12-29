@@ -5,6 +5,7 @@ import * as Y from "yjs";
 import {
   MAX_LINK_TARGETS,
   YDOC_FRAGMENT,
+  blocksToExportIr,
   carryFrameHeights,
   extractLinkTargets,
   keptIdRenames,
@@ -17,6 +18,7 @@ import {
   topLevelBlocks,
   topLevelIdsOf,
   type EditOp,
+  type ExportBlock,
   type KnowledgeBlockShape,
   type KnowledgeFieldView,
   type KnowledgeHeadingRef,
@@ -51,7 +53,7 @@ import { readNoteContentFromDoc } from "./read.js";
 import { editRevertable, isDeleteShape, prepareRevertOnFork, removedIds, topLevelIds, type RevertRow } from "./revert-core.js";
 import { containerItems, type MergeGuard } from "./live-watch.js";
 import type { EditingRuntime } from "./runtime.js";
-import { pickBlocks, topLevelBlocksById, withForkEditor } from "./session.js";
+import { EditorSession, pickBlocks, topLevelBlocksById, withForkEditor } from "./session.js";
 import type { ShownLinks } from "./shown-link-texts.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- BlockNote generic triple; repo convention
@@ -94,7 +96,7 @@ export interface DocPost {
   guard: MergeGuard;
 }
 
-export type ReadDocOp = { kind: "read"; state: Uint8Array; section?: string; wantShown: boolean; fields: KnowledgeFieldView };
+export type ReadDocOp = { kind: "read"; state: Uint8Array; section?: string; wantShown: boolean; fields?: KnowledgeFieldView };
 /** `locate`: block ids (at any depth) whose top-level block the result reports in `located`. */
 export type OutlineDocOp = { kind: "outline"; state: Uint8Array; locate?: string[] };
 export type ExportFileDocOp = { kind: "exportFile"; state: Uint8Array; key: Uint8Array; salt: Uint8Array; forceUnmergeable?: boolean; fields: KnowledgeFieldView };
@@ -129,8 +131,9 @@ export type SyncPlanDocOp = {
   fields: KnowledgeFieldView;
 };
 export type SyncApplyDocOp = { kind: "syncApply"; state: Uint8Array; plan: SyncPlan; normalizedId: string | null; noteId: string; fields: KnowledgeFieldView };
+export type ExportIrDocOp = { kind: "exportIr"; state: Uint8Array };
 export type SizeTrialDocOp = { kind: "sizeTrial"; state: Uint8Array; update: Uint8Array };
-export type DocOp = ReadDocOp | OutlineDocOp | ExportFileDocOp | EditDocOp | RevertDocOp | SyncPlanDocOp | SyncApplyDocOp | SizeTrialDocOp | EditPlanDocOp | EditTargetDocOp;
+export type DocOp = ReadDocOp | OutlineDocOp | ExportFileDocOp | ExportIrDocOp | EditDocOp | RevertDocOp | SyncPlanDocOp | SyncApplyDocOp | SizeTrialDocOp | EditPlanDocOp | EditTargetDocOp;
 
 export interface ReadDocResult {
   result: Omit<NoteContentDto, "lastEdited"> | Omit<NoteSectionDto, "lastEdited"> | "section_not_found";
@@ -167,6 +170,7 @@ export interface DocResults {
   read: ReadDocResult;
   outline: OutlineDocResult;
   exportFile: ExportedNote;
+  exportIr: ExportBlock[];
   edit: EditDocResult;
   revert: RevertDocResult;
   syncPlan: SyncPlanDocResult;
@@ -350,7 +354,7 @@ export async function editOnFork(
 async function readOp(runtime: EditingRuntime, op: ReadDocOp, ask: AskFn): Promise<ReadDocResult> {
   const doc = decodeState(op.state);
   const titles = await titlesFor(doc, ask);
-  const handleOf = await storedMemberHandles(ask, knowledgeInfoById(doc.getXmlFragment(YDOC_FRAGMENT)), op.fields);
+  const handleOf = op.fields ? await storedMemberHandles(ask, knowledgeInfoById(doc.getXmlFragment(YDOC_FRAGMENT)), op.fields) : new Map<string, string>();
   let shown: ShownLinks | undefined;
   const result = await readNoteContentFromDoc(runtime, doc, op.section, titles, op.wantShown ? s => (shown = s) : undefined, op.fields, handleOf);
   return shown ? { result, shown } : { result };
@@ -503,6 +507,18 @@ async function run(runtime: EditingRuntime, op: DocOp, ask: AskFn): Promise<DocR
       const key = Buffer.from(op.key);
       const salt = Buffer.from(op.salt);
       return exportNoteForTransfer(runtime, doc, titles, { ...(op.forceUnmergeable ? { forceUnmergeable: true } : {}), linkHash: (id, text) => linkTextHash(key, salt, id, text), fields: op.fields, handleOf });
+    }
+    case "exportIr": {
+      const doc = decodeState(op.state);
+      const fragment = doc.getXmlFragment(YDOC_FRAGMENT);
+      if (outlineOf(fragment).outline.every(o => o.blockIds.length === 0)) return [];
+      const titles = await titlesFor(doc, ask);
+      const s = await EditorSession.open(runtime, doc);
+      try {
+        return blocksToExportIr(s.editor.document, { baseUrl: runtime.baseUrl, titles });
+      } finally {
+        s.close();
+      }
     }
     case "edit":
       return editOp(runtime, op, ask);

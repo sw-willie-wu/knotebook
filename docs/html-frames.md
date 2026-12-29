@@ -149,6 +149,8 @@ height. See [AI editing](./ai-editing.md#markdown-round-trip).
 
 The copy button on a frame puts its HTML source on the clipboard.
 
+**Standalone HTML export.** In a note exported as standalone HTML, every frame starts static (`sandbox=""`), just as in the app. When the site's **Scripts in HTML frames** setting at the time of the export is **Signed-in members can run them** or **Visitors of public pages can run them too**, any frame whose source looks executable gets a **▶ Run** button that swaps in a running iframe (`sandbox="allow-scripts"`) and **■ Stop** to return to the static frame; when the setting is **Never run**, no button is included. Because a standalone file cannot tell who is signed in, anyone who receives a file exported under **Signed-in members can run them** can press **Run**, and changing the site setting afterwards does not affect files that were already exported.
+
 ## Presentations and search
 
 **Search.** A frame's source text is searched like the source of a diagram or a formula: the sidebar, the API and MCP

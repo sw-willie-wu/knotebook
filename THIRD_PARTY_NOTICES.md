@@ -480,3 +480,20 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
+
+## Document exporter images (`knotebook-exporter`)
+
+- **What they are:** the optional images `ghcr.io/sw-willie-wu/knotebook-exporter` (standard for Word `.docx`, and PDF with the `-pdf` tag), built from `apps/exporter`. They are not part of the app image, and nothing in them is loaded by the web app or the server. The exporter's own code is MIT-licensed like the rest of Knotebook.
+- **Base image:** the Docker Official Image `python:3.12-slim-trixie` (Debian and CPython 3.12). Its packages carry their own licenses, which are not repeated here.
+- **Python packages:** installed from `apps/exporter/uv.lock` into `/opt/venv`, at the versions below (the lock file decides; this list was taken from it). Each package's license file, with its copyright notice, is in the image under `/opt/venv/lib/python3.12/site-packages/`, in the package's `<name>-<version>.dist-info/` folder. `apps/exporter/scripts/check_licenses.py` fails CI on a package with a GPL-family or unknown license.
+
+| Package | Version | License | Images |
+|---|---|---|---|
+| `lxml` | 6.2.1 | BSD-3-Clause, with the libraries listed in its `LICENSES.txt` | both |
+| `pillow` | 13.0.0 | MIT-CMU, with the same `pillow.libs/` native libraries listed under `knotebook-extractor` above (including the AOM and WebM patent grants below) | both |
+| `python-docx` | 1.2.0 | MIT | both |
+| `typing-extensions` | 4.16.0 | PSF-2.0 | both |
+
+- **Additional system packages in the `-pdf` image:** installed from Debian Trixie repositories (`apt-get install`):
+  - `chromium`: BSD-3-Clause and component licenses; license and copyright notices are shipped in the image under `/usr/share/doc/chromium/copyright`.
+  - `fonts-noto-cjk` and `fonts-noto-color-emoji`: SIL Open Font License 1.1 and Apache-2.0; license files are shipped in the image under `/usr/share/doc/fonts-noto-cjk/copyright` and `/usr/share/doc/fonts-noto-color-emoji/copyright`.

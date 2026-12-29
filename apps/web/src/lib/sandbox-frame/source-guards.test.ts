@@ -42,7 +42,10 @@ describe("source guard: sandboxed frames", () => {
 
   it("sandbox= is set only in lib/sandbox-frame", () => {
     expect(hits(outsideModule, SANDBOX_PATTERN)).toEqual([]);
-    expect(hits(insideModule, SANDBOX_PATTERN).map((hit) => hit.split(":")[0])).toEqual([`${MODULE_DIR}controller.ts`]);
+    expect([...new Set(hits(insideModule, SANDBOX_PATTERN).map((hit) => hit.split(":")[0]))].sort()).toEqual([
+      `${MODULE_DIR}controller.ts`,
+      `${MODULE_DIR}export-frame.ts`,
+    ]);
   });
 
   it('window addEventListener("message") appears only in lib/sandbox-frame', () => {

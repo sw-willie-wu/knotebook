@@ -76,6 +76,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Links the in-app AI writes are only matched against your note list.](./known-limitations/links.md)
 - [Right after upgrading, an ordinary link written into an older note before the conversion reaches that note is converted with the owner's permissions.](./known-limitations/links.md)
 - [Notes created after the upgrade are not converted.](./known-limitations/links.md)
+- [Links to notes don't open from an exported note offline.](./known-limitations/links.md)
 
 ## Side-by-side columns
 
@@ -193,6 +194,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [After leaving a presentation that way, the browser's Back button has to be pressed once more to leave the note.](./known-limitations/html-frames.md)
 - [On the note page, after a click on a link inside a frame, the browser's Back button first moves the frame back](./known-limitations/html-frames.md)
 - [Every frame in a presentation loads when the presentation opens.](./known-limitations/html-frames.md)
+- [An exported standalone HTML file freezes the site's script setting at export time.](./known-limitations/html-frames.md)
 - [Not tested:](./known-limitations/html-frames.md)
 
 ## Version history
@@ -555,6 +557,20 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A media block still uploading reads as nothing, so an agent that rewrites its section removes it.](./known-limitations/uploads.md)
 - [Audio, video and file blocks pasted as HTML into the editor store an absolute URL.](./known-limitations/uploads.md)
 - [The file viewer on the page covers text files and PDFs only, and not everywhere.](./known-limitations/uploads.md)
+- [Standalone HTML export skips images over 15 MiB or past 32 MiB in total.](./known-limitations/uploads.md)
+
+## Document export (Word and PDF)
+
+[Document export (Word and PDF)](./known-limitations/document-export.md): the optional `apps/exporter` sidecar for Word (`.docx`) and PDF.
+
+- [Formulas and Mermaid diagrams print as source text in Word and PDF.](./known-limitations/document-export.md)
+- [SVG images render in PDF, but fall back to a text placeholder in Word.](./known-limitations/document-export.md)
+- [Photos over 36 megapixels appear as placeholders in Word.](./known-limitations/document-export.md)
+- [HTML frames (`/frame`) never execute in Word or PDF and appear as placeholders.](./known-limitations/document-export.md)
+- [Video, audio, and generic file attachments appear by file name only.](./known-limitations/document-export.md)
+- [External image URLs are never fetched by the exporter.](./known-limitations/document-export.md)
+- [Links to other notes keep their text without working offline.](./known-limitations/document-export.md)
+- [Each person can run one archive or document export at a time by default.](./known-limitations/document-export.md)
 
 ## Attachment text extraction
 

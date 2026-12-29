@@ -16,7 +16,8 @@ Knotebook is a pnpm workspace (`pnpm-workspace.yaml`) with three packages and an
 | `e2e` | `@knotebook/e2e`: the Playwright suite, run against a Docker Compose stack (`docker-compose.yml` plus `docker-compose.e2e.yml`). `e2e/stubs` holds a fake OIDC provider, an AI stub and an extractor stub. |
 | `docker/Dockerfile` | The app image: builds all packages, deploys the server, and copies the web build next to it as `web-dist`. |
 | `apps/extractor` | The optional attachment text extractor: a Python service (managed with uv) that the server calls over HTTP, built as two images, standard and OCR. Its interface is in [Writing your own extractor](docs/extractor-interface.md). |
-| `docker-compose.yml` | The self-hosting stack: the `app` service, a bundled PostgreSQL (`db`, the `pgvector/pgvector:pg17` image), and the optional `extractor` service on an internal network, with a volume (`extractor_work`) for the file it is reading. |
+| `apps/exporter` | The optional document export sidecar: a Python service (managed with uv) that converts Export IR v1 bundles into Word (`.docx`) and (in the `-pdf` image) PDF. Its interface is in [Writing your own document exporter](docs/exporter-interface.md). |
+| `docker-compose.yml` | The self-hosting stack: the `app` service, a bundled PostgreSQL (`db`, the `pgvector/pgvector:pg17` image), and the optional `extractor` and `exporter` services on isolated internal networks with dedicated work volumes. |
 | `scripts` | Repository scripts: license check, bundle-size check, Markdown link check, release preparation, CHANGELOG section extraction, PWA icon generation, and the WSL wrappers for integration and e2e tests. Each `.mjs` has a `.test.mjs` next to it (`pnpm test:scripts`). |
 | `patches` | Patches applied to third-party packages with `pnpm patch` (see [Patched dependencies](#patched-dependencies)). |
 | `docs` | User, operator and contributor documentation. |
@@ -41,7 +42,7 @@ On `SIGTERM`/`SIGINT` it stops background scans, then calls `collab.destroy()` *
 
 `buildApp` in `apps/server/src/app.ts` wires everything together. It sets up cookie, multipart and form parsing, a global `onRequest` guard that requires `application/json` on bodies (with exemptions for uploads, `text/markdown` file write-backs and the OAuth form endpoints), the shared error format, security headers, `/healthz`, and the rate limiters (`apps/server/src/http/limiters.ts`). Then it registers one Fastify plugin per area from `apps/server/src/routes/`, for example:
 
-- `routes/notes.ts`: notes and the collab token; it also registers `routes/note-content.ts` (a note's content, `GET /api/notes/:id/content`, and edits and reverts, `/api/notes/:id/edits`) and `routes/note-sharing.ts` (shares, the public link and its alias and width);
+- `routes/notes.ts`: notes and the collab token; it also registers `routes/note-content.ts` (a note's content, `GET /api/notes/:id/content`, and edits and reverts, `/api/notes/:id/edits`), `routes/note-export.ts` (single-note downloads, `GET /api/notes/:id/export`), and `routes/note-sharing.ts` (shares, the public link and its alias and width);
 - `routes/note-versions.ts`, `routes/trash.ts`, `routes/folders.ts`, `routes/favorites.ts`, `routes/tags.ts`, `routes/groups.ts`, `routes/search.ts`, `routes/knowledge.ts` (the knowledge index of a space or folder and the replacement lookup, session-only), `routes/uploads.ts`;
 - `routes/auth.ts`, `routes/oidc*.ts`, `routes/api-tokens.ts`, `routes/oauth*.ts`: sign-in and credentials (next section);
 - `routes/admin-*.ts`: Site admin;

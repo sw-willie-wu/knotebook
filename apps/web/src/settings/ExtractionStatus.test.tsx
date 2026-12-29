@@ -55,6 +55,7 @@ function setup(server: Server) {
       return Promise.resolve(server.post ? server.post(posts) : res(200, { queued: 0 }));
     }
     if (url === "/api/admin/limits" && method === "GET") return Promise.resolve(res(200, siteLimitsDto()));
+    if (url === "/api/admin/exporter" && method === "GET") return Promise.resolve(res(200, { status: "not_configured", checkedAt: null, sidecar: null }));
     throw new Error(`unexpected fetch: ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);

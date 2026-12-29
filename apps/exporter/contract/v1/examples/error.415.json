@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "tool": {
+    "name": "knotebook-exporter",
+    "release": "0.0.0-dev",
+    "exporter_version": "0.1.0",
+    "flavor": "standard"
+  },
+  "error": {
+    "code": "unsupported_format",
+    "message": "Requested export format is not supported."
+  }
+}

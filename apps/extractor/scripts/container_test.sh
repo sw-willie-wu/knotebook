@@ -113,7 +113,7 @@ services=$("${compose[@]}" config --services | sort | tr '\n' ' ')
 expect "without the extractor profile only app and db are defined (got: $services)" test "$services" = "app db "
 default_config=$("${compose[@]}" config --format json)
 expect "app does not depend on the extractor" json '.services.app.depends_on | keys == ["db"]' "$default_config"
-expect "app is on the default and extractor networks" json '.services.app.networks | keys == ["default", "extractor"]' "$default_config"
+expect "app is on the default, exporter and extractor networks" json '.services.app.networks | keys == ["default", "exporter", "extractor"]' "$default_config"
 
 expect "no volume is defined for the extractor" json '.volumes | keys == ["db_data", "uploads"]' "$default_config"
 
