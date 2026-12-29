@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { BlockNoteEditor } from "@blocknote/core";
 import { INSTRUCT_ACTION_ID, REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActionDto, type PersonalAiActionDto } from "@knotebook/shared";
+import { createAiOverlayExtension, showAiOverlay } from "@/collab/ai-overlay";
+import { noteSchema } from "@/collab/schema";
 import i18n from "@/i18n";
 import { createTestEditor, renderAiHost, selectInBlock, stubAiFetch, type AiCall, type AnyEditor } from "@/test/ai-host";
 import { P, row } from "@/test/columns-fixtures";
@@ -31,8 +34,10 @@ const box = () => screen.queryByTestId("selection-ai-box");
 const editorHasFocus = () => !!editor.domElement && editor.domElement.contains(document.activeElement);
 
 /** Host mounted like NoteEditor really does: `SelectionAiController` (which renders the toolbar and the box) is a child of `NoteEditorView`. */
-async function mount(opts: { actions?: AiActionDto[]; editable?: boolean; doc?: unknown[]; personalActions?: PersonalAiActionDto[] | "error"; sessionUserId?: string | null; around?: (editor: ReactNode) => ReactNode } = {}) {
-  editor = createTestEditor(opts.doc ?? DOC);
+async function mount(opts: { actions?: AiActionDto[]; editable?: boolean; doc?: unknown[]; personalActions?: PersonalAiActionDto[] | "error"; sessionUserId?: string | null; around?: (editor: ReactNode) => ReactNode; overlay?: boolean } = {}) {
+  editor = opts.overlay
+    ? (BlockNoteEditor.create({ schema: noteSchema, initialContent: (opts.doc ?? DOC) as never, _tiptapOptions: { extensions: [createAiOverlayExtension()] } } as never) as AnyEditor)
+    : createTestEditor(opts.doc ?? DOC);
   const actions = opts.actions ?? [REWRITE, SUMMARIZE, INSTRUCT];
   const ai = stubAiFetch({ actions, personalActions: opts.personalActions });
   const host = renderAiHost({
@@ -366,6 +371,83 @@ describe("SelectionAiBox (#263)", () => {
     const apply = within(region).getByRole("button", { name: "Apply" });
     expect(apply).toHaveAccessibleDescription(text);
     expect(within(region).getByTestId("selection-ai-layout")).not.toHaveAttribute("role");
+  });
+
+  it("sits below its own in-note preview when the note already holds another overlay", async () => {
+    vi.stubGlobal("innerHeight", 1000);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(1000);
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1200);
+    let other: HTMLElement | null = null;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this === other) return new DOMRect(0, 80, 300, 20);
+      if (this.classList.contains("kb-ai-overlay-host")) return new DOMRect(0, 480, 300, 20);
+      return new DOMRect(0, 0, 300, 20);
+    });
+    const { ai } = await mount({ overlay: true });
+    act(() => {
+      other = showAiOverlay(editor._tiptapEditor.view, ["p1"]);
+    });
+    const region = await openViaToolbar("p2", 0, 6);
+    fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
+    await finish(ai.calls[0]!, "SUMMARY");
+    // 500 is the bottom of the box's own host, plus the 4px gap.
+    await waitFor(() => expect(screen.getByTestId("selection-ai-box").parentElement!.style.transform).toContain("504px"));
+  });
+
+  it.each([
+    [28, "936px"],
+    [120, "872px"],
+  ])("past the bottom of the window, a box %ipx high is pinned where all of it shows", async (height, top) => {
+    vi.stubGlobal("innerHeight", 1000);
+    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(1000);
+    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1200);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.testid === "selection-ai-box" ? height : 0;
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("kb-ai-overlay-host")) return new DOMRect(0, 990, 300, 200);
+      return new DOMRect(0, 0, 300, 20);
+    });
+    const { ai } = await mount({ overlay: true });
+    const region = await openViaToolbar();
+    fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
+    await finish(ai.calls[0]!, "SUMMARY");
+    await waitFor(() => expect(screen.getByTestId("selection-ai-box").parentElement!.style.transform).toContain(top));
+  });
+
+  it("a finished result with nothing to say has no frame around its buttons; one with a message keeps the frame", async () => {
+    const { ai } = await mount({ overlay: true });
+    const region = await openViaToolbar();
+    const framed = () => ["border", "bg-popover", "shadow-md"].map((name) => region.classList.contains(name));
+    fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
+    expect(framed()).toEqual([true, true, true]);
+    await finish(ai.calls[0]!, "SUMMARY");
+    await waitFor(() => expect(framed()).toEqual([false, false, false]));
+    expect(within(region).getByRole("button", { name: "Apply" }).parentElement!.parentElement).not.toHaveClass("border-t");
+
+    fireEvent.click(within(region).getByRole("button", { name: "Regenerate" }));
+    expect(framed()).toEqual([true, true, true]);
+    await finish(ai.calls[1]!, "alpha beta gamma");
+    expect(await within(region).findByText("No changes — the result is the same as the original text.")).toBeInTheDocument();
+    expect(framed()).toEqual([true, true, true]);
+
+    fireEvent.click(within(region).getByRole("button", { name: "Regenerate" }));
+    await finish(ai.calls[2]!, "SUMMARY");
+    await waitFor(() => expect(framed()).toEqual([false, false, false]));
+    act(() => {
+      editor.updateBlock("p1", { content: "changed by a collaborator" });
+    });
+    expect(await within(region).findByText("The original text has changed since this was opened.")).toBeInTheDocument();
+    expect(framed()).toEqual([true, true, true]);
+  });
+
+  it("keeps the frame when the preview has no place in the note and sits in the box", async () => {
+    const { ai } = await mount();
+    const region = await openViaToolbar();
+    fireEvent.click(within(region).getByRole("button", { name: "Summarize" }));
+    await finish(ai.calls[0]!, "SUMMARY");
+    expect(await within(region).findByTestId("selection-ai-preview")).toBeInTheDocument();
+    expect(region).toHaveClass("border", "bg-popover", "shadow-md");
   });
 
   it("editable false (viewer): the box is not rendered", async () => {

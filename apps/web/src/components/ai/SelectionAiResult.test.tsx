@@ -5,8 +5,9 @@ import { INSTRUCT_ACTION_ID, REWRITE_ACTION_ID, SUMMARIZE_ACTION_ID, type AiActi
 import i18n from "@/i18n";
 import { verifyAnchor } from "@/ai/anchor";
 import { createTestEditor, renderAiHost, selectInBlock, stubAiFetch, type AiCall, type AnyEditor } from "@/test/ai-host";
+import { stubLayoutTier } from "@/test/layout-tier";
 import { activeAnchorOf, useAiSession, type AiSessionValue } from "./AiSession";
-import { SelectionAiResult } from "./SelectionAiResult";
+import { hasOnlyButtons, SelectionAiResult } from "./SelectionAiResult";
 
 const REWRITE: AiActionDto = { id: REWRITE_ACTION_ID, name: "Rewrite", applyMode: "direct", kind: "quick" };
 const SUMMARIZE: AiActionDto = { id: SUMMARIZE_ACTION_ID, name: "Summarize", applyMode: "preview", kind: "quick" };
@@ -193,17 +194,42 @@ describe("SelectionAiResult (#263 preview state, real lazy module)", () => {
     expect(screen.queryByTestId("selection-ai-left-out")).not.toBeInTheDocument();
   });
 
+  it("at phone width the buttons take their phone size", async () => {
+    stubLayoutTier("phone");
+    const ai = await mount();
+    await runToDone(ai, SUMMARIZE.id, "SUMMARY TEXT");
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveClass("h-10", "w-11");
+  });
+
   it.each([
-    ["en", ["Save as my action", "Apply", "Regenerate", "Cancel"], ["Revert", "Close"]],
-    ["zh-TW", ["存成我的動作", "套用", "重新產生", "取消"], ["撤回", "關閉"]],
+    ["en", ["Apply", "Cancel", "Regenerate", "Save as my action"], ["Revert", "Close"]],
+    ["zh-TW", ["套用", "取消", "重新產生", "存成我的動作"], ["撤回", "關閉"]],
   ])("%s: the buttons of a result and of an applied one, in order", async (lng, waiting, applied) => {
     await i18n.changeLanguage(lng);
     const ai = await mount();
     await runToDone(ai, INSTRUCT.id, "NEW TEXT");
-    const names = () => screen.getAllByRole("button").map((b) => b.textContent).filter((n) => [...waiting, ...applied].includes(n ?? ""));
+    const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent).filter((n) => [...waiting, ...applied].includes(n ?? ""));
     expect(names()).toEqual(waiting);
     act(() => session.close());
     await runToDone(ai, REWRITE.id, "REWRITTEN TEXT");
     expect(names()).toEqual(applied);
+  });
+});
+
+describe("hasOnlyButtons", () => {
+  type State = Parameters<typeof hasOnlyButtons>[0];
+  const base = { applied: null, preview: { noChange: false }, layoutNotice: null, prepared: { leftOut: 0, ignoredKnowledge: [] } } as unknown as State;
+  const withState = (patch: Record<string, unknown>) => ({ ...base, ...patch }) as State;
+
+  it.each([
+    ["a result that is waiting and says nothing", base, true, true],
+    ["an applied result", withState({ applied: {} }), true, false],
+    ["a changed original", base, false, false],
+    ["a result that changes nothing", withState({ preview: { noChange: true } }), true, false],
+    ["a layout notice", withState({ layoutNotice: "restored" }), true, false],
+    ["media left out", withState({ prepared: { leftOut: 1, ignoredKnowledge: [] } }), true, false],
+    ["ignored knowledge values", withState({ prepared: { leftOut: 0, ignoredKnowledge: [{}] } }), true, false],
+  ])("%s", (_label, state, anchorOk, expected) => {
+    expect(hasOnlyButtons(state, anchorOk)).toBe(expected);
   });
 });

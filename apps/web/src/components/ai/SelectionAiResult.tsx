@@ -4,7 +4,9 @@ import { useTranslation } from "react-i18next";
 import type { AiPreview } from "@/ai/preview";
 import { Button } from "@/components/ui/button";
 import { VersionsLazyBoundary } from "@/components/versions/VersionsLazyBoundary";
+import { useIsPhone } from "@/lib/layout-tiers";
 import { useAiSession, type AiSessionState } from "./AiSession";
+import { ResultButtons } from "./ResultButtons";
 import { SaveInstructionButton } from "./SaveInstructionButton";
 import { SelectionAiIgnored } from "./SelectionAiIgnored";
 import { useAiOverlayHost } from "./use-ai-overlay-host";
@@ -21,6 +23,18 @@ export type RunWithFocus = (action: () => boolean | void, target: BoxFocusTarget
 type DoneState = Extract<AiSessionState, { phase: "done" }>;
 
 export const LAYOUT_NOTICE_KEYS = { restored: "ai.box.layoutRestored", lost: "ai.box.layoutLost" } as const;
+
+/** True when a finished result puts nothing but its buttons in the box, given that its preview is in the note. */
+export function hasOnlyButtons(state: DoneState, anchorOk: boolean): boolean {
+  return (
+    state.applied === null &&
+    anchorOk &&
+    !state.preview.noChange &&
+    state.layoutNotice === null &&
+    state.prepared.leftOut === 0 &&
+    state.prepared.ignoredKnowledge.length === 0
+  );
+}
 
 /** Stable key per preview object: a new preview remounts the child (old cleanup runs onReady(null) before the new onReady). */
 function usePreviewKey(preview: AiPreview): number {
@@ -44,6 +58,7 @@ function usePreviewKey(preview: AiPreview): number {
 export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; anchorOk: boolean; run: RunWithFocus }) {
   const { t } = useTranslation();
   const session = useAiSession();
+  const size = useIsPhone() ? "phone" : "desktop";
   const [readyFor, setReadyFor] = useState<AiPreview | null>(null);
   const previewReady = readyFor === state.preview;
   const previewKey = usePreviewKey(state.preview);
@@ -88,43 +103,29 @@ export function SelectionAiResult({ state, anchorOk, run }: { state: DoneState; 
       )}
       {overlayHost === null ? preview : createPortal(preview, overlayHost)}
       {state.prepared.ignoredKnowledge.length > 0 && <SelectionAiIgnored items={state.prepared.ignoredKnowledge} />}
-      <div className="flex flex-wrap justify-end gap-2 border-t border-border px-3 py-2">
-        {state.applied !== null ? (
-          <>
-            <Button type="button" variant="outline" size="sm" disabled={!anchorOk} onClick={() => run(() => session.revert(), "container")}>
-              {t("ai.box.revert")}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => run(() => session.close(), "editor")}>
-              {t("ai.box.close")}
-            </Button>
-          </>
-        ) : (
-          <>
-            <SaveInstructionButton request={state.request} />
-            {anchorOk && (
-              <Button
-                type="button"
-                variant="brandDeep"
-                size="sm"
-                disabled={state.preview.noChange || !previewReady}
-                aria-describedby={state.layoutNotice !== null ? layoutNoticeId : undefined}
-                aria-controls={overlayHost?.id}
-                onClick={() => run(() => session.apply(previewReady), "editor")}
-              >
-                {t("ai.box.apply")}
-              </Button>
-            )}
-            {anchorOk && (
-              <Button type="button" variant="outline" size="sm" onClick={() => run(() => session.retry(), "cancel")}>
-                {t("ai.box.regenerate")}
-              </Button>
-            )}
-            <Button type="button" variant="ghost" size="sm" onClick={() => run(() => session.close(), "editor")}>
-              {t("ai.box.discard")}
-            </Button>
-          </>
-        )}
-      </div>
+      {state.applied !== null ? (
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border px-3 py-2">
+          <Button type="button" variant="outline" size="sm" disabled={!anchorOk} onClick={() => run(() => session.revert(), "container")}>
+            {t("ai.box.revert")}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => run(() => session.close(), "editor")}>
+            {t("ai.box.close")}
+          </Button>
+        </div>
+      ) : (
+        <div className={overlayHost !== null && hasOnlyButtons(state, anchorOk) ? undefined : "border-t border-border px-3 py-2"}>
+          <ResultButtons
+            size={size}
+            onApply={anchorOk ? () => run(() => session.apply(previewReady), "editor") : undefined}
+            applyDisabled={state.preview.noChange || !previewReady}
+            applyDescribedBy={state.layoutNotice !== null ? layoutNoticeId : undefined}
+            applyControls={overlayHost?.id}
+            onRegenerate={anchorOk ? () => run(() => session.retry(), "cancel") : undefined}
+            onDiscard={() => run(() => session.close(), "editor")}
+            extra={<SaveInstructionButton request={state.request} size={size} />}
+          />
+        </div>
+      )}
     </div>
   );
 }
