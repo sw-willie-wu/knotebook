@@ -14,6 +14,7 @@ const USER_BOB = "3a5c7e9b-2d4f-4a6c-8e0b-1c3d5e7f9a02";
 interface Props {
   noteId: string | null;
   enabled: boolean;
+  canStay?: boolean;
   userId?: string | null;
 }
 
@@ -62,6 +63,20 @@ describe("chat panel context", () => {
     act(() => result.current.open(CONV_X));
     expect(onOpen).not.toHaveBeenCalled();
     expect(result.current).toMatchObject({ enabled: false, mode: null, panelOpen: false, conversationId: null });
+  });
+
+  it("no longer offered but allowed to stay: an open panel keeps its conversation, also on the next note, until it is closed", () => {
+    const { result, rerender } = setup();
+    act(() => result.current.open(CONV_X));
+    rerender({ noteId: NOTE_A, enabled: false, canStay: true });
+    expect(result.current).toMatchObject({ enabled: false, canStay: true, mode: "panel", panelOpen: true, conversationId: CONV_X });
+    rerender({ noteId: NOTE_B, enabled: false, canStay: true });
+    expect(result.current).toMatchObject({ panelOpen: true, conversationId: CONV_X });
+    act(() => result.current.close());
+    expect(result.current).toMatchObject({ mode: null, panelOpen: false });
+    act(() => result.current.open(CONV_X));
+    rerender({ noteId: NOTE_B, enabled: false, canStay: false });
+    expect(result.current).toMatchObject({ mode: null, panelOpen: false });
   });
 
   it("open() during the null note transition does nothing", () => {

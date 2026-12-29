@@ -374,13 +374,18 @@ export function NoteView({
   const chatStatusKnown = chatStatus.data !== undefined || chatStatus.isError;
   // While a status is being read (the first load, or the next account's after a switch) the last answer stands, so an open panel
   // doesn't close just because the new account's status isn't back yet.
-  const lastChatOnRef = useRef(false);
-  if (chatStatusKnown) lastChatOnRef.current = chatStatus.data?.enabled === true;
-  const chatOn = lastChatOnRef.current;
+  const lastChatRef = useRef({ on: false, canAnswer: false });
+  if (chatStatusKnown) {
+    const on = chatStatus.data?.enabled === true;
+    lastChatRef.current = { on, canAnswer: on && chatStatus.data?.available === true };
+  }
+  const { on: chatOn, canAnswer: chatCanAnswer } = lastChatRef.current;
   const chat = useChatPanelController({
     noteId: panelNoteId,
     noteTitle: note?.title ?? "",
-    enabled: chatOn && commentsEnabled,
+    enabled: chatCanAnswer && commentsEnabled,
+    // A panel opened while chat could answer isn't taken away with what is typed and read in it.
+    canStay: chatOn && commentsEnabled,
     userId: chatUserId,
     onOpen: () => {
       versions.close();

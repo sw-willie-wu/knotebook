@@ -735,6 +735,7 @@ test.describe("chat beside two notes", () => {
     const question = `hello ${s}`;
     const input = chat.getByRole("textbox", { name: "Ask a question…", exact: true });
     await input.fill(question);
+    await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await input.press("Enter");
     const heading = chat.getByRole("heading", { level: 2 });
     await expect(heading).toHaveText(question, { timeout: 20_000 });

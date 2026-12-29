@@ -68,6 +68,13 @@ function renderHome(o: { status?: ChatStatusDto | null; holder?: ChatHolder; pat
   return { ...view, queryClient, holder, createNote, switchHolder: (h: ChatHolder) => view.rerender(tree(h)) };
 }
 
+/** React Query tells its readers of new data in a later task. */
+const answerStatus = (set: () => unknown) =>
+  act(async () => {
+    set();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
 const card = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 const field = () => screen.getByRole("textbox", { name: "Ask a question…" }) as HTMLTextAreaElement;
 /** The question box is part of the chat chunk, so it appears once that has loaded. */
@@ -129,6 +136,29 @@ describe("HomePage: chat not available", () => {
     expect(newNote()).toHaveClass("bg-brand-soft", "text-brand-on-soft");
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("chat that stops answering for a while takes the box away and gives it back with what was typed; another person's box is empty", async () => {
+    const { queryClient, switchHolder } = renderHome();
+    fireEvent.change(await findField(), { target: { value: "Half a question" } });
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status("alice"), { ...NO_MODEL, hasConversations: false }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status("alice"), ON));
+    expect(await findField()).toHaveValue("Half a question");
+    queryClient.setQueryData(chatKeys.status("bob"), ON);
+    switchHolder(createChatHolder("bob"));
+    expect(await findField()).toHaveValue("");
+  });
+
+  it("a question being started when the box goes isn't in it again afterwards", async () => {
+    mocks.create.mockReturnValue(new Promise(() => {}));
+    const { queryClient } = renderHome();
+    fireEvent.change(await findField(), { target: { value: "Started" } });
+    fireEvent.click(send());
+    await act(async () => {});
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status("alice"), NO_MODEL));
+    await answerStatus(() => queryClient.setQueryData(chatKeys.status("alice"), ON));
+    expect(await findField()).toHaveValue("");
   });
 
   it("shows the empty state when the status request failed", async () => {

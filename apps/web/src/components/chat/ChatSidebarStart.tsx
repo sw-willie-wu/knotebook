@@ -1,17 +1,18 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
+import type { ChatStatusDto } from "@knotebook/shared";
 import { useNavigate } from "react-router";
 import { useChatStatus } from "@/api/ai-chat-status";
 import { useChatHolder } from "@/lib/chat-holder";
-import { Button } from "@/components/ui/button";
 import { FROSTED_SURFACE } from "@/components/ui/frosted";
 import { PenLine, Plus } from "@/components/ui/icons";
 import { toast } from "@/components/ui/toast";
+import { StartChatButton } from "./StartChatButton";
 import { createAndOpenConversation } from "./start-conversation";
 
 /** Same rule as the chat tab's header "+": chat is on and its list can be read. */
-function useStartChatConversation(): { readable: boolean; pending: boolean; start: () => void } {
+function useStartChatConversation(): { status: ChatStatusDto | undefined; readable: boolean; pending: boolean; start: () => void } {
   const holder = useChatHolder();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -33,20 +34,20 @@ function useStartChatConversation(): { readable: boolean; pending: boolean; star
     });
   }
 
-  return { readable, pending, start };
+  return { status: status.data, readable, pending, start };
 }
 
 /** The sidebar footer's "New note" element; keep the classes in step with `SidebarFooter`. */
 export function ChatFooterButton() {
   const { t } = useTranslation();
-  const { readable, pending, start } = useStartChatConversation();
+  const { status, readable, pending, start } = useStartChatConversation();
   if (!readable) return null;
   return (
     <div className="m-2">
-      <Button variant="brand" className="w-full" onClick={start} disabled={pending}>
+      <StartChatButton status={status} label={t("sidebar.newConversation")} pending={pending} onStart={start} variant="brand" className="w-full">
         <Plus aria-hidden="true" className="h-4 w-4" />
         {t("sidebar.newConversation")}
-      </Button>
+      </StartChatButton>
     </div>
   );
 }
@@ -54,20 +55,21 @@ export function ChatFooterButton() {
 /** Same button as the new-note FAB in `PhoneListFabs`; keep the classes in step. */
 export function ChatNewConversationFab() {
   const { t } = useTranslation();
-  const { readable, pending, start } = useStartChatConversation();
+  const { status, readable, pending, start } = useStartChatConversation();
   if (!readable) return null;
   return (
-    <Button
-      type="button"
+    <StartChatButton
+      status={status}
+      label={t("sidebar.newConversation")}
+      iconOnly
+      pending={pending}
+      onStart={start}
       variant="ghost"
       size="icon"
       data-phone-fab="new-conversation"
-      aria-label={t("sidebar.newConversation")}
-      onClick={start}
-      disabled={pending}
       className={`fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-[calc(1rem+env(safe-area-inset-right))] z-10 h-14 w-14 rounded-full text-brand-on-soft hover:text-brand-on-soft ${FROSTED_SURFACE}`}
     >
       <PenLine aria-hidden="true" className="h-[22px] w-[22px]" />
-    </Button>
+    </StartChatButton>
   );
 }

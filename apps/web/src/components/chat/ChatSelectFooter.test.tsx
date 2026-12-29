@@ -48,9 +48,9 @@ function stub(answer: (ids: string[]) => Response) {
 }
 
 /** Two shells, as the static sidebar and the drawer: focus must land in the one the action came from (always the second). */
-function renderShells() {
+function renderShells(status: ChatStatusDto = ON) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  queryClient.setQueryData(chatKeys.status("alice"), ON);
+  queryClient.setQueryData(chatKeys.status("alice"), status);
   render(
     <QueryClientProvider client={queryClient}>
       <ChatHolderContext.Provider value={createChatHolder("alice")}>
@@ -59,7 +59,7 @@ function renderShells() {
             {[0, 1].map((index) => (
               <div key={index} data-sidebar-instance="" data-testid={`shell-${index}`}>
                 <div role="tabpanel">
-                  <ChatTabPanel status={ON} />
+                  <ChatTabPanel status={status} />
                 </div>
                 <SidebarFooter searching={false} onCreateNote={() => {}} newNotePending={false} />
               </div>
@@ -70,6 +70,7 @@ function renderShells() {
       </ChatHolderContext.Provider>
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 const shell = (index: number) => screen.getByTestId(`shell-${index}`);
@@ -126,6 +127,21 @@ describe("ChatSelectFooter", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     await waitFor(() => expect(shell(1).querySelector("[data-sidebar-list]")).toHaveFocus());
+  });
+
+  it.each([
+    ["can't answer", { ...ON, available: false, reason: "no_model", hasConversations: true }, true],
+    ["can answer", ON, false],
+  ] as const)("while chat %s: a batch delete has the status read again only when it can't", async (_name, status, again) => {
+    stub((ids) => json({ deleted: ids, skipped: [] }));
+    const queryClient = renderShells(status);
+    await enterSelect();
+    fireEvent.click(box(1, C1));
+    fireEvent.click(footerDelete(1));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await screen.findByText("Deleted 1 conversation.");
+    await act(async () => {});
+    expect(queryClient.getQueryState(chatKeys.status("alice"))!.isInvalidated).toBe(again);
   });
 
   it("Esc on the footer's Delete ends select mode and puts the focus on this shell's Select", async () => {

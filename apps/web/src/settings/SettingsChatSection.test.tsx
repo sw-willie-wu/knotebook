@@ -143,6 +143,6 @@ describe("SettingsChatSection", () => {
     setup();
     expect(await screen.findByRole("switch", { name: "新對話預設只查參考資料" })).toBeInTheDocument();
     expect(screen.getByText("你的新對話怎麼開始。")).toBeInTheDocument();
-    expect(screen.getByText("打開後，新對話只查你加進參考資料的筆記與檔案。已有的對話不受影響；每條對話都可以用上方的按鈕切換。")).toBeInTheDocument();
+    expect(screen.getByText("打開後，新對話只查你加進參考資料的筆記與檔案。已有的對話不受影響；每條對話都可以用輸入框裡的按鈕切換。")).toBeInTheDocument();
   });
 });

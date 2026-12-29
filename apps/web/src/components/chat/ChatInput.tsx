@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { notifyManager, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -14,6 +14,7 @@ import { ComposerAddHost, ComposerAddMenu, UploadChips, useComposerAdd, type Com
 import { runningName, runningSentence } from "./running-sentence";
 import { RunProgress } from "./RunProgress";
 import { ScopeNotice } from "./ScopeNotice";
+import { ScopeSwitch } from "./ScopeSwitch";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
 import type { ConversationScope } from "./use-conversation-scope";
@@ -70,7 +71,7 @@ interface ChatInputProps {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** A toast confirms each add from "+": the conversation's references list isn't on screen. Read when the add succeeds. */
   confirmAdds?: boolean;
-  scope?: Pick<ConversationScope, "nothingToRead" | "set">;
+  scope: ConversationScope;
 }
 
 export function ChatInput({ conversationId, status, inputRef, confirmAdds = true, scope }: ChatInputProps) {
@@ -79,7 +80,8 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   const stopRef = useRef<HTMLButtonElement>(null);
   const mine = conversationId in snapshot.runningById;
   const running = mine ? snapshot.runningById[conversationId]! : null;
-  const atLimit = !mine && snapshot.runningIds.length >= status.answeringMax;
+  const unavailable = !status.available;
+  const atLimit = !mine && !unavailable && snapshot.runningIds.length >= status.answeringMax;
   const wasMine = useRef(mine);
   const userId = useChatHolder().userId ?? "";
   const error = snapshot.sendError[conversationId];
@@ -108,8 +110,9 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
 
   // Read before the browser moves the focus off the field it has just disabled.
   const focusedAtLimit = useRef(false);
+  const off = atLimit || unavailable;
   useLayoutEffect(() => {
-    if (atLimit) {
+    if (off) {
       focusedAtLimit.current = document.activeElement === inputRef.current;
       return;
     }
@@ -117,7 +120,13 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
     focusedAtLimit.current = false;
     const active = document.activeElement;
     if (active === null || active === document.body || active === inputRef.current) inputRef.current?.focus();
-  }, [atLimit, inputRef]);
+  }, [off, inputRef]);
+
+  // The line under the box says why from here on; kept, the refusal would show again once chat can answer.
+  const refusedAsUnavailable = unavailable && error?.code === "ai_chat_unavailable";
+  useEffect(() => {
+    if (refusedAsUnavailable) store.setDraft(conversationId, store.getSnapshot().drafts[conversationId] ?? "");
+  }, [refusedAsUnavailable, store, conversationId]);
 
   const references = useChatReferencesOwner(conversationId);
   const add = useComposerAdd();
@@ -159,19 +168,10 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   };
 
   const aiNote = <p className="mt-1 px-[18px] text-xs leading-4 break-words text-muted-foreground">{t("chat.answer.label")}</p>;
-  if (!status.available) {
-    return (
-      <>
-        <p className="mt-4 text-sm text-muted-foreground">{chatReasonText(status.reason, t)}</p>
-        {aiNote}
-      </>
-    );
-  }
-
   const draft = snapshot.drafts[conversationId] ?? "";
   const length = draft.trim().length;
   const over = length > status.questionMaxChars;
-  const canSend = !mine && !atLimit && length > 0 && !over;
+  const canSend = !mine && !off && length > 0 && !over && scope.referencesOnly !== undefined;
 
   const send = () => {
     if (canSend) store.ask(conversationId, draft.trim());
@@ -183,13 +183,15 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   };
   const lookInAllNotes = () => {
     add.triggerRef.current?.focus();
-    scope?.set(false);
+    scope.set(false);
   };
-  const hint = atLimit
-    ? runningSentence(t, i18n.language, snapshot.runningIds.map((id) => nameOf(id)))
-    : null;
+  const reason = chatReasonText(status.reason, t);
+  let hint: ReactNode = null;
+  // A draft stays in the field and hides the placeholder that says chat isn't available.
+  if (unavailable) hint = draft === "" ? reason : t("chat.unavailable.withReason", { reason });
+  else if (atLimit) hint = runningSentence(t, i18n.language, snapshot.runningIds.map((id) => nameOf(id)));
   const errorText =
-    error === undefined
+    error === undefined || (unavailable && error.code === "ai_chat_unavailable")
       ? null
       : error.code === "chat_answering_limit"
         ? runningSentence(t, i18n.language, listed.map((a) => nameOf(a.id, a.title)))
@@ -197,19 +199,21 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
 
   return (
     <>
-      {scope?.nothingToRead === true && <ScopeNotice onPickNotes={pickNotes} onUseAll={lookInAllNotes} />}
+      {scope.nothingToRead && !unavailable && <ScopeNotice onPickNotes={pickNotes} onUseAll={lookInAllNotes} />}
       <RunProgress run={running} />
       <Composer
         value={draft}
         onChange={(value) => store.setDraft(conversationId, value)}
         onSubmit={send}
         canSend={canSend}
-        disabled={mine || atLimit}
+        disabled={mine || off}
+        placeholder={unavailable ? t("chat.unavailable.title") : undefined}
         running={mine ? { onStop: () => store.stop(conversationId), stopRef, label: t("chat.input.stop") } : null}
         overBy={over ? length - status.questionMaxChars : null}
         hint={hint}
         error={errorText}
-        add={<ComposerAddMenu control={add} side="top" />}
+        add={<ComposerAddMenu control={add} side="top" disabled={unavailable} />}
+        tools={<ScopeSwitch referencesOnly={scope.referencesOnly} onChange={scope.set} disabled={unavailable} />}
         attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
         inputRef={inputRef}
       />

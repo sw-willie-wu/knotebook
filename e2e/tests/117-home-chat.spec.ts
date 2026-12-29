@@ -1101,6 +1101,7 @@ test("in the chat beside a note, Stop takes Send's place inside the question box
     await expect(input).toBeVisible();
     const pill = panel.locator("form").filter({ has: page.getByRole("textbox", { name: ASK, exact: true }) });
     await input.fill(`E2E-SLOW what do the weir readings say ${RUN}?`);
+    await expect(pill.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     await input.press("Enter");
     const stop = pill.getByRole("button", { name: "Stop", exact: true });
     await expect(stop).toBeVisible();

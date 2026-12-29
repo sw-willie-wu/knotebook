@@ -117,6 +117,11 @@ async function answeringTitles(db: Db, userId: string, ids: readonly string[]): 
   return ids.map(id => ({ id, title: titles.get(id) ?? null }));
 }
 
+/** The same rows as the conversation list: one past its retention counts until the purge deletes it. */
+async function hasConversations(db: Db, userId: string): Promise<boolean> {
+  return (await db.select({ id: aiConversations.id }).from(aiConversations).where(eq(aiConversations.userId, userId)).limit(1)).length > 0;
+}
+
 async function chatEnabled(db: Db): Promise<boolean> {
   const [row] = await db.select({ enabled: siteSettings.aiChatEnabled }).from(siteSettings).where(eq(siteSettings.singleton, true)).limit(1);
   return row?.enabled === true;
@@ -161,9 +166,12 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const enabled = await chatEnabled(deps.db);
       const [own] = await deps.db.select({ referencesOnly: users.chatReferencesOnly }).from(users).where(eq(users.id, request.user!.id));
       const common = { questionMaxChars, answeringMax, ...(own?.referencesOnly === true ? { referencesOnlyByDefault: true as const } : {}) };
-      if (!canRead) return { enabled, available: false, reason: "reading_unavailable", ...common };
+      const cantAnswer = async (reason: NonNullable<ChatStatusDto["reason"]>): Promise<ChatStatusDto> => ({
+        enabled, available: false, reason, ...common, ...(enabled ? { hasConversations: await hasConversations(deps.db, request.user!.id) } : {}),
+      });
+      if (!canRead) return cantAnswer("reading_unavailable");
       const resolved = resolveChatModel(await loadAiSnapshot(deps.db));
-      return resolved.ok ? { enabled, available: true, ...common } : { enabled, available: false, reason: resolved.reason, ...common };
+      return resolved.ok ? { enabled, available: true, ...common } : cantAnswer(resolved.reason);
     });
 
     app.patch("/api/ai/chat/preferences", { preHandler: app.authenticate }, async (request, reply) => {

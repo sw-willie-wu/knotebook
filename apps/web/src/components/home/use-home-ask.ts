@@ -28,8 +28,6 @@ export interface HomeAskState {
   message: string | null;
   /** Whether the next conversation looks only in its references; undefined until the chat status loads. */
   referencesOnly: boolean | undefined;
-  /** The choice is offered only to a person whose new conversations start with references only. */
-  offersScope: boolean;
   setReferencesOnly(referencesOnly: boolean): void;
   send(): void;
   /** One start at a time, whether from Send or from "+": `null` when another one is still running. */
@@ -48,11 +46,9 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
   const [phase, setPhase] = useState<HomeAskPhase>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const status = useChatStatus(holder.userId, { refetchOnMount: false, retryOnMount: false }).data;
-  const offersScope = status?.referencesOnlyByDefault === true;
   // null follows the default, which can change while the home page is up.
   const [choice, setReferencesOnly] = useState<boolean | null>(null);
-  if (!offersScope && choice !== null) setReferencesOnly(null);
-  const referencesOnly = offersScope ? (choice ?? true) : status === undefined ? undefined : false;
+  const referencesOnly = choice ?? (status === undefined ? undefined : status.referencesOnlyByDefault === true);
   // State alone lets a second press in the same tick through.
   const busy = useRef(false);
   const live = useRef({ mounted: false, pathname, shown: shown.pathname });
@@ -117,5 +113,5 @@ export function useHomeAsk(initialText: string | (() => string) = ""): HomeAskSt
     );
   }
 
-  return { text, setText, phase, message, referencesOnly, offersScope, setReferencesOnly, send, run };
+  return { text, setText, phase, message, referencesOnly, setReferencesOnly, send, run };
 }
