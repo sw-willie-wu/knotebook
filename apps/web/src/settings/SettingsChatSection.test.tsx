@@ -189,7 +189,7 @@ describe("SettingsChatSection: how AI writes notes", () => {
     expect(screen.getByRole("radio", { name: "Ask" })).toHaveAccessibleDescription("You see everything first; it's written when you say so.");
     expect(screen.getByRole("radio", { name: "Custom" })).toHaveAccessibleDescription("Choose for each of the four below.");
     expect(screen.getByRole("radio", { name: "Automatic" })).toHaveAccessibleDescription(
-      "Writes everything at once, including group notes and notes shared with you.",
+      "Writes at once, including group notes and notes shared with you; asks first when it isn't sure which note or group you mean.",
     );
     expect(screen.queryByRole("combobox")).toBeNull();
   });

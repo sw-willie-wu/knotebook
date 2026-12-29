@@ -1168,7 +1168,7 @@
         "title": "How AI writes notes",
         "description": "New conversations start this way; you can change each one in its question box. AI doesn't delete or move notes, and every write is recorded and can be undone.",
         "ask": "You see everything first; it's written when you say so.",
-        "auto": "Writes everything at once, including group notes and notes shared with you.",
+        "auto": "Writes at once, including group notes and notes shared with you; asks first when it isn't sure which note or group you mean.",
         "custom": "Choose for each of the four below.",
         "askLabel": "Ask",
         "autoLabel": "Automatic",

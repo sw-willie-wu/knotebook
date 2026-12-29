@@ -201,7 +201,7 @@ describe("settings for how AI writes notes, word for word", () => {
     "settings.chat.writing.title": "AI 怎麼寫筆記",
     "settings.chat.writing.description": "新對話用這個方式；每條對話都可以在輸入框裡改。AI 不會刪除或搬動筆記，每次寫入都有紀錄，可以撤回。",
     "settings.chat.writing.ask": "每次都先給你看，你按了才寫。",
-    "settings.chat.writing.auto": "全部直接寫，包含群組和別人分享的筆記。",
+    "settings.chat.writing.auto": "直接寫，包含群組和別人分享的筆記；不確定是哪一篇或哪個群組時會先問。",
     "settings.chat.writing.custom": "下面四件事各自選。",
     "settings.chat.writing.askLabel": "詢問",
     "settings.chat.writing.autoLabel": "自動",
@@ -225,7 +225,7 @@ describe("settings for how AI writes notes, word for word", () => {
     "settings.chat.writing.description":
       "New conversations start this way; you can change each one in its question box. AI doesn't delete or move notes, and every write is recorded and can be undone.",
     "settings.chat.writing.ask": "You see everything first; it's written when you say so.",
-    "settings.chat.writing.auto": "Writes everything at once, including group notes and notes shared with you.",
+    "settings.chat.writing.auto": "Writes at once, including group notes and notes shared with you; asks first when it isn't sure which note or group you mean.",
     "settings.chat.writing.custom": "Choose for each of the four below.",
     "settings.chat.writing.askLabel": "Ask",
     "settings.chat.writing.autoLabel": "Automatic",
