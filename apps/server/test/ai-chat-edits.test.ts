@@ -218,6 +218,102 @@ describe("asking first", () => {
   });
 });
 
+describe("a replaced section that would lose paragraphs", () => {
+  const WATER = "Water the seedlings every morning.";
+  const FENCE = "Repair the northern fence before winter.";
+  const NOTE: Blk[] = [HEADING, { id: "p1", text: WATER }, { id: "p2", text: FENCE }];
+  const SHORTER = "Water seedlings every morning.";
+
+  it.each([
+    ["changes only the sentence after all", (id: string) => swap(id, WATER, SHORTER), ["Plan", SHORTER, FENCE]],
+    ["sends the same again", (id: string): Edit => ({ note_id: id, section_id: SECTION, action: "replace_section", markdown: `## Plan\n\n${SHORTER}` }), ["Plan", SHORTER]],
+  ])("is sent back before anything is written; then the model %s", async (_what, then, after) => {
+    const s = await scene();
+    const noteId = await s.note(TITLE, { ownerId: s.alice.id }, NOTE);
+    let told = "";
+    s.setModel((b, res, step) => {
+      if (step === 3) told = lastOf(b);
+      writeSse(res, step === 1 ? callReply("read_note_section", { note_id: noteId, section_ids: [SECTION] }) : callReply("edit_notes", { edits: [step === 2 ? { note_id: noteId, section_id: SECTION, action: "replace_section", markdown: `## Plan\n\n${SHORTER}` } : then(noteId)] }));
+    });
+    const { end } = await s.once("auto");
+    expect(JSON.parse(told)).toMatchObject({ code: "paragraphs_lost", lost: [{ edit: 1, note_id: noteId, section_id: SECTION, paragraphs: [FENCE] }] });
+    expect(end.status).toBe("complete");
+    expect(await s.texts(noteId)).toEqual(after);
+  });
+});
+
+describe("an answer without text", () => {
+  const JUNE = { id: "h2bbbbbbbb", type: "heading", level: 2, text: "June" } satisfies Blk;
+  const NOTE: Blk[] = [{ id: "p0", text: "Opening words." }, HEADING, { id: "p1", text: "Alpha text." }, JUNE, { id: "p2", text: "Beta text." }];
+  const sections = (e: ChatNoteEditsDto | undefined) => e?.places.map(p => p.section);
+  const edits = (id: string): Edit[] => [
+    { ...swap(id, "Opening words.", "First words."), section_id: "_top" },
+    swap(id, "Alpha text.", "ALPHA."),
+    { note_id: id, section_id: JUNE.id, action: "add", markdown: "New line." },
+  ];
+
+  it.each(["ask", "auto"] as const)("names the section of each place, the same in `end` and the conversation: %s", async mode => {
+    const s = await scene();
+    const noteId = await s.note(TITLE, { ownerId: s.alice.id }, NOTE);
+    s.setModel((_b, res) => writeSse(res, callReply("edit_notes", { edits: edits(noteId) })));
+    const { id, end } = await s.once(mode);
+    expect(states(end.edits![0])).toEqual(Array(3).fill(mode === "ask" ? "pending" : "applied"));
+    expect(sections(end.edits![0])).toEqual(["", "Plan", "June"]);
+    expect(await s.lastEdits(id)).toEqual(end.edits);
+  });
+
+  it("what is added above a note's first heading is in no section, before and after it is written", async () => {
+    const s = await scene();
+    const noteId = await s.note();
+    s.setModel((_b, res) => writeSse(res, callReply("edit_notes", { edits: [{ note_id: noteId, section_id: "_top", action: "add", markdown: "A summary." }] })));
+    const { id, end } = await s.once("ask");
+    expect(sections(end.edits![0])).toEqual([""]);
+    const places = end.edits![0]!.places.map(p => p.id);
+    await s.act("apply", places);
+    expect((await s.texts(noteId))[0]).toBe("A summary.");
+    expect(sections((await s.lastEdits(id))![0])).toEqual([""]);
+    await s.act("revert", places);
+    expect(sections((await s.lastEdits(id))![0])).toEqual([""]);
+  });
+
+  it("with more notes than are read, the newest answer keeps its names", async () => {
+    const s = await scene();
+    const id = await s.create(s.alice);
+    const change = async (count: number) => {
+      const ids = await Promise.all(Array.from({ length: count }, () => s.note()));
+      s.setModel((_b, res) => writeSse(res, callReply("edit_notes", { edits: ids.map(n => swap(n, "Alpha text.", "ALPHA.")) })));
+      return (await s.answer(id, { write_mode: "ask", edits: true })).edits!;
+    };
+    await change(10);
+    await change(10);
+    const [newest] = await change(1);
+    // Behind every other place, so that its order within its answer doesn't decide.
+    await s.db.update(aiEditSuggestions).set({ ord: 99 }).where(eq(aiEditSuggestions.id, newest!.places[0]!.id));
+    expect(sections((await s.lastEdits(id))![0])).toEqual(["Plan"]);
+  });
+
+  it("a deletion that has been written names none, and neither does an answer with text or a note that can't be opened", async () => {
+    const s = await scene();
+    const noteId = await s.note(TITLE, { ownerId: s.bob.id }, NOTE);
+    await seedShare(s.db, noteId, s.alice.id, "editor");
+    const beta = { ...swap(noteId, "Beta text.", "BETA."), section_id: JUNE.id };
+    s.setModel((_b, res) => writeSse(res, callReply("edit_notes", { edits: [swap(noteId, "Alpha text.", "")] })));
+    const { id, end } = await s.once("ask");
+    expect(sections(end.edits![0])).toEqual(["Plan"]);
+    await s.act("apply", end.edits![0]!.places.map(p => p.id));
+    expect(sections((await s.lastEdits(id))![0])).toEqual([undefined]);
+    s.proposes([beta]);
+    // In the same conversation as an answer without text that changed the same note.
+    expect(sections((await s.answer(id, { write_mode: "ask", edits: true })).edits![0])).toEqual([undefined]);
+    expect(sections((await s.lastEdits(id))![0])).toEqual([undefined]);
+    s.setModel((_b, res) => writeSse(res, callReply("edit_notes", { edits: [beta] })));
+    const hidden = await s.once("ask");
+    expect(sections(hidden.end.edits![0])).toEqual(["June"]);
+    await s.db.delete(noteShares);
+    expect(sections((await s.lastEdits(hidden.id))![0])).toEqual([undefined]);
+  });
+});
+
 describe("writing at once", () => {
   it("writes the places with the chat label, leaves nothing waiting, and can be reverted", async () => {
     const s = await scene();

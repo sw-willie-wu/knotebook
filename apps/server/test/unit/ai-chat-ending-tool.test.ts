@@ -26,8 +26,8 @@ function noteTool(prepare?: ChatEndingTool["prepare"]) {
   };
 }
 
-async function ask(handler: (body: ChatRequestBody, n: number) => unknown[], over: Partial<ChatLoopInput> = {}, tool = noteTool()) {
-  const up = await startFakeUpstream((body, res, n) => writeSse(res, handler(body, n)));
+async function ask(handler: (body: ChatRequestBody, n: number) => unknown[] | Promise<unknown[]>, over: Partial<ChatLoopInput> = {}, tool = noteTool()) {
+  const up = await startFakeUpstream(async (body, res, n) => writeSse(res, await handler(body, n)));
   const events: ChatLoopEvent[] = [];
   const run = vi.fn(async (): Promise<ChatToolOutcome> => ({ kind: "ok", content: '{"ok":true}', display: { kind: "list", count: 0 }, sourceNoteId: "n1" }));
   const result = await runChatLoop({
@@ -58,7 +58,7 @@ describe("a tool whose accepted call ends the question", () => {
     expect(r.requests).toHaveLength(1);
     expect(offered(r.requests[0]!)).toEqual(["list_notes", "create_note"]);
     expect(last(r.requests[0]!)).toEqual({ role: "user", content: "question" });
-    expect(r.prepare).toHaveBeenCalledExactlyOnceWith(args("Plan"), expect.any(AbortSignal), LIMITS.toolResultChars);
+    expect(r.prepare).toHaveBeenCalledExactlyOnceWith(args("Plan"), expect.any(AbortSignal), LIMITS.toolResultChars, false);
     expect(r.result).toMatchObject({ status: "complete", answer: "Covers May.", steps: 1, ending: proposed("Plan") });
     expect(r.result.code).toBeUndefined();
     expect(r.toolEvents).toEqual([]);
@@ -196,9 +196,19 @@ describe("two such tools", () => {
   it("changes refused for the third time in the last step end step_limit with that step's text", async () => {
     const edit = editTool(async () => ({ kind: "refused", content: REFUSED }));
     const r = await ask((_b, n) => [c({ content: `Try ${n}.` }), ...callReply("edit_notes", {}, `k${n}`)], { endingTools: [edit], limits: { ...LIMITS, maxSteps: 3 } });
-    expect(edit.prepare).toHaveBeenCalledTimes(3);
+    expect(edit.prepare.mock.calls.map(call => call[3])).toEqual([false, false, true]);
     expect(r.result).toMatchObject({ status: "stopped", code: "step_limit", answer: "Try 3.", steps: 3 });
     expect(r.result.ending).toBeUndefined();
+  });
+
+  it("a call that took more than half of the question's time is told that it may be the last", async () => {
+    const edit = accepts();
+    const r = await ask(async () => {
+      await new Promise(resolve => setTimeout(resolve, 600));
+      return callReply("edit_notes", {});
+    }, { endingTools: [edit], limits: { ...LIMITS, timeoutMs: 1_000 } });
+    expect(edit.prepare.mock.calls.map(call => call[3])).toEqual([true]);
+    expect(r.result).toMatchObject({ status: "complete", steps: 1, ending: { kind: "edits", notes } });
   });
 });
 

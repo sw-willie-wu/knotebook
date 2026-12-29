@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -19,7 +19,8 @@ import type { OpenChatState } from "@/lib/note-page-controls";
 import { cn } from "@/lib/utils";
 import { useNoteLinks } from "./ChatMessage";
 import { useMarkWritten } from "./use-mark-written";
-import { sentenceNoteTitle } from "./value-sentence";
+import { cleanStepValue } from "./step-text";
+import { sentenceNoteTitle, translatedParts } from "./value-sentence";
 
 type Note = NonNullable<ChatNoteEditsDto["note"]>;
 type Place = ChatNoteEditsDto["places"][number];
@@ -135,14 +136,51 @@ function statusText(group: ChatNoteEditsDto, t: TFunction): string {
   return inState(group, "dropped").length > 0 ? t("chat.edits.dropped") : "";
 }
 
+const SECTIONS_SHOWN_MAX = 5;
+
+/** Null unless every place names its section: a list that lacks some would read as all of them. */
+function sectionNames(group: ChatNoteEditsDto, t: TFunction): React.ReactNode {
+  if (group.places.some((p) => p.section === undefined)) return null;
+  const names = [...new Set(group.places.map((p) => cleanStepValue(p.section!).trim() || t("chat.edits.top")))];
+  return (
+    <>
+      {names.slice(0, SECTIONS_SHOWN_MAX).map((name, i) => (
+        <Fragment key={name}>
+          {i > 0 && t("tags.separator")}
+          <bdi>{name}</bdi>
+        </Fragment>
+      ))}
+      {names.length > SECTIONS_SHOWN_MAX && `${t("tags.separator")}…`}
+    </>
+  );
+}
+
+/** Says what the answer did when the model wrote nothing about it. */
+function Summary({ group }: { group: ChatNoteEditsDto }) {
+  const { t } = useTranslation();
+  const count = group.places.length;
+  const written = group.automatic && group.places.every((p) => p.state === "applied" || p.state === "reverted");
+  const names = sectionNames(group, t);
+  if (names === null) return <p>{t(written ? "chat.edits.changed" : "chat.edits.suggested", { count })}</p>;
+  const [before, after] = translatedParts(t, written ? "chat.edits.changedIn" : "chat.edits.suggestedIn", "sections", { count });
+  return (
+    <p className="[overflow-wrap:anywhere]">
+      {before}
+      {names}
+      {after}
+    </p>
+  );
+}
+
 interface CardProps {
+  withoutText: boolean;
   linkState: ChatEditsLinkState | undefined;
   revert: Revert;
   onRevert: (ids: string[]) => void;
   focusCard: () => void;
 }
 
-function OneNote({ group, linkState, revert, onRevert, focusCard }: CardProps & { group: ChatNoteEditsDto }) {
+function OneNote({ group, withoutText, linkState, revert, onRevert, focusCard }: CardProps & { group: ChatNoteEditsDto }) {
   const { t } = useTranslation();
   const { currentNoteId } = useContext(BlockAnchorContext);
   const note = group.note;
@@ -173,6 +211,7 @@ function OneNote({ group, linkState, revert, onRevert, focusCard }: CardProps & 
           </ChangeLink>
         </p>
       )}
+      {withoutText && <Summary group={group} />}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
         <p aria-live="polite" className={cn("min-w-28 flex-1 [overflow-wrap:anywhere]", (group.applying || pending.length > 0 || applied.length === 0) && "text-muted-foreground")}>
           {status}
@@ -217,7 +256,7 @@ function OneNote({ group, linkState, revert, onRevert, focusCard }: CardProps & 
   );
 }
 
-function NoteRow({ group, linkState, revert, onRevert }: CardProps & { group: ChatNoteEditsDto }) {
+function NoteRow({ group, withoutText, linkState, revert, onRevert }: CardProps & { group: ChatNoteEditsDto }) {
   const { t } = useTranslation();
   const note = group.note;
   if (note === undefined) return <li className="border-t border-border px-4 py-3 text-muted-foreground">{t("chat.edits.hidden")}</li>;
@@ -233,6 +272,7 @@ function NoteRow({ group, linkState, revert, onRevert }: CardProps & { group: Ch
   const blockId = (pending[0] ?? applied[0])?.blockId;
   const ids = revertable(group);
   const reason = reasonText(group, t);
+  const names = withoutText ? sectionNames(group, t) : null;
   return (
     <li className="flex items-center gap-3 border-t border-border px-4 py-2">
       <div className="min-w-0 flex-1">
@@ -243,6 +283,7 @@ function NoteRow({ group, linkState, revert, onRevert }: CardProps & { group: Ch
         </p>
         <p className={MUTED}>
           <bdi>{where}</bdi> · {count}
+          {names !== null && <> · {names}</>}
         </p>
         {!note.canEdit && (pending.length > 0 || applied.length > 0) && <p className={MUTED}>{t("chat.edits.noAccess")}</p>}
         {reason !== "" && <p className={MUTED}>{reason}</p>}
@@ -293,13 +334,15 @@ function ListHeading({ edits }: { edits: ChatNoteEditsDto[] }) {
 
 interface ChatEditsCardProps {
   edits: ChatNoteEditsDto[];
+  /** The model wrote nothing with the changes, so the card says how many there are and where. */
+  withoutText?: boolean;
   linkState?: ChatEditsLinkState;
   /** The changes of an answer that ended in this tab, as its end reported them. */
   fresh?: ChatNoteEditsDto[];
 }
 
 /** The changes to notes an answer made or suggested. Deciding a suggestion happens in the note. */
-export function ChatEditsCard({ edits, linkState, fresh }: ChatEditsCardProps) {
+export function ChatEditsCard({ edits, withoutText = false, linkState, fresh }: ChatEditsCardProps) {
   const { t } = useTranslation();
   useMarkWritten(fresh);
   const revert = useEditAction();
@@ -310,7 +353,7 @@ export function ChatEditsCard({ edits, linkState, fresh }: ChatEditsCardProps) {
     focusCard();
     revert.mutate({ action: "revert", ids });
   };
-  const props = { linkState, revert, onRevert, focusCard };
+  const props = { withoutText, linkState, revert, onRevert, focusCard };
   const all = edits.flatMap(revertable);
   return (
     <div ref={cardRef} tabIndex={-1} className={CARD}>

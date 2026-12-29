@@ -526,7 +526,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
                 const results = await applySuggestions({ db: deps.db, applying: deps.applyingEdits }, { ctx, ids: automatic, automatic: true, signal: clientGone.signal });
                 written = results.filter(r => r.ok).length;
               }
-              edits = (await loadChatEdits(deps.db, userId, [messageId], deps.applyingEdits)).get(messageId);
+              edits = (await loadChatEdits(deps.db, userId, [messageId], deps.applyingEdits, { of: new Set(result.answer.trim() === "" ? [messageId] : []), collab: ctx.collab, log: request.log })).get(messageId);
             } catch (err) {
               // As for a note: reading the conversation again shows what became of them.
               request.log.error({ userId, conversationId, ...errorSummaryFields(err) }, "AI chat changes could not be applied or read back");
@@ -673,7 +673,8 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const lookup = await loadChatReadLookup(deps.db, userId, rows.flatMap(r => r.sourceNoteIds), rows.flatMap(r => r.readRecord ?? []));
       const answerIds = rows.flatMap(r => (r.role === "assistant" ? [r.id] : []));
       const chatNotes = await loadChatNotes(deps.db, userId, answerIds, deps.creatingNotes);
-      const chatEdits = await loadChatEdits(deps.db, userId, answerIds, deps.applyingEdits);
+      const withoutText = new Set(rows.flatMap(r => (r.role === "assistant" && r.text.trim() === "" ? [r.id] : [])));
+      const chatEdits = await loadChatEdits(deps.db, userId, answerIds, deps.applyingEdits, { of: withoutText, collab: deps.mcp.collab, log: request.log });
       const messages: ChatMessageDto[] = rows.map(r => {
         const note = chatNotes.get(r.id);
         const edits = chatEdits.get(r.id);

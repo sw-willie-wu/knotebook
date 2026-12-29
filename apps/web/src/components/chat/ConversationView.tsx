@@ -76,8 +76,8 @@ function answerNote(note: ChatNoteDto | undefined, stored: ChatMessageDto | null
 }
 
 /** The changes an answer made or suggested take the place of the list of what was read, as a note does. */
-function answerEdits(edits: ChatNoteEditsDto[] | undefined, linkState: ChatEditsLinkState, fresh?: ChatNoteEditsDto[]) {
-  return edits?.length ? { card: <ChatEditsCard edits={edits} linkState={linkState} fresh={fresh} /> } : {};
+function answerEdits(edits: ChatNoteEditsDto[] | undefined, text: string, linkState: ChatEditsLinkState, fresh?: ChatNoteEditsDto[]) {
+  return edits?.length ? { card: <ChatEditsCard edits={edits} withoutText={text.trim() === ""} linkState={linkState} fresh={fresh} /> } : {};
 }
 
 const RunItem = memo(function RunItem({
@@ -129,7 +129,7 @@ const RunItem = memo(function RunItem({
         streaming={stored === null && run.phase !== "done"}
         linkState={linkState}
         {...answerNote(stored?.note ?? run.note, stored, canSave, { conversationId, linkState })}
-        {...answerEdits(stored?.edits ?? run.edits, editsLinkState, run.endedOnScreen ? run.edits : undefined)}
+        {...answerEdits(stored?.edits ?? run.edits, text, editsLinkState, run.endedOnScreen ? run.edits : undefined)}
       />
     </li>
   );
@@ -163,7 +163,7 @@ const StoredAnswer = memo(function StoredAnswer({
         streaming={false}
         linkState={linkState}
         {...answerNote(message.note, message, canSave, { conversationId, linkState })}
-        {...answerEdits(message.edits, editsLinkState)}
+        {...answerEdits(message.edits, message.text, editsLinkState)}
       />
     </li>
   );

@@ -30,6 +30,7 @@ import type { VisibleNoteTarget } from "./candidates.js";
 import { decodeState, membersFor, storedMemberHandles, titlesFor, type AskFn } from "./doc-jobs.js";
 import { outlineOf, topLevelSnapshot } from "./fingerprint.js";
 import { knowledgeInfoById } from "./knowledge-write.js";
+import { lostParagraphs } from "./lost-paragraphs.js";
 import { siteOriginOf, type ParseDetail } from "./markdown.js";
 import { toNoteMarkdown } from "./read.js";
 import type { EditingRuntime } from "./runtime.js";
@@ -57,12 +58,15 @@ export interface NoteEditProblem {
   knowledge?: KnowledgeProblem;
 }
 
+/** What a `replace_section` with text would take out of its section without a trace; `index` as in NoteEditProblem. */
+export interface LostParagraphs { index: number; paragraphs: string[] }
+
 /**
  * `unsplit`: the same changes with neighbouring blocks in one place. `leftOut` also counts what was removed from places that are not in
  * `edits` because nothing else was left of them.
  */
 export type EditPlanResult =
-  | { ok: true; edits: PlannedEdit[]; unsplit: PlannedEdit[]; leftOut: number }
+  | { ok: true; edits: PlannedEdit[]; unsplit: PlannedEdit[]; leftOut: number; lost?: LostParagraphs[] }
   | { ok: false; code: "not_editable" | "too_complex" }
   | { ok: false; code: "refused"; problems: NoteEditProblem[] };
 
@@ -671,6 +675,13 @@ export async function editPlanOp(runtime: EditingRuntime, op: EditPlanDocOp, ask
   }
   if (problems.length > 0) return { ok: false, code: "refused", problems: problems.sort((a, b) => a.index! - b.index!) };
 
+  const lost = op.edits.flatMap((edit, index): LostParagraphs[] => {
+    if (edit.action !== "replace_section" || isBlank(edit.markdown)) return [];
+    // Text that another edit puts elsewhere in the note is moved, not lost.
+    const paragraphs = lostParagraphs(nowOf.get(edit.sectionId)!.current, edit.markdown, op.edits.filter(e => e !== edit).map(e => e.markdown));
+    return paragraphs.length > 0 ? [{ index, paragraphs }] : [];
+  });
+
   const { lines, diff } = await applyCuts(note, ex.lineKinds, cuts, linkChecker(op, note, doc));
   if (lines.every(isBlank)) {
     const edits = deletionsOf(ex.segments, diff.pair);
@@ -697,7 +708,8 @@ export async function editPlanOp(runtime: EditingRuntime, op: EditPlanDocOp, ask
     const { ok: _ok, ...problem } = planned;
     return { ok: false, code: "refused", problems: [{ index: null, ...problem }] };
   }
-  return { ok: true, ...(await placesOf(runtime, planned.plan, segments, new Map(ex.ids.map((id, i) => [id, ex.types[i]!])), current, keep)) };
+  const places = await placesOf(runtime, planned.plan, segments, new Map(ex.ids.map((id, i) => [id, ex.types[i]!])), current, keep);
+  return { ok: true, ...places, ...(lost.length > 0 ? { lost } : {}) };
 }
 
 /** Where the target is now: itself when nothing changed, else from the first to the last of its blocks that are left. Null: none is. */
