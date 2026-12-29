@@ -33,6 +33,7 @@ import { chatKeys, useChatQueryRetry } from "@/api/ai-chat-status";
 import { api, ApiFail } from "@/api/client";
 import type { ReferenceTargetBody } from "@/api/references";
 import { readSseFrames } from "@/api/sse-frame";
+import { editKeys } from "@/components/ai-edits/edits-api";
 
 const BASE = "/api/ai/chat";
 const conversationPath = (id: string) => `${BASE}/conversations/${encodeURIComponent(id)}`;
@@ -148,8 +149,10 @@ function invalidateNoteConversationLists(queryClient: QueryClient, userId: strin
   return queryClient.invalidateQueries({ queryKey: prefix, predicate: (q) => q.queryKey.length > prefix.length });
 }
 
-/** While chat can't answer, whether the person has a conversation left decides whether chat is shown at all. */
-export function rereadStatusAfterDelete(queryClient: QueryClient, userId: string): void {
+export function rereadAfterDelete(queryClient: QueryClient, userId: string): void {
+  // The changes a conversation suggested are deleted with it, and a note open beside it may show them.
+  void queryClient.invalidateQueries({ queryKey: editKeys.all });
+  // While chat can't answer, whether the person has a conversation left decides whether chat is shown at all.
   const queryKey = chatKeys.status(userId);
   if (queryClient.getQueryData<ChatStatusDto>(queryKey)?.available === false) void queryClient.invalidateQueries({ queryKey });
 }

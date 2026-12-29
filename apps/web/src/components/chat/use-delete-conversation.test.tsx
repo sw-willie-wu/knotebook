@@ -6,6 +6,7 @@ import i18n from "@/i18n";
 import "@/i18n/chat-strings";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
+import { editKeys } from "@/components/ai-edits/edits-api";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import { dismissAllToasts, Toaster } from "@/components/ui/toast";
 import type { ChatStore } from "./store";
@@ -54,6 +55,7 @@ function setup(path: string) {
   const holder = createChatHolder(USER);
   queryClient.setQueryData(chatKeys.conversation(USER, C1), { id: C1, title: "First", referencesOnly: false, messages: [] });
   queryClient.setQueryData(chatKeys.references(USER, C1), []);
+  queryClient.setQueryData(editKeys.list("note-1", USER), []);
   queryClient.setQueryData(chatKeys.conversation(USER, C2), { id: C2, title: "Second", referencesOnly: false, messages: [] });
   render(
     <QueryClientProvider client={queryClient}>
@@ -120,6 +122,7 @@ describe("useDeleteConversation", () => {
     expect(queryClient.getQueryData(chatKeys.conversation(USER, C2))).toBeDefined();
     expect(store.getSnapshot().drafts[C1]).toBeUndefined();
     expect(store.getSnapshot().drafts[C2]).toBe("another draft");
+    expect(queryClient.getQueryState(editKeys.list("note-1", USER))?.isInvalidated).toBe(true);
     expect(location()).toBe("/");
   });
 
@@ -172,6 +175,7 @@ describe("useDeleteConversation", () => {
     expect(store.getSnapshot().drafts[C1]).toBeUndefined();
     expect(location()).toBe("/");
     expect(screen.queryByText("We couldn't find what you were looking for.")).toBeNull();
+    expect(queryClient.getQueryState(editKeys.list("note-1", USER))?.isInvalidated).toBe(true);
   });
 
   it("a conversation still being answered keeps everything and shows the busy message", async () => {
