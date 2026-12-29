@@ -40,31 +40,40 @@ export function overlayTarget(editor: AnyEditor, s: EditSuggestionDto): { blockI
   return { blockIds: topLevelIds(editor).slice(0, 1), fade: false, before: false };
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /**
  * Keeps an entry's object while its content is the same. The query's structural sharing compares by position, so deciding one
  * place would otherwise replace every later object and rebuild its preview.
+ * One in `awaited` stays, where it was, though the list leaves it out: the server doesn't list what it is writing.
  */
-export function useStableSuggestions(suggestions: readonly EditSuggestionDto[]): EditSuggestionDto[] {
+export function useStableSuggestions(suggestions: readonly EditSuggestionDto[], awaited = NONE): EditSuggestionDto[] {
   const known = useRef(new Map<string, { key: string; suggestion: EditSuggestionDto }>());
   return useMemo(() => {
     const next = new Map<string, { key: string; suggestion: EditSuggestionDto }>();
-    for (const suggestion of suggestions) {
+    const all = [...suggestions];
+    let at = 0;
+    for (const { suggestion } of known.current.values()) {
+      const index = all.findIndex((s) => s.id === suggestion.id);
+      if (index >= 0) at = index + 1;
+      else if (awaited.has(suggestion.id)) all.splice(at++, 0, suggestion);
+    }
+    for (const suggestion of all) {
       const key = JSON.stringify(suggestion);
       const old = known.current.get(suggestion.id);
       next.set(suggestion.id, old?.key === key ? old : { key, suggestion });
     }
     known.current = next;
     return Array.from(next.values(), (entry) => entry.suggestion);
-  }, [suggestions]);
+  }, [suggestions, awaited]);
 }
-
-const NONE: ReadonlySet<string> = new Set();
 
 /**
  * Ids of the suggestions whose place in the note is still as it was when they were first read. One that no longer is asks for
  * the list again, which says whether it can still be applied; undoing the change brings it back, after another reading if the list already called it stale.
+ * One in `awaited` asks for nothing: a write to it changes it too, and the list is read again with its outcome.
  */
-export function useIntactPlaces(editor: AnyEditor, suggestions: readonly EditSuggestionDto[], reread: () => void): ReadonlySet<string> {
+export function useIntactPlaces(editor: AnyEditor, suggestions: readonly EditSuggestionDto[], reread: () => void, awaited = NONE): ReadonlySet<string> {
   const captured = useRef(new Map<string, { suggestion: EditSuggestionDto; snapshot: string }>());
   const [intact, setIntact] = useState(NONE);
   const rereadRef = useRef(reread);
@@ -88,12 +97,12 @@ export function useIntactPlaces(editor: AnyEditor, suggestions: readonly EditSug
           continue;
         }
         if (snapshot === null) {
-          outdated = true;
+          outdated ||= !awaited.has(s.id);
           continue;
         }
         if (old?.suggestion !== s) captured.current.set(s.id, { suggestion: s, snapshot });
         else if (old.snapshot !== snapshot) {
-          outdated = true;
+          outdated ||= !awaited.has(s.id);
           continue;
         }
         now.add(s.id);
@@ -104,7 +113,7 @@ export function useIntactPlaces(editor: AnyEditor, suggestions: readonly EditSug
     };
     check();
     return editor.onChange(check);
-  }, [editor, suggestions]);
+  }, [editor, suggestions, awaited]);
   return intact;
 }
 
