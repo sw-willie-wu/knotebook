@@ -98,7 +98,7 @@
 - **agent 讀寫知識資訊與標籤**：知識資訊是每個標題底下的一則註解，agent 可以讀也可以寫；標籤則透過檔案的 `tags:` 行設定（[AI 編輯](docs/ai-editing.md#knowledge-info)）。
 - **API token 與 OAuth**：可設權限範圍的個人 API token，或透過 OAuth 授權的應用程式（除非你允許更多，否則只能讀取）（[API token](docs/api-tokens.md)）。**設定 → 授權 → 用 MCP 連接 Claude** 會列出你這台伺服器可以直接貼上的設定。
 - **編輯器裡的 AI 快速動作**：選取文字後執行改寫（Rewrite）、翻譯（Translate）、摘要（Summarize）、續寫（Continue writing）或指示（Instruct，照你輸入的指示做），結果以行內差異顯示，由站台管理員設定的供應商串流回傳：任何 OpenAI 相容的 API（包括本機的 Ollama）或 Anthropic。管理員設定好供應商之前，什麼都不會送出；管理員也可以改名、停用或新增動作（[AI 快速動作](docs/ai.md)）。
-- **AI 對話**：在專屬的頁面、首頁或筆記旁，針對你讀得到的筆記提問，回答附上來源筆記的連結。你要求時，它會寫一篇新筆記；預設先給你看草稿，也可以選擇直接建立。它不會修改既有的筆記。站台管理員開啟後才能用，而且只支援 OpenAI 相容的 API（[AI 快速動作](docs/ai.md)）。
+- **AI 對話**：在專屬的頁面、首頁或筆記旁，針對你讀得到的筆記提問，回答附上來源筆記的連結。你要求時，它會寫一篇新筆記；預設先給你看草稿，也可以選擇直接建立。它也能修改你可以編輯的筆記：每一處修改先顯示在筆記裡，由你套用或取消，也可以選擇直接寫入。輸入框下的圓環顯示上下文用量，對話太長時，較早的部分會整理成摘要。站台管理員開啟後才能用，而且只支援 OpenAI 相容的 API（[AI 快速動作](docs/ai.md)）。
 - **REST API**：網頁介面建立在一套你也可以直接呼叫的 REST API 上，包括逐段讀寫筆記內容（[AI 編輯](docs/ai-editing.md)、[API 規格摘要](docs/api.md)）。
 
 **接下來要做**
@@ -106,7 +106,7 @@
 - 給 agent 的搜尋先回索引行（何時讀、結論、最後驗證日），agent 只要讀最相關的一兩篇。
 - 寫回：agent 把新的結論放進待整理的地方，或對既有筆記提出修改建議。
 - 語意檢索（[#92](https://github.com/sw-willie-wu/knotebook/issues/92)）。
-- 讓 AI 對話也能修改你開著的筆記（[#779](https://github.com/sw-willie-wu/knotebook/issues/779)），以及處理大量筆記。
+- 讓 AI 對話處理大量筆記（[#779](https://github.com/sw-willie-wu/knotebook/issues/779)）。
 - 能自己執行的內建 agent。
 
 ### agent 改了什麼，看得到也撤得回
@@ -143,7 +143,7 @@
 - **登入**：帳號密碼，以及任意數量的 OpenID Connect 身分提供者（GitLab、Google 或其他），可設成首次登入時自動建立帳號，或設成唯一的登入方式；帳號密碼自行註冊（除非站台管理員關閉，否則開著）、邀請連結與一次性的密碼重設連結（[登入服務](docs/self-hosting.md#sign-in-providers)、[帳號](docs/self-hosting.md#accounts)）。
 - **頭貼**：上傳並裁切自己的照片，或使用身分提供者給的照片；它會顯示在你的帳號按鈕、筆記頂端的頭像，以及群組成員等清單裡你的名字旁邊。
 - **容量上限**：每個個人空間與群組都屬於一個儲存方案，可以限制附件的總大小，儲存頁面也會顯示筆記與版本歷史佔了多少空間（[容量上限](docs/self-hosting.md#storage-quotas)）。
-- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商、外掛（附件內文抽取）、內容（誰能執行 HTML 區塊裡的程式），以及 48 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率、AI 對話等）（[站台限制](docs/self-hosting.md#site-limits)）。
+- **站台管理**：使用者、群組、登入服務、儲存方案、AI 供應商、外掛（附件內文抽取）、內容（誰能執行 HTML 區塊裡的程式），以及 49 項不必重啟伺服器就生效的限制（上傳大小、筆記大小、請求頻率、AI 對話等）（[站台限制](docs/self-hosting.md#site-limits)）。
 - **附件內文抽取（選配）**：另一個容器讀出 PDF、Word、PowerPoint、Excel 與文字檔附件的文字，掃描的 PDF 頁面可用 OCR 版映像辨識，由伺服器存起來並納入搜尋，可以用附件裡的字找到筆記（[附件內文抽取](docs/self-hosting.md#attachment-text-extraction-optional)，英文）。
 - **手機版面**：視窗窄於 640 px 時，筆記清單就是首頁，筆記從右側滑入疊在清單上，對話框與選單從底部升起，螢幕鍵盤上方有編輯工具列；640 到 1279 px 時側邊欄是抽屜（[已知限制](docs/known-limitations/phone.md)）。
 - **安裝成 app**：把 Knotebook 加到手機或電腦的主畫面，或從 Chrome、Edge 安裝；和瀏覽器分頁一樣，它要連得到伺服器（[把 Knotebook 安裝成 app](docs/install-app.md)）。
