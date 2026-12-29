@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { AdminAiModelDto, AdminAiProviderDto, ToolCheckResult } from "@knotebook/shared";
-import { useCheckAiModelTools, useCreateAiModel, useDeleteAiModel, usePatchAiModel } from "@/api/adminAi";
+import type { AdminAiModelDto, AdminAiProviderDto, AI_CONTEXT_TOKENS, ToolCheckResult } from "@knotebook/shared";
+import { useCheckAiModelTools, useCreateAiModel, useDeleteAiModel, useLookupAiContextSize, usePatchAiModel } from "@/api/adminAi";
 import { ApiFail } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,16 +16,129 @@ import { SettingsTable, type SettingsTableColumn, type SettingsTableRow } from "
 import { errorMessage } from "./ai-error-message";
 import "@/i18n/management-strings";
 
-function CreateModelDialog({ providerId }: { providerId: string }) {
+// Importing the value splits a chunk off the shared package and grows the entry bundle; the type keeps the two equal.
+const CONTEXT_TOKENS: typeof AI_CONTEXT_TOKENS = { min: 16_384, max: 10_000_000 };
+
+/** Null for an empty field, undefined for text that isn't a size the server takes. */
+function parseContextSize(text: string): number | null | undefined {
+  // The numbers in the hints are written with separators, so they get pasted back with them.
+  const digits = text.replace(/[,\s]/g, "");
+  if (digits === "") return null;
+  const size = Number(digits);
+  return /^\d+$/.test(digits) && size >= CONTEXT_TOKENS.min && size <= CONTEXT_TOKENS.max ? size : undefined;
+}
+
+/**
+ * Mount it with `key={modelId}`: an answer for another model ID, or one arriving after the dialog closed, is then dropped,
+ * because react-query skips `mutate` callbacks once the caller has unmounted.
+ */
+function ContextSizeField({
+  id,
+  providerId,
+  modelId,
+  value,
+  onChange,
+  invalid,
+  stale = false,
+}: {
+  id: string;
+  providerId: string;
+  modelId: string;
+  value: string;
+  onChange: (value: string) => void;
+  invalid: boolean;
+  /** The number was entered for a different model ID. */
+  stale?: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const lookup = useLookupAiContextSize();
+  const format = (size: number) => size.toLocaleString(i18n.language);
+  const range = { min: format(CONTEXT_TOKENS.min), max: format(CONTEXT_TOKENS.max) };
+
+  function handleLookup(): void {
+    lookup.mutate(
+      { providerId, modelId },
+      {
+        onSuccess: ({ contextTokens }) => {
+          if (contextTokens !== null && contextTokens >= CONTEXT_TOKENS.min) onChange(String(contextTokens));
+        },
+      },
+    );
+  }
+
+  function outcome(): string | null {
+    if (lookup.data === undefined) return stale ? t("settings.ai.contextSizeModelChanged") : null;
+    const { contextTokens, certain } = lookup.data;
+    if (contextTokens === null) return t("settings.ai.contextSizeUnknown");
+    if (contextTokens < CONTEXT_TOKENS.min) return t(certain ? "settings.ai.contextSizeTooSmall" : "settings.ai.contextSizeModelTooSmall", { n: format(contextTokens), ...range });
+    return t(certain ? "settings.ai.contextSizeFilled" : "settings.ai.contextSizeUncertain");
+  }
+
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        {t("settings.ai.contextSizeLabel")}
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          id={id}
+          className="min-w-32 flex-1"
+          inputMode="numeric"
+          value={value}
+          aria-invalid={invalid}
+          aria-describedby={`${id}-hint ${id}-status${invalid ? ` ${id}-invalid` : ""}`}
+          onChange={(event) => {
+            // Typing wins over an answer still on its way.
+            lookup.reset();
+            onChange(event.target.value);
+          }}
+        />
+        <Button type="button" variant="outline" disabled={modelId === "" || lookup.isPending} onClick={handleLookup}>
+          {lookup.isPending ? t("settings.ai.contextSizeGetting") : t("settings.ai.contextSizeGet")}
+        </Button>
+      </div>
+      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        {t("settings.ai.contextSizeHint")}
+      </p>
+      <p id={`${id}-status`} role="status" className="text-sm empty:sr-only">
+        {outcome()}
+      </p>
+      {invalid && (
+        <p id={`${id}-invalid`} role="alert" className="text-sm text-destructive">
+          {t("settings.ai.contextSizeInvalid", range)}
+        </p>
+      )}
+      {lookup.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {lookup.error instanceof ApiFail && lookup.error.code === "upstream_error"
+            ? t("settings.ai.contextSizeFailed")
+            : errorMessage(t, lookup.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CreateModelDialog({ providerId, chat }: { providerId: string; chat: boolean }) {
   const { t } = useTranslation();
   const createModel = useCreateAiModel();
   const [open, setOpen] = useState(false);
   const [modelId, setModelId] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [isDefault, setIsDefault] = useState(false);
+  const [contextSize, setContextSize] = useState("");
+  const [contextFor, setContextFor] = useState("");
+  const [contextInvalid, setContextInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  function changeContextSize(next: string): void {
+    setContextSize(next);
+    setContextFor(modelId);
+    setContextInvalid(false);
+  }
+
   function resetForm(): void {
+    changeContextSize("");
     setModelId("");
     setDisplayName("");
     setIsDefault(false);
@@ -35,8 +148,13 @@ function CreateModelDialog({ providerId }: { providerId: string }) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError(null);
+    const contextTokens = chat ? parseContextSize(contextSize) : null;
+    if (contextTokens === undefined) {
+      setContextInvalid(true);
+      return;
+    }
     try {
-      await createModel.mutateAsync({ providerId, modelId, displayName, isDefault });
+      await createModel.mutateAsync({ providerId, modelId, displayName, isDefault, ...(chat && { contextTokens }) });
       resetForm();
       setOpen(false);
     } catch (err) {
@@ -86,6 +204,19 @@ function CreateModelDialog({ providerId }: { providerId: string }) {
             />
           </div>
 
+          {chat && (
+            <ContextSizeField
+              key={modelId}
+              id={`ai-model-context-${providerId}`}
+              providerId={providerId}
+              modelId={modelId}
+              value={contextSize}
+              onChange={changeContextSize}
+              invalid={contextInvalid}
+              stale={contextSize !== "" && contextFor !== "" && contextFor !== modelId}
+            />
+          )}
+
           <div className="flex items-center gap-2">
             <Checkbox
               id={`ai-model-is-default-${providerId}`}
@@ -114,14 +245,24 @@ function CreateModelDialog({ providerId }: { providerId: string }) {
   );
 }
 
-function EditModelDialog({ model }: { model: AdminAiModelDto }) {
+function EditModelDialog({ model, chat }: { model: AdminAiModelDto; chat: boolean }) {
   const { t } = useTranslation();
   const patchModel = usePatchAiModel();
   const [open, setOpen] = useState(false);
   const [modelId, setModelId] = useState(model.modelId);
   const [displayName, setDisplayName] = useState(model.displayName);
   const [isDefault, setIsDefault] = useState(model.isDefault);
+  const storedContextSize = model.contextTokens === null ? "" : String(model.contextTokens);
+  const [contextSize, setContextSize] = useState(storedContextSize);
+  const [contextFor, setContextFor] = useState(model.modelId);
+  const [contextInvalid, setContextInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function changeContextSize(next: string): void {
+    setContextSize(next);
+    setContextFor(modelId);
+    setContextInvalid(false);
+  }
 
   function handleOpenChange(next: boolean): void {
     setOpen(next);
@@ -129,6 +270,8 @@ function EditModelDialog({ model }: { model: AdminAiModelDto }) {
       setModelId(model.modelId);
       setDisplayName(model.displayName);
       setIsDefault(model.isDefault);
+      changeContextSize(storedContextSize);
+      setContextFor(model.modelId);
       setError(null);
     }
   }
@@ -136,8 +279,13 @@ function EditModelDialog({ model }: { model: AdminAiModelDto }) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError(null);
+    const contextTokens = chat ? parseContextSize(contextSize) : null;
+    if (contextTokens === undefined) {
+      setContextInvalid(true);
+      return;
+    }
     try {
-      await patchModel.mutateAsync({ id: model.id, body: { modelId, displayName, isDefault } });
+      await patchModel.mutateAsync({ id: model.id, body: { modelId, displayName, isDefault, ...(chat && { contextTokens }) } });
       setOpen(false);
     } catch (err) {
       setError(errorMessage(t, err));
@@ -177,6 +325,19 @@ function EditModelDialog({ model }: { model: AdminAiModelDto }) {
               onChange={(event) => setDisplayName(event.target.value)}
             />
           </div>
+
+          {chat && (
+            <ContextSizeField
+              key={modelId}
+              id={`ai-model-edit-context-${model.id}`}
+              providerId={model.providerId}
+              modelId={modelId}
+              value={contextSize}
+              onChange={changeContextSize}
+              invalid={contextInvalid}
+              stale={contextSize !== "" && contextFor !== modelId}
+            />
+          )}
 
           <div className="flex items-center gap-2">
             <Checkbox
@@ -380,7 +541,7 @@ export function ModelsTable({ provider, models }: { provider: AdminAiProviderDto
             onDone={(error) => setRuns((prev) => ({ ...prev, [model.id]: { pending: false, error } }))}
           />
         )}
-        <EditModelDialog model={model} />
+        <EditModelDialog model={model} chat={chat} />
         <DeleteModelDialog model={model} />
       </>
     ),
@@ -391,7 +552,7 @@ export function ModelsTable({ provider, models }: { provider: AdminAiProviderDto
       nested
       label={`${t("settings.ai.modelsHeading")} – ${provider.name}`}
       title={t("settings.ai.modelsHeading")}
-      titleAction={<CreateModelDialog providerId={provider.id} />}
+      titleAction={<CreateModelDialog providerId={provider.id} chat={chat} />}
       columns={columns}
       rows={rows}
       empty={t("settings.ai.modelEmpty")}
