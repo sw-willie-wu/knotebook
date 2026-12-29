@@ -62,9 +62,9 @@ export type EditAction = "apply" | "drop" | "revert";
 
 /**
  * Once a batch has gone through, a later refusal no longer rejects: the places without an outcome come back as `failed`.
- * `onBatch` runs while places are left; false sends no more.
+ * `onBatch` gets the outcomes of a batch while places are left; false sends no more.
  */
-async function postEditAction(action: EditAction, ids: string[], onBatch: () => boolean): Promise<EditActionResult[]> {
+async function postEditAction(action: EditAction, ids: string[], onBatch: (batch: EditActionResult[]) => boolean): Promise<EditActionResult[]> {
   const results: EditActionResult[] = [];
   let left = ids;
   while (left.length > 0) {
@@ -80,7 +80,7 @@ async function postEditAction(action: EditAction, ids: string[], onBatch: () => 
     const answered = new Set(batch.map((r) => r.id));
     const before = left.length;
     left = left.filter((id) => !answered.has(id));
-    if (left.length === before || (left.length > 0 && !onBatch())) break;
+    if (left.length === before || (left.length > 0 && !onBatch(batch))) break;
   }
   return [...results, ...left.map((id): EditActionResult => ({ id, ok: false, code: "failed" }))];
 }
@@ -94,13 +94,14 @@ export function useEditAction() {
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
-  return useMutation<EditActionResult[], ApiFail, { action: EditAction; ids: string[] }>({
+  /** `onReread` gets the ids that have an outcome once the lists have been read again with it; not for the last batch. */
+  return useMutation<EditActionResult[], ApiFail, { action: EditAction; ids: string[]; onReread?: (ids: string[]) => void }>({
     // Paused while offline, it would be sent on reconnecting, ahead of what the person has typed since.
     networkMode: "always",
-    mutationFn: ({ action, ids }) =>
-      postEditAction(action, ids, () => {
+    mutationFn: ({ action, ids, onReread }) =>
+      postEditAction(action, ids, (batch) => {
         if (action === "drop") return true;
-        if (mounted.current) void rereadEdits(queryClient, userId);
+        if (mounted.current) void rereadEdits(queryClient, userId).then(() => onReread?.(batch.map((r) => r.id)));
         return mounted.current;
       }),
     // Returned, so the controls stay disabled until the list no longer shows what was decided.

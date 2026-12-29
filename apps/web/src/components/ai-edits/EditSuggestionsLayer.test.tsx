@@ -13,6 +13,7 @@ import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import { renderAiHost, selectInBlock, type AnyEditor } from "@/test/ai-host";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { EditSuggestionsLazy } from "./EditSuggestionsLazy";
+import { REREAD_DELAY_MS } from "./suggestion-places";
 
 const loaded = vi.hoisted(() => ({ layer: 0 }));
 vi.mock("./EditSuggestionsLayer", async (importOriginal) => {
@@ -325,21 +326,95 @@ describe("several places", () => {
     expect(screen.queryByText(/couldn't be applied/)).toBeNull();
   });
 
-  it("goes on applying after the list was read while every place was being written", async () => {
+  /** The list as the server gives it while it writes every place: empty. */
+  const readWhileWriting = async (server: ReturnType<typeof stubServer>) => {
+    const reads = server.reads;
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(server.reads).toBeGreaterThan(reads));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+  };
+  const expectWaiting = (texts: string[]) => {
+    expect(places()).toHaveLength(texts.length);
+    texts.forEach((text, i) => expect(places()[i]).toHaveTextContent(text));
+    for (const el of places()) for (const name of ["Apply", "Cancel", "Regenerate"]) expect(button(el, name)).toBeDisabled();
+    if (texts.length < 2) return expect(barSlot).toBeEmptyDOMElement();
+    expect(barSlot).toHaveTextContent(`1/${texts.length}`);
+    for (const name of ["Apply all", "Cancel all"]) expect(bar().getByRole("button", { name })).toBeDisabled();
+  };
+
+  it("while it applies all, places without an outcome stay though the list leaves them out", async () => {
     const { server } = mount(three());
     await ready(3);
     fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
     await waitFor(() => expect(server.actions).toHaveLength(1));
+    await readWhileWriting(server);
+    expectWaiting(["first", "second", "third"]);
     const reads = server.reads;
     act(() => void editor.updateBlock("b1", { content: "first new text" } as never));
-    await waitFor(() => expect(server.reads).toBeGreaterThan(reads));
-    await waitFor(() => expect(places()).toHaveLength(0));
+    await waitFor(() => expectWaiting(["second", "third"]));
+    await act(async () => void (await new Promise((r) => setTimeout(r, REREAD_DELAY_MS + 50))));
+    expect(server.reads).toBe(reads);
     server.actions[0]!.answer([{ id: "s1", ok: true }]);
     await waitFor(() => expect(server.actions).toHaveLength(2));
-    expect(server.actions[1]!.ids).toEqual(["s2", "s3"]);
-    server.actions[1]!.answer();
-    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    await readWhileWriting(server);
+    expectWaiting(["second", "third"]);
+    server.actions[1]!.answer([{ id: "s2", ok: true }]);
+    await waitFor(() => expect(server.actions).toHaveLength(3));
+    await readWhileWriting(server);
+    expectWaiting(["third"]);
+    expect(server.actions.map((a) => a.ids)).toEqual([["s1", "s2", "s3"], ["s2", "s3"], ["s3"]]);
+    server.actions[2]!.answer();
+    await waitFor(() => expect(places()).toHaveLength(0));
+    expect(document.querySelector(`.${AI_OVERLAY_TARGET_CLASS}`)).toBeNull();
     expect(screen.queryByText(/couldn't be applied/)).toBeNull();
+  });
+
+  it("a place someone else changes while it waits is no longer drawn; one refused comes back as the list has it", async () => {
+    const { server } = mount(three());
+    await ready(3);
+    fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    await readWhileWriting(server);
+    act(() => void editor.updateBlock("b2", { content: "someone else's text" } as never));
+    await waitFor(() => expectWaiting(["first", "third"]));
+    server.list = [rewrite(1), rewrite(2, { stale: true }), rewrite(3)];
+    server.actions[0]!.answer([{ id: "s1", ok: true }, { id: "s2", ok: false, code: "changed" }]);
+    await waitFor(() => expectWaiting(["third"]));
+    server.actions[1]!.answer([{ id: "s3", ok: false, code: "busy" }]);
+    expect(await screen.findByText("2 couldn't be applied.")).toBeInTheDocument();
+    await ready(1);
+    expect(places()[0]).toHaveTextContent("third");
+  });
+
+  it("one place being applied stays in its order; what is being written elsewhere isn't kept", async () => {
+    const { server } = mount(three());
+    await ready(3);
+    fireEvent.click(button(place(2, 3), "Apply"));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    await readWhileWriting(server);
+    expect(places().map((el) => button(el, "Apply").hasAttribute("disabled"))).toEqual([false, true, false]);
+    expect(place(2, 3)).toHaveTextContent("second");
+    server.list = [rewrite(2), rewrite(3)];
+    await readWhileWriting(server);
+    expect(places()).toHaveLength(2);
+    expect(place(1, 2)).toHaveTextContent("second");
+  });
+
+  it("another note opened while places wait shows none of them", async () => {
+    const { server, openNote } = mount(three());
+    await ready(3);
+    fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    await readWhileWriting(server);
+    expect(places()).toHaveLength(3);
+    openNote("note-2");
+    await waitFor(() => expect(places()).toHaveLength(0));
+    expect(barSlot).toBeEmptyDOMElement();
+    expect(document.querySelector(`.${AI_OVERLAY_TARGET_CLASS}`)).toBeNull();
+    server.actions[0]!.answer([{ id: "s1", ok: true }]);
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    expect(server.actions).toHaveLength(1);
+    expect(places()).toHaveLength(0);
   });
 
   it("once every place is decided nothing is left on screen, nor in the note opened next", async () => {
@@ -368,6 +443,8 @@ describe("several places", () => {
     await waitFor(() => expect(server.actions).toHaveLength(1));
     server.actions[0]!.answer([{ id: "s1", ok: true }]);
     await waitFor(() => expect(server.actions).toHaveLength(2));
+    await readWhileWriting(server);
+    expectWaiting(["second", "third"]);
     server.actions[1]!.disconnect();
     expect(await screen.findByText("2 couldn't be applied.")).toBeInTheDocument();
     await ready(2);
