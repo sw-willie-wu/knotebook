@@ -11,7 +11,7 @@ import type { SiteLimits } from "../site-limits/store.js";
 export const NO_ROUTE_MESSAGE = "No endpoint matches this method and path.";
 export const CONVERSATION_NOT_FOUND_MESSAGE = "No conversation with that id.";
 export const TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Wait a moment and try again.";
-export const BUSY_MESSAGE = "This conversation is still being answered. Wait for it to finish.";
+export const BUSY_MESSAGE = "This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped.";
 const ANSWERING_LIMIT_MESSAGE = "You already have the most conversations being answered at once. Wait for one to finish, or stop one.";
 
 export async function chatEnabled(db: Db): Promise<boolean> {

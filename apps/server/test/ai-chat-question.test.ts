@@ -426,7 +426,7 @@ describe("several conversations at once", () => {
     const both = [s.ask(conv, "hang a"), s.ask(conv, "hang b")];
     const refused = await Promise.race(both);
     expect(refused.res.statusCode).toBe(409);
-    expect(refused.res.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered. Wait for it to finish." });
+    expect(refused.res.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped." });
     await until("the other question upstream", () => h.isHeld("hang a") || h.isHeld("hang b"));
     const asked = h.isHeld("hang a") ? "hang a" : "hang b";
     h.finish(asked, "answered");
