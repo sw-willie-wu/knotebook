@@ -121,6 +121,10 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 
 - **Undoing a typed ```` ```mermaid ```` fence gives the fence back.** Typing the fence and pressing `Enter` or `Space` in quick succession made the typing and the new diagram one undo step, so undoing it (after `Esc` closes the source) went back to an empty paragraph. Turning the fence into a diagram is now an undo step of its own: undoing it gives back the paragraph with the fence you typed, without the `Space` or `Enter` that converted it, and the typing is undone in a later step. A typed ```` ```math ```` fence and a typed `$$` work the same way.
 
+### Security
+
+- **Public share pages no longer send the note's raw collaborative document** (#787). Before, notes whose stored state did not contain the word "knowledge" were returned byte for byte from `note_states`, carrying original collaboration client ids and any edit history not yet reclaimed by garbage collection. Both public endpoints (`GET /api/public/notes/:token` and `GET /api/public/notes/:handle/:slug`) now always strip knowledge attributes and encode only the current content into a fresh document with a fixed client id, leaving deleted text, overwritten attributes and collaborators' client ids out of the response. See [Public pages](docs/known-limitations/public-pages.md).
+
 ## [0.21.0] - 2026-12-13
 
 ### Upgrade notes

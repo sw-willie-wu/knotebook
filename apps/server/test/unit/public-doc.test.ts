@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { EMPTY_YDOC_UPDATE_B64, KNOWLEDGE_PROP_NAMES, YDOC_FRAGMENT, extractLinkTargets, hasKnowledgeAttributes } from "@knotebook/shared";
-import { bytesMayHoldKnowledge, preparePublicDoc } from "../../src/notes/public-doc.js";
+import { preparePublicDoc } from "../../src/notes/public-doc.js";
 
 const VALUES = {
   knowledgeId: "k_5a5a5a5a",
@@ -56,6 +56,7 @@ const decode = (b64: string): Y.Doc => {
   Y.applyUpdate(d, b64Bytes(b64));
   return d;
 };
+const clientIdsIn = (b64: string): number[] => [...Y.decodeStateVector(Y.encodeStateVectorFromUpdate(b64Bytes(b64))).keys()];
 
 describe("preparePublicDoc", () => {
   it("strips every knowledge attribute from top-level, column and nested headings", () => {
@@ -109,16 +110,66 @@ describe("preparePublicDoc", () => {
     expectNoKnowledge(b64Bytes(preparePublicDoc(stored).ydocB64));
   });
 
-  it("a document without any knowledge attribute is returned byte for byte, with its decoded doc", () => {
+  it("re-encodes plain notes without knowledge attributes, hiding original clientIDs while keeping content, formatting and wikilinks", () => {
     const doc = new Y.Doc();
+    doc.clientID = 987654321;
     fillDoc(doc, false);
+    const formatted = new Y.XmlText();
+    formatted.insert(0, "bold text", { bold: true });
     const link = el("wikilink", { targetNoteId: "00000000-0000-4000-8000-000000000001" });
-    (doc.getXmlFragment(YDOC_FRAGMENT).get(0) as Y.XmlElement).insert(0, [container("w", el("paragraph", {}, [link]))]);
+    (doc.getXmlFragment(YDOC_FRAGMENT).get(0) as Y.XmlElement).insert(0, [container("w", el("paragraph", {}, [formatted, link]))]);
     const stored = Y.encodeStateAsUpdate(doc);
+
     const out = preparePublicDoc(stored);
-    expect(out.ydocB64).toBe(Buffer.from(stored).toString("base64"));
+    const out2 = preparePublicDoc(stored);
+    expect(out.ydocB64).toBe(out2.ydocB64);
+    expect(clientIdsIn(out.ydocB64)).toEqual([1]);
     expect(out.doc).not.toBeNull();
     expect(extractLinkTargets(out.doc!)).toEqual(["00000000-0000-4000-8000-000000000001"]);
+    expect(decode(out.ydocB64).getXmlFragment(YDOC_FRAGMENT).toString()).toBe(doc.getXmlFragment(YDOC_FRAGMENT).toString());
+  });
+
+  it("strips deleted text, overwritten attributes and collaborator clientIDs from plain notes without knowledge attributes", () => {
+    const doc1 = new Y.Doc({ gc: false });
+    doc1.clientID = 111111;
+    const text = new Y.XmlText();
+    text.insert(0, "secret-draft-to-delete public-body");
+    const para = el("paragraph", { textColor: "old-attr-secret" }, [text]);
+    doc1.getXmlFragment(YDOC_FRAGMENT).insert(0, [el("blockGroup", {}, [container("a", para)])]);
+
+    const doc2 = new Y.Doc({ gc: false });
+    doc2.clientID = 222222;
+    Y.applyUpdate(doc2, Y.encodeStateAsUpdate(doc1));
+    const p2 = ((doc2.getXmlFragment(YDOC_FRAGMENT).get(0) as Y.XmlElement).get(0) as Y.XmlElement).get(0) as Y.XmlElement;
+    (p2.get(0) as Y.XmlText).delete(0, "secret-draft-to-delete ".length);
+    p2.setAttribute("textColor", "blue");
+    const stored = Y.encodeStateAsUpdate(doc2);
+
+    expect(contains(stored, "secret-draft-to-delete")).toBe(true);
+    expect(contains(stored, "old-attr-secret")).toBe(true);
+
+    const out = preparePublicDoc(stored);
+    const bytes = b64Bytes(out.ydocB64);
+    expect(contains(bytes, "secret-draft-to-delete")).toBe(false);
+    expect(contains(bytes, "old-attr-secret")).toBe(false);
+    expect(clientIdsIn(out.ydocB64)).toEqual([1]);
+    const xml = decode(out.ydocB64).getXmlFragment(YDOC_FRAGMENT).toString();
+    expect(xml).toContain("public-body");
+    expect(xml).toContain('textColor="blue"');
+  });
+
+  it("re-encodes a document whose blocks were all deleted into the empty update without tombstones", () => {
+    const doc = new Y.Doc({ gc: false });
+    doc.clientID = 333333;
+    doc.getXmlFragment(YDOC_FRAGMENT).insert(0, [el("blockGroup", {}, [container("a", el("paragraph", {}, [txt("deleted-secret-note")]))])]);
+    doc.getXmlFragment(YDOC_FRAGMENT).delete(0, 1);
+    const stored = Y.encodeStateAsUpdate(doc);
+    expect(contains(stored, "deleted-secret-note")).toBe(true);
+
+    const out = preparePublicDoc(stored);
+    expect(out.ydocB64).toBe(EMPTY_YDOC_UPDATE_B64);
+    expect(contains(b64Bytes(out.ydocB64), "deleted-secret-note")).toBe(false);
+    expect(clientIdsIn(out.ydocB64)).toEqual([]);
   });
 
   it("keeps wikilinks readable from the returned doc after stripping", () => {
@@ -192,15 +243,5 @@ describe("preparePublicDoc hardening", () => {
     Y.applyUpdate(before, stored);
     expect(decode(out.ydocB64).getXmlFragment(YDOC_FRAGMENT).toString()).toBe(before.getXmlFragment(YDOC_FRAGMENT).toString());
     expect(decode(out.ydocB64).getXmlFragment(YDOC_FRAGMENT).toString()).toContain("Knowledge base and knowledgeWhen are just words here");
-  });
-});
-
-describe("bytesMayHoldKnowledge", () => {
-  it("finds each knowledge attribute name and nothing in a plain document", () => {
-    for (const name of KNOWLEDGE_PROP_NAMES) expect(bytesMayHoldKnowledge(Buffer.from(`xx${name}yy`))).toBe(true);
-    expect(bytesMayHoldKnowledge(Buffer.from("xxKNOWLEDGEyy"))).toBe(true);
-    const plain = new Y.Doc();
-    fillDoc(plain, false);
-    expect(bytesMayHoldKnowledge(Y.encodeStateAsUpdate(plain))).toBe(false);
   });
 });

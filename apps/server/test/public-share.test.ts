@@ -442,15 +442,24 @@ async function openPublicLink(app: Awaited<ReturnType<typeof buildTestApp>>["app
 }
 
 const randomToken = () => randomBytes(32).toString("base64url");
-// The public endpoint decodes the stored state, so the bytes must be a real update.
+// The public endpoint decodes and re-encodes the stored state, so the bytes must be a real update.
 const realYdocBytes = (): Buffer => {
   const doc = new Y.Doc();
+  doc.clientID = 987654321;
   doc.getXmlFragment(YDOC_FRAGMENT).insert(0, [new Y.XmlElement("blockGroup")]);
   return Buffer.from(Y.encodeStateAsUpdate(doc));
 };
 
+const decodedXml = (ydocB64: string): string => {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Buffer.from(ydocB64, "base64"));
+  const xml = doc.getXmlFragment(YDOC_FRAGMENT).toString();
+  doc.destroy();
+  return xml;
+};
+
 describe("public content endpoint (GET /api/public/notes/:token, no login)", () => {
-  it("valid token -> 200 {title, ydoc} (base64 of the real note_states bytes, no updatedAt key) plus cache-control: no-store", async () => {
+  it("valid token -> 200 {title, ydoc, links, width} (re-encoded snapshot, no updatedAt key) plus cache-control: no-store", async () => {
     const { app, db } = await buildTestApp();
     const owner = await insertUser(db, "owner-pub1@example.com");
     const cookie = await cookieFor(owner.id);
@@ -464,7 +473,12 @@ describe("public content endpoint (GET /api/public/notes/:token, no login)", () 
     expect(res.statusCode).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
     const bodyJson = res.json();
-    expect(bodyJson).toEqual({ title: "公開的筆記", ydoc: ydocBytes.toString("base64"), links: [], width: "standard" });
+    expect(Object.keys(bodyJson).sort()).toEqual(["links", "title", "width", "ydoc"]);
+    expect(bodyJson.title).toBe("公開的筆記");
+    expect(bodyJson.links).toEqual([]);
+    expect(bodyJson.width).toBe("standard");
+    expect(bodyJson.ydoc).not.toBe(ydocBytes.toString("base64"));
+    expect(decodedXml(bodyJson.ydoc)).toBe(decodedXml(ydocBytes.toString("base64")));
     expect(Object.keys(bodyJson)).not.toContain("updatedAt");
   });
 
@@ -798,10 +812,16 @@ describe("public alias endpoint (GET /api/public/notes/:handle/:slug, no login)"
     expect(res.statusCode).toBe(200);
     expect(res.headers["cache-control"]).toBe("no-store");
     // Exactly four keys (#269 added links, #297 added width): any of token/noteId/updatedAt leaking in turns this red.
-    expect(res.json()).toEqual({ title: "Alias Note", ydoc: ydocBytes.toString("base64"), links: [], width: "standard" });
+    const body = res.json();
+    expect(Object.keys(body).sort()).toEqual(["links", "title", "width", "ydoc"]);
+    expect(body.title).toBe("Alias Note");
+    expect(body.links).toEqual([]);
+    expect(body.width).toBe("standard");
+    expect(body.ydoc).not.toBe(ydocBytes.toString("base64"));
+    expect(decodedXml(body.ydoc)).toBe(decodedXml(ydocBytes.toString("base64")));
 
     const viaToken = await byToken(app, token);
-    expect(viaToken.json()).toEqual(res.json());
+    expect(viaToken.json()).toEqual(body);
     expect(viaToken.headers["cache-control"]).toBe("no-store");
   });
 
