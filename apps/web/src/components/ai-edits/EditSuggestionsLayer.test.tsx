@@ -53,7 +53,7 @@ function stubServer(initial: EditSuggestionDto[]) {
     list: initial,
     reads: 0,
     failReads: false,
-    actions: [] as Array<{ action: string; ids: string[]; answer: (results?: EditActionResult[]) => void; refuse: (code: string) => void; disconnect: () => void }>,
+    actions: [] as Array<{ action: string; ids: string[]; open: boolean; answer: (results?: EditActionResult[]) => void; refuse: (code: string) => void; disconnect: () => void }>,
     streams: [] as Array<{ id: string; signal: AbortSignal; send: (event: string, data: unknown) => void; end: () => void; fail: (err: unknown) => void }>,
     aiCalls: [] as Array<{ send: (event: string, data: unknown) => void; end: () => void }>,
   };
@@ -68,24 +68,35 @@ function stubServer(initial: EditSuggestionDto[]) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url === "/api/notes/note-2/edit-suggestions") return json({ suggestions: [] });
       if (url === "/api/notes/note-1/edit-suggestions") {
         server.reads += 1;
-        return server.failReads ? json({ error: { code: "internal", message: "x" } }, 500) : json({ suggestions: server.list });
+        return server.failReads ? json({ error: { code: "internal", message: "x" } }, 500) : json({ suggestions: server.list.filter((s) => !server.actions.some((a) => a.open && a.ids.includes(s.id))) });
       }
       const action = /^\/api\/ai\/edit-suggestions\/(apply|drop)$/.exec(url)?.[1];
       if (action !== undefined) {
         const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
         return new Promise<Response>((resolve, reject) => {
-          server.actions.push({
+          const request = {
             action,
             ids,
-            answer: (results = ids.map((id) => ({ id, ok: true }))) => {
+            // The server leaves out of the list what it is writing.
+            open: true,
+            answer: (results: EditActionResult[] = ids.map((id) => ({ id, ok: true }))) => {
+              request.open = false;
               server.list = server.list.filter((s) => !results.some((r) => r.id === s.id && r.ok));
               resolve(json({ results }));
             },
-            refuse: (code) => resolve(json({ error: { code, message: code } }, 429)),
-            disconnect: () => reject(new TypeError("Failed to fetch")),
-          });
+            refuse: (code: string) => {
+              request.open = false;
+              resolve(json({ error: { code, message: code } }, 429));
+            },
+            disconnect: () => {
+              request.open = false;
+              reject(new TypeError("Failed to fetch"));
+            },
+          };
+          server.actions.push(request);
         });
       }
       const id = /^\/api\/ai\/edit-suggestions\/([^/]+)\/regenerate$/.exec(url)?.[1];
@@ -121,11 +132,11 @@ function mount(list: EditSuggestionDto[], { enabled = true, doc = DOC as unknown
   const server = stubServer(list);
   editor = BlockNoteEditor.create({ schema: noteSchema, initialContent: doc as never, _tiptapOptions: { extensions: [createAiOverlayExtension()] } } as never) as unknown as AnyEditor;
   document.body.appendChild(barSlot);
-  const tree = (on: boolean) => (
+  const tree = (on: boolean, noteId = "note-1") => (
     <>
       <Session />
       <SelectionAiBox />
-      <EditSuggestionsLazy noteId="note-1" enabled={on} barSlot={barSlot} scrollRoot={scrollRoot} />
+      <EditSuggestionsLazy noteId={noteId} enabled={on} barSlot={barSlot} scrollRoot={scrollRoot} />
     </>
   );
   const holder = createChatHolder("alice");
@@ -134,7 +145,7 @@ function mount(list: EditSuggestionDto[], { enabled = true, doc = DOC as unknown
     children: tree(enabled),
     around: (node) => <ChatHolderContext.Provider value={holder}>{node}</ChatHolderContext.Provider>,
   });
-  return { server, ...host, setEnabled: (on: boolean) => host.rerenderHost({ children: tree(on) }) };
+  return { server, ...host, setEnabled: (on: boolean) => host.rerenderHost({ children: tree(on) }), openNote: (noteId: string) => host.rerenderHost({ children: tree(enabled, noteId) }) };
 }
 
 const places = () => screen.queryAllByRole("region", { name: /^AI suggestion/ });
@@ -290,6 +301,74 @@ describe("several places", () => {
     fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
     await waitFor(() => expect(server.actions[0]?.ids).toEqual(["s1", "s2", "s3"]));
     server.actions[0]!.answer([{ id: "s1", ok: true }, { id: "s2", ok: false, code: "busy" }, { id: "s3", ok: false, code: "failed" }]);
+    expect(await screen.findByText("2 couldn't be applied.")).toBeInTheDocument();
+    await ready(2);
+  });
+
+  it("apply all in three answers: each one shows at once, and nothing can be pressed until the last", async () => {
+    const { server } = mount(three());
+    await ready(3);
+    fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    server.actions[0]!.answer([{ id: "s1", ok: true }]);
+    await waitFor(() => expect(places()).toHaveLength(2));
+    expect(server.actions[1]!.ids).toEqual(["s2", "s3"]);
+    for (const name of ["Apply all", "Cancel all"]) expect(bar().getByRole("button", { name })).toBeDisabled();
+    for (const el of places()) for (const name of ["Apply", "Cancel", "Regenerate"]) expect(button(el, name)).toBeDisabled();
+    server.actions[1]!.answer([{ id: "s2", ok: true }]);
+    await waitFor(() => expect(places()).toHaveLength(1));
+    expect(server.actions[2]!.ids).toEqual(["s3"]);
+    expect(button(place(1, 1), "Apply")).toBeDisabled();
+    server.actions[2]!.answer();
+    await waitFor(() => expect(places()).toHaveLength(0));
+    expect(server.actions).toHaveLength(3);
+    expect(screen.queryByText(/couldn't be applied/)).toBeNull();
+  });
+
+  it("goes on applying after the list was read while every place was being written", async () => {
+    const { server } = mount(three());
+    await ready(3);
+    fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    const reads = server.reads;
+    act(() => void editor.updateBlock("b1", { content: "first new text" } as never));
+    await waitFor(() => expect(server.reads).toBeGreaterThan(reads));
+    await waitFor(() => expect(places()).toHaveLength(0));
+    server.actions[0]!.answer([{ id: "s1", ok: true }]);
+    await waitFor(() => expect(server.actions).toHaveLength(2));
+    expect(server.actions[1]!.ids).toEqual(["s2", "s3"]);
+    server.actions[1]!.answer();
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    expect(screen.queryByText(/couldn't be applied/)).toBeNull();
+  });
+
+  it("once every place is decided nothing is left on screen, nor in the note opened next", async () => {
+    const { server, openNote } = mount(three());
+    await ready(3);
+    fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    const reads = server.reads;
+    server.actions[0]!.answer();
+    await waitFor(() => expect(server.reads).toBeGreaterThan(reads));
+    const nothingLeft = () => {
+      expect(places()).toHaveLength(0);
+      expect(barSlot).toBeEmptyDOMElement();
+      expect(document.querySelector(`.${AI_OVERLAY_TARGET_CLASS}`)).toBeNull();
+    };
+    await waitFor(nothingLeft);
+    openNote("note-2");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    nothingLeft();
+  });
+
+  it("apply all cut off by the connection: what was written is gone, the rest is counted and can be decided", async () => {
+    const { server } = mount(three());
+    await ready(3);
+    fireEvent.click(bar().getByRole("button", { name: "Apply all" }));
+    await waitFor(() => expect(server.actions).toHaveLength(1));
+    server.actions[0]!.answer([{ id: "s1", ok: true }]);
+    await waitFor(() => expect(server.actions).toHaveLength(2));
+    server.actions[1]!.disconnect();
     expect(await screen.findByText("2 couldn't be applied.")).toBeInTheDocument();
     await ready(2);
   });

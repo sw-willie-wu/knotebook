@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { AI_SSE_EVENTS, CHAT_EDIT_KINDS, type EditActionResult, type EditSuggestionDto } from "@knotebook/shared";
 import { chatKeys, useChatQueryRetry } from "@/api/ai-chat-status";
@@ -59,29 +60,49 @@ export const isUnreachable = (err: unknown): boolean => err instanceof TypeError
 
 export type EditAction = "apply" | "drop" | "revert";
 
-/** Once a batch has gone through, a later refusal no longer rejects: its places and those not sent come back as `failed`. */
-async function postEditAction(action: EditAction, ids: string[]): Promise<EditActionResult[]> {
+/**
+ * Once a batch has gone through, a later refusal no longer rejects: the places without an outcome come back as `failed`.
+ * `onBatch` runs while places are left; false sends no more.
+ */
+async function postEditAction(action: EditAction, ids: string[], onBatch: () => boolean): Promise<EditActionResult[]> {
   const results: EditActionResult[] = [];
-  for (let from = 0; from < ids.length; from += MAX_IDS) {
+  let left = ids;
+  while (left.length > 0) {
+    let batch: EditActionResult[];
     try {
-      const body = await api<{ results: EditActionResult[] }>(`${BASE}/${action}`, { method: "POST", body: JSON.stringify({ ids: ids.slice(from, from + MAX_IDS) }) });
-      results.push(...body.results);
+      batch = (await api<{ results: EditActionResult[] }>(`${BASE}/${action}`, { method: "POST", body: JSON.stringify({ ids: left.slice(0, MAX_IDS) }) })).results;
     } catch (err) {
-      if (from === 0) throw err;
-      return [...results, ...ids.slice(from).map((id): EditActionResult => ({ id, ok: false, code: "failed" }))];
+      if (results.length === 0) throw err;
+      break;
     }
+    results.push(...batch);
+    // The server starts no further place once a request has taken long, and leaves those out of its answer.
+    const answered = new Set(batch.map((r) => r.id));
+    const before = left.length;
+    left = left.filter((id) => !answered.has(id));
+    if (left.length === before || (left.length > 0 && !onBatch())) break;
   }
-  return results;
+  return [...results, ...left.map((id): EditActionResult => ({ id, ok: false, code: "failed" }))];
 }
 
 /** One instance tracks one request: use one per control that shows its own pending state. */
 export function useEditAction() {
   const userId = useChatHolder().userId ?? "";
   const queryClient = useQueryClient();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
   return useMutation<EditActionResult[], ApiFail, { action: EditAction; ids: string[] }>({
     // Paused while offline, it would be sent on reconnecting, ahead of what the person has typed since.
     networkMode: "always",
-    mutationFn: ({ action, ids }) => postEditAction(action, ids),
+    mutationFn: ({ action, ids }) =>
+      postEditAction(action, ids, () => {
+        if (action === "drop") return true;
+        if (mounted.current) void rereadEdits(queryClient, userId);
+        return mounted.current;
+      }),
     // Returned, so the controls stay disabled until the list no longer shows what was decided.
     onSettled: () => rereadEdits(queryClient, userId),
   });

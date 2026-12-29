@@ -314,7 +314,9 @@ describe("several notes", () => {
     expect(within(rows[1]!).getByRole("link", { name: "Home page talk" })).toHaveAttribute("href", `/notes/${NOTE_B}#b-block-p2`);
     await press(within(rows[1]!).getByRole("button", { name: "Undo" }));
     expect(sent(server, REVERT)[0]!.body).toEqual({ ids: ["p2", "p3"] });
+    server.on[REVERT] = (body) => ({ body: { results: (body as { ids: string[] }).ids.slice(0, 2).map((id) => ({ id, ok: true })) } });
     await press(button("Undo all")!);
+    expect(sent(server, REVERT)[2]!.body).toEqual({ ids: ["p3"] });
     expect(sent(server, REVERT)[1]!.body).toEqual({ ids: ["p1", "p2", "p3"] });
   });
 
