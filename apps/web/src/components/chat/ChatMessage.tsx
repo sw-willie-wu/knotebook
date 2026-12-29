@@ -2,10 +2,11 @@ import { memo, useCallback, useContext, useEffect, useMemo, useState, type Mouse
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus } from "@knotebook/shared";
+import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus, type ChatReadCut } from "@knotebook/shared";
 import { COPIED_FEEDBACK_MS } from "@/components/block-copy/copy-source";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
 import { Check, Copy } from "@/components/ui/icons";
+import { CircleAlert } from "@/components/ui/icons-extra";
 import { RowIconButton } from "@/components/ui/row-icon-button";
 import { toast } from "@/components/ui/toast";
 import { isPlainLeftClick, useWikilinkActivate, type WikilinkClickTarget } from "@/components/wikilink/useWikilinkClick";
@@ -23,6 +24,7 @@ import { ANSWER_TEXT, QUESTION_TEXT } from "./chat-text-size";
 import { endSentence } from "./end-text";
 import { pasteHint } from "./paste-hint";
 import { useAnswerTree } from "./use-answer-tree";
+import "./usage.css";
 
 export const ChatQuestion = memo(function ChatQuestion({ text }: { text: string }) {
   return (
@@ -46,6 +48,7 @@ interface ChatAnswerProps {
   actions?: ReactNode;
   /** Navigation state for the answer's links to other notes. */
   linkState?: OpenChatState;
+  readCut?: ChatReadCut;
 }
 
 /**
@@ -134,14 +137,16 @@ interface AnswerTextProps {
   streaming?: boolean;
   onNavigate?: (href: string) => void;
   noteTitles?: ReadonlyMap<string, string>;
+  /** In place of the size of an answer's text. */
+  className?: string;
 }
 
 /** Text a model wrote, as the safe subset of Markdown: links to notes are the only elements in it that lead anywhere. */
-export function AnswerText({ text, streaming = false, onNavigate, noteTitles }: AnswerTextProps) {
+export function AnswerText({ text, streaming = false, onNavigate, noteTitles, className = ANSWER_TEXT }: AnswerTextProps) {
   const tree = useAnswerTree(text, streaming);
-  if (tree === null) return <ChatText text={text} className={ANSWER_TEXT} onNavigate={onNavigate} noteTitles={noteTitles} />;
+  if (tree === null) return <ChatText text={text} className={className} onNavigate={onNavigate} noteTitles={noteTitles} />;
   return (
-    <div className={ANSWER_TEXT}>
+    <div className={className}>
       <ChatMarkdown tree={tree} onNavigate={onNavigate} noteTitles={noteTitles} />
     </div>
   );
@@ -151,7 +156,7 @@ export function AnswerText({ text, streaming = false, onNavigate, noteTitles }: 
 export const ANSWER_BUTTON_REVEAL =
   "opacity-0 transition-opacity group-hover/answer:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100";
 
-export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, card, actions, linkState }: ChatAnswerProps) {
+export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, card, actions, linkState, readCut }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState<false | "toast" | "quiet">(false);
   useEffect(() => {
@@ -164,6 +169,15 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
   const noteTitles = useNoteTitles(sources);
   const sentence = status !== null && status !== "complete" ? endSentence(code, text, t) : null;
   const statusWord = status === "stopped" ? t("chat.answer.stopped") : status === "error" && sentence === null ? t("chat.answer.error") : null;
+
+  const listed = card === undefined && (sources.length > 0 || unavailableSources > 0);
+  const cutLine = readCut !== undefined && !streaming && (
+    <p title={t(`chat.readCut.${readCut}`)} className="mt-1.5 flex items-center gap-[5px] text-xs text-muted-foreground">
+      <CircleAlert className="size-3.5 shrink-0 text-(--kb-usage-mid)" />
+      {t("chat.readCut.label")}
+      <span className="sr-only">{t(`chat.readCut.${readCut}`)}</span>
+    </p>
+  );
 
   const copy = async () => {
     if (await copyText(copyChatText(text, window.location.origin))) {
@@ -208,7 +222,7 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
           {actions}
         </div>
       )}
-      {card === undefined && (sources.length > 0 || unavailableSources > 0) && (
+      {listed && (
         <div className="text-xs text-muted-foreground">
           <p>{t("chat.answer.read")}</p>
           {sources.length > 0 && (
@@ -221,8 +235,10 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
             </ul>
           )}
           {unavailableSources > 0 && <p className="mt-1">{t("chat.answer.unavailableSources", { count: unavailableSources })}</p>}
+          {cutLine}
         </div>
       )}
+      {!listed && cutLine}
     </div>
   );
 });

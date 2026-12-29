@@ -15,13 +15,17 @@ import {
   type ChatEditState,
   type ChatEndCode,
   type ChatEndEvent,
+  type ChatMessageDto,
   type ChatMessageStatus,
   type ChatNoteEditsDto,
   type ChatNoteDto,
   type ChatNoteReason,
+  type ChatReadCut,
   type ChatStatusDto,
+  type ChatSummaryDto,
   type ChatToolDisplay,
   type ChatToolEvent,
+  type ChatUsageDto,
   type ChatWriteMode,
   type NoteReferenceDto,
 } from "@knotebook/shared";
@@ -48,7 +52,7 @@ export function createConversation(o: { noteId?: string; referencesOnly?: boolea
 }
 
 export function fetchConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
-  return api<ChatConversationDto>(conversationPath(id), { signal }).then(withCheckedEdits);
+  return api<ChatConversationDto>(conversationPath(id), { signal }).then(checkedConversation);
 }
 
 /** The server trims the title and refuses an empty one, one over 200 UTF-16 units, and any line break. */
@@ -220,7 +224,7 @@ export class ChatSendFail extends ApiFail {
 }
 
 const STATUS_REASONS: ReadonlySet<string> = new Set<NonNullable<ChatStatusDto["reason"]>>(["no_model", "anthropic_only", "not_checked", "reading_unavailable"]);
-const ACTIVITY_STATES: ReadonlySet<string> = new Set<ChatActivityState>(["waiting", "thinking", "reading", "drafting", "preparing"]);
+const ACTIVITY_STATES: ReadonlySet<string> = new Set<ChatActivityState>(["waiting", "thinking", "reading", "drafting", "preparing", "condensing"]);
 const MESSAGE_STATUSES: ReadonlySet<string> = new Set<ChatMessageStatus>(["complete", "stopped", "error"]);
 const END_CODES: ReadonlySet<string> = new Set<ChatEndCode>([
   "step_limit",
@@ -249,6 +253,9 @@ const FAILED_REASONS: ReadonlySet<string> = new Set<string>([
 const ATTACHMENT_REASONS: ReadonlySet<string> = new Set<string>(["pending", "unsupported", "failed"]);
 const NOTE_STATES: ReadonlySet<string> = new Set<ChatNoteDto["state"]>(["draft", "created", "dropped"]);
 const NOTE_REASONS: ReadonlySet<string> = new Set<ChatNoteReason>(["group_unknown", "group_no_create", "site_off", "group_not_named", "group_first", "limit", "failed"]);
+const USAGE_UNITS: ReadonlySet<string> = new Set<ChatUsageDto["unit"]>(["token", "char"]);
+const CONDENSE_STATES: ReadonlySet<string> = new Set<ChatUsageDto["condense"]>(["ready", "single", "done"]);
+const READ_CUTS: ReadonlySet<string> = new Set<ChatReadCut>(["room", "calls"]);
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -361,15 +368,57 @@ function toEdits(d: unknown): ChatNoteEditsDto[] | undefined {
   return edits.length > 0 ? edits : undefined;
 }
 
-function withCheckedEdits(conversation: ChatConversationDto): ChatConversationDto {
-  if (!conversation.messages.some((m) => m.edits !== undefined)) return conversation;
-  const messages = conversation.messages.map((m) => {
-    if (m.edits === undefined) return m;
-    const { edits, ...rest } = m;
-    const checked = toEdits(edits);
-    return checked === undefined ? rest : { ...rest, edits: checked };
-  });
-  return { ...conversation, messages };
+function toUsage(d: unknown): ChatUsageDto | undefined {
+  if (!isObject(d) || !isStr(d.unit) || !USAGE_UNITS.has(d.unit) || !isStr(d.condense) || !CONDENSE_STATES.has(d.condense)) return undefined;
+  // The ring divides by `limit`.
+  if (!isCount(d.limit) || d.limit === 0 || !isCount(d.total) || !isBool(d.reported)) return undefined;
+  const parts = d.parts;
+  if (!isObject(parts) || !isCount(parts.fixed) || !isCount(parts.memory) || !isCount(parts.question) || !isCount(parts.read)) return undefined;
+  return {
+    unit: d.unit as ChatUsageDto["unit"],
+    limit: d.limit,
+    total: d.total,
+    parts: { fixed: parts.fixed, memory: parts.memory, question: parts.question, read: parts.read },
+    reported: d.reported,
+    condense: d.condense as ChatUsageDto["condense"],
+    ...(d.summary === true ? { summary: true } : {}),
+    ...(d.estimatedAfterCondensing === true ? { estimatedAfterCondensing: true } : {}),
+  };
+}
+
+function toSummary(d: unknown): ChatSummaryDto | undefined {
+  if (!isObject(d) || !isStr(d.throughMessageId) || !isStr(d.text) || !isCount(d.skipped)) return undefined;
+  if (!Array.isArray(d.sources) || !d.sources.every((s: unknown) => isObject(s) && isStr(s.noteId) && isStr(s.title))) return undefined;
+  if (!Array.isArray(d.fileNames) || !d.fileNames.every(isStr)) return undefined;
+  return d as unknown as ChatSummaryDto;
+}
+
+function toOmitted(d: unknown): ChatConversationDto["omitted"] {
+  return isObject(d) && isStr(d.throughMessageId) && isCount(d.count) && d.count > 0 ? { throughMessageId: d.throughMessageId, count: d.count } : undefined;
+}
+
+function checkedMessage(message: ChatMessageDto): ChatMessageDto {
+  if (message.edits === undefined && message.readCut === undefined) return message;
+  const { edits, readCut, ...rest } = message;
+  const checked = toEdits(edits);
+  return {
+    ...rest,
+    ...(checked === undefined ? {} : { edits: checked }),
+    ...(isStr(readCut) && READ_CUTS.has(readCut) ? { readCut } : {}),
+  };
+}
+
+/** A field this page can't draw is left out; the rest of the conversation is still shown. */
+function checkedConversation(conversation: ChatConversationDto): ChatConversationDto {
+  const { usage, summary, omitted, messages, ...rest } = conversation;
+  const checked = { usage: toUsage(usage), summary: toSummary(summary), omitted: toOmitted(omitted) };
+  return {
+    ...rest,
+    messages: messages.map(checkedMessage),
+    ...(checked.usage === undefined ? {} : { usage: checked.usage }),
+    ...(checked.summary === undefined ? {} : { summary: checked.summary }),
+    ...(checked.omitted === undefined ? {} : { omitted: checked.omitted }),
+  };
 }
 
 function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
@@ -396,6 +445,8 @@ function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
       if (note !== null) data.note = note;
       const edits = toEdits(d.edits);
       if (edits !== undefined) data.edits = edits;
+      const usage = toUsage(d.usage);
+      if (usage !== undefined) data.usage = usage;
       return { type: "end", data };
     }
     default:
@@ -430,6 +481,16 @@ export async function streamChatQuestion(o: {
     signal: o.signal,
     body: JSON.stringify({ conversation_id: o.conversationId, question: o.question, references_only: o.referencesOnly, write_mode: o.writeMode, edits: o.edits, note_id: o.noteId }),
   });
+  return readEventStream(response, (event, data) => {
+    const parsed = toStreamEvent(event, data);
+    if (parsed === null) return false;
+    o.onEvent(parsed);
+    return parsed.type === "end";
+  });
+}
+
+/** Throws ChatSendFail for a refusal. "ended" once `onFrame` returns true. */
+async function readEventStream(response: Response, onFrame: (event: string, data: unknown) => boolean): Promise<"ended" | "closed"> {
   if (!response.ok) {
     let body: unknown;
     try {
@@ -442,16 +503,44 @@ export async function streamChatQuestion(o: {
   const reader = response.body?.getReader();
   if (!reader) return "closed";
   try {
-    const result = await readSseFrames(reader, (frame) => {
-      const event = toStreamEvent(frame.event, frame.data);
-      if (event === null) return false;
-      o.onEvent(event);
-      return event.type === "end";
-    });
+    const result = await readSseFrames(reader, (frame) => onFrame(frame.event, frame.data));
     return result === "stopped" ? "ended" : "closed";
   } catch (err) {
-    // Left open, the response keeps the server answering a question nobody reads, and the next question gets chat_busy.
+    // Left open, the response keeps the server busy with the conversation, and the next request gets chat_busy.
     void reader.cancel().catch(() => undefined);
     throw err;
   }
+}
+
+/** Like the shared ChatCondenseEndEvent, but a field this page can't draw is left out. */
+export type ChatCondenseResult = { ok: true; usage?: ChatUsageDto; summary?: ChatSummaryDto } | { ok: false };
+
+function toCondenseResult(d: unknown): ChatCondenseResult | null {
+  if (!isObject(d) || !isBool(d.ok)) return null;
+  if (!d.ok) return { ok: false };
+  const usage = toUsage(d.usage);
+  const summary = toSummary(d.summary);
+  return { ok: true, ...(usage === undefined ? {} : { usage }), ...(summary === undefined ? {} : { summary }) };
+}
+
+/** Condenses the earlier conversation. Resolves "closed" when the stream closes without `end`; refusals and aborts as `streamChatQuestion`. */
+export async function streamChatCondense(o: {
+  conversationId: string;
+  signal: AbortSignal;
+  /** Each time the server says it is still at work. */
+  onActivity: () => void;
+}): Promise<ChatCondenseResult | "closed"> {
+  // No body, so no Content-Type: the server refuses an empty JSON body.
+  const response = await fetch(`${conversationPath(o.conversationId)}/condense`, { method: "POST", credentials: "include", signal: o.signal });
+  let result: ChatCondenseResult | null = null;
+  await readEventStream(response, (event, data) => {
+    if (event === AI_CHAT_SSE_EVENTS.activity) {
+      if (isObject(data) && data.state === "condensing") o.onActivity();
+      return false;
+    }
+    if (event !== AI_CHAT_SSE_EVENTS.end) return false;
+    result = toCondenseResult(data);
+    return result !== null;
+  });
+  return result ?? "closed";
 }

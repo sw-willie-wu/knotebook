@@ -433,3 +433,32 @@ describe("ChatQuestion", () => {
     expect(container.firstElementChild?.textContent).toBe(text);
   });
 });
+
+describe("ChatAnswer: it may not have read everything", () => {
+  const SOURCE = { noteId: NOTE, title: "Plan" };
+
+  it.each([
+    ["room", "The AI had no room left to read more, so some things weren't read."],
+    ["calls", "The AI used up its reads for this question, so some things weren't read."],
+  ] as const)("says so under what was read, and why: %s", (readCut, why) => {
+    answer({ readCut, sources: [SOURCE] });
+    const line = screen.getByText("May not have read everything").closest("p")!;
+    expect(line).toHaveAttribute("title", why);
+    expect(line).toHaveTextContent(why);
+    expect(screen.getByRole("link", { name: "Plan" }).closest("ul")!.parentElement).toContainElement(line);
+  });
+
+  it.each([
+    ["without a list of notes", {}],
+    ["on an answer with a card", { card: <div>card</div>, sources: [SOURCE] }],
+  ])("says so %s", (_name, props) => {
+    answer({ readCut: "room", ...props });
+    expect(screen.getByText("May not have read everything")).toBeInTheDocument();
+  });
+
+  it("says nothing while the answer is still coming, or when everything was read", () => {
+    answer({ readCut: "room", streaming: true });
+    answer({ sources: [SOURCE] });
+    expect(screen.queryByText("May not have read everything")).not.toBeInTheDocument();
+  });
+});

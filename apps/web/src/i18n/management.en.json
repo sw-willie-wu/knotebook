@@ -514,7 +514,7 @@
         },
         "aiChatHistoryChars": {
           "label": "History sent with a question",
-          "description": "How many characters of earlier questions and answers in the conversation go with each new question. More keeps more context, but every step sends all of it again, which takes longer and costs more; less makes the model forget sooner. The model's context must hold them: 12,000 characters are about 10,500 tokens in Chinese and 3,600 in English, 200,000 are about 175,000 and 60,000, and 1,000,000 are about 875,000 and 300,000."
+          "description": "How many characters of earlier questions and answers the model can get. Only for models with no context size set. It is added to \"Characters read per question\", and earlier messages and what is read share the total; when that is nearly full, older messages are condensed into a summary. More keeps more of the conversation, but every step sends it all again, which takes longer and costs more; less condenses sooner. The model's context must hold both limits together: 10,000 characters are about 8,750 tokens in Chinese and 3,000 in English."
         },
         "aiChatAnsweringPerUser": {
           "label": "Conversations answering at once per person",
@@ -526,7 +526,7 @@
         },
         "aiChatToolResultChars": {
           "label": "Characters read per question",
-          "description": "Total characters of read results sent to the model in one question, including the conversation's reference list. More reads more notes but is slower and costs more, because every step sends what was read so far again; less makes the model answer from fewer notes. One read brings at most 4,000 characters of note text, so also raise the reads per question: the default 24 bring about 96,000, the most, 120, about 480,000. The model's context must hold them: the default 40,000 characters are about 35,000 tokens for Chinese notes and 12,000 for English, 200,000 are about 175,000 and 60,000, and 1,000,000 are about 875,000 and 300,000."
+          "description": "Total characters of read results in one question, including the conversation's reference list. Only for models with no context size set. It is added to \"History sent with a question\", and the two share the total. More reads more notes but is slower and costs more, because every step sends what was read so far again; less makes the model answer from fewer notes. One read brings at most 4,000 characters, so also raise the reads per question: the default 24 bring about 96,000. The model's context must hold both limits together: 10,000 characters are about 8,750 tokens in Chinese and 3,000 in English. With any model, this is also the most that the original text and the current suggestion can have together when a change is generated again."
         },
         "aiChatListChars": {
           "label": "Characters per list",
@@ -1116,6 +1116,18 @@
       "deleteModelTitle": "Delete this model?",
       "deleteModelDescription": "This will remove \"{{name}}\".",
       "modelEmpty": "No models yet.",
+      "contextSizeLabel": "Context size (tokens, optional)",
+      "contextSizeHint": "With a size set, AI chat shows usage in tokens, and one question can use close to that much. A smaller number saves time and money. Leave it empty to keep the character limits.",
+      "contextSizeGet": "Get from server",
+      "contextSizeGetting": "Getting…",
+      "contextSizeFilled": "Filled in from the server. Save to apply it.",
+      "contextSizeUncertain": "This is the most the model itself supports; the server may be running it with less. Check it, then save.",
+      "contextSizeUnknown": "The server didn't give a size. Enter one, or leave it empty.",
+      "contextSizeTooSmall": "The server currently allows only {{n}}, and AI chat needs at least {{min}}. Raise it on the server first.",
+      "contextSizeModelTooSmall": "The model itself supports only {{n}}, and AI chat needs at least {{min}}. Use a model with a larger context.",
+      "contextSizeFailed": "Couldn't get it: the model service returned an error or couldn't be reached. If it answered 401 or 403, check the API key.",
+      "contextSizeInvalid": "Enter a whole number from {{min}} to {{max}}, or leave it empty.",
+      "contextSizeModelChanged": "The model ID changed. Check that this size still fits.",
       "toolCheckLabel": "Check chat support: {{name}}",
       "toolChecking": "Checking chat support…",
       "toolCheckSupported": "Chat: supported",

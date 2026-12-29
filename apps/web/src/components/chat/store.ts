@@ -17,7 +17,17 @@ import { ApiFail } from "@/api/client";
 import { NOTE_EDITS_QUERY_KEY } from "@/api/noteEdits";
 import { editKeys } from "@/components/ai-edits/edits-api";
 import type { ChatHolder } from "@/lib/chat-holder";
-import { ChatSendFail, fetchConversation, markConversationRead, streamChatQuestion, updateConversation, type ChatAnswering, type ChatStreamEvent } from "./chat-api";
+import {
+  ChatSendFail,
+  fetchConversation,
+  markConversationRead,
+  streamChatCondense,
+  streamChatQuestion,
+  updateConversation,
+  type ChatAnswering,
+  type ChatCondenseResult,
+  type ChatStreamEvent,
+} from "./chat-api";
 
 export type ChatRunStep = ChatRecordStepDto;
 
@@ -91,6 +101,10 @@ export interface ChatStoreSnapshot {
   referencesOnly: Readonly<Record<string, boolean>>;
   /** Like `referencesOnly`, for how the conversation writes notes. */
   writeMode: Readonly<Record<string, ChatWriteMode>>;
+  /** Condensing by hand: under way, or the last try didn't work. */
+  condensing: Readonly<Record<string, "working" | "failed">>;
+  /** Only while "working": when it started and when the server was last heard from, on the `performance.now()` clock. */
+  condensingHeard: Readonly<Record<string, { startedAt: number; at: number }>>;
 }
 
 /** What is saved per conversation from its question box. */
@@ -103,6 +117,8 @@ export interface ChatStore {
   /** `writeMode` is for a conversation that was just created and isn't loaded yet; `noteId` is the note beside the question box. */
   ask(conversationId: string, question: string, writeMode?: ChatWriteMode, noteId?: string): void;
   stop(conversationId: string): void;
+  /** Condenses the earlier conversation; no question in it is sent meanwhile. */
+  condense(conversationId: string): void;
   forgetConversation(conversationId: string): void;
   abortRunning(): void;
   /** Counts one mounted view of the conversation until the returned function is called. */
@@ -182,15 +198,17 @@ export function createChatStore(o: {
   userId: string;
   queryClient: QueryClient;
   stream?: typeof streamChatQuestion;
+  condense?: typeof streamChatCondense;
   fetchConversation?: typeof fetchConversation;
   sleep?: (ms: number) => Promise<void>;
 }): ChatStore {
   const { userId, queryClient } = o;
   const stream = o.stream ?? streamChatQuestion;
+  const condenseStream = o.condense ?? streamChatCondense;
   const fetchOne = o.fetchConversation ?? fetchConversation;
   const sleep = o.sleep ?? defaultSleep;
 
-  let snapshot: ChatStoreSnapshot = { runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {}, writeMode: {} };
+  let snapshot: ChatStoreSnapshot = { runningById: {}, runningIds: [], runs: {}, drafts: {}, sendError: {}, onScreen: {}, markingRead: {}, referencesOnly: {}, writeMode: {}, condensing: {}, condensingHeard: {} };
   const listeners = new Set<() => void>();
   const live = new Map<AbortController, string>();
   const current = new Map<string, { ref: RunRef; controller: AbortController }>();
@@ -414,6 +432,10 @@ export function createChatStore(o: {
     invalidate(NOTE_EDITS_QUERY_KEY("").slice(0, -1));
   }
 
+  function patchConversation(conversationId: string, patch: Partial<ChatConversationDto>): void {
+    queryClient.setQueryData<ChatConversationDto>(conversationKey(conversationId), (old) => (old === undefined ? old : { ...old, ...patch }));
+  }
+
   function update(ref: RunRef, patch: Partial<ChatRun>): void {
     const old = ref.run;
     const next: ChatRun = { ...old, ...patch };
@@ -559,7 +581,7 @@ export function createChatStore(o: {
         return;
       }
       case "end": {
-        const { status, code, messageId, note, edits } = event.data;
+        const { status, code, messageId, note, edits, usage } = event.data;
         const end: ChatRunEnd = code === undefined ? { status, messageId } : { status, code, messageId };
         const { conversationId } = ref.run;
         ref.endedOnScreen = isOnScreen(conversationId);
@@ -567,6 +589,7 @@ export function createChatStore(o: {
         invalidate(chatKeys.conversations(userId));
         if (note?.state === "created") invalidate(["notes"]);
         if (edits !== undefined) rereadSuggestions();
+        if (usage !== undefined) patchConversation(conversationId, { usage });
         // After the list invalidation, so the read request's cancel stops the fetch it started.
         if (ref.endedOnScreen && messageId !== null) markRead(conversationId, messageId);
         if (status === "complete") invalidate(chatKeys.conversation(userId, conversationId));
@@ -579,11 +602,22 @@ export function createChatStore(o: {
     }
   }
 
-  function refuse(ref: RunRef, err: unknown): void {
-    const { conversationId } = ref.run;
+  function sendErrorOf(err: unknown): ChatSendError {
     const error: ChatSendError = { code: err instanceof ApiFail ? err.code : "internal" };
     if (err instanceof ChatSendFail && err.reason !== undefined) error.reason = err.reason;
     if (err instanceof ChatSendFail && err.answering !== undefined) error.answering = err.answering;
+    return error;
+  }
+
+  /** Right after a stop the server may still hold the slot, so these refusals are worth another try. */
+  function refusedByStop(conversationId: string, err: unknown): boolean {
+    const refused = err instanceof ApiFail && err.status === 409 ? err.code : null;
+    return (refused === "chat_busy" && stoppedAt.has(conversationId)) || (refused === "chat_answering_limit" && stoppedRecently());
+  }
+
+  function refuse(ref: RunRef, err: unknown): void {
+    const { conversationId } = ref.run;
+    const error = sendErrorOf(err);
     const status = err instanceof ApiFail ? err.status : 0;
     // A refused question was never stored, so its run is dropped rather than shown as an unanswered question.
     const list = snapshot.runs[conversationId] ?? [];
@@ -653,10 +687,7 @@ export function createChatStore(o: {
             if (ref.run.phase !== "done") finishStopped(ref, true);
             return;
           }
-          const refused = err instanceof ApiFail && err.status === 409 ? err.code : null;
-          const retry =
-            (refused === "chat_busy" && stoppedAt.has(conversationId)) || (refused === "chat_answering_limit" && stoppedRecently());
-          if (retry && attempt < BUSY_SEND_ATTEMPTS) {
+          if (refusedByStop(conversationId, err) && attempt < BUSY_SEND_ATTEMPTS) {
             await wait(RETRY_INTERVAL_MS, signal);
             if (signal.aborted) return;
             continue;
@@ -671,12 +702,103 @@ export function createChatStore(o: {
     }
   }
 
+  function withoutCondensing(conversationId: string): Pick<ChatStoreSnapshot, "condensing" | "condensingHeard"> {
+    return { condensing: without(snapshot.condensing, conversationId), condensingHeard: without(snapshot.condensingHeard, conversationId) };
+  }
+
+  function condenseFailed(conversationId: string): void {
+    commit({ ...snapshot, ...withoutCondensing(conversationId), condensing: { ...snapshot.condensing, [conversationId]: "failed" } });
+  }
+
+  function refuseCondense(conversationId: string, err: ApiFail): void {
+    const { code, status } = err;
+    // What is on screen is out of date: the conversation is gone, or another tab has condensed it.
+    if (status === 404 || code === "nothing_to_condense") {
+      commit({ ...snapshot, ...withoutCondensing(conversationId) });
+      invalidate(conversationKey(conversationId));
+      if (status === 404) invalidate(chatKeys.status(userId));
+      return;
+    }
+    // These say why, where a refused question would.
+    if (code === "chat_busy" || code === "chat_answering_limit" || code === "too_many_requests" || code === "provider_unavailable" || code === "ai_chat_unavailable") {
+      commit({ ...snapshot, ...withoutCondensing(conversationId), sendError: { ...snapshot.sendError, [conversationId]: sendErrorOf(err) } });
+      if (code === "ai_chat_unavailable") invalidate(chatKeys.status(userId));
+      return;
+    }
+    condenseFailed(conversationId);
+  }
+
+  /** The server may have saved part of it, and may still hold the conversation. */
+  async function condenseCutOff(conversationId: string, signal: AbortSignal): Promise<void> {
+    const before = cachedConversation(conversationId)?.summary?.throughMessageId;
+    const stored = await fetchOne(conversationId, signal).catch(() => undefined);
+    if (signal.aborted) return;
+    if (stored?.summary !== undefined && stored.summary.throughMessageId !== before) {
+      finishCondense(conversationId, { ok: true, usage: stored.usage, summary: stored.summary });
+    } else {
+      condenseFailed(conversationId);
+      invalidate(conversationKey(conversationId));
+    }
+    stoppedAt.set(conversationId, Date.now());
+  }
+
+  function finishCondense(conversationId: string, result: ChatCondenseResult): void {
+    if (!result.ok) {
+      condenseFailed(conversationId);
+      return;
+    }
+    stoppedAt.delete(conversationId);
+    const { usage, summary } = result;
+    // Before the state goes, so no frame shows the old usage with nothing under way.
+    patchConversation(conversationId, { ...(usage === undefined ? {} : { usage }), ...(summary === undefined ? {} : { summary }) });
+    commit({ ...snapshot, ...withoutCondensing(conversationId) });
+    // Also drops a read that began earlier, and takes away the line about messages left out.
+    invalidate(conversationKey(conversationId));
+  }
+
+  async function executeCondense(conversationId: string): Promise<void> {
+    const controller = new AbortController();
+    const { signal } = controller;
+    live.set(controller, conversationId);
+    const heard = () => {
+      // Frames already read can still arrive after an abort.
+      const before = snapshot.condensingHeard[conversationId];
+      if (signal.aborted || before === undefined) return;
+      stoppedAt.delete(conversationId);
+      commit({ ...snapshot, condensingHeard: { ...snapshot.condensingHeard, [conversationId]: { ...before, at: performance.now() } } });
+    };
+    try {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const result = await condenseStream({ conversationId, signal, onActivity: heard });
+          if (signal.aborted) return;
+          if (result === "closed") await condenseCutOff(conversationId, signal);
+          else finishCondense(conversationId, result);
+          return;
+        } catch (err) {
+          if (signal.aborted) return;
+          if (refusedByStop(conversationId, err) && attempt < BUSY_SEND_ATTEMPTS) {
+            await wait(RETRY_INTERVAL_MS, signal);
+            if (signal.aborted) return;
+            continue;
+          }
+          if (err instanceof ApiFail) refuseCondense(conversationId, err);
+          else await condenseCutOff(conversationId, signal);
+          return;
+        }
+      }
+    } finally {
+      live.delete(controller);
+    }
+  }
+
   function abortRunning(): void {
     const running = [...current.values()];
     for (const controller of [...live.keys()]) controller.abort();
     live.clear();
     current.clear();
     for (const { ref } of running) if (ref.run.phase !== "done") finishStopped(ref, false);
+    for (const [id, state] of Object.entries(snapshot.condensing)) if (state === "working") commit({ ...snapshot, ...withoutCondensing(id) });
   }
 
   return {
@@ -692,6 +814,8 @@ export function createChatStore(o: {
       commit({ ...snapshot, drafts: { ...snapshot.drafts, [conversationId]: text }, sendError: without(snapshot.sendError, conversationId) });
     },
     ask(conversationId, question, writeMode, noteId) {
+      // The draft stays for when it is done.
+      if (snapshot.condensing[conversationId] === "working") return;
       if (conversationId in snapshot.runningById) {
         commit({ ...snapshot, sendError: { ...snapshot.sendError, [conversationId]: { code: "chat_busy" } } });
         return;
@@ -721,8 +845,24 @@ export function createChatStore(o: {
         runningIds: [...snapshot.runningIds, conversationId],
         runs: { ...snapshot.runs, [conversationId]: [...(snapshot.runs[conversationId] ?? []), run] },
         sendError: without(snapshot.sendError, conversationId),
+        ...withoutCondensing(conversationId),
       });
       void execute({ run });
+    },
+    condense(conversationId) {
+      if (snapshot.condensing[conversationId] === "working") return;
+      if (conversationId in snapshot.runningById) {
+        commit({ ...snapshot, sendError: { ...snapshot.sendError, [conversationId]: { code: "chat_busy" } } });
+        return;
+      }
+      const now = performance.now();
+      commit({
+        ...snapshot,
+        condensing: { ...snapshot.condensing, [conversationId]: "working" },
+        condensingHeard: { ...snapshot.condensingHeard, [conversationId]: { startedAt: now, at: now } },
+        sendError: without(snapshot.sendError, conversationId),
+      });
+      void executeCondense(conversationId);
     },
     stop(conversationId) {
       const running = current.get(conversationId);
@@ -754,6 +894,7 @@ export function createChatStore(o: {
         sendError: without(snapshot.sendError, conversationId),
         referencesOnly: without(snapshot.referencesOnly, conversationId),
         writeMode: without(snapshot.writeMode, conversationId),
+        ...withoutCondensing(conversationId),
       });
     },
     abortRunning,
