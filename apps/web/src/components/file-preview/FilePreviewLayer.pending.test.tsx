@@ -129,6 +129,16 @@ describe("a waiting attachment target", () => {
     await screen.findByRole("dialog", { name: "spec.pdf" });
   });
 
+  it("a target without a part is scrolled to and flashed, and no viewer opens", async () => {
+    const container = editorRoot(fileBlock("b1", "spec.pdf", "/api/uploads/u1"));
+    setPendingFileTarget({ noteId: "n1", file: { upload: "u1" } });
+    render(<FilePreviewLayer container={container} pendingFor="n1" />);
+    await settle();
+    expect(scrolled).toEqual(["b1"]);
+    expect(flash("b1")).not.toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("a link that appears after the editor renders is still found", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const container = editorRoot();

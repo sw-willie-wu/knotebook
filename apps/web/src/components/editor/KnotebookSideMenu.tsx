@@ -22,7 +22,7 @@ import { removeBlocksKeepColumns } from "@/collab/columns/keep-columns";
 import { blockIdsForMenuDelete } from "@/collab/columns/selection-delete";
 import { isKnowledgeEligible } from "@/components/knowledge/commands";
 import { KnowledgeControllerContext } from "@/components/knowledge/controller";
-import { CircleInfo } from "@/components/ui/icons-extra";
+import { CircleInfo } from "@/components/ui/icons";
 import { absoluteUrl, blockLinkUrl, copyBlockLink } from "@/lib/copy-block-link";
 import { ColorMenuBody } from "./colors/ColorMenuBody";
 import { KnotebookBlockColorsItem } from "./colors/KnotebookBlockColorsItem";

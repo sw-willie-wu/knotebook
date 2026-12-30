@@ -1,0 +1,14 @@
+{
+  "searchHelp": {
+    "close": "Close",
+    "any": { "example": "drilling density", "meaning": "Either word; more matches come first" },
+    "must": { "example": "+drilling density", "meaning": "Must have “drilling”" },
+    "not": { "example": "drilling -monitoring", "meaning": "Must not have “monitoring”" },
+    "phrase": { "example": "\"drilling rig\"", "meaning": "Exact phrase" },
+    "or": { "example": "+drilling OR density", "meaning": "Must have one of the two; | works too" },
+    "title": { "example": "intitle:drilling", "meaning": "Titles and file names only" },
+    "type": { "example": "filetype:pdf drilling", "meaning": "PDF files only" },
+    "symbol": { "example": "\"-5\"", "meaning": "Quote a symbol to search for it" },
+    "fullWidth": "Full-width symbols work too."
+  }
+}

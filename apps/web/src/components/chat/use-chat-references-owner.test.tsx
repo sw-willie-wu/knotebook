@@ -12,6 +12,7 @@ import { ReferencesContent } from "@/components/references/ReferencesContent";
 import { ChatHolderContext, createChatHolder } from "@/lib/chat-holder";
 import { NOOP_REFERENCES, ReferencesProvider } from "@/lib/references-context";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
+import { foundNote, group, groupsBody, searchNote } from "@/test/search-fixtures";
 
 const uploadLibraryFile = vi.hoisted(() => vi.fn());
 vi.mock("@/api/space-items", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/api/space-items")>()), uploadLibraryFile }));
@@ -21,7 +22,7 @@ const CID = "c1";
 const LIST_URL = `/api/ai/chat/conversations/${CID}/references`;
 
 const alphaRef: NoteReferenceDto = { id: "r-alpha", kind: "note", accessible: true, noteId: "n-alpha", title: "Alpha", path: "/n/alice/alpha" };
-const hit = (id: string, title: string, slug: string) => ({ note: { id, title, slug, ownerHandle: "alice", groupId: null }, matchedOn: "title", matches: [] });
+const hit = (id: string, title: string, slug: string) => foundNote(searchNote(id, title, { slug }));
 
 type FetchCall = { url: string; method: string; body: unknown };
 type Answer = { status: number; body: unknown };
@@ -68,7 +69,7 @@ function stubServer() {
         refs = refs.filter((r) => `${LIST_URL}/${r.id}` !== url);
         return Promise.resolve(json(null, 204));
       }
-      if (url.startsWith("/api/search?")) return Promise.resolve(json({ hits: [hit("n-alpha", "Alpha", "alpha"), hit("n-beta", "Beta", "beta")], nextCursor: null }));
+      if (url.startsWith("/api/search/groups?")) return Promise.resolve(json(groupsBody([group("note", [hit("n-alpha", "Alpha", "alpha"), hit("n-beta", "Beta", "beta")])])));
       return Promise.resolve(json({ error: { code: "not_found", message: "Not found" } }, 404));
     }),
   );
@@ -144,7 +145,7 @@ describe("useChatReferencesOwner", () => {
     expect(searchCalls()).toHaveLength(1);
     const params = new URL(searchCalls()[0]!.url, "http://localhost").searchParams;
     expect(params.get("q")).toBe("be");
-    expect(params.get("match")).toBe("all");
+    expect(params.get("kinds")).toBe("note");
     expect(params.get("limit")).toBe(String(SEARCH_LIMIT_MAX));
   });
 
@@ -201,7 +202,7 @@ describe("useChatReferencesOwner", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-        String(input).startsWith("/api/search?") ? Promise.resolve(json({ hits: many, nextCursor: null })) : base(input, init),
+        String(input).startsWith("/api/search/groups?") ? Promise.resolve(json(groupsBody([group("note", many)]))) : base(input, init),
       ),
     );
     renderOwner();

@@ -10,17 +10,7 @@ const SPEC_COPY: Record<string, string> = {
   "sidebar.titleMatches_one": "標題符合 · {{count}} 篇",
   "sidebar.titleMatches_other": "標題符合 · {{count}} 篇",
   "sidebar.resultsRegion": "搜尋結果",
-  "sidebar.matchesCount_one": "{{count}} 筆結果",
-  "sidebar.matchesCount_other": "{{count}} 筆結果",
-  "sidebar.matchesCountMore_one": "已載入 {{count}} 筆，還有更多",
-  "sidebar.matchesCountMore_other": "已載入 {{count}} 筆，還有更多",
-  "sidebar.bodySearching": "正在搜尋內文…",
-  "sidebar.bodySearchFailed": "無法搜尋內文。",
-  "sidebar.bodySearchRateLimited": "搜尋太頻繁，請稍等一下再試。",
-  "sidebar.bodyLoadMore": "載入更多",
-  "sidebar.bodyLoadingMore": "載入中…",
-  "sidebar.bodySearchTooShort": "再多打一個字就會搜尋內文。",
-  "sidebar.bodySearchTooLong": "搜尋字太長，只比對標題。",
+  "sidebar.bodySearchTooShort": "再多打一個字就會搜尋筆記內文、筆記附件與參考資料。",
   "sidebar.noMatch": "沒有符合搜尋的筆記。",
 };
 
@@ -40,17 +30,10 @@ describe("sidebar search copy = string table (zh-TW)", () => {
   });
 });
 
-describe("en has the same new keys, and the copy does not imply a total hit count", () => {
+describe("en has the same keys", () => {
   for (const key of Object.keys(SPEC_COPY)) {
     it(key, () => expect(typeof get(en, key)).toBe("string"));
   }
-  it("matchesCount counts listed items (one per hit location), not notes; with a next page the wording says 'loaded' (已載入)", () => {
-    expect(i18n.t("sidebar.matchesCount", { count: 1, lng: "en" })).toBe("1 result");
-    expect(i18n.t("sidebar.matchesCount", { count: 5, lng: "en" })).toBe("5 results");
-    expect(i18n.t("sidebar.matchesCount", { count: 5, lng: "zh-TW" })).toBe("5 筆結果");
-    expect(i18n.t("sidebar.matchesCountMore", { count: 5, lng: "en" })).toBe("5 results loaded, more available");
-    expect(i18n.t("sidebar.matchesCountMore", { count: 5, lng: "zh-TW" })).toBe("已載入 5 筆，還有更多");
-  });
   it("the whole 'show N more / collapse' set is removed", () => {
     for (const key of ["sidebar.moreSnippets_one", "sidebar.moreSnippets_other", "sidebar.lessSnippets"]) {
       expect(get(en, key)).toBeUndefined();

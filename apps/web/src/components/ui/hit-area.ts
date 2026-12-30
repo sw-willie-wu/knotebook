@@ -23,5 +23,10 @@ export const ICON_28_HIT = "relative pointer-coarse:after:absolute pointer-coars
 export const HEADER_ICON_HIT =
   "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']";
 
-/** For a 24px icon button inside an input (search clear ✕). The button is already `absolute` (the anchor), so no `relative`, or the two position classes override each other. With the button 4px from the right and 24px wide, plus 10px on each side (44×44), the hit area's left edge is 38px from the input's right edge, so on touch the input needs right padding ≥ 41px (`pointer-coarse:pr-10` = 40px + 1px border) to keep text out of it. */
-export const FIELD_ICON_HIT = "pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']";
+/**
+ * For the 24px icon buttons at the end of an input: 10px on each side = 44×44. The row starts 4px from the right, and its 20px gap
+ * keeps the two hit areas apart, so the second one's left edge is 82px from the input's right edge: on touch the input needs
+ * right padding of at least that (`pointer-coarse:pr-[5.25rem]`) to keep text out of it.
+ */
+export const FIELD_ICON_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 pointer-coarse:after:content-['']";
+export const FIELD_ICON_ROW = "absolute right-1 top-1/2 flex -translate-y-1/2 items-center pointer-coarse:gap-5";

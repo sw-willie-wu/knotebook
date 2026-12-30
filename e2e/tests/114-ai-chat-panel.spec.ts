@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { ADMIN, jsonAfterNavigation, loginAs } from "./helpers.js";
+import { ADMIN, jsonAfterNavigation, loginAs, waitForNoteFound } from "./helpers.js";
 import { RUN, apiAddGroupMember, apiCreateGroup, apiCreateNote, createAccount, openAs, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -62,20 +62,6 @@ async function referenceCount(page: Page, id: string): Promise<number> {
   return ((await res.json()) as { references: unknown[] }).references.length;
 }
 
-async function waitForSearchHit(page: Page, q: string, noteId: string): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}`);
-        if (res.status() !== 200) return false;
-        const { hits } = (await res.json()) as { hits: Array<{ note: { id: string } }> };
-        return hits.some((h) => h.note.id === noteId);
-      },
-      { intervals: [500, 1000], timeout: 20_000 },
-    )
-    .toBe(true);
-}
-
 /** The scroll area is the parent of the article flow; the backlinks row follows the corner stack's anchor below it. */
 async function cornerGeometry(page: Page) {
   return page.evaluate((ids) => {
@@ -129,8 +115,8 @@ test.beforeAll(async ({ browser }) => {
   noteA = await apiCreateNote(desk.page, A_TITLE, "The meadow is surveyed every spring.\n", { groupId });
   noteB = await apiCreateNote(desk.page, B_TITLE, "The creek runs low in summer.\n");
   noteC = await apiCreateNote(desk.page, C_TITLE, `## ${C_HEADING}\n\nThe ${C_KEYWORD} was clear all week.\n`);
-  await waitForSearchHit(desk.page, C_KEYWORD, noteC.id);
-  await waitForSearchHit(desk.page, B_TITLE, noteB.id);
+  await waitForNoteFound(desk.page, C_KEYWORD, noteC.id);
+  await waitForNoteFound(desk.page, B_TITLE, noteB.id);
 
   const status = await desk.page.request.get("/api/ai/chat/status");
   expect(await status.json()).toMatchObject({ enabled: true, available: true });

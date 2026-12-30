@@ -71,6 +71,18 @@ function referenceParts(c: ReferenceCounts, t: TFunction): string {
   return parts.join(t("chat.step.partSeparator"));
 }
 
+type SearchDisplay = Extract<ChatToolDisplay, { kind: "search" }>;
+
+/** A kind that wasn't fully searched has no exact number, and "none" for it would be untrue. */
+function searchParts(d: SearchDisplay, t: TFunction): string {
+  const cut = new Set<string>(d.incomplete ?? []);
+  const part = (kind: "note" | "attachment" | "library", count: number | undefined): string[] => {
+    if (!cut.has(kind)) return count === undefined ? [] : [t(`chat.step.found.${kind}`, { count })];
+    return [count === undefined || count === 0 ? t(`chat.step.found.${kind}Cut`) : t(`chat.step.found.${kind}AtLeast`, { count })];
+  };
+  return [...part("note", d.count), ...part("attachment", d.attachments), ...part("library", d.library)].join(t("chat.step.foundSeparator"));
+}
+
 function has<K extends string>(map: Record<K, string>, key: unknown): key is K {
   return typeof key === "string" && Object.hasOwn(map, key);
 }
@@ -89,7 +101,12 @@ function sentenceOf(display: ChatToolDisplay, t: TFunction): Sentence | null {
       return sentence(t("chat.step.references", { title: slot(0), parts }) + (display.more ? t("chat.step.more") : ""), [noteTitle(display.title, t)]);
     }
     case "search":
+      if (display.attachments !== undefined || display.library !== undefined || (display.incomplete ?? []).length > 0) {
+        return sentence(t("chat.step.searchKinds", { query: slot(0), parts: searchParts(display, t) }), [display.query]);
+      }
       return sentence(t("chat.step.search", { query: slot(0), count: display.count }), [display.query]);
+    case "search_file":
+      return sentence(t("chat.step.searchFile", { fileName: slot(0), query: slot(1), count: display.count }), [display.fileName, display.query]);
     case "list":
       return sentence(t("chat.step.list", { count: display.count }));
     case "outline":

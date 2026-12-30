@@ -11,6 +11,7 @@ import { dismissAllToasts } from "@/components/ui/toast";
 import { OWNER_PERMS } from "@/test/fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { AppShell, SidebarDrawerButton } from "./AppShell";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 const USER = { id: "u1", email: "a@example.com", handle: "tester", displayName: "Ann", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null } satisfies UserDto;
 const WORK: NoteTagDto = { id: "t-work", name: "Work", color: "green" };
@@ -38,9 +39,9 @@ function stubFetch() {
       if (url === "/api/groups" || url === "/api/favorites") return Promise.resolve(json([]));
       if (url === "/api/folders") return Promise.resolve(json(FOLDER_LIST_EMPTY));
       if (url === "/api/notes") return Promise.resolve(json(NOTES));
-      if (url.startsWith("/api/search?")) {
+      if (url.startsWith("/api/search/groups?")) {
         searchUrls.push(url);
-        return Promise.resolve(json({ hits: [], nextCursor: null }));
+        return Promise.resolve(jsonResponse(groupsBody()));
       }
       throw new Error(`unexpected fetch: ${url}`);
     }),
@@ -121,7 +122,7 @@ describe("AppShell search box with tags", () => {
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Search notes" }), { key: "Enter" });
     // The debounced text lags the box by a moment, so the last request is the one that has settled.
     await waitFor(() => {
-      const last = params(searchUrls.at(-1) ?? "/api/search?");
+      const last = params(searchUrls.at(-1) ?? "/api/search/groups?");
       expect(last.get("tags")).toBe("t-work");
       expect(last.get("q")).toBe("plan");
     });

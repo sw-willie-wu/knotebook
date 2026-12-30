@@ -13,7 +13,7 @@ export interface FilePreviewRequest {
 export const FILE_NAME_LINK = '.bn-block-content[data-content-type="file"] .bn-file-name a[href]';
 
 export const PREVIEW_LINK_ATTR = "data-file-preview";
-const PREVIEW_NAME_ATTR = "data-file-preview-name";
+export const PREVIEW_NAME_ATTR = "data-file-preview-name";
 
 export const FILE_PREVIEW_LINK = `${FILE_NAME_LINK}, a[href][${PREVIEW_LINK_ATTR}]`;
 

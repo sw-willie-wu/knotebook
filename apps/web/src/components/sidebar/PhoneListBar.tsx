@@ -1,6 +1,9 @@
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { X } from "@/components/ui/icons";
+import { useSidebarQuery } from "@/lib/sidebar-query";
+import { SearchHelpButton } from "./SearchHelpButton";
 import { TagSearchInput } from "./TagSearchInput";
 import { isKeyboardOpen, useKeyboardInset } from "@/lib/visual-viewport";
 import { cn } from "@/lib/utils";
@@ -24,6 +27,7 @@ interface PhoneListBarProps {
 export function PhoneListBar({ query, onQueryChange, onClearSearch, searchRef, onOpen, onClose }: PhoneListBarProps) {
   const { t } = useTranslation();
   const clear = onClearSearch ?? (() => onQueryChange(""));
+  const { tagTokens } = useSidebarQuery();
   const inset = useKeyboardInset();
   const keyboardOpen = isKeyboardOpen(inset);
   return (
@@ -44,6 +48,26 @@ export function PhoneListBar({ query, onQueryChange, onClearSearch, searchRef, o
           onClose();
         }}
         inputProps={{ onFocus: onOpen, "aria-label": t("sidebar.searchLabel"), placeholder: t("sidebar.searchPlaceholder") }}
+        trailing={
+          <div className="absolute right-0.5 top-1/2 flex -translate-y-1/2 items-center">
+            <SearchHelpButton className="h-10 w-10" iconClassName="h-[18px] w-[18px]" />
+            {(query.length > 0 || tagTokens.length > 0) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("sidebar.clearSearch")}
+                className="h-10 w-10 shrink-0"
+                onClick={() => {
+                  clear();
+                  searchRef.current?.focus();
+                }}
+              >
+                <X className="h-[18px] w-[18px]" />
+              </Button>
+            )}
+          </div>
+        }
       />
       {keyboardOpen ? null : (
         <Button

@@ -71,6 +71,25 @@ describe("stepSentence", () => {
     expect(text({ kind: "list", count: 12 }, zh)).toBe("列出筆記 — 12 篇");
   });
 
+  it("a search of the three kinds gives a number for each", () => {
+    const d: ChatToolDisplay = { kind: "search", query: "budget", count: 2, attachments: 1, library: 0 };
+    expect(text(d)).toBe("Searched “budget” — 2 notes, 1 attachment, 0 references");
+    expect(text(d, zh)).toBe("搜尋「budget」— 筆記 2 篇、筆記附件 1 個、參考資料 0 個");
+  });
+
+  it("a kind that wasn't fully searched is never given an exact number, nor 0", () => {
+    const d: ChatToolDisplay = { kind: "search", query: "budget", count: 0, attachments: 3, library: 0, incomplete: ["note", "attachment"] };
+    expect(text(d)).toBe("Searched “budget” — notes not fully searched, at least 3 attachments (not fully searched), 0 references");
+    expect(text(d, zh)).toBe("搜尋「budget」— 筆記沒搜完、筆記附件至少 3 個（沒搜完）、參考資料 0 個");
+    expect(text({ kind: "search", query: "budget", count: 4, incomplete: ["note"] }, zh)).toBe("搜尋「budget」— 筆記至少 4 篇（沒搜完）");
+  });
+
+  it("a search inside one file", () => {
+    const d: ChatToolDisplay = { kind: "search_file", fileName: "plan.pdf", query: "budget", count: 12, noteId: NOTE, source: "attachment" };
+    expect(text(d)).toBe("Searched for “budget” in the file “plan.pdf” — 12 places");
+    expect(text(d, zh)).toBe("在檔案「plan.pdf」裡搜尋「budget」— 12 處");
+  });
+
   it("outline, section and sections", () => {
     expect(text({ kind: "outline", noteId: NOTE, title: "Plan" })).toBe("Read the outline of ‹Plan›");
     expect(text({ kind: "section", noteId: NOTE, title: "Plan" })).toBe("Read a section of ‹Plan›");

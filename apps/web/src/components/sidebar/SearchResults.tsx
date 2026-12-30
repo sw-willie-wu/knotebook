@@ -1,14 +1,14 @@
 import { lazy, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { canonicalNotePath, SEARCH_TERMS_MAX, type NoteDto } from "@knotebook/shared";
+import { canonicalNotePath, type NoteDto } from "@knotebook/shared";
 import { ApiFail } from "@/api/client";
 import { useFolders } from "@/api/folders";
 import { useGroups } from "@/api/groups";
 import { useNotes } from "@/api/notes";
 import { useActiveNote } from "@/lib/active-note";
 import { useNoteNavigation } from "@/lib/note-navigation-context";
-import { foldedHitRanges, lowerSearchTerms } from "@/lib/search-match";
+import { foldedHitRanges } from "@/lib/search-match";
 import { useDebounced } from "@/lib/useDebounced";
 import { cn } from "@/lib/utils";
 import { BODY_SEARCH_DEBOUNCE_MS, bodySearchGate } from "@/components/sidebar/body-search-gate";
@@ -20,10 +20,12 @@ import { PHONE_LIST_SCROLLER } from "@/components/sidebar/phone-bar";
 import { noteLocationLabel, type LocationContext } from "@/components/sidebar/tree";
 
 const TagResultsExtras = lazy(() => import("@/components/sidebar/TagResultsExtras"));
-const BodySearchResults = lazy(() => import("@/components/sidebar/BodySearchLazy").then((m) => ({ default: m.BodySearchResults })));
+const GroupedResults = lazy(() => import("@/components/sidebar/search-groups/SearchGroupsLazy").then((m) => ({ default: m.GroupedResults })));
 
-/** Lowercasing can change length (e.g. `İ` → `i̇`), so positions no longer map to the original title: then nothing is highlighted. */
-/** Marks the first hit of each keyword (#399); overlapping hits merge into one mark. */
+/**
+ * Marks the first hit of each keyword (#399); overlapping hits merge into one mark. Lowercasing can change length
+ * (e.g. `İ` → `i̇`), so positions no longer map to the original title: then nothing is highlighted.
+ */
 export function highlightTitle(title: string, lowerTerms: readonly string[]): ReactNode {
   const ranges = foldedHitRanges(title, lowerTerms);
   if (ranges.length === 0) return title;
@@ -139,11 +141,9 @@ function TitleRows({
 }
 
 /**
- * Debounce and gate live here (first bundle): this mounts when the query goes from empty to non-empty, usually a single character (tooShort, no request);
- * the lazy component then reads only `debounced`, so it never fires with the current text on mount. Whether to mount depends on the current text, whether to send on `debounced`.
- * Known exception: pasting a whole query into an empty box makes `debounced` that text on mount, so one request fires immediately.
- * The body section is also absent while `/api/notes` is loading or failed (early return below): intended, it cross-checks against that list.
- * The count line (`role="status"`) is outside the container: with body results loaded and not stale it is the listed row count, otherwise the title-match count.
+ * The debounce is here and not in the lazy part, which would otherwise send whatever is typed so far each time it mounts.
+ * Pasting a whole query into an empty box still sends it at once. Nothing is searched while `/api/notes` is loading or has
+ * failed: the results are checked against that list.
  */
 const NO_TOKENS: SearchTagToken[] = [];
 const STATUS_CLASS = "px-4 pt-3 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground";
@@ -167,8 +167,7 @@ export function SearchResults({
   const trimmed = query.trim();
   const debounced = useDebounced(trimmed, BODY_SEARCH_DEBOUNCE_MS);
   const gate = bodySearchGate(query);
-  // Row count reported by the lazy body section; null (not ready: pending/error/stale/loading) = show the title-match count only.
-  const [bodyStatus, setBodyStatus] = useState<{ count: number; more: boolean } | null>(null);
+  const [searchStatus, setSearchStatus] = useState<string | null>(null);
 
   // All three states share one flex-1 container (buttons below don't jump); `role="status"` isn't re-created between pending and loaded (mounted even when empty).
   if (notesQuery.isPending || notesQuery.isError) {
@@ -187,30 +186,21 @@ export function SearchResults({
     );
   }
 
-  const lowerTerms = lowerSearchTerms(query);
+  const lowerTerms = trimmed === "" ? [] : [trimmed.toLowerCase()];
   const groupIds = new Set((groupsQuery.data ?? []).map((group) => group.id));
   const pool = tagTokens.length === 0 ? notesQuery.data : notesMatchingTokens(notesQuery.data, tagTokens, groupIds);
-  // Same keyword rule as the server's `all` mode, applied to titles only (#399). An empty query (tag tokens only) keeps every
-  // note; whitespace alone has no keywords and matches nothing, as when it was compared literally.
-  const results = pool.filter((note) => {
-    if (query === "") return true;
-    const title = note.title.toLowerCase();
-    return lowerTerms.length > 0 && lowerTerms.every((term) => title.includes(term));
-  });
+  // No text (tag tokens only) keeps every note; whitespace alone matches nothing. Longer text is the lazy part's.
+  const results = gate === "search" ? [] : query === "" ? pool : pool.filter((note) => lowerTerms.some((term) => note.title.toLowerCase().includes(term)));
   // Not waiting on ["folders"]: until it arrives the path row just lacks the folder segment.
   const location = { groupIds, folders: folderIndex };
 
-  const bodyReady = gate === "search" && bodyStatus !== null;
-  const plainStatus = bodyReady
-    ? t(bodyStatus.more ? "sidebar.matchesCountMore" : "sidebar.matchesCount", { count: bodyStatus.count })
-    : t("sidebar.titleMatches", { count: results.length });
+  const grouped = gate === "search";
+  // The kinds and their numbers are on the buttons below, so this line is only for screen readers then.
+  const plainStatus = grouped ? (searchStatus ?? "") : t("sidebar.titleMatches", { count: results.length });
   const plainRow = (
-    <p role="status" className={STATUS_CLASS}>
+    <p role="status" className={grouped ? "sr-only" : STATUS_CLASS}>
       {plainStatus}
     </p>
-  );
-  const titleRows = (
-    <TitleRows notes={results} location={location} lowerTerms={lowerTerms} activeNoteId={activeNoteId} onPick={setActiveNoteId} />
   );
 
   return (
@@ -227,42 +217,30 @@ export function SearchResults({
             tagTokens={tagTokens}
             onTagTokensChange={onTagTokensChange}
             plainStatus={plainStatus}
-            gateOff={gate === "off"}
+            gate={gate}
             titleCount={results.length}
-            body={bodyReady ? bodyStatus : null}
           />
         </SidebarLazyBoundary>
       )}
-      <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2", PHONE_LIST_SCROLLER)}>
-        {gate !== "search" && titleRows}
-        {gate !== "search" && results.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">{t("sidebar.noMatch")}</p>}
-        {gate === "tooShort" && <p className="px-2 py-2 text-[11px] text-muted-foreground">{t("sidebar.bodySearchTooShort")}</p>}
-        {gate === "tooLong" && <p className="px-2 py-2 text-[11px] text-muted-foreground">{t("sidebar.bodySearchTooLong")}</p>}
-        {gate === "tooManyTerms" && <p className="px-2 py-2 text-[11px] text-muted-foreground">{t("sidebar.bodySearchTooManyTerms", { max: SEARCH_TERMS_MAX })}</p>}
-        {gate === "search" && (
-          <SidebarLazyBoundary
-            chunk="bodySearch"
-            fallback={
-              <>
-                {titleRows}
-                <p className="px-2 pt-3 text-[11px] text-muted-foreground">{t("sidebar.bodySearching")}</p>
-              </>
-            }
-          >
-            <BodySearchResults
-              query={trimmed}
-              debounced={debounced}
-              titleNotes={results}
-              titleLowerTerms={lowerTerms}
-              notes={pool}
-              location={location}
-              onStatus={setBodyStatus}
-              tagIds={tagTokens.map((token) => token.id)}
-              tagSpace={tokenSpace}
-            />
-          </SidebarLazyBoundary>
-        )}
-      </div>
+      {grouped ? (
+        <SidebarLazyBoundary chunk="searchGroups" errorClassName="p-3" fallback={<p className="min-h-0 flex-1 px-4 py-3 text-sm text-muted-foreground">{t("app.loading")}</p>}>
+          <GroupedResults
+            query={trimmed}
+            debounced={debounced}
+            notes={pool}
+            location={location}
+            onStatus={setSearchStatus}
+            tagIds={tagTokens.map((token) => token.id)}
+            tagSpace={tokenSpace}
+          />
+        </SidebarLazyBoundary>
+      ) : (
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-2", PHONE_LIST_SCROLLER)}>
+          <TitleRows notes={results} location={location} lowerTerms={lowerTerms} activeNoteId={activeNoteId} onPick={setActiveNoteId} />
+          {results.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">{t("sidebar.noMatch")}</p>}
+          {gate === "tooShort" && <p className="px-2 py-2 text-[11px] text-muted-foreground">{t("sidebar.bodySearchTooShort")}</p>}
+        </div>
+      )}
     </div>
   );
 }

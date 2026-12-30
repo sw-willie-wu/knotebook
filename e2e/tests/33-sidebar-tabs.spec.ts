@@ -58,7 +58,7 @@ test("sidebar tabs: roles, persistence, keyboard, search view, phone list and na
   await search.fill(String(RUN));
   await expect(tablist).toHaveCount(0);
   // Scoped to the sidebar: the note page's ConnectionBadge is also role="status".
-  await expect(sidebar.getByRole("status")).toHaveText(/^1 (title match|result)$/);
+  await expect(sidebar.getByRole("status")).toHaveText("Note text 1 · Attachments 0 · References 0");
   const hit = sidebar.getByRole("link", { name: new RegExp("^" + reEscape(title)) });
   await expect(hit).toHaveCount(1);
   await expect(hit).toContainText("My notes");
@@ -73,7 +73,7 @@ test("sidebar tabs: roles, persistence, keyboard, search view, phone list and na
   await expect(search).toBeFocused();
   await expect(tablist).toBeVisible();
   await search.fill(`zz-no-match-${RUN}`);
-  await expect(sidebar.getByText("No notes match your search.", { exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("region", { name: "Search results" }).getByText("No notes or files match your search.", { exact: true })).toBeVisible();
   await search.fill("");
   await expect(tablist).toBeVisible();
 

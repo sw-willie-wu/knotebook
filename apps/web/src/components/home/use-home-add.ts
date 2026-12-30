@@ -5,8 +5,6 @@ import { useNavigate } from "react-router";
 import type { TFunction } from "i18next";
 import {
   canonicalNotePath,
-  parseSearchTerms,
-  SEARCH_LIMIT_MAX,
   type AddLinkReferenceResultDto,
   type NoteReferenceDto,
   type SpaceLibraryLinkAddResultDto,
@@ -14,9 +12,10 @@ import {
 import { chatKeys } from "@/api/ai-chat-status";
 import { api, ApiFail } from "@/api/client";
 import type { ReferenceTargetBody } from "@/api/references";
-import { fetchNoteSearch } from "@/api/search";
+import { searchNotes } from "@/api/search";
 import { uploadLibraryFile, type SpaceRef } from "@/api/space-items";
 import { useComposerAdd, type ComposerAddControl, type ComposerAddOwner } from "@/components/chat/ComposerAddMenu";
+import { searchedNoteCandidates } from "@/components/chat/note-candidates";
 import { createAndOpenConversation, type StartResult } from "@/components/chat/start-conversation";
 import type { NoteCandidate } from "@/components/references/owner";
 import type { SpaceFileUploadRow } from "@/components/references/use-space-file-uploads";
@@ -147,14 +146,10 @@ export function useHomeAdd(ask: HomeAskState): HomeAdd {
     noteCandidates: {
       queryKey: (q) => chatKeys.noteSearch(userId, "new", q),
       fetch: async (q, signal) => {
-        // The search route refuses a query with no keyword left or too many keywords; asking would only fail and be retried.
-        const terms = parseSearchTerms(q);
-        if (terms === null || terms.length === 0) return [];
-        const result = await fetchNoteSearch(q, { limit: SEARCH_LIMIT_MAX, match: "all", signal });
-        return result.hits.map(({ note }): NoteCandidate => ({ id: note.id, title: note.title, path: canonicalNotePath(note), referenced: false }));
+        const notes = await searchNotes(q, signal);
+        return notes.map((note): NoteCandidate => ({ id: note.id, title: note.title, path: canonicalNotePath(note), referenced: false }));
       },
-      limit: SEARCH_LIMIT_MAX,
-      needsQuery: true,
+      ...searchedNoteCandidates(t),
     },
     useAdd: () => useHomeTargets(inDialog, start),
     useAddLink: () => useHomeLink(inDialog, start, userId),
