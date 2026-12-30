@@ -57,6 +57,7 @@ const USER: UserDto = {
   mustChangePassword: false,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 

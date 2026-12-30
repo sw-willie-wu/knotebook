@@ -44,6 +44,7 @@ const USER: UserDto = {
   mustChangePassword: false,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 
@@ -229,7 +230,7 @@ describe("wide window: targets", () => {
     for (const id of FULL_TOUR) expect(stopTarget(STOPS[id], ctx()), id).toEqual([]);
   });
 
-  it("the header's width button is highlighted together when visible (share, width, kebab menu), and only share and kebab menu when a container query hides it (no measurable size)", () => {
+  it("the header's width button is highlighted together when visible (width, share, kebab menu), and only share and kebab menu when a container query hides it (no measurable size)", () => {
     const make = (id: string, size: number) => {
       const el = document.createElement("button");
       el.setAttribute("data-kb-tour-target", id);
@@ -240,7 +241,7 @@ describe("wide window: targets", () => {
     const share = make("share", 30);
     const width = make("noteWidth", 30);
     const more = make("noteMenu", 30);
-    expect(stopTarget(STOPS.header, ctx())).toEqual([share, width, more]);
+    expect(stopTarget(STOPS.header, ctx())).toEqual([width, share, more]);
     width.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
     expect(stopTarget(STOPS.header, ctx())).toEqual([share, more]);
     for (const el of [share, width, more]) el.remove();
@@ -673,7 +674,7 @@ describe("body text", () => {
       newNote: ["Click here to create a note", "My notes"],
       folders: ["My notes header", "Move to…"],
       search: ["{mod}K", "titles and note text"],
-      header: ["invites others to view or edit", "icon next to Share", "⋮ → \"Width\" when the header is too narrow", "Standard, Wide and Full width"],
+      header: ["invites others to view or edit", "icon next to Share", "⋮ → \"Width\" when the header has no such icon", "Standard, Wide and Full width"],
       versions: ["{mod}S", "bottom-right corner", "Version history, Comments and References"],
       knowledge: ["/info", "Verified, Needs review or Outdated", "This icon", "point at it", "index button"],
       tags: ["\"Add tag\" in this ⋮ menu", "/tag", "#name and a space on its first line when that line is a plain paragraph", "row above the text", "colored dots in the sidebar", "funnel button", "type # in the search box"],
@@ -687,7 +688,7 @@ describe("body text", () => {
       newNote: ["按這裡新增一篇筆記", "我的筆記"],
       folders: ["我的筆記", "移動到…"],
       search: ["{mod}K", "標題和內文"],
-      header: ["邀請別人一起看或一起編輯", "「分享」旁邊的圖示", "頁首太窄、沒有圖示時改從 ⋮ →「寬度」", "標準、寬或全寬"],
+      header: ["邀請別人一起看或一起編輯", "「分享」旁邊的圖示", "頁首沒有這個圖示時改從 ⋮ →「寬度」", "標準、寬或全寬"],
       versions: ["{mod}S", "右下角", "版本歷史、留言和參考資料"],
       knowledge: ["/info", "已驗證、待驗證或過時", "這個小圖示", "滑鼠移上去", "索引鈕"],
       tags: ["⋮ 選「加標籤」", "/tag", "第一行（須為一般段落）打 #名稱 再按空白", "內文上方", "側欄顯示成彩色圓點", "漏斗鈕", "在搜尋框打 #"],

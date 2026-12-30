@@ -62,7 +62,7 @@ export interface DestinationPick {
 }
 
 export type DestPaths = Readonly<Record<GroupTransferKind, readonly DestPathStep[]>>;
-const NO_STEPS: readonly DestPathStep[] = [];
+export const NO_STEPS: readonly DestPathStep[] = [];
 export const EMPTY_DEST_PATHS: DestPaths = { move: NO_STEPS, copy: NO_STEPS };
 
 const NO_GROUPS: readonly GroupDto[] = [];
@@ -100,7 +100,7 @@ export function transferTargetOf(note: NoteDto, pick: DestinationPick, t: Transl
   return folder === undefined ? { type: "group", group } : { type: "group", group, folder };
 }
 
-interface LevelNav {
+export interface LevelNav {
   items: DestItem[];
   /** Owned by NoteMenuCore; the same object identity means the level didn't change. */
   path: readonly DestPathStep[];
@@ -116,7 +116,7 @@ interface LevelNav {
  * (from level 2 on, that is "back").
  * `focusOnMount` does the same at mount: in the phone sheet the trigger unmounts, so focus would fall out of the menu.
  */
-function DestinationLevelItems({
+export function DestinationLevelItems({
   level,
   itemClassName,
   onLeft,
@@ -299,7 +299,7 @@ function GroupSheet({
   );
 }
 
-const CASCADE_CONTENT_CLASS =
+export const CASCADE_CONTENT_CLASS =
   "max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] max-w-[min(18rem,calc(100vw-2rem))] overflow-y-auto";
 
 interface CascadeProps {
@@ -355,7 +355,7 @@ function CascadeRoot({
 }
 
 /** `buildDestinationLevel` without "back": the wide form has none, since cascading sideways is itself the way back. */
-function CascadeItems({ source, path, index, onPick }: CascadeProps & { path: readonly DestPathStep[] }) {
+export function CascadeItems({ source, path, index, onPick }: CascadeProps & { path: readonly DestPathStep[] }) {
   const { t } = useTranslation();
   const items = buildDestinationLevel({ source, path, index, t }).filter((item) => item.kind !== "back");
   return (
@@ -415,6 +415,7 @@ function CascadeSub({ item, source, path, index, onPick }: CascadeProps & { item
 
 export function GroupTransferMenuItems({
   note,
+  leaveOut,
   onPick,
   expanded,
   onExpandedChange,
@@ -423,6 +424,8 @@ export function GroupTransferMenuItems({
   onModeChange,
 }: {
   note: NoteDto;
+  /** Header button names (`NoteHeaderButton`). */
+  leaveOut: ReadonlySet<string>;
   onPick: (pick: DestinationPick) => void;
   /** Expanded state lives in `NoteMenu`: Esc must collapse before closing the menu, and Radix listens for Esc on document so an item's onKeyDown can't stop it. Unused by the cascade form. */
   expanded: GroupTransferKind | null;
@@ -463,7 +466,7 @@ export function GroupTransferMenuItems({
     { kind: "copy" as const, label: t("note.menu.copyTo"), testId: "note-menu-copy-to" },
   ]
     .map((entry) => ({ ...entry, source: noteDestSource(note, entry.kind, groups) }))
-    .filter((entry) => !isEmptyDestination(entry.source, index, t));
+    .filter((entry) => !leaveOut.has(`${entry.kind}_to`) && !isEmptyDestination(entry.source, index, t));
   const levelOf = (kind: GroupTransferKind, source: DestSource): LevelNav => {
     const path = paths[kind];
     const items = buildDestinationLevel({ source, path, index, t });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { eq, and, sql } from "drizzle-orm";
-import { SESSION_COOKIE, SITE_LIMITS, type UserAvatarDto } from "@knotebook/shared";
+import { SESSION_COOKIE, SITE_LIMITS, type NoteHeaderButton, type UserAvatarDto } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { sessions, userAvatars, users } from "../db/schema.js";
 import { BoundedMap } from "../lib/bounded-map.js";
@@ -49,6 +49,7 @@ export interface GateUser {
   mustChangePassword: boolean;
   hasPassword: boolean;
   autoVersions: boolean;
+  noteHeaderButtons: NoteHeaderButton[];
   /** Writers of the avatar must call `invalidate`. */
   avatar: UserAvatarDto | null;
 }
@@ -66,6 +67,7 @@ export interface GateRow {
   mustChangePassword: boolean;
   hasPassword: boolean;
   autoVersions: boolean;
+  noteHeaderButtons: NoteHeaderButton[];
   avatar: UserAvatarDto | null;
 }
 
@@ -206,6 +208,7 @@ export class UserGate {
       mustChangePassword: row.mustChangePassword,
       hasPassword: row.passwordHash !== null,
       autoVersions: row.autoVersions,
+      noteHeaderButtons: row.noteHeaderButtons,
       avatar: found.avatarId === null ? null : { id: found.avatarId, v: found.avatarVersion!, pending: found.avatarPending === true },
     };
   }
@@ -230,6 +233,7 @@ export class UserGate {
         mustChangePassword: row.mustChangePassword,
         hasPassword: row.hasPassword,
         autoVersions: row.autoVersions,
+        noteHeaderButtons: row.noteHeaderButtons,
         avatar: row.avatar,
       },
     };

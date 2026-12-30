@@ -3,6 +3,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  DEFAULT_NOTE_HEADER_BUTTONS,
   MAX_REGISTER_DISPLAY_NAME_LENGTH,
   MAX_REGISTER_EMAIL_LENGTH,
   normalizeEmail,
@@ -172,6 +173,7 @@ export function accountRoutes(deps: AccountRouteDeps) {
         mustChangePassword: false,
         hasPassword: true,
         autoVersions: true,
+        noteHeaderButtons: [...DEFAULT_NOTE_HEADER_BUTTONS],
         avatar: null,
       };
       return reply.code(201).send(dto);
@@ -260,6 +262,7 @@ export function accountRoutes(deps: AccountRouteDeps) {
         mustChangePassword: false,
         hasPassword: true,
         autoVersions: true,
+        noteHeaderButtons: [...DEFAULT_NOTE_HEADER_BUTTONS],
         avatar: null,
       };
       return reply.code(201).send(dto);

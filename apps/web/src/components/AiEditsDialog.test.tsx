@@ -1,6 +1,7 @@
 /**
  * Stubs global fetch (no hook mocks) so real react-query runs; stubFetch throws on unexpected URLs, so an extra API call from the component fails the test.
  */
+import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -337,4 +338,38 @@ describe("AiEditsDialog", () => {
     });
     expect(queryClient.getQueryState(referencesKey("other-note"))?.isInvalidated).toBe(false);
   });
+});
+
+it("closing gives the focus back to what opened it, once", async () => {
+  vi.stubGlobal("fetch", () => Promise.resolve(Response.json([])));
+  const Openers = () => {
+    const [open, setOpen] = useState(false);
+    const openerRef = useRef<HTMLElement | null>(null);
+    return (
+      <>
+        <button type="button" onClick={(event) => { openerRef.current = event.currentTarget; setOpen(true); }}>
+          opener
+        </button>
+        <button type="button" onClick={() => setOpen(true)}>
+          other
+        </button>
+        <AiEditsDialog note={NOTE} open={open} onOpenChange={setOpen} returnFocusRef={openerRef} />
+      </>
+    );
+  };
+  renderWithQuery(<Openers />);
+  const opener = screen.getByRole("button", { name: "opener" });
+  const close = async () => {
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+  fireEvent.click(opener);
+  await close();
+  await waitFor(() => expect(opener).toHaveFocus());
+
+  opener.blur();
+  fireEvent.click(screen.getByRole("button", { name: "other" }));
+  await close();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(opener).not.toHaveFocus();
 });

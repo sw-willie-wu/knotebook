@@ -52,7 +52,7 @@ const NOTES: NoteDto[] = [
   groupNote({ id: "h1", title: "h1", group: H }),
 ];
 
-const ME: UserDto = { id: "u1", email: "me@example.com", handle: "tester", displayName: "Me", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null };
+const ME: UserDto = { id: "u1", email: "me@example.com", handle: "tester", displayName: "Me", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null };
 
 type Reply = { status: number; body: unknown };
 

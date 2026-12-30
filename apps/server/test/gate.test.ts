@@ -38,7 +38,7 @@ describe("UserGate", () => {
     const result = await gate.check(u.id, 3, testSessionId(u.id));
     expect(result).toEqual({
       status: "ok",
-      user: { id: u.id, email: u.email, handle: u.handle, displayName: u.displayName, isAdmin: true, mustChangePassword: false, hasPassword: false, autoVersions: true, avatar: null },
+      user: { id: u.id, email: u.email, handle: u.handle, displayName: u.displayName, isAdmin: true, mustChangePassword: false, hasPassword: false, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null },
     });
   });
 
@@ -182,6 +182,7 @@ describe("UserGate", () => {
               mustChangePassword: row.mustChangePassword,
               hasPassword: row.passwordHash !== null,
               autoVersions: row.autoVersions,
+              noteHeaderButtons: row.noteHeaderButtons,
               avatar: null,
             }
           : null;
@@ -207,6 +208,7 @@ describe("UserGate", () => {
       mustChangePassword: false,
       hasPassword: false,
       autoVersions: true,
+      noteHeaderButtons: ["favorite", "width"],
       avatar: null,
     });
     const first = await firstCheck;
@@ -252,6 +254,7 @@ describe("UserGate.checkUser (#107: user-status gate of the token path)", () => 
         mustChangePassword: false,
         hasPassword: true,
         autoVersions: true,
+        noteHeaderButtons: ["favorite", "width"],
         avatar: null,
       },
     });
@@ -293,6 +296,7 @@ describe("UserGate.checkUser (#107: user-status gate of the token path)", () => 
           mustChangePassword: false,
           hasPassword: true,
           autoVersions: true,
+          noteHeaderButtons: ["favorite", "width"],
           avatar: null,
         };
       },
@@ -326,6 +330,7 @@ describe("UserGate.checkUser (#107: user-status gate of the token path)", () => 
           mustChangePassword: false,
           hasPassword: true,
           autoVersions: true,
+          noteHeaderButtons: ["favorite", "width"],
           avatar: null,
         };
       },

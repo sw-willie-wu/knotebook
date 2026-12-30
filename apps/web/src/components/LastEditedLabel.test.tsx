@@ -120,7 +120,7 @@ describe("LastEditedLabel", () => {
       expect(sep).not.toBeNull();
       expect(sep).toHaveAttribute("aria-hidden", "true");
       expect(sep).toHaveClass("h-4", "w-px", "bg-border", "max-sm:hidden", "@max-[36rem]:hidden");
-      expect(label).toHaveClass("min-w-0", "truncate");
+      expect(label).toHaveClass("min-w-0", "shrink-[99]", "truncate");
       expect(label).not.toHaveClass("shrink-0");
     }
   });

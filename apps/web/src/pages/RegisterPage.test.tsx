@@ -14,7 +14,7 @@ function fakeResponse(status: number, body?: unknown): Response {
 }
 /** Same solid-button class as `SOLID_BG` in `LinkAccountPage.test.tsx`. */
 const SOLID_BG = /(^|\s)bg-(primary|destructive|brand|brand-deep)(\s|$)/;
-const USER: UserDto = { id: "u1", email: "new@example.com", handle: "new", displayName: "New", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null };
+const USER: UserDto = { id: "u1", email: "new@example.com", handle: "new", displayName: "New", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null };
 const OPEN: AuthConfigDto = {
   providers: [{ id: "11111111-1111-4111-8111-111111111111", displayName: '<b>Corp</b> & "Co"', icon: null }],
   registration: { enabled: true, providerIds: ["11111111-1111-4111-8111-111111111111"] },

@@ -1008,6 +1008,8 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 4. **Existing conversations** show their usage, and can be condensed by hand, from their next answer on. Reload tabs that were open before the upgrade to see the usage, the summaries and the new field.
 5. **Rolling back:** the previous version doesn't read the table and the columns, which stay and count again after the next upgrade. It sends the newest messages up to **History sent with a question** again, without the summary.
 
+**Header buttons (migration 0077).** The migration adds the column `note_header_buttons` to `users`, the buttons each person keeps in a note's header, with a check on its values. Every account starts with Favorite and Width, and no existing value changes. **Rolling back:** the previous version doesn't read the column and shows both; the choices stay and count again after the next upgrade.
+
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
 
 1. **Back up the database first.** Migrations 0054–0059 run automatically when the new server starts, and change no existing value. 0054 adds two tables and a column for browser notifications (see **Browser notifications** above). 0055–0058 add three tables for references and libraries, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 adds an index on `note_ai_edits` (see **References and space libraries** above).

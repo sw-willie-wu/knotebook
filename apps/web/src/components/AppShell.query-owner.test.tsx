@@ -17,7 +17,7 @@ import { AppShell } from "./AppShell";
  * The sidebar search text lives at App level (kept across home/note shell swaps), so it belongs to a user: after logout and a different login it must not leak to the next person (B's home search box would carry A's text and send body search as B).
  * AppShell calls `claim(user.id)` on mount when the session has a user.
  */
-const user = (id: string) => ({ id, email: `${id}@example.com`, handle: id, displayName: id, isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null }) satisfies UserDto;
+const user = (id: string) => ({ id, email: `${id}@example.com`, handle: id, displayName: id, isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null }) satisfies UserDto;
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 const NOTES: NoteDto[] = [];
 

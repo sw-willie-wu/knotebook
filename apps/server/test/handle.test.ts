@@ -499,7 +499,7 @@ describe("rename PATCH /api/auth/profile", () => {
     // Shape lock: the PATCH response is exactly the full UserDto, nothing more or less (version history adds autoVersions).
     const body = res.json();
     expect(Object.keys(body).sort()).toEqual(
-      ["id", "email", "handle", "displayName", "isAdmin", "mustChangePassword", "hasPassword", "autoVersions", "avatar"].sort(),
+      ["id", "email", "handle", "displayName", "isAdmin", "mustChangePassword", "hasPassword", "autoVersions", "noteHeaderButtons", "avatar"].sort(),
     );
     expect(body.handle).toBe("new-name");
 

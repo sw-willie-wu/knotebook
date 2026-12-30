@@ -7,6 +7,7 @@ import { MAX_AVATAR_DISPLAY_BYTES, MAX_AVATAR_ORIGINAL_BYTES, MAX_PROVIDER_ICON_
 import { applyMigrationsThrough, freshDb, freshEmptyDb, idxOfTag, journalEntries, testConfig } from "./helpers.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { SiteLimits } from "../src/site-limits/store.js";
+import { DEFAULT_NOTE_HEADER_BUTTONS, NOTE_HEADER_BUTTONS } from "@knotebook/shared";
 import { createDb } from "../src/db/index.js";
 import { Pool } from "pg";
 import { PgDialect, getTableConfig, unionAll } from "drizzle-orm/pg-core";
@@ -16,7 +17,7 @@ import { agentNotificationReads, aiChatNotes, aiEditSuggestions, aiConversationR
 const drizzleDirForTest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../drizzle");
 
 /** Drizzle's serialization of `schema.ts`; the declaration-drift guard compares against the latest snapshot (update the file name with each new migration). */
-const SNAPSHOT_FILE = "meta/0076_snapshot.json";
+const SNAPSHOT_FILE = "meta/0077_snapshot.json";
 const snapshotLatest = JSON.parse(readFileSync(path.join(drizzleDirForTest, SNAPSHOT_FILE), "utf8")) as {
   tables: Record<string, {
     checkConstraints?: Record<string, { name: string; value: string }>;
@@ -1475,7 +1476,7 @@ describe("0009_api-tokens", () => {
         "id", "email", "handle", "password_hash", "oidc_issuer", "oidc_sub", "display_name", "avatar_url", "is_admin",
         "disabled_at", "token_version", "must_change_password", "created_at", "storage_plan_id", "auto_versions",
         "last_login_at", "last_active_at", "avatar_auto", "push_agent_notifications", "chat_references_only", "chat_write_mode", "chat_new_own_note", "chat_new_group_note",
-        "chat_edit_own_note", "chat_edit_shared_note",
+        "chat_edit_own_note", "chat_edit_shared_note", "note_header_buttons",
       ],
       storage_plans: ["id", "name", "quota_bytes", "created_at", "updated_at"],
       note_versions: ["id", "note_id", "seq", "ydoc", "kind", "name", "editors", "base_seq", "base_version_id", "created_at"],
@@ -5735,7 +5736,7 @@ describe("0071_chat-references-only", () => {
     await runMigrations(db);
     expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
     expect(before.messages).toHaveLength(2);
-    expect(await rows("users")).toEqual(before.users.map(r => ({ ...r, chat_references_only: false, chat_write_mode: "ask", chat_new_own_note: "auto", chat_new_group_note: "ask", chat_edit_own_note: "ask", chat_edit_shared_note: "ask" })));
+    expect(await rows("users")).toEqual(before.users.map(r => ({ ...r, chat_references_only: false, chat_write_mode: "ask", chat_new_own_note: "auto", chat_new_group_note: "ask", chat_edit_own_note: "ask", chat_edit_shared_note: "ask", note_header_buttons: ["favorite", "width"] })));
     expect(await rows("ai_conversations")).toEqual(before.conversations.map(r => ({ ...r, references_only: false, write_mode: "ask" })));
     expect(await rows("ai_messages")).toEqual(before.messages.map(r => ({ ...r, without_references: false, read_record: null, usage: null })));
   });
@@ -5877,7 +5878,7 @@ describe("0074_chat-notes", () => {
     await pool.query(`update site_settings set ai_chat_enabled = true, ai_chat_retention_days = 11`);
     const tables = ["users", "ai_conversations", "ai_messages", "site_settings"] as const;
     const added: Record<(typeof tables)[number], Record<string, unknown>> = {
-      users: { chat_write_mode: "ask", chat_new_own_note: "auto", chat_new_group_note: "ask", chat_edit_own_note: "ask", chat_edit_shared_note: "ask" },
+      users: { chat_write_mode: "ask", chat_new_own_note: "auto", chat_new_group_note: "ask", chat_edit_own_note: "ask", chat_edit_shared_note: "ask", note_header_buttons: ["favorite", "width"] },
       ai_conversations: { write_mode: "ask" },
       ai_messages: { usage: null },
       site_settings: { ai_chat_auto_group_writes: true },
@@ -6011,7 +6012,7 @@ describe("0075_chat-edits", () => {
 
     await runMigrations(db);
     expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
-    expect(await rows()).toEqual(before.rows.map(r => ({ ...r, chat_edit_own_note: "ask", chat_edit_shared_note: "ask" })));
+    expect(await rows()).toEqual(before.rows.map(r => ({ ...r, chat_edit_own_note: "ask", chat_edit_shared_note: "ask", note_header_buttons: ["favorite", "width"] })));
     expect(await file()).toBe(before.file);
     // What the previous version writes, after a rollback.
     await pool.query(`insert into users (email, display_name, chat_new_own_note) values ('bob-ce@example.com', 'B', 'ask')`);
@@ -6144,5 +6145,37 @@ describe("0076_chat-context-usage", () => {
     await expect(add("s")).rejects.toMatchObject({ code: "23505" });
     await pool.query(`delete from ai_conversations where id = $1`, [conversation]);
     expect((await pool.query(`select 1 from ai_conversation_summaries`)).rowCount).toBe(0);
+  });
+});
+
+describe("0077_note-header-buttons", () => {
+  const TAG = "0077_note-header-buttons";
+  const PREV_TAG = "0076_chat-context-usage";
+
+  it("existing accounts get the two buttons they had, the table isn't rewritten, and what the previous version writes still works", async () => {
+    const { pool, db } = await freshEmptyDb();
+    await applyMigrationsThrough(pool, idxOfTag(PREV_TAG));
+    await pool.query(`insert into users (email, display_name) values ('alice-hb@example.com', 'A')`);
+    const rows = async () => (await pool.query(`select * from users order by email`)).rows as Array<Record<string, unknown>>;
+    const file = async () => (await pool.query(`select pg_relation_filenode('users'::regclass) as node`)).rows[0].node as number;
+    const before = { rows: await rows(), file: await file() };
+
+    await runMigrations(db);
+    expect(idxOfTag(TAG)).toBe(idxOfTag(PREV_TAG) + 1);
+    expect(await rows()).toEqual(before.rows.map(r => ({ ...r, note_header_buttons: [...DEFAULT_NOTE_HEADER_BUTTONS] })));
+    expect(await file()).toBe(before.file);
+    await pool.query(`insert into users (email, display_name) values ('bob-hb@example.com', 'B')`);
+    expect((await rows())[1]).toMatchObject({ note_header_buttons: ["favorite", "width"] });
+  });
+
+  it("the check takes every button the API takes, and an empty list, but no other name", async () => {
+    const { pool } = await freshDb();
+    await pool.query(`insert into users (email, display_name) values ('alice-hb@example.com', 'A')`);
+    const set = (v: Array<string | null> | null) => pool.query(`update users set note_header_buttons = $1`, [v]);
+    for (const v of [[], [...NOTE_HEADER_BUTTONS], [...NOTE_HEADER_BUTTONS].reverse()]) await set(v);
+    for (const v of [["delete"], ["favorite", "Width"], [null], [...NOTE_HEADER_BUTTONS, "favorite"]]) {
+      await expect(set(v), JSON.stringify(v)).rejects.toMatchObject({ code: "23514", constraint: "users_note_header_buttons_chk" });
+    }
+    await expect(set(null)).rejects.toMatchObject({ code: "23502" });
   });
 });

@@ -152,10 +152,10 @@ export const STOPS: Readonly<Record<StopId, StopDef>> = {
     target: () => {
       const base = all(findTourTarget("share"), noteMenu());
       if (base.length === 0) return base;
-      // Width button between share and ⋮: shown only when the header is wide enough (container query); collapsed it is display:none with no size, so only share and ⋮ are highlighted (width moves into ⋮).
+      // Width button: absent when the person took it out of the header, and shown only when the header is wide enough; collapsed it is display:none with no size, so only share and ⋮ are highlighted (width moves into ⋮).
       const width = findTourTarget("noteWidth");
       const rect = width?.getBoundingClientRect();
-      return width && rect !== undefined && rect.width > 0 && rect.height > 0 ? [base[0]!, width, base[1]!] : base;
+      return width && rect !== undefined && rect.width > 0 && rect.height > 0 ? [width, ...base] : base;
     },
   },
   versions: {

@@ -4,7 +4,7 @@ The compare view shows two notes together, side by side or one above the other (
 
 ## Opening it
 
-- **Compare side by side…** in the `⋮` menu of a note's header opens **Compare with…**, a list of the notes in your sidebar without the ones already open. Type in its box to narrow the list by title, and choose a note to open it as the second note. Only the first note's menu has this item; choosing a note while two are open replaces the second one.
+- **Compare side by side…** in the `⋮` menu of a note's header (or its button, if you [put it in the header](header-buttons.md)) opens **Compare with…**, a list of the notes in your sidebar without the ones already open. Type in its box to narrow the list by title, and choose a note to open it as the second note. Only the first note's menu has this item; choosing a note while two are open replaces the second one.
 - **Open alongside** in the `⋮` menu of a note in the sidebar opens that note as the second note, beside the note you are reading. A note that is already open, on either side, doesn't have it.
 
 The second note's title takes the keyboard focus once it shows. The address keeps the second note as `?pane=` followed by its id, so reloading the page or opening a copied link shows the same two notes, and Back closes the second note again. When the second note in an address doesn't exist, is in the trash or isn't one you can read, **This link is invalid or the note doesn't exist.** appears and only the first note stays. The same note is never open twice: an address that names the first note again as `?pane=` shows it once.

@@ -22,7 +22,7 @@ const PENDING: PendingLinkDto = {
   providerDisplayName: "Corp IdP",
   methods: { password: true, providers: [{ id: "11111111-1111-1111-1111-111111111111", displayName: "GitLab", icon: { type: "builtin", name: "generic" } }] },
 };
-const USER = { id: "u1", email: "u@example.com", handle: "u", displayName: "U", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null } satisfies UserDto;
+const USER = { id: "u1", email: "u@example.com", handle: "u", displayName: "U", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null } satisfies UserDto;
 
 /** Responds by `METHOD url`; an unlisted route returns a 404 JSON instead of throwing, because the page after a navigation may call other APIs. */
 function mockFetch(routes: Record<string, () => Response | Promise<Response>>) {

@@ -319,7 +319,7 @@ describe("ShareDialog", () => {
     });
 
     it("removing yourself: the text says you lose access to this note, different from a normal removal", async () => {
-      const me = { id: SHARE.userId, email: SHARE.email, handle: "bob", displayName: "Bob", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null } satisfies UserDto;
+      const me = { id: SHARE.userId, email: SHARE.email, handle: "bob", displayName: "Bob", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null } satisfies UserDto;
       const stub = await openMembers((method, url) =>
         url === "/api/auth/me" && method === "GET"
           ? fakeResponse({ ok: true, status: 200, json: () => Promise.resolve(me) })

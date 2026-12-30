@@ -174,6 +174,7 @@ describe("POST /api/auth/login", () => {
       mustChangePassword: false,
       hasPassword: true,
       autoVersions: true,
+      noteHeaderButtons: ["favorite", "width"],
       avatar: null,
     });
 
@@ -193,6 +194,7 @@ describe("POST /api/auth/login", () => {
       mustChangePassword: false,
       hasPassword: true,
       autoVersions: true,
+      noteHeaderButtons: ["favorite", "width"],
       avatar: null,
     });
   });

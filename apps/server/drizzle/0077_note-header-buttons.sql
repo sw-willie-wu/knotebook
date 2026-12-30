@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "note_header_buttons" text[] DEFAULT '{favorite,width}' NOT NULL;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_note_header_buttons_chk" CHECK ("users"."note_header_buttons" <@ array['favorite','width','copy_link','add_tag','present','compare','ai_edits','export','move_to','copy_to'] and cardinality("users"."note_header_buttons") <= 10);

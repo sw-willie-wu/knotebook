@@ -32,7 +32,7 @@ afterEach(() => {
   __resetFolderSortForTests();
 });
 
-const ME = { id: "u1", email: "a@example.com", handle: "tester", displayName: "Ann", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null } satisfies UserDto;
+const ME = { id: "u1", email: "a@example.com", handle: "tester", displayName: "Ann", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null } satisfies UserDto;
 const G: GroupDto = groupDto({ id: "G", name: "G" }, adminRole());
 const R: GroupDto = groupDto({ id: "R", name: "R" }, customRole());
 
