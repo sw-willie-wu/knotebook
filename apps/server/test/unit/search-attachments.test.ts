@@ -14,13 +14,13 @@ const walk = (d: string): string[] => readdirSync(d).flatMap(f => { const p = pa
 const code = (p: string) => readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 describe("#664 attachment search follows the extractor setting", () => {
-  it("config.extractor is read only where the extraction service, the REST search route and the MCP context are wired", () => {
+  it("config.extractor is read only where the extraction service, the REST search routes and the MCP context are wired", () => {
     const counts: Record<string, number> = {};
     for (const p of walk(SRC)) {
       const n = (code(p).match(/\bconfig\.extractor\b/g) ?? []).length;
       if (n > 0) counts[path.relative(SRC, p).replace(/\\/g, "/")] = n;
     }
-    expect(counts).toEqual({ "app.ts": 2, "index.ts": 1, "mcp/session-ctx.ts": 1 });
+    expect(counts).toEqual({ "app.ts": 3, "index.ts": 1, "mcp/session-ctx.ts": 1 });
   });
 
   it("the description says attachments are not searched exactly when the extractor is not configured", () => {

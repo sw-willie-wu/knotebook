@@ -2,7 +2,7 @@
 import { noNul } from "../notes/schemas.js";
 
 const SEP = "|";
-export type KeysetCursorTag = "t" | "f" | "s";
+export type KeysetCursorTag = "t" | "f" | "s" | "g" | "p";
 export const BASE64URL_RE = /^[A-Za-z0-9_-]*$/;
 
 /** Parts must not contain "|" (callers pass only ISO times, UUIDs and kinds). */

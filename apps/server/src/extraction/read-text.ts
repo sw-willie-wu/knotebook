@@ -28,6 +28,10 @@ const KIND_BY_PREFIX = { p: "page", s: "slide", sh: "sheet", sec: "section" } as
 // Search matches carry the same ids (the section id expression in notes/search-sql.ts), and agents pass them back as `section_id`.
 const PREFIX_BY_KIND = { page: "p", slide: "s", sheet: "sh", section: "sec" } as const;
 export const partId = (kind: string, number: number) => `${PREFIX_BY_KIND[kind as PartKind]}${number}`;
+export function partOfId(id: string): { kind: PartKind; number: number } | null {
+  const m = SECTION_ID_RE.exec(id);
+  return m === null ? null : { kind: KIND_BY_PREFIX[m[1] as keyof typeof KIND_BY_PREFIX], number: Number(m[2]) };
+}
 
 const NOT_FOUND = { kind: "not_found" } as const;
 
