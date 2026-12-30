@@ -490,7 +490,7 @@ DEALINGS IN THE SOFTWARE.
 | Package | Version | License | Images |
 |---|---|---|---|
 | `lxml` | 6.2.1 | BSD-3-Clause, with the libraries listed in its `LICENSES.txt` | both |
-| `pillow` | 13.0.0 | MIT-CMU, with the same `pillow.libs/` native libraries listed under `knotebook-extractor` above (including the AOM and WebM patent grants below) | both |
+| `pillow` | 13.0.0 | MIT-CMU, with the same `pillow.libs/` native libraries listed under `knotebook-extractor` above (including the AOM and WebM patent grants) | both |
 | `python-docx` | 1.2.0 | MIT | both |
 | `typing-extensions` | 4.16.0 | PSF-2.0 | both |
 

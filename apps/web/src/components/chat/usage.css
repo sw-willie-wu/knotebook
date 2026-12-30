@@ -1,0 +1,48 @@
+/* The ring and the usage card. Here and not in index.css: they load with the chat. */
+:root {
+  --kb-usage-low: #16a34a;
+  --kb-usage-mid: #df7a00;
+  --kb-usage-high: #dc2626;
+  --kb-usage-fixed: #7b808a;
+  --kb-usage-memory: #2a78d6;
+  --kb-usage-question: #c2417a;
+  --kb-usage-read: #12875f;
+}
+
+.dark {
+  --kb-usage-low: #3f9d63;
+  --kb-usage-mid: #c98a2b;
+  --kb-usage-high: #cf5a55;
+  --kb-usage-fixed: #a9aeb8;
+  --kb-usage-memory: #5ea2f0;
+  --kb-usage-question: #f08cb4;
+  --kb-usage-read: #3cc493;
+}
+
+.kb-usage-wrap {
+  container-type: inline-size;
+}
+
+/* As wide as the ring with "100%", also without usage: the reminder then wraps the same, and the question box doesn't move when the ring appears. */
+.kb-usage-slot {
+  min-width: 50px;
+}
+
+/* Widths are of the whole row, its padding included. They are measured with "100%", so a growing number never changes the form. */
+@container (max-width: 280px) {
+  .kb-usage-percent {
+    display: none;
+  }
+
+  .kb-usage-slot {
+    min-width: 14px;
+  }
+}
+
+/* Two lines with or without usage, so that the question box doesn't move when the ring appears. */
+@container (max-width: 244px) {
+  .kb-usage-row {
+    min-height: 32px;
+    align-items: flex-start;
+  }
+}

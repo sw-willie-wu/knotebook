@@ -1,8 +1,11 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { YDOC_FRAGMENT, canonicalNotePath, type ChatEditState, type ChatNoteEditsDto, type EditSuggestionDto } from "@knotebook/shared";
+import type { FastifyBaseLogger } from "fastify";
+import { TOP_SECTION_ID, YDOC_FRAGMENT, canonicalNotePath, sectionize, type ChatEditState, type ChatNoteEditsDto, type EditSuggestionDto } from "@knotebook/shared";
 import type { CollabServer } from "../../collab/server.js";
 import type { Db } from "../../db/index.js";
 import { aiEditSuggestions, groupMembers, groupRoles, groups, noteAiEdits, noteShares, notes, users } from "../../db/schema.js";
+import { errorSummaryFields } from "../../lib/redact-db-error.js";
+import { truncateCodeUnits } from "../../mcp/limits.js";
 import { checkTarget } from "../../notes/editing/edit-target.js";
 import { topLevelFingerprints } from "../../notes/editing/fingerprint.js";
 import { loadNoteDoc } from "../../notes/editing/read.js";
@@ -91,11 +94,31 @@ async function loadOpenNotes(db: Db, userId: string, ids: readonly string[]): Pr
   }));
 }
 
+/** Reading a note's document takes time, and a long conversation can have changed many. */
+const NOTES_WITH_SECTIONS_MAX = 20;
+const HEADING_SHOWN_MAX = 100;
+
+/** By block id, the heading its section begins with; "" before the first one. Blocks under an empty heading are left out. */
+async function loadSectionNames(deps: { db: Db; collab?: CollabServer }, noteId: string): Promise<Map<string, string>> {
+  const { doc } = await loadNoteDoc(deps, noteId);
+  return new Map(sectionize(doc.getXmlFragment(YDOC_FRAGMENT)).flatMap(s => {
+    const name = truncateCodeUnits(s.heading.trim(), HEADING_SHOWN_MAX).text;
+    return name === "" && s.sectionId !== TOP_SECTION_ID ? [] : s.blockIds.map(id => [id, name] as const);
+  }));
+}
+
 /**
  * By message id, the changes each of the person's answers asked for, one entry per note. An answer whose notes were all deleted for good
- * has none. The number of queries doesn't depend on how many there are.
+ * has none. `messageIds` is oldest first. The number of queries doesn't depend on how many there are, except for `sections`: the answers whose places are to name
+ * their section.
  */
-export async function loadChatEdits(db: Db, userId: string, messageIds: readonly string[], applying: ReadonlySet<string>): Promise<Map<string, ChatNoteEditsDto[]>> {
+export async function loadChatEdits(
+  db: Db,
+  userId: string,
+  messageIds: readonly string[],
+  applying: ReadonlySet<string>,
+  sections?: { of: ReadonlySet<string>; collab?: CollabServer; log: Pick<FastifyBaseLogger, "warn"> },
+): Promise<Map<string, ChatNoteEditsDto[]>> {
   if (messageIds.length === 0) return new Map();
   // Looked at on both sides of the query, as in `loadEditSuggestions`.
   const before = new Set(applying);
@@ -116,6 +139,20 @@ export async function loadChatEdits(db: Db, userId: string, messageIds: readonly
   if (rows.length === 0) return new Map();
   const held = new Set(rows.flatMap(({ s }) => (before.has(s.id) || applying.has(s.id) ? [s.id] : [])));
   const open = await loadOpenNotes(db, userId, [...new Set(rows.map(r => r.s.noteId))]);
+
+  const namesOf = new Map<string, Map<string, string>>();
+  const position = new Map(messageIds.map((id, i) => [id, i]));
+  // The newest answers first: they are the ones on screen when there are too many notes.
+  const newestFirst = [...rows].sort((a, b) => position.get(b.s.messageId!)! - position.get(a.s.messageId!)!);
+  const named = new Set(newestFirst.flatMap(({ s }) => (sections?.of.has(s.messageId!) && open.has(s.noteId) ? [s.noteId] : [])));
+  for (const noteId of [...named].slice(0, NOTES_WITH_SECTIONS_MAX)) {
+    try {
+      namesOf.set(noteId, await loadSectionNames({ db, collab: sections?.collab }, noteId));
+    } catch (err) {
+      // The changes can be shown without them.
+      sections?.log.warn({ noteId, ...errorSummaryFields(err) }, "AI chat could not name the sections of changes");
+    }
+  }
 
   const byMessage = new Map<string, Map<string, typeof rows>>();
   for (const row of rows) {
@@ -139,11 +176,18 @@ export async function loadChatEdits(db: Db, userId: string, messageIds: readonly
         const state: ChatEditState = s.state === "applied" && edit?.revertedAt ? "reverted" : s.state;
         const written = state === "applied" && edit ? (edit.afterBlockIds[0] ?? (edit.anchor as Anchor | null)?.block_id) : undefined;
         const planned = s.kind === "insert" ? (s.prevId ?? s.nextId) : (s.baseIds[0] ?? null);
+        // What was deleted leaves only a neighbour, which can be in another section.
+        const inSection = state === "applied" ? edit?.afterBlockIds[0] : planned;
+        const names = sections?.of.has(messageId) ? namesOf.get(noteId) : undefined;
+        // What is put before everything will be above the first heading, although the block it goes before can be that heading.
+        const first = state !== "applied" && s.kind === "insert" && s.prevId === null;
+        const section = first ? names && "" : inSection ? names?.get(inSection) : undefined;
         return {
           id: s.id,
           state,
           blockId: note ? (written ?? planned) : null,
           canRevert: state === "applied" && edit !== null && note?.canEdit === true,
+          ...(section === undefined ? {} : { section }),
         };
       }),
     };

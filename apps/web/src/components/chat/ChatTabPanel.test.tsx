@@ -651,7 +651,7 @@ describe("ChatTabPanel delete", () => {
     renderPanel();
     await screen.findByRole("link", { name: /First/ });
     fireEvent.click(within(await openDelete("First")).getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText("This conversation is still being answered. Wait for it to finish, or stop it first.")).toBeInTheDocument();
+    expect(await screen.findByText("This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /First/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -890,7 +890,7 @@ describe("ChatTabPanel select mode", () => {
     fireEvent.click(within(header()).getByRole("button", { name: "Delete" }));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText("Deleted 2 conversations.")).toBeInTheDocument();
-    expect(screen.getByText("1 conversation is still being answered and wasn't deleted.")).toBeInTheDocument();
+    expect(screen.getByText("1 conversation is still being answered or condensed and wasn't deleted.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     expect(rowLinks().map((link) => link.getAttribute("href"))).toEqual([`/chat/${C3}`]);

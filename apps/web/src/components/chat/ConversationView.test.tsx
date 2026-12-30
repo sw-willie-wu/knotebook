@@ -1077,6 +1077,13 @@ describe("ConversationView: links in an answer", () => {
     },
   ];
 
+  it.each([["", true], [" \n", true], ["Shortened.", false]])("the card sums up the changes when the answer's text is %j: %s", async (text, summed) => {
+    server = conversation([message(UMID, "user", "Shorten it"), { ...message(AMID, "assistant", text), edits: edited() }]);
+    setup();
+    await screen.findByRole("link", { name: "Go to the change" });
+    expect(screen.queryByText("Suggested 1 change") !== null).toBe(summed);
+  });
+
   it("on a phone a change names the conversation to come back to; on a desktop the conversation goes along", async () => {
     server = conversation([message(UMID, "user", "Shorten it"), { ...message(AMID, "assistant", "Shortened."), edits: edited() }]);
     const { unmount } = setup();
@@ -1558,5 +1565,73 @@ describe("an answer's note", () => {
     server = answered();
     await rereadContent();
     await waitFor(() => expect(saveButton()).not.toBeNull());
+  });
+});
+
+describe("ConversationView: condensed conversations", () => {
+  const Q2 = "77777777-7777-4777-8777-777777777777";
+  const A2 = "88888888-8888-4888-8888-888888888888";
+  const summary = (throughMessageId: string, skipped = 0) => ({
+    throughMessageId,
+    text: "Launch is on **Friday**. <img src=x>",
+    skipped,
+    sources: [{ noteId: NOTE, title: "Weekly meeting" }],
+    fileNames: ["design.pdf"],
+  });
+  const DIVIDER = "Summarized above; the AI remembers only the main points";
+  const divider = () => screen.getByRole("button", { name: DIVIDER });
+  const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const stored = () => [message(UMID, "user", "First?"), message(AMID, "assistant", "First answer."), message(Q2, "user", "Second?"), message(A2, "assistant", "Second answer.")];
+
+  it("draws the line after the last message the summary covers", async () => {
+    server = { ...conversation(stored()), summary: summary(AMID) };
+    setup();
+    await screen.findByText("Second answer.");
+    expect(follows(screen.getByText("First answer."), divider())).toBe(true);
+    expect(follows(divider(), screen.getByText("Second?"))).toBe(true);
+  });
+
+  it("opens and closes the summary as safe Markdown, with its sources", async () => {
+    server = { ...conversation(stored()), summary: summary(AMID, 3) };
+    setup();
+    await screen.findByText("Second answer.");
+    expect(divider()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/design\.pdf/)).not.toBeInTheDocument();
+    fireEvent.click(divider());
+    expect(divider()).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => expect(screen.getByText("Friday").tagName).toBe("STRONG"));
+    expect(document.querySelector("img")).toBeNull();
+    expect(screen.getByRole("link", { name: "Weekly meeting" })).toBeInTheDocument();
+    expect(screen.getByText("design.pdf")).toBeInTheDocument();
+    expect(screen.getByText("The earliest 3 messages were too long and aren't in the summary.")).toBeInTheDocument();
+    fireEvent.click(divider());
+    expect(screen.queryByText("design.pdf")).not.toBeInTheDocument();
+  });
+
+  it("draws the line after an exchange asked in this tab", async () => {
+    const view = setup();
+    await ask("First?");
+    await view.emit(conversationEvent(), delta(0, "First answer."), endEvent("complete"));
+    server = { ...conversation(stored()), summary: summary(AMID) };
+    await view.rereadContent();
+    await screen.findByRole("button", { name: DIVIDER });
+    expect(follows(screen.getByText("First answer."), divider())).toBe(true);
+    expect(follows(divider(), screen.getByText("Second?"))).toBe(true);
+  });
+
+  it("says how many earlier messages were left out, below the summary's line", async () => {
+    server = { ...conversation(stored()), summary: summary(UMID), omitted: { throughMessageId: AMID, count: 6 } };
+    setup();
+    await screen.findByText("Second answer.");
+    const left = screen.getByText("6 earlier messages weren't sent to the AI");
+    expect(follows(divider(), screen.getByText("First answer."))).toBe(true);
+    expect(follows(screen.getByText("First answer."), left)).toBe(true);
+    expect(follows(left, screen.getByText("Second?"))).toBe(true);
+  });
+
+  it("passes on that a stored answer may not have read everything", async () => {
+    server = conversation([message(UMID, "user", "First?"), { ...message(AMID, "assistant", "First answer."), readCut: "calls" }]);
+    setup();
+    expect(await screen.findByText("May not have read everything")).toBeInTheDocument();
   });
 });

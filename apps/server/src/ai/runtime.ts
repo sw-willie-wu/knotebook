@@ -5,13 +5,15 @@ import { aiProviders } from "../db/schema.js";
 import { AiKeyDecryptError, decryptApiKey, encryptApiKey } from "./crypto.js";
 import { redactDbError } from "../lib/redact-db-error.js";
 
-/** Only grows while the process lives; the admin route removes an id after the key is re-entered. */
 export interface AiRuntime {
+  /** Only grows while the process lives; the admin route removes an id after the key is re-entered. */
   degraded: Set<string>;
+  /** Whether a model's server takes `stream_options`, by toolCheckFingerprint, so that a changed address or model is asked again. */
+  takesStreamOptions: Map<string, boolean>;
 }
 
 export function createAiRuntime(): AiRuntime {
-  return { degraded: new Set() };
+  return { degraded: new Set(), takesStreamOptions: new Map() };
 }
 
 export type AiProviderRow = typeof aiProviders.$inferSelect;

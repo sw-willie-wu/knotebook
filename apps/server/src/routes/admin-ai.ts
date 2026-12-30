@@ -4,6 +4,7 @@ import { z } from "zod";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import {
+  AI_CONTEXT_TOKENS,
   BUILTIN_ACTION_IDS,
   INSTRUCT_ACTION_ID,
   aiActionKind,
@@ -18,6 +19,7 @@ import type { Db } from "../db/index.js";
 import type { AppConfig } from "../config.js";
 import { aiActions, aiModels, aiProviders, siteSettings } from "../db/schema.js";
 import { AiKeyDecryptError, decryptApiKey, encryptApiKey, type EncryptedApiKey } from "../ai/crypto.js";
+import { lookupContextSize } from "../ai/context-size.js";
 import type { AiProviderRow, AiRuntime } from "../ai/runtime.js";
 import { runToolCheck, ToolCheckFailed, toolCheckFingerprint, toolCheckState } from "../ai/chat/tool-check.js";
 import { readErrorBody } from "../ai/upstream.js";
@@ -129,6 +131,10 @@ function toProviderDto(row: ProviderListRow, runtime: AiRuntime): AdminAiProvide
 }
 
 
+const contextSizeSchema = z.object({ modelId: z.string().min(1) });
+
+const contextTokensSchema = z.number().int().min(AI_CONTEXT_TOKENS.min).max(AI_CONTEXT_TOKENS.max).nullable().optional();
+
 const createModelSchema = z.object({
   providerId: z.string().uuid(),
   modelId: z.string().min(1),
@@ -136,6 +142,7 @@ const createModelSchema = z.object({
   purpose: z.literal("chat").optional(),
   isDefault: z.boolean().optional(),
   enabled: z.boolean().optional(),
+  contextTokens: contextTokensSchema,
 });
 
 const patchModelSchema = z.object({
@@ -145,6 +152,7 @@ const patchModelSchema = z.object({
   purpose: z.literal("chat").optional(),
   isDefault: z.boolean().optional(),
   enabled: z.boolean().optional(),
+  contextTokens: contextTokensSchema,
 });
 
 type AiModelRow = typeof aiModels.$inferSelect;
@@ -163,6 +171,7 @@ function toModelDto(row: AiModelRow, provider: AiProviderRow | undefined): Admin
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
     toolCheck: toolCheckState(row, provider),
+    contextTokens: row.contextTokens,
   };
 }
 
@@ -214,6 +223,18 @@ function toActionDto(row: AiActionRow): AdminAiActionDto {
 
 export function adminAiRoutes(deps: AdminAiRouteDeps) {
   return async function register(app: FastifyInstance): Promise<void> {
+    /** The provider's plaintext key, or null when it can't be read. */
+    function providerKey(provider: AiProviderRow): { apiKey: string | undefined } | null {
+      if (deps.runtime.degraded.has(provider.id)) return null;
+      if (provider.apiKeyEncrypted === null) return { apiKey: undefined };
+      try {
+        return { apiKey: decryptApiKey(deps.config.appSecret, provider.apiKeyEncrypted, provider.id) };
+      } catch (err) {
+        if (!(err instanceof AiKeyDecryptError)) throw err;
+        deps.runtime.degraded.add(provider.id);
+        return null;
+      }
+    }
 
     app.get("/api/admin/ai/providers", { preHandler: app.requireAdmin }, async () => {
       const rows = await deps.db.select(providerListColumns).from(aiProviders).orderBy(asc(aiProviders.createdAt), asc(aiProviders.id));
@@ -358,20 +379,9 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       const [row] = await deps.db.select().from(aiProviders).where(eq(aiProviders.id, id)).limit(1);
       if (!row) return sendError(reply, 404, "not_found", "No AI provider with that id.");
 
-      if (deps.runtime.degraded.has(id)) {
-        return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
-      }
-
-      let apiKey: string | undefined;
-      if (row.apiKeyEncrypted !== null) {
-        try {
-          apiKey = decryptApiKey(deps.config.appSecret, row.apiKeyEncrypted, id);
-        } catch (err) {
-          if (!(err instanceof AiKeyDecryptError)) throw err;
-          deps.runtime.degraded.add(id);
-          return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
-        }
-      }
+      const key = providerKey(row);
+      if (!key) return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
+      const { apiKey } = key;
 
       const url = row.type === "anthropic" ? `${row.baseUrl}/v1/models` : `${row.baseUrl}/models`;
       try {
@@ -401,6 +411,33 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
     });
 
 
+    // Only answers with the number: the model being set up may not be saved yet.
+    app.post("/api/admin/ai/providers/:id/context-size", { preHandler: app.requireAdmin }, async (request, reply) => {
+      const { id: rawId } = request.params as { id: string };
+      if (!UUID_RE.test(rawId)) return sendError(reply, 404, "not_found", "No AI provider with that id.");
+      const id = rawId.toLowerCase();
+      const parsed = contextSizeSchema.safeParse(request.body);
+      if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
+      const row = await providerRow(deps.db, id);
+      if (!row) return sendError(reply, 404, "not_found", "No AI provider with that id.");
+      if (row.type !== "openai_compatible") return sendError(reply, 400, "invalid_body", "Chat works only with OpenAI-compatible providers.");
+      const key = providerKey(row);
+      if (!key) return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
+
+      const { result, reachable, failures } = await lookupContextSize({ baseUrl: row.baseUrl, apiKey: key.apiKey, model: parsed.data.modelId });
+      if (!reachable) {
+        request.log.warn({ providerId: id, failures }, "AI context size lookup: the provider couldn't be reached");
+        return sendError(reply, 502, "upstream_error", "Couldn't reach the AI provider, or it timed out.");
+      }
+      // Only the model list counts: servers that check the key on `/v1` alone answer 404 on the other two, and a gateway may refuse those two for any key.
+      if (result.contextTokens === null && failures.some(f => f.source === "models" && (f.status === 401 || f.status === 403))) {
+        request.log.warn({ providerId: id, failures }, "AI context size lookup: the provider rejected the API key");
+        return sendError(reply, 502, "upstream_error", "The AI provider rejected the API key.");
+      }
+      if (result.contextTokens === null) request.log.info({ providerId: id, failures }, "AI context size lookup: the provider gave no context size");
+      return reply.send(result);
+    });
+
     app.get("/api/admin/ai/models", { preHandler: app.requireAdmin }, async () => {
       const [rows, providers] = await Promise.all([
         deps.db.select().from(aiModels).orderBy(asc(aiModels.createdAt), asc(aiModels.id)),
@@ -413,7 +450,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
     app.post("/api/admin/ai/models", { preHandler: app.requireAdmin }, async (request, reply) => {
       const parsed = createModelSchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
-      const { providerId, modelId, displayName, isDefault, enabled } = parsed.data;
+      const { providerId, modelId, displayName, isDefault, enabled, contextTokens } = parsed.data;
 
       try {
         const row = await deps.db.transaction(async tx => {
@@ -423,7 +460,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
           }
           const [inserted] = await tx
             .insert(aiModels)
-            .values({ providerId, modelId, displayName, purpose: "chat", isDefault: isDefault ?? false, enabled: enabled ?? true })
+            .values({ providerId, modelId, displayName, purpose: "chat", isDefault: isDefault ?? false, enabled: enabled ?? true, contextTokens })
             .returning();
           return inserted;
         });
@@ -442,7 +479,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
 
       const parsed = patchModelSchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
-      const { providerId, modelId, displayName, isDefault, enabled } = parsed.data;
+      const { providerId, modelId, displayName, isDefault, enabled, contextTokens } = parsed.data;
 
       const values: Partial<typeof aiModels.$inferInsert> = {};
       if (providerId !== undefined) values.providerId = providerId;
@@ -450,6 +487,7 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
       if (displayName !== undefined) values.displayName = displayName;
       if (enabled !== undefined) values.enabled = enabled;
       if (isDefault !== undefined) values.isDefault = isDefault;
+      if (contextTokens !== undefined) values.contextTokens = contextTokens;
 
       if (Object.keys(values).length === 0) {
         return sendError(reply, 400, "invalid_body", "Invalid request body: send at least one field.");
@@ -497,17 +535,9 @@ export function adminAiRoutes(deps: AdminAiRouteDeps) {
         .limit(1);
       if (!row) return sendError(reply, 404, "not_found", MODEL_NOT_FOUND_MESSAGE);
       if (row.provider.type !== "openai_compatible") return sendError(reply, 400, "invalid_body", "Chat works only with OpenAI-compatible providers.");
-      if (deps.runtime.degraded.has(row.provider.id)) return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
-      let apiKey: string | undefined;
-      if (row.provider.apiKeyEncrypted !== null) {
-        try {
-          apiKey = decryptApiKey(deps.config.appSecret, row.provider.apiKeyEncrypted, row.provider.id);
-        } catch (err) {
-          if (!(err instanceof AiKeyDecryptError)) throw err;
-          deps.runtime.degraded.add(row.provider.id);
-          return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
-        }
-      }
+      const key = providerKey(row.provider);
+      if (!key) return sendError(reply, 503, "provider_unavailable", KEY_UNREADABLE_MESSAGE);
+      const { apiKey } = key;
       let result: ToolCheckResult;
       try {
         result = await runToolCheck({

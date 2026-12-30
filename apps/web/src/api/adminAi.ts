@@ -5,7 +5,7 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto, AiChatSettingsDto, ToolCheckResult } from "@knotebook/shared";
+import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto, AiChatSettingsDto, ContextSizeResult, ToolCheckResult } from "@knotebook/shared";
 import { CHAT_QUERY_ROOT } from "./ai-chat-status";
 import { api } from "./client";
 
@@ -137,6 +137,7 @@ export interface CreateAiModelBody {
   displayName: string;
   isDefault?: boolean;
   enabled?: boolean;
+  contextTokens?: number | null;
 }
 
 export interface PatchAiModelBody {
@@ -144,6 +145,18 @@ export interface PatchAiModelBody {
   displayName?: string;
   isDefault?: boolean;
   enabled?: boolean;
+  contextTokens?: number | null;
+}
+
+/** Stores nothing, so nothing is invalidated. */
+export function useLookupAiContextSize() {
+  return useMutation({
+    mutationFn: ({ providerId, modelId }: { providerId: string; modelId: string }) =>
+      api<ContextSizeResult>(`/api/admin/ai/providers/${encodeURIComponent(providerId)}/context-size`, {
+        method: "POST",
+        body: JSON.stringify({ modelId }),
+      }),
+  });
 }
 
 export function useCreateAiModel() {

@@ -277,6 +277,36 @@ describe("names and descriptions pinned per entry", () => {
     for (const word of zhTW) expect(get(managementZhTW, path)).toContain(word);
   });
 
+  it.each<SiteLimitKey>(["aiChatHistoryChars", "aiChatToolResultChars"])("%s: says it only counts for models with no context size", (key) => {
+    const path = `admin.limits.items.${key}.description`;
+    expect(get(managementEn, path)).toContain("Only for models with no context size set");
+    expect(get(managementZhTW, path)).toContain("只用在沒有填 context 大小的模型");
+  });
+
+  it("aiChatToolResultChars: says it also caps generating a change again, with any model", () => {
+    const path = "admin.limits.items.aiChatToolResultChars.description";
+    expect(get(managementEn, path)).toContain("With any model, this is also the most");
+    expect(get(managementZhTW, path)).toContain("不論用哪個模型，重新產生一處修改時");
+  });
+
+  it("rateAiChat: says condensing takes steps too", () => {
+    const path = "admin.limits.items.rateAiChat.description";
+    expect(get(managementEn, path)).toContain("Condensing earlier messages takes 1 to 3 more");
+    expect(get(managementZhTW, path)).toContain("整理前文另外會用 1～3 次");
+  });
+
+  it("aiChatReferencesListChars: the ceiling from the reading limit is for models with no context size", () => {
+    const path = "admin.limits.items.aiChatReferencesListChars.description";
+    expect(get(managementEn, path)).toContain("With no context size set, any amount above");
+    expect(get(managementZhTW, path)).toContain("沒填 context 大小的模型，超過");
+  });
+
+  it.each<SiteLimitKey>(["aiChatMaxSteps", "aiChatSearchLimit", "aiChatListNotesLimit"])("%s: doesn't name the reading limit, which a model with a context size ignores", (key) => {
+    const path = `admin.limits.items.${key}.description`;
+    expect(get(managementEn, path)).not.toContain("characters read per question");
+    expect(get(managementZhTW, path)).not.toContain("「每題讀取的字元」");
+  });
+
   it.each<SiteLimitKey>(["extractFileMaxMib", "extractMaxPages", "extractTextMaxChars", "extractTimeoutMs"])("%s: files already extracted aren't extracted again on their own", (key) => {
     const path = `admin.limits.items.${key}.description`;
     expect(get(managementEn, path)).toMatch(/are not extracted again on their own\.$/);

@@ -215,6 +215,8 @@ export interface ChatStepResult {
   calls: ChatStepCall[];
   finishReason: string | null;
   reasoning: { field: ChatReasoningField; text: string } | null;
+  /** The request's own size as the server counted it; null when it gave no usable number. */
+  promptTokens: number | null;
 }
 export interface ChatStepOpts {
   baseUrl: string;
@@ -233,6 +235,7 @@ export interface ChatStepOpts {
 
 interface OpenAiChatChunk {
   choices?: Array<{ finish_reason?: unknown; delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; tool_calls?: unknown } }>;
+  usage?: { prompt_tokens?: unknown } | null;
   error?: unknown;
 }
 interface RawToolCallDelta {
@@ -241,12 +244,16 @@ interface RawToolCallDelta {
   function?: { name?: unknown; arguments?: unknown };
 }
 
-export function buildChatRequestBody(o: { model: string; messages: readonly ChatWireMessage[]; tools?: readonly ChatToolDef[] }): string {
+export const wireTools = (tools: readonly ChatToolDef[]) => tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
+
+/** `includeUsage`: some servers refuse a request that asks for it. */
+export function buildChatRequestBody(o: { model: string; messages: readonly ChatWireMessage[]; tools?: readonly ChatToolDef[]; includeUsage?: boolean }): string {
   return JSON.stringify({
     model: o.model,
     stream: true,
+    ...(o.includeUsage === true ? { stream_options: { include_usage: true } } : {}),
     messages: o.messages,
-    ...(o.tools && o.tools.length > 0 ? { tools: o.tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) } : {}),
+    ...(o.tools && o.tools.length > 0 ? { tools: wireTools(o.tools) } : {}),
   });
 }
 
@@ -266,6 +273,7 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
     let reasoningText = "";
     let sawReasoningContent = false;
     let finishReason: string | null = null;
+    let promptTokens: number | null = null;
     const calls: Array<{ id?: string; name: string; args: string }> = [];
     const slotByIndex = new Map<number, number>();
     for await (const line of readBoundedSseLines(res.body, undefined, o.maxBytes)) {
@@ -281,6 +289,9 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
       }
       // Gateways can report a failure inside a 200 stream, some alongside a choices entry whose finish reason is "error".
       if (chunk !== null && typeof chunk === "object" && chunk.error != null) throw new UpstreamError(res.status, truncateBody(payload));
+      // Usually a last chunk of its own with no choices; some servers send a running count in every chunk.
+      const tokens = chunk?.usage?.prompt_tokens;
+      if (typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens >= 0) promptTokens = tokens;
       const choice = chunk?.choices?.[0];
       if (!choice) {
         o.onNoText?.(false);
@@ -341,6 +352,7 @@ export async function streamChatStep(o: ChatStepOpts): Promise<ChatStepResult> {
       calls: out,
       finishReason,
       reasoning: reasoningText === "" ? null : { field: sawReasoningContent ? "reasoning_content" : "reasoning", text: reasoningText },
+      promptTokens,
     };
   } finally {
     o.signal.removeEventListener("abort", onAbort);

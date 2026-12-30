@@ -364,10 +364,11 @@ describe("a question", () => {
     expect(middle.every(e => e.event === "delta")).toBe(true);
     expect(middle.map(e => e.data.text).join("")).toBe("<img src=x onerror=1> **b** \u0000z");
     const { user, answer, end } = await s.saved(conv, events);
-    expect(end).toEqual({ messageId: answer.id, status: "complete" });
+    expect(end).toEqual({ messageId: answer.id, status: "complete", usage: expect.any(Object) });
     expect(events[0]!.data).toEqual({ id: conv, title: "What is in my notes?", userMessageId: user.id });
     expect(user).toMatchObject({ text: "What is in my notes?", status: "complete", code: null });
     expect(answer).toMatchObject({ text: "<img src=x onerror=1> **b** z", status: "complete", code: null, sourceNoteIds: [] });
+    expect(Object.keys(s.requests()[0]!)).toEqual(["model", "stream", "messages", "tools"]);
     const [row] = await s.ctx.db.select({ title: aiConversations.title, updatedAt: aiConversations.updatedAt }).from(aiConversations).where(eq(aiConversations.id, conv));
     expect(row!.title).toBe("What is in my notes?");
     expect(row!.updatedAt.getTime()).toBeGreaterThan(Date.parse("2020-01-01T00:00:00Z"));
@@ -377,6 +378,7 @@ describe("a question", () => {
       title: "What is in my notes?",
       referencesOnly: false,
       writeMode: "ask",
+      usage: expect.any(Object),
       messages: [
         { id: user.id, role: "user", text: "What is in my notes?", status: "complete", createdAt: user.createdAt.toISOString(), sources: [], unavailableSources: 0 },
         { id: answer.id, role: "assistant", text: "<img src=x onerror=1> **b** z", status: "complete", createdAt: answer.createdAt.toISOString(), sources: [], unavailableSources: 0 },
@@ -424,7 +426,7 @@ describe("several conversations at once", () => {
     const both = [s.ask(conv, "hang a"), s.ask(conv, "hang b")];
     const refused = await Promise.race(both);
     expect(refused.res.statusCode).toBe(409);
-    expect(refused.res.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered. Wait for it to finish." });
+    expect(refused.res.json().error).toEqual({ code: "chat_busy", message: "This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped." });
     await until("the other question upstream", () => h.isHeld("hang a") || h.isHeld("hang b"));
     const asked = h.isHeld("hang a") ? "hang a" : "hang b";
     h.finish(asked, "answered");
@@ -691,7 +693,7 @@ describe("a revoked account or session", () => {
     release();
     const { events } = await pending;
     const { answer, end } = await s.saved(conv, events);
-    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted", usage: expect.any(Object) });
     expect(answer).toMatchObject({ text: "", status: "stopped", code: "aborted" });
     expect(s.requests()).toHaveLength(1);
     expect(hookCalls).toBe(1);
@@ -730,7 +732,7 @@ describe("a revoked account or session", () => {
     expect((await s.ctx.app.inject({ method: "POST", url: "/api/auth/logout", cookies: asking })).statusCode).toBe(204);
     const { events } = await pending;
     const { answer, end } = await s.saved(conv, events);
-    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted", usage: expect.any(Object) });
     expect(answer).toMatchObject({ text: "partial ", status: "stopped", code: "aborted" });
     expect(s.requests()).toHaveLength(1);
     await s.expectKeepAliveCleared(mark);
@@ -761,7 +763,7 @@ describe("a revoked account or session", () => {
     expect((await s.ctx.app.inject({ method: "POST", url: "/api/auth/logout", cookies: one })).statusCode).toBe(204);
     for (const [conv, pending] of [[a1, pa1], [a2, pa2]] as const) {
       const { answer, end } = await s.saved(conv, (await pending).events);
-      expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+      expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted", usage: expect.any(Object) });
       expect(answer.text).toBe("partial ");
     }
     await sleep(300);
@@ -770,7 +772,7 @@ describe("a revoked account or session", () => {
     const disabled = await s.ctx.app.inject({ method: "POST", url: `/api/admin/users/${s.asker.id}/disable`, cookies: await cookieOf(s.admin.id) });
     expect(disabled.statusCode).toBe(204);
     const { answer, end } = await s.saved(b1, (await pb1).events);
-    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted" });
+    expect(end).toEqual({ messageId: answer.id, status: "stopped", code: "aborted", usage: expect.any(Object) });
     expect(s.requests()).toHaveLength(3);
 
     expect((await s.ctx.app.inject({ method: "POST", url: `/api/admin/users/${s.asker.id}/enable`, cookies: await cookieOf(s.admin.id) })).statusCode).toBe(204);
@@ -832,7 +834,7 @@ describe("the chat rate limit", () => {
     const mark = s.kaMark();
     const { events } = await s.ask(conv, "one step left");
     const { answer, end } = await s.saved(conv, events);
-    expect(end).toEqual({ messageId: answer.id, status: "error", code: "too_many_requests" });
+    expect(end).toEqual({ messageId: answer.id, status: "error", code: "too_many_requests", usage: expect.any(Object) });
     expect(s.requests()).toHaveLength(1);
     await s.expectKeepAliveCleared(mark);
 
@@ -1014,7 +1016,7 @@ describe("an empty step", () => {
     const before = s.chargesFor(s.asker.id);
     const { events } = await s.ask(conv, "say something");
     const { answer, end } = await s.saved(conv, events);
-    expect(end).toEqual({ messageId: answer.id, status: "error", code: "empty_answer" });
+    expect(end).toEqual({ messageId: answer.id, status: "error", code: "empty_answer", usage: expect.any(Object) });
     expect(answer).toMatchObject({ text: "", status: "error", code: "empty_answer" });
     expect(s.requests()).toHaveLength(3);
     expect(s.raws()[1]).toBe(s.raws()[0]);
@@ -1082,7 +1084,7 @@ describe("the log", () => {
     const conv = await s.conversation();
     const { events } = await s.ask(conv, "hello");
     const { answer, end } = await s.saved(conv, events);
-    expect(end).toEqual({ messageId: answer.id, status: "error", code: "upstream_error" });
+    expect(end).toEqual({ messageId: answer.id, status: "error", code: "upstream_error", usage: expect.any(Object) });
     expect(answer.text).toBe("");
     expect(s.requests()).toHaveLength(1);
     expect(s.questionLines()[0]).toMatchObject({ end: "upstream_error", status: 200, bodyLength });
@@ -1104,7 +1106,7 @@ describe("an internal error", () => {
     const mark = s.kaMark();
     const { events } = await s.ask(conv, "outline please");
     const { answer, end } = await s.saved(conv, events);
-    expect(end).toEqual({ messageId: answer.id, status: "error", code: "internal" });
+    expect(end).toEqual({ messageId: answer.id, status: "error", code: "internal", usage: expect.any(Object) });
     expect(answer).toMatchObject({ text: "", status: "error", code: "internal" });
     const errors = s.logs.filter(l => l.level === 50);
     expect(errors).toHaveLength(1);
@@ -1282,9 +1284,9 @@ describe("an exception in the route after the stream starts", () => {
     const s = await scene();
     const conv = await s.conversation();
     const realSelect = s.ctx.db.select.bind(s.ctx.db);
-    // The history query is the only select of exactly { id, role, text, note } on this request.
+    // The history query is the only select of exactly { id, seq, role, text, usage, note } on this request.
     const spy = vi.spyOn(s.ctx.db, "select").mockImplementation(((fields?: Record<string, unknown>) => {
-      if (fields !== undefined && Object.keys(fields).join(",") === "id,role,text,note") throw new Error(MARKER);
+      if (fields !== undefined && Object.keys(fields).join(",") === "id,seq,role,text,usage,note") throw new Error(MARKER);
       return realSelect(fields as never);
     }) as never);
     const mark = s.kaMark();

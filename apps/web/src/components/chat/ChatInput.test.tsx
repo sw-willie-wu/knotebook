@@ -207,7 +207,7 @@ describe("ChatInput", () => {
     const note = () => screen.getByText("AI can make mistakes. Check important information.");
     const first = note();
     expect(first).not.toHaveClass("truncate");
-    expect(screen.getByTestId("run-progress").nextElementSibling!.nextElementSibling).toBe(first);
+    expect(screen.getByTestId("run-progress").nextElementSibling!.nextElementSibling).toContainElement(first);
     act(() => store.ask(CID, "Q"));
     expect(note()).toBe(first);
     unmount();
@@ -379,11 +379,11 @@ describe("ChatInput", () => {
   });
 
   it.each([
-    [409, "chat_busy", undefined, "This conversation is still being answered. Wait for it to finish, or stop it first."],
+    [409, "chat_busy", undefined, "This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped."],
     [409, "conversation_full", undefined, "This conversation is already long. Start a new one."],
     [400, "invalid_body", undefined, "The request was malformed."],
     [404, "not_found", undefined, "We couldn't find what you were looking for."],
-    [429, "too_many_requests", undefined, "You've reached the chat usage limit for now. Ask again in a little while."],
+    [429, "too_many_requests", undefined, "You've reached the AI chat limit for now. Try again in a little while."],
     [503, "provider_unavailable", undefined, "The AI service isn't available right now. Ask the site admin."],
     [503, "ai_chat_unavailable", "not_checked", "None of this site's models has passed the chat check. Ask the site admin."],
     [503, "ai_chat_unavailable", undefined, "Chat isn't available on this site right now. Contact the site admin."],

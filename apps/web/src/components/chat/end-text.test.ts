@@ -19,7 +19,7 @@ describe("endSentence", () => {
     ["save_failed", "The answer couldn't be saved and won't be there after you reload."],
     ["internal", "Something went wrong. Please try again."],
     ["provider_unavailable", "The AI service isn't available right now. Ask the site admin."],
-    ["too_many_requests", "You've reached the chat usage limit for now. Ask again in a little while."],
+    ["too_many_requests", "You've reached the AI chat limit for now. Try again in a little while."],
   ])("%s", (code, sentence) => {
     expect(endSentence(code, "Some answer", en)).toBe(sentence);
   });
@@ -49,6 +49,6 @@ describe("endSentence", () => {
   it("zh-TW sentences", () => {
     expect(endSentence("step_limit", "x", zh)).toBe("這題查了太多步，先停在這裡。可以把問題問得更具體。");
     expect(endSentence("provider_unavailable", "x", zh)).toBe("AI 服務目前無法使用，請洽站台管理員。");
-    expect(endSentence("too_many_requests", "x", zh)).toBe("對話用量暫時到上限，請稍後再問。");
+    expect(endSentence("too_many_requests", "x", zh)).toBe("AI 對話次數暫時到上限，請稍後再試。");
   });
 });

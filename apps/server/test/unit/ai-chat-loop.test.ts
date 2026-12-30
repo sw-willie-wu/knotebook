@@ -2,9 +2,10 @@ import { getEventListeners } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { runChatLoop, type ChatLoopInput, type ChatLoopLimits, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
+import { runChatLoop, type ChatLoopInput, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, CLOSING_WITHOUT_REFERENCES, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
+import { loopInput, type LoopInput, type LoopLimits } from "./chat-loop-input.js";
 import { c, callReply, CLOSING_ADDED, emptyReply, recordedStrings, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
 
 describe("model-facing strings are the recorded ones, verbatim", () => {
@@ -17,7 +18,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
   });
 });
 
-const LIMITS: ChatLoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 10_000, responseBytes: 4_194_304 };
+const LIMITS: LoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 10_000, responseBytes: 4_194_304 };
 const NAMES = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references"];
 const TOOLS = NAMES.map(name => ({ name, description: "d", parameters: { type: "object", properties: {} } }));
 const ok = (content = '{"ok":true}', extra: Partial<Extract<ChatToolOutcome, { kind: "ok" }>> = {}): ChatToolOutcome => ({ kind: "ok", content, display: { kind: "list", count: 0 }, ...extra });
@@ -27,8 +28,8 @@ function executor(run: ChatToolExecutor["run"] = async () => ok()): MockExecutor
   return { has: (n: string) => NAMES.includes(n), run: vi.fn(run) } as MockExecutor;
 }
 
-function base(baseUrl: string, over: Partial<ChatLoopInput> = {}): ChatLoopInput {
-  return {
+function base(baseUrl: string, over: Partial<LoopInput> = {}): ChatLoopInput {
+  return loopInput({
     upstream: { baseUrl, model: "m", hasStoredKey: false },
     system: "sys",
     history: [],
@@ -41,10 +42,10 @@ function base(baseUrl: string, over: Partial<ChatLoopInput> = {}): ChatLoopInput
     chargeStep: () => true,
     emit: () => undefined,
     ...over,
-  };
+  });
 }
 
-async function loop(handler: (body: ChatRequestBody, n: number) => unknown[] | "400", over: Partial<ChatLoopInput> = {}) {
+async function loop(handler: (body: ChatRequestBody, n: number) => unknown[] | "400", over: Partial<LoopInput> = {}) {
   const up = await startFakeUpstream((body, res, n) => {
     const r = handler(body, n);
     if (r === "400") {
@@ -978,7 +979,7 @@ describe("runChatLoop: every exit clears its timers and the caller's abort liste
   // Odd delays pick out the loop's own two timers among anything else that sets one.
   const T = 9_871;
   const I = 4_937;
-  type Case = { handler: (res: ServerResponse, n: number) => void; limits?: Partial<ChatLoopLimits>; over?: (client: AbortController) => Partial<ChatLoopInput>; code?: string; abortFirst?: true };
+  type Case = { handler: (res: ServerResponse, n: number) => void; limits?: Partial<LoopLimits>; over?: (client: AbortController) => Partial<LoopInput>; code?: string; abortFirst?: true };
   const cases: Record<string, Case> = {
     complete: { handler: res => writeSse(res, textReply("x")) },
     "complete after a tool step": { handler: (res, n) => writeSse(res, n === 1 ? callReply("list_notes", {}) : textReply("x")) },

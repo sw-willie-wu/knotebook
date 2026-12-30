@@ -156,7 +156,7 @@ async function readFilePartsCall(o: ChatExecutorOpts, args: Args, partIds: reado
     return { ...refusal, calls: out.calls };
   }
   const display = await displayFor(o.ctx, "read_note_attachment", args, out.read[0] as unknown as Args, out.content, signal);
-  return { kind: "ok", content: out.content, display, ...fileOutcome(args, out.read, 0), calls: out.calls };
+  return { kind: "ok", content: out.content, display, ...fileOutcome(args, out.read, 0), calls: out.calls, ...(out.cut === undefined ? {} : { cut: out.cut }) };
 }
 
 async function readSectionsCall({ ctx, limits, readFingerprints }: ChatExecutorOpts, args: ReadSectionsArgs, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
@@ -174,7 +174,7 @@ async function readSectionsCall({ ctx, limits, readFingerprints }: ChatExecutorO
   throwIfStopped(signal);
   const title = await titleOf(ctx, args.note_id);
   const display: ChatToolDisplay = new Set(args.section_ids).size === 1 ? { kind: "section", noteId: args.note_id, title } : { kind: "sections", noteId: args.note_id, title, count: out.count };
-  return { kind: "ok", content: out.content, display, sourceNoteId: args.note_id, calls: out.calls };
+  return { kind: "ok", content: out.content, display, sourceNoteId: args.note_id, calls: out.calls, ...(out.cut === undefined ? {} : { cut: out.cut }) };
 }
 
 async function refusedFromToolError(ctx: McpToolCtx, filled: Args, result: CallToolResult, signal: AbortSignal): Promise<Extract<ChatToolOutcome, { kind: "refused" }>> {

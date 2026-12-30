@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { runChatLoop, type ChatEndingTool, type ChatLoopEvent, type ChatLoopInput, type ChatLoopLimits, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
+import { runChatLoop, type ChatEndingTool, type ChatLoopEvent, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { createChatRecorder } from "../../src/ai/chat/record.js";
 import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, INVALID_JSON_MESSAGE, refusalContent } from "../../src/ai/chat/strings.js";
+import { loopInput, type LoopInput, type LoopLimits } from "./chat-loop-input.js";
 import { c, callReply, emptyReply, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
 
-const LIMITS: ChatLoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 10_000, responseBytes: 4_194_304 };
+const LIMITS: LoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 10_000, responseBytes: 4_194_304 };
 const TOOLS = [{ name: "list_notes", description: "d", parameters: { type: "object", properties: {} } }];
 const REFUSED = refusalContent("empty_content", "nothing there");
 const args = (title: string) => ({ title, content: `Text of ${title}` });
@@ -26,11 +27,11 @@ function noteTool(prepare?: ChatEndingTool["prepare"]) {
   };
 }
 
-async function ask(handler: (body: ChatRequestBody, n: number) => unknown[], over: Partial<ChatLoopInput> = {}, tool = noteTool()) {
+async function ask(handler: (body: ChatRequestBody, n: number) => unknown[], over: Partial<LoopInput> = {}, tool = noteTool()) {
   const up = await startFakeUpstream((body, res, n) => writeSse(res, handler(body, n)));
   const events: ChatLoopEvent[] = [];
   const run = vi.fn(async (): Promise<ChatToolOutcome> => ({ kind: "ok", content: '{"ok":true}', display: { kind: "list", count: 0 }, sourceNoteId: "n1" }));
-  const result = await runChatLoop({
+  const result = await runChatLoop(loopInput({
     upstream: { baseUrl: up.baseUrl, model: "m", hasStoredKey: false },
     system: "sys",
     history: [],
@@ -45,7 +46,7 @@ async function ask(handler: (body: ChatRequestBody, n: number) => unknown[], ove
     chargeStep: () => true,
     emit: e => events.push(e),
     ...over,
-  });
+  }));
   return { result, requests: up.requests, raw: up.raw, run, prepare: tool.prepare, events, states: events.flatMap(e => (e.type === "activity" ? [e.state] : [])), toolEvents: events.filter(e => e.type === "tool") };
 }
 const offered = (b: ChatRequestBody) => (b.tools ?? []).map(t => t.function.name);
@@ -269,13 +270,13 @@ describe("a stop", () => {
     const up = await startFakeUpstream((_b, res) => {
       writeSse(res, [c({ content: "Covers May." }), c({ tool_calls: [{ index: 0, id: "k", type: "function", function: { name: "create_note", arguments: '{"title":' } }] })], { done: false, keepOpen: true });
     });
-    const result = await runChatLoop({
+    const result = await runChatLoop(loopInput({
       upstream: { baseUrl: up.baseUrl, model: "m", hasStoredKey: false }, system: "", history: [], user: "q", preloadedToolChars: 0, tools: [], endingTools: [tool],
       executor: { has: () => false, run: async () => ({ kind: "budget_exhausted" }) }, limits: LIMITS, signal: client.signal, chargeStep: () => true,
       emit: e => {
         if (e.type === "activity" && e.state === "drafting") client.abort();
       },
-    });
+    }));
     expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "" });
     expect(result.ending).toBeUndefined();
     expect(tool.prepare).not.toHaveBeenCalled();

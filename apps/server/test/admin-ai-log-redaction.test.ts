@@ -495,3 +495,50 @@ describe("anthropic upstream non-2xx: log records status and truncated response 
     }
   });
 });
+
+describe("POST /providers/:id/context-size logs no key, host or upstream body", () => {
+  async function ask(baseUrl: string) {
+    const { out, options } = logged();
+    const { app, db, cookies } = await adminApp({}, options);
+    const p = await insertProvider(db, baseUrl);
+    const res = await app.inject({ method: "POST", url: `/api/admin/ai/providers/${p.id}/context-size`, cookies, payload: { modelId: MODEL_MARKER } });
+    return { out, res, providerId: p.id };
+  }
+
+  it("base_url with user:pass@ -> 502; the line names each source and error kind only", async () => {
+    const { out, res, providerId } = await ask(`http://user:${BASE_PASS}@127.0.0.1:9/v1?k=query-secret-marker`);
+    expect(res.statusCode).toBe(502);
+    expect(res.body).not.toContain("127.0.0.1");
+    const hits = parseLines(out).filter(l => l.msg === "AI context size lookup: the provider couldn't be reached");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({ level: 40, providerId });
+    expect((hits[0]!.failures as Array<{ source: string }>).map(f => f.source)).toEqual(["ps", "show", "models"]);
+    const line = JSON.stringify(hits[0]);
+    for (const secret of [BASE_PASS, "query-secret-marker", "127.0.0.1", "sk-seed", MODEL_MARKER]) expect(line).not.toContain(secret);
+    const text = out.join("");
+    expect(text).not.toContain(BASE_PASS);
+    expect(text).not.toContain("query-secret-marker");
+    expect(text).not.toContain("sk-seed");
+  });
+
+  it("error answers -> 200 null; the bodies stay out of the log and the response", async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("upstream-body-marker");
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const { out, res } = await ask(`http://127.0.0.1:${port}/v1`);
+      expect(res.json()).toEqual({ contextTokens: null, certain: false });
+      const hits = parseLines(out).filter(l => l.msg === "AI context size lookup: the provider gave no context size");
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ failures: [{ source: "ps", status: 500 }, { source: "show", status: 500 }, { source: "models", status: 500 }] });
+      expect(out.join("")).not.toContain("upstream-body-marker");
+      expect(out.join("")).not.toContain("sk-seed");
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+});

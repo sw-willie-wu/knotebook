@@ -39,10 +39,43 @@ describe("buildChatRequestBody", () => {
   });
 });
 
+describe("the request's size as the server counts it", () => {
+  const ask = async (...events: unknown[]) => {
+    const up = await startFakeUpstream((_b, res) => writeSse(res, events));
+    return streamChatStep(opts(up.baseUrl));
+  };
+  const usage = (prompt_tokens: unknown) => ({ prompt_tokens, completion_tokens: 5 });
+
+  it("asks for it only when told to, and otherwise sends the same bytes as before", () => {
+    const o = { model: "m", messages: [{ role: "user" as const, content: "q" }] };
+    const plain = '{"model":"m","stream":true,"messages":[{"role":"user","content":"q"}]}';
+    expect(buildChatRequestBody(o)).toBe(plain);
+    expect(buildChatRequestBody({ ...o, includeUsage: false })).toBe(plain);
+    expect(JSON.parse(buildChatRequestBody({ ...o, includeUsage: true }))).toEqual({ ...JSON.parse(plain), stream_options: { include_usage: true } });
+  });
+
+  it("is read from a last chunk with no choices, or without the key", async () => {
+    expect((await ask(c({ content: "a" }), c({}, "stop"), { choices: [], usage: usage(120) })).promptTokens).toBe(120);
+    expect(await ask(c({ content: "a" }), c({}, "stop"), { usage: usage(121) })).toMatchObject({ text: "a", finishReason: "stop", promptTokens: 121 });
+  });
+
+  it("in every chunk: the last one counts", async () => {
+    expect(await ask({ ...c({ content: "a" }), usage: usage(1) }, { ...c({ content: "b" }), usage: usage(90) }, { ...c({}, "stop"), usage: null })).toMatchObject({ text: "ab", promptTokens: 90 });
+  });
+
+  it.each([-1, 1.5, "120", null, {}, 1e300])("%j is no number of tokens, and the answer is kept", async bad => {
+    expect(await ask(c({ content: "a" }), { choices: [], usage: usage(bad) })).toMatchObject({ text: "a", promptTokens: null });
+  });
+
+  it.each(["x", 7, [], true])("a usage of %j is ignored", async bad => {
+    expect(await ask(c({ content: "a" }), { choices: [], usage: bad })).toMatchObject({ text: "a", promptTokens: null });
+  });
+});
+
 describe("streamChatStep tolerance fixtures", () => {
   it("plain text", async () => {
     const { out, texts } = await step("plain.sse");
-    expect(out).toEqual({ text: "Hello, world", calls: [], finishReason: "stop", reasoning: null });
+    expect(out).toEqual({ text: "Hello, world", calls: [], finishReason: "stop", reasoning: null, promptTokens: null });
     expect(texts.join("")).toBe("Hello, world");
   });
 
@@ -132,7 +165,7 @@ describe("streamChatStep tolerance fixtures", () => {
     let activity = 0;
     const texts: string[] = [];
     const out = await streamChatStep(opts(up.baseUrl, { onActivity: () => activity++, onText: t => texts.push(t) }));
-    expect(out).toEqual({ text: "", calls: [{ id: "call_e", name: "list_notes", argsText: "{}" }], finishReason: "tool_calls", reasoning: null });
+    expect(out).toEqual({ text: "", calls: [{ id: "call_e", name: "list_notes", argsText: "{}" }], finishReason: "tool_calls", reasoning: null, promptTokens: null });
     expect(texts).toEqual([]);
     expect(activity).toBe(4);
   });
@@ -146,12 +179,12 @@ describe("streamChatStep tolerance fixtures", () => {
     });
     let toolCallSignals = 0;
     const out = await streamChatStep(opts(up.baseUrl, { onToolCall: () => toolCallSignals++ }));
-    expect(out).toEqual({ text: "", calls: [{ id: "call_z", name: "list_notes", argsText: "{}" }], finishReason: "tool_calls", reasoning: null });
+    expect(out).toEqual({ text: "", calls: [{ id: "call_z", name: "list_notes", argsText: "{}" }], finishReason: "tool_calls", reasoning: null, promptTokens: null });
     expect(toolCallSignals).toBe(1);
   });
 
-  it("usage chunks change nothing, and a server that keeps the connection open after [DONE] doesn't hang the step", async () => {
-    expect((await step("usage-trailer.sse", { keepOpen: true })).out).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null });
+  it("usage chunks change only the size of the request, and a server that keeps the connection open after [DONE] doesn't hang the step", async () => {
+    expect((await step("usage-trailer.sse", { keepOpen: true })).out).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null, promptTokens: 10 });
   });
 
   it("the step closes a connection the server leaves open after [DONE]", async () => {
@@ -276,12 +309,12 @@ describe("an error object inside a 200 stream", () => {
 
   it("a chunk with choices and an error set to null is a normal chunk", async () => {
     const { out } = await step("choices-with-null-error.sse");
-    expect(out).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null });
+    expect(out).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null, promptTokens: null });
   });
 
   it("a line whose error is null and that has no choices is skipped like any chunk without a choice", async () => {
     const up = await startFakeUpstream((_b, res) => writeSse(res, [{ error: null }, c({ content: "ok" }, "stop")]));
-    expect(await streamChatStep(opts(up.baseUrl))).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null });
+    expect(await streamChatStep(opts(up.baseUrl))).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null, promptTokens: null });
   });
 
   it("an error object next to empty choices is an error", async () => {
@@ -305,7 +338,7 @@ describe("an error object inside a 200 stream", () => {
 
   it("JSON that isn't an object is still skipped", async () => {
     const up = await startFakeUpstream((_b, res) => writeSse(res, [5, "x", null, c({ content: "ok" }, "stop")]));
-    expect(await streamChatStep(opts(up.baseUrl))).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null });
+    expect(await streamChatStep(opts(up.baseUrl))).toEqual({ text: "ok", calls: [], finishReason: "stop", reasoning: null, promptTokens: null });
   });
 });
 

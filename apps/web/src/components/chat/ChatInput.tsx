@@ -15,6 +15,7 @@ import { runningName, runningSentence } from "./running-sentence";
 import { RunProgress } from "./RunProgress";
 import { ScopeNotice } from "./ScopeNotice";
 import { ScopeSwitch } from "./ScopeSwitch";
+import { UsageFooter } from "./UsageFooter";
 import { useChatReferencesOwner } from "./use-chat-references-owner";
 import { useChatStore } from "./use-chat-store";
 import { useConversationWriteMode } from "./use-conversation-write-mode";
@@ -172,11 +173,11 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
     useAddLink: () => confirming(references.useAddLink(), onAdded),
   };
 
-  const aiNote = <p className="mt-1 px-[18px] text-xs leading-4 break-words text-muted-foreground">{t("chat.answer.label")}</p>;
   const draft = snapshot.drafts[conversationId] ?? "";
   const length = draft.trim().length;
   const over = length > status.questionMaxChars;
-  const canSend = !mine && !off && length > 0 && !over && scope.referencesOnly !== undefined;
+  const condensing = snapshot.condensing[conversationId] === "working";
+  const canSend = !mine && !condensing && !off && length > 0 && !over && scope.referencesOnly !== undefined;
 
   const send = () => {
     if (canSend) store.ask(conversationId, draft.trim(), undefined, noteId);
@@ -205,7 +206,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
   return (
     <>
       {scope.nothingToRead && !unavailable && <ScopeNotice onPickNotes={pickNotes} onUseAll={lookInAllNotes} />}
-      <RunProgress run={running} />
+      <RunProgress run={running} condensing={snapshot.condensingHeard[conversationId]} />
       <Composer
         value={draft}
         onChange={(value) => store.setDraft(conversationId, value)}
@@ -229,7 +230,7 @@ export function ChatInput({ conversationId, status, inputRef, confirmAdds = true
         attachment={<UploadChips rows={uploads.rows} onDismiss={dismissChip} />}
         inputRef={inputRef}
       />
-      {aiNote}
+      <UsageFooter conversationId={conversationId} available={!unavailable} />
       <ComposerAddHost control={add} multiple onFiles={uploads.enqueue} owner={addOwner} addedItemIds={addedItemIds} />
     </>
   );

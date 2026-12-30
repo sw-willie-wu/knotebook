@@ -6,6 +6,7 @@ import type { EncryptedApiKey } from "../ai/crypto.js";
 import type { EncryptedSecret } from "../lib/sealed-secret.js";
 import type { BulkRange } from "../auth/transfer-token.js";
 import type { StoredReadRecord } from "../ai/chat/record.js";
+import type { StoredUsage } from "../ai/chat/stored-usage.js";
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 // Declared before `users`: `users`/`groups`/`site_settings` FKs reference `storagePlans.id` directly (TDZ). `quota_bytes` NULL = unlimited.
@@ -965,6 +966,7 @@ export const aiMessages = pgTable("ai_messages", {
   withoutReferences: boolean("without_references").notNull().default(false),
   /** Null: nothing to show, or an answer from before records were stored. */
   readRecord: jsonb("read_record").$type<StoredReadRecord>(),
+  usage: jsonb("usage").$type<StoredUsage>(),
 }, t => [
   uniqueIndex("ai_messages_conversation_seq_idx").on(t.conversationId, t.seq),
   check("ai_messages_role_chk", sql`${t.role} in ('user','assistant')`),
@@ -973,7 +975,22 @@ export const aiMessages = pgTable("ai_messages", {
   check("ai_messages_sources_chk", sql`cardinality(${t.sourceNoteIds}) <= 120`),
   // CASE, because AND doesn't promise its order and jsonb_array_length fails on anything but an array.
   check("ai_messages_read_record_chk", sql`${t.readRecord} is null or (${t.role} = 'assistant' and case when jsonb_typeof(${t.readRecord}->'rows') = 'array' then jsonb_array_length(${t.readRecord}->'rows') <= 220 and char_length(${t.readRecord}::text) <= 100000 else false end)`),
+  check("ai_messages_usage_chk", sql`${t.usage} is null or (${t.role} = 'assistant' and jsonb_typeof(${t.usage}) = 'object' and char_length(${t.usage}::text) <= 2000)`),
 ]);
+
+/** What the model is given in place of the older messages of a conversation; the messages themselves stay. */
+export const aiConversationSummaries = pgTable("ai_conversation_summaries", {
+  conversationId: uuid("conversation_id").primaryKey().references(() => aiConversations.id, { onDelete: "cascade" }),
+  /** The first message it covers: earlier ones were too long to include. */
+  fromSeq: integer("from_seq").notNull(),
+  throughSeq: integer("through_seq").notNull(),
+  text: text("text").notNull(),
+  /** The newest message when it was made. */
+  atSeq: integer("at_seq").notNull(),
+  /** Given only when it was made by hand. */
+  usage: jsonb("usage").$type<StoredUsage>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [check("ai_conversation_summaries_text_chk", sql`char_length(${t.text}) between 1 and 8000`)]);
 
 export const aiChatNotes = pgTable("ai_chat_notes", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -1105,9 +1122,12 @@ export const aiModels = pgTable("ai_models", {
   toolCheck: text("tool_check"),
   toolCheckAt: timestamp("tool_check_at", { withTimezone: true }),
   toolCheckFingerprint: text("tool_check_fingerprint"),
+  contextTokens: integer("context_tokens"),
 }, t => [uniqueIndex("ai_models_provider_model_idx").on(t.providerId, t.modelId),
         check("ai_models_purpose_chk", sql`${t.purpose} in ('chat','embedding')`),
-        check("ai_models_tool_check_chk", sql`${t.toolCheck} is null or ${t.toolCheck} in ('supported','unsupported','inconclusive')`)]);
+        check("ai_models_tool_check_chk", sql`${t.toolCheck} is null or ${t.toolCheck} in ('supported','unsupported','inconclusive')`),
+        // The same range as AI_CONTEXT_TOKENS, which can't be imported here: drizzle-kit fails to load the shared package's values.
+        check("ai_models_context_tokens_chk", sql`${t.contextTokens} between 16384 and 10000000`)]);
 
 export const aiActions = pgTable("ai_actions", {
   id: uuid().primaryKey().defaultRandom(),

@@ -19,7 +19,7 @@
       "titleMany_other": "刪除 {{count}} 條對話？",
       "bodyMany": "這些對話的提問、回答與還沒套用的修改都會刪除；參考資料裡的筆記、檔案與連結不受影響。",
       "doneMany_other": "已刪除 {{count}} 條對話。",
-      "busySkipped_other": "{{count}} 條對話還在回答，沒有刪除。"
+      "busySkipped_other": "{{count}} 條對話還在回答或整理，沒有刪除。"
     },
     "composer": {
       "upload": "上傳檔案",
@@ -78,6 +78,7 @@
     "progress": {
       "waiting": "等待模型回應…",
       "thinking": "思考中…",
+      "condensing": "正在整理較早的對話…",
       "reading": "查找筆記與檔案中…",
       "writing": "撰寫回答中…",
       "silent": "模型服務已 {{time}}沒有回應，太久會自動停止。",
@@ -175,7 +176,7 @@
     },
     "errors": {
       "providerUnavailable": "AI 服務目前無法使用，請洽站台管理員。",
-      "rateLimited": "對話用量暫時到上限，請稍後再問。"
+      "rateLimited": "AI 對話次數暫時到上限，請稍後再試。"
     },
     "panel": {
       "related": "與這篇有關聯的對話",
@@ -260,6 +261,11 @@
       "waiting": "等你決定・只有你看得到",
       "writing": "寫入中…",
       "jump": "跳到修改處",
+      "changed_other": "改了 {{count}} 處",
+      "changedIn_other": "改了 {{count}} 處：{{sections}}",
+      "suggested_other": "提出 {{count}} 處修改",
+      "suggestedIn_other": "提出 {{count}} 處修改：{{sections}}",
+      "top": "開頭",
       "applied": "已套用",
       "autoApplied": "已自動套用",
       "appliedPlaces_other": "已套用 {{count}} 處",
@@ -296,6 +302,50 @@
       "button": "存成筆記",
       "saved": "已存成筆記",
       "format": "這則回答有筆記放不下的格式，請改用複製。"
+    },
+    "usage": {
+      "name": "上下文用量",
+      "label": "上下文用量 {{percent}}%",
+      "title": "上下文用量 {{percent}}%（點開看明細）",
+      "total": "合計 {{percent}}%",
+      "totalAbout": "合計約 {{percent}}%",
+      "chars": "{{used}}／{{limit}} 字",
+      "tokens": "{{used}}／{{limit}} token",
+      "sent": "上一題最後送給 AI 的量。",
+      "estimated": "合計由模型回報，各項為估算。",
+      "unreported": "模型沒有回報用量，合計與各項都是估算。",
+      "afterCondensing": "整理後的估算，下一題回答後會更新。",
+      "part": {
+        "fixed": "固定指示",
+        "memory": "對話記憶",
+        "question": "這題的問題",
+        "read": "讀到的內容"
+      },
+      "hasSummary": "含摘要",
+      "partChars": "{{value}} 字",
+      "partTokens": "約 {{value}}"
+    },
+    "condense": {
+      "button": "立即整理",
+      "answering": "AI 回答中，答完才能整理。",
+      "single": "只有一組問答，沒有可整理的。",
+      "done": "較早的對話都整理過了。",
+      "working": "正在整理較早的對話…",
+      "failed": "這次沒整理成功，對話沒有變動。",
+      "silent": "模型服務已 {{time}}沒有回應，太久會停止整理。",
+      "silentBrief": "模型服務沒有回應，太久會停止整理。"
+    },
+    "summary": {
+      "divider": "以上已整理成摘要，AI 只記得重點",
+      "sources": "出處：",
+      "sourceSeparator": "、",
+      "skipped_other": "最早的 {{count}} 則太長，沒有整理進去。",
+      "omitted_other": "較早的 {{count}} 則沒有帶給 AI"
+    },
+    "readCut": {
+      "label": "可能沒讀完",
+      "room": "這題能讀的量已到上限，有些沒有讀到。",
+      "calls": "這題的讀取次數用完了，有些沒有讀到。"
     }
   }
 }

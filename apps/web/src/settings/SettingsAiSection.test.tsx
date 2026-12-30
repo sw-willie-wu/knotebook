@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AdminAiActionDto, AdminAiModelDto, AdminAiProviderDto } from "@knotebook/shared";
 import i18n from "@/i18n";
@@ -54,6 +54,7 @@ const MODEL_A1: AdminAiModelDto = {
   enabled: true,
   createdAt: "2026-01-01T00:00:00.000Z",
   toolCheck: null,
+  contextTokens: null,
 };
 
 const MODEL_B1: AdminAiModelDto = {
@@ -66,6 +67,7 @@ const MODEL_B1: AdminAiModelDto = {
   enabled: true,
   createdAt: "2026-01-01T00:00:00.000Z",
   toolCheck: null,
+  contextTokens: null,
 };
 
 const ACTION_BUILTIN: AdminAiActionDto = {
@@ -1340,5 +1342,232 @@ describe("AI settings: checking a model's chat support", () => {
     expect(within(row).getByText("請再檢查一次。若是模型服務拒絕了請求，伺服器的 log 會記下它的回應。")).toBeInTheDocument();
     const anthropic = screen.getByRole("table", { name: `模型 – ${PROVIDER_A.name}` });
     expect(within(anthropic).getByText("對話只支援 OpenAI 相容類型")).toBeInTheDocument();
+  });
+});
+
+describe("AI settings: a model's context size", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("en");
+    dismissAllToasts();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const LOOKUP_URL = `/api/admin/ai/providers/${PROVIDER_B.id}/context-size`;
+  const json = (body: unknown, status = 200) => fakeResponse({ ok: status < 400, status, json: () => Promise.resolve(body) });
+  const gives = (contextTokens: number | null, certain = true) => () => Promise.resolve(json({ contextTokens, certain }));
+
+  function setup(o: { provider?: AdminAiProviderDto; model?: Partial<AdminAiModelDto>; lookup?: () => Promise<Response> } = {}) {
+    const provider = o.provider ?? PROVIDER_B;
+    const model = { ...MODEL_B1, providerId: provider.id, ...o.model };
+    const writes: { method: string; url: string; body: unknown }[] = [];
+    const get = defaultGetHandlers({ providers: [provider], models: [model], actions: [] });
+    renderSection(
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (method === "GET") return Promise.resolve(get(url, method)!);
+        writes.push({ method, url, body: JSON.parse(String(init!.body)) });
+        if (url === LOOKUP_URL) return o.lookup!();
+        return Promise.resolve(json(model, method === "POST" ? 201 : 200));
+      }),
+    );
+    return { model, writes };
+  }
+
+  async function openDialog(name: "Add model" | "Edit model") {
+    await screen.findByRole("table", { name: /^Models/ });
+    fireEvent.click(name === "Add model" ? screen.getByRole("button", { name }) : screen.getAllByRole("button", { name: "Edit" })[1]!);
+    return within(await screen.findByRole("dialog", { name }));
+  }
+
+  type Dialog = Awaited<ReturnType<typeof openDialog>>;
+  const size = (dialog: Dialog) => dialog.getByRole("textbox", { name: "Context size (tokens, optional)" });
+  const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+  const getButton = (dialog: Dialog) => dialog.getByRole("button", { name: "Get from server" });
+  const fillNewModel = (dialog: Dialog) => {
+    type(dialog.getByRole("textbox", { name: "Model ID" }), "qwen3:8b");
+    type(dialog.getByRole("textbox", { name: "Display name" }), "Qwen");
+  };
+
+  it.each([
+    { typed: "", sent: null },
+    { typed: "65,536", sent: 65_536 },
+  ])("adding with \"$typed\" sends contextTokens $sent", async ({ typed, sent }) => {
+    const { writes } = setup();
+    const dialog = await openDialog("Add model");
+    fillNewModel(dialog);
+    type(size(dialog), typed);
+    fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ modelId: "qwen3:8b", contextTokens: sent });
+  });
+
+  it("editing shows the stored size, and clearing it sends null", async () => {
+    const { writes } = setup({ model: { contextTokens: 65_536 } });
+    const dialog = await openDialog("Edit model");
+    expect(size(dialog)).toHaveValue("65536");
+    type(size(dialog), "");
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ contextTokens: null });
+  });
+
+  it.each(["16383", "10000001", "64k", "0"])("\"%s\" isn't saved, and the field says what it takes", async (typed) => {
+    const { writes } = setup();
+    const dialog = await openDialog("Edit model");
+    type(size(dialog), typed);
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent("Enter a whole number from 16,384 to 10,000,000, or leave it empty.");
+    expect(size(dialog)).toHaveAttribute("aria-invalid", "true");
+    expect(size(dialog)).toHaveAccessibleDescription(/Enter a whole number from 16,384/);
+    expect(writes).toHaveLength(0);
+    type(size(dialog), "16384");
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { certain: true, note: "Filled in from the server. Save to apply it." },
+    { certain: false, note: "This is the most the model itself supports; the server may be running it with less. Check it, then save." },
+  ])("a fetched size (certain: $certain) fills the field and is stored only on save", async ({ certain, note }) => {
+    const { writes } = setup({ lookup: gives(131_072, certain) });
+    const dialog = await openDialog("Edit model");
+    fireEvent.click(getButton(dialog));
+    await waitFor(() => expect(size(dialog)).toHaveValue("131072"));
+    expect(dialog.getByRole("status")).toHaveTextContent(note);
+    expect(writes).toEqual([{ method: "POST", url: LOOKUP_URL, body: { modelId: MODEL_B1.modelId } }]);
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]!.body).toMatchObject({ contextTokens: 131_072 });
+  });
+
+  it("works before the model is saved", async () => {
+    const { writes } = setup({ lookup: gives(65_536) });
+    const dialog = await openDialog("Add model");
+    expect(getButton(dialog)).toBeDisabled();
+    fillNewModel(dialog);
+    fireEvent.click(getButton(dialog));
+    await waitFor(() => expect(size(dialog)).toHaveValue("65536"));
+    expect(writes).toEqual([{ method: "POST", url: LOOKUP_URL, body: { modelId: "qwen3:8b" } }]);
+  });
+
+  it.each([
+    { found: null, note: "The server didn't give a size. Enter one, or leave it empty." },
+    { found: 8192, note: "The server currently allows only 8,192, and AI chat needs at least 16,384. Raise it on the server first." },
+    { found: 8192, certain: false, note: "The model itself supports only 8,192, and AI chat needs at least 16,384. Use a model with a larger context." },
+  ])("an answer of $found (certain: $certain) leaves the field as it was and says why", async ({ found, certain, note }) => {
+    setup({ model: { contextTokens: 65_536 }, lookup: gives(found, certain) });
+    const dialog = await openDialog("Edit model");
+    fireEvent.click(getButton(dialog));
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent(note));
+    expect(size(dialog)).toHaveValue("65536");
+  });
+
+  it("a failed lookup mentions the API key", async () => {
+    setup({ lookup: () => Promise.resolve(json({ error: { code: "upstream_error", message: "no" } }, 502)) });
+    const dialog = await openDialog("Edit model");
+    fireEvent.click(getButton(dialog));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("If it answered 401 or 403, check the API key.");
+    expect(size(dialog)).toHaveValue("");
+  });
+
+  it.each(["closing the dialog", "typing a size", "changing the model ID"])("an answer arriving after %s is dropped", async (event) => {
+    let answer!: (response: Response) => void;
+    setup({ lookup: () => new Promise((resolve) => (answer = resolve)) });
+    let dialog = await openDialog("Add model");
+    fillNewModel(dialog);
+    fireEvent.click(getButton(dialog));
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Getting…" })).toBeDisabled());
+
+    let expected = "";
+    if (event === "closing the dialog") {
+      fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    } else if (event === "typing a size") {
+      expected = "20000";
+      type(size(dialog), expected);
+    } else {
+      type(dialog.getByRole("textbox", { name: "Model ID" }), "other");
+    }
+    await act(async () => answer(json({ contextTokens: 65_536, certain: true })));
+    if (event === "closing the dialog") dialog = await openDialog("Add model");
+    expect(size(dialog)).toHaveValue(expected);
+    expect(dialog.getByRole("status")).toBeEmptyDOMElement();
+    expect(getButton(dialog)).toBeInTheDocument();
+  });
+
+  it("changing the model ID asks to check a stored size", async () => {
+    setup({ model: { contextTokens: 65_536 } });
+    const dialog = await openDialog("Edit model");
+    expect(dialog.getByRole("status")).toBeEmptyDOMElement();
+    type(dialog.getByRole("textbox", { name: "Model ID" }), "other");
+    expect(dialog.getByRole("status")).toHaveTextContent("The model ID changed. Check that this size still fits.");
+    expect(size(dialog)).toHaveValue("65536");
+    type(size(dialog), "32768");
+    expect(dialog.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("a stored size still asks to be checked when the server gives none for the changed model ID", async () => {
+    setup({ model: { contextTokens: 65_536 }, lookup: gives(null) });
+    const dialog = await openDialog("Edit model");
+    type(dialog.getByRole("textbox", { name: "Model ID" }), "other");
+    fireEvent.click(getButton(dialog));
+    await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("The server didn't give a size. Enter one, or leave it empty. The model ID changed. Check that this size still fits."));
+    expect(size(dialog)).toHaveValue("65536");
+  });
+
+  describe.each(["Add model", "Edit model"] as const)("%s", (name) => {
+    const stored = { contextTokens: 32_768 };
+    const modelIdField = (dialog: Dialog) => dialog.getByRole("textbox", { name: "Model ID" });
+
+    async function fetched(lookup: () => Promise<Response>) {
+      const { writes } = setup({ model: stored, lookup });
+      const dialog = await openDialog(name);
+      fillNewModel(dialog);
+      fireEvent.click(getButton(dialog));
+      await waitFor(() => expect(size(dialog)).toHaveValue("65536"));
+      return { dialog, writes };
+    }
+
+    it("a fetched size is cleared when the model ID changes", async () => {
+      const { dialog, writes } = await fetched(gives(65_536));
+      type(modelIdField(dialog), "other");
+      expect(size(dialog)).toHaveValue("");
+      expect(dialog.getByRole("status")).toBeEmptyDOMElement();
+      fireEvent.click(dialog.getByRole("button", { name: name === "Add model" ? "Create" : "Save" }));
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]!.body).toMatchObject({ modelId: "other", contextTokens: null });
+    });
+
+    it.each([null, 8192])("a fetched size is cleared when the server now gives %s", async (now) => {
+      let asked = 0;
+      const { dialog } = await fetched(() => gives(asked++ === 0 ? 65_536 : now)());
+      fireEvent.click(getButton(dialog));
+      await waitFor(() => expect(size(dialog)).toHaveValue(""));
+      expect(dialog.getByRole("status")).toHaveTextContent(now === null ? "The server didn't give a size." : "The server currently allows only 8,192");
+    });
+
+    it("a size typed over a fetched one stays through both", async () => {
+      let asked = 0;
+      const { dialog } = await fetched(() => gives(asked++ === 0 ? 65_536 : null)());
+      type(size(dialog), "20000");
+      type(modelIdField(dialog), "other");
+      expect(size(dialog)).toHaveValue("20000");
+      expect(dialog.getByRole("status")).toHaveTextContent("The model ID changed. Check that this size still fits.");
+      fireEvent.click(getButton(dialog));
+      await waitFor(() => expect(dialog.getByRole("status")).toHaveTextContent("The server didn't give a size."));
+      expect(size(dialog)).toHaveValue("20000");
+    });
+  });
+
+  it("an Anthropic model has no such field and its stored value is left alone", async () => {
+    const { writes } = setup({ provider: PROVIDER_A });
+    const dialog = await openDialog("Edit model");
+    expect(dialog.queryByRole("textbox", { name: /Context size/ })).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).not.toHaveProperty("contextTokens");
   });
 });

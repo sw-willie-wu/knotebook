@@ -11,6 +11,7 @@ import type { Db } from "../src/db/index.js";
 import { hashPassword } from "../src/auth/password.js";
 import { decryptApiKey, encryptApiKey } from "../src/ai/crypto.js";
 import { createAiRuntime } from "../src/ai/runtime.js";
+import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
 
 const VALID_PASSWORD = "correct-horse-battery";
 
@@ -59,6 +60,7 @@ async function insertModel(db: Db, providerId: string, overrides: Partial<typeof
       purpose: "chat",
       isDefault: overrides.isDefault ?? false,
       enabled: overrides.enabled ?? true,
+      contextTokens: overrides.contextTokens,
     })
     .returning();
   return row;
@@ -92,6 +94,7 @@ describe("requireAdmin guard: every admin AI endpoint is 403 for non-admin, 401 
     { name: "PATCH providers/:id", method: "PATCH", url: id => `/api/admin/ai/providers/${id}` },
     { name: "DELETE providers/:id", method: "DELETE", url: id => `/api/admin/ai/providers/${id}` },
     { name: "POST providers/:id/test", method: "POST", url: id => `/api/admin/ai/providers/${id}/test` },
+    { name: "POST providers/:id/context-size", method: "POST", url: id => `/api/admin/ai/providers/${id}/context-size` },
     { name: "GET models", method: "GET", url: () => "/api/admin/ai/models" },
     { name: "POST models", method: "POST", url: () => "/api/admin/ai/models" },
     { name: "PATCH models/:id", method: "PATCH", url: id => `/api/admin/ai/models/${id}` },
@@ -879,6 +882,55 @@ describe("models CRUD", () => {
   });
 });
 
+describe("a model's context size", () => {
+  async function adminWithProvider(email: string) {
+    const { app, db } = await buildTestApp();
+    const admin = await insertUser(db, { isAdmin: true, email });
+    const cookies = { [SESSION_COOKIE]: await cookieFor(admin.id) };
+    return { app, db, cookies, provider: await insertProvider(db) };
+  }
+
+  it("is null unless given, kept by a PATCH that leaves it out, and cleared by null", async () => {
+    const { app, cookies, provider } = await adminWithProvider("alice-ctx@example.com");
+    const create = async (modelId: string, extra: object) =>
+      (await app.inject({ method: "POST", url: "/api/admin/ai/models", cookies, payload: { providerId: provider.id, modelId, displayName: modelId, ...extra } })).json();
+    expect(await create("none", {})).toMatchObject({ contextTokens: null });
+    expect(await create("null", { contextTokens: null })).toMatchObject({ contextTokens: null });
+    const model = await create("given", { contextTokens: 16_384 });
+    expect(model).toMatchObject({ contextTokens: 16_384 });
+
+    const patch = async (payload: object) => (await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${model.id}`, cookies, payload })).json();
+    expect(await patch({ displayName: "Renamed" })).toMatchObject({ contextTokens: 16_384 });
+    expect(await patch({ contextTokens: 10_000_000 })).toMatchObject({ contextTokens: 10_000_000 });
+    const listed = (await app.inject({ method: "GET", url: "/api/admin/ai/models", cookies })).json();
+    expect(listed.models.find((m: { id: string }) => m.id === model.id)).toMatchObject({ contextTokens: 10_000_000 });
+    expect(await patch({ contextTokens: null })).toMatchObject({ contextTokens: null });
+  });
+
+  it("changing it keeps the capability check result current", async () => {
+    const { app, db, cookies, provider } = await adminWithProvider("carol-ctx@example.com");
+    const model = await insertModel(db, provider.id);
+    await db.update(aiModels).set({ toolCheck: "supported", toolCheckAt: new Date(), toolCheckFingerprint: toolCheckFingerprint(provider, model) });
+    for (const contextTokens of [32_768, null]) {
+      const res = await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${model.id}`, cookies, payload: { contextTokens } });
+      expect(res.json()).toMatchObject({ contextTokens, toolCheck: { result: "supported", stale: false } });
+    }
+  });
+
+  it.each([16_383, 10_000_001, 20_000.5, "32768", 0])("refuses %j on create and on change", async contextTokens => {
+    const { app, db, cookies, provider } = await adminWithProvider("bob-ctx@example.com");
+    const model = await insertModel(db, provider.id, { contextTokens: 32_768 });
+    for (const res of [
+      await app.inject({ method: "POST", url: "/api/admin/ai/models", cookies, payload: { providerId: provider.id, modelId: "other", displayName: "Other", contextTokens } }),
+      await app.inject({ method: "PATCH", url: `/api/admin/ai/models/${model.id}`, cookies, payload: { contextTokens } }),
+    ]) {
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: { code: "invalid_body" } });
+    }
+    expect((await db.select().from(aiModels))).toMatchObject([{ contextTokens: 32_768 }]);
+  });
+});
+
 describe("actions CRUD", () => {
   it("GET list: builtin flag correct (builtin actions true, custom false)", async () => {
     const { app, db } = await buildTestApp();
@@ -1103,5 +1155,111 @@ describe("actions CRUD", () => {
     expect(rewrite.statusCode).toBe(200);
     const del = await app.inject({ method: "DELETE", url: `/api/admin/ai/actions/${INSTRUCT_ACTION_ID}`, cookies: { [SESSION_COOKIE]: cookie } });
     expect(del.json()).toMatchObject({ error: { code: "builtin_action" } });
+  });
+});
+
+describe("POST /api/admin/ai/providers/:id/context-size", () => {
+  async function ask(
+    provider: Partial<typeof aiProviders.$inferInsert>,
+    payload: object = { modelId: "team/model:120b" },
+    runtime = createAiRuntime(),
+  ) {
+    const { app, db } = await buildTestApp({ ai: runtime });
+    const admin = await insertUser(db, { isAdmin: true });
+    const row = await insertProvider(db, provider);
+    const res = await app.inject({
+      method: "POST",
+      url: `/api/admin/ai/providers/${row.id}/context-size`,
+      cookies: { [SESSION_COOKIE]: await cookieFor(admin.id) },
+      payload,
+    });
+    return { res, db, row, runtime };
+  }
+
+  it("sends the stored key to the base URL's host, answers the number and writes nothing", async () => {
+    const seen: Array<{ url: string; authorization: string | undefined }> = [];
+    const upstream = await startFakeUpstream((req, res) => {
+      seen.push({ url: req.url!, authorization: req.headers.authorization });
+      res.end(JSON.stringify({ models: [{ name: "team/model:120b", context_length: 65_536 }] }));
+    });
+    const id = randomUUID();
+    const { res, db, row } = await ask({ id, baseUrl: `${upstream.baseUrl}/v1`, apiKeyEncrypted: encryptApiKey(testConfig.appSecret, "sk-alice", id) });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ contextTokens: 65_536, certain: true });
+    expect(seen.sort((a, b) => a.url.localeCompare(b.url))).toEqual(["/api/ps", "/api/show", "/v1/models"].map(url => ({ url, authorization: "Bearer sk-alice" })));
+    expect(await db.select().from(aiModels)).toEqual([]);
+    expect(await db.select().from(aiProviders)).toEqual([row]);
+  });
+
+  it("a server that answers but says nothing about the size -> 200 null", async () => {
+    const upstream = await startFakeUpstream((_req, res) => void res.writeHead(404).end());
+    const { res } = await ask({ baseUrl: `${upstream.baseUrl}/v1` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ contextTokens: null, certain: false });
+    expect(upstream.calls).toBe(3);
+  });
+
+  it.each([401, 403])("the model list answers %i -> 502 that names the key, even when the other sources are 404", async status => {
+    const upstream = await startFakeUpstream((req, res) => void res.writeHead(req.url === "/v1/models" ? status : 404).end());
+    const { res } = await ask({ baseUrl: `${upstream.baseUrl}/v1` });
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: { code: "upstream_error", message: "The AI provider rejected the API key." } });
+  });
+
+  it("only the server's own API is refused -> 200 null, because the key works for the model list", async () => {
+    const upstream = await startFakeUpstream((req, res) => void (req.url === "/v1/models" ? res.end('{"data":[]}') : res.writeHead(403).end()));
+    const { res } = await ask({ baseUrl: `${upstream.baseUrl}/v1` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ contextTokens: null, certain: false });
+  });
+
+  it("a size found elsewhere is answered even when the model list refuses the key", async () => {
+    const upstream = await startFakeUpstream((req, res) =>
+      void (req.url === "/api/show" ? res.end('{"model_info":{"m.context_length":131072}}') : res.writeHead(401).end()));
+    const { res } = await ask({ baseUrl: `${upstream.baseUrl}/v1` });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ contextTokens: 131_072, certain: false });
+  });
+
+  it("a server that can't be reached -> 502 upstream_error", async () => {
+    const upstream = await startFakeUpstream(req => void req.socket.destroy());
+    const { res } = await ask({ baseUrl: `${upstream.baseUrl}/v1` });
+    expect(res.statusCode).toBe(502);
+    expect(res.json()).toMatchObject({ error: { code: "upstream_error" } });
+  });
+
+  it("an anthropic provider -> 400, and nothing is asked", async () => {
+    const upstream = await startFakeUpstream((_req, res) => void res.end("{}"));
+    const { res } = await ask({ type: "anthropic", baseUrl: upstream.baseUrl });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: { code: "invalid_body" } });
+    expect(upstream.calls).toBe(0);
+  });
+
+  it("a key that can't be decrypted -> 503, the provider is marked degraded, and nothing is asked", async () => {
+    const upstream = await startFakeUpstream((_req, res) => void res.end("{}"));
+    const { res, row, runtime } = await ask({ baseUrl: upstream.baseUrl, apiKeyEncrypted: encryptApiKey("another-secret".repeat(4), "sk-alice", randomUUID()) });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ error: { code: "provider_unavailable" } });
+    expect(runtime.degraded.has(row.id)).toBe(true);
+    expect(upstream.calls).toBe(0);
+  });
+
+  it.each([{}, { modelId: "" }, { modelId: 1 }])("body %j -> 400 invalid_body", async payload => {
+    const { res } = await ask({}, payload);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: { code: "invalid_body" } });
+  });
+
+  it("nonexistent provider -> 404 not_found", async () => {
+    const { app, db } = await buildTestApp();
+    const admin = await insertUser(db, { isAdmin: true });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/admin/ai/providers/00000000-0000-0000-0000-000000000000/context-size",
+      cookies: { [SESSION_COOKIE]: await cookieFor(admin.id) },
+      payload: { modelId: "m" },
+    });
+    expect(res.statusCode).toBe(404);
   });
 });

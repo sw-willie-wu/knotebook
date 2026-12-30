@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { runChatLoop, type ChatLoopLimits, type ChatToolBudget, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
+import { runChatLoop, type ChatToolBudget, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import {
   BOTH_SECTION_FORMS_MESSAGE,
   BOTH_PART_FORMS_MESSAGE,
@@ -15,6 +15,7 @@ import {
 import { refusalContent } from "../../src/ai/chat/strings.js";
 import { chatToolSchemas, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_FILE_PARTS, NOT_SENT_SPLIT, sectionsResult, TRUNCATED_BUDGET, type SectionEntry, type SectionsResultPart } from "../../src/ai/chat/tools.js";
 import { toolError, toolResult } from "../../src/mcp/tool-result.js";
+import { loopInput, type LoopLimits } from "./chat-loop-input.js";
 import { callReply, recordedStrings, startFakeUpstream, textReply, writeSse } from "./chat-upstream-fake.js";
 
 const rec = recordedStrings();
@@ -327,7 +328,7 @@ describe("no read after a stop", () => {
     expect(read).toHaveBeenCalledTimes(4);
   });
 
-  const LIMITS: ChatLoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 40_000, responseBytes: 4_194_304 };
+  const LIMITS: LoopLimits = { maxSteps: 4, timeoutMs: 10_000, idleMs: 5_000, stepTextChars: 1_000, maxToolCalls: 24, toolResultChars: 40_000, responseBytes: 4_194_304 };
   const TOOLS = [{ name: "read_note_section", description: "d", parameters: { type: "object", properties: {} } }];
 
   it.each([
@@ -348,7 +349,7 @@ describe("no read after a stop", () => {
       },
     };
     const up = await startFakeUpstream((_b, res, n) => writeSse(res, n === 1 ? callReply("read_note_section", { note_id: "n1", section_ids: four }) : textReply("late")));
-    const result = await runChatLoop({
+    const result = await runChatLoop(loopInput({
       upstream: { baseUrl: up.baseUrl, model: "m", hasStoredKey: false },
       system: "sys",
       history: [],
@@ -360,7 +361,7 @@ describe("no read after a stop", () => {
       signal: client.signal,
       chargeStep: () => true,
       emit: () => undefined,
-    });
+    }));
     expect(result).toMatchObject({ status: "stopped", code, answer: "" });
     expect(result.internalError).toBeUndefined();
     expect(read).toHaveBeenCalledTimes(1);

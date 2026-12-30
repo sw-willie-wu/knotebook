@@ -1,7 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ChatFailedReason } from "@knotebook/shared";
 import { truncateText } from "../../mcp/limits.js";
-import type { ChatToolBudget } from "./loop.js";
+import type { ChatToolBudget, ReadCut } from "./loop.js";
 import { refusalContent } from "./strings.js";
 import { filePartsResult, NOT_SENT_BUDGET, NOT_SENT_FILE_PARTS, NOT_SENT_SPLIT, READ_PARTS_MAX, sectionsResult, toSectionEntry, TRUNCATED_BUDGET, type AttachmentStructured, type FilePartEntry, type SectionEntry } from "./tools.js";
 
@@ -14,9 +14,9 @@ export type SectionStructured = { section: { id: string; level: number; chars: n
 /** `error`: the first read's own, when nothing was read because of it. */
 type PartsRefused = { kind: "refused"; content: string; reason: ChatFailedReason; calls: number; error?: CallToolResult };
 /** `read`: the pages whose text was sent, in order. */
-export type ReadSectionsOutcome = { kind: "ok"; content: string; count: number; read: SectionStructured[]; calls: number } | PartsRefused | { kind: "budget_exhausted" };
+export type ReadSectionsOutcome = { kind: "ok"; content: string; count: number; read: SectionStructured[]; calls: number; cut?: ReadCut } | PartsRefused | { kind: "budget_exhausted" };
 /** `read`: the results whose text was sent, in order. */
-export type ReadFilePartsOutcome = { kind: "ok"; content: string; read: AttachmentStructured[]; calls: number } | PartsRefused | { kind: "budget_exhausted" };
+export type ReadFilePartsOutcome = { kind: "ok"; content: string; read: AttachmentStructured[]; calls: number; cut?: ReadCut } | PartsRefused | { kind: "budget_exhausted" };
 
 /** The loop waits for a running tool after a stop rather than ending first, so every read checks; a query already running isn't interrupted. */
 export function throwIfStopped(signal: AbortSignal): void {
@@ -96,7 +96,7 @@ export async function runReadSections(
   );
   if (out.kind === "budget_exhausted") return out;
   return out.kind === "ok"
-    ? { kind: "ok", content: out.content, count: out.read.length, read: out.read, calls: out.calls }
+    ? { kind: "ok", content: out.content, count: out.read.length, read: out.read, calls: out.calls, ...(out.cut === undefined ? {} : { cut: out.cut }) }
     : { kind: "refused", content: out.content, reason: out.reason, calls: out.calls };
 }
 
@@ -130,7 +130,7 @@ async function runReadParts<S, P extends { truncated: boolean }>(
   budget: ChatToolBudget,
   listChars: number,
   signal: AbortSignal,
-): Promise<{ kind: "ok"; content: string; read: S[]; calls: number } | PartsRefused | { kind: "budget_exhausted" }> {
+): Promise<{ kind: "ok"; content: string; read: S[]; calls: number; cut?: ReadCut } | PartsRefused | { kind: "budget_exhausted" }> {
   const sent: (P | NotFoundPart)[] = [];
   const results: S[] = [];
   let called = 0;
@@ -185,11 +185,12 @@ async function runReadParts<S, P extends { truncated: boolean }>(
   const budgetMore = lastPageCut ? [NOT_SENT_BUDGET, TRUNCATED_BUDGET].join(" ") : NOT_SENT_BUDGET;
   const more = notSent.length > 0 ? (cause === "budget" ? budgetMore : splitMessage) : lastPageCut ? TRUNCATED_BUDGET : undefined;
   const content = build({ parts: sent, read: results, notSent, more, code });
+  const cut: ReadCut | undefined = lastPageCut || (notSent.length > 0 && cause === "budget") ? (called === budget.calls ? "calls" : "room") : undefined;
   const outcome = refusal
     ? { kind: "refused" as const, ...refusal }
     : results.length === 0
       ? { kind: "refused" as const, content, reason: code === undefined ? ("section_not_found" as const) : failedReasonFor(code) }
-      : { kind: "ok" as const, content, read: results };
+      : { kind: "ok" as const, content, read: results, ...(cut === undefined ? {} : { cut }) };
   return {
     ...outcome,
     calls: called,

@@ -465,7 +465,7 @@
         },
         "rateAiChat": {
           "label": "AI chat",
-          "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer. It can't be lower than the steps per question."
+          "description": "Model steps one person can use. More lets one person ask more questions in a row; the cost and load fall on the site's model service, and reads stay within the read and search limits. Less makes people wait sooner, and a question that runs out partway stops without an answer. It can't be lower than the steps per question. Condensing earlier messages takes 1 to 3 more, so leave room above that."
         },
         "rateAiChatAutoNotes": {
           "label": "Notes chat creates on its own",
@@ -529,11 +529,11 @@
         },
         "aiChatMaxSteps": {
           "label": "Steps per question",
-          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 30,000 at 100). Fewer steps mean the model answers from less reading. The total read stays within the characters read per question. When raising this, also raise the reads per question (at the default 24, a model that reads one item per step stops reading after 24 steps) and the time per question. It can't be higher than the AI chat rate limit."
+          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 30,000 at 100). Fewer steps mean the model answers from less reading. The total read stays within what one question can read. When raising this, also raise the reads per question (at the default 24, a model that reads one item per step stops reading after 24 steps) and the time per question. It can't be higher than the AI chat rate limit."
         },
         "aiChatTimeoutMs": {
           "label": "Time per question",
-          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer suits slow models and long answers, but the question holds its connection, the model service and one of the person's places for answering for longer; shorter leaves questions that read a lot without an answer."
+          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer suits slow models and long answers, but the question holds its connection, the model service and one of the person's places for answering for longer; shorter leaves questions that read a lot without an answer. Condensing the earlier conversation isn't counted: it can add as long again, or two minutes where this is shorter."
         },
         "aiChatIdleMs": {
           "label": "Idle limit per step",
@@ -541,7 +541,7 @@
         },
         "aiChatQuestionChars": {
           "label": "Question length",
-          "description": "The most characters in one question. Longer lets people paste more text into a question, but more is sent to the model and less earlier conversation fits."
+          "description": "The most characters in one question. Longer lets people paste more text into a question, but more is sent to the model, and a long question gets earlier messages condensed sooner."
         },
         "aiChatStepTextChars": {
           "label": "Text per step",
@@ -553,7 +553,7 @@
         },
         "aiChatHistoryChars": {
           "label": "History sent with a question",
-          "description": "How many characters of earlier questions and answers in the conversation go with each new question. More keeps more context, but every step sends all of it again, which takes longer and costs more; less makes the model forget sooner. The model's context must hold them: 12,000 characters are about 10,500 tokens in Chinese and 3,600 in English, 200,000 are about 175,000 and 60,000, and 1,000,000 are about 875,000 and 300,000."
+          "description": "How many characters of earlier questions and answers the model can get. Only for models with no context size set. It is added to \"Characters read per question\", and earlier messages and what is read share the total; when that is nearly full, older messages are condensed into a summary. More keeps more of the conversation, but every step sends it all again, which takes longer and costs more; less condenses sooner. The model's context must hold both limits together: 10,000 characters are about 8,750 tokens in Chinese and 3,000 in English."
         },
         "aiChatAnsweringPerUser": {
           "label": "Conversations answering at once per person",
@@ -565,23 +565,23 @@
         },
         "aiChatToolResultChars": {
           "label": "Characters read per question",
-          "description": "Total characters of read results sent to the model in one question, including the conversation's reference list. More reads more notes but is slower and costs more, because every step sends what was read so far again; less makes the model answer from fewer notes. One read brings at most 4,000 characters of note text, so also raise the reads per question: the default 24 bring about 96,000, the most, 120, about 480,000. The model's context must hold them: the default 40,000 characters are about 35,000 tokens for Chinese notes and 12,000 for English, 200,000 are about 175,000 and 60,000, and 1,000,000 are about 875,000 and 300,000."
+          "description": "Total characters of read results in one question, including the conversation's reference list. Only for models with no context size set. It is added to \"History sent with a question\", and the two share the total. More reads more notes but is slower and costs more, because every step sends what was read so far again; less makes the model answer from fewer notes. One read brings at most 4,000 characters, so also raise the reads per question: the default 24 bring about 96,000. The model's context must hold both limits together: 10,000 characters are about 8,750 tokens in Chinese and 3,000 in English. With any model, this is also the most that the original text and the current suggestion can have together when a change is generated again."
         },
         "aiChatListChars": {
           "label": "Characters per list",
-          "description": "The most characters of one search, note list, outline, reference list or multi-section read; the model is told how to read the rest. More lists more at once but uses up the characters read per question faster, and any amount above the characters read per question has no effect."
+          "description": "The most characters of one search, note list, outline, reference list or multi-section read; the model is told how to read the rest. More lists more at once but uses up the room for reading faster, and one result never gets more than the question has left."
         },
         "aiChatReferencesListChars": {
           "label": "Characters of the reference list",
-          "description": "The most characters of the reference list the model gets at the start of each question (about 47 notes by default). More lists more but takes more of the characters read per question before any reading starts, and any amount above the characters read per question minus 8,000 has no effect; less lists fewer, and the model is told how many were left out."
+          "description": "The most characters of the reference list the model gets at the start of each question (about 47 notes by default). More lists more but takes more of the room for reading before any reading starts; less lists fewer, and the model is told how many were left out. With no context size set, any amount above the characters read per question minus 8,000 has no effect; with one, the context can cap it too."
         },
         "aiChatSearchLimit": {
           "label": "Notes per search",
-          "description": "The most notes one search returns to the model. More can be cut to fit, and each search uses more of the characters read per question; fewer can leave out the note a question needs, because a search has no next page."
+          "description": "The most notes one search returns to the model. More can be cut to fit, and each search uses more of the room for reading; fewer can leave out the note a question needs, because a search has no next page."
         },
         "aiChatListNotesLimit": {
           "label": "Notes per list",
-          "description": "The most notes one note list returns; the model can ask for the next ones. More has an effect only while the notes fit in the characters per list (about 14 to 31 notes in 8,000), so raise that too, and a longer list uses more of the characters read per question at once. Lower needs more calls to go through many notes, and each call uses one of the reads per question."
+          "description": "The most notes one note list returns; the model can ask for the next ones. More has an effect only while the notes fit in the characters per list (about 14 to 31 notes in 8,000), so raise that too, and a longer list uses more of the room for reading at once. Lower needs more calls to go through many notes, and each call uses one of the reads per question."
         },
         "aiChatConversationsPerUser": {
           "label": "Conversations per person",
@@ -1191,6 +1191,18 @@
       "deleteModelTitle": "Delete this model?",
       "deleteModelDescription": "This will remove \"{{name}}\".",
       "modelEmpty": "No models yet.",
+      "contextSizeLabel": "Context size (tokens, optional)",
+      "contextSizeHint": "With a size set, AI chat shows usage in tokens, and one question can use close to that much. A smaller number saves time and money. Leave it empty to keep the character limits.",
+      "contextSizeGet": "Get from server",
+      "contextSizeGetting": "Getting…",
+      "contextSizeFilled": "Filled in from the server. Save to apply it.",
+      "contextSizeUncertain": "This is the most the model itself supports; the server may be running it with less. Check it, then save.",
+      "contextSizeUnknown": "The server didn't give a size. Enter one, or leave it empty.",
+      "contextSizeTooSmall": "The server currently allows only {{n}}, and AI chat needs at least {{min}}. Raise it on the server first.",
+      "contextSizeModelTooSmall": "The model itself supports only {{n}}, and AI chat needs at least {{min}}. Use a model with a larger context.",
+      "contextSizeFailed": "Couldn't get it: the model service returned an error or couldn't be reached. If it answered 401 or 403, check the API key.",
+      "contextSizeInvalid": "Enter a whole number from {{min}} to {{max}}, or leave it empty.",
+      "contextSizeModelChanged": "The model ID changed. Check that this size still fits.",
       "toolCheckLabel": "Check chat support: {{name}}",
       "toolChecking": "Checking chat support…",
       "toolCheckSupported": "Chat: supported",

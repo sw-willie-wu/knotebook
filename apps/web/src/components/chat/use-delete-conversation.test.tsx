@@ -101,7 +101,7 @@ describe("openConversationId", () => {
 describe("chatErrorText", () => {
   it("uses the code's sentence, and the general one for a code without a string or for anything that isn't an ApiFail", () => {
     const t = i18n.t.bind(i18n) as (key: string, options?: Record<string, unknown>) => string;
-    expect(chatErrorText(t, new ApiFail(409, "chat_busy", "x"))).toBe("This conversation is still being answered. Wait for it to finish, or stop it first.");
+    expect(chatErrorText(t, new ApiFail(409, "chat_busy", "x"))).toBe("This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped.");
     expect(chatErrorText(t, new ApiFail(500, "no_such_code", "x"))).toBe("An unexpected error occurred.");
     expect(chatErrorText(t, new TypeError("Failed to fetch"))).toBe("An unexpected error occurred.");
   });
@@ -186,7 +186,7 @@ describe("useDeleteConversation", () => {
       result = await hook.deleteConversation(C1);
     });
     expect(result).toBe(false);
-    expect(await screen.findByText("This conversation is still being answered. Wait for it to finish, or stop it first.")).toBeInTheDocument();
+    expect(await screen.findByText("This conversation is still being answered or condensed. Wait for it to finish; an answer can also be stopped.")).toBeInTheDocument();
     expect(queryClient.getQueryData(chatKeys.conversation(USER, C1))).toBeDefined();
     expect(store.getSnapshot().drafts[C1]).toBe("half a question");
     expect(location()).toBe(`/chat/${C1}`);

@@ -127,7 +127,7 @@ function regenerateRoute(app: FastifyInstance, domain: RegenerateDeps, deps: AiE
       const q = chatQuestionLimits(deps.siteLimits);
       let prepared: Awaited<ReturnType<typeof prepareRegeneration>>;
       try {
-        prepared = await prepareRegeneration(domain, { userId, id, maxChars: q.loop.toolResultChars, consume: () => deps.limiters.aiChat.consume(userId) });
+        prepared = await prepareRegeneration(domain, { userId, id, maxChars: q.toolResultChars, consume: () => deps.limiters.aiChat.consume(userId) });
       } catch (err) {
         if (err instanceof RegenerateError) return refuse(reply, err.status, err.code, err.message);
         if (err instanceof ParserBusyError) return sendError(reply, 503, "server_busy", "The server is busy. Try again in a moment.");
