@@ -73,6 +73,8 @@ export interface FoundFileRow extends FoundRow {
   note_slug: string | null;
   note_owner_handle: string | null;
   note_group_id: string | null;
+  /** The note that references a library file, for its members too. */
+  citing_note_id: string | null;
   member: boolean;
   space_group_id: string | null;
   space_group_name: string | null;
@@ -192,7 +194,7 @@ function documents(db: DbOrTx, kind: SearchGroupKind, scope: SearchScope, q: Sea
       order by i."id", v."updated_at" desc, v."id" desc
     ), d as materialized (
       select i."id", ${shownName(sql`i."file_name"`)} as name, i."created_at" as at, c.note_id, i."file_name", i."mime", i."group_id",
-             (i."owner_id" is not distinct from ${userId}::uuid or i."group_id" in (select "group_id" from my_groups)) as member
+             (i."owner_id" is not distinct from ${userId}::uuid or coalesce(i."group_id" in (select "group_id" from my_groups), false)) as member
       from (select "id" from (select "id" from cited${own}) every_file group by "id") f
       inner join ${spaceItems} i on i."id" = f."id"
       left join cited c on c."id" = i."id"
@@ -285,13 +287,13 @@ function detailsOf(kind: SearchGroupKind): { cols: SQL; join: SQL } {
   if (kind === "note") return { cols: NOTE_COLUMNS, join: sql`inner join "visible" v on v."id" = p."id"` };
   if (kind === "attachment") {
     return {
-      cols: sql`d."file_name", d."mime", ${FILE_NOTE_COLUMNS}, false as member, null::uuid as space_group_id, null::text as space_group_name`,
+      cols: sql`d."file_name", d."mime", ${FILE_NOTE_COLUMNS}, null::uuid as citing_note_id, false as member, null::uuid as space_group_id, null::text as space_group_name`,
       join: sql`inner join d on d."id" = p."id" inner join "visible" v on v."id" = d.note_id`,
     };
   }
   // Neither the library's name nor the note is given to someone who has no use for it.
   return {
-    cols: sql`d."file_name", d."mime", ${FILE_NOTE_COLUMNS}, d.member, g."id" as space_group_id, g."name" as space_group_name`,
+    cols: sql`d."file_name", d."mime", ${FILE_NOTE_COLUMNS}, d.note_id as citing_note_id, d.member, g."id" as space_group_id, g."name" as space_group_name`,
     join: sql`inner join d on d."id" = p."id" left join "visible" v on v."id" = d.note_id and not d.member left join ${groups} g on g."id" = d."group_id" and d.member`,
   };
 }
@@ -335,10 +337,19 @@ export function buildFoundQuery(db: DbOrTx, input: FoundQueryInput): SQL {
     from p ${join} order by ${ORDER}`;
 }
 
-/** The id and note of one document if the reader may see it. */
+/** `file_name` and `mime` are null for a note; for a library file `note_id` is the note that references it, for its members too. */
+export interface DocumentRow extends Record<string, unknown> {
+  id: string;
+  note_id: string | null;
+  file_name: string | null;
+  mime: string | null;
+}
+
+/** One document if the reader may see it. */
 export function buildDocumentQuery(db: DbOrTx, kind: SearchGroupKind, scope: SearchScope, id: string): SQL {
   const none: SearchQuery = { groups: [], ranking: [], excluded: [], fileTypes: [], excludedFileTypes: [] };
-  return sql`with ${documents(db, kind, scope, none)} select d."id", d.note_id from d where d."id" = ${id}::uuid limit 1`;
+  const file = kind === "note" ? sql`null::text as file_name, null::text as mime` : sql`d."file_name", d."mime"`;
+  return sql`with ${documents(db, kind, scope, none)} select d."id", d.note_id, ${file} from d where d."id" = ${id}::uuid limit 1`;
 }
 
 export interface PlacesQueryInput {

@@ -12,6 +12,9 @@ import type { McpTestHooks } from "./hooks.js";
 import type { GroupTestHook } from "../groups/test-hook.js";
 import type { CollabHooks } from "../collab/hooks.js";
 import type { NoteCreateHooks } from "../notes/create.js";
+import type { SearchGate } from "../notes/search-gate.js";
+import type { SearchGroupsTuning } from "../notes/search-groups-tuning.js";
+import type { SearchGroupsHooks } from "../notes/tx/search-groups.js";
 import type { SearchIndexHooks } from "../notes/tx/search-index.js";
 import type { KnowledgeIndexHooks } from "../knowledge/tx/index-write.js";
 import type { VersionService } from "../collab/versions.js";
@@ -38,6 +41,8 @@ export interface McpToolCtx {
     /** Same instance as `commentsRoutes`, so MCP and REST comments share one count. */
     comment: FixedWindowLimiter;
   };
+  /** `gate` is the one of the REST search, so that all searches together stay within its limit. */
+  search: { gate: SearchGate; tuning: SearchGroupsTuning; hooks?: SearchGroupsHooks };
   log: FastifyBaseLogger;
   userId: string;
   userHandle: string;

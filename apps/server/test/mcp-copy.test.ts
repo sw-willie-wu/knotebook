@@ -332,7 +332,7 @@ describe("#180 copy_note", () => {
     expect(xmlOf((await loadDoc(db, note.id))!)).toContain(MARK);
   });
 
-  it("full-text index: search_notes with a distinctive string from the source body -> the copy matches with matchedOn body", async () => {
+  it("full-text index: search_notes with a distinctive string from the source body -> the copy matches in its body", async () => {
     const { app, db } = await buildTestApp();
     const me = await seedUser(db);
     const src = await seedNote(db, { ownerId: me.id }, { title: "Indexed" });
@@ -340,8 +340,8 @@ describe("#180 copy_note", () => {
     await seedDoc(db, src.id, searchDoc([{ id: "p", text: `body ${word} text` }]));
     const { token } = await seedTokenForUser(db, me.id, RW);
     const note = await copied(app, token, { note_id: src.id });
-    const hits = (await call(app, token, "search_notes", { query: word })).structuredContent!.notes as Array<{ id: string; matchedOn: string }>;
-    expect(hits.find(h => h.id === note.id)?.matchedOn).toBe("body");
+    const hits = (await call(app, token, "search_notes", { query: word })).structuredContent!.notes as Array<{ id: string; places: number }>;
+    expect(hits.find(h => h.id === note.id)?.places).toBe(1);
   });
 
   it("old key groupId (source with attachments) -> first assert zero new notes and no new file on disk, then the SDK validation error (no code, message contains groupId)", async () => {

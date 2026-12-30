@@ -1,239 +1,280 @@
 /**
- * Never use the query as a LIKE/ILIKE pattern (`%`/`_` would be wildcards); the trigram path
- * escapes it with `escapeLike`. No cursor paging: the leading ORDER BY key is rank. Matches
- * are added in note order until the next would exceed `MCP_SEARCH_WIRE_BUDGET` (50 notes × 3
- * matches ≈ 328 000 can exceed the 262 144 sentinel); the first match that would exceed it
- * stops the loop (no skip-and-retry) and sets top-level `matchesTruncated: true`. List and
- * matches come from one REPEATABLE READ READ ONLY transaction. Four variants: by `canRead`
- * (`collab && editing` at registration; without read tools nothing mentions read_note_section/outline),
- * and by whether an extractor is configured (only then are attachment rows searched and
- * read_note_attachment mentioned, since only then is it registered). `matchedOn` is per note
- * (one top-level value means nothing for a mixed list). Uses its own `search` limiter, charged before the query; it
- * doesn't touch `contentRead`.
+ * Four variants, each saying only what is true on its deployment: by `canRead` (`collab && editing` at registration) and
+ * by whether an extractor is configured. Without one, files are found by name only and read_note_attachment isn't registered.
  */
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { parseSearchTerms, SEARCH_TERMS_MAX, SEARCH_TERMS_MODES, type NoteSearchAttachmentDto, type NoteSearchReferenceDto } from "@knotebook/shared";
+import {
+  parseSearchQuery, SEARCH_GROUP_KINDS, SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_QUERY_MAX, SEARCH_TERMS_MAX, SEARCH_TERMS_MODES, searchWordsOf, uploadServedName,
+  type SearchGroupKind, type SearchQuery, type SearchTermsMode,
+} from "@knotebook/shared";
+import { errorLogFields } from "../../lib/redact-db-error.js";
 import { noNul } from "../../notes/schemas.js";
-import { groupMatchesByNote, matchedTermsOf, matchOrigin, searchNotesForUser, snippetWindowOf } from "../../notes/search-query.js";
-import { SEARCH_MATCHES_PER_NOTE, type NoteSearchRow, type NotesWithin, type SearchMatchRow } from "../../notes/search-sql.js";
-import { buildSnippet } from "../../notes/search-snippet.js";
+import { SearchGateError } from "../../notes/search-gate.js";
+import { decodePlacesCursor, encodePlacesCursor, SEARCH_PROBLEMS, searchGroups, searchPlaces, toPlaceDto, wordsFound, type PlaceCut } from "../../notes/search-groups.js";
+import { placeWordsOf, type FoundFileRow, type FoundNoteRow, type PlaceRow } from "../../notes/search-groups-sql.js";
+import type { FoundGroup } from "../../notes/tx/search-groups.js";
 import { noteSummariesForModel, noteSummarySchema, type NoteSummaryForModel } from "../dto.js";
 import { MCP_SEARCH_WIRE_BUDGET, MCP_SNIPPET_MAX, MCP_TEXT_MAX, escapedLength, truncateText } from "../limits.js";
 import { toolError, toolResult } from "../tool-result.js";
 import { countWithinWireBudget, wireCost } from "../wire-budget.js";
 import type { McpToolCtx } from "../context.js";
 
-const DEFAULT_LIMIT = 20;
-const MAX_LIMIT = 50;
-const MAX_QUERY = 200;
-/** `,"matchesTruncated":true` in both copies is about 50 (24 + 26). */
-const MATCHES_TRUNCATED_RESERVE = 64;
-
-// Model-facing: each variant says only what is true on its deployment shape (pinned in test/mcp-search.test.ts).
-const DESC_HEAD =
-  "Find notes among the ones you can see by text in their title or body. Matching is case-insensitive and literal. " +
-  "Separate keywords with spaces (there is no word segmentation, so CJK keywords need spaces too) and put a phrase in double quotes; " +
-  `up to ${SEARCH_TERMS_MAX} keywords. By default a note must contain every keyword, each in its title or body; set \`keywords\` to \`any\` to match any of them. ` +
-  "Notes whose title matches come first — exact titles, then titles that start with your text, then the rest — then notes that match only in the body; " +
-  "with several keywords, notes containing more of them come first. ";
-// The "counts as a body match" clause is what keeps "title or body" above true for file names and attachment text.
-const SCOPE_UNCONFIGURED =
-  "Also matches the names of library files the note references in its own space; such a match counts as a body match. Attachments are not searched. ";
-const SCOPE_CONFIGURED =
-  "Also searches the text extracted from the note's attachments, and the extracted text and names of the library files it references in its own space; " +
-  "such a match counts as a body match. Read a match in an attachment's or a referenced file's text with read_note_attachment. ";
-
-export const SEARCH_TERMS_INVALID_MESSAGE = `Give 1 to ${SEARCH_TERMS_MAX} keywords: separate them with spaces, or put a phrase in double quotes.`;
+type FileKind = Exclude<SearchGroupKind, "note">;
 
 export function searchNotesDescription(canRead: boolean, hasExtractor: boolean): string {
-  const list =
-    "A body match lists up to 3 matches, those containing the most keywords first, then sections in document order, " +
-    `${hasExtractor ? "then attachments, then referenced files' text, " : ""}then referenced file names, each with an excerpt near the first hit; `;
-  const tail = canRead
-    ? "pass a note section's `sectionId` to read_note_section. `matches` can be empty for a body match; read the note's outline then. " +
-      `Saved changes are usually searchable within seconds${hasExtractor ? " (a file's text once extracted)" : ""}, ` +
-      "but right after an upgrade older notes may match by title only for a while."
-    : "`matches` can be empty for a body match.";
-  return DESC_HEAD + (hasExtractor ? SCOPE_CONFIGURED : SCOPE_UNCONFIGURED) + list + tail;
-}
-
-const REFS_SECTION_ID = "`_refs`: a referenced library file's name matched; list_note_references lists them.";
-
-function sectionIdDescription(canRead: boolean, hasExtractor: boolean): string {
-  const noteSection = canRead ? "For a note section, pass this to read_note_section" : "For a note section, the section's id";
-  return `${noteSection}${hasExtractor ? "; with `attachment`, or `reference` that has `kind`, pass it to read_note_attachment as `section_id`" : ""}. ${REFS_SECTION_ID}`;
+  return (
+    "Search the notes and files you can see: notes by title and text; their attachments, and library files that you can read as a member or that a note you can see references from its own space, by file name" +
+    (hasExtractor ? " and extracted text. " : ". The text inside files is not searched. ") +
+    "Case-insensitive and literal. One of the words is enough, unless some have a leading `+`: those must all be there, and the plain ones then only affect the order. " +
+    "`\"exact phrase\"` is one word; `-word` must not be there; `+a OR b` needs either; `intitle:word` must be in the title or file name; `filetype:pdf` finds only such files. " +
+    `A single character beside longer words only affects the order; if all are single characters, all must be there. Put spaces between CJK words. Up to ${SEARCH_TERMS_MAX} words. ` +
+    "Best match first: more of the words, then a match in the title or file name, then more matching places, then the most recent. " +
+    `Each result shows its first 3 places${hasExtractor ? "; for all of a file's, pass its `id` as `file_id`" : ""}. ` +
+    (canRead ? `Read a note's place with read_note_section${hasExtractor ? ", a file's with read_note_attachment" : ""}. ` : hasExtractor ? "Read a file's place with read_note_attachment. " : "") +
+    (canRead ? `Saved changes are usually searchable within seconds${hasExtractor ? " (a file's text once extracted)" : ""}, but right after an upgrade older notes may match by title only for a while.` : "")
+  ).trimEnd();
 }
 
 export const SEARCH_RATE_LIMITED_MESSAGE = "Too many searches right now. Wait a moment before searching again.";
+const CURSOR_NEEDS_FILE_MESSAGE = "`cursor` only continues a search of one file: give the same `file_id` too.";
+const CURSOR_INVALID_MESSAGE = "The cursor belongs to another search. Leave out `cursor` to start again from the file's first match.";
+const FILE_NEEDS_WORD_MESSAGE = "With `file_id`, `query` needs a word to look for in the file's text; `intitle:`, `filetype:` and `-word` alone don't give one.";
+const FILE_NOT_FOUND_MESSAGE = "No file with that id. It may not exist, or it may not be one you can see. Take `file_id` from `files` in a search_notes result.";
+const FILE_UNFINISHED_MESSAGE = "This file was not fully searched. Don't conclude that nothing was found: send the same call again, or search it for longer or more specific words.";
 
-export const searchNotesInput = {
-  // The first two input-safety layers are in the schema (`noNul`); the third is drizzle's parameterization. MCP doesn't trim.
-  query: z
-    .string()
-    .min(1)
-    .max(MAX_QUERY)
-    .refine(noNul)
-    .describe("Keywords to look for in note titles and body text, separated by spaces; a phrase in double quotes is one keyword. Matched literally — `%` and `_` are not wildcards."),
-  keywords: z
-    .enum(SEARCH_TERMS_MODES)
-    .optional()
-    .describe("`all` (default): a note must contain every keyword. `any`: at least one, notes with more keywords first."),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(MAX_LIMIT)
-    .optional()
-    .describe(`How many notes to return, 1 to ${MAX_LIMIT}. Defaults to ${DEFAULT_LIMIT}.`),
+const queryInput = z
+  .string()
+  .min(1)
+  .max(SEARCH_QUERY_MAX)
+  .refine(noNul)
+  .describe("What to look for. Put text in double quotes when it starts with `-` or `+`, or has `|` or `OR` in it. `%` and `_` are not wildcards.");
+const keywordsInput = z.enum(SEARCH_TERMS_MODES).optional().describe("`any` (default): as described above. `all`: every word must be there, as if each had a `+`.");
+const limitInput = (what: string) =>
+  z.number().int().min(1).max(SEARCH_LIMIT_MAX).optional().describe(`How many ${what} to return, 1 to ${SEARCH_LIMIT_MAX}. Defaults to ${SEARCH_LIMIT_DEFAULT}.`);
+
+const namesOnlyInput = { query: queryInput, keywords: keywordsInput, limit: limitInput("results of each kind") };
+const fileTextInput = {
+  query: queryInput,
+  keywords: keywordsInput,
+  limit: limitInput("results of each kind, or places with `file_id`,"),
+  file_id: z.string().uuid().optional().describe("List only the parts of this file (`id` from `files`) that have any of the words."),
+  cursor: z.string().optional().describe("With `file_id`: `nextCursor` from the previous call, with the same `query` and `keywords`."),
 };
 
-const referenceOutput = z
-  .object({ itemId: z.string(), name: z.string() })
-  .optional()
-  .describe("For `_refs`: the referenced library file.");
-
-const referenceOutputConfigured = z
-  .object({
-    itemId: z.string(),
-    name: z.string(),
-    kind: z.enum(["page", "slide", "sheet", "section"]).optional(),
-    number: z.number().int().optional(),
-    label: z.string().optional(),
-    machineRecognized: z.literal(true).optional().describe("Recognised by OCR; may contain errors."),
-  })
-  .optional()
-  .describe(
-    "The referenced library file. With `kind`, the match is in that part of the file's text: pass `itemId` to read_note_attachment as `space_item_id`. " +
-      "Without `kind`, only its name matched (`_refs`). Tell files apart by `itemId`: `name` can differ."
-  );
-
-const attachmentOutput = z
-  .object({
-    uploadId: z.string(),
-    name: z.string(),
-    kind: z.enum(["page", "slide", "sheet", "section"]),
-    number: z.number().int(),
-    label: z.string().optional(),
-    machineRecognized: z.literal(true).optional().describe("Recognised by OCR; may contain errors."),
-  })
-  .optional()
-  .describe("For a match in an attachment.");
+export function searchNotesInputFor(hasExtractor: boolean): typeof fileTextInput {
+  // Both fields the other one lacks are optional, so its arguments are of this type too.
+  return hasExtractor ? fileTextInput : (namesOnlyInput as typeof fileTextInput);
+}
 
 export function searchNotesOutputFor(canRead: boolean, hasExtractor: boolean) {
-  const match = z.object({
-    sectionId: z.string().describe(sectionIdDescription(canRead, hasExtractor)),
-    heading: z
-      .string()
-      .max(MCP_TEXT_MAX)
-      .describe(`The section's heading${hasExtractor ? " or a file part's label" : ""}, cut at 200 characters as written in JSON. Empty for \`_top\`${hasExtractor ? ", \`_refs\` and an unlabelled part" : " and \`_refs\`"}.`),
-    headingTruncated: z.literal(true).optional().describe("Present only when `heading` was cut."),
-    snippet: z.string().max(MCP_SNIPPET_MAX).describe("An excerpt near the first hit, cut at 160 characters as written in JSON."),
-    matchedTerms: z.array(z.string()).optional().describe("Only with several keywords: the ones this match contains."),
-    ...(hasExtractor ? { attachment: attachmentOutput } : {}),
-    reference: hasExtractor ? referenceOutputConfigured : referenceOutput,
+  const place = (sectionId: string, label: string) => ({
+    sectionId: z.string().describe(sectionId),
+    label: z.string().max(MCP_TEXT_MAX).optional().describe(label),
+    snippet: z.string().max(MCP_SNIPPET_MAX).describe("An excerpt near the first hit."),
   });
-  const hit = noteSummarySchema.extend({
-    matchedOn: z
-      .enum(["title", "body", "both"])
-      .describe(`Whether your text was found in the title, the body, or both (a referenced file name${hasExtractor ? " or text, or an attachment's text," : ""} counts as the body).`),
-    matches: z
-      .array(match)
-      .max(SEARCH_MATCHES_PER_NOTE)
-      .describe("Up to 3 places that contain your text, in the order the tool description gives. Empty when `matchedOn` is `title`, and can be empty for a body match."),
-    matchedTerms: z.array(z.string()).optional().describe("Only with several keywords: the ones this note contains, in its title or body."),
+  const words = z.array(z.string()).optional().describe("With several words: the ones it has.");
+  const notePlace = z.object(place(canRead ? "Pass to read_note_section." : "The section's id.", "The section's heading."));
+  const filePlace = z.object({
+    ...place("Pass to read_note_attachment as `section_id`.", "The part's label."),
+    machineRecognized: z.literal(true).optional().describe("OCR; may contain errors."),
   });
+  const file = {
+    id: z.string().describe(hasExtractor ? "For read_note_attachment: `upload_id` of an `attachment`, `space_item_id` of a `library` file." : "The file's id."),
+    source: z.enum(["attachment", "library"]),
+    name: z.string().max(MCP_TEXT_MAX),
+    noteId: z.string().optional().describe("The note it is attached to, or one that references the library file. Absent if you can read the file only as a member of its library."),
+    words,
+    ...(hasExtractor
+      ? {
+          places: z.number().int().optional().describe("How many parts have any of the words; absent if not counted."),
+          matches: z.array(filePlace).describe("In reading order: the first 3, or up to `limit` with `file_id`."),
+        }
+      : {}),
+  };
   return {
-    notes: z.array(hit).describe("The matching notes, best match first."),
-    truncated: z
-      .boolean()
-      .describe("True when more notes matched than were returned. Narrow the query — there is no next page."),
-    matchesTruncated: z
-      .literal(true)
+    notes: z
+      .array(noteSummarySchema.extend({ words, places: z.number().int().describe("How many sections have any of the words."), matches: z.array(notePlace).describe("The first 3, in reading order.") }))
+      .describe("Best match first."),
+    files: z.array(z.object(file)).describe("Attachments, then library files, each best match first."),
+    totals: z
+      .object({ note: z.number().int().optional(), attachment: z.number().int().optional(), library: z.number().int().optional() })
       .optional()
-      .describe("Present when some matches were left out to keep this reply small. Ask for fewer notes with `limit`."),
+      .describe("How many matched. If more than are listed, narrow the query: there is no next page. A kind that was not fully searched has no number."),
+    incomplete: z.array(z.enum(SEARCH_GROUP_KINDS)).optional().describe("Kinds that were not fully searched; see `message`."),
+    message: z.string().optional(),
+    ...(hasExtractor ? { nextCursor: z.string().nullable().optional().describe("Only with `file_id`: pass it as `cursor` for more; `null` at the end.") } : {}),
   };
 }
 
-export interface SearchMatchForModel {
+export interface PlaceForModel {
   sectionId: string;
-  heading: string;
-  headingTruncated?: true;
+  label?: string;
   snippet: string;
-  matchedTerms?: string[];
-  attachment?: NoteSearchAttachmentDto;
-  reference?: NoteSearchReferenceDto;
+  machineRecognized?: true;
 }
+type NoteForModel = NoteSummaryForModel & { words?: string[]; places: number; matches: PlaceForModel[] };
+interface FileForModel {
+  id: string;
+  source: FileKind;
+  name: string;
+  noteId?: string;
+  words?: string[];
+  places?: number;
+  matches?: PlaceForModel[];
+}
+export type FoundForModel = { kind: "note"; item: NoteForModel; places: PlaceForModel[] } | { kind: FileKind; item: FileForModel; places: PlaceForModel[] };
+type SearchRest = { totals: Partial<Record<SearchGroupKind, number>>; incomplete?: SearchGroupKind[]; message?: string };
 
-type MatchedOn = "title" | "body" | "both";
-type SearchHitForModel = NoteSummaryForModel & { matchedOn: MatchedOn; matches: SearchMatchForModel[]; matchedTerms?: string[] };
-
-export function assembleSearchPayload(
-  notes: SearchHitForModel[],
-  candidates: SearchMatchForModel[][],
-  truncated: boolean,
-  budget: number = MCP_SEARCH_WIRE_BUDGET,
-): { notes: SearchHitForModel[]; truncated: boolean; matchesTruncated?: true } {
-  // Multi-keyword `matchedTerms` repeats up to 200 query code units (each up to 13 wire units when JSON-escaped and
-  // mirrored) on every note, so 50 worst-case notes can exceed `budget` even before any section matches are added.
-  // Trim the trailing notes under the same wire budget and mark `truncated: true` so the reply never exceeds the cap.
-  const base = wireCost({ notes: [], truncated: false }) + MATCHES_TRUNCATED_RESERVE;
-  const keptCount = countWithinWireBudget(notes.map(n => wireCost(n)), base, budget);
-  const keptNotes = keptCount < notes.length ? notes.slice(0, keptCount) : notes;
-  const notesTruncated = truncated || keptCount < notes.length;
-  let total = wireCost({ notes: keptNotes, truncated: notesTruncated }) + MATCHES_TRUNCATED_RESERVE;
-  let cut = false;
-  outer: for (let i = 0; i < keptNotes.length; i += 1) {
-    for (const m of candidates[i] ?? []) {
-      const c = wireCost(m) + 2; // Two copies of the comma; an upper bound
-      if (total + c > budget) {
-        cut = true;
-        break outer;
-      }
-      total += c;
-      keptNotes[i]!.matches.push(m);
+/**
+ * A query repeated as `words` on every result can alone exceed the budget. The kinds take turns, so that many notes don't
+ * push out the files; what is left out shows in `totals` and in each result's `places`.
+ */
+export function assembleSearchPayload(groups: readonly FoundForModel[][], rest: SearchRest, budget: number = MCP_SEARCH_WIRE_BUDGET) {
+  const inTurn: FoundForModel[] = [];
+  for (let i = 0; groups.some(g => i < g.length); i += 1) for (const g of groups) if (i < g.length) inTurn.push(g[i]!);
+  const costs = inTurn.map(f => wireCost(f.item));
+  const base = wireCost({ notes: [], files: [], ...rest });
+  const kept = inTurn.slice(0, countWithinWireBudget(costs, base, budget));
+  let total = base + kept.reduce((n, _, i) => n + costs[i]! + 2, 0);
+  fill: for (const f of kept) {
+    for (const p of f.places) {
+      const cost = wireCost(p) + 2; // Two copies of the comma; an upper bound
+      if (total + cost > budget) break fill;
+      total += cost;
+      f.item.matches!.push(p);
     }
   }
-  return cut ? { notes: keptNotes, truncated: notesTruncated, matchesTruncated: true as const } : { notes: keptNotes, truncated: notesTruncated };
+  const listed = new Set(kept);
+  const all = groups.flat().filter(f => listed.has(f));
+  return { notes: all.flatMap(f => (f.kind === "note" ? [f.item] : [])), files: all.flatMap(f => (f.kind === "note" ? [] : [f.item])), ...rest };
 }
 
-function matchedOnOf(row: NoteSearchRow): MatchedOn {
-  if (row.titleHit && row.bodyHit) return "both";
-  return row.titleHit ? "title" : "body";
+const ESCAPED_CUT: PlaceCut = { cost: escapedLength, label: text => truncateText(text).text };
+
+function toPlace(kind: SearchGroupKind, p: PlaceRow, words: readonly string[]): PlaceForModel {
+  const { sectionId, heading, part, snippet, machineRecognized } = toPlaceDto(kind, p, words, ESCAPED_CUT);
+  const label = heading ?? part?.label;
+  return { sectionId, ...(label === undefined ? {} : { label }), snippet, ...(machineRecognized === undefined ? {} : { machineRecognized }) };
 }
 
-function toMatch(m: SearchMatchRow, terms: readonly string[]): SearchMatchForModel {
-  const heading = truncateText(m.heading);
-  const snippet = buildSnippet(snippetWindowOf(m, terms), MCP_SNIPPET_MAX, escapedLength);
-  const matchedTerms = matchedTermsOf(m.ps, terms);
-  return {
-    sectionId: m.section_id, heading: heading.text, ...(heading.truncated ? { headingTruncated: true as const } : {}), snippet,
-    ...(matchedTerms !== undefined ? { matchedTerms } : {}),
-    ...matchOrigin(m, heading.text, name => truncateText(name).text),
-  };
+function toFile(kind: FileKind, f: Pick<FoundFileRow, "id" | "file_name" | "mime" | "note_id">): FileForModel {
+  return { id: f.id, source: kind, name: truncateText(uploadServedName(f.file_name, f.mime, f.id)).text, ...(f.note_id === null ? {} : { noteId: f.note_id }) };
+}
+
+const summariesOf = (ctx: McpToolCtx, rows: readonly FoundNoteRow[]): Promise<NoteSummaryForModel[]> =>
+  noteSummariesForModel(
+    ctx.db,
+    rows.map(r => ({
+      id: r.id, title: r.title, ownerHandle: r.owner_handle, groupId: r.group_id, groupName: r.group_name, slug: r.slug, role: r.role,
+      updatedAt: new Date(r.updated_at), lastEditedAt: r.last_edited_at === null ? null : new Date(r.last_edited_at),
+      lastEditedAgentLabel: r.last_edited_agent_label, editorHandle: r.editor_handle, viewerFolderId: r.viewer_folder_id,
+    })),
+  );
+
+const NAMES: Record<SearchGroupKind, { all: string; text: string; files: string }> = {
+  note: { all: "notes", text: "notes", files: "" },
+  attachment: { all: "attachments", text: "text inside attachments", files: "attachments" },
+  library: { all: "library files", text: "text inside library files", files: "library files" },
+};
+
+/** In the result itself, because a model doesn't always go back to the description of a field. `null`: that kind failed. */
+export function unfinishedMessage(unfinished: ReadonlyArray<{ kind: SearchGroupKind; group: FoundGroup | null }>, excludesWords: boolean): string {
+  const what = unfinished.map(u => (u.group?.namesOnly === true ? NAMES[u.kind].text : NAMES[u.kind].all)).join(", ");
+  const byName = unfinished.filter(u => u.group?.namesOnly === true && u.group.rows.length > 0).map(u => NAMES[u.kind].files);
+  return (
+    `Not fully searched: ${what}. ` +
+    (byName.length > 0 ? `The ${byName.join(" and ")} listed match by file name only. ${excludesWords ? "Excluded words were looked for in their names only. " : ""}` : "") +
+    "There may be more matches than are listed. Don't conclude that nothing was found: search again, with longer or more specific words if you can."
+  );
 }
 
 export interface SearchNotesArgs {
   query: string;
-  keywords?: "all" | "any";
+  keywords?: SearchTermsMode;
   limit?: number;
+  file_id?: string;
+  cursor?: string;
 }
 
-/** `within` is only for AI chat; registration never passes it. */
-export async function searchNotes(args: SearchNotesArgs, ctx: McpToolCtx, within?: NotesWithin): Promise<CallToolResult> {
-  const terms = parseSearchTerms(args.query);
-  if (terms === null || terms.length === 0) return toolError("invalid_body", SEARCH_TERMS_INVALID_MESSAGE);
+export async function searchNotes(args: SearchNotesArgs, ctx: McpToolCtx): Promise<CallToolResult> {
+  const parsed = parseSearchQuery(args.query, { requireAll: args.keywords === "all" });
+  if (!parsed.ok) return toolError("invalid_body", SEARCH_PROBLEMS[parsed.reason]);
+  const limit = args.limit ?? SEARCH_LIMIT_DEFAULT;
+  try {
+    if (args.file_id !== undefined) return await searchOneFile(ctx, parsed.query, args.file_id.toLowerCase(), args.cursor, limit);
+    if (args.cursor !== undefined) return toolError("invalid_body", CURSOR_NEEDS_FILE_MESSAGE);
+    return await searchEverything(ctx, parsed.query, limit);
+  } catch (err) {
+    if (err instanceof SearchGateError) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
+    throw err;
+  }
+}
+
+async function searchEverything(ctx: McpToolCtx, query: SearchQuery, limit: number): Promise<CallToolResult> {
   if (!ctx.limiters.search.consume(ctx.userId)) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
-  const limit = args.limit ?? DEFAULT_LIMIT;
-  const { rows, matches } = await searchNotesForUser(ctx.db, { userId: ctx.userId, terms, mode: args.keywords ?? "all", limit, includeAttachments: ctx.attachmentText !== null, ...within });
-  const truncated = rows.length > limit;
-  const page = truncated ? rows.slice(0, limit) : rows;
-  const byNote = groupMatchesByNote(matches);
-  const summaries = await noteSummariesForModel(ctx.db, page);
-  const notes: SearchHitForModel[] = page.map((row, i) => {
-    const matchedTerms = matchedTermsOf(row.termHits, terms);
-    return { ...summaries[i]!, matchedOn: matchedOnOf(row), matches: [], ...(matchedTerms !== undefined ? { matchedTerms } : {}) };
+  const { gate, tuning, hooks } = ctx.search;
+  const fileText = ctx.attachmentText !== null;
+  // A note has no file type.
+  const kinds = SEARCH_GROUP_KINDS.filter(k => k !== "note" || query.fileTypes.length === 0);
+  const found = new Map<SearchGroupKind, FoundGroup | null>();
+  await searchGroups(ctx.db, {
+    scope: { userId: ctx.userId, tagIds: [] }, query, kinds, limit, fileText, cursor: null, tuning, gate, hooks,
+    onGroup: (kind, group) => found.set(kind, group),
+    onError: (kind, err) => ctx.log.error({ ...errorLogFields(err), kind }, "search_notes: search of one kind failed"),
   });
-  const candidates = page.map(row => (row.bodyHit ? (byNote.get(row.id) ?? []).map(m => toMatch(m, terms)) : []));
-  return toolResult(assembleSearchPayload(notes, candidates, truncated));
+
+  const placeWords = placeWordsOf(query);
+  const severalWords = searchWordsOf(query).length > 1;
+  const groups: FoundForModel[][] = [];
+  const totals: Partial<Record<SearchGroupKind, number>> = {};
+  const unfinished: Array<{ kind: SearchGroupKind; group: FoundGroup | null }> = [];
+  for (const kind of kinds) {
+    const group = found.get(kind) ?? null;
+    if (group === null || group.timedOut) unfinished.push({ kind, group });
+    else totals[kind] = group.total;
+    if (group === null) continue;
+    const places = (id: string) => (group.placesOf.get(id) ?? []).map(p => toPlace(kind, p, placeWords));
+    const words = (row: { word_indexes: number[] }) => (severalWords ? { words: wordsFound(query, row.word_indexes) } : {});
+    if (kind === "note") {
+      const rows = group.rows as FoundNoteRow[];
+      const summaries = await summariesOf(ctx, rows);
+      groups.push(rows.map((r, i) => ({ kind, item: { ...summaries[i]!, ...words(r), places: r.places, matches: [] }, places: places(r.id) })));
+    } else {
+      const counted = fileText && !group.timedOut;
+      groups.push((group.rows as FoundFileRow[]).map(r => ({
+        kind,
+        item: { ...toFile(kind, { ...r, note_id: r.citing_note_id ?? r.note_id }), ...words(r), ...(counted ? { places: r.places } : {}), ...(fileText ? { matches: [] } : {}) },
+        places: places(r.id),
+      })));
+    }
+  }
+  return toolResult(assembleSearchPayload(groups, { totals, ...(unfinished.length === 0 ? {} : { incomplete: unfinished.map(u => u.kind), message: unfinishedMessage(unfinished, query.excluded.length > 0) }) }));
+}
+
+async function searchOneFile(ctx: McpToolCtx, query: SearchQuery, id: string, cursor: string | undefined, limit: number): Promise<CallToolResult> {
+  const words = placeWordsOf(query);
+  if (words.length === 0) return toolError("invalid_body", FILE_NEEDS_WORD_MESSAGE);
+  const key = { query, fileText: true };
+  // The caller doesn't say which kind the file is; a cursor does.
+  const kinds: Array<{ kind: FileKind; afterOrd: number | null }> = [];
+  for (const kind of ["attachment", "library"] as const) {
+    const afterOrd = cursor === undefined ? null : decodePlacesCursor(cursor, key, kind, id);
+    if (cursor === undefined || afterOrd !== null) kinds.push({ kind, afterOrd });
+  }
+  if (kinds.length === 0) return toolError("invalid_body", CURSOR_INVALID_MESSAGE);
+  if (!ctx.limiters.search.consume(ctx.userId)) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
+  const { gate, tuning, hooks } = ctx.search;
+  for (const { kind, afterOrd } of kinds) {
+    const found = await searchPlaces(ctx.db, gate, { scope: { userId: ctx.userId, tagIds: [] }, query, kind, id, limit, fileText: true, afterOrd, tuning, hooks });
+    if (found.kind === "not_found") continue;
+    if (found.kind === "timed_out") return toolResult({ notes: [], files: [], incomplete: [kind], message: FILE_UNFINISHED_MESSAGE });
+    const { doc, places, more } = found;
+    return toolResult({
+      notes: [],
+      files: [{ ...toFile(kind, { ...doc, mime: doc.mime! }), matches: places.map(p => toPlace(kind, p, words)) }],
+      nextCursor: more ? encodePlacesCursor(key, kind, id, places.at(-1)!.ord) : null,
+    });
+  }
+  return toolError("not_found", FILE_NOT_FOUND_MESSAGE);
 }

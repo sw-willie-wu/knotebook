@@ -65,7 +65,7 @@ describe("#175 list_notes / search_notes group notes", () => {
     expect((await notesOf(app, blindToken, "list_notes")).notes).toEqual([]);
   });
 
-  it("search_notes: rank (exact -> prefix -> substring) holds across the three kinds; a non-member's group notes don't appear", async () => {
+  it("search_notes: the latest first across the three kinds; a non-member's group notes don't appear", async () => {
     const { app, db } = await buildTestApp();
     const [me, outsider] = await Promise.all([seedUser(db), seedUser(db)]);
     const g = await seedGroup(db, "Team", [{ userId: me.id, role: "member" }]);
@@ -75,6 +75,7 @@ describe("#175 list_notes / search_notes group notes", () => {
     const infix = await seedNote(db, { groupId: g.id }, { title: "the plan" });
     await seedNote(db, { groupId: foreign.id }, { title: "plan" });
     const { token } = await seedTokenForUser(db, me.id, "notes:read");
+    for (const [i, n] of [infix, prefix, exact].entries()) await db.update(notes).set({ updatedAt: new Date(Date.UTC(2026, 0, i + 1)) }).where(eq(notes.id, n.id));
     const hits = (await notesOf(app, token, "search_notes", { query: "plan" })).notes;
     expect(hits.map(h => h.id)).toEqual([exact.id, prefix.id, infix.id]);
     expect(hits[0]).toMatchObject({ owner: { kind: "group", id: g.id, name: "Team" }, url: `/g/${g.id}/${exact.slug}`, role: "editor" });

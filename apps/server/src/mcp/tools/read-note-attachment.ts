@@ -4,23 +4,24 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { SECTION_ID_RE, partId, readSpaceItemPart, readUploadPart, type ReadPartResult } from "../../extraction/read-text.js";
 import { NOTE_ID } from "../../notes/schemas.js";
 import { MCP_SECTION_CHARS, MCP_TEXT_MAX, truncateCodeUnits, truncateText } from "../limits.js";
-import { authorizeNoteRead } from "../note-read.js";
+import { authorizeNoteRead, READ_RATE_LIMITED_MESSAGE } from "../note-read.js";
 import { referenceIdField } from "../reference-write.js";
 import { toolError, toolResult } from "../tool-result.js";
 import type { McpToolCtx } from "../context.js";
 import { UPLOAD_ID } from "./read-note-image.js";
 
 export const READ_NOTE_ATTACHMENT_DESCRIPTION =
-  "Read the text the site extracted from a file attached to a note, or from a library file the note references, one part (page, slide, sheet or section) at a time. " +
-  "Take `upload_id` from `attachment.uploadId`, or `space_item_id` from `reference.itemId`, of a search_notes match, and `section_id` from that match's `sectionId` unless it is `_refs`; omit `section_id` to start at the first part. " +
+  "Read the text the site extracted from a file attached to a note, or from a library file, one part (page, slide, sheet or section) at a time. " +
+  "From search_notes `files`, give `id` as `upload_id` for an `attachment` or `space_item_id` for a `library` file, `noteId`, if present, as `note_id`, " +
+  "and a match's `sectionId` as `section_id`; omit `section_id` to start at the first part. " +
   `At most ${MCP_SECTION_CHARS} characters per call: while \`truncated\` is true, call again with \`offset\` set to \`nextOffset\`; then continue with \`nextSectionId\`.`;
 
 export const readNoteAttachmentInput = {
-  note_id: NOTE_ID.describe("The note's id, as returned by list_notes or search_notes."),
+  note_id: NOTE_ID.optional().describe("The id of the note the file is attached to or referenced by. Required with `upload_id`; not needed for a library file you can read as a member."),
   upload_id: UPLOAD_ID.optional().describe("The file's upload id; `/api/uploads/<id>` is accepted too."),
   space_item_id: referenceIdField()
     .optional()
-    .describe("A referenced library file's id: `reference.itemId` of a search_notes match, or `itemId` from list_note_references. Give this or `upload_id`, not both."),
+    .describe("A library file's id, `itemId` in list_note_references and list_space_items. Give this or `upload_id`, not both."),
   section_id: z
     .string()
     .regex(SECTION_ID_RE)
@@ -68,6 +69,9 @@ export const readNoteAttachmentOutput = {
 
 const FILE_NOT_FOUND_MESSAGE =
   "No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be one you can read through this note.";
+const MEMBER_FILE_NOT_FOUND_MESSAGE =
+  "No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be in a library you are a member of. If a note you can see references it, give that note's id as `note_id`.";
+const UPLOAD_NEEDS_NOTE_MESSAGE = "`upload_id` needs `note_id`: the id of the note the file is attached to.";
 export const ONE_FILE_MESSAGE = "Give either `upload_id` or `space_item_id`, not both.";
 const PART_NOT_FOUND_MESSAGE = "This file has no part with that id. Omit `section_id` to start at the first part, then follow `nextSectionId`.";
 const NO_PARTS_MESSAGE = "This file has no extracted parts.";
@@ -91,7 +95,7 @@ function notExtracted(status: "pending" | "failed" | "unsupported", errorCode: s
 }
 
 export interface ReadNoteAttachmentArgs {
-  note_id: string;
+  note_id?: string;
   upload_id?: string;
   space_item_id?: string;
   section_id?: string;
@@ -104,6 +108,7 @@ export async function readNoteAttachment(args: ReadNoteAttachmentArgs, ctx: McpT
   if (attachmentText === null) throw new Error("read_note_attachment: no extractor is configured, so the tool should not be registered");
   // Checked here rather than with a zod refine, which would not show in the published JSON schema.
   if ((args.upload_id === undefined) === (args.space_item_id === undefined)) return toolError("invalid_body", ONE_FILE_MESSAGE);
+  if (args.note_id === undefined) return readOwnLibraryFile(args, ctx, attachmentText.formats());
   const access = await authorizeNoteRead(ctx, args.note_id, undefined);
   if (!access.ok) return access.error;
   const noteId = args.note_id.toLowerCase();
@@ -113,6 +118,15 @@ export async function readNoteAttachment(args: ReadNoteAttachmentArgs, ctx: McpT
     ? await readUploadPart(ctx.db, { userId: ctx.userId, noteId, uploadId: args.upload_id }, opts, formats)
     : await readSpaceItemPart(ctx.db, { userId: ctx.userId, itemId: args.space_item_id!, via: { noteId } }, opts, formats);
   return attachmentReadResult(r, { idKey: args.upload_id !== undefined ? "uploadId" : "spaceItemId", offset: args.offset ?? 0 });
+}
+
+/** A library file its reader doesn't need a note for. */
+async function readOwnLibraryFile(args: ReadNoteAttachmentArgs, ctx: McpToolCtx, formats: readonly string[]): Promise<CallToolResult> {
+  if (args.space_item_id === undefined) return toolError("invalid_body", UPLOAD_NEEDS_NOTE_MESSAGE);
+  if (!ctx.limiters.contentRead.consume(ctx.userId)) return toolError("too_many_requests", READ_RATE_LIMITED_MESSAGE);
+  const opts = args.section_id === undefined ? {} : { sectionId: args.section_id };
+  const r = await readSpaceItemPart(ctx.db, { userId: ctx.userId, itemId: args.space_item_id, via: "member" }, opts, formats);
+  return attachmentReadResult(r, { idKey: "spaceItemId", offset: args.offset ?? 0, notFoundMessage: MEMBER_FILE_NOT_FOUND_MESSAGE });
 }
 
 export function attachmentReadResult(r: ReadPartResult, o: { idKey: "uploadId" | "spaceItemId"; offset: number; notFoundMessage?: string }): CallToolResult {

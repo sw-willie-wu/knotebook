@@ -51,7 +51,7 @@ async function extractionCounts(request: APIRequestContext): Promise<ExtractionS
   return ((await res.json()) as ExtractionStatusDto).counts;
 }
 
-type McpHit = { id: string; matchedOn: string; matches: NoteSearchMatchDto[] };
+type McpFile = { id: string; source: string; name: string; noteId?: string; matches: { sectionId: string; machineRecognized?: true }[] };
 type FileRead = {
   attachment: { spaceItemId?: string; uploadId?: string; name: string; status: string; parts: number };
   part: { id: string; kind: string; number: number; source: string; machineRecognized?: true; text: string };
@@ -109,20 +109,17 @@ test("111-1 a library file uploaded to a note's references is found by its text 
       expect(layer!.reference!.machineRecognized).toBeUndefined();
     });
 
-    await test.step("MCP search_notes returns the same match, read_note_attachment reads that part, and both ids are refused", async () => {
+    await test.step("MCP search_notes lists the file with the same page, read_note_attachment reads it with and without the note, and both ids are refused", async () => {
       agent = await createAgent(browser, alice);
       const found = await callToolOk(agent, "search_notes", { query: ocrWord });
-      const hits = (found.structuredContent as { notes: McpHit[] }).notes;
-      const hit = hits.find((h) => h.id === note.id);
-      expect(hit, JSON.stringify(hits)).toBeDefined();
-      expect(hit!.matchedOn).toBe("body");
-      const mcpMatch = hit!.matches.find((m) => m.reference?.kind !== undefined);
-      expect(mcpMatch, JSON.stringify(hit)).toMatchObject({
-        sectionId: "p2",
-        reference: { itemId, name: "report.pdf", kind: "page", number: 2, machineRecognized: true },
-      });
+      const { files } = found.structuredContent as { files: McpFile[] };
+      expect(files).toHaveLength(1);
+      const file = files[0]!;
+      expect(file).toMatchObject({ id: itemId, source: "library", name: "report.pdf", matches: [{ sectionId: "p2", machineRecognized: true }] });
+      expect(file.noteId).toBe(note.id);
 
-      const read = await callToolOk(agent, "read_note_attachment", { note_id: note.id, space_item_id: mcpMatch!.reference!.itemId, section_id: mcpMatch!.sectionId });
+      // The file is in the reader's own library, so no note is needed to read it.
+      const read = await callToolOk(agent, "read_note_attachment", { space_item_id: file.id, section_id: file.matches[0]!.sectionId });
       const part = read.structuredContent as FileRead;
       expect(part.attachment).toMatchObject({ spaceItemId: itemId, name: "report.pdf", status: "done", parts: 2 });
       expect(part.attachment.uploadId).toBeUndefined();
@@ -130,6 +127,8 @@ test("111-1 a library file uploaded to a note's references is found by its text 
       expect(part.part.text).toContain(ocrWord);
       expect(part.part.text).not.toContain(layerWord);
       expect(part.nextSectionId).toBeNull();
+      const throughNote = await callToolOk(agent, "read_note_attachment", { note_id: note.id, space_item_id: file.id, section_id: file.matches[0]!.sectionId });
+      expect(throughNote.structuredContent).toEqual(part);
 
       const both = await callTool(agent, "read_note_attachment", { note_id: note.id, upload_id: randomUUID(), space_item_id: itemId });
       expect(both.isError).toBe(true);

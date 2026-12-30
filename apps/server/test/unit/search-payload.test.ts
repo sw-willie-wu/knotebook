@@ -1,61 +1,65 @@
 /**
- * #93: response-layer wire budget: matches are added in note order, then each note's ord order; once the next one would exceed the budget, **stop adding any match** (no skipping to try a later one).
- * Also "the search bucket is charged before the query" (an exhausted one never touches the DB): pure unit cases with no DB.
+ * The wire budget of a search_notes reply, and that the search limiter is charged before the database is touched. No database here.
  */
 import { describe, expect, it } from "vitest";
 import type { McpToolCtx } from "../../src/mcp/context.js";
-import { assembleSearchPayload, searchNotes, type SearchMatchForModel } from "../../src/mcp/tools/search-notes.js";
+import { assembleSearchPayload, searchNotes, type FoundForModel, type PlaceForModel } from "../../src/mcp/tools/search-notes.js";
+import { wireCost } from "../../src/mcp/wire-budget.js";
 
-const note = (id: string) => ({
-  id, title: id, owner: { kind: "user" as const, handle: "h" }, slug: id, url: `/n/h/${id}`, role: "owner",
-  updatedAt: "2026-01-01T00:00:00.000Z", lastEdited: null, folder: null, matchedOn: "body" as const, matches: [] as SearchMatchForModel[],
+const place = (n: number): PlaceForModel => ({ sectionId: "s", snippet: "x".repeat(n) });
+const note = (id: string, places: PlaceForModel[] = [], words?: string[]): FoundForModel => ({
+  kind: "note",
+  places,
+  item: {
+    id, title: id, owner: { kind: "user", handle: "h" }, slug: id, url: `/n/h/${id}`, role: "owner", updatedAt: "2026-01-01T00:00:00.000Z", lastEdited: null, folder: null,
+    ...(words === undefined ? {} : { words }), places: places.length, matches: [],
+  },
 });
-const m = (n: number): SearchMatchForModel => ({ sectionId: "s", heading: "", snippet: "x".repeat(n) });
+const file = (kind: "attachment" | "library", id: string, places: PlaceForModel[] = [], words?: string[]): FoundForModel => ({
+  kind, places, item: { id, source: kind, name: id, ...(words === undefined ? {} : { words }), places: places.length, matches: [] },
+});
+const counts = (out: ReturnType<typeof assembleSearchPayload>) => [out.notes, out.files].map(l => l.map(r => [r.id, r.matches!.length]));
+const rest = { totals: { note: 9, attachment: 9, library: 9 } };
 
 describe("assembleSearchPayload", () => {
-  it("enough budget -> all added, no matchesTruncated", () => {
-    const out = assembleSearchPayload([note("a"), note("b")], [[m(10), m(10)], [m(10)]], false);
-    expect(out.notes.map(n => n.matches.length)).toEqual([2, 1]);
-    expect("matchesTruncated" in out).toBe(false);
-  });
-  it("not enough budget -> stops at the first one that does not fit, adds nothing after it even if it would fit, carries matchesTruncated: true", () => {
-    const notes = [note("a"), note("b")];
-    const p0 = JSON.stringify({ notes, truncated: false });
-    const base = p0.length + JSON.stringify(p0).length + 64;
-    // Budget = exactly enough for m(10) and m(1): a "skip m(5000), try the next" implementation would put b's m(1) in ([1, 1]).
-    // A looser base + 200 does not fit m(10)+m(1) (122 + 104), so it gives [1, 0] under that implementation too and cannot tell the two apart.
-    const cost = (x: SearchMatchForModel) => { const j = JSON.stringify(x); return j.length + JSON.stringify(j).length + 2; };
-    const out = assembleSearchPayload(notes, [[m(10), m(5000)], [m(1)]], false, base + cost(m(10)) + cost(m(1)));
-    expect(out.notes.map(n => n.matches.length)).toEqual([1, 0]);
-    expect(out).toMatchObject({ matchesTruncated: true, truncated: false });
+  it("everything is in when there is room, attachments before library files", () => {
+    const out = assembleSearchPayload([[note("a", [place(10), place(10)]), note("b")], [file("attachment", "c", [place(10)]), file("attachment", "d")], [file("library", "e", [place(10)])]], rest);
+    expect(counts(out)).toEqual([[["a", 2], ["b", 0]], [["c", 1], ["d", 0], ["e", 1]]]);
+    expect(out.totals).toEqual(rest.totals);
   });
 
-  it("notes themselves exceed budget (e.g. heavy matchedTerms) -> trims trailing notes, sets truncated: true, stays within budget", () => {
-    const heavyTerms = ["\u0001".repeat(80), "\u0001".repeat(80)];
-    const notes = [note("a"), note("b"), note("c")].map(n => ({ ...n, matchedTerms: heavyTerms }));
-    const one = JSON.stringify(notes[0]!);
-    const oneCost = one.length + JSON.stringify(one).length + 2;
-    const base = JSON.stringify({ notes: [], truncated: false });
-    const baseCost = base.length + JSON.stringify(base).length + 64;
-    // Budget fits 2 notes (not 3).
-    const budget = baseCost + oneCost * 2 + 10;
-    const out = assembleSearchPayload(notes, [[m(10)], [m(10)], [m(10)]], false, budget);
-    expect(out.notes.map(n => n.id)).toEqual(["a", "b"]);
-    expect(out.truncated).toBe(true);
-    const serialized = JSON.stringify(out);
-    expect(serialized.length + JSON.stringify(serialized).length).toBeLessThanOrEqual(budget);
+  it("stops at the first place that doesn't fit, and adds none after it even if it would fit", () => {
+    const build = () => [[note("a", [place(10), place(5000)])], [file("attachment", "b", [place(1)])]];
+    const empty = wireCost({ notes: [], files: [], ...rest }) + build().flat().reduce((n, f) => n + wireCost(f.item) + 2, 0);
+    const budget = empty + wireCost(place(10)) + 2 + wireCost(place(1)) + 2;
+    expect(counts(assembleSearchPayload(build(), rest, budget))).toEqual([[["a", 1]], [["b", 0]]]);
+  });
+
+  it("results that don't fit are left out from the end of each kind in turn, and the message never is", () => {
+    const words = ["\u0001".repeat(80), "\u0001".repeat(80)];
+    const message = "Not fully searched: notes.";
+    const build = () => [["a", "b", "c", "d"].map(id => note(id, [place(10)], words)), ["e", "f"].map(id => file("library", id, [place(10)], words))];
+    const all = { ...rest, incomplete: ["note" as const], message };
+    const [notes, files] = build() as [FoundForModel[], FoundForModel[]];
+    const cost = (f: FoundForModel) => wireCost(f.item) + 2;
+    const budget = wireCost({ notes: [], files: [], ...all }) + cost(notes[0]!) + cost(files[0]!) + cost(notes[1]!) + 10;
+    const out = assembleSearchPayload(build(), all, budget);
+    expect(counts(out)).toEqual([[["a", 0], ["b", 0]], [["e", 0]]]);
+    expect(out).toMatchObject(all);
+    expect(wireCost(out)).toBeLessThanOrEqual(budget);
   });
 });
 
-describe("#93 when the bucket is charged", () => {
-  it("search bucket exhausted -> too_many_requests, before the query (db untouched)", async () => {
+describe("when the limiter is charged", () => {
+  it("before the database is touched, for a search and for one file", async () => {
     let touched = 0;
-    // any access to db is counted and throws: if the charge moved after the query, the query would hit it first.
     const db = new Proxy({}, { get() { touched += 1; throw new Error("db touched"); } });
     const ctx = { db, userId: "u", limiters: { search: { consume: () => false } } } as unknown as McpToolCtx;
-    const r = await searchNotes({ query: "x" }, ctx);
+    for (const args of [{ query: "x" }, { query: "x", file_id: "00000000-0000-4000-8000-000000000000" }]) {
+      const r = await searchNotes(args, ctx);
+      expect(r.isError).toBe(true);
+      expect(JSON.stringify(r)).toContain("too_many_requests");
+    }
     expect(touched).toBe(0);
-    expect(r.isError).toBe(true);
-    expect(JSON.stringify(r)).toContain("too_many_requests");
   });
 });

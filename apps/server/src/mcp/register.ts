@@ -30,7 +30,7 @@ import {
   readNoteSectionInput,
   readNoteSectionOutput,
 } from "./tools/read-note-section.js";
-import { searchNotes, searchNotesDescription, searchNotesInput, searchNotesOutputFor } from "./tools/search-notes.js";
+import { searchNotes, searchNotesDescription, searchNotesInputFor, searchNotesOutputFor } from "./tools/search-notes.js";
 import {
   OPEN_NOTES_AS_FILES_DESCRIPTION_RO,
   OPEN_NOTES_AS_FILES_DESCRIPTION_RW,
@@ -146,7 +146,7 @@ export function registerMcpTools(server: McpServer, ctx: McpToolCtx): void {
     "search_notes",
     {
       description: searchNotesDescription(canRead, ctx.attachmentText !== null),
-      inputSchema: z.object(searchNotesInput).strict(),
+      inputSchema: z.object(searchNotesInputFor(ctx.attachmentText !== null)).strict(),
       outputSchema: searchNotesOutputFor(canRead, ctx.attachmentText !== null),
     },
     async args => runTool("search_notes", run, () => searchNotes(args, ctx))

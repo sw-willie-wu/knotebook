@@ -23,6 +23,7 @@ import { hasCollabReadTools, hasOpenNotesAsFiles, registerMcpTools } from "../mc
 import { mcpInstructions, MCP_SERVER_NAME, MCP_SERVER_VERSION, versionReadFailed } from "../mcp/server-info.js";
 import { canWriteNotes } from "../mcp/write-scope.js";
 import { buildMcpToolCtx } from "../mcp/session-ctx.js";
+import type { SearchGroupsTestHooks } from "./search-groups.js";
 import { sendWebResponse, toWebRequest } from "../mcp/transport.js";
 
 /**
@@ -73,6 +74,7 @@ export interface McpRouteDeps {
   slugUpdateTestHook?: (candidate: string) => void | Promise<void>;
   noteCreateHooks?: NoteCreateHooks;
   searchIndexHooks?: SearchIndexHooks;
+  searchGroupsTestHooks?: SearchGroupsTestHooks;
   knowledgeIndexHooks?: KnowledgeIndexHooks;
 }
 
