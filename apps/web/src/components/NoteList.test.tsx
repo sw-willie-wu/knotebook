@@ -1860,7 +1860,7 @@ describe("NoteList - favorites", () => {
   });
 
   it("empty intersection -> empty-state sentence (favorites is empty, or has records that are all not in notes)", async () => {
-    const empty = "No favorites yet. Click the star at the top of a note, or choose Add to favorites in its ⋮ menu.";
+    const empty = "No favorites yet. Click the star at the top of a note, or choose Add to favorites in the ⋮ menu of a note in the sidebar.";
     stubServer({ favorites: [] });
     const first = renderNoteList({}, { tab: "favorites" });
     expect(await within(list()).findByText(empty)).toBeInTheDocument();

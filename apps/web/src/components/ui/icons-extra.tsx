@@ -110,6 +110,18 @@ export function Download(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Adapted from lucide `file` and `arrow-right` (ISC). */
+export function FileExport(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="file-export" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M20 10V7l-5-5H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="M10 15h12" />
+      <path d="m19 12 3 3-3 3" />
+    </svg>
+  );
+}
+
 /** Adapted from lucide `minimize` (ISC). */
 export function Minimize(props: SVGProps<SVGSVGElement>) {
   return (

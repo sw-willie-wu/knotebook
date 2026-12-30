@@ -1093,7 +1093,23 @@ describe("NotePage", () => {
     expect(width.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("the header kebab has 'Width' (the width can be changed at any viewport width; the header button is hidden at narrow widths)", async () => {
+  it("the header kebab leaves out Width and favorites while the header shows their buttons", async () => {
+    vi.stubGlobal("fetch", mockFetch());
+
+    renderNotePage("my-note");
+    await screen.findByTestId("note-editor");
+
+    const header = within(document.querySelector("header")!);
+    for (const button of [header.getByRole("button", { name: /^Width/ }), header.getByRole("button", { name: "Favorite" })]) {
+      button.getBoundingClientRect = () => new DOMRect(0, 0, 36, 36);
+    }
+    fireEvent.pointerDown(header.getByRole("button", { name: "More" }), { button: 0 });
+    expect(await screen.findByRole("menuitem", { name: "Copy link" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Width" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /favorites/ })).toBeNull();
+  });
+
+  it("the header kebab has 'Width' when the header's button is hidden (no size), so the width can be changed at any viewport width", async () => {
     vi.stubGlobal("fetch", mockFetch());
 
     renderNotePage("my-note");

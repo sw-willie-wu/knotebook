@@ -1446,7 +1446,7 @@ describe("kebab level-by-level submenu", () => {
       expect(screen.getAllByRole("menuitem").map(accessibleName).filter((name) => name.endsWith(", open"))).toEqual([]);
       expect(screen.queryByRole("menuitem", { name: "Back" })).toBeNull();
       const triggers = Array.from(document.querySelectorAll('[role="menuitem"][aria-haspopup="menu"]'));
-      expect(triggers.map(accessibleName)).toEqual(["Export", "Move to…", "Copy to…", "A", "G"]);
+      expect(triggers.map(accessibleName)).toEqual(["Move to…", "Copy to…", "Export", "A", "G"]);
       for (const trigger of triggers) {
         const chevrons = trigger.querySelectorAll('svg[data-icon="chevron-right"]');
         expect(chevrons).toHaveLength(1);

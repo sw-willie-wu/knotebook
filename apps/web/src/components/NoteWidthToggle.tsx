@@ -5,6 +5,7 @@ import { useContentWidth, type WidthOwner } from "@/components/note-width";
 import { Button } from "@/components/ui/button";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
 import { NoteWidthIcon } from "@/components/ui/icons-extra";
+import { headerControl } from "@/lib/header-control";
 import { tourTarget } from "@/lib/tour-targets";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,7 @@ export function NoteWidthToggle(owner: WidthOwner) {
       aria-label={name}
       title={name}
       {...("noteId" in owner && tourTarget("noteWidth"))}
+      {...headerControl("width")}
       onClick={() => setWidth(next)}
       className={cn("hidden shrink-0 text-brand hover:text-brand @min-[43.5rem]:inline-flex", HEADER_ICON_HIT)}
     >

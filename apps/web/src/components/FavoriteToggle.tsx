@@ -5,6 +5,7 @@ import { errorMessage, useAddFavorite, useFavoriteStatus, useRemoveFavorite } fr
 import { FavoriteRemoveDialog } from "@/components/FavoriteRemoveDialog";
 import { Button } from "@/components/ui/button";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
+import { headerControl } from "@/lib/header-control";
 import { cn } from "@/lib/utils";
 import { Star } from "@/components/ui/icons";
 import { toast } from "@/components/ui/toast";
@@ -54,6 +55,7 @@ export function FavoriteToggle({ note }: { note: NoteDto }) {
           "shrink-0 text-brand hover:text-brand aria-disabled:cursor-not-allowed aria-disabled:opacity-50 @max-[18rem]:hidden",
           HEADER_ICON_HIT,
         )}
+        {...headerControl("favorite")}
         aria-label={t("note.favorite.label")}
         aria-pressed={favorite}
         aria-disabled={pending ? true : undefined}

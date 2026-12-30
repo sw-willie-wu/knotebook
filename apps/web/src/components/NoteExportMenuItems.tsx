@@ -13,7 +13,7 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChevronDown } from "@/components/ui/icons";
-import { Download } from "@/components/ui/icons-extra";
+import { FileExport } from "@/components/ui/icons-extra";
 import { dismissToast, toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
@@ -125,7 +125,7 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
     return (
       <DropdownMenuSub open={subOpen} onOpenChange={setSubOpen}>
         <DropdownMenuSubTrigger ref={triggerRef} disabled={exporting}>
-          <Download className="mr-2 h-4 w-4" />
+          <FileExport className="mr-2 h-4 w-4" />
           {label}
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent
@@ -161,7 +161,7 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
           }
         }}
       >
-        <Download className="mr-2 h-4 w-4" />
+        <FileExport className="mr-2 h-4 w-4" />
         <span className="flex-1">{label}</span>
         <ChevronDown aria-hidden="true" className={cn("ml-2 h-4 w-4 text-muted-foreground transition-transform", expanded && "rotate-180")} />
       </DropdownMenuItem>

@@ -27,7 +27,7 @@ import {
 const RUN = Date.now();
 const PASSWORD = "e2e-favorites-user-pw";
 const NOTE_TITLE = { name: "Note title" } as const;
-const EMPTY_FAVORITES = "No favorites yet. Click the star at the top of a note, or choose Add to favorites in its ⋮ menu.";
+const EMPTY_FAVORITES = "No favorites yet. Click the star at the top of a note, or choose Add to favorites in the ⋮ menu of a note in the sidebar.";
 
 interface Account {
   email: string;
@@ -296,6 +296,12 @@ test("390 wide header: star, share and kebab are not clipped nor pushed into the
     await page.keyboard.press("Space");
     await expect(star(page)).toHaveAttribute("aria-pressed", "true");
     await expect(star(page)).toBeFocused();
+
+    await more.click();
+    await expect(page.getByRole("menuitem", { name: "Copy link", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /favorites/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
 
     await page.setViewportSize({ width: 320, height: 700 });
     await expect(star(page)).toBeHidden();
