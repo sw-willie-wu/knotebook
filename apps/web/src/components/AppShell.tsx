@@ -10,7 +10,8 @@ import { FOLDERS_QUERY_KEY, folderErrorMessage, invalidateFolderRelated, isFolde
 import { useCreateNote } from "@/api/notes";
 import { expandFolderChain, indexFolders } from "@/components/sidebar/folder-index";
 import { Button } from "@/components/ui/button";
-import { FIELD_ICON_HIT, HEADER_ICON_HIT } from "@/components/ui/hit-area";
+import { FIELD_ICON_HIT, FIELD_ICON_ROW, HEADER_ICON_HIT } from "@/components/ui/hit-area";
+import { SearchHelpButton } from "@/components/sidebar/SearchHelpButton";
 import { TagSearchInput } from "@/components/sidebar/TagSearchInput";
 import { PanelLeft, PanelLeftClose, X } from "@/components/ui/icons";
 import { toast, toastViewportHostRef } from "@/components/ui/toast";
@@ -238,29 +239,29 @@ function SidebarContent({
         }}
         inputProps={{ "aria-label": t("sidebar.searchLabel"), placeholder: t("sidebar.searchPlaceholder"), ...tourTarget("search") }}
         trailing={
-          query.length > 0 || tagTokens.length > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t("sidebar.clearSearch")}
-              title={t("sidebar.clearSearch")}
-              className={cn("absolute right-1 top-1/2 h-6 w-6 -translate-y-1/2", FIELD_ICON_HIT)}
-              onClick={() => {
-                onClearSearch();
-                searchRef.current?.focus();
-              }}
-            >
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </Button>
-          ) : (
-            <kbd
-              aria-hidden="true"
-              className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 pointer-coarse:hidden rounded border border-border px-1 text-[10px] text-muted-foreground"
-            >
-              {shortcutBadge}
-            </kbd>
-          )
+          <div className={FIELD_ICON_ROW}>
+            <SearchHelpButton className={cn("h-6 w-6", FIELD_ICON_HIT)} iconClassName="h-3.5 w-3.5" />
+            {searching ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t("sidebar.clearSearch")}
+                title={t("sidebar.clearSearch")}
+                className={cn("h-6 w-6", FIELD_ICON_HIT)}
+                onClick={() => {
+                  onClearSearch();
+                  searchRef.current?.focus();
+                }}
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </Button>
+            ) : (
+              <kbd aria-hidden="true" className="pointer-events-none mx-0.5 pointer-coarse:hidden rounded border border-border px-1 text-[10px] text-muted-foreground">
+                {shortcutBadge}
+              </kbd>
+            )}
+          </div>
         }
       />
       )}

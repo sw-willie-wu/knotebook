@@ -36,9 +36,9 @@
       },
       "search": {
         "title": "Search",
-        "body": "Press {{mod}}K to search. It finds titles and note text.",
-        "narrowBody": "Press {{mod}}K to open the sidebar with the search box focused. It finds titles and note text. You can also open the sidebar from here.",
-        "phoneBody": "Tap here to search. It finds titles and note text."
+        "body": "Press {{mod}}K to search. It finds notes, attachments and references.",
+        "narrowBody": "Press {{mod}}K to open the sidebar with the search box focused. It finds notes, attachments and references. You can also open the sidebar from here.",
+        "phoneBody": "Tap here to search. It finds notes, attachments and references."
       },
       "header": {
         "title": "Share and more",

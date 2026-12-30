@@ -1,5 +1,3 @@
-import { splitSearchTerms } from "@knotebook/shared";
-
 /**
  * #93: the single matching rule for search hits (highlighting and snippet-click jump), mirroring the server's
  * `position(lower(q) in lower(body))` with no NFKC / full-width folding: adding NFKC here would jump to a block the
@@ -11,11 +9,6 @@ export function foldedIndexOf(text: string, lowerQuery: string): number {
   const lower = text.toLowerCase();
   if (lower.length !== text.length) return -1;
   return lower.indexOf(lowerQuery);
-}
-
-/** #399: the query's keywords, lowercased, by the shared `splitSearchTerms` rule (no keyword limit). */
-export function lowerSearchTerms(query: string): string[] {
-  return splitSearchTerms(query).map((t) => t.toLowerCase());
 }
 
 /** The earliest hit of any keyword (the longest one when several start there); null when none is found or positions can't be mapped back. */

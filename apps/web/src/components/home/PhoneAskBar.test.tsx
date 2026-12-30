@@ -6,6 +6,7 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import type { ChatStatusDto } from "@knotebook/shared";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { pressTrigger } from "@/test/menu-trigger";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 // The bar's lazy() keeps the first result of its import for good, so every case loads fresh copies of the modules.
 const mocks = vi.hoisted(() => ({ load: vi.fn() }));
@@ -40,7 +41,7 @@ function stubServer() {
       if (method === "POST" && url === "/api/ai/chat/conversations") return json({ id: createdIds.shift() ?? CID }, 201);
       // The answer stream: left open, the question stays running.
       if (method === "POST" && url === "/api/ai/chat/questions") return new Promise<Response>(() => {});
-      if (method === "GET" && url.startsWith("/api/search?")) return json({ hits: [], nextCursor: null });
+      if (method === "GET" && url.startsWith("/api/search/groups?")) return jsonResponse(groupsBody());
       return json({});
     }),
   );

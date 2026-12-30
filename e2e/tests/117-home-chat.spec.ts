@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
-import { ADMIN, jsonAfterNavigation, loginAs, reEscape, setUploadMaxMib, showSidebarTab } from "./helpers.js";
+import { ADMIN, jsonAfterNavigation, loginAs, reEscape, setUploadMaxMib, showSidebarTab, waitForNoteFound } from "./helpers.js";
 import { PASSWORD, RUN, apiCreateNote, createAccount, openAs, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -416,19 +416,6 @@ async function goHomeWithBox(page: Page): Promise<Locator> {
   return chatInput(page);
 }
 
-async function waitUntilSearchable(page: Page, title: string, noteId: string): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${encodeURIComponent(title)}`);
-        if (res.status() !== 200) return false;
-        return ((await res.json()) as { hits: Array<{ note: { id: string } }> }).hits.some((h) => h.note.id === noteId);
-      },
-      { intervals: [500, 1000], timeout: 20_000 },
-    )
-    .toBe(true);
-}
-
 async function apiConversation(page: Page, title: string): Promise<string> {
   const created = await page.request.post("/api/ai/chat/conversations", { data: {} });
   expect(created.status(), await created.text()).toBe(201);
@@ -616,7 +603,7 @@ test("home +: Pick notes opens a conversation with the picked note in its refere
   try {
     const title = `Granary inventory ${RUN}`;
     const note = await apiCreateNote(page, title, `${title} is written down here.\n`);
-    await waitUntilSearchable(page, title, note.id);
+    await waitForNoteFound(page, title, note.id);
     const box = await goHomeWithBox(page);
     const draft = `How full is the granary ${RUN}?`;
     await box.fill(draft);

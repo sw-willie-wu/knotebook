@@ -118,16 +118,28 @@ describe("the compare view's note picker", () => {
     expect(within(dialog()).queryByRole("button", { name: /Alpha plan/ })).toBeNull();
   });
 
-  it("the search box narrows the list by title, every keyword in any order", async () => {
+  it("the search box narrows the list by title, by the same rules as the search", async () => {
     renderPicker();
     await within(dialog()).findByRole("button", { name: /Bravo plan/ });
-    fireEvent.change(within(dialog()).getByRole("searchbox", { name: "Search notes" }), { target: { value: "PLAN delta" } });
+    fireEvent.change(within(dialog()).getByRole("searchbox", { name: "Search notes" }), { target: { value: "PLAN -bravo" } });
     expect(within(dialog()).getByRole("button", { name: /Delta plan/ })).toBeInTheDocument();
     expect(within(dialog()).queryByRole("button", { name: /Bravo plan/ })).toBeNull();
     fireEvent.change(within(dialog()).getByRole("searchbox", { name: "Search notes" }), { target: { value: "zulu" } });
     expect(within(dialog()).getByText("No notes match your search.")).toBeInTheDocument();
     fireEvent.change(within(dialog()).getByRole("searchbox", { name: "Search notes" }), { target: { value: "   " } });
     expect(within(dialog()).getByRole("button", { name: /Bravo plan/ })).toBeInTheDocument();
+  });
+
+  it("the notes with more of the words come first, and a pasted title finds its note however long it is", async () => {
+    const long = "How to set up the CI pipeline for a new repo";
+    renderPicker({ notes: [...NOTES, personalNote({ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", title: long, slug: "ci", ownerHandle: "alice" })] });
+    await within(dialog()).findByRole("button", { name: /Bravo plan/ });
+    const box = within(dialog()).getByRole("searchbox", { name: "Search notes" });
+    const titles = () => within(within(dialog()).getByRole("list")).getAllByRole("button").map((b) => b.firstElementChild!.textContent);
+    fireEvent.change(box, { target: { value: "delta plan" } });
+    expect(titles()).toEqual(["Delta plan", "Bravo plan"]);
+    fireEvent.change(box, { target: { value: long } });
+    expect(titles()).toEqual([long]);
   });
 
   it("with no other note, says so", async () => {

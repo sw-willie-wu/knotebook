@@ -1,11 +1,10 @@
 export type PendingFileWhich = "upload" | "item";
 
-export interface PendingFileTarget {
-  noteId: string;
-  file: { upload: string } | { item: string };
-  kind: "page" | "slide" | "sheet" | "section";
-  number: number;
-}
+/** Without a part, the file is only brought into view. */
+export type PendingFileTarget = { noteId: string; file: { upload: string } | { item: string } } & (
+  | { kind: "page" | "slide" | "sheet" | "section"; number: number }
+  | { kind?: undefined; number?: undefined }
+);
 
 // Long enough for a first visit (lazy note page, collab sync); a target nobody took by then must not fire on a later visit.
 export const PENDING_TARGET_MAX_AGE_MS = 15_000;

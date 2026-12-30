@@ -272,11 +272,13 @@ test("55-3 the back chevron returns to the list: scroll position, search text an
     expect(await historyIdx(page)).toBe(listIdx);
     await expect.poll(pageScrollY).toBe(before);
 
-    const query = titles[4]!;
+    const wanted = titles[4]!;
+    // Quoted: any one word is enough otherwise, and a RUN with "05" in it makes every title match all of them.
+    const query = `"${wanted}"`;
     await searchFab(page).click();
     await searchBox(page).fill(query);
-    await noteLink(page.getByRole("complementary"), query).click();
-    await waitForTitle(page, query);
+    await noteLink(page.getByRole("complementary"), wanted).click();
+    await waitForTitle(page, wanted);
     await backButton(page).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(searchBox(page)).toHaveCount(0);

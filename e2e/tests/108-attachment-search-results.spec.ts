@@ -1,7 +1,6 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
-import type { NoteSearchResultDto } from "../../packages/shared/src/note-search.js";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, createUserViaInvite, loginAs, randomEmail } from "./helpers.js";
+import { ADMIN, createUserViaInvite, loginAs, randomEmail, searchGroups } from "./helpers.js";
 import { pdfWithStubPages } from "./upload-fixtures.js";
 
 // #664. Attachment text reaches the search index only after extraction and the background attachment index sync, so the
@@ -55,19 +54,13 @@ async function attachReport(page: Page, noteId: string, pages: Parameters<typeof
   return upload;
 }
 
-async function search(page: Page, q: string): Promise<NoteSearchResultDto> {
-  const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}&match=body`);
-  expect(res.status(), `GET /api/search → ${res.status()} ${await res.text()}`).toBe(200);
-  return (await res.json()) as NoteSearchResultDto;
-}
-
-async function waitForAttachmentPage(page: Page, q: string, noteId: string, uploadId: string, number: number): Promise<void> {
+async function waitForAttachmentPage(page: Page, q: string, uploadId: string, number: number): Promise<void> {
   await expect
-    .poll(
-      async () =>
-        (await search(page, q)).hits.find((h) => h.note.id === noteId)?.matches.find((m) => m.attachment?.uploadId === uploadId)?.attachment?.number ?? null,
-      { intervals: [1_000, 2_000], timeout: 60_000, message: "the attachment page never became searchable" },
-    )
+    .poll(async () => (await searchGroups(page, q))?.attachment.results.find((r) => r.id === uploadId)?.places[0]?.part?.number ?? null, {
+      intervals: [1_000, 2_000],
+      timeout: 60_000,
+      message: "the attachment page never became searchable",
+    })
     .toBe(number);
 }
 
@@ -75,8 +68,8 @@ function filler(prefix: string, n: number): string {
   return Array.from({ length: n }, (_, i) => `${prefix} filler ${i + 1}`).join("\n\n");
 }
 
-const hitRow = (scope: Page | Locator, noteId: string) =>
-  scope.getByRole("region", { name: /^(Search results|搜尋結果)$/ }).locator(`li[data-testid="search-hit"][data-node-id="${noteId}"]`);
+const hitRow = (scope: Page | Locator, fileId: string) =>
+  scope.getByRole("region", { name: /^(Search results|搜尋結果)$/ }).locator(`li[data-testid="search-hit"][data-node-id="${fileId}"]`);
 
 async function fileBlockId(page: Page, uploadId: string): Promise<string> {
   const handle = await page.waitForFunction(
@@ -177,11 +170,11 @@ test("108-1 a match on a page of an attached PDF shows the file and page, and op
       { text: `Board minutes mention ${layerWord} once.`, source: "text_layer" },
       { text: `A scanned page that names ${ocrWord}.`, source: "ocr" },
     ]);
-    await waitForAttachmentPage(alice, ocrWord, note.id, upload.id, 2);
+    await waitForAttachmentPage(alice, ocrWord, upload.id, 2);
 
     const sidebar = alice.getByRole("complementary");
     const searchBox = sidebar.getByRole("textbox", { name: "搜尋筆記" });
-    const row = hitRow(sidebar, note.id);
+    const row = hitRow(sidebar, upload.id);
     const viewer = alice.getByRole("dialog", { name: "report.pdf" });
     const titleBox = alice.getByRole("textbox", { name: "筆記標題" });
 
@@ -190,8 +183,9 @@ test("108-1 a match on a page of an attached PDF shows the file and page, and op
       await alice.goto("/");
       await searchBox.fill(ocrWord);
       await expect(row).toHaveCount(1, { timeout: 15_000 });
-      await expect(row.getByText("在附件「report.pdf」第 2 頁", { exact: true })).toBeVisible();
-      await expect(row.getByText("機器辨識", { exact: true })).toBeVisible();
+      await expect(row.getByText("report.pdf", { exact: true })).toBeVisible();
+      await expect(row.getByText(`在筆記〈${note.title}〉`, { exact: true })).toBeVisible();
+      await expect(row.getByText("第 2 頁 · 機器辨識", { exact: true })).toBeVisible();
       const clickedAt = Date.now();
       await row.getByTestId("body-match").click();
       await alice.waitForURL((u) => u.pathname === path && u.hash === "", { timeout: 15_000 });
@@ -205,9 +199,9 @@ test("108-1 a match on a page of an attached PDF shows the file and page, and op
 
     await test.step("in the open note, the text layer's match opens the viewer at page 1 without a new history entry", async () => {
       await searchBox.fill(layerWord);
-      await expect(row.getByText("在附件「report.pdf」第 1 頁", { exact: true })).toBeVisible({ timeout: 15_000 });
+      await expect(row.getByText("第 1 頁", { exact: true })).toBeVisible({ timeout: 15_000 });
       await expect(row).toHaveCount(1);
-      await expect(row.getByText("機器辨識", { exact: true })).toHaveCount(0);
+      await expect(row.getByText("機器辨識")).toHaveCount(0);
       const historyLength = await alice.evaluate(() => history.length);
       await row.getByTestId("body-match").click();
       await expect(viewer).toBeVisible({ timeout: 15_000 });
@@ -226,34 +220,35 @@ test("108-1 a match on a page of an attached PDF shows the file and page, and op
   }
 });
 
-test("108-2 a match on a referenced file's name opens the note with its References panel", async ({ browser }) => {
+test("108-2 a library file is found by its name and opens over the results, on the page the reader was on", async ({ browser }) => {
   test.setTimeout(120_000);
   const admin = await adminPage(browser);
   const alice = await newUserPage(browser, admin, "E2E Results Reference Alice");
   try {
     const stamp = Date.now();
     const word = `ledger${stamp}`;
-    const note = await createNoteViaApi(alice, `E2E reference result ${stamp}`, "Notes on the budget.");
     const filed = await alice.request.post("/api/spaces/me/items/files", {
       headers: { Origin: E2E_ORIGIN },
       multipart: { file: { name: `budget-${word}.txt`, mimeType: "text/plain", buffer: Buffer.from("Budget lines\n") } },
     });
     expect(filed.status(), await filed.text()).toBe(201);
     const { item } = (await filed.json()) as { item: { id: string } };
-    const referenced = await alice.request.post(`/api/notes/${note.id}/references`, { data: { targets: [{ kind: "item", itemId: item.id }] } });
-    expect(referenced.status(), `POST references → HTTP ${referenced.status()} ${await referenced.text()}`).toBe(201);
-    const hit = (await search(alice, word)).hits.find((h) => h.note.id === note.id);
-    expect(hit?.matches, "the reference is searchable at once").toEqual([expect.objectContaining({ reference: { itemId: item.id, name: `budget-${word}.txt` } })]);
 
     await alice.goto("/");
     const sidebar = alice.getByRole("complementary");
-    await sidebar.getByRole("textbox", { name: "Search notes" }).fill(word);
-    const row = hitRow(sidebar, note.id);
-    await expect(row.getByText(`Referenced file “budget-${word}.txt”`, { exact: true })).toBeVisible({ timeout: 15_000 });
-    await row.getByTestId("body-match").click();
-    await alice.waitForURL((u) => u.pathname === pathOf(note), { timeout: 15_000 });
-    await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
-    await expect(alice.getByTestId("references-panel")).toBeVisible({ timeout: 15_000 });
+    const searchBox = sidebar.getByRole("textbox", { name: "Search notes" });
+    await searchBox.fill(word);
+    const row = hitRow(sidebar, item.id);
+    await expect(row).toHaveAttribute("data-node-kind", "library", { timeout: 15_000 });
+    await expect(row.getByText("Personal space", { exact: true })).toBeVisible();
+    await row.getByRole("link").click();
+    const viewer = alice.getByRole("dialog", { name: `budget-${word}.txt` });
+    await expect(viewer).toContainText("Budget lines", { timeout: 15_000 });
+    expect(new URL(alice.url()).pathname).toBe("/");
+    await viewer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(viewer).toHaveCount(0);
+    await expect(searchBox).toHaveValue(word);
+    await expect(row).toBeVisible();
   } finally {
     await alice.context().close();
     await admin.context().close();
@@ -271,7 +266,7 @@ test("108-3 phone: an attachment match of the open note closes the search layer 
     const note = await createNoteViaApi(alice, `E2E phone attachment ${stamp}`, filler("before", 80));
     const path = pathOf(note);
     const upload = await attachReport(alice, note.id, [{ text: `A scanned page that names ${word}.`, source: "ocr" }], filler("after", 40));
-    await waitForAttachmentPage(alice, word, note.id, upload.id, 1);
+    await waitForAttachmentPage(alice, word, upload.id, 1);
 
     await alice.goto(path);
     await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
@@ -291,8 +286,8 @@ test("108-3 phone: an attachment match of the open note closes the search layer 
     const historyLength = await alice.evaluate(() => history.length);
 
     const input = await openPhoneSearch(alice, word);
-    const match = hitRow(alice.getByRole("complementary"), note.id).getByTestId("body-match");
-    await expect(match.getByText("In attachment “report.pdf”, page 1", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const match = hitRow(alice.getByRole("complementary"), upload.id).getByTestId("body-match");
+    await expect(match.getByText("Page 1 · Machine-recognised", { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(match).toBeInViewport();
     await clearScrollLog(alice);
     const tappedAt = Date.now();
@@ -338,13 +333,13 @@ test("108-4 phone: an attachment match of another note opens it at the file bloc
     const target = await createNoteViaApi(alice, `E2E phone attachment target ${stamp}`, filler("before", 80));
     const other = await createNoteViaApi(alice, `E2E phone attachment start ${stamp}`, "Nothing attached here.");
     const upload = await attachReport(alice, target.id, [{ text: `A scanned page that names ${word}.`, source: "ocr" }], filler("after", 40));
-    await waitForAttachmentPage(alice, word, target.id, upload.id, 1);
+    await waitForAttachmentPage(alice, word, upload.id, 1);
 
     await alice.goto(pathOf(other));
     await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(other.title, { timeout: 15_000 });
     const input = await openPhoneSearch(alice, word);
-    const match = hitRow(alice.getByRole("complementary"), target.id).getByTestId("body-match");
-    await expect(match.getByText("In attachment “report.pdf”, page 1", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const match = hitRow(alice.getByRole("complementary"), upload.id).getByTestId("body-match");
+    await expect(match.getByText("Page 1 · Machine-recognised", { exact: true })).toBeVisible({ timeout: 15_000 });
     await clickAt(alice, match);
 
     await expect(input).toBeHidden();

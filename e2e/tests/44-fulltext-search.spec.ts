@@ -1,20 +1,19 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { ADMIN, createUserViaInvite, loginAs, openListOnCompact, randomEmail } from "./helpers.js";
+import { ADMIN, createUserViaInvite, loginAs, openListOnCompact, randomEmail, searchGroups, waitForNotePlaces } from "./helpers.js";
 
 /**
- * #93: the sidebar search's merged result list in a real browser (title hits and body hits in one list, one item per body hit, three lines each: title / folder path / snippet). Clicking an item opens the note, scrolls to the first block containing the query inside that section's range, centers it and highlights it (the block flashes, not the section heading).
+ * #93: the sidebar's note results in a real browser (each note with where it is and, under it, the places its text matched). Clicking a place opens the note, scrolls to the first block containing the query inside that section's range, centers it and highlights it (the block flashes, not the section heading).
  *
  * - The e2e package does not import `@knotebook/shared`, so URLs are built by hand (same as the header of `27-site-links.spec.ts`).
  * - Each test uses its own new user: the search limiter allows 60 per minute per user and is shared with the UI; ADMIN only issues invites.
  * - Notes are created with `POST /api/notes` carrying markdown (only requests with content count against the edit limiter, 30 per minute); indexing lags, so poll
- *   `GET /api/search` until it hits before typing.
+ *   `GET /api/search/groups` until it hits before typing.
  * - After a full page load of a note page, wait for the "Note title" box before touching the sidebar (the lazy NotePage's fallback carries its own AppShell and swaps
  *   shells); after a click navigation, `waitForURL` and then wait for state specific to the new page (title box value, highlight overlay), not just the URL.
  */
 
 const PASSWORD = "e2e-fulltext-pw";
 type Created = { id: string; title: string; slug: string; ownerHandle: string };
-type SearchHit = { note: { id: string }; matches: Array<{ sectionId: string; heading: string }> };
 
 async function asNewUser(page: Page, displayName: string): Promise<void> {
   await loginAs(page, ADMIN.email, ADMIN.password);
@@ -34,20 +33,8 @@ async function createNoteViaApi(page: Page, title: string, content?: string): Pr
 const pathOf = (n: Created) => `/n/${n.ownerHandle}/${n.slug}`;
 
 async function waitIndexed(page: Page, q: string, noteId: string): Promise<{ sectionId: string; heading: string }> {
-  let found: { sectionId: string; heading: string } | null = null;
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}&match=body`);
-        if (res.status() !== 200) return null;
-        const hit = ((await res.json()) as { hits: SearchHit[] }).hits.find((h) => h.note.id === noteId);
-        found = hit?.matches[0] ?? null;
-        return found?.sectionId ?? null;
-      },
-      { intervals: [500, 1000], timeout: 20_000 },
-    )
-    .not.toBeNull();
-  return found!;
+  const [place] = await waitForNotePlaces(page, q, noteId);
+  return { sectionId: place!.sectionId, heading: place!.heading ?? "" };
 }
 
 /** Highlight overlay for a section anchor (the main part of `expectAnchorFlash` in `27-site-links.spec.ts`): appears, covers the block, sits outside the editable DOM. */
@@ -172,9 +159,8 @@ test("E1b nested headings: under # Top everything is ## - the snippet's section 
   await sidebar.getByRole("textbox", { name: "Search notes" }).fill(kx);
   const snippet = snippetOf(sidebar, `${pathOf(c)}#b-${topId}`);
   await expect(snippet).toBeVisible({ timeout: 15_000 });
-  await expect(snippet.locator(":scope > div")).toHaveCount(3);
-  await expect(snippet.locator(":scope > div").nth(1)).toContainText("My notes");
-  await expect(snippet.locator(":scope > div").nth(2)).toContainText(kx);
+  await expect(snippet).toContainText(kx);
+  await expect(bodyRegion(sidebar).locator(`a[href="${pathOf(c)}"]`)).toContainText("My notes");
   await snippet.click();
   await page.waitForURL((u) => u.pathname === pathOf(c) && u.hash === `#b-${topId}`, { timeout: 15_000 });
   await expect(titleBox(page)).toHaveValue(c.title, { timeout: 15_000 });
@@ -228,7 +214,7 @@ test("E3+E4 phone list: clicking a snippet of another note or the same note retu
   await expectAnchorFlash(page, hitId);
 });
 
-test("E5 layout and load more: 22 title hits first; scrolled to the bottom: 22 + 20 rows + load more -> 44 rows and the button disappears; clicking the last note's snippet navigates there", async ({ page }) => {
+test("E5 long lists: 22 title hits come before 22 text hits, ten notes show at first, and each press shows 20 more until all 44 are listed; clicking the last note's place opens it", async ({ page }) => {
   test.setTimeout(180_000);
   await asNewUser(page, "E2E Fulltext E5");
   const stamp = Date.now();
@@ -236,40 +222,28 @@ test("E5 layout and load more: 22 title hits first; scrolled to the bottom: 22 +
   for (let i = 0; i < 22; i += 1) await createNoteViaApi(page, `E2E ft title ${ky} ${String(i).padStart(2, "0")}`);
   const bodies: Created[] = [];
   for (let i = 0; i < 22; i += 1) bodies.push(await createNoteViaApi(page, `E2E ft body ${stamp} ${String(i).padStart(2, "0")}`, `has ${ky} inside ${i}\n`));
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${ky}&limit=50&match=body`);
-        return res.status() === 200 ? ((await res.json()) as { hits: SearchHit[] }).hits.length : -1;
-      },
-      { intervals: [500, 1000], timeout: 30_000 },
-    )
-    .toBe(22);
+  await expect.poll(async () => (await searchGroups(page, ky))?.note.total ?? -1, { intervals: [500, 1000], timeout: 30_000 }).toBe(44);
 
-  // Reload after creating: the content area is cross-checked against the ["notes"] list, so if the page loaded the list before the notes were created they would be filtered out.
   await page.goto("/");
   const sidebar = page.getByRole("complementary");
   await sidebar.getByRole("textbox", { name: "Search notes" }).fill(ky);
-  const results = sidebar.getByTestId("sidebar-search");
   const region = bodyRegion(sidebar);
   const hits = region.getByTestId("search-hit");
-  // Merged list: 22 title hits first, then the first page of 20 notes that only hit in the body; the count is of listed (loaded) items.
-  await expect(results.getByRole("status")).toHaveText("42 results loaded, more available", { timeout: 15_000 });
-  await expect(hits).toHaveCount(42, { timeout: 15_000 });
-  // One scroll container holds the whole list: scrolled to the bottom, Load more is in view.
-  await region.evaluate((el) => el.closest(".overflow-y-auto")!.scrollTo({ top: 1e6 }));
-  const more = region.getByRole("button", { name: "Load more" });
-  await expect(more).toBeInViewport();
-  await more.click();
+  await expect(region.getByRole("button", { name: "Note text 44", exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(hits).toHaveCount(10);
+  for (const hit of await hits.all()) await expect(hit).toContainText(`E2E ft title ${ky}`);
+  await region.getByRole("button", { name: "34 more notes", exact: true }).click();
+  await expect(hits).toHaveCount(30, { timeout: 15_000 });
+  await region.getByRole("button", { name: "14 more notes", exact: true }).click();
   await expect(hits).toHaveCount(44, { timeout: 15_000 });
-  await expect(results.getByRole("status")).toHaveText("44 results");
-  await expect(more).toHaveCount(0);
+  await expect(region.getByRole("button", { name: /more note/ })).toHaveCount(0);
+  await expect(region.getByRole("button", { name: "Note text 44", exact: true })).toBeVisible();
   const last = hits.last().getByTestId("body-match");
   await last.scrollIntoViewIfNeeded();
   const href = await last.getAttribute("href");
   expect(href).not.toBeNull();
   const lastNote = bodies.find((n) => href!.startsWith(pathOf(n)));
-  expect(lastNote, `片段 href ${href} 對得到某篇內文筆記`).toBeDefined();
+  expect(lastNote, `${href} belongs to one of the notes found by their text`).toBeDefined();
   await last.click();
   await page.waitForURL((u) => u.pathname === pathOf(lastNote!), { timeout: 15_000 });
   await expect(titleBox(page)).toHaveValue(lastNote!.title, { timeout: 15_000 });
@@ -390,7 +364,7 @@ last paragraph
   await expect(page.locator(".bn-block-outer", { hasText: `child ${kg}` }).last()).toBeHidden();
 });
 
-test("E9 several hits in one note give several items: three hits, three items (three lines each); clicking item 2 jumps to the second hit's block and lands mid-viewport; a plain #b- link still scrolls to the top", async ({ page }) => {
+test("E9 several hits in one note are listed under it in the order of the note; clicking the second jumps to the second hit's block and lands mid-viewport; a plain #b- link still scrolls to the top", async ({ page }) => {
   test.setTimeout(120_000);
   await asNewUser(page, "E2E Fulltext E9");
   const stamp = Date.now();
@@ -408,35 +382,18 @@ ${filler(`s${n}b`, 25)}
 ${sec(2)}
 ${sec(3)}`;
   const a = await createNoteViaApi(page, `E2E ft M9 ${stamp}`, md);
-  let sections: string[] = [];
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${encodeURIComponent(km)}&match=body`);
-        if (res.status() !== 200) return 0;
-        const h = ((await res.json()) as { hits: SearchHit[] }).hits.find((x) => x.note.id === a.id);
-        sections = h?.matches.map((m) => m.sectionId) ?? [];
-        return sections.length;
-      },
-      { intervals: [500, 1000], timeout: 20_000 },
-    )
-    .toBe(3);
+  const sections = (await waitForNotePlaces(page, km, a.id, 3)).map((place) => place.sectionId);
 
   await page.goto("/");
   const sidebar = page.getByRole("complementary");
   await sidebar.getByRole("textbox", { name: "Search notes" }).fill(km);
   const items = bodyRegion(sidebar).getByTestId("body-match");
   await expect(items).toHaveCount(3, { timeout: 15_000 });
-  await expect(bodyRegion(sidebar).getByTestId("search-hit")).toHaveCount(3);
-  await expect(sidebar.getByTestId("sidebar-search").getByRole("status")).toHaveText("3 results");
+  await expect(bodyRegion(sidebar).getByTestId("search-hit")).toHaveCount(1);
+  await expect(bodyRegion(sidebar).locator(`a[href="${pathOf(a)}"]`)).toContainText(a.title);
   for (let i = 0; i < 3; i += 1) {
-    const item = items.nth(i);
-    await expect(item).toHaveAttribute("href", `${pathOf(a)}#b-${sections[i]}`);
-    await expect(item.locator(":scope > div")).toHaveCount(3);
-    await expect(item.locator(":scope > div").nth(0)).toHaveText(a.title);
-    await expect(item.locator(":scope > div").nth(1)).toContainText("My notes");
-    await expect(item.locator(":scope > div").nth(2)).toContainText(`hit ${i + 1}`);
-    await expect(item).not.toContainText(`Sec ${i + 1}`); // the section heading is not shown
+    await expect(items.nth(i)).toHaveAttribute("href", `${pathOf(a)}#b-${sections[i]}`);
+    await expect(items.nth(i)).toContainText(`hit ${i + 1}`);
   }
 
   await items.nth(1).click();
@@ -636,7 +593,7 @@ test("E11c home search -> click a result (shell swap) -> clearing the query on t
   await expect(mark).toHaveCount(0);
 });
 
-test("E-399: two keywords - the sidebar lists only notes containing both, marks both words in the snippet, a quoted phrase stays one keyword, and clicking jumps to the first block holding either", async ({ page }) => {
+test("E-399: two words - notes with either are listed, the one with both first; + asks for both; a quoted phrase is one literal text; clicking jumps to the first block holding either", async ({ page }) => {
   test.setTimeout(120_000);
   await asNewUser(page, "E2E Fulltext 399");
   const stamp = Date.now();
@@ -652,14 +609,22 @@ test("E-399: two keywords - the sidebar lists only notes containing both, marks 
   const search = sidebar.getByRole("textbox", { name: "Search notes" });
   await search.fill(`${ka} ${kb}`);
   const results = bodyRegion(sidebar);
+  const hits = results.getByTestId("search-hit");
+  await expect(hits).toHaveCount(2, { timeout: 15_000 });
+  await expect(hits.nth(0)).toHaveAttribute("data-node-id", both.id);
+  await expect(hits.nth(1)).toHaveAttribute("data-node-id", onlyA.id);
   const bothLink = results.locator(`a[href^="${pathOf(both)}#b-"]`);
-  await expect(bothLink).toHaveCount(1, { timeout: 15_000 });
-  await expect(results.locator(`a[href^="${pathOf(onlyA)}"]`)).toHaveCount(0);
-  await expect(bothLink.locator("mark")).toHaveText([kb, ka]); // text order: the excerpt starts at "first kb"
+  await expect(bothLink).toHaveCount(1);
+  await expect(bothLink.locator("mark").filter({ hasText: ka })).toHaveCount(1);
+  await expect(bothLink.locator("mark").filter({ hasText: kb })).toHaveCount(1);
 
-  // A quoted phrase is one literal keyword: "ka kb" (with a space) is in neither note.
+  await search.fill(`+${ka} +${kb}`);
+  await expect(hits).toHaveCount(1, { timeout: 15_000 });
+  await expect(hits).toHaveAttribute("data-node-id", both.id);
+
+  // "ka kb" with only a space between them is in neither note.
   await search.fill(`"${ka} ${kb}"`);
-  await expect(sidebar.getByText("No notes match")).toBeVisible({ timeout: 15_000 });
+  await expect(results.getByText("No notes or files match your search.", { exact: true })).toBeVisible({ timeout: 15_000 });
 
   await search.fill(`${kb} ${ka}`);
   await expect(bothLink).toHaveCount(1, { timeout: 15_000 });

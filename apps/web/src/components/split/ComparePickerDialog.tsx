@@ -9,7 +9,7 @@ import { useNotes } from "@/api/notes";
 import { useCompareOffered } from "@/lib/compare-offered";
 import { useOpenAlongside } from "@/lib/note-navigation-context";
 import { useOpenNotePages } from "@/lib/note-page-bridge";
-import { lowerSearchTerms } from "@/lib/search-match";
+import { lowerSearchWords, titleScore } from "@/lib/search-words";
 import { readPaneNoteId } from "@/lib/split-pane";
 import { Button } from "@/components/ui/button";
 import { PickerDialog } from "@/components/ui/picker-dialog";
@@ -41,9 +41,15 @@ export function ComparePickerDialog({ noteId, returnFocusRef, onClose }: { noteI
 
   const open = new Set([noteId, readPaneNoteId(search), ...pages.map((page) => page.noteId)].flatMap((id) => (id === null ? [] : [id.toLowerCase()])));
   const candidates = (notesQuery.data ?? []).filter((note) => !open.has(note.id.toLowerCase()));
-  const lowerTerms = lowerSearchTerms(query);
-  // The sidebar's title rule (every keyword in the title), except that a box holding only spaces lists every note.
-  const rows = query.trim() === "" ? candidates : candidates.filter((note) => lowerTerms.every((term) => note.title.toLowerCase().includes(term)));
+  const lowerTerms = lowerSearchWords(query);
+  const rows =
+    query.trim() === ""
+      ? candidates
+      : candidates
+          .map((note) => ({ note, score: titleScore(note.title, query) }))
+          .filter((r) => r.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .map((r) => r.note);
   const location = { groupIds: new Set((groupsQuery.data ?? []).map((group) => group.id)), folders: folderIndex };
 
   const pick = (note: NoteDto) => {

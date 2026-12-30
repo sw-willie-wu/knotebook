@@ -16,6 +16,7 @@ import { installFakeFullscreen, type FakeFullscreen } from "@/test/fake-fullscre
 import { enterPresentationFullscreen } from "@/present/fullscreen";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { AppShellLayout } from "@/components/AppShellLayout";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 vi.mock("@/components/NoteEditor", () => ({
   NoteEditor: ({ editable, headerSlot, footerSlot }: { editable: boolean; headerSlot?: ReactNode; footerSlot?: ReactNode }) => (
@@ -148,7 +149,7 @@ function stubFetch({ note = NOTE as NoteDto | { status: number; code: string; no
       );
     }
     // #93: with a search term of >= 2 characters the sidebar's content area calls /api/search (returns empty).
-    if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
     throw new Error(`unexpected fetch: ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fn);

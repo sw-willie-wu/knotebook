@@ -31,6 +31,23 @@ describe("SidebarQueryProvider (#369)", () => {
     expect(render(<Probe tag="d" />).getByTestId("d").textContent).toBe("");
   });
 
+  it("kinds that were turned off stay off for the next words, and are on again once the text is empty", () => {
+    render(
+      <SidebarQueryProvider>
+        <Probe tag="a" />
+      </SidebarQueryProvider>,
+    );
+    act(() => api.setQuery("needle"));
+    act(() => api.setHiddenKinds(["note"]));
+    act(() => api.setQuery("needle pin"));
+    expect(api.hiddenKinds).toEqual(["note"]);
+    act(() => api.setQuery(" "));
+    expect(api.hiddenKinds).toEqual([]);
+    act(() => api.setHiddenKinds(["library"]));
+    act(() => api.clearSearch());
+    expect(api.hiddenKinds).toEqual([]);
+  });
+
   it("claim: the same owner does not clear, a different owner does; release (sign-out) clears and drops the owner", () => {
     const view = render(
       <SidebarQueryProvider>

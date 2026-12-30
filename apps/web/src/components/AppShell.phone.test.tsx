@@ -17,6 +17,7 @@ import { trashList } from "@/test/trash-fixtures";
 import { AppShell, SidebarDrawerButton } from "./AppShell";
 import { NoteBrowseBar } from "./NoteBrowseBar";
 import { pressTrigger } from "@/test/menu-trigger";
+import { titleSearch } from "@/test/search-fixtures";
 
 
 afterEach(() => {
@@ -76,7 +77,7 @@ function stubFetch(notes: NoteDto[]) {
       if (url === "/api/trash") return Promise.resolve(fakeResponse(trashList([], { retentionDays: 7 })));
       if (url === "/api/favorites") return Promise.resolve(fakeResponse([]));
       if (url === "/api/notifications/unread-count") return Promise.resolve(fakeResponse({ count: 0 }));
-      if (url.startsWith("/api/search?")) return Promise.resolve(fakeResponse({ hits: [], nextCursor: null }));
+      if (url.startsWith("/api/search/groups?")) return Promise.resolve(titleSearch(notes, url));
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }),
   );
@@ -261,6 +262,13 @@ describe("AppShell - phone list screen", () => {
     fireEvent.change(input, { target: { value: "alpha" } });
     const results = await screen.findByTestId("sidebar-search");
     expect(await within(results).findByRole("link", { name: /^Alpha Note/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+    expect(screen.getByTestId("phone-search-hint")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    fireEvent.change(input, { target: { value: "alpha" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await screen.findByRole("tablist");

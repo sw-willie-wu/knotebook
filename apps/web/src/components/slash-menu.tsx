@@ -8,8 +8,8 @@ import { PHONE_EDIT_TOOLBAR_CLEARANCE_PX } from "@/components/ai/SelectionAiCont
 import { canInsertColumns, insertColumns } from "@/collab/columns/commands";
 import { isInTableParagraph } from "@/collab/cell-image/insert";
 import { openCellImagePanel } from "@/collab/cell-image/panel-store";
-import { Link, Tag } from "@/components/ui/icons";
-import { CircleInfo, CodeIcon, Columns2, Diagram, Sigma } from "@/components/ui/icons-extra";
+import { CircleInfo, Link, Tag } from "@/components/ui/icons";
+import { CodeIcon, Columns2, Diagram, Sigma } from "@/components/ui/icons-extra";
 import { requestFrameEdit } from "@/components/frame/auto-edit";
 import { currentKnowledgeTarget } from "@/components/knowledge/commands";
 

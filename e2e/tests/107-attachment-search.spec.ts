@@ -168,13 +168,14 @@ test("107-1 text extracted from an attached PDF is found by REST and MCP search,
       const sidebar = alice.getByRole("complementary");
       await sidebar.getByRole("textbox", { name: "Search notes" }).fill(ocrWord);
       const results = sidebar.getByRole("region", { name: "Search results" });
-      const row = results.locator(`li[data-testid="search-hit"][data-node-id="${note.id}"]`);
+      const row = results.locator(`li[data-testid="search-hit"][data-node-kind="attachment"][data-node-id="${upload.id}"]`);
       await expect(row).toHaveCount(1, { timeout: 15_000 });
-      await expect(row.locator(`a[href="${path}"]`)).toBeVisible();
-      await expect(results.locator('a[href*="#b-"]')).toHaveCount(0);
-      await expect(row.getByText("In attachment “report.pdf”, page 2", { exact: true })).toBeVisible();
-      await expect(row.getByText("Machine-recognised", { exact: true })).toBeVisible();
-      await row.locator(`a[href="${path}"]`).click();
+      await expect(results.getByTestId("search-hit")).toHaveCount(1);
+      await expect(row.getByText(`In note “${note.title}”`, { exact: true })).toBeVisible();
+      const match = row.getByTestId("body-match");
+      await expect(match.getByText("Page 2 · Machine-recognised", { exact: true })).toBeVisible();
+      await expect(match).toHaveAttribute("href", path);
+      await match.click();
       await alice.waitForURL((u) => u.pathname === path, { timeout: 15_000 });
       // The click also opens the PDF viewer, which hides the app from role locators.
       await expect(alice.locator("input[data-note-title-input]")).toHaveValue(note.title, { timeout: 15_000 });

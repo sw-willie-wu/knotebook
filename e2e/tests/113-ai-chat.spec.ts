@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, adminNav, chooseSelectOption, editorLocator, loginAs, openSiteAdmin, showSidebarTab } from "./helpers.js";
+import { ADMIN, adminNav, chooseSelectOption, editorLocator, loginAs, openSiteAdmin, showSidebarTab, waitForNoteFound } from "./helpers.js";
 import { RUN, apiCreateGroup, apiCreateNote, createAccount, openAs, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -114,24 +114,6 @@ async function openRecord(chat: Locator, name: string): Promise<Locator> {
   return chat.page().locator(`[id="${await button.getAttribute("aria-controls")}"]`);
 }
 
-async function searchHit(page: Page, q: string, noteId: string): Promise<{ sectionId: string; heading: string } | null> {
-  let found: { sectionId: string; heading: string } | null = null;
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}`);
-        if (res.status() !== 200) return false;
-        const { hits } = (await res.json()) as { hits: Array<{ note: { id: string }; matches: Array<{ sectionId: string; heading: string }> }> };
-        const hit = hits.find((h) => h.note.id === noteId);
-        found = hit?.matches[0] ?? null;
-        return hit !== undefined;
-      },
-      { intervals: [500, 1000], timeout: 20_000 },
-    )
-    .toBe(true);
-  return found;
-}
-
 async function openAiAgents(page: Page): Promise<void> {
   await openSiteAdmin(page);
   await adminNav(page, "AI agents");
@@ -166,10 +148,10 @@ test.beforeAll(async ({ browser }) => {
   searchNote = await apiCreateNote(desk.page, SEARCH_TITLE, `## Harvest\n\nThe ${KEYWORD} is kept here.\n`);
   const groupId = await apiCreateGroup(desk.page, `E2E chat group ${RUN}`);
   refNote = await apiCreateNote(desk.page, REF_TITLE, `## Intro\n\n${filler("orchard", 60)}\n\n## Target section\n\nThe plan ends here.\n`, { groupId });
-  const hit = await searchHit(desk.page, KEYWORD, searchNote.id);
+  const hit = await waitForNoteFound(desk.page, KEYWORD, searchNote.id);
   expect(hit?.heading).toBe("Harvest");
   searchSectionId = hit!.sectionId;
-  await searchHit(desk.page, REF_TITLE, refNote.id);
+  await waitForNoteFound(desk.page, REF_TITLE, refNote.id);
 });
 
 test.afterAll(async ({ browser }) => {
