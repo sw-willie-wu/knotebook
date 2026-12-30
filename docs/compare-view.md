@@ -49,7 +49,7 @@ A note too low for its corner buttons shows only the arrow button in its corner;
 - **Shortcuts.** Ctrl+S (⌘S on a Mac) to save a version, Esc to end a version preview and Ctrl+Z (⌘Z) while the focus isn't in the text act on the note you last clicked or moved the keyboard focus into; the panel counts as part of its note.
 - **Links.** A link in a note, or in its panel, opens its note in that note's place, and Back goes back. A link to the note open in the other place moves the focus there instead of opening it twice.
 - **The sidebar.** The first note is the one highlighted. Clicking another note opens it in the first place and keeps the second; clicking the second note's row moves the focus to it. A search result in one of the two notes scrolls that note to the result.
-- **Presenting.** **Present** in the first note's `⋮` presents it, and the compare view is back when the presentation ends. **Present** in the second note's `⋮`, or in its sidebar row, presents it as the only note, and it is open by itself when the presentation ends.
+- **Presenting.** **Present** in the first note's `⋮` or header presents it, and the compare view is back when the presentation ends. **Present** in the second note's `⋮` or header, or in its sidebar row, presents it as the only note, and it is open by itself when the presentation ends.
 
 ## On a phone
 

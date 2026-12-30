@@ -18,7 +18,8 @@ const MENU_ITEM: Record<(typeof ALL)[number], string> = {
   copy_to: "Copy to…",
 };
 
-const headerOf = (page: Page): Locator => page.locator("header").filter({ has: page.getByRole("button", { name: "More", exact: true }) }).first();
+// By attribute, not by role: an open menu makes the rest of the page aria-hidden, and a role query then finds no header at all.
+const headerOf = (page: Page): Locator => page.locator("header").filter({ has: page.locator("[data-kb-tour-target=noteMenu]") }).first();
 const more = (page: Page): Locator => headerOf(page).getByRole("button", { name: "More", exact: true });
 const pinsShown = (page: Page): Promise<(string | undefined)[]> =>
   headerOf(page)
