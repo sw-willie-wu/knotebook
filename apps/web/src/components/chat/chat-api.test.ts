@@ -564,6 +564,8 @@ describe("streamChatQuestion: the stream", () => {
       sse("delta", { step: -1, text: "x" }),
       sse("tool", { step: 1, display: { kind: "write_note" } }),
       sse("tool", { step: 1, display: { kind: "search", query: "q" } }),
+      sse("tool", { step: 1, display: { kind: "search", query: "q", count: 1, incomplete: "note" } }),
+      sse("tool", { step: 1, display: { kind: "search_file", fileName: "a.pdf", query: "q", count: 1, noteId: null } }),
       sse("tool", { step: 1, display: { kind: "failed", reason: "boom" } }),
       sse("end", { messageId: "a", status: "done" }),
       sse("end", { messageId: "a", status: "stopped", code: null }),
@@ -578,6 +580,8 @@ describe("streamChatQuestion: the stream", () => {
     const displays = [
       { kind: "conversation_references", notes: 2, files: 0, links: 0, inaccessible: 1, more: false },
       { kind: "search", query: "q", count: 0 },
+      { kind: "search", query: "q", count: 0, attachments: 1, library: 2, incomplete: ["note"] },
+      { kind: "search_file", fileName: "a.pdf", query: "q", count: 3, noteId: null, source: "library" },
       { kind: "list", count: 5 },
       { kind: "outline", noteId: NOTE, title: "T" },
       { kind: "section", noteId: NOTE, title: "T" },

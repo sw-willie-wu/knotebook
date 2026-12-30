@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, clickEndOfParagraph, createNote, createUserViaInvite, editorLocator, loginAs, noteIdFromUrl, randomEmail, waitForEditorSelection } from "./helpers.js";
+import { ADMIN, clickEndOfParagraph, createNote, createUserViaInvite, editorLocator, loginAs, noteIdFromUrl, randomEmail, waitForEditorSelection, waitForNotePlaces } from "./helpers.js";
 
 /**
  * #338: end-to-end coverage of the math block, for what unit tests structurally cannot see:
@@ -567,16 +567,7 @@ async function searchFormulaWord(page: Page): Promise<{ formula: Locator; headin
     `E2E math search ${Date.now()}`,
     ["## Intro", "", filler("intro", 30), "", "## Formula", "", "```math", String.raw`\text{${kw}} = 1`, "```", "", filler("tail", 30), ""].join("\n"),
   );
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${encodeURIComponent(kw)}&match=body`);
-        if (res.status() !== 200) return false;
-        return ((await res.json()) as { hits: Array<{ note: { id: string } }> }).hits.some((h) => h.note.id === note.id);
-      },
-      { intervals: [500, 1000], timeout: 20_000 },
-    )
-    .toBe(true);
+  await waitForNotePlaces(page, kw, note.id);
 
   await page.goto("/");
   const search = page.getByRole("complementary").getByRole("textbox", { name: "Search notes" });

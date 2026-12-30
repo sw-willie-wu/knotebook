@@ -12,6 +12,7 @@ import { ThemeProvider } from "@/theme";
 import { dismissAllToasts } from "@/components/ui/toast";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { AppShell } from "./AppShell";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 /**
  * The sidebar search text lives at App level (kept across home/note shell swaps), so it belongs to a user: after logout and a different login it must not leak to the next person (B's home search box would carry A's text and send body search as B).
@@ -41,7 +42,7 @@ describe("search text owner (#369)", () => {
         if (url === "/api/groups") return Promise.resolve(json([]));
         if (url === "/api/folders") return Promise.resolve(json(FOLDER_LIST_EMPTY));
         if (url === "/api/notes") return Promise.resolve(json(NOTES));
-        if (url.startsWith("/api/search?")) return Promise.resolve(json({ hits: [], nextCursor: null }));
+        if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
         throw new Error(`unexpected fetch: ${url}`);
       }),
     );

@@ -31,7 +31,16 @@ export interface ReferencesOwner {
   useAddLink: () => OwnerMutation<AddLinkReferenceResultDto, { url: string; title: string | null }>;
   upload: { send: SpaceFileUploader; onUploaded: () => void; precheckCtx: () => Promise<PrecheckCtx> };
   /** `needsQuery`: nothing is fetched while the search box is empty. */
-  noteCandidates: { queryKey: (q: string) => QueryKey; fetch: (q: string, signal: AbortSignal) => Promise<NoteCandidate[]>; limit: number; needsQuery: boolean };
+  noteCandidates: {
+    queryKey: (q: string) => QueryKey;
+    fetch: (q: string, signal: AbortSignal) => Promise<NoteCandidate[]>;
+    limit: number;
+    needsQuery: boolean;
+    /** Omitted: the query client's own rule. */
+    retry?: (failures: number, err: unknown) => boolean;
+    /** Why this text can't be searched, shown in place of "no matches". */
+    problemOf?: (q: string) => string | null;
+  };
   fileHref: (itemId: string) => string;
   /** Only the chat owner gives one, so a note's own references panel navigates exactly as before. */
   noteLinkState?: unknown;

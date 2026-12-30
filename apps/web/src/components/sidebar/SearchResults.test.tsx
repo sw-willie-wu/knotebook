@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import { canonicalNotePath, type GroupDto, type NoteDto, type NoteSearchHitDto } from "@knotebook/shared";
+import { canonicalNotePath, type GroupDto, type NoteDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { ActiveNoteProvider, useActiveNote } from "@/lib/active-note";
 import { adminRole, EDITOR_PERMS, groupDto, OWNER_PERMS } from "@/test/fixtures";
 import { SearchResults, highlightTitle } from "./SearchResults";
 import { FOLDER_LIST_EMPTY, folderDto } from "@/test/folder-fixtures";
+import { foundNote, group, groupsBody, jsonResponse, place } from "@/test/search-fixtures";
 
 afterEach(() => {
   localStorage.clear();
@@ -64,8 +65,7 @@ const ALPHA_SHARED = note("n3", "alpha shared", {
 const BETA = note("n4", "Beta");
 const FIXTURE = [ALPHA_PLAN, ALPHA_GROUP, ALPHA_SHARED, BETA];
 
-/** #93: the `/api/search` response (empty by default). A test can swap in its own handler (returning a Response or a Promise). */
-const EMPTY_SEARCH = () => fakeResponse(true, 200, { hits: [], nextCursor: null });
+const EMPTY_SEARCH = () => jsonResponse(groupsBody());
 let searchHandler: (url: string) => Response | Promise<Response> = EMPTY_SEARCH;
 let searchUrls: string[] = [];
 
@@ -75,7 +75,7 @@ function stubFetch(notes: NoteDto[] | "pending" | "error", groups: GroupDto[] = 
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
-      if (url.startsWith("/api/search?")) {
+      if (url.startsWith("/api/search/groups?")) {
         searchUrls.push(url);
         return Promise.resolve(searchHandler(url));
       }
@@ -121,14 +121,14 @@ function rowLink(title: string): HTMLElement {
   return screen.getByRole("link", { name: new RegExp("^" + escapeRe(title)) });
 }
 
-describe("SearchResults", () => {
+describe("SearchResults with one character: titles only", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
   });
 
   it("flat results, server order, location line and result count", async () => {
     stubFetch(FIXTURE);
-    renderResults("alpha");
+    renderResults("p");
     await screen.findByRole("link", { name: /^Alpha Plan/ });
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(3);
@@ -147,7 +147,7 @@ describe("SearchResults", () => {
 
   it("with only one result it says 1 result", async () => {
     stubFetch(FIXTURE);
-    renderResults("beta");
+    renderResults("b");
     await screen.findByRole("link", { name: /^Beta/ });
     expect(screen.getByRole("status").textContent).toMatch(/\b1 title match$/);
   });
@@ -155,54 +155,39 @@ describe("SearchResults", () => {
   it("result count in zh-TW", async () => {
     await i18n.changeLanguage("zh-TW");
     stubFetch(FIXTURE);
-    renderResults("alpha");
+    renderResults("p");
     await screen.findByRole("link", { name: /^Alpha Plan/ });
     expect(screen.getByRole("status")).toHaveTextContent("標題符合 · 3 篇");
   });
 
-  it("#399 two keywords: a title needs both, and each keyword's first hit is marked", async () => {
-    stubFetch([note("s1", "Slug of Ham"), note("s2", "Slug only")]);
-    renderResults("ham slug");
-    const link = await screen.findByRole("link", { name: /^Slug of Ham/ });
-    expect(Array.from(link.querySelectorAll("mark")).map((m) => m.textContent)).toEqual(["Slug", "Ham"]);
-    expect(screen.queryByRole("link", { name: /^Slug only/ })).toBeNull();
-  });
-
-  it("highlight marks only the first hit, keeps the original case, and the title text is complete (a quoted phrase is one keyword)", async () => {
+  it("marks only the first hit, keeps the original case, and the title text is complete", async () => {
     stubFetch([note("s1", "Has A Slug")]);
-    renderResults('"a sl"');
+    renderResults("a");
     const link = await screen.findByRole("link", { name: /^Has A Slug/ });
     const marks = link.querySelectorAll("mark");
     expect(marks).toHaveLength(1);
-    expect(marks[0]).toHaveTextContent("A Sl");
     expect(marks[0]).toHaveClass("bg-search-highlight");
     expect(link.querySelector("div")?.textContent).toBe("Has A Slug");
   });
 
   it("a title whose length changes after toLowerCase is still listed, with no mark and the full title", async () => {
     stubFetch([note("s1", "İstanbul notes")]);
-    renderResults("notes");
+    renderResults("n");
     const link = await screen.findByRole("link", { name: /^İstanbul notes/ });
     expect(link.querySelector("mark")).toBeNull();
     expect(link.querySelector("div")?.textContent).toBe("İstanbul notes");
   });
 
-  it("the query string is matched literally (parentheses do not throw, a dot is not a wildcard)", async () => {
+  it("the character is matched literally", async () => {
     stubFetch([note("s1", "x (y)"), note("s2", "axb")]);
-    const first = renderResults("(");
+    renderResults("(");
     await screen.findByRole("link", { name: /^x \(y\)/ });
     expect(screen.queryByRole("link", { name: /^axb/ })).not.toBeInTheDocument();
-    first.unmount();
-
-    renderResults("a.b");
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("0 title matches"));
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    expect(await screen.findByText("No notes match your search.")).toBeInTheDocument();
   });
 
   it("no hit: 0 results, the hint is visible, no listitem", async () => {
     stubFetch(FIXTURE);
-    renderResults("zzz");
+    renderResults("z");
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("0 title matches"));
     expect(await screen.findByText("No notes match your search.")).toBeVisible();
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
@@ -210,7 +195,7 @@ describe("SearchResults", () => {
 
   it("no kebab, href is canonicalNotePath, the accessible name includes the location, aria-current and optimistic active", async () => {
     stubFetch(FIXTURE);
-    renderResults("alpha", ALPHA_PLAN.id);
+    renderResults("p", ALPHA_PLAN.id);
     await screen.findByRole("link", { name: /^Alpha Plan/ });
     expect(screen.queryAllByRole("button", { name: /^Note actions for/ })).toHaveLength(0);
     expect(rowLink("Alpha Plan")).toHaveAttribute("href", canonicalNotePath(ALPHA_PLAN));
@@ -271,16 +256,15 @@ describe("SearchResults x folder path", () => {
         if (url === "/api/folders") return Promise.resolve(new Response(JSON.stringify({ folders }), { status: 200, headers: { "Content-Type": "application/json" } }));
         if (url === "/api/notes") return Promise.resolve(fakeResponse(true, 200, [p2]));
         if (url === "/api/groups") return Promise.resolve(fakeResponse(true, 200, []));
-        if (url.startsWith("/api/search?")) return Promise.resolve(fakeResponse(true, 200, { hits: [], nextCursor: null }));
         throw new Error(`unexpected fetch: ${url}`);
       }),
     );
-    renderResults("deep");
+    renderResults("d");
     await waitFor(() => expect(screen.getByTitle("My notes › A › A1")).toHaveTextContent("My notes › A › A1"));
   });
 });
 
-describe("SearchResults x body matches (#93)", () => {
+describe("SearchResults with more than one character", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("en");
     searchUrls = [];
@@ -290,22 +274,7 @@ describe("SearchResults x body matches (#93)", () => {
     vi.useRealTimers();
     searchHandler = EMPTY_SEARCH;
   });
-
-  const bodyHit = (n: NoteDto, matchedOn: NoteSearchHitDto["matchedOn"] = "body"): NoteSearchHitDto => ({
-    note: n,
-    matchedOn,
-    matches: matchedOn === "title" ? [] : [{ sectionId: "s1", heading: "", snippet: "body text" }],
-  });
-  const searchBody = (hits: NoteSearchHitDto[]) => fakeResponse(true, 200, { hits, nextCursor: null });
-  /** A /api/search response that can be released from outside. */
-  function deferredSearch() {
-    const pending: Array<(r: Response) => void> = [];
-    searchHandler = () => new Promise<Response>((resolve) => pending.push(resolve));
-    return pending;
-  }
   const qOf = (url: string) => new URL(url, "http://x").searchParams.get("q");
-  const noMatch = () => screen.queryAllByText("No notes match your search.");
-  const region = () => screen.getByRole("region", { name: "Search results" });
 
   /** lazy is a module-level singleton: mount once with real timers first so the later fake-timer cases do not have to wait for the chunk. */
   async function warmLazy() {
@@ -331,102 +300,19 @@ describe("SearchResults x body matches (#93)", () => {
     return { ...r, setQuery: (q: string) => r.rerender(tree(q)) };
   }
 
-  it("noMatch: title 0 + body pending: absent and \"Searching...\" shown; empty reply: one; error: absent; stale empty batch: absent", async () => {
+  it("only what the server found is listed, and the one status line, for screen readers only, says how much", async () => {
     stubFetch(FIXTURE);
-    let pending = deferredSearch();
-    const a = renderResults("zzz");
-    await waitFor(() => expect(searchUrls.length).toBe(1));
-    expect(await screen.findByText("Searching note text…")).toBeInTheDocument();
-    expect(noMatch()).toHaveLength(0);
-    act(() => pending[0]!(searchBody([])));
-    await waitFor(() => expect(noMatch()).toHaveLength(1));
-    a.unmount();
-
-    searchHandler = () => fakeResponse(false, 500, { error: { code: "internal", message: "x" } });
-    const b = renderResults("yyy");
-    expect(await screen.findByText("Couldn't search note text.")).toBeInTheDocument();
-    expect(noMatch()).toHaveLength(0);
-    b.unmount();
-
-    // Stale empty batch: the old batch itself is empty (title 0, body 0 -> noMatch first); after the text changes, being in the debounce or with the new request not back are both stale -> noMatch disappears
-    // (the old empty batch cannot be used to conclude the new text has no hits too); once the new batch comes back empty noMatch reappears. If the old batch had results, rows.length > 0 would hide it anyway, which would not show whether `!stale` was removed.
-    searchHandler = EMPTY_SEARCH;
-    const c = renderControlled("qqq");
-    await waitFor(() => expect(noMatch()).toHaveLength(1));
-    pending = deferredSearch();
-    c.setQuery("qqqq");
-    expect(noMatch()).toHaveLength(0); // during the debounce: stale (query !== debounced)
-    await waitFor(() => expect(searchUrls.some((u) => qOf(u) === "qqqq")).toBe(true));
-    expect(noMatch()).toHaveLength(0); // new request in flight: stale (placeholder)
-    act(() => pending[0]!(searchBody([])));
-    await waitFor(() => expect(noMatch()).toHaveLength(1));
-  });
-
-  it("title 0 but body hits in 2 notes: no noMatch", async () => {
-    stubFetch(FIXTURE);
-    searchHandler = () => searchBody([bodyHit(BETA), bodyHit(ALPHA_PLAN)]);
-    renderResults("zzz");
-    await waitFor(() => expect(within(region()).getAllByTestId("search-hit")).toHaveLength(2));
-    expect(noMatch()).toHaveLength(0);
-  });
-
-  it("merge and dedup: a note hit in both title and body appears as one row (with a snippet); a title-only note is one row without a snippet; the count is the number of listed items", async () => {
-    stubFetch(FIXTURE);
-    searchHandler = () => searchBody([bodyHit(ALPHA_PLAN, "both"), bodyHit(ALPHA_SHARED, "title")]);
+    searchHandler = () => jsonResponse(groupsBody([group("note", [foundNote(BETA, [place("alpha one")])])]));
     renderResults("alpha");
-    await waitFor(() => expect(within(region()).getAllByTestId("body-match")).toHaveLength(1));
-    const rows = within(region()).getAllByTestId("search-hit");
-    expect(rows).toHaveLength(3); // title hits: Alpha Plan, Alpha Group, alpha shared
-    expect(screen.getAllByRole("link", { name: /^Alpha Plan/ })).toHaveLength(1);
-    expect(screen.getAllByRole("link", { name: /^alpha shared/ })).toHaveLength(1);
-    const planRow = rows.find((r) => within(r).queryByRole("link", { name: /^Alpha Plan/ }))!;
-    const sharedRow = rows.find((r) => within(r).queryByRole("link", { name: /^alpha shared/ }))!;
-    expect(within(planRow).getAllByTestId("body-match")).toHaveLength(1);
-    expect(within(sharedRow).queryByTestId("body-match")).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("3 results");
+    expect(await screen.findByRole("link", { name: /^Beta/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Alpha Plan/ })).toBeNull();
+    const status = within(screen.getByTestId("sidebar-search")).getByRole("status");
+    expect(status).toHaveTextContent("Note text 1 · Attachments 0 · References 0");
+    expect(status).toHaveClass("sr-only");
+    expect(status.closest(".overflow-y-auto")).toBeNull();
   });
 
-  it("several hits in one note: one item per hit, and the note-count line counts items (3 title-only notes + 1 note with 3 hits = 6 results), not notes (4)", async () => {
-    stubFetch(FIXTURE);
-    const multi: NoteSearchHitDto = {
-      note: BETA,
-      matchedOn: "body",
-      matches: [
-        { sectionId: "s1", heading: "", snippet: "alpha one" },
-        { sectionId: "s2", heading: "", snippet: "alpha two" },
-        { sectionId: "s3", heading: "", snippet: "alpha three" },
-      ],
-    };
-    searchHandler = () => searchBody([multi]);
-    renderResults("alpha");
-    await waitFor(() => expect(within(region()).getAllByTestId("body-match")).toHaveLength(3));
-    const titleOnly = 3; // Alpha Plan, Alpha Group, alpha shared have only title hits
-    expect(within(region()).getAllByTestId("search-hit")).toHaveLength(titleOnly + 3);
-    expect(screen.getByRole("status")).toHaveTextContent(`${titleOnly + 3} results`);
-    expect(screen.getByRole("status")).not.toHaveTextContent("4 results");
-  });
-
-  it("body-only notes come after title hits (title hits in list order, the rest in server order)", async () => {
-    stubFetch(FIXTURE);
-    searchHandler = () => searchBody([bodyHit(BETA), bodyHit(ALPHA_PLAN, "both")]);
-    renderResults("alpha");
-    await screen.findByRole("link", { name: /^Beta/ });
-    const titles = within(region()).getAllByTestId("search-hit").map((r) => within(r).getAllByRole("link")[0]!.querySelector("div")!.textContent);
-    expect(titles.at(-1)).toBe("Beta");
-  });
-
-  it("layout: the nearest overflow-y-auto ancestor of the body section is the container holding the title list; the status is not inside it; the sidebar has one status", async () => {
-    stubFetch(FIXTURE);
-    renderResults("alpha");
-    const body = await screen.findByTestId("sidebar-search-results");
-    const scroller = body.closest(".overflow-y-auto");
-    expect(scroller).not.toBeNull();
-    expect(scroller!.contains(screen.getAllByRole("link", { name: /^Alpha Plan/ })[0]!)).toBe(true);
-    expect(scroller!.contains(screen.getByRole("status"))).toBe(false);
-    expect(within(screen.getByTestId("sidebar-search")).getAllByRole("status")).toHaveLength(1);
-  });
-
-  it("debounce: a -> ab -> abc -> abcd 100 ms apart, then advancing past 300 ms: /api/search is called once with q=abcd", async () => {
+  it("debounce: a -> ab -> abc -> abcd 100 ms apart, then advancing past 300 ms: the search is sent once with q=abcd", async () => {
     await warmLazy();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const r = renderControlled("a");
@@ -446,7 +332,7 @@ describe("SearchResults x body matches (#93)", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const r = renderControlled("abcd");
     await waitFor(() => expect(searchUrls.map(qOf)).toEqual(["abcd"]));
-    await screen.findByText("0 results");
+    await screen.findByText("No notes or files match your search.", { selector: "[data-testid=sidebar-search-results] *" });
     r.setQuery("a");
     expect(screen.queryByTestId("sidebar-search-results")).not.toBeInTheDocument();
     await act(async () => vi.advanceTimersByTime(50));

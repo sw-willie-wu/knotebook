@@ -3,8 +3,6 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { useTranslation } from "react-i18next";
 import {
   canonicalNotePath,
-  parseSearchTerms,
-  SEARCH_LIMIT_MAX,
   type AddLinkReferenceResultDto,
   type NoteReferenceDto,
   type ReferenceKind,
@@ -12,13 +10,14 @@ import {
 } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { api, ApiFail } from "@/api/client";
-import { fetchNoteSearch } from "@/api/search";
+import { searchNotes } from "@/api/search";
 import { spaceItemFileUrl, uploadLibraryFile, type SpaceRef } from "@/api/space-items";
 import type { NoteCandidate, ReferencesOwner } from "@/components/references/owner";
 import { useChatHolder } from "@/lib/chat-holder";
 import type { OpenChatState } from "@/lib/note-page-controls";
 import { createPrecheckCtxProvider } from "@/uploads/precheck";
 import { addConversationReferences, useAddConversationReferencesMutation, useConversationReferencesQuery, useRemoveConversationReferenceMutation } from "./chat-api";
+import { searchedNoteCandidates } from "./note-candidates";
 
 const CHAT_KINDS: readonly ReferenceKind[] = ["note", "file", "link"];
 // The server takes only items of the asker's personal library as a conversation's files and links.
@@ -98,17 +97,13 @@ export function useChatReferencesOwner(conversationId: string): ReferencesOwner 
     noteCandidates: {
       queryKey: (q) => chatKeys.noteSearch(uid, conversationId, q),
       fetch: async (q, signal) => {
-        // The search route refuses a query with no keyword left or too many keywords; asking would only fail and be retried.
-        const terms = parseSearchTerms(q);
-        if (terms === null || terms.length === 0) return [];
-        const result = await fetchNoteSearch(q, { limit: SEARCH_LIMIT_MAX, match: "all", signal });
+        const notes = await searchNotes(q, signal);
         // Read from the cache, not from this render: a search refetched right after an add must already see the added note.
         const current = queryClient.getQueryData<NoteReferenceDto[]>(chatKeys.references(uid, conversationId)) ?? [];
         const referenced = new Set(current.flatMap((r) => (r.accessible && r.kind === "note" ? [r.noteId] : [])));
-        return result.hits.map(({ note }): NoteCandidate => ({ id: note.id, title: note.title, path: canonicalNotePath(note), referenced: referenced.has(note.id) }));
+        return notes.map((note): NoteCandidate => ({ id: note.id, title: note.title, path: canonicalNotePath(note), referenced: referenced.has(note.id) }));
       },
-      limit: SEARCH_LIMIT_MAX,
-      needsQuery: true,
+      ...searchedNoteCandidates(t),
     },
     fileHref: (itemId) => spaceItemFileUrl(itemId, null),
     pendingFor: null,

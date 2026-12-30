@@ -295,7 +295,15 @@ function isToolDisplay(d: unknown): d is ChatToolDisplay {
     case "no_references":
       return true;
     case "search":
-      return isStr(d.query) && isCount(d.count);
+      return (
+        isStr(d.query) &&
+        isCount(d.count) &&
+        (d.attachments === undefined || isCount(d.attachments)) &&
+        (d.library === undefined || isCount(d.library)) &&
+        (d.incomplete === undefined || (Array.isArray(d.incomplete) && d.incomplete.every(isStr)))
+      );
+    case "search_file":
+      return isStr(d.fileName) && isStr(d.query) && isCount(d.count) && (d.noteId === null || isStr(d.noteId)) && (d.source === "attachment" || d.source === "library");
     case "list":
       return isCount(d.count);
     case "outline":

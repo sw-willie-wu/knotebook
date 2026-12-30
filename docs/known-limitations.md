@@ -400,7 +400,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 
 [Search](./known-limitations/search.md): body-text search in the sidebar, the API and MCP.
 
-- [The result count may not be announced by a screen reader when you type the first character of a search.](./known-limitations/search.md)
+- [What a search found may not be announced by a screen reader when you type the first character.](./known-limitations/search.md)
 - [Body-text search can lag the editors by a few seconds.](./known-limitations/search.md)
 - [Text in images, media captions and file names, the contents of library files a note doesn't reference or references from another space, and link addresses aren't searched.](./known-limitations/search.md)
 - [Only about the first million characters and the first 2000 sections of a note are searchable.](./known-limitations/search.md)
@@ -413,7 +413,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [Clicking a match in an attachment or a referenced file's text opens a PDF at its page only on a computer, and only as far as the browser's PDF viewer follows the page number.](./known-limitations/search.md)
 - [Clicking a match in a referenced PDF whose name in References doesn't end in `.pdf` only scrolls to its row.](./known-limitations/search.md)
 - [The first start after an upgrade to attachment search rebuilds the whole search index in the background.](./known-limitations/search.md)
-- [The sidebar searches body text only from the second character, 20 notes at a time.](./known-limitations/search.md)
+- [The sidebar searches text only from the second character, and shows a part of what it found at first.](./known-limitations/search.md)
 - [Clicking a body-text match jumps to the first block in its section that contains the search text (with several keywords, any of them); if none is found it stops at the section heading, also scrolled to the middle (or, for a match before the first heading, at the top of the note), and a reload jumps there again.](./known-limitations/search.md)
 - [Right after an upgrade, older notes can be found by title only until the server has indexed them.](./known-limitations/search.md)
 - [How far search ignores case depends on the database's locale.](./known-limitations/search.md)
@@ -421,7 +421,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [A rare or absent keyword with fewer than three letters or digits in a row, such as a two-character Chinese word, can make a search slow on a site with attachment text extraction.](./known-limitations/search.md)
 - [A search is slower when the notes on a page of results reference long library files.](./known-limitations/search.md)
 - [With several keywords, a keyword found in many parts of the library files the searcher's notes reference costs time in proportion to those parts.](./known-limitations/search.md)
-- [Keywords are split only at spaces and quotes, and ranking doesn't count how often they occur.](./known-limitations/search.md)
+- [Keywords are split only at spaces, quotes and the search's own symbols, and ranking doesn't count how often they occur.](./known-limitations/search.md)
 - [A link to a note with no text of its own is searchable under the text it was made with, not under the note's current title.](./known-limitations/search.md)
 - [Sections with a duplicated or malformed block id aren't searchable, and neither is any body text of a note with a top-level block whose id isn't a non-empty string.](./known-limitations/search.md)
 

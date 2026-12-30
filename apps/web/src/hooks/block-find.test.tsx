@@ -93,6 +93,21 @@ describe("findMatchBlock", () => {
     root.remove();
   });
 
+  it("the operators aren't looked for, and a word that was left out isn't either", () => {
+    const root = buildRoot([H("h1", 2, "S"), P("a", "gamma"), P("b", "1 +beta"), P("c", "alpha")]);
+    expect(idOf(findMatchBlock(root, "h1", "+alpha -gamma"))).toBe("c");
+    expect(idOf(findMatchBlock(root, "h1", "zeta OR alpha"))).toBe("c");
+    expect(idOf(findMatchBlock(root, "h1", '"+beta"'))).toBe("b");
+    root.remove();
+  });
+
+  it("goes by the words that make a passage a hit: no single character beside a longer word, and no title-only word", () => {
+    root = buildRoot([H("h1", 2, "S"), P("a", "Nothing about it here"), P("b", "vitamin table"), P("c", "水位")]);
+    expect(idOf(findMatchBlock(root, "h1", "vitamin b"))).toBe("b");
+    expect(idOf(findMatchBlock(root, "h1", "intitle:nothing vitamin"))).toBe("b");
+    expect(idOf(findMatchBlock(root, "h1", "水 土"))).toBe("c");
+  });
+
   it("ordinary paragraph: first block with the text inside the range; a match outside the range does not count", () => {
     root = buildRoot([P("t1", "needle in top"), H("h1", 1, "One"), P("a", "nothing"), P("b", "has the Needle here"), P("c", "needle again"), H("h2", 1, "Two"), P("d", "needle")]);
     expect(idOf(findMatchBlock(root, "h1", "needle"))).toBe("b");

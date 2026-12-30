@@ -7,16 +7,17 @@ import i18n from "@/i18n";
 import { ActiveNoteProvider } from "@/lib/active-note";
 import { OWNER_PERMS } from "@/test/fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 import { SearchResults } from "./SearchResults";
 
 /**
- * #93: when the lazy chunk of the body section loads. The lazy module is a module-level singleton and the `vi.mock` factory runs only once,
- * so the cases in this file are **ordered**: first the three kinds of text that must not load, then "two characters load the chunk first, before any request is sent",
+ * When the lazy chunk of the results loads. The lazy module is a module-level singleton and the `vi.mock` factory runs only once,
+ * so the cases in this file are **ordered**: first the text that must not load, then "two characters load the chunk first, before any request is sent",
  * and only last the `" ab "` that does load.
  */
-const flags = vi.hoisted(() => ({ bodySearchLoaded: false }));
-vi.mock("@/components/sidebar/BodySearchLazy", async (importOriginal) => {
-  flags.bodySearchLoaded = true;
+const flags = vi.hoisted(() => ({ resultsLoaded: false }));
+vi.mock("@/components/sidebar/search-groups/SearchGroupsLazy", async (importOriginal) => {
+  flags.resultsLoaded = true;
   return await importOriginal();
 });
 
@@ -38,9 +39,9 @@ beforeEach(async () => {
       if (url === "/api/notes") return Promise.resolve(json([NOTE]));
       if (url === "/api/groups") return Promise.resolve(json([]));
       if (url === "/api/folders") return Promise.resolve(json(FOLDER_LIST_EMPTY));
-      if (url.startsWith("/api/search?")) {
+      if (url.startsWith("/api/search/groups?")) {
         searchUrls.push(url);
-        return Promise.resolve(json({ hits: [], nextCursor: null }));
+        return Promise.resolve(jsonResponse(groupsBody()));
       }
       throw new Error(`unexpected fetch: ${url}`);
     }),
@@ -67,30 +68,22 @@ function renderControlled(initial: string) {
 }
 const settle = () => new Promise((r) => setTimeout(r, 400)); // past the 300 ms debounce
 
-describe("when the body section loads", () => {
-  it("only whitespace typed: no /api/search, no chunk load; title 0 gives noMatch", async () => {
+describe("when the results part loads", () => {
+  it("only whitespace typed: no search, no chunk load; title 0 gives noMatch", async () => {
     renderControlled("  ");
     expect(await screen.findByText("No notes match your search.")).toBeInTheDocument();
     await settle();
     expect(searchUrls).toEqual([]);
-    expect(flags.bodySearchLoaded).toBe(false);
+    expect(flags.resultsLoaded).toBe(false);
   });
 
   it("one character: the hint sentence, no request, no load; title 0 gives noMatch", async () => {
     renderControlled("z");
-    expect(await screen.findByText("Type one more character to search note text too.")).toBeInTheDocument();
+    expect(await screen.findByText("Type one more character to search note text, attachments and references too.")).toBeInTheDocument();
     expect(screen.getByText("No notes match your search.")).toBeInTheDocument();
     await settle();
     expect(searchUrls).toEqual([]);
-    expect(flags.bodySearchLoaded).toBe(false);
-  });
-
-  it("201 characters: the hint sentence, no request, no load", async () => {
-    renderControlled("b".repeat(201));
-    expect(await screen.findByText("Too long to search note text; matching titles only.")).toBeInTheDocument();
-    await settle();
-    expect(searchUrls).toEqual([]);
-    expect(flags.bodySearchLoaded).toBe(false);
+    expect(flags.resultsLoaded).toBe(false);
   });
 
   it("the chunk loads as soon as there are 2 characters, even before 300 ms have passed and before any request is sent", async () => {
@@ -99,8 +92,8 @@ describe("when the body section loads", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); // the debounce's setTimeout never expires by itself
     act(() => r.setQuery("be"));
     // Not waitFor: RTL's asyncWrapper awaits a setTimeout(0), which hangs when faked. Yield through setImmediate (not faked) instead.
-    for (let i = 0; i < 500 && !flags.bodySearchLoaded; i += 1) await new Promise((res) => setImmediate(res));
-    expect(flags.bodySearchLoaded).toBe(true);
+    for (let i = 0; i < 500 && !flags.resultsLoaded; i += 1) await new Promise((res) => setImmediate(res));
+    expect(flags.resultsLoaded).toBe(true);
     expect(searchUrls).toEqual([]);
   });
 

@@ -106,12 +106,12 @@ export const UPLOAD_LIST_I18N_MARKER = 'placeGone';
 // the collab connection and BlockNote's schema with it, so the indicator in the entry reaches it with `import()` only.
 export const UPLOAD_RUNNER_MARKER = "Couldn't confirm who is signed in";
 // Presence only catches the whole group merging back or a rename. The marker is the match rows' data-testid literal
-// (unlike i18n copy it is stable; only BodySearchResults.tsx may use it).
-export const BODYSEARCHLAZY_RE = /^BodySearchLazy-[A-Za-z0-9_-]+\.js$/;
+// (unlike i18n copy it is stable; only search-groups/FoundDoc.tsx may use it).
+export const SEARCHGROUPSLAZY_RE = /^SearchGroupsLazy-[A-Za-z0-9_-]+\.js$/;
 export const BODY_SEARCH_MARKER = 'body-match';
 // A searchResults.* key that lives only in search-results.en.json: in entry means search-results-strings is statically imported there, and it
-// must stay reachable from the BodySearchLazy chunk or the attachment and reference rows would render raw keys.
-export const SEARCH_RESULTS_I18N_MARKER = 'attachmentSheetNumber';
+// must stay reachable from the SearchGroupsLazy chunk or the results would render raw keys.
+export const SEARCH_RESULTS_I18N_MARKER = 'taggedLibraryOnly';
 // The marker is a string literal in the error class of avatars/encode.ts (class names get minified). It must appear only in
 // encode-<hash>.js; in any other JS it means encode.ts was merged into that chunk.
 export const AVATAR_IMAGE_MARKER = 'AvatarImageError';
@@ -631,30 +631,30 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     );
   }
 
-  const bodySearchChunks = names.filter(name => BODYSEARCHLAZY_RE.test(name));
-  if (bodySearchChunks.length === 0) {
+  const searchGroupsChunks = names.filter(name => SEARCHGROUPSLAZY_RE.test(name));
+  if (searchGroupsChunks.length === 0) {
     throw new Error(
-      `找不到側欄內文搜尋區的 lazy chunk（BodySearchLazy-<hash>.js）——最可能的原因是內文搜尋區被 ` +
-        `\`lazy(() => import("@/components/sidebar/BodySearchLazy"))\` 以外的地方靜態 import、整組併回 entry（#93 PR2）；` +
+      `找不到側欄搜尋結果區的 lazy chunk（SearchGroupsLazy-<hash>.js）——最可能的原因是搜尋結果區被 ` +
+        `\`lazy(() => import("@/components/sidebar/search-groups/SearchGroupsLazy"))\` 以外的地方靜態 import、整組併回 entry（#93 PR2）；` +
         `若是 rollup 改了 chunk 命名慣例，請更新本檢查的 pattern，不要刪檢查`
     );
   }
   if (readFileSync(join(assetsDir, entryName), 'utf8').includes(BODY_SEARCH_MARKER)) {
     throw new Error(
-      `entry chunk ${entryName} 含內文搜尋區的 marker ${BODY_SEARCH_MARKER}——BodySearchResults（或 import 它的模組）` +
-        `被首包靜態 import；內文搜尋區只能經 BodySearchLazy 載入（#93 PR2）`
+      `entry chunk ${entryName} 含搜尋結果區的 marker ${BODY_SEARCH_MARKER}——搜尋結果（或 import 它的模組）` +
+        `被首包靜態 import；搜尋結果區只能經 SearchGroupsLazy 載入（#93 PR2）`
     );
   }
   if (readFileSync(join(assetsDir, entryName), 'utf8').includes(SEARCH_RESULTS_I18N_MARKER)) {
     throw new Error(
       `entry chunk ${entryName} 含搜尋結果字串包的鍵名 ${SEARCH_RESULTS_I18N_MARKER}——\`@/i18n/search-results-strings\`（或 import 它的模組）被首包靜態 import；` +
-        `搜尋結果字串包只能經 BodySearchLazy 載入`
+        `搜尋結果字串包只能經 SearchGroupsLazy 載入`
     );
   }
-  const bodySearchReach = bodySearchChunks.flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]);
-  if (!bodySearchReach.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(SEARCH_RESULTS_I18N_MARKER))) {
+  const searchGroupsReach = searchGroupsChunks.flatMap(chunk => [...staticImportClosure(assetsDir, chunk)]);
+  if (!searchGroupsReach.some(name => readFileSync(join(assetsDir, name), 'utf8').includes(SEARCH_RESULTS_I18N_MARKER))) {
     throw new Error(
-      `內文搜尋區的 chunk [${bodySearchChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${SEARCH_RESULTS_I18N_MARKER}——搜尋結果字串包沒跟著內文搜尋載入` +
+      `搜尋結果區的 chunk [${searchGroupsChunks.join(', ')}] 與它靜態 import 的 chunk 都不含鍵名 ${SEARCH_RESULTS_I18N_MARKER}——搜尋結果字串包沒跟著搜尋結果載入` +
         `（或鍵改名了，請同步更新 SEARCH_RESULTS_I18N_MARKER）`
     );
   }
@@ -819,7 +819,7 @@ export function checkBundleSize(assetsDir, { maxEntryBytes = MAX_ENTRY_BYTES } =
     }
   }
 
-  return { entryName, entryBytes, notePageChunks, mermaidChunks, shikiChunks, adminSectionsChunks, versionsChunks, presentationChunks, trashChunks, selectChunks, folderChunks, shortcutsChunks, tourChunks, managementChunks, bodySearchChunks, commentsChunks, referencesChunks, chatChunks, notificationsChunks, uploadsChunks, avatarEncodeChunks, groupDialogChunks, katexChunks };
+  return { entryName, entryBytes, notePageChunks, mermaidChunks, shikiChunks, adminSectionsChunks, versionsChunks, presentationChunks, trashChunks, selectChunks, folderChunks, shortcutsChunks, tourChunks, managementChunks, searchGroupsChunks, commentsChunks, referencesChunks, chatChunks, notificationsChunks, uploadsChunks, avatarEncodeChunks, groupDialogChunks, katexChunks };
 }
 
 // Separate from checkBundleSize: its fixtures stand in for NotePage with a bare chunk.
@@ -872,7 +872,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         `${result.shortcutsChunks.join(', ')}（entry 不含 ${SHORTCUTS_I18N_MARKER}）、` +
         `${result.tourChunks.join(', ')}（entry 不含 ${TOUR_I18N_MARKER}）、` +
         `${result.managementChunks.join(', ')}（entry 不含 ${MANAGEMENT_I18N_MARKERS.join('、')}）、` +
-        `${result.bodySearchChunks.join(', ')}（entry 不含 ${BODY_SEARCH_MARKER}、${SEARCH_RESULTS_I18N_MARKER}）、` +
+        `${result.searchGroupsChunks.join(', ')}（entry 不含 ${BODY_SEARCH_MARKER}、${SEARCH_RESULTS_I18N_MARKER}）、` +
         `${result.commentsChunks.join(', ')}（entry 與 NotePage 不含 ${COMMENTS_I18N_MARKER}）、` +
         `${result.referencesChunks.join(', ')}（entry 與 NotePage 不含 ${REFERENCES_I18N_MARKER}）、` +
         `${result.chatChunks.join(', ')}（entry 與 NotePage 不含 ${CHAT_I18N_MARKER}、chat.* 字串鍵與 ${MARKDOWN_IT_MARKER}；不靜態 import 參考資料面板）、` +

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
-import { canonicalNotePath, type NoteDto, type NoteSearchResultDto, type UserDto } from "@knotebook/shared";
+import { canonicalNotePath, type NoteDto, type UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { BlockAnchorContext } from "@/hooks/block-anchor-context";
 import { onSearchMarkClear } from "@/hooks/search-mark";
@@ -14,6 +14,7 @@ import { dismissAllToasts } from "@/components/ui/toast";
 import { AppShell, SidebarDrawerButton } from "./AppShell";
 import { OWNER_PERMS } from "@/test/fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
+import { foundNote, group, groupsBody, place } from "@/test/search-fixtures";
 
 /**
  * #93: clicking a snippet in the content area inside the narrow-viewport drawer always closes it (another note closes via pathname; the same note keeps its pathname, so the click must close it).
@@ -25,7 +26,7 @@ const NOTE: NoteDto = {
   updatedAt: "2026-01-01T00:00:00.000Z", slug: "drawer-note", slugIsCustom: false, prevSlug: null, ownerHandle: "tester", lastEdited: null,
   group: null, groupId: null, folderId: null, permissions: OWNER_PERMS,
 };
-const SEARCH: NoteSearchResultDto = { hits: [{ note: NOTE, matchedOn: "body", matches: [{ sectionId: "h1", heading: "Gamma", snippet: "the needle is here" }] }], nextCursor: null };
+const SEARCH = groupsBody([group("note", [foundNote(NOTE, [place("the needle is here", { sectionId: "h1", heading: "Gamma" })])])]);
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 
 function stubFetch() {
@@ -37,7 +38,7 @@ function stubFetch() {
       if (url === "/api/auth/me") return Promise.resolve(json(USER));
       if (url === "/api/folders") return Promise.resolve(json(FOLDER_LIST_EMPTY));
       if (url === "/api/notes") return Promise.resolve(json([NOTE]));
-      if (url.startsWith("/api/search?")) return Promise.resolve(json(SEARCH));
+      if (url.startsWith("/api/search/groups?")) return Promise.resolve(json(SEARCH));
       throw new Error(`unexpected fetch: ${url}`);
     }),
   );
@@ -93,10 +94,9 @@ describe("narrow-viewport drawer: clicking a content snippet closes the drawer",
     expect(requestAnchor).toHaveBeenCalledWith("h1", "needle");
   });
 
-  it("hit on the current note (URL has #b-) -> drawer also closes (pathname unchanged, only the click handler closes it; one hit per match, each whole hit is a link)", async () => {
+  it("hit on the current note (URL has #b-) -> drawer also closes (pathname unchanged, only the click handler closes it)", async () => {
     renderShell((s) => s, `${canonicalNotePath(NOTE)}#b-h1`);
     const match = await openDrawerAndSearch();
-    expect(within(match.closest('[data-testid="search-hit"]') as HTMLElement).getAllByRole("link")).toHaveLength(1);
     expect(match).toHaveAttribute("href", `${canonicalNotePath(NOTE)}#b-h1`);
     fireEvent.click(match);
     await drawerGone();

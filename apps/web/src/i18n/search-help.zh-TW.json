@@ -1,0 +1,14 @@
+{
+  "searchHelp": {
+    "close": "關閉",
+    "any": { "example": "鑽井 比重", "meaning": "有一個就算，符合越多越前面" },
+    "must": { "example": "+鑽井 比重", "meaning": "一定要有「鑽井」" },
+    "not": { "example": "鑽井 -監測", "meaning": "不要有「監測」" },
+    "phrase": { "example": "\"鑽井平台\"", "meaning": "整句一樣" },
+    "or": { "example": "+鑽井 OR 比重", "meaning": "一定要有其中一個，也可以寫 |" },
+    "title": { "example": "intitle:鑽井", "meaning": "只找標題或檔名" },
+    "type": { "example": "filetype:pdf 鑽井", "meaning": "只找 PDF 檔案" },
+    "symbol": { "example": "\"-5\"", "meaning": "要找符號本身，用引號" },
+    "fullWidth": "這些符號用全形也可以。"
+  }
+}

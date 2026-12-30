@@ -1,12 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseSearchQuery } from "@knotebook/shared";
 import i18n from "@/i18n";
 import "@/i18n/search-results-strings";
 import enRaw from "./en.json?raw";
 import zhTWRaw from "./zh-TW.json?raw";
 import packEn from "./search-results.en.json";
 import packZhTW from "./search-results.zh-TW.json";
+import helpEn from "./search-help.en.json";
+import helpZhTW from "./search-help.zh-TW.json";
 
 function flattenKeys(value: unknown, prefix = ""): string[] {
   if (typeof value !== "object" || value === null) return [prefix];
@@ -27,6 +30,23 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+describe("search syntax lazy bundle", () => {
+  it("has the same keys in both locales, none empty, and is not in the main files", () => {
+    const keys = flattenKeys(helpEn).sort();
+    expect(flattenKeys(helpZhTW).sort()).toEqual(keys);
+    for (const pack of [helpEn, helpZhTW]) for (const key of keys) expect((lookup(pack, key) as string).trim(), key).not.toBe("");
+    for (const raw of [enRaw, zhTWRaw]) expect((JSON.parse(raw) as { searchHelp?: unknown }).searchHelp).toBeUndefined();
+  });
+
+  it("every example is a search the parser takes", () => {
+    for (const pack of [helpEn, helpZhTW]) {
+      const examples = Object.values(pack.searchHelp).flatMap((row) => (typeof row === "string" ? [] : [row.example]));
+      expect(examples).toHaveLength(8);
+      for (const example of examples) expect(parseSearchQuery(example).ok, example).toBe(true);
+    }
+  });
+});
+
 describe("search results lazy bundle", () => {
   it("has the same keys and placeholders in both locales, none empty", () => {
     const keys = flattenKeys(packEn).sort();
@@ -43,29 +63,21 @@ describe("search results lazy bundle", () => {
   });
 
   it("resolves after registration with the agreed wording", () => {
-    const en = (key: string, options: Record<string, unknown> = {}) => i18n.t(key, { lng: "en", ...options });
-    const zh = (key: string, options: Record<string, unknown> = {}) => i18n.t(key, { lng: "zh-TW", ...options });
-    expect(en("searchResults.attachmentPage", { name: "a.pdf", number: 2 })).toBe("In attachment “a.pdf”, page 2");
-    expect(en("searchResults.attachmentSlide", { name: "a.pptx", number: 3 })).toBe("In attachment “a.pptx”, slide 3");
-    expect(en("searchResults.attachmentSheet", { name: "a.xlsx", label: "Budget" })).toBe("In attachment “a.xlsx”, sheet “Budget”");
-    expect(en("searchResults.attachmentSheetNumber", { name: "a.xlsx", number: 1 })).toBe("In attachment “a.xlsx”, sheet 1");
-    expect(en("searchResults.attachmentSection", { name: "a.docx", number: 4 })).toBe("In attachment “a.docx”, section 4");
-    expect(en("searchResults.machineRecognized")).toBe("Machine-recognised");
-    expect(en("searchResults.reference", { name: "b.txt" })).toBe("Referenced file “b.txt”");
-    expect(zh("searchResults.attachmentPage", { name: "a.pdf", number: 2 })).toBe("在附件「a.pdf」第 2 頁");
-    expect(zh("searchResults.attachmentSlide", { name: "a.pptx", number: 3 })).toBe("在附件「a.pptx」第 3 張投影片");
-    expect(zh("searchResults.attachmentSheet", { name: "a.xlsx", label: "Budget" })).toBe("在附件「a.xlsx」工作表「Budget」");
-    expect(zh("searchResults.attachmentSheetNumber", { name: "a.xlsx", number: 1 })).toBe("在附件「a.xlsx」第 1 個工作表");
-    expect(zh("searchResults.attachmentSection", { name: "a.docx", number: 4 })).toBe("在附件「a.docx」第 4 段");
-    expect(zh("searchResults.machineRecognized")).toBe("機器辨識");
-    expect(zh("searchResults.reference", { name: "b.txt" })).toBe("參考資料「b.txt」");
+    const en = (key: string, options: Record<string, unknown> = {}) => i18n.t(`searchResults.${key}`, { lng: "en", ...options });
+    const zh = (key: string, options: Record<string, unknown> = {}) => i18n.t(`searchResults.${key}`, { lng: "zh-TW", ...options });
+    expect(["note", "attachment", "library"].map((k) => zh(`kind.${k}`))).toEqual(["筆記內文", "筆記附件", "參考資料"]);
+    expect(["note", "attachment", "library"].map((k) => en(`kind.${k}`))).toEqual(["Note text", "Attachments", "References"]);
+    expect(zh("partial")).toBe("內容沒有搜完，請用更長的詞，或在詞前加 +。");
+    expect(zh("moreNotes", { count: 70 })).toBe("還有 70 篇筆記");
+    expect(en("moreFiles", { count: 1 })).toBe("1 more file");
+    expect(en("morePlaces", { count: 2 })).toBe("2 more places");
   });
 
-  it("is imported only by the body search results", () => {
+  it("is imported only by the module that lazy code takes it from", () => {
     const root = join(process.cwd(), "src");
     const importers = sourceFiles(root)
       .filter((path) => readFileSync(path, "utf8").includes("search-results-strings"))
       .map((path) => relative(root, path).split(sep).join("/"));
-    expect(importers).toEqual(["components/sidebar/BodySearchResults.tsx"]);
+    expect(importers).toEqual(["lib/search-problem-text.ts"]);
   });
 });
