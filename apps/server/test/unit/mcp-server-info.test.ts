@@ -15,7 +15,7 @@ import type { McpToolCtx } from "../../src/mcp/context.js";
 import { canWriteNotes } from "../../src/mcp/write-scope.js";
 import { mcpInstructions, MCP_SERVER_NAME, MCP_SERVER_VERSION } from "../../src/mcp/server-info.js";
 import { listNotesInput } from "../../src/mcp/tools/list-notes.js";
-import { searchNotesInput } from "../../src/mcp/tools/search-notes.js";
+import { searchNotesInputFor } from "../../src/mcp/tools/search-notes.js";
 
 /** The test reads the repo path itself, independent of the implementation's path computation: that is what gives it something to compare against. */
 const pkgVersion = (
@@ -204,7 +204,7 @@ describe("#417: the limits of list_notes/search_notes appear only in each limit'
     expect(text).not.toContain("list_notes returns at most 100 notes per call");
     expect(text).not.toContain("search_notes at most 50");
     expect(listNotesInput.limit.description).toContain("1 to 100.");
-    expect(searchNotesInput.limit.description).toContain("1 to 50.");
+    for (const hasExtractor of [true, false]) expect(searchNotesInputFor(hasExtractor).limit.description).toContain("1 to 50.");
   });
 });
 

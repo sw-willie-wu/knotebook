@@ -3,7 +3,6 @@ import { SECTION_ID_RE } from "@knotebook/shared";
 import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
 import { SECTION_ID_RE as PART_ID_RE } from "../../extraction/read-text.js";
 import { MCP_PAGE_MAX, MCP_SECTION_CHARS, truncateText } from "../../mcp/limits.js";
-import { searchNotesInput } from "../../mcp/tools/search-notes.js";
 import { listNotesInput } from "../../mcp/tools/list-notes.js";
 import { readNoteOutlineInput } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSectionInput } from "../../mcp/tools/read-note-section.js";
@@ -14,6 +13,7 @@ import { noNul } from "../../notes/schemas.js";
 import { SEARCH_MATCHES_PER_NOTE } from "../../notes/search-sql.js";
 import type { ChatToolDef } from "../upstream.js";
 import { chatToolNames, listedKinds, type ChatScope } from "./scope.js";
+import { searchNotesInput } from "./search-notes.js";
 import { CITE_FILE, INVALID_ARGUMENTS_MESSAGE, SECTION_ID_INVALID_MESSAGE } from "./strings.js";
 
 export const CHAT_TOOL_NAMES = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"] as const;

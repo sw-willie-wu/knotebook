@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
-  parseSearchQuery, SEARCH_FILE_TYPES_MAX, SEARCH_GROUP_KINDS, SEARCH_GROUP_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_PLACES_LIMIT_DEFAULT, SEARCH_QUERY_MAX, SEARCH_TERMS_MAX,
+  parseSearchQuery, SEARCH_GROUP_KINDS, SEARCH_GROUP_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_PLACES_LIMIT_DEFAULT, SEARCH_QUERY_MAX,
   type SearchGroupDto, type SearchGroupKind, type SearchGroupsDto, type SearchGroupsLine, type SearchQuery, type SearchSyntaxProblem,
 } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
@@ -9,7 +9,7 @@ import { sendError } from "../http/errors.js";
 import type { FixedWindowLimiter } from "../http/rate-limit.js";
 import { errorLogFields, errorSummaryFields } from "../lib/redact-db-error.js";
 import { noNul } from "../notes/schemas.js";
-import { decodeGroupCursor, decodePlacesCursor, failedGroupDto, searchGroups, searchPlaces, toSearchGroupDto, toSearchPlacesDto, type SearchKeyParts } from "../notes/search-groups.js";
+import { decodeGroupCursor, decodePlacesCursor, failedGroupDto, SEARCH_PROBLEMS, searchGroups, searchPlaces, toSearchGroupDto, toSearchPlacesDto, type SearchKeyParts } from "../notes/search-groups.js";
 import { SEARCH_GROUPS_TUNING, type SearchGroupsTuning } from "../notes/search-groups-tuning.js";
 import { SearchGateError, type SearchGate } from "../notes/search-gate.js";
 import { UUID_RE } from "../notes/service.js";
@@ -24,11 +24,6 @@ const INVALID_CURSOR = "The cursor is invalid. Search again from the first page.
 const CURSOR_NEEDS_ONE_KIND = "A cursor belongs to one kind: send that kind alone in kinds.";
 const RATE_LIMITED = "Too many searches. Wait a moment and try again.";
 const DOCUMENT_NOT_FOUND = "No note or file with that id.";
-const PROBLEMS: Record<SearchSyntaxProblem, string> = {
-  empty: "There is nothing to search for.",
-  too_many: `The search text can have up to ${SEARCH_TERMS_MAX} words or phrases and ${SEARCH_FILE_TYPES_MAX} file types, the excluded ones included.`,
-  only_excluded: "The search text only says what to leave out. Add a word to look for.",
-};
 
 const NDJSON = "application/x-ndjson";
 
@@ -71,7 +66,7 @@ export interface SearchGroupsTestHooks extends SearchGroupsHooks {
 }
 
 function badSearch(reply: FastifyReply, reason: SearchSyntaxProblem): FastifyReply {
-  return reply.code(400).send({ error: { code: "invalid_body", message: PROBLEMS[reason], reason } });
+  return reply.code(400).send({ error: { code: "invalid_body", message: SEARCH_PROBLEMS[reason], reason } });
 }
 
 /** Aborted when the reader goes away before the reply is done. */

@@ -56,7 +56,8 @@ async function search(page: Page, q: string): Promise<NoteSearchResultDto> {
 const matchesOf = (result: NoteSearchResultDto, noteId: string): NoteSearchMatchDto[] | null =>
   result.hits.find((h) => h.note.id === noteId)?.matches ?? null;
 
-type McpHit = { id: string; matchedOn: string; matches: NoteSearchMatchDto[] };
+type McpFile = { id: string; source: string; name: string; noteId?: string; matches: { sectionId: string; snippet: string; machineRecognized?: true }[] };
+type McpFound = { notes: { id: string }[]; files: McpFile[] };
 type AttachmentRead = {
   attachment: { uploadId: string; name: string; status: string; parts: number };
   part: { id: string; kind: string; number: number; source: string; machineRecognized?: true; text: string };
@@ -121,23 +122,20 @@ test("107-1 text extracted from an attached PDF is found by REST and MCP search,
       expect(layer![0]!.attachment!.machineRecognized).toBeUndefined();
     });
 
-    await test.step("MCP search_notes returns the same match and read_note_attachment reads that part", async () => {
+    await test.step("MCP search_notes lists the file with the same page and read_note_attachment reads that part", async () => {
       aliceAgent = await createAgent(browser, alice);
       const found = await callToolOk(aliceAgent, "search_notes", { query: ocrWord });
-      const hits = (found.structuredContent as { notes: McpHit[] }).notes;
-      const hit = hits.find((h) => h.id === note.id);
-      expect(hit, JSON.stringify(hits)).toBeDefined();
-      expect(hit!.matchedOn).toBe("body");
-      const match = hit!.matches.find((m) => m.attachment !== undefined);
-      expect(match, JSON.stringify(hit)).toMatchObject({
-        sectionId: "p2",
-        attachment: { uploadId: upload.id, name: "report.pdf", kind: "page", number: 2, machineRecognized: true },
-      });
+      const { notes, files } = found.structuredContent as McpFound;
+      expect(notes).toEqual([]);
+      expect(files).toHaveLength(1);
+      const file = files[0]!;
+      expect(file).toMatchObject({ id: upload.id, source: "attachment", name: "report.pdf", noteId: note.id, matches: [{ sectionId: "p2", machineRecognized: true }] });
+      expect(file.matches[0]!.snippet).toContain(ocrWord);
 
       const read = await callToolOk(aliceAgent, "read_note_attachment", {
-        note_id: note.id,
-        upload_id: match!.attachment!.uploadId,
-        section_id: match!.sectionId,
+        note_id: file.noteId,
+        upload_id: file.id,
+        section_id: file.matches[0]!.sectionId,
       });
       const part = read.structuredContent as AttachmentRead;
       expect(part.attachment).toMatchObject({ uploadId: upload.id, name: "report.pdf", status: "done", parts: 2 });
@@ -159,7 +157,7 @@ test("107-1 text extracted from an attached PDF is found by REST and MCP search,
       expect((await search(bob, layerWord)).hits).toEqual([]);
       bobAgent = await createAgent(browser, bob);
       const found = await callToolOk(bobAgent, "search_notes", { query: ocrWord });
-      expect((found.structuredContent as { notes: McpHit[] }).notes).toEqual([]);
+      expect(found.structuredContent as McpFound).toMatchObject({ notes: [], files: [] });
       const read = await callTool(bobAgent, "read_note_attachment", { note_id: note.id, upload_id: upload.id, section_id: "p2" });
       expect(read.isError).toBe(true);
       expect(errorText(read)).not.toContain(ocrWord);

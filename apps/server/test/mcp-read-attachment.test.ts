@@ -22,8 +22,9 @@ const UPLOAD_NOT_FOUND =
 const NOTE_NOT_FOUND = "No note with that id. It may not exist, it may not be shared with you, or it may belong to a group you aren't in.";
 const ONE_FILE = "Give either `upload_id` or `space_item_id`, not both.";
 const DESCRIPTION =
-  "Read the text the site extracted from a file attached to a note, or from a library file the note references, one part (page, slide, sheet or section) at a time. " +
-  "Take `upload_id` from `attachment.uploadId`, or `space_item_id` from `reference.itemId`, of a search_notes match, and `section_id` from that match's `sectionId` unless it is `_refs`; omit `section_id` to start at the first part. " +
+  "Read the text the site extracted from a file attached to a note, or from a library file, one part (page, slide, sheet or section) at a time. " +
+  "From search_notes `files`, give `id` as `upload_id` for an `attachment` or `space_item_id` for a `library` file, `noteId`, if present, as `note_id`, " +
+  "and a match's `sectionId` as `section_id`; omit `section_id` to start at the first part. " +
   "At most 4000 characters per call: while `truncated` is true, call again with `offset` set to `nextOffset`; then continue with `nextSectionId`.";
 const GENERIC_REASON = "The extractor could not read this file.";
 const REASONS: Array<[string, string]> = [
@@ -51,7 +52,7 @@ interface Described { description?: string }
 interface Tool {
   name: string;
   description: string;
-  inputSchema: { properties: Record<string, Described>; required: string[] };
+  inputSchema: { properties: Record<string, Described>; required?: string[] };
   outputSchema: { properties: { attachment: { properties: Record<string, Described>; required: string[] }; part: { properties: Record<string, Described> }; nextSectionId: Described } };
 }
 type Auth = { token?: string; cookie?: string };
@@ -604,6 +605,47 @@ describe("read_note_attachment with space_item_id", () => {
   });
 });
 
+describe("read_note_attachment without note_id", () => {
+  const FILE_NOT_FOUND =
+    "No extracted text with that id. The file may not exist, may not be of a type the site reads text from, or may not be in a library you are a member of. If a note you can see references it, give that note's id as `note_id`.";
+  async function scene(opts: { contentRead?: FixedWindowLimiter } = {}) {
+    const ctx = await configured({ collab: false, ...opts });
+    const [alice, bob] = await Promise.all([seedUser(ctx.db), seedUser(ctx.db)]);
+    const g = await seedGroup(ctx.db, "G", [{ userId: alice.id, role: "member" }, { userId: bob.id, role: "member" }]);
+    await setMemberRole(ctx.db, g.id, bob.id, await seedRole(ctx.db, g.id, "Reader", { canRead: true }));
+    const team = await seedLibraryFileWithText(ctx.db, { groupId: g.id }, [{ number: 1, text: "team page" }, { number: 2, text: "second page" }]);
+    const own = await seedLibraryFileWithText(ctx.db, { ownerId: alice.id }, [{ number: 1, text: "own page" }]);
+    const n = await seedNote(ctx.db, { groupId: g.id });
+    await referenceItem(ctx.db, n.id, team);
+    const token = async (userId: string) => (await seedTokenForUser(ctx.db, userId, "notes:read")).token;
+    return { ctx, alice, n, team, own, asAlice: await token(alice.id), asBob: await token(bob.id) };
+  }
+
+  it("a member of the library reads its files", async () => {
+    const s = await scene();
+    expect((await readAttachment(s.ctx.app, s.asAlice, { space_item_id: s.own })).structuredContent).toMatchObject({ attachment: { spaceItemId: s.own }, part: { id: "p1", text: "own page" } });
+    expect((await readAttachment(s.ctx.app, s.asAlice, { space_item_id: s.team.toUpperCase(), section_id: "p2", offset: 7 })).structuredContent!.part.text).toBe("page");
+  });
+
+  it("anyone else gets the answer of a file that doesn't exist, also when a note lets them read it", async () => {
+    const s = await scene();
+    const answers = [];
+    for (const id of [s.own, s.team, randomUUID()]) answers.push(await readAttachment(s.ctx.app, s.asBob, { space_item_id: id }));
+    expect(answers[0]!.structuredContent).toEqual({ code: "not_found", message: FILE_NOT_FOUND });
+    expect(new Set(answers.map(bytes)).size).toBe(1);
+    expect((await readAttachment(s.ctx.app, s.asBob, { note_id: s.n.id, space_item_id: s.team })).structuredContent!.part.text).toBe("team page");
+  });
+
+  it("upload_id still needs it, and neither that nor two ids uses up a read", async () => {
+    const s = await scene({ contentRead: new FixedWindowLimiter({ limit: 1, windowMs: 60_000 }) });
+    const upload = await pdfUpload(s.ctx, s.n.id, s.alice.id, [{ number: 1, source: "text_layer", text: "attached" }]);
+    expect((await readAttachment(s.ctx.app, s.asAlice, { upload_id: upload })).structuredContent).toEqual({ code: "invalid_body", message: "`upload_id` needs `note_id`: the id of the note the file is attached to." });
+    expect((await readAttachment(s.ctx.app, s.asAlice, { upload_id: upload, space_item_id: s.own })).structuredContent).toEqual({ code: "invalid_body", message: ONE_FILE });
+    expect((await readAttachment(s.ctx.app, s.asAlice, { space_item_id: s.own })).isError).toBeUndefined();
+    expect((await readAttachment(s.ctx.app, s.asAlice, { space_item_id: s.own })).structuredContent!.code).toBe("too_many_requests");
+  });
+});
+
 describe("read_note_attachment registration", () => {
   it("registered only when configured", async () => {
     for (const collab of [true, false]) {
@@ -636,9 +678,12 @@ describe("read_note_attachment registration", () => {
       );
       expect(tool.inputSchema.properties.upload_id.description).toContain("/api/uploads/<id>");
       expect(tool.inputSchema.properties.space_item_id.description).toBe(
-        "A referenced library file's id: `reference.itemId` of a search_notes match, or `itemId` from list_note_references. Give this or `upload_id`, not both."
+        "A library file's id, `itemId` in list_note_references and list_space_items. Give this or `upload_id`, not both."
       );
-      expect(tool.inputSchema.required).toEqual(["note_id"]);
+      expect(tool.inputSchema.properties.note_id.description).toBe(
+        "The id of the note the file is attached to or referenced by. Required with `upload_id`; not needed for a library file you can read as a member."
+      );
+      expect("required" in tool.inputSchema).toBe(false);
       expect(Object.keys(tool.outputSchema.properties.attachment.properties)).toEqual(["uploadId", "spaceItemId", "name", "mimeType", "status", "parts", "truncated"]);
       expect(tool.outputSchema.properties.attachment.required).toEqual(["name", "mimeType", "status", "parts"]);
       const sessionLnr = (await toolsOf(ctx.app, { cookie: (await cookieOf(me.id))[SESSION_COOKIE]! })).find(t => t.name === "list_note_references")!;

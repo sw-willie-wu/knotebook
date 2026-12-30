@@ -29,7 +29,7 @@ function collect(ctx: Partial<McpToolCtx>): Collected[] {
 }
 
 /**
- * Same judgement as `mcp-write-schemas.test.ts` (strip description, then `toEqual` on `_def`); note_id is always required, so there is no ZodOptional branch.
+ * Same judgement as `mcp-write-schemas.test.ts` (strip description, then `toEqual` on `_def`); an optional note_id is compared inside its ZodOptional.
  * The "same source" check works because the refine/transform of `NOTE_ID` are functions: `toEqual` compares functions by reference, so a different copy with the same structure fails.
  */
 function expectSameSchema(field: z.ZodTypeAny, base: z.ZodTypeAny): void {
@@ -99,7 +99,11 @@ describe("#240/#241: inputSchema as actually registered", () => {
           catchall: "ZodNever",
         });
         const shape = (g.inputSchema as z.AnyZodObject).shape as Record<string, z.ZodTypeAny>;
-        if ("note_id" in shape) expectSameSchema(shape.note_id!, NOTE_ID);
+        if ("note_id" in shape) {
+          const noteId = shape.note_id!;
+          expect(noteId.isOptional(), g.name).toBe(g.name === "read_note_attachment");
+          expectSameSchema(noteId.isOptional() ? (noteId as z.ZodOptional<z.ZodTypeAny>).unwrap() : noteId, NOTE_ID);
+        }
       }
       expect(got.map(g => g.name)).toEqual(names);
     });

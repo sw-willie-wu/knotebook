@@ -133,8 +133,9 @@ function requirementsOf(clauses: readonly Clause[]): Pick<SearchQuery, "groups" 
  * One of the words is enough, unless some have a leading `+`: those must all be there, and the plain ones then only rank.
  * `"…"` is one literal phrase, a leading `-` excludes, and `intitle:` and `filetype:` narrow. `OR` or `|` makes one of its
  * two neighbours enough where both would be needed. Anything else, including `http://…`, is an ordinary word.
+ * `requireAll` reads every word as if it had a `+`.
  */
-export function parseSearchQuery(q: string): ParsedSearch {
+export function parseSearchQuery(q: string, { requireAll = false }: { requireAll?: boolean } = {}): ParsedSearch {
   const query: SearchQuery = { groups: [], ranking: [], excluded: [], fileTypes: [], excludedFileTypes: [] };
   const clauses: Clause[] = [];
   let open: Clause | null = null;
@@ -162,7 +163,7 @@ export function parseSearchQuery(q: string): ParsedSearch {
       addWord(open.words, word);
       open.required ||= t.require;
     } else {
-      open = { words: [word], required: t.require };
+      open = { words: [word], required: requireAll || t.require };
       clauses.push(open);
     }
     joining = false;

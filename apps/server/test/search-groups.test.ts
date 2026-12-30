@@ -175,6 +175,15 @@ describe("who sees a library file", () => {
     expect(as(g.results[0], "library").viaNote).toMatchObject({ id: newer, title: "newer" });
     expect(JSON.stringify(g)).not.toContain("secret");
   });
+
+  it("the note is named too when the file is someone's own and the reader is in a group", async () => {
+    await seedGroup(db, "Drilling", [{ userId: bob, role: "member" }]);
+    const f = await file({ ownerId: alice });
+    const n = await note(db, { ownerId: alice }, "shared", "x");
+    await referenceItem(db, n, f);
+    await seedShare(db, n, bob, "viewer");
+    expect(as((await groupOf(db, bob, "kestrel", "library")).results[0], "library")).toMatchObject({ id: f, space: null, viaNote: { id: n, title: "shared" } });
+  });
 });
 
 describe("limited to a list of notes and files", () => {

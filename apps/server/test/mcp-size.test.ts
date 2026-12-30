@@ -73,7 +73,7 @@ export const MCP_MAX_WIRE = 262_144;
 export const N_LIST_MAX = 101_128;
 
 /**
- * The same bound for a site with the extractor configured: read_note_attachment and the `attachment` parts of search_notes exist only there,
+ * The same bound for a site with the extractor configured: read_note_attachment and what search_notes says about the text of files exist only there,
  * so that site has its own cap and the default configuration keeps the tighter one above.
  *
  * **How it was set**: take the measured `tools/list` wire of the worst-case credential on such a site, round it up to a multiple of 512 (103,936 when it was set), and add 2,048 for normal schema and
@@ -276,7 +276,7 @@ describe("#108 tools/list context cost", () => {
   // Measured with the worst-case credential: the read-write-move-delete credential (`delete_note`/`restore_note` only register with notes:delete, `move_note_to_group` only with notes:move,
   // `copy_note`'s description is the long version, and the input/output schemas of `edit_note`/`create_note` all enter the context). Read-write-delete, read-write-move, read-write and read-only are
   // printed alongside for comparison; the threshold is pinned only to the read-write-move-delete number (tool counts are in the assertions below).
-  // A site with the extractor configured adds read_note_attachment and the attachment parts of search_notes, so it is measured too.
+  // A site with the extractor configured adds read_note_attachment and what search_notes says about the text of files, so it is measured too.
   for (const { site, config, counts, cap } of [
     { site: "not configured", config: testConfig, counts: [13, 24, 25, 27, 28], cap: N_LIST_MAX },
     { site: "extractor configured", config: CONFIGURED, counts: [14, 25, 26, 28, 29], cap: N_LIST_MAX_WITH_EXTRACTOR },
@@ -625,9 +625,9 @@ describe("#108 single response size", () => {
 
   /**
    * Case (v) (#93): 50 group notes of (iv)'s shape, each with 5 sections, 200-`"` headings and a body mostly `"` containing the query word. Without the wire budget it would be about 328 000 > N (estimate);
-   * with the budget -> <= N and `matchesTruncated: true`. Control: the same batch with normal headings and body -> 3 matches per note, no matchesTruncated.
+   * with the budget -> <= N and some places left out. Control: the same batch with normal headings and body -> 3 matches per note.
    */
-  it("(v) #93 search_notes: 50 worst-case group notes x 5 worst-case heading/body sections -> <= N, matchesTruncated; normal content -> 3 per note", async () => {
+  it("(v) #93 search_notes: 50 worst-case group notes x 5 worst-case heading/body sections -> <= N, places left out; normal content -> 3 per note", async () => {
     const ctx = await buildCollabTestApp();
     const o = await owner(ctx);
     const handle = `h${"a".repeat(31)}`;
@@ -650,24 +650,24 @@ describe("#108 single response size", () => {
     const worst = await mcpPost(ctx.app, rpc("tools/call", { name: "search_notes", arguments: { query: '""""', limit: 50 } }), { token: o.token });
     console.log(`[案 11c] (v) search_notes 50×5 最壞 wire=${worst.body.length}`);
     expect(worst.body.length).toBeLessThanOrEqual(MCP_MAX_WIRE);
-    const wp = worst.json().result.structuredContent as { notes: Array<{ matches: unknown[] }>; matchesTruncated?: true };
+    const wp = worst.json().result.structuredContent as { notes: Array<{ places: number; matches: unknown[] }> };
     expect(wp.notes).toHaveLength(50);
-    expect(wp.matchesTruncated).toBe(true);
+    expect(wp.notes.every(n => n.places === 5)).toBe(true);
+    expect(wp.notes.at(-1)!.matches).toEqual([]);
 
     await ctx.db.update(noteSearchSections).set({ heading: "Heading", body: 'plain text """" here' }).where(inArray(noteSearchSections.noteId, ids));
     const normal = await mcpPost(ctx.app, rpc("tools/call", { name: "search_notes", arguments: { query: '""""', limit: 50 } }), { token: o.token });
-    const np = normal.json().result.structuredContent as { notes: Array<{ matches: unknown[] }>; matchesTruncated?: true };
+    const np = normal.json().result.structuredContent as { notes: Array<{ matches: unknown[] }> };
     expect(np.notes).toHaveLength(50); // so the `every` on the next line isn't vacuously true over an empty array
     expect(np.notes.every(n => n.matches.length === 3)).toBe(true);
-    expect("matchesTruncated" in np).toBe(false);
   });
 
   /**
    * Case (v-b) (#399): 50 worst-case group notes with a 2-keyword query of 197 U+0001 characters (200 code units total).
-   * Each note carries `matchedTerms` (~2 560 wire bytes each, ~128 000 over 50 notes), so 50 notes alone exceed N even
-   * before adding any section matches. The reply budget trims trailing notes and sets `truncated: true` so wire <= N.
+   * Each note carries `words` (~2 560 wire bytes each, ~128 000 over 50 notes), so 50 notes alone exceed N even
+   * before adding any section matches. The reply budget leaves out the last notes, which `totals` still counts, so wire <= N.
    */
-  it("(v-b) #399 search_notes multi-keyword: 50 worst-case group notes + worst-case 200-char matchedTerms -> trimmed to <= N with truncated: true", async () => {
+  it("(v-b) #399 search_notes multi-keyword: 50 worst-case group notes + worst-case 200-char words -> trimmed to <= N", async () => {
     const ctx = await buildCollabTestApp();
     const o = await owner(ctx);
     const handle = `h${"a".repeat(31)}`;
@@ -688,7 +688,7 @@ describe("#108 single response size", () => {
       ];
       await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m399-${i}`, indexedUnits: rows[0]!.body.length, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
     }
-    const { wire, sc } = await callWireResult<{ notes: Array<{ matchedTerms?: string[]; matches: unknown[] }>; truncated: boolean }>(
+    const { wire, sc } = await callWireResult<{ notes: Array<{ words?: string[]; matches: unknown[] }>; totals: { note: number } }>(
       ctx.app,
       o.token,
       "(v-b) search_notes multi-keyword worst",
@@ -697,113 +697,78 @@ describe("#108 single response size", () => {
     );
     expect(wire).toBeLessThanOrEqual(MCP_MAX_WIRE);
     expect(wireCost(sc)).toBeLessThanOrEqual(MCP_SEARCH_WIRE_BUDGET);
-    expect(sc.truncated).toBe(true);
+    expect(sc.totals.note).toBe(50);
     expect(sc.notes.length).toBeGreaterThanOrEqual(1);
     expect(sc.notes.length).toBeLessThan(50);
-    expect(sc.notes.every(n => n.matchedTerms?.length === 2)).toBe(true);
+    expect(sc.notes.every(n => n.words?.length === 2)).toBe(true);
     // Lower-bound sentinel: 50 copies of the returned note shape (even with empty matches) really exceed N.
     const oneNoteCost = wireCost({ ...sc.notes[0]!, matches: [] });
     expect(oneNoteCost * 50).toBeGreaterThan(MCP_MAX_WIRE);
   });
 
   /**
-   * Case (v-c) (#664): (v)'s and (viii)②'s note shape (worst group, worst five-level folder path) on a site with the extractor configured, where
-   * every note's three matches are two attachment parts (label of 300 `"`, file name of 200 `"`) and one referenced library file (name of 200 `"`).
-   * This is a heavy shape, not a proven worst one (a reference name is not cut and control characters escape to 6 units each); the reply stays within
-   * the budget because every match is measured against it, whatever its size. Run with one keyword and with two 200-unit keywords of `"`.
+   * Case (v-c) (#664, #712): (v)'s and (viii)②'s note shape (worst group, worst five-level folder path) on a site with the extractor configured, with
+   * as many attachments and library files as one search lists, each with three OCR parts (label of 300 `"`, file name of 200 `"`). Run with one keyword and
+   * with two of control characters, which every result repeats in `words`. The reply stays within the budget because everything in it is measured against it.
    */
-  it("(v-c) #664 search_notes with attachment and reference matches: 50 worst-case notes -> <= N, within the search budget, cut by it", async () => {
+  it("(v-c) search_notes with 50 worst-case notes, attachments and library files -> <= N, within the search budget, cut by it, each kind still listed", async () => {
     const ctx = await buildCollabTestApp({ config: CONFIGURED });
     const q = (n: number): string => '"'.repeat(n);
     const o = await owner(ctx);
     await ctx.db.update(users).set({ handle: `h${"a".repeat(31)}` }).where(eq(users.id, o.id));
     const g = await seedGroup(ctx.db, `${q(67)}${"\u0001".repeat(13)}`, [{ userId: o.id, role: "member" }]);
     const chain = await seedFolderChain(ctx.db, { group: g.id }, [33, 40, 40, 40, 41].map(q));
-    const term1 = `${q(99)}a`;
-    const term2 = `${q(98)}b`;
+    const term1 = `${"\u0001".repeat(99)}a`;
+    const term2 = `${"\u0001".repeat(98)}b`;
     const text = `${q(150)} ${term1} ${term2} ${q(150)}`;
-    const [item] = await ctx.db.insert(spaceItems).values({ groupId: g.id, kind: "file", fileName: `${term1} ${term2}`, mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
+    const parts = [999_997, 999_998, 999_999].map((number, ord) => ({ ord, kind: "page" as const, number, label: q(300), format: "text" as const, source: "ocr" as const, text }));
+    const extraction = { status: "done" as const, extractorVersion: 1, flavor: "ocr" as const, toolRelease: "0.22.0", extractedAt: new Date() };
     for (let i = 0; i < 50; i += 1) {
       const n = String(i).padStart(4, "0");
       const id = await seedMaxNote(ctx.db, { groupId: g.id }, o.id, { title: q(200), slug: `${n}-${"s".repeat(95)}`, agentLabel: "g".repeat(32) });
       await setNoteFolder(ctx.db.$client, id, chain[4]!);
       await ctx.db.insert(noteStates).values({ noteId: id, ydoc: Buffer.from(Y.encodeStateAsUpdate(new Y.Doc())), version: 1 });
-      const rows = [{ sectionId: "_top", ord: 0, heading: "", body: "plain" }];
-      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m664-${i}`, indexedUnits: 5, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
-      for (let k = 1; k <= 2; k += 1) {
-        const [up] = await ctx.db.insert(uploads).values({ noteId: id, mime: "application/pdf", size: 1000, fileName: q(200) }).returning({ id: uploads.id });
-        await ctx.db.insert(attachmentExtractions).values({ uploadId: up!.id, status: "done", extractorVersion: 1, flavor: "ocr", toolRelease: "0.22.0", extractedAt: new Date() });
-        await ctx.db.insert(attachmentSegments).values({ uploadId: up!.id, ord: 0, kind: "page", number: 999_999, label: q(300), format: "text", source: "ocr", text });
-        await ctx.db.insert(noteSearchSections).values({ noteId: id, sourceKind: ATTACHMENT_SOURCE, sourceId: up!.id, sectionId: "p999999", ord: 0, heading: q(300), body: text });
-      }
-      await ctx.db.insert(noteReferences).values({ noteId: id, targetItemId: item!.id });
+      const [up] = await ctx.db.insert(uploads).values({ noteId: id, mime: "application/pdf", size: 1000, fileName: q(200) }).returning({ id: uploads.id });
+      const rows = [{ sectionId: "_top", ord: 0, heading: "", body: text }];
+      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m664-${i}`, indexedUnits: text.length, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [up!.id] });
+      await ctx.db.insert(attachmentExtractions).values({ uploadId: up!.id, ...extraction });
+      await ctx.db.insert(attachmentSegments).values(parts.map(p => ({ uploadId: up!.id, ...p })));
+      await ctx.db.insert(noteSearchSections).values(parts.map(p => ({ noteId: id, sourceKind: ATTACHMENT_SOURCE, sourceId: up!.id, sectionId: `p${p.number}`, ord: p.ord, heading: p.label, body: text })));
+      const [item] = await ctx.db.insert(spaceItems).values({ groupId: g.id, kind: "file", fileName: q(200), mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
+      await ctx.db.insert(spaceItemExtractions).values({ itemId: item!.id, ...extraction });
+      await ctx.db.insert(spaceItemSegments).values(parts.map(p => ({ itemId: item!.id, ...p })));
     }
 
-    type Hit = { matchedTerms?: string[]; matches: Array<{ attachment?: { name: string }; reference?: unknown; headingTruncated?: true }> };
+    type FileHit = { source: string; words?: string[]; places: number; matches: unknown[] };
     for (const [label, query] of [["one keyword", '""""'], ["two keywords", `${term1} ${term2}`]] as const) {
-      const { wire, sc } = await callWireResult<{ notes: Hit[]; truncated: boolean; matchesTruncated?: true }>(
-        ctx.app, o.token, `(v-c) search_notes 附件＋參考資料 ${label}`, "search_notes", { query, limit: 50 },
+      const { wire, sc } = await callWireResult<{ notes: Array<{ words?: string[]; matches: unknown[] }>; files: FileHit[]; totals: Record<string, number> }>(
+        ctx.app, o.token, `(v-c) search_notes 附件＋資料庫檔案 ${label}`, "search_notes", { query, limit: 50 },
       );
       expect(wire).toBeLessThanOrEqual(MCP_MAX_WIRE);
       expect(wireCost(sc)).toBeLessThanOrEqual(MCP_SEARCH_WIRE_BUDGET);
-      expect(sc.notes.length).toBeGreaterThanOrEqual(1);
+      expect(sc.totals).toEqual({ note: 50, attachment: 50, library: 50 });
+      const bySource = (source: string) => sc.files.filter(f => f.source === source);
+      const lengths = [sc.notes.length, bySource("attachment").length, bySource("library").length];
+      expect(Math.min(...lengths)).toBeGreaterThanOrEqual(1);
+      expect(Math.max(...lengths) - Math.min(...lengths)).toBeLessThanOrEqual(1);
       // Cut by the budget, not by a fixture too small to reach it.
-      expect(sc.matchesTruncated === true || sc.truncated).toBe(true);
-      const first = sc.notes[0]!.matches;
-      expect(first.map(m => (m.attachment ? "attachment" : m.reference ? "reference" : "note"))).toEqual(["attachment", "attachment", "reference"]);
-      expect(first[0]!.headingTruncated).toBe(true);
-      if (label === "two keywords") expect(sc.notes.every(n => n.matchedTerms?.length === 2)).toBe(true);
-      console.log(`[案 11c 每項] (v-c) ${label} 每個 match 最壞 ${Math.max(...first.map(itemWire))}  篇數 ${sc.notes.length}`);
+      expect(sc.notes.length < 50 || sc.files.some(f => f.matches.length < 3)).toBe(true);
+      if (label === "two keywords") expect([...sc.notes, ...sc.files].every(r => r.words?.length === 2)).toBe(true);
+      console.log(`[案 11c 每項] (v-c) ${label} 篇數 ${lengths.join("/")}`);
     }
   });
 
-  /**
-   * Case (v-d) (#712): (v-c)'s note shape without attachments; every note references three library files of its group, each with a name
-   * of 200 `"` and one OCR part numbered 999 999 with a label of 300 `"`, so the first three matches of every note are referenced file
-   * text matches (they rank before file names).
-   */
-  it("(v-d) #712 search_notes with referenced-file text matches: 50 worst-case notes -> <= N, within the search budget, cut by it", async () => {
+  it("(v-d) search_notes for one file with 50 worst-case parts -> <= N and within the search budget, all of them listed", async () => {
     const ctx = await buildCollabTestApp({ config: CONFIGURED });
     const q = (n: number): string => '"'.repeat(n);
     const o = await owner(ctx);
-    await ctx.db.update(users).set({ handle: `h${"a".repeat(31)}` }).where(eq(users.id, o.id));
-    const g = await seedGroup(ctx.db, `${q(67)}${"\u0001".repeat(13)}`, [{ userId: o.id, role: "member" }]);
-    const chain = await seedFolderChain(ctx.db, { group: g.id }, [33, 40, 40, 40, 41].map(q));
-    const term1 = `${q(99)}a`;
-    const term2 = `${q(98)}b`;
-    const text = `${q(150)} ${term1} ${term2} ${q(150)}`;
-    const items: string[] = [];
-    for (let k = 0; k < 3; k += 1) {
-      const [item] = await ctx.db.insert(spaceItems).values({ groupId: g.id, kind: "file", fileName: q(200), mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
-      await ctx.db.insert(spaceItemExtractions).values({ itemId: item!.id, status: "done", extractorVersion: 1, flavor: "ocr", toolRelease: "0.22.0", extractedAt: new Date() });
-      await ctx.db.insert(spaceItemSegments).values({ itemId: item!.id, ord: 0, kind: "page", number: 999_999, label: q(300), format: "text", source: "ocr", text });
-      items.push(item!.id);
-    }
-    for (let i = 0; i < 50; i += 1) {
-      const n = String(i).padStart(4, "0");
-      const id = await seedMaxNote(ctx.db, { groupId: g.id }, o.id, { title: q(200), slug: `${n}-${"s".repeat(95)}`, agentLabel: "g".repeat(32) });
-      await setNoteFolder(ctx.db.$client, id, chain[4]!);
-      await ctx.db.insert(noteStates).values({ noteId: id, ydoc: Buffer.from(Y.encodeStateAsUpdate(new Y.Doc())), version: 1 });
-      const rows = [{ sectionId: "_top", ord: 0, heading: "", body: "plain" }];
-      await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `m712-${i}`, indexedUnits: 5, capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
-      for (const itemId of items) await ctx.db.insert(noteReferences).values({ noteId: id, targetItemId: itemId });
-    }
-
-    type Hit = { matchedTerms?: string[]; matches: Array<{ reference?: { kind?: string }; headingTruncated?: true }> };
-    for (const [label, query] of [["one keyword", '""""'], ["two keywords", `${term1} ${term2}`]] as const) {
-      const { wire, sc } = await callWireResult<{ notes: Hit[]; truncated: boolean; matchesTruncated?: true }>(
-        ctx.app, o.token, `(v-d) search_notes 參考資料內文 ${label}`, "search_notes", { query, limit: 50 },
-      );
-      expect(wire).toBeLessThanOrEqual(MCP_MAX_WIRE);
-      expect(wireCost(sc)).toBeLessThanOrEqual(MCP_SEARCH_WIRE_BUDGET);
-      expect(sc.notes.length).toBeGreaterThanOrEqual(1);
-      expect(sc.matchesTruncated === true || sc.truncated).toBe(true);
-      const first = sc.notes[0]!.matches;
-      expect(first.map(m => m.reference?.kind)).toEqual(["page", "page", "page"]);
-      expect(first[0]!.headingTruncated).toBe(true);
-      if (label === "two keywords") expect(sc.notes.every(n => n.matchedTerms?.length === 2)).toBe(true);
-      console.log(`[案 11c 每項] (v-d) ${label} 每個 match 最壞 ${Math.max(...first.map(itemWire))}  篇數 ${sc.notes.length}`);
-    }
+    const [item] = await ctx.db.insert(spaceItems).values({ ownerId: o.id, kind: "file", fileName: q(200), mime: "application/pdf", size: 10 }).returning({ id: spaceItems.id });
+    await ctx.db.insert(spaceItemExtractions).values({ itemId: item!.id, status: "done", extractorVersion: 1, flavor: "ocr", toolRelease: "0.22.0", extractedAt: new Date() });
+    await ctx.db.insert(spaceItemSegments).values(Array.from({ length: 51 }, (_, i) => ({ itemId: item!.id, ord: i, kind: "page" as const, number: 999_900 + i, label: q(300), format: "text" as const, source: "ocr" as const, text: q(400) })));
+    const { sc } = await callWireResult<{ files: Array<{ matches: unknown[] }>; nextCursor: string | null }>(ctx.app, o.token, "(v-d) search_notes 單一檔案 50 處", "search_notes", { query: '""""', file_id: item!.id, limit: 50 });
+    expect(wireCost(sc)).toBeLessThanOrEqual(MCP_SEARCH_WIRE_BUDGET);
+    expect(sc.files[0]!.matches).toHaveLength(50);
+    expect(sc.nextCursor).not.toBeNull();
   });
 
   /**
@@ -976,7 +941,7 @@ describe("#108 single response size", () => {
         `第一頁 群組形 ${gPages[0]!.notes.length} 篇  個人形 ${pPages[0]!.notes.length} 篇${pPages[0]!.pageCutShort ? "（pageCutShort）" : ""}`
     );
 
-    // search_notes: (v)'s shape (each note has 5 worst heading/body sections), all 100 notes indexed, notes carry the worst folder -> <= N, matchesTruncated.
+    // search_notes: (v)'s shape (each note has 5 worst heading/body sections), all 100 notes indexed, notes carry the worst folder -> <= N, places left out.
     for (const [i, id] of groupNoteIds.entries()) {
       await ctx.db.insert(noteStates).values({ noteId: id, ydoc: Buffer.from(Y.encodeStateAsUpdate(new Y.Doc())), version: 1 });
       const rows = Array.from({ length: 5 }, (_, k) => ({
@@ -987,11 +952,11 @@ describe("#108 single response size", () => {
       }));
       await writeSearchIndex(ctx.db, id, 1, { rows, contentHash: `f9-${i}`, indexedUnits: rows.reduce((s, r) => s + r.body.length, 0), capped: false, extractorVersion: SEARCH_EXTRACTOR_VERSION, uploadIds: [] });
     }
-    const search = await callWireResult<{ notes: Array<{ folder: unknown }>; matchesTruncated?: true }>(
+    const search = await callWireResult<{ notes: Array<{ folder: unknown; places: number; matches: unknown[] }> }>(
       ctx.app, o.token, "(viii)② search_notes 50×5 最壞＋folder", "search_notes", { query: '""""', limit: 50 }
     );
     expect(search.sc.notes).toHaveLength(50);
-    expect(search.sc.matchesTruncated).toBe(true);
+    expect(search.sc.notes.at(-1)).toMatchObject({ places: 5, matches: [] });
     expect(search.sc.notes[0]!.folder).toMatchObject({ id: deepest, nameTruncated: true });
 
     // list_folders one full page: of 55 group folders take the first 50; the budget doesn't cut it -> pageCutShort is absent (if it turns red later, some field limit was loosened).

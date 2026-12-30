@@ -11,7 +11,6 @@ import { listNotes } from "../../mcp/tools/list-notes.js";
 import { ONE_FILE_MESSAGE, readNoteAttachment } from "../../mcp/tools/read-note-attachment.js";
 import { readNoteOutline } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSection } from "../../mcp/tools/read-note-section.js";
-import { searchNotes } from "../../mcp/tools/search-notes.js";
 import type { NotesWithin } from "../../notes/search-sql.js";
 import { filePartRead, type FileRead } from "./file-reads.js";
 import type { ChatToolBudget, ChatToolExecutor, ChatToolOutcome } from "./loop.js";
@@ -19,6 +18,7 @@ import type { ReadFingerprints } from "./read-fingerprints.js";
 import { readConversationFile } from "./read-conversation-file.js";
 import { failedReasonFor, normalizePartArgs, normalizeSectionArgs, runReadFileParts, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
 import { chatToolNames, inScope, listedKinds, misplacedFile, type ChatScope } from "./scope.js";
+import { searchNotes } from "./search-notes.js";
 import { listedFileMessage, outOfScopeMessage, refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
 import {
   argumentsErrorMessage,

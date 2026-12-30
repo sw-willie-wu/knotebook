@@ -64,6 +64,16 @@ describe("+", () => {
   });
 });
 
+describe("requireAll", () => {
+  const all = (s: string) => parseSearchQuery(s, { requireAll: true });
+  it("reads every word as if it had a +", () => {
+    for (const [plain, plus] of [["mud rig", "+mud +rig"], ["水 mud", "+水 +mud"], ['"drill rig" mud OR sand', '+"drill rig" +mud OR +sand'], ["mud -rig intitle:a filetype:pdf", "+mud -rig intitle:a filetype:pdf"]] as const) {
+      expect(all(plain), plain).toEqual(parseSearchQuery(plus));
+    }
+    expect(all("mud +rig")).toEqual(all("+mud rig"));
+  });
+});
+
 describe("single characters", () => {
   it("beside other words only rank", () => {
     expect(parts("水 泥漿")).toEqual([[["泥漿"]], ["水"]]);

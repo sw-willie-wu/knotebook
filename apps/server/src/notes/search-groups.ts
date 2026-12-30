@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import {
-  canonicalNotePath, searchQueryKey, uploadServedName,
-  type SearchFound, type SearchGroupDto, type SearchGroupKind, type SearchPlaceDto, type SearchPlacesDto, type SearchQuery, type SearchResultDto,
+  canonicalNotePath, SEARCH_FILE_TYPES_MAX, SEARCH_TERMS_MAX, searchQueryKey, uploadServedName,
+  type SearchFound, type SearchGroupDto, type SearchGroupKind, type SearchPlaceDto, type SearchPlacesDto, type SearchQuery, type SearchResultDto, type SearchSyntaxProblem,
 } from "@knotebook/shared";
 import type { Db } from "../db/index.js";
 import { partId, partOfId, type PartKind } from "../extraction/read-text.js";
@@ -125,8 +125,22 @@ export async function searchPlaces(db: Db, gate: SearchGate, input: Omit<SearchP
   }
 }
 
+export const SEARCH_PROBLEMS: Record<SearchSyntaxProblem, string> = {
+  empty: "There is nothing to search for.",
+  too_many: `The search text can have up to ${SEARCH_TERMS_MAX} words or phrases and ${SEARCH_FILE_TYPES_MAX} file types, the excluded ones included.`,
+  only_excluded: "The search text only says what to leave out. Add a word to look for.",
+};
+
 const SNIPPET_MAX = 160;
 const LABEL_MAX = 200;
+
+/** How the texts of a place are measured and cut. */
+export interface PlaceCut {
+  /** What a character counts for of the snippet's 160. */
+  cost(cp: string): number;
+  label(text: string): string;
+}
+const PLAIN_CUT: PlaceCut = { cost: cp => cp.length, label: text => truncateCodeUnits(text, LABEL_MAX).text };
 
 export interface SearchKeyParts {
   query: SearchQuery;
@@ -167,13 +181,14 @@ export function decodePlacesCursor(raw: string, k: Pick<SearchKeyParts, "query" 
   return Number(parts[1]);
 }
 
-function toPlaceDto(kind: SearchGroupKind, p: PlaceRow, words: readonly string[]): SearchPlaceDto {
+/** `words`: `placeWordsOf` the query. */
+export function toPlaceDto(kind: SearchGroupKind, p: PlaceRow, words: readonly string[], cut: PlaceCut = PLAIN_CUT): SearchPlaceDto {
   let hitLength = 0;
   p.ps.forEach((at, i) => {
     if (at === p.p) hitLength = Math.max(hitLength, Array.from(words[i]!).length);
   });
-  const snippet = buildSnippet({ win: p.win, lead: p.p - p.win_start, qlen: hitLength, winStart: p.win_start, bodyLen: p.body_len }, SNIPPET_MAX, cp => cp.length);
-  const heading = truncateCodeUnits(p.heading, LABEL_MAX).text;
+  const snippet = buildSnippet({ win: p.win, lead: p.p - p.win_start, qlen: hitLength, winStart: p.win_start, bodyLen: p.body_len }, SNIPPET_MAX, cut.cost);
+  const heading = cut.label(p.heading);
   if (kind === "note") return { sectionId: p.section_id!, heading: heading === "" ? null : heading, snippet };
   const part = p.section_id === null ? { kind: p.kind as PartKind, number: p.number! } : partOfId(p.section_id);
   return {
@@ -195,7 +210,7 @@ function toNote(r: FoundNoteRow) {
 }
 
 /** A word looked for both in titles and anywhere is one word to the reader. */
-function wordsFound(query: SearchQuery, indexes: readonly number[]): string[] {
+export function wordsFound(query: SearchQuery, indexes: readonly number[]): string[] {
   const wanted = wantedWordsOf(query);
   const out = new Map<string, string>();
   for (const i of indexes) if (!out.has(wanted[i]!.text.toLowerCase())) out.set(wanted[i]!.text.toLowerCase(), wanted[i]!.text);

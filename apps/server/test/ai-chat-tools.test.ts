@@ -21,7 +21,7 @@ import { listNotes } from "../src/mcp/tools/list-notes.js";
 import { readNoteAttachment } from "../src/mcp/tools/read-note-attachment.js";
 import { readNoteOutline } from "../src/mcp/tools/read-note-outline.js";
 import { readNoteSection } from "../src/mcp/tools/read-note-section.js";
-import { searchNotes } from "../src/mcp/tools/search-notes.js";
+import { searchNotes } from "../src/ai/chat/search-notes.js";
 import { NoteWriteService } from "../src/notes/editing/write-service.js";
 import type { McpRouteDeps } from "../src/routes/mcp.js";
 import { seedUpload } from "./copy-helpers.js";

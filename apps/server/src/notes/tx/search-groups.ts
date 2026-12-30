@@ -5,7 +5,7 @@ import { isQueryCanceled } from "../../db/pg-errors.js";
 import type { Tx } from "../../db/tx.js";
 import {
   buildCommonWordsProbe, buildDocumentQuery, buildFoundQuery, buildPlacesQuery, canUseIndex, placeWordsOf, readsText,
-  type FoundFileRow, type FoundNoteRow, type FoundPageKey, type PlaceRow, type SearchScope, type TextPath,
+  type DocumentRow, type FoundFileRow, type FoundNoteRow, type FoundPageKey, type PlaceRow, type SearchScope, type TextPath,
 } from "../search-groups-sql.js";
 import type { SearchGroupsTuning } from "../search-groups-tuning.js";
 import { SEARCH_MATCHES_PER_NOTE } from "../search-sql.js";
@@ -184,7 +184,7 @@ export interface SearchPlacesInput {
   hooks?: SearchGroupsHooks;
 }
 
-export type FoundPlaces = { kind: "not_found" } | { kind: "timed_out" } | { kind: "ok"; places: PlaceRow[]; more: boolean };
+export type FoundPlaces = { kind: "not_found" } | { kind: "timed_out" } | { kind: "ok"; doc: DocumentRow; places: PlaceRow[]; more: boolean };
 
 /** More parts of one document, `not_found` alike for one that doesn't exist and one the reader may not see. */
 export async function runSearchPlacesInTx(tx: Tx, input: SearchPlacesInput): Promise<FoundPlaces> {
@@ -193,12 +193,12 @@ export async function runSearchPlacesInTx(tx: Tx, input: SearchPlacesInput): Pro
   await setUpInTx(tx, tuning, input.statement);
   const result = await withinTime(tx, input.signal, async (sp): Promise<FoundPlaces> => {
     const run = runnerFor(sp, kind, deadline, input);
-    const [doc] = await run<{ id: string; note_id: string | null }>("document", buildDocumentQuery(sp, kind, input.scope, input.id));
+    const [doc] = await run<DocumentRow>("document", buildDocumentQuery(sp, kind, input.scope, input.id));
     if (doc === undefined) return { kind: "not_found" };
     const words = placeWordsOf(input.query);
-    if (words.length === 0 || (kind !== "note" && !input.fileText)) return { kind: "ok", places: [], more: false };
+    if (words.length === 0 || (kind !== "note" && !input.fileText)) return { kind: "ok", doc, places: [], more: false };
     const rows = await run<PlaceRow>("places", buildPlacesQuery({ kind, docs: [{ id: doc.id, noteId: doc.note_id }], words, afterOrd: input.afterOrd, limit: limit + 1 }));
-    return { kind: "ok", places: rows.slice(0, limit), more: rows.length > limit };
+    return { kind: "ok", doc, places: rows.slice(0, limit), more: rows.length > limit };
   });
   return result ?? { kind: "timed_out" };
 }

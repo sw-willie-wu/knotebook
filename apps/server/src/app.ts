@@ -891,6 +891,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     slugUpdateTestHook: deps.slugUpdateTestHook,
     noteCreateHooks: deps.noteCreateHooks,
     searchIndexHooks: deps.searchIndexHooks,
+    searchGroupsTestHooks: deps.searchGroupsTestHooks,
     knowledgeIndexHooks: deps.knowledgeIndexHooks,
   };
   void app.register(mcpRoutes(mcpDeps));
