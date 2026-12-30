@@ -70,10 +70,16 @@ export function pgErrorSummary(err: unknown): { code: string | null; constraint:
 }
 
 export const PG_LOCK_NOT_AVAILABLE = "55P03";
+export const PG_QUERY_CANCELED = "57014";
 export const PG_NOT_NULL_VIOLATION = "23502";
 
 export function isLockTimeout(err: unknown): boolean {
   return matchesCode(err, PG_LOCK_NOT_AVAILABLE);
+}
+
+/** Also what `statement_timeout` raises. */
+export function isQueryCanceled(err: unknown): boolean {
+  return matchesCode(err, PG_QUERY_CANCELED);
 }
 
 /** Concurrency victims that wrote nothing; routes map them to 409 `server_busy`. */

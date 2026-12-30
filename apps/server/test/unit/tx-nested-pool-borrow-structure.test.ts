@@ -115,7 +115,7 @@ const ARG_BANNED: Array<[string, RegExp]> = [
   ["閉包 function", /\bfunction\b/],
   ...HELPERS,
 ];
-const ROUTE_FILES = ["routes/notes.ts", "routes/note-content.ts", "routes/note-sharing.ts", "routes/groups.ts", "notes/links.ts", "routes/oidc.ts", "routes/oidc-pending.ts", "routes/admin-auth.ts", "routes/account.ts", "notes/search-index.ts", "knowledge/index-write.ts", "notes/search-query.ts", "mcp/tools/create-transfer-token.ts", "mcp/tools/open-notes-as-files.ts", "routes/uploads.ts", "collab/versions.ts", "routes/admin-versions.ts", "routes/admin-content.ts", "notes/copy-note.ts", "notes/move-note.ts", "routes/admin-password-reset.ts", "routes/password-reset.ts", "trash/service.ts", "routes/admin-trash.ts", "routes/admin-notifications.ts", "trash/purge.ts", "folders/service.ts", "notes/editing/write-service.ts", "site-limits/store.ts", "routes/avatars.ts", "avatars/oidc-job.ts", "routes/tags.ts", "routes/comments.ts", "mcp/tools/post-comment.ts", "knowledge/index-query.ts", "routes/knowledge-fields.ts", "references/service.ts", "routes/references.ts", "routes/space-items.ts", "extraction/sweep.ts", "extraction/text-retry.ts", "routes/admin-extraction.ts", "notes/attachment-index.ts", "routes/personal-ai-actions.ts", "routes/ai-chat.ts", "routes/ai-chat-notes.ts", "routes/ai-edits.ts", "ai/chat/make-room.ts", "routes/ai-chat-condense.ts"];
+const ROUTE_FILES = ["routes/notes.ts", "routes/note-content.ts", "routes/note-sharing.ts", "routes/groups.ts", "notes/links.ts", "routes/oidc.ts", "routes/oidc-pending.ts", "routes/admin-auth.ts", "routes/account.ts", "notes/search-index.ts", "knowledge/index-write.ts", "notes/search-query.ts", "mcp/tools/create-transfer-token.ts", "mcp/tools/open-notes-as-files.ts", "routes/uploads.ts", "collab/versions.ts", "routes/admin-versions.ts", "routes/admin-content.ts", "notes/copy-note.ts", "notes/move-note.ts", "routes/admin-password-reset.ts", "routes/password-reset.ts", "trash/service.ts", "routes/admin-trash.ts", "routes/admin-notifications.ts", "trash/purge.ts", "folders/service.ts", "notes/editing/write-service.ts", "site-limits/store.ts", "routes/avatars.ts", "avatars/oidc-job.ts", "routes/tags.ts", "routes/comments.ts", "mcp/tools/post-comment.ts", "knowledge/index-query.ts", "routes/knowledge-fields.ts", "references/service.ts", "routes/references.ts", "routes/space-items.ts", "extraction/sweep.ts", "extraction/text-retry.ts", "routes/admin-extraction.ts", "notes/attachment-index.ts", "routes/personal-ai-actions.ts", "routes/ai-chat.ts", "routes/ai-chat-notes.ts", "routes/ai-edits.ts", "ai/chat/make-room.ts", "routes/ai-chat-condense.ts", "notes/search-groups.ts", "routes/search-groups.ts"];
 
 describe("transaction structure guard (#175)", () => {
   const files = walk(SRC);
@@ -159,6 +159,7 @@ describe("transaction structure guard (#175)", () => {
         "transfer/tx/record-file-sync.ts",
         "auth/tx/admin-site-limits.ts",
         "ai/chat/tx/summaries.ts",
+        "notes/tx/search-groups.ts",
       ]),
     );
   });
@@ -243,6 +244,8 @@ describe("transaction structure guard (#175)", () => {
       { f: "routes/ai-edits.ts", all: 0, inTx: 0 }, // suggestions are written with the answer; applying and reverting go through the write service
       { f: "ai/chat/make-room.ts", all: 1, inTx: 1 }, // the summary of the earlier conversation (saveSummaryInTx)
       { f: "routes/ai-chat-condense.ts", all: 0, inTx: 0 }, // the summary is written by condenseConversation
+      { f: "notes/search-groups.ts", all: 3, inTx: 3 }, // one kind of a grouped search (runSearchGroupInTx), cancelling its statement (cancelStatementInTx), more places of one document (runSearchPlacesInTx)
+      { f: "routes/search-groups.ts", all: 0, inTx: 0 }, // both searches go through notes/search-groups.ts
     ]);
   });
 
@@ -275,6 +278,7 @@ describe("transaction structure guard (#175)", () => {
       "auth/bootstrap.ts": 1,
       "notes/editing/apply.ts": 1,
       "notes/editing/revert.ts": 1,
+      "notes/tx/search-groups.ts": 1, // savepoint around each kind, so that running out of time undoes only that kind (nested tx.transaction)
       "notes/tx/write-slug.ts": 1, // savepoint inside writeSlugInTx (nested tx.transaction)
       "routes/admin-ai.ts": 3, // model create, model patch, chat settings (updateAiChatSettingsInTx)
       "routes/admin-users.ts": 3, // demote (demoteSiteAdminInTx) + disable (disableUserInTx) + delete (deleteUserInTx)

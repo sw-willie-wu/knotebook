@@ -116,6 +116,10 @@ Releases before 0.19 are in [`docs/changelog/`](docs/changelog/), one file per m
 - **Presentation mode opens faster from a pointer or keyboard.** Pointing at or focusing **Present** in a note's `⋮` menu or on a shared page loads the presentation in the background, so the first slide appears sooner. (#233)
 - **A slide that scrolls can be changed by swiping left or right on a touch screen** (#573). Up and down swipes still scroll the slide, two-finger zoom is unchanged, and tables, code blocks, formulas and video or audio players keep their own horizontal swipes. See [Known limitations](docs/known-limitations/presentations.md).
 
+### Deprecated
+
+- **`GET /api/search` is deprecated; the next release removes it.** Use `GET /api/search/groups`, which takes the same tokens (`notes:read`) and the same search budget, and `GET /api/search/places` for more places in one result. It lists notes, attachments and library files separately, including files no note references, with excerpts of their text, and finds what has any of the words, most words first: put `+` before a word that must be there. Until then `GET /api/search` answers as before, with a `Deprecation` header and a `Link` to its successor. See [REST API](docs/api.md).
+
 ### Fixed
 
 - **A note with a paragraph that starts with spaces can be changed by sending its file back** (#779), also with ideographic and no-break spaces; the download used to mark such a note `mergeable: false`.

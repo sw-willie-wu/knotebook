@@ -3,7 +3,7 @@
 // Visibility comes only from visibleNoteBranches. No transaction here: searchNotesForUser runs the same REPEATABLE READ READ ONLY transaction as MCP search_notes.
 // Validation failures (including the cursor) don't consume the search limiter (shared with MCP search_notes).
 import { createHash } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   parseSearchTerms, SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_QUERY_MAX, SEARCH_TERMS_MAX, SEARCH_TERMS_MODES,
@@ -105,9 +105,16 @@ export interface SearchRouteDeps {
   limiters: { search: FixedWindowLimiter };
 }
 
+// RFC 9745 wants a date, and one in the past says "deprecated" in every version that sends it, whenever that is released.
+const DEPRECATED = `@${Date.UTC(2026, 11, 30) / 1000}`;
+const SUCCESSOR = '</api/search/groups>; rel="successor-version"';
+
 export function searchRoutes(deps: SearchRouteDeps) {
   return async function register(app: FastifyInstance): Promise<void> {
-    app.get("/api/search", { preHandler: app.authenticateTokenOrSession("notes:read") }, async (request, reply) => {
+    const onRequest = async (_request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+      reply.header("deprecation", DEPRECATED).header("link", SUCCESSOR);
+    };
+    app.get("/api/search", { onRequest, preHandler: app.authenticateTokenOrSession("notes:read") }, async (request, reply) => {
       const parsed = searchQuerySchema.safeParse(request.query ?? {});
       if (!parsed.success) return sendError(reply, 400, "invalid_body", parsed.error.issues[0]?.message ?? "Invalid request body.");
       const { q } = parsed.data;
