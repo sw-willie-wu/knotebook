@@ -84,22 +84,62 @@ test("E1 in-app three widths: column width follows the formula, selection applie
   expect(Math.abs(after.col - after.W)).toBeLessThanOrEqual(1);
 });
 
-test("E4 Width submenu of the more menu: choosing Wide / Full width, column width follows the formula and the width button's name changes", async ({ page }) => {
+test("E4 Width submenu of the more menu, there only while the header has no width button: choosing Wide / Full width, column width follows the formula and the width button's name changes", async ({ page }) => {
   test.setTimeout(90_000);
   await loginAndCreateNote(page, `E2E note width E4 ${RUN_ID}`);
   await setViewport(page, 1440, 1000);
   const button = page.getByRole("button", { name: /^Width/ });
   await expect(button).toHaveAttribute("aria-label", CYCLE_LABEL.standard);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Copy link", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Width", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // Docked sidebar and panel: a header too narrow for the button in a window wide enough for the submenu form.
   for (const mode of ["wide", "full", "standard"] as const) {
+    await setViewport(page, 1280, 1000);
+    await page.getByTestId("versions-bubble").click();
+    await expect(page.getByTestId("versions-panel")).toBeVisible();
+    await expect(button).toBeHidden();
     await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: "Width", exact: true }).click();
     await clickByPointer(page, page.getByRole("menuitemradio", { name: MODE_LABEL[mode], exact: true }));
     await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.getByRole("button", { name: "Close version history", exact: true }).click();
+    await expect(page.getByTestId("versions-panel")).toBeHidden();
+    await setViewport(page, 1440, 1000);
     await expect(button).toHaveAttribute("aria-label", CYCLE_LABEL[mode]);
     const { col, W } = await measureColumn(page);
     console.log(`MEASURE E4 mode=${mode} vw=1440 W=${W} col=${col.toFixed(2)} expected=${expected(mode, W).toFixed(2)}`);
     expect(Math.abs(col - expected(mode, W)), `E4 ${mode} W=${W}`).toBeLessThanOrEqual(1);
   }
+});
+
+test("E5 resizing with the more menu open: Width comes and goes with the header's button, and expanded it leaves nothing behind", async ({ page }) => {
+  test.setTimeout(90_000);
+  await loginAndCreateNote(page, `E2E note width E5 ${RUN_ID}`);
+  const button = page.getByRole("button", { name: /^Width/, includeHidden: true });
+  const width = page.getByRole("menuitem", { name: "Width", exact: true });
+  const menu = page.getByRole("menu");
+  // Both sizes are below 48rem, because crossing it closes the menu. The header's content box is 701 at 767 (button shown) and 674 at 740 (hidden).
+  await setViewport(page, 767, 1000);
+  await expect(button).toBeVisible();
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await expect(menu).toBeVisible();
+  await expect(width).toHaveCount(0);
+  await setViewport(page, 740, 1000);
+  await expect(button).toBeHidden();
+  await expect(width).toBeVisible();
+  await width.click();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(3);
+  await page.getByRole("menuitemradio", { name: "Standard", exact: true }).focus();
+  await setViewport(page, 767, 1000);
+  await expect(width).toHaveCount(0);
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 });
 
 type HeaderMeasure = { contentW: number; clientW: number; scrollW: number; right: number; moreRight: number; visible: boolean };

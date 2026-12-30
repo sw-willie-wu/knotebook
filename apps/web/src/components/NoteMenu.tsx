@@ -1,4 +1,4 @@
-import { lazy, useRef, useState, type ReactNode, type RefObject } from "react";
+import { lazy, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { errorMessage, useAddFavorite, useFavoriteStatus, useRemoveFavorite } fr
 import { useDeleteNote } from "@/api/notes";
 import { isTerminal, type CollabState } from "@/collab/connection";
 import { copyText } from "@/lib/clipboard";
+import { useShownInHeader, type HeaderControl } from "@/lib/header-control";
 import { captureRemoveContext, focusAfterRemoveLater, type RemoveContext } from "@/lib/favorite-focus";
 import { placeNoteWithUndo } from "@/lib/note-place";
 import type { NotePageControls, OpenEditsState } from "@/lib/note-page-controls";
@@ -29,6 +30,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuMainLevel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { preloadPresentation } from "@/present/lazy";
@@ -238,6 +240,16 @@ function FavoriteMenuItem({ noteId, onAdd, onRemove }: { noteId: string; onAdd: 
   );
 }
 
+/** Inside the menu content, so the header is observed only while the menu is open; conditional render as in `PhoneMenuItem`. `onShown` must be stable. */
+function UnlessShownInHeader({ control, triggerRef, onShown, children }: { control: HeaderControl; triggerRef: RefObject<HTMLButtonElement | null>; onShown?: () => void; children: ReactNode }) {
+  const shown = useShownInHeader(control, triggerRef);
+  // Without this an expanded state outlives the item it belongs to, and the next Esc collapses nothing instead of closing the menu.
+  useEffect(() => {
+    if (shown) onShown?.();
+  }, [shown, onShown]);
+  return shown ? null : <>{children}</>;
+}
+
 function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, comparePicker, onOpenAlongside }: NoteMenuCoreProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -265,6 +277,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
   const [groupExpanded, setGroupExpanded] = useState<GroupTransferKind | null>(null);
   const [paths, setPaths] = useState<DestPaths>(EMPTY_DEST_PATHS);
   const [widthExpanded, setWidthExpanded] = useState(false);
+  const collapseWidth = useCallback(() => setWidthExpanded(false), []);
   const [exportExpanded, setExportExpanded] = useState(false);
   const resetMenu = () => {
     setGroupExpanded(null);
@@ -368,6 +381,19 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
     }
   }
 
+  const hasPhonePanels = phone && (versions.enabled || onOpenComments !== undefined || onOpenReferences !== undefined || onOpenChat !== undefined);
+
+  const favoriteItem = (
+    <FavoriteMenuItem
+      noteId={note.id}
+      onAdd={() => void handleAddFavorite()}
+      onRemove={() => {
+        setMenuOpen(false);
+        setRemoving(captureRemoveContext(triggerRef.current));
+      }}
+    />
+  );
+
   return (
     <>
       <DropdownMenu
@@ -437,14 +463,13 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
         >
           {/* drilled phone sheet shows only the submenu */}
           <DropdownMenuMainLevel drilled={groupExpanded !== null}>
-            <FavoriteMenuItem
-              noteId={note.id}
-              onAdd={() => void handleAddFavorite()}
-              onRemove={() => {
-                setMenuOpen(false);
-                setRemoving(captureRemoveContext(triggerRef.current));
-              }}
-            />
+            {trigger === "header" ? (
+              <UnlessShownInHeader control="favorite" triggerRef={triggerRef}>
+                {favoriteItem}
+              </UnlessShownInHeader>
+            ) : (
+              favoriteItem
+            )}
             <DropdownMenuItem
               onSelect={(event) => {
                 event.preventDefault();
@@ -469,6 +494,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
                 {t("tags.entry.menuItem")}
               </DropdownMenuItem>
             )}
+            <DropdownMenuSeparator />
             {/* onPresent requests fullscreen inside this user event (usePresentEntry) */}
             <DropdownMenuItem
               onPointerEnter={preloadPresentation}
@@ -512,7 +538,12 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               />
             )}
             {/* header only, and not on phones (the article column is already full width) */}
-            {trigger === "header" && !phone && widthItems?.({ expanded: widthExpanded, onExpandedChange: setWidthExpanded, onModeChange: closeAndReset })}
+            {trigger === "header" && !phone && widthItems !== undefined && (
+              <UnlessShownInHeader control="width" triggerRef={triggerRef} onShown={collapseWidth}>
+                {widthItems({ expanded: widthExpanded, onExpandedChange: setWidthExpanded, onModeChange: closeAndReset })}
+              </UnlessShownInHeader>
+            )}
+            {hasPhonePanels && <DropdownMenuSeparator />}
             {/* only in NotePage VersionsProvider; sidebar rows get the no-op default */}
             {versions.enabled && (
               <PhoneMenuItem
@@ -565,6 +596,19 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               <MessageCircle className="mr-2 h-4 w-4" />
               {t("note.menu.aiEdits")}
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </DropdownMenuMainLevel>
+          {/* wide: stacked Radix submenus; narrow/touch: in-place levels */}
+          <GroupTransferMenuItems
+            note={note}
+            expanded={groupExpanded}
+            onExpandedChange={setGroupExpanded}
+            paths={paths}
+            onPathChange={(kind, path) => setPaths((prev) => (prev[kind] === path ? prev : { ...prev, [kind]: path }))}
+            onPick={handlePick}
+            onModeChange={closeAndReset}
+          />
+          <DropdownMenuMainLevel drilled={groupExpanded !== null}>
             <SidebarLazyBoundary
               chunk="exportMenu"
               fallback={
@@ -588,19 +632,10 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               />
             </SidebarLazyBoundary>
           </DropdownMenuMainLevel>
-          {/* wide: stacked Radix submenus; narrow/touch: in-place levels */}
-          <GroupTransferMenuItems
-            note={note}
-            expanded={groupExpanded}
-            onExpandedChange={setGroupExpanded}
-            paths={paths}
-            onPathChange={(kind, path) => setPaths((prev) => (prev[kind] === path ? prev : { ...prev, [kind]: path }))}
-            onPick={handlePick}
-            onModeChange={closeAndReset}
-          />
           {/* `permissions.delete`, not `role`: a group note's role is never owner, and `can_delete` members must be able to delete. No confirmation: the toast offers undo (#181); undo lives in `lib/trash-undo.ts`, not this component, because the menu has usually unmounted by then. Disabled while deleting so it cannot be sent twice. */}
           {note.permissions.delete && (
             <DropdownMenuMainLevel drilled={groupExpanded !== null}>
+              <DropdownMenuSeparator />
               <DropdownMenuItem
                 className="text-destructive focus:text-destructive"
                 disabled={deleteNote.isPending}

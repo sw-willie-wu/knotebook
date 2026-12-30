@@ -8,7 +8,7 @@ import { ADMIN, clickByPointer, createNote, createUserViaInvite, editorLocator, 
  * - "Last edited" and the connection text are screen-reader-only (sr-only) when the viewport is < 640 or the header's content box is < 36rem (576 px); the connection dot stays visible.
  *   640-767 is the range where the text starts to show: binary search finds the boundary and one measurement is taken on each side (about 641/642).
  * - The star collapses when the header's content box is < 18rem (288 px); the width button appears when the content box is >= 43.5rem (696 px).
- * - 1440: pressing the width button three times cycles Standard -> Wide -> Full width -> Standard, the name carrying the next one; kebab -> Width is a Radix submenu.
+ * - 1440: pressing the width button three times cycles Standard -> Wide -> Full width -> Standard, the name carrying the next one, and the kebab has no Width; with the button hidden (1280 plus the version panel) kebab -> Width is a Radix submenu.
  * - 390 (hasTouch): kebab -> Width expands its three options in place, choosing one keeps the menu open, and Esc first collapses then closes.
  * - Viewport 640-1279: the sidebar and the version panel both float over the note and take no width, so the header's content box = viewport width - 66 (page and card padding); with the panel open the header does not narrow and the panel's top
  *   edge sits at the header's bottom edge (frame lines overlap within 1 px). Viewport 1280 with the default sidebar width plus the panel: the two sit side by side, and the content box is still enough for share and kebab without clipping.
@@ -297,7 +297,7 @@ test("C3 640-767: measure one point on each side of the boundary (about 641/642)
   expect(hi).toBeGreaterThanOrEqual(641);
 });
 
-test("C4 1440 width button: three presses cycle; kebab -> Width submenu switches back to Standard", async () => {
+test("C4 1440 width button: three presses cycle and the kebab has no Width; without the button, kebab -> Width submenu switches back to Standard", async () => {
   test.setTimeout(90_000);
   await setViewport(desktop, 1440, 900);
   const header = headerOf(desktop);
@@ -314,9 +314,22 @@ test("C4 1440 width button: three presses cycle; kebab -> Width submenu switches
   await expect(toggle).toHaveAttribute("aria-label", CYCLE.wide);
 
   await buttonIn(header, "More").click();
+  await expect(desktop.getByRole("menuitem", { name: "Copy link", exact: true })).toBeVisible();
+  await expect(desktop.getByRole("menuitem", { name: "Width", exact: true })).toHaveCount(0);
+  await desktop.keyboard.press("Escape");
+  await expect(desktop.getByRole("menu")).toHaveCount(0);
+
+  await setViewport(desktop, 1280, 900);
+  await desktop.getByTestId("versions-bubble").click();
+  await expect(desktop.getByTestId("versions-panel")).toBeVisible();
+  await expect(toggle).toBeHidden();
+  await buttonIn(header, "More").click();
   await desktop.getByRole("menuitem", { name: "Width", exact: true }).click();
   await clickByPointer(desktop, desktop.getByRole("menuitemradio", { name: "Standard", exact: true }));
   await expect(desktop.getByRole("menu")).toHaveCount(0);
+  await desktop.getByRole("button", { name: "Close version history", exact: true }).click();
+  await expect(desktop.getByTestId("versions-panel")).toBeHidden();
+  await setViewport(desktop, 1440, 900);
   await expect(toggle).toHaveAttribute("aria-label", CYCLE.standard);
 });
 

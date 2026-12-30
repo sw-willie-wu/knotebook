@@ -42,7 +42,7 @@
       },
       "header": {
         "title": "Share and more",
-        "body": "\"Share\" invites others to view or edit. Switch the note between Standard, Wide and Full width with the icon next to Share or from ⋮ → \"Width\". The ⋮ menu also has \"Present\", \"AI edit history\", \"Move to…\" and \"Copy to…\".",
+        "body": "\"Share\" invites others to view or edit. Switch the note between Standard, Wide and Full width with the icon next to Share, or from ⋮ → \"Width\" when the header is too narrow for the icon. The ⋮ menu also has \"Present\", \"AI edit history\", \"Move to…\" and \"Copy to…\".",
         "phoneBody": "\"Share\" invites others to view or edit. The ⋮ menu has \"Present\", \"AI edit history\", \"Move to…\", and \"Copy to…\"."
       },
       "versions": {

@@ -59,7 +59,7 @@ shows "n / N", **Back** and **Next**; the first stop has **Skip feature tour** i
 | New note | The button that creates a note in My notes |
 | Folders | The button that creates a folder, and **Move to…** in a note's `⋮` menu |
 | Search | The search box, and Ctrl+K (⌘K on a Mac) |
-| Share and more | **Share**, the width button next to it (Standard, Wide, Full width; also under `⋮` → **Width**; not on a phone) and the `⋮` menu in the note header |
+| Share and more | **Share**, the width button next to it (Standard, Wide, Full width; under `⋮` → **Width** instead when the header is too narrow for the button; not on a phone) and the `⋮` menu in the note header |
 | Version history, comments and references | The round buttons in the note's lower-right corner (bubbles hidden with the arrow button below them are shown again for this stop); the card names the three panels they open. The comments and references buttons are highlighted when the note has them |
 | Knowledge info | The status icon after the sample note's heading; the card names `/info`, the three statuses (**Verified**, **Needs review**, **Outdated**) and the index buttons on folders, groups and the My notes title |
 | Tags | The `⋮` menu in the note header, which has **Add tag**; the card also names `/tag`, `#name` and a space on the note's first line (when that line is an ordinary paragraph), the tag row above the text, the dots and the filter in the sidebar, and `#` in the search box |
