@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { runChatLoop, type ChatEndingTool, type ChatLoopEvent, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { createChatRecorder } from "../../src/ai/chat/record.js";
-import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, INVALID_JSON_MESSAGE, refusalContent } from "../../src/ai/chat/strings.js";
+import { BUDGET_EXHAUSTED_MESSAGE, closingAfterCut, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, INVALID_JSON_MESSAGE, refusalContent } from "../../src/ai/chat/strings.js";
 import { loopInput, type LoopInput, type LoopLimits } from "./chat-loop-input.js";
 import { c, callReply, emptyReply, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
 
@@ -173,7 +173,7 @@ describe("the characters a refusal sends back", () => {
     const tool = noteTool(async () => ({ kind: "refused", content: big }));
     const r = await ask((_b, n) => (n === 1 ? note("a", "k1") : n === 2 ? both(["list_notes", {}], ["create_note", args("b")]) : n === 3 ? note("c", "k3") : textReply("ok")), {}, tool);
     expect(tool.prepare.mock.calls.map(c => c[2])).toEqual([10_000, 10_000 - big.length - 11, 0]);
-    expect(r.run.mock.calls.map(c => (c as unknown[])[2])).toEqual([{ chars: 10_000 - big.length, calls: 24 }]);
+    expect(r.run.mock.calls.map(c => (c as unknown[])[2])).toMatchObject([{ chars: 10_000 - big.length, calls: 24 }]);
     expect(r.result.toolChars).toBe(3 * big.length + 11);
   });
 });
@@ -188,7 +188,8 @@ describe("two such tools", () => {
       const note1 = noteTool();
       const edit = accepts();
       const r = await ask(() => both([order[0], args("Plan")], [order[1], args("Plan")]), { endingTools: [note1, edit], limits: { ...LIMITS, maxSteps: 1 } });
-      expect(offered(r.requests[0]!)).toEqual(["create_note", "edit_notes"]);
+      expect(offered(r.requests[0]!)).toEqual(["list_notes", "create_note", "edit_notes"]);
+      expect(r.requests[0]!).not.toHaveProperty("tool_choice");
       expect(r.result.ending).toEqual(order[0] === "create_note" ? proposed("Plan") : { kind: "edits", notes });
       expect(note1.prepare.mock.calls.length + edit.prepare.mock.calls.length).toBe(1);
     }
@@ -204,20 +205,21 @@ describe("two such tools", () => {
 });
 
 describe("steps in which nothing more can be read", () => {
-  it("the last step offers only the note, with its own closing message", async () => {
+  it("the last step still offers everything, so that the tools stay the same, and can write the note, with its own closing message", async () => {
     const r = await ask((_b, n) => (n < 3 ? both(["list_notes", {}]) : [c({ content: "Covers May." }), ...note("Plan")]), { limits: { ...LIMITS, maxSteps: 3 } });
-    expect(r.requests.map(offered)).toEqual([["list_notes", "create_note"], ["list_notes", "create_note"], ["create_note"]]);
+    expect(r.requests.map(offered)).toEqual([["list_notes", "create_note"], ["list_notes", "create_note"], ["list_notes", "create_note"]]);
+    expect(r.requests[2]).not.toHaveProperty("tool_choice");
     expect(last(r.requests[2]!)).toEqual({ role: "user", content: CLOSING_WITH_NOTE_TOOL });
     expect(r.result).toMatchObject({ status: "complete", answer: "Covers May.", steps: 3, ending: proposed("Plan") });
   });
 
   it("after the reads ran out: the same, also for a second try, and the closing message is there once", async () => {
     const r = await ask((_b, n) => (n === 1 ? both(["list_notes", {}], ["list_notes", {}]) : n === 2 ? note("bad", "k2") : note("Plan", "k3")), { limits: { ...LIMITS, maxToolCalls: 1, maxSteps: 8 } });
-    expect(toolResults(r.requests[1]!)[1]).toBe(refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE));
-    expect(r.requests.map(offered)).toEqual([["list_notes", "create_note"], ["create_note"], ["create_note"]]);
+    expect(toolResults(r.requests[1]!)[1]).toBe(refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE.calls));
+    expect(r.requests.map(offered)).toEqual([["list_notes", "create_note"], ["list_notes", "create_note"], ["list_notes", "create_note"]]);
     for (const body of r.requests.slice(1)) {
-      expect(last(body)).toEqual({ role: "user", content: CLOSING_WITH_NOTE_TOOL });
-      expect(body.messages.filter(m => m.content === CLOSING_WITH_NOTE_TOOL)).toHaveLength(1);
+      expect(last(body)).toEqual({ role: "user", content: closingAfterCut(CLOSING_WITH_NOTE_TOOL, "calls") });
+      expect(body.messages.filter(m => String(m.content).endsWith(CLOSING_WITH_NOTE_TOOL))).toHaveLength(1);
     }
     expect(r.requests[2]!.messages.at(-2)).toEqual({ role: "tool", tool_call_id: "k2", content: REFUSED });
     expect(r.result).toMatchObject({ status: "complete", steps: 3, ending: proposed("Plan") });
@@ -251,7 +253,7 @@ describe("steps in which nothing more can be read", () => {
     const r = await ask((_b, n) => (n === 1 ? both(READ, READ) : n === 2 ? both(READ, ["create_note", args("bad")]) : note("Plan")), { limits: { ...LIMITS, maxToolCalls: 1, maxSteps: 8 } });
     expect(r.run).toHaveBeenCalledTimes(1);
     expect(r.requests[2]!.messages.slice(-3, -1)).toEqual([
-      { role: "tool", tool_call_id: "k0", content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE) },
+      { role: "tool", tool_call_id: "k0", content: refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE.calls) },
       { role: "tool", tool_call_id: "k1", content: REFUSED },
     ]);
     expect(r.result.ending).toEqual(proposed("Plan"));
@@ -323,7 +325,7 @@ describe("without such a tool", () => {
     const tool = { type: "function", function: TOOLS[0] };
     const start = { model: "m", stream: true, messages: [{ role: "system", content: "sys" }, { role: "user", content: "question" }], tools: [tool] };
     expect(none.raw[0]).toBe(JSON.stringify(start));
-    expect(none.requests[2]).not.toHaveProperty("tools");
+    expect(none.requests[2]).toMatchObject({ tools: [tool], tool_choice: "none" });
     expect(last(none.requests[2]!)).toEqual({ role: "user", content: CLOSING_MESSAGE });
   });
 });

@@ -336,10 +336,10 @@ describe("with a context size", () => {
 describe("what a reload shows", () => {
   const USAGE = (o: Partial<StoredUsage> = {}): StoredUsage => ({ unit: "char", limit: 70_000, total: 20_000, reported: false, parts: { fixed: 14_000, memory: 4_000, question: 1_000, read: 1_000 }, modelId: "m", ...o });
 
-  it("why reading stopped, per answer; a stored usage of another shape costs nothing but itself", async () => {
+  it.each(["room", "calls", "time"] as const)("why reading stopped, per answer; a stored usage of another shape costs nothing but itself: %s", async readCut => {
     const s = await scene();
-    const id = await s.conversation([10, 10], { usage: USAGE({ readCut: "calls" }) });
-    expect((await s.read(id)).messages.map(m => m.readCut)).toEqual([undefined, "calls", undefined, "calls"]);
+    const id = await s.conversation([10, 10], { usage: USAGE({ readCut }) });
+    expect((await s.read(id)).messages.map(m => m.readCut)).toEqual([undefined, readCut, undefined, readCut]);
     await s.db.update(aiMessages).set({ usage: sql`'{"unit":"page"}'::jsonb` }).where(eq(aiMessages.role, "assistant"));
     const read = await s.read(id);
     expect(read.messages).toHaveLength(4);

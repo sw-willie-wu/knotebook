@@ -859,11 +859,11 @@ describe("settings", () => {
       } else writeSse(res, textReply("answer"));
     });
     expect((await s.ask(conv, "first")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-    expect(s.requests()[1]!.tools).toBeDefined();
+    expect(s.requests()[1]!.tool_choice).toBeUndefined();
 
     s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("read_note_outline", { note_id: n.id }) : textReply("answer")));
     expect((await s.ask(conv, "second")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-    expect(s.requests()[1]!.tools).toBeUndefined();
+    expect(s.requests()[1]!.tool_choice).toBe("none");
   });
 
   it("the list size per call follows aiChatListChars", async () => {
@@ -1020,7 +1020,7 @@ describe("an empty step", () => {
     expect(answer).toMatchObject({ text: "", status: "error", code: "empty_answer" });
     expect(s.requests()).toHaveLength(3);
     expect(s.raws()[1]).toBe(s.raws()[0]);
-    expect(s.requests()[2]!.tools).toBeUndefined();
+    expect(s.requests()[2]!.tool_choice).toBe("none");
     expect(s.requests()[2]!.messages.at(-1)).toEqual({ role: "user", content: CLOSING_MESSAGE });
     expect(s.chargesFor(s.asker.id) - before).toBe(3);
 
