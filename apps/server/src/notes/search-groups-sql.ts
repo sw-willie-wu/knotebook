@@ -241,6 +241,7 @@ export function buildCommonWordsProbe(db: DbOrTx, input: Pick<FoundQueryInput, "
   const readable = library ? sql`s."source" <> 'none' and s."item_id" in (select d."id" from d)` : sql`s."source_kind" = ${ATTACHMENT_SOURCE} and s."note_id" in (select v."id" from "visible" v)`;
   // By size and not by the planner's row count, which is missing until the table has been analyzed.
   const blocks = sql`greatest(pg_relation_size(${getTableName(table)}::regclass) / current_setting('block_size')::int, 1)`;
+  // A fixed seed, so that the pages of one search are read the same way.
   return sql`with ${documents(db, kind, input.scope, query)}
     select count(*) filter (where ${anyOf(textWordsOf(query).map(t => sql`${positionIn(t, text)} > 0`))}) >= count(*) * ${scanShare}::float8 as common
     from ${table} s tablesample system (least(100, 100.0 * ${sampleBlocks}::int / ${blocks})) repeatable (1) where ${readable}`;
