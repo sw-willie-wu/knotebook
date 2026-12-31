@@ -10,6 +10,7 @@ import { seedUpload } from "./copy-helpers.js";
 import { insertLibraryFile, PDF, seedExtraction } from "./extraction-helpers.js";
 import { seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
+import { attachment } from "./search-groups-helpers.js";
 import { seedIndexedNote } from "./search-helpers.js";
 import { c, callReply, textReply, writeSse } from "./unit/chat-upstream-fake.js";
 
@@ -56,10 +57,13 @@ describe("an answer's record after a reload", () => {
     const cited = await insertLibraryFile(s.ctx.db, { ownerId: alice.id }, { fileName: "cited-secret.pdf" });
     await referenceItem(s.ctx.db, note.id, cited);
     const own = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "page" }], { fileName: "own-secret.pdf" });
+    const shownFile = await attachment(s.ctx.db, note.id, alice.id, { name: "shown-secret.pdf", pages: ["alpha"] });
     const conv = await s.create(alice);
     await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: own }] });
     const calls: Array<[string, unknown]> = [
       ["search_notes", { query: "harvest" }],
+      ["search_notes", { query: "page", file_id: own.toUpperCase() }],
+      ["search_notes", { query: "alpha", file_id: shownFile }],
       ["list_notes", {}],
       ["read_note_outline", { note_id: note.id.toUpperCase() }],
       ["read_note_section", { note_id: note.id, section_ids: ["_top"] }],
@@ -71,14 +75,14 @@ describe("an answer's record after a reload", () => {
     ];
     s.setModel((_b, res, step) => {
       const call = calls[step - 1];
-      writeSse(res, call ? [...(step === 3 ? [c({ content: "PREAMBLE, then more." })] : []), ...callReply(...call)] : textReply("The answer."));
+      writeSse(res, call ? [...(step === 5 ? [c({ content: "PREAMBLE, then more." })] : []), ...callReply(...call)] : textReply("The answer."));
     });
     const { events } = await s.ask(alice, conv, "look it all up");
     expect(events.at(-1)!.data).toMatchObject({ status: "complete" });
     const answer = await lastAnswer(s, alice, conv);
     const expected = shown(events, answer.text);
     expect(expected.flatMap(step => step.tools).map(d => d.kind)).toEqual([
-      "conversation_references", "search", "list", "outline", "section", "references", "attachment", "reference_file", "reference_file", "failed",
+      "conversation_references", "search", "search_file", "search_file", "list", "outline", "section", "references", "attachment", "reference_file", "reference_file", "failed",
     ]);
     // Only the id's letter case can differ: the event repeats what the model wrote.
     const lower = (steps: ChatRecordStepDto[]) => steps.map(step => ({ ...step, tools: step.tools.map(d => ("noteId" in d && d.noteId !== null ? { ...d, noteId: d.noteId.toLowerCase() } : d)) }));

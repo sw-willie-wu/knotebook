@@ -73,8 +73,11 @@ export function failedReasonFor(code: string): ChatFailedReason {
   return code === "invalid_body" ? "invalid_arguments" : "internal";
 }
 
+// The longest message of a tool chat runs has about 250 characters, and its end says what to do next.
+const TOOL_ERROR_CHARS = 400;
+
 export function toolErrorContent(e: ToolErrorFields): string {
-  return refusalContent(e.code, truncateText(e.message).text);
+  return refusalContent(e.code, truncateText(e.message, TOOL_ERROR_CHARS).text);
 }
 
 // The longest `more` and stop code are measured in, so whichever one the result ends up with stays within the size it was checked against.

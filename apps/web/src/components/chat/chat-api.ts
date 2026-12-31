@@ -297,7 +297,7 @@ function isToolDisplay(d: unknown): d is ChatToolDisplay {
     case "search":
       return (
         isStr(d.query) &&
-        isCount(d.count) &&
+        (d.count === undefined || isCount(d.count)) &&
         (d.attachments === undefined || isCount(d.attachments)) &&
         (d.library === undefined || isCount(d.library)) &&
         (d.incomplete === undefined || (Array.isArray(d.incomplete) && d.incomplete.every(isStr)))

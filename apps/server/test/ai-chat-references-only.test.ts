@@ -12,6 +12,7 @@ import { seedTokenForUser } from "./editing-helpers.js";
 import { seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 import { referenceItem, seedAttachmentWithText, seedLibraryFileWithText } from "./reference-text-helpers.js";
 import type { Blk } from "./search-doc.js";
+import { attachment } from "./search-groups-helpers.js";
 import { seedIndexedNote } from "./search-helpers.js";
 import { c, callReply, emptyReply, textReply, writeSse, type ChatRequestBody } from "./unit/chat-upstream-fake.js";
 
@@ -77,8 +78,8 @@ const systemOf = (b: ChatRequestBody) => String(b.messages[0]!.content);
 const offered = (b: ChatRequestBody) => b.tools?.map(t => t.function.name);
 const displays = (events: ChatEvent[]) => events.filter(e => e.event === "tool").map(e => e.data as { step: number; display: { kind: string; reason?: string } });
 const codeOf = (content: string) => (JSON.parse(content) as { code?: string }).code;
-type Hit = { id: string; matches: Array<{ sectionId: string; reference?: { itemId: string } }> };
-const found = (content: string) => JSON.parse(content) as { notes: Hit[]; truncated: boolean; nextCursor?: string | null };
+type Hit = { id: string; noteId?: string; matches?: Array<{ sectionId: string }> };
+const found = (content: string) => JSON.parse(content) as { notes: Hit[]; files: Hit[]; totals: { note?: number; attachment?: number; library?: number }; nextCursor?: string | null };
 const setDefault = (s: Scene, value: boolean) => s.call(s.alice, "PATCH", "/api/ai/chat/preferences", { references_only_by_default: value });
 
 describe("the boundary: one person who can read everything asked for", () => {
@@ -259,36 +260,54 @@ describe("search and list inside the references", () => {
     const r = await s.run(conv, calls);
     for (const [i, content] of r.results.entries()) {
       expect(found(content).notes.map(n => n.id), queries[i]).toEqual([inside.id]);
-      expect(found(content).truncated, queries[i]).toBe(false);
+      expect(found(content).totals.note, queries[i]).toBe(1);
     }
     const open = await s.run(conv, calls.slice(0, 2), { references_only: false });
     for (const content of open.results) {
-      expect(found(content).truncated).toBe(true);
+      expect(found(content).totals.note).toBe(31);
       expect(found(content).notes.map(n => n.id)).not.toContain(inside.id);
     }
   });
 
-  it.each([true, false])("the name and text of a cited file outside the references neither make its note match nor show among its matches, until the file is added (extractor %s)", async extractor => {
+  it.each([true, false])("a cited file outside the references isn't found by its name or its text, nor by its id, until it is added (extractor %s)", async extractor => {
     const s = await scene({ extractor });
     const n = await s.own("Log", "The falcon came back to the marsh.");
     const f = await seedLibraryFileWithText(s.db, { ownerId: s.alice.id }, [{ number: 1, text: "kestrel ridge falcon marsh" }], { fileName: "osprey cliff falcon marsh.pdf" });
     await referenceItem(s.db, n.id, f);
     const conv = await s.limited({ notes: [n.id] });
-    const calls = ["osprey", "osprey cliff", "kestrel", "kestrel ridge", "falcon", "falcon marsh"].map((query): Call => ["search_notes", { query }]);
-    const files = (content: string) => found(content).notes.flatMap(h => h.matches).flatMap(m => (m.reference ? [`${m.reference.itemId}:${m.sectionId}`] : []));
+    const calls: Call[] = [...["osprey", "kestrel", "falcon marsh"].map((query): Call => ["search_notes", { query }]), ...(extractor ? [["search_notes", { query: "kestrel", file_id: f }] as const] : [])];
 
     const before = (await s.run(conv, calls)).results;
-    expect(before.slice(0, 4).map(r => found(r).notes)).toEqual([[], [], [], []]);
-    for (const r of before.slice(4)) {
-      expect(found(r).notes.map(h => h.id)).toEqual([n.id]);
-      expect(found(r).notes[0]!.matches).toHaveLength(1);
-      expect(files(r)).toEqual([]);
+    expect(before.slice(0, 3).map(r => found(r).files)).toEqual([[], [], []]);
+    expect(before.slice(0, 3).map(r => found(r).notes.map(h => h.id))).toEqual([[], [], [n.id]]);
+    expect(before.slice(0, 3).map(r => found(r).totals.library)).toEqual([undefined, undefined, undefined]);
+    if (extractor) {
+      expect(codeOf(before[3]!)).toBe("not_found");
+      expect((await s.run(conv, [["search_notes", { query: "kestrel", file_id: randomUUID() }]])).results).toEqual([before[3]]);
     }
 
     await s.add(conv, { items: [f] });
     const after = (await s.run(conv, calls)).results;
-    const byText = extractor ? [`${f}:p1`] : [];
-    expect(after.map(files)).toEqual([[`${f}:_refs`], [`${f}:_refs`], byText, byText, [...byText, `${f}:_refs`], [...byText, `${f}:_refs`]]);
+    expect(after.slice(0, 3).map(r => found(r).files.map(h => [h.id, h.noteId]))).toEqual([[[f, n.id]], extractor ? [[f, n.id]] : [], [[f, n.id]]]);
+    if (extractor) expect(found(after[3]!).files[0]!.matches!.map(m => m.sectionId)).toEqual(["p1"]);
+  });
+
+  it("attachments of the notes in the references are found, those of other notes aren't, and one outside is not_found by its id as one that doesn't exist is", async () => {
+    const s = await scene({ extractor: true });
+    const inside = await s.own("Inside", "Inside text.");
+    const outside = await s.own("Outside", "Outside text.");
+    const near = await attachment(s.db, inside.id, s.alice.id, { pages: ["heron"] });
+    const far = await attachment(s.db, outside.id, s.alice.id, { pages: ["heron"] });
+    const own = await seedLibraryFileWithText(s.db, { ownerId: s.alice.id }, [{ number: 1, text: "heron" }]);
+    const conv = await s.limited({ notes: [inside.id] });
+    const calls = [undefined, near, far, own, randomUUID()].map((file_id): Call => ["search_notes", { query: "heron", ...(file_id ? { file_id } : {}) }]);
+    const r = (await s.run(conv, calls)).results;
+    expect(found(r[0]!)).toMatchObject({ files: [{ id: near, noteId: inside.id }], totals: { note: 0, attachment: 1 } });
+    expect(found(r[1]!).files[0]!.id).toBe(near);
+    expect(codeOf(r[2]!)).toBe("not_found");
+    expect(new Set(r.slice(2)).size).toBe(1);
+    const open = (await s.run(conv, calls, { references_only: false })).results;
+    expect(open.map(codeOf)).toEqual([undefined, undefined, undefined, undefined, "not_found"]);
   });
 
   it("list_notes pages through the references only, also from a cursor made without the limit", async () => {
@@ -500,24 +519,42 @@ describe("a limited question with something to read", () => {
     for (const id of ids) await s.add(conv, { notes: [id] });
     const r = await s.run(conv, [["search_notes", { query: "plover19" }], ["read_note_outline", { note_id: ids[19] }]]);
     const question = String(r.requests[0]!.messages.at(-1)!.content);
-    expect(question).toMatch(/\d+ more references were not listed; search_notes and list_notes can still find the notes among them\./);
+    expect(question).toMatch(/\d+ more references were not listed; search_notes can still find the notes and library files among them\./);
     expect(question).not.toContain(ids[19]);
     expect(found(r.results[0]!).notes.map(n => n.id)).toEqual([ids[19]]);
     expect(codeOf(r.results[1]!)).toBeUndefined();
   });
 
-  it("only a library file, with an extractor: it is the only tool's to read, and the others don't exist", async () => {
+  it.each([true, false])("library files cut from the reference list can still be searched and read, and the list says so (references only: %s)", async only => {
+    const s = await scene({ extractor: true });
+    await s.ctx.siteLimits.update(s.admin.id, { aiChatReferencesListChars: 4_000 });
+    const files: string[] = [];
+    for (let i = 0; i < 25; i += 1) files.push(await seedLibraryFileWithText(s.db, { ownerId: s.alice.id }, [{ number: 1, text: `plover${i}` }], { fileName: `${"x".repeat(150)} ${i}.pdf` }));
+    const conv = await s.create({ references_only: only });
+    // One at a time: rows added together share a timestamp, and then the list isn't in this order.
+    for (const id of files) await s.add(conv, { items: [id] });
+    const last = files.at(-1)!;
+    const r = await s.run(conv, [["search_notes", { query: "plover24" }], ["read_note_attachment", { space_item_id: last }]]);
+    const question = String(r.requests[0]!.messages.at(-1)!.content);
+    expect(question).toMatch(/\d+ more references were not listed; search_notes can still find the notes and library files among them\./);
+    expect(question).not.toContain(last);
+    expect(found(r.results[0]!).files.map(f => f.id)).toEqual([last]);
+    expect(JSON.parse(r.results[1]!)).toMatchObject({ part: { text: "plover24" } });
+  });
+
+  it("only a library file, with an extractor: it can be searched and read, and nothing else is offered or found", async () => {
     const s = await scene({ extractor: true });
     await s.own("Outside", "Outside text.");
     const f = await seedLibraryFileWithText(s.db, { ownerId: s.alice.id }, [{ number: 1, text: "File text." }]);
     const conv = await s.limited({ items: [f] });
-    const others: Call[] = [["search_notes", { query: "Outside" }], ["list_notes", {}], ["read_note_outline", { note_id: f }], ["read_note_section", { note_id: f, section_ids: ["_top"] }]];
-    const r = await s.run(conv, [["read_note_attachment", { space_item_id: f }], ...others]);
-    expect(offered(r.requests[0]!)).toEqual(["read_note_attachment"]);
+    const others: Call[] = [["list_notes", {}], ["read_note_outline", { note_id: f }], ["read_note_section", { note_id: f, section_ids: ["_top"] }]];
+    const r = await s.run(conv, [["read_note_attachment", { space_item_id: f }], ["search_notes", { query: "text" }], ...others]);
+    expect(offered(r.requests[0]!)).toEqual(["search_notes", "read_note_attachment"]);
     expect(r.results[0]).toContain("File text.");
-    expect(r.results.slice(1)).toEqual(others.map(([name]) => refusalContent("unknown_tool", unknownToolMessage(name))));
+    expect(found(r.results[1]!)).toMatchObject({ notes: [], files: [{ id: f }], totals: { library: 1 } });
+    expect(r.results.slice(2)).toEqual(others.map(([name]) => refusalContent("unknown_tool", unknownToolMessage(name))));
     expect(displays(r.events).map(d => d.display.kind)).not.toContain("no_references");
-    expect(systemOf(r.requests[0]!)).toContain("You can read only the library files in the list before the question.");
+    expect(systemOf(r.requests[0]!)).toContain("You can search and read only the library files in the list before the question.");
     const open = await s.run(conv, [], { references_only: false });
     expect(offered(open.requests[0]!)).toHaveLength(6);
   });

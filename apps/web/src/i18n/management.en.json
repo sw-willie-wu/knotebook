@@ -576,8 +576,8 @@
           "description": "The most characters of the reference list the model gets at the start of each question (about 47 notes by default). More lists more but takes more of the room for reading before any reading starts; less lists fewer, and the model is told how many were left out. With no context size set, any amount above the characters read per question minus 8,000 has no effect; with one, the context can cap it too."
         },
         "aiChatSearchLimit": {
-          "label": "Notes per search",
-          "description": "The most notes one search returns to the model. More can be cut to fit, and each search uses more of the room for reading; fewer can leave out the note a question needs, because a search has no next page."
+          "label": "Results per search",
+          "description": "The most notes, attachments and library files, each, that one search returns to the model. More can be cut to fit, and each search uses more of the room for reading; fewer can leave out what a question needs, because only a search in one file has a next page."
         },
         "aiChatListNotesLimit": {
           "label": "Notes per list",

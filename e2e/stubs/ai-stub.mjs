@@ -121,7 +121,7 @@ function searchAnswer(result) {
   const first = parseJson(result)?.notes?.[0];
   if (!first) return "No note matched.";
   const match = first.matches?.find(m => m.sectionId !== "_top");
-  const cite = match ? `[${match.heading}](/notes/${first.id}#b-${match.sectionId})` : `[${first.title}](/notes/${first.id})`;
+  const cite = match ? `[${match.label}](/notes/${first.id}#b-${match.sectionId})` : `[${first.title}](/notes/${first.id})`;
   return `Found in ${cite}. The whole note: /notes/${first.id}\n![x](https://images.invalid/x.png)\nMore at [the guide](https://example.invalid/guide).\n\n| a | b |\n|---|---|\n| **1** | \`2\` |\n\n- first\n  - nested\n- second`;
 }
 

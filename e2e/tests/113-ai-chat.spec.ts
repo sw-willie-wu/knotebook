@@ -31,6 +31,7 @@ const EMPTY_LIST = "No conversations yet. Use New chat above, or Chat beside a n
 const PASTE_HINT = "When you paste into a note, the Markdown is converted by the editor's paste rules, so images and links in it become real images and links.";
 const NO_REFERENCES_NOTICE = "This conversation has no references to read yet. You can still ask: answers then come from the model's own knowledge.";
 const WITHOUT_REFERENCES = "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.";
+const SEARCHED = `Searched “${KEYWORD}” — 1 note, 0 attachments, 0 references`;
 const REFERENCES_HINT = "Answers look only in this conversation's references. Click to look in all notes.";
 const NOW_REFERENCES = "From the next question, answers look only in this conversation's references.";
 const NOW_ALL = "From the next question, answers look in every note you can read.";
@@ -248,9 +249,9 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
   expect(nestedBox!.x).toBeGreaterThan(outerBox!.x);
   await expect(chat).not.toContainText("**");
   await expect(chat.getByRole("log").last()).toHaveText("Answer complete");
-  await expect(chat.getByText(`Searched “${KEYWORD}” — 1 note`, { exact: true })).toHaveCount(0);
+  await expect(chat.getByText(SEARCHED, { exact: true })).toHaveCount(0);
   const record = await openRecord(chat, "Looked things up 1 time");
-  await expect(record).toHaveText(`Searched “${KEYWORD}” — 1 note`);
+  await expect(record).toHaveText(SEARCHED);
   await expect(chat).not.toContainText(REASONING_MARKER);
 });
 

@@ -14,6 +14,7 @@ export type StoredRead =
   | { kind: "outline" | "section"; noteId: string }
   | { kind: "sections"; noteId: string; count: number }
   | Omit<DisplayOf<"references">, "title">
+  | ({ kind: "search_file"; noteId: string | null; query: string; count: number } & ({ uploadId: string | null } | { itemId: string | null }))
   | ({ kind: "attachment"; noteId: string; uploadId: string | null } & Unreadable)
   | ({ kind: "reference_file"; noteId: string | null; itemId: string | null } & Unreadable);
 export type StoredRow = { step: number } & ({ text: string } | StoredRead);
@@ -50,6 +51,10 @@ function storedRead(display: ChatToolDisplay, fileId: string | undefined): Store
   switch (display.kind) {
     case "search":
       return { ...display, query: storable(display.query) };
+    case "search_file": {
+      const id = fileId?.toLowerCase() ?? null;
+      return { kind: "search_file", noteId: display.noteId?.toLowerCase() ?? null, query: storable(display.query), count: display.count, ...(display.source === "attachment" ? { uploadId: id } : { itemId: id }) };
+    }
     case "conversation_references":
     case "list":
     case "failed":
@@ -120,7 +125,7 @@ export function createChatRecorder(): ChatRecorder {
       if (read === null) return;
       const samePages = read.kind === "list" && afterList;
       afterList = read.kind === "list";
-      if (!add({ step, ...read }, read.kind === "search" ? escapedLength(read.query) : 0) && !samePages) cut!.reads += 1;
+      if (!add({ step, ...read }, "query" in read ? escapedLength(read.query) : 0) && !samePages) cut!.reads += 1;
     },
     finish(answer) {
       if (answer === "") flush();

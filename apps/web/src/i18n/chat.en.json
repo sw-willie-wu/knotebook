@@ -159,7 +159,7 @@
       "sections_other": "Read {{count}} sections of ‹{{title}}›",
       "attachment": "Read the attachment “{{fileName}}” in ‹{{title}}›",
       "referenceFile": "Read the file “{{fileName}}” referenced by ‹{{title}}›",
-      "conversationFile": "Read the file “{{fileName}}” in this conversation's references",
+      "conversationFile": "Read the file “{{fileName}}”",
       "attachmentUnreadable": {
         "pending": "The text of the attachment “{{fileName}}” can't be read yet (not extracted)",
         "unsupported": "The text of the attachment “{{fileName}}” can't be read (file type not supported)",

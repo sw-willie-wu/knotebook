@@ -12,7 +12,7 @@ import { errorLogFields } from "../../lib/redact-db-error.js";
 import { noNul } from "../../notes/schemas.js";
 import { SearchGateError } from "../../notes/search-gate.js";
 import { decodePlacesCursor, encodePlacesCursor, SEARCH_PROBLEMS, searchGroups, searchPlaces, toPlaceDto, wordsFound, type PlaceCut } from "../../notes/search-groups.js";
-import { placeWordsOf, type FoundFileRow, type FoundNoteRow, type PlaceRow } from "../../notes/search-groups-sql.js";
+import { placeWordsOf, type FoundFileRow, type FoundNoteRow, type NotesWithin, type PlaceRow } from "../../notes/search-groups-sql.js";
 import type { FoundGroup } from "../../notes/tx/search-groups.js";
 import { noteSummariesForModel, noteSummarySchema, type NoteSummaryForModel } from "../dto.js";
 import { MCP_SEARCH_WIRE_BUDGET, MCP_SNIPPET_MAX, MCP_TEXT_MAX, escapedLength, truncateText } from "../limits.js";
@@ -126,13 +126,16 @@ interface FileForModel {
 export type FoundForModel = { kind: "note"; item: NoteForModel; places: PlaceForModel[] } | { kind: FileKind; item: FileForModel; places: PlaceForModel[] };
 type SearchRest = { totals: Partial<Record<SearchGroupKind, number>>; incomplete?: SearchGroupKind[]; message?: string };
 
-/**
- * A query repeated as `words` on every result can alone exceed the budget. The kinds take turns, so that many notes don't
- * push out the files; what is left out shows in `totals` and in each result's `places`.
- */
+/** The first of each group, then the second of each: whatever is cut from the end, no group is pushed out by another. */
+export function inTurns<T>(groups: ReadonlyArray<readonly T[]>): T[] {
+  const out: T[] = [];
+  for (let i = 0; groups.some(g => i < g.length); i += 1) for (const g of groups) if (i < g.length) out.push(g[i]!);
+  return out;
+}
+
+/** A query repeated as `words` on every result can alone exceed the budget. What is left out shows in `totals` and in each result's `places`. */
 export function assembleSearchPayload(groups: readonly FoundForModel[][], rest: SearchRest, budget: number = MCP_SEARCH_WIRE_BUDGET) {
-  const inTurn: FoundForModel[] = [];
-  for (let i = 0; groups.some(g => i < g.length); i += 1) for (const g of groups) if (i < g.length) inTurn.push(g[i]!);
+  const inTurn = inTurns(groups);
   const costs = inTurn.map(f => wireCost(f.item));
   const base = wireCost({ notes: [], files: [], ...rest });
   const kept = inTurn.slice(0, countWithinWireBudget(costs, base, budget));
@@ -197,29 +200,40 @@ export interface SearchNotesArgs {
   cursor?: string;
 }
 
-export async function searchNotes(args: SearchNotesArgs, ctx: McpToolCtx): Promise<CallToolResult> {
+/** Whether anything of this kind is within the limits; a kind with nothing is not searched. */
+const isWithin = (kind: SearchGroupKind, within: NotesWithin | undefined): boolean => within === undefined || (kind === "library" ? within.itemIds : within.noteIds).length > 0;
+
+/**
+ * `within`, `maxChars` and `signal` are only for AI chat; registration never passes them. `maxChars` is the length of the structured
+ * result as JSON, without the mirrored text. Only the places of one file are cut to it, because only this function can make
+ * their cursor, and at least one stays even when that is longer, so the caller checks the length.
+ * Rejects once `signal` is aborted.
+ */
+export async function searchNotes(args: SearchNotesArgs, ctx: McpToolCtx, within?: NotesWithin, maxChars = Infinity, signal?: AbortSignal): Promise<CallToolResult> {
   const parsed = parseSearchQuery(args.query, { requireAll: args.keywords === "all" });
   if (!parsed.ok) return toolError("invalid_body", SEARCH_PROBLEMS[parsed.reason]);
   const limit = args.limit ?? SEARCH_LIMIT_DEFAULT;
   try {
-    if (args.file_id !== undefined) return await searchOneFile(ctx, parsed.query, args.file_id.toLowerCase(), args.cursor, limit);
+    if (args.file_id !== undefined) return await searchOneFile(ctx, parsed.query, args.file_id.toLowerCase(), args.cursor, limit, within, maxChars, signal);
     if (args.cursor !== undefined) return toolError("invalid_body", CURSOR_NEEDS_FILE_MESSAGE);
-    return await searchEverything(ctx, parsed.query, limit);
+    return await searchEverything(ctx, parsed.query, limit, within, signal);
   } catch (err) {
+    // A search given up while it waited for its turn also ends in a SearchGateError, and that isn't a busy server.
+    if (signal?.aborted === true) throw err;
     if (err instanceof SearchGateError) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
     throw err;
   }
 }
 
-async function searchEverything(ctx: McpToolCtx, query: SearchQuery, limit: number): Promise<CallToolResult> {
+async function searchEverything(ctx: McpToolCtx, query: SearchQuery, limit: number, within: NotesWithin | undefined, signal: AbortSignal | undefined): Promise<CallToolResult> {
   if (!ctx.limiters.search.consume(ctx.userId)) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
   const { gate, tuning, hooks } = ctx.search;
   const fileText = ctx.attachmentText !== null;
   // A note has no file type.
-  const kinds = SEARCH_GROUP_KINDS.filter(k => k !== "note" || query.fileTypes.length === 0);
+  const kinds = SEARCH_GROUP_KINDS.filter(k => (k !== "note" || query.fileTypes.length === 0) && isWithin(k, within));
   const found = new Map<SearchGroupKind, FoundGroup | null>();
   await searchGroups(ctx.db, {
-    scope: { userId: ctx.userId, tagIds: [] }, query, kinds, limit, fileText, cursor: null, tuning, gate, hooks,
+    scope: { userId: ctx.userId, tagIds: [], within }, query, kinds, limit, fileText, cursor: null, tuning, gate, signal, hooks,
     onGroup: (kind, group) => found.set(kind, group),
     onError: (kind, err) => ctx.log.error({ ...errorLogFields(err), kind }, "search_notes: search of one kind failed"),
   });
@@ -252,7 +266,7 @@ async function searchEverything(ctx: McpToolCtx, query: SearchQuery, limit: numb
   return toolResult(assembleSearchPayload(groups, { totals, ...(unfinished.length === 0 ? {} : { incomplete: unfinished.map(u => u.kind), message: unfinishedMessage(unfinished, query.excluded.length > 0) }) }));
 }
 
-async function searchOneFile(ctx: McpToolCtx, query: SearchQuery, id: string, cursor: string | undefined, limit: number): Promise<CallToolResult> {
+async function searchOneFile(ctx: McpToolCtx, query: SearchQuery, id: string, cursor: string | undefined, limit: number, within: NotesWithin | undefined, maxChars: number, signal: AbortSignal | undefined): Promise<CallToolResult> {
   const words = placeWordsOf(query);
   if (words.length === 0) return toolError("invalid_body", FILE_NEEDS_WORD_MESSAGE);
   const key = { query, fileText: true };
@@ -265,16 +279,19 @@ async function searchOneFile(ctx: McpToolCtx, query: SearchQuery, id: string, cu
   if (kinds.length === 0) return toolError("invalid_body", CURSOR_INVALID_MESSAGE);
   if (!ctx.limiters.search.consume(ctx.userId)) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
   const { gate, tuning, hooks } = ctx.search;
-  for (const { kind, afterOrd } of kinds) {
-    const found = await searchPlaces(ctx.db, gate, { scope: { userId: ctx.userId, tagIds: [] }, query, kind, id, limit, fileText: true, afterOrd, tuning, hooks });
+  for (const { kind, afterOrd } of kinds.filter(k => isWithin(k.kind, within))) {
+    const found = await searchPlaces(ctx.db, gate, { scope: { userId: ctx.userId, tagIds: [], within }, query, kind, id, limit, fileText: true, afterOrd, tuning, signal, hooks });
     if (found.kind === "not_found") continue;
     if (found.kind === "timed_out") return toolResult({ notes: [], files: [], incomplete: [kind], message: FILE_UNFINISHED_MESSAGE });
     const { doc, places, more } = found;
-    return toolResult({
+    const page = (matches: PlaceForModel[], last: PlaceRow | undefined) => ({
       notes: [],
-      files: [{ ...toFile(kind, { ...doc, mime: doc.mime! }), matches: places.map(p => toPlace(kind, p, words)) }],
-      nextCursor: more ? encodePlacesCursor(key, kind, id, places.at(-1)!.ord) : null,
+      files: [{ ...toFile(kind, { ...doc, mime: doc.mime! }), matches }],
+      nextCursor: last === undefined ? null : encodePlacesCursor(key, kind, id, last.ord),
     });
+    const matches = places.map(p => toPlace(kind, p, words));
+    const kept = countWithinWireBudget(matches.map(m => JSON.stringify(m).length), JSON.stringify(page([], places.at(-1))).length, maxChars);
+    return toolResult(page(matches.slice(0, kept), more || kept < places.length ? places[kept - 1] : undefined));
   }
   return toolError("not_found", FILE_NOT_FOUND_MESSAGE);
 }

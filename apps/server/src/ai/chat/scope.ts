@@ -32,13 +32,15 @@ export const LIMITED_TOOLS = {
   read_note_attachment: "file",
 } as const satisfies Record<ChatToolName, "filter" | "note" | "file" | false>;
 
+const FILE_TOOLS: ReadonlySet<ChatToolName> = new Set(["search_notes", "read_note_attachment"]);
+
 /** `scope` null: all notes. Empty when a limited question has nothing it could read. */
 export function chatToolNames(o: { hasExtractor: boolean; scope: ChatScope | null }): ChatToolName[] {
   const { scope } = o;
   const available = CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment" || o.hasExtractor);
   if (scope === null) return available;
   const { notes, files } = listedKinds(scope, o.hasExtractor);
-  if (!notes) return files ? ["read_note_attachment"] : [];
+  if (!notes) return files ? available.filter(n => FILE_TOOLS.has(n)) : [];
   return available.filter(n => LIMITED_TOOLS[n] !== false);
 }
 

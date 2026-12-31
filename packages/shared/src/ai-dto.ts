@@ -87,8 +87,8 @@ export type ChatFailedReason = "not_found" | "too_many_requests" | "invalid_argu
 export type ChatToolDisplay =
   | { kind: "conversation_references"; notes: number; files: number; links: number; inaccessible: number; more: boolean }
   | { kind: "no_references" }
-  /** `count` is notes. A kind in `incomplete` wasn't fully searched, so its number is a minimum. */
-  | { kind: "search"; query: string; count: number; attachments?: number; library?: number; incomplete?: SearchGroupKind[] }
+  /** `count` is notes. A kind without a number wasn't searched; one in `incomplete` wasn't fully searched, so its number is a minimum. */
+  | { kind: "search"; query: string; count?: number; attachments?: number; library?: number; incomplete?: SearchGroupKind[] }
   | { kind: "search_file"; fileName: string; query: string; count: number; noteId: string | null; source: "attachment" | "library" }
   | { kind: "list"; count: number }
   | { kind: "outline" | "section"; noteId: string; title: string }

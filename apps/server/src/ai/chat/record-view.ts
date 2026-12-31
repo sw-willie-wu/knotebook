@@ -15,7 +15,7 @@ interface VisibleNote { title: string; ownerId: string | null; groupId: string |
 export interface ChatReadLookup {
   notes: ReadonlyMap<string, VisibleNote>;
   uploadName(uploadId: string): string | null;
-  /** `noteId`: the visible note the file was read through; null for a file of the conversation's own references. */
+  /** `noteId`: the visible note the file was read through; null when it was read without one. */
   itemName(itemId: string, noteId: string | null): string | null;
 }
 
@@ -102,6 +102,14 @@ function displayOf(read: StoredRead, lookup: ChatReadLookup): ChatToolDisplay | 
     case "references": {
       const title = titleOf(read.noteId);
       return title === null ? { kind: "unavailable", target: "note", readable: true } : { ...read, title };
+    }
+    case "search_file": {
+      const { query, count, noteId } = read;
+      const source = "uploadId" in read ? "attachment" : "library";
+      const id = "uploadId" in read ? read.uploadId : read.itemId;
+      const fileName = id === null ? null : source === "attachment" ? lookup.uploadName(id) : lookup.itemName(id, noteId);
+      if (fileName === null) return { kind: "unavailable", target: "file", readable: true };
+      return { kind: "search_file", fileName, query, count, noteId: noteId !== null && lookup.notes.has(noteId) ? noteId : null, source };
     }
     case "attachment": {
       const { uploadId, ...rest } = read;

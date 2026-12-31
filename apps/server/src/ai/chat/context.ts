@@ -10,15 +10,15 @@ export const QUESTION_LINE = "The user's question:";
 export const STEP0_READING_RESERVE = 8_000;
 export const inaccessibleLine = (n: number) => `${n} more references you can't access right now.`;
 export const notListedLine = (n: number) => `${n} more references were not listed; they can't be read in this question.`;
-export const notListedLimitedLine = (n: number) => `${n} more references were not listed; search_notes and list_notes can still find the notes among them.`;
+export const notListedSearchableLine = (n: number) => `${n} more references were not listed; search_notes can still find the notes and library files among them.`;
 
 export interface Step0Block { text: string; chars: number; sent: ReferenceForModel[]; more: boolean }
 
-/** `readable` must hold only what the asking user can read now: anything else is only counted, never named. `limited`: the question can search and read only its references. The block's length counts against what the question can read: `roomChars`. */
-export function buildStep0Block(readable: readonly ReferenceForModel[], inaccessible: number, o: { referencesListChars: number; roomChars: number; limited?: boolean }): Step0Block | null {
+/** `readable` must hold only what the asking user can read now: anything else is only counted, never named. `searchable`: the question has search_notes. The block's length counts against what the question can read: `roomChars`. */
+export function buildStep0Block(readable: readonly ReferenceForModel[], inaccessible: number, o: { referencesListChars: number; roomChars: number; searchable?: boolean }): Step0Block | null {
   if (readable.length === 0 && inaccessible === 0) return null;
   const max = Math.min(o.referencesListChars, o.roomChars - Math.min(STEP0_READING_RESERVE, Math.floor(o.roomChars / 2)));
-  const notListedText = o.limited === true ? notListedLimitedLine : notListedLine;
+  const notListedText = o.searchable === true ? notListedSearchableLine : notListedLine;
   const listed = readable.map(withoutReferenceId);
   const render = (items: readonly unknown[], notListed: number) =>
     [REFERENCES_INTRO, JSON.stringify(items), ...(inaccessible > 0 ? [inaccessibleLine(inaccessible)] : []), ...(notListed > 0 ? [notListedText(notListed)] : [])].join("\n");

@@ -378,7 +378,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           });
           const listBeside = (sent: readonly ChatWireMessage[]): Step0Block | null => {
             const roomChars = referencesRoom({ budget, ratio, fixed, user: around + question, history: sent, toolResultChars: q.toolResultChars });
-            return buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, roomChars, limited: stringScope === "limited" && kinds.notes });
+            return buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, roomChars, searchable: stringScope !== "nothing" });
           };
           // How long the list may be depends on the history, so the history is fitted beside the longest it could be.
           const longest = listBeside([]);

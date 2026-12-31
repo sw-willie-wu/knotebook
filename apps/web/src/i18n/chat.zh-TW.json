@@ -140,7 +140,7 @@
       "sections_other": "讀取〈{{title}}〉的 {{count}} 段",
       "attachment": "讀取〈{{title}}〉的附件「{{fileName}}」",
       "referenceFile": "讀取〈{{title}}〉參考的檔案「{{fileName}}」",
-      "conversationFile": "讀取這條對話參考資料裡的檔案「{{fileName}}」",
+      "conversationFile": "讀取檔案「{{fileName}}」",
       "attachmentUnreadable": {
         "pending": "附件「{{fileName}}」的內文無法讀取（尚未抽取）",
         "unsupported": "附件「{{fileName}}」的內文無法讀取（不支援）",

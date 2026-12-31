@@ -5,7 +5,7 @@ import { noteSearchSections, noteSearchState, spaceItems, uploads } from "../src
 import { SearchGate } from "../src/notes/search-gate.js";
 import { decodeGroupCursor, failedGroupDto, searchGroups, toSearchGroupDto } from "../src/notes/search-groups.js";
 import { SEARCH_GROUPS_TUNING, type SearchGroupsTuning } from "../src/notes/search-groups-tuning.js";
-import type { NotesWithin } from "../src/notes/search-sql.js";
+import type { NotesWithin } from "../src/notes/search-groups-sql.js";
 import { ATTACHMENT_SOURCE } from "../src/notes/search-source.js";
 import type { SearchGroupsHooks } from "../src/notes/tx/search-groups.js";
 import { insertUpload, seedExtraction } from "./extraction-helpers.js";

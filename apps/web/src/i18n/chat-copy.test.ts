@@ -196,7 +196,7 @@ describe("chat copy written in the design, word for word", () => {
     "chat.step.attachmentUnreadable.unsupported": "附件「{{fileName}}」的內文無法讀取（不支援）",
     "chat.step.attachmentUnreadable.failed": "附件「{{fileName}}」的內文無法讀取（抽取失敗）",
     "chat.step.referenceFile": "讀取〈{{title}}〉參考的檔案「{{fileName}}」",
-    "chat.step.conversationFile": "讀取這條對話參考資料裡的檔案「{{fileName}}」",
+    "chat.step.conversationFile": "讀取檔案「{{fileName}}」",
     "chat.step.fileUnreadable.pending": "檔案「{{fileName}}」的內文無法讀取（尚未抽取）",
     "chat.step.fileUnreadable.unsupported": "檔案「{{fileName}}」的內文無法讀取（不支援）",
     "chat.step.fileUnreadable.failed": "檔案「{{fileName}}」的內文無法讀取（抽取失敗）",

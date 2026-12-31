@@ -181,7 +181,7 @@ describe("what the model is offered", () => {
     const id = await s.create(s.alice);
     await s.refer(id, [{ kind: "item", itemId: file!.id }]);
     await s.answer(id, { write_mode: "auto", edits: true, references_only: true });
-    expect(offered(s.up.requests[0]!)).toEqual(["read_note_attachment", "create_note"]);
+    expect(offered(s.up.requests[0]!)).toEqual(["search_notes", "read_note_attachment", "create_note"]);
     expect(systemOf(s.up.requests[0]!)).not.toContain("edit_notes");
   });
 });

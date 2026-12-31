@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SECTION_ID_RE, type ChatReadCut } from "@knotebook/shared";
+import { SECTION_ID_RE, type ChatReadCut, type SearchGroupKind } from "@knotebook/shared";
 import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
 import { MCP_PAGE_MAX, MCP_SECTION_CHARS, truncateText } from "../../mcp/limits.js";
 import { listNotesInput } from "../../mcp/tools/list-notes.js";
@@ -8,11 +8,11 @@ import { readNoteSectionInput } from "../../mcp/tools/read-note-section.js";
 import { listNoteReferencesInput } from "../../mcp/tools/list-note-references.js";
 import { readNoteAttachmentInput } from "../../mcp/tools/read-note-attachment.js";
 import { UPLOAD_ID } from "../../mcp/tools/read-note-image.js";
+import { inTurns, searchNotesInputFor } from "../../mcp/tools/search-notes.js";
 import { noNul } from "../../notes/schemas.js";
 import { SEARCH_MATCHES_PER_NOTE } from "../../notes/search-sql.js";
 import type { ChatToolDef } from "../upstream.js";
 import { chatToolNames, listedKinds, type ChatScope } from "./scope.js";
-import { searchNotesInput } from "./search-notes.js";
 import { CITE_FILE, INVALID_ARGUMENTS_MESSAGE, READ_CUT_REASON, SECTION_ID_INVALID_MESSAGE } from "./strings.js";
 
 export const CHAT_TOOL_NAMES = ["search_notes", "list_notes", "read_note_outline", "read_note_section", "list_note_references", "read_note_attachment"] as const;
@@ -34,14 +34,25 @@ const NOTE_ID = "The note's id, as returned by search_notes, list_notes or the r
 // The same checks as the MCP section id field (`SEC`), so nothing reaches the note reader that MCP couldn't send; only the message is the chat's own.
 export const CHAT_SECTION_ID = z.string().max(64, SECTION_ID_INVALID_MESSAGE).regex(SECTION_ID_RE, SECTION_ID_INVALID_MESSAGE).refine(noNul, SECTION_ID_INVALID_MESSAGE);
 
+function searchSchema(l: ChatToolLimits, hasExtractor: boolean): z.AnyZodObject {
+  const input = searchNotesInputFor(true);
+  const named = z.object({
+    query: input.query.describe("The words to look for, separated by spaces."),
+    limit: z.number().int().min(1).max(l.searchLimit).optional().describe(`How many of each kind${hasExtractor ? ", or places with `file_id`," : ""} to return, 1 to ${l.searchLimit}. Defaults to ${l.searchLimit}.`),
+  });
+  return hasExtractor
+    ? named.extend({
+        file_id: input.file_id.describe("List only this file's places: its `id` from `files`."),
+        cursor: input.cursor.describe("Only with `file_id`: `nextCursor` from the previous call, for more places."),
+      })
+    : named;
+}
+
 // Field rules are the MCP tool's own (same zod field schemas, chat descriptions); z.object strips unknown keys rather than rejecting them.
-export function chatToolSchemas(l: ChatToolLimits, partsPerCall: number = READ_PARTS_MAX) {
+export function chatToolSchemas(l: ChatToolLimits, o: { hasExtractor: boolean; partsPerCall?: number }) {
+  const partsPerCall = o.partsPerCall ?? READ_PARTS_MAX;
   return {
-    search_notes: z.object({
-      query: searchNotesInput.query.describe("Keywords to look for in note titles and body text, separated by spaces; a phrase in double quotes is one keyword. Matched literally."),
-      keywords: searchNotesInput.keywords.describe("`all` (default): a note must contain every keyword. `any`: at least one, notes with more keywords first."),
-      limit: z.number().int().min(1).max(l.searchLimit).optional().describe(`How many notes to return, 1 to ${l.searchLimit}. Defaults to ${l.searchLimit}.`),
-    }),
+    search_notes: searchSchema(l, o.hasExtractor),
     list_notes: z.object({
       cursor: listNotesInput.cursor.describe("Pass `nextCursor` from the previous call for the next notes."),
       limit: z.number().int().min(1).max(l.listNotesLimit).optional().describe(`How many notes, 1 to ${l.listNotesLimit}. Defaults to ${l.listNotesLimit}.`),
@@ -62,45 +73,52 @@ export function chatToolSchemas(l: ChatToolLimits, partsPerCall: number = READ_P
     }),
     // Which ids go together is checked in the executor, not with a refine, which would not show in the published schema.
     read_note_attachment: z.object({
-      note_id: readNoteAttachmentInput.note_id.optional().describe("The id of the note the file is attached to or referenced from. Leave it out for a file in the reference list before the question."),
+      note_id: readNoteAttachmentInput.note_id.optional().describe("The note the file is attached to or referenced from. Leave it out for a file in the reference list before the question, or found without a `noteId`."),
       upload_id: UPLOAD_ID.optional().describe("The file's upload id; `/api/uploads/<id>` is accepted too."),
-      space_item_id: readNoteAttachmentInput.space_item_id.describe("A library file's `itemId`. Give this or `upload_id`, not both."),
-      section_id: readNoteAttachmentInput.section_id.describe("The part's id, such as `p1`; for a search_notes match in a file, its `sectionId` unless it is `_refs`. Omit it to start at the first part."),
+      space_item_id: readNoteAttachmentInput.space_item_id.describe("A library file's id. Give this or `upload_id`, not both."),
+      section_id: readNoteAttachmentInput.section_id.describe("The part's id, such as `p1`: the `sectionId` of a search_notes match in the file. Omit it to start at the first part."),
       section_ids: z.array(z.string().regex(PART_ID_OR_RANGE_RE)).min(1).max(PART_IDS_MAX).optional().describe(`Instead of \`section_id\`: 1 to ${partsPerCall} parts of this file to read in one call, as ids such as \`p1\` or ranges such as \`p1-${partsPerCall}\`.`),
       offset: readNoteAttachmentInput.offset.describe("Where to resume in the part, in characters. Only with one part; use `nextOffset` from the previous call."),
     }),
   } satisfies Record<ChatToolName, z.AnyZodObject>;
 }
 
-/** For a question that can read only library files: without the ids of notes and uploads, and with no word of the tools it isn't offered. */
+/** For a question that can read only library files: without the ids of notes and uploads. */
 const filesOnlySchema = (s: ReturnType<typeof chatToolSchemas>["read_note_attachment"]) =>
   s.omit({ note_id: true, upload_id: true }).extend({
-    space_item_id: s.shape.space_item_id.describe("The file's `itemId` from the reference list before the question."),
-    section_id: s.shape.section_id.describe("The part's id, such as `p1`. Omit it to start at the first part."),
+    space_item_id: s.shape.space_item_id.describe("The file's `itemId` from the reference list before the question, or its `id` from search_notes."),
   });
+
+function searchDescription(l: ChatToolLimits, which: string, o: { hasExtractor: boolean; filesOnly?: boolean }): string {
+  const where = o.filesOnly === true
+    ? `Search the library files ${which} by name and extracted text.`
+    : `Search the notes and files ${which}: notes by title and text, attachments and library files by name${o.hasExtractor ? " and extracted text" : " only"}.`;
+  const found = o.hasExtractor
+    ? `Each has its first 3 places (\`sectionId\`, \`label\` with the ${o.filesOnly === true ? "page" : "heading or page"}, an excerpt); for all of a file's, pass its \`id\` as \`file_id\``
+    : "A note has its first 3 places (`sectionId`, `label` with the heading, an excerpt)";
+  return `${where} Literal, ignoring case; put spaces between CJK words. One of the words is enough (a single character beside longer ones isn't; if all are single characters, all must be there), and what has more of them comes first. \`+word\` must be there, \`-word\` must not; \`"a phrase"\` is one word; \`+a OR b\` needs either; \`intitle:word\` looks only at titles and file names; \`filetype:pdf\` finds only such files. Returns up to ${l.searchLimit} of each kind. ${found}. There is no next page: if \`totals\` is more than was sent, search again with more specific words.`;
+}
 
 export function chatToolDescriptions(l: ChatToolLimits, o: { hasExtractor: boolean; limited: boolean; filesOnly?: boolean; partsPerCall?: number }): Record<ChatToolName, string> {
   const which = o.limited ? "in this conversation's references" : "the user can read";
-  const libraryFiles = o.limited
-    ? ""
-    : " For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`.";
-  const attached = o.filesOnly === true
-    ? ""
-    : ` For a file attached in a note's body (the /api/uploads/<id> in a file block, or \`attachment.uploadId\` of a search_notes match), pass \`note_id\` and \`upload_id\`.${libraryFiles}`;
+  const cited = o.limited ? "" : " For a library file in list_note_references, pass `note_id` and its `itemId` as `space_item_id`.";
+  const found = o.filesOnly === true
+    ? " For a file found by search_notes, pass its `id` as `space_item_id`."
+    : ` For a file found by search_notes, pass its \`id\` as \`upload_id\` (an \`attachment\`) or \`space_item_id\` (a \`library\` file), and its \`noteId\`, if it has one, as \`note_id\`. For a file block in a note (/api/uploads/<id>), pass \`note_id\` and \`upload_id\`.${cited}`;
   return {
-    search_notes: `Search the notes ${which} by keywords in titles and body text. Returns up to ${l.searchLimit} notes, each with up to ${SEARCH_MATCHES_PER_NOTE} matching sections (sectionId, heading, a short excerpt). There is no next page: if more notes matched than were sent, search again with more specific keywords.`,
+    search_notes: searchDescription(l, which, o),
     list_notes: `List the notes ${which}, most recently updated first, up to ${l.listNotesLimit} per call; a page can hold fewer, to keep the result small. While \`nextCursor\` isn't null there are more: pass it back as \`cursor\`.`,
     read_note_outline: `Read a note's outline: its title and its sections' headings, each with a sectionId and its size in characters. Call this before read_note_section. Up to ${MCP_PAGE_MAX} sections per call; while \`truncated\` is true, pass \`nextSectionOffset\` as \`section_offset\`.`,
     read_note_section: READ_NOTE_SECTION_DESCRIPTION,
     list_note_references: o.hasExtractor
       ? "List the references a note cites: other notes (read them with read_note_outline), library files (read their extracted text with read_note_attachment, passing this note's id as `note_id` and the file's `itemId` as `space_item_id`) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more."
       : "List the references a note cites: other notes (read them with read_note_outline), library files (only the name is known; their content can't be read here) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.",
-    read_note_attachment: `Read the text the site extracted from a file, by part (page, slide, sheet or section), up to ${MCP_SECTION_CHARS} characters of each.${attached} For a library file in the reference list before the question, pass only \`space_item_id\`. Omit section_id to start at the first part; \`parts\` in the result is how many there are. Then read up to ${o.partsPerCall ?? READ_PARTS_MAX} parts together with \`section_ids\`, as ids or as a range such as \`p2-${(o.partsPerCall ?? READ_PARTS_MAX) + 1}\`, rather than one at a time; parts that were not sent are listed in \`notSent\`, and \`more\` says why; when none are, go on from \`nextSectionId\`. While a part's \`truncated\` is true, pass only that id with \`nextOffset\` as \`offset\` to read on. ${CITE_FILE}`,
+    read_note_attachment: `Read the text the site extracted from a file, by part (page, slide, sheet or section), up to ${MCP_SECTION_CHARS} characters of each.${found} For a library file in the reference list before the question, pass only \`space_item_id\`. Omit section_id to start at the first part; \`parts\` in the result is how many there are. Then read up to ${o.partsPerCall ?? READ_PARTS_MAX} parts together with \`section_ids\`, as ids or as a range such as \`p2-${(o.partsPerCall ?? READ_PARTS_MAX) + 1}\`, rather than one at a time; parts that were not sent are listed in \`notSent\`, and \`more\` says why; when none are, go on from \`nextSectionId\`. While a part's \`truncated\` is true, pass only that id with \`nextOffset\` as \`offset\` to read on. ${CITE_FILE}`,
   };
 }
 
 export function buildChatTools(l: ChatToolLimits, opts: { hasExtractor: boolean; scope: ChatScope | null; partsPerCall?: number }): ChatToolDef[] {
-  const schemas = chatToolSchemas(l, opts.partsPerCall);
+  const schemas = chatToolSchemas(l, opts);
   const filesOnly = opts.scope !== null && !listedKinds(opts.scope, opts.hasExtractor).notes;
   const descriptions = chatToolDescriptions(l, { hasExtractor: opts.hasExtractor, limited: opts.scope !== null, filesOnly, partsPerCall: opts.partsPerCall });
   return chatToolNames(opts).map(name => {
@@ -155,7 +173,8 @@ export function toSectionEntry(s: { section: { id: string; level: number; chars:
   return { id: s.section.id, level: s.section.level, chars: s.section.chars, markdown: s.section.markdown, truncated: s.truncated, nextOffset: s.nextOffset };
 }
 
-export const SEARCH_MORE = (n: number) => `${n} or more matching notes were not sent; search again with more specific keywords.`;
+export const SEARCH_MORE = (n: number) => `${n} of the results found were not sent; search again with more specific words.`;
+export const FEWER_PLACES = `To fit, some results have fewer than their first ${SEARCH_MATCHES_PER_NOTE} places.`;
 
 /** How many leading items fit when the whole JSON, with the continuation text reserved, must stay within `max`; "none" when not even one item does. */
 export function fitWholeItems<T>(build: (kept: T[], cut: boolean) => unknown, items: readonly T[], max: number): { kept: number } | "none" {
@@ -254,19 +273,48 @@ export function projectListNotes(s: ListNotesStructured, _args: { cursor?: strin
   return whole(s, max, ignored);
 }
 
-export interface SearchStructured { notes: readonly unknown[]; truncated: boolean; matchesTruncated?: true }
+export interface FoundFile { id: string; source: "attachment" | "library"; name: string; noteId?: string; matches?: readonly unknown[] }
+type Found = object & { matches?: readonly unknown[] };
+/** Only `notes` and `files` are cut to fit: without the rest, a search that wasn't finished would pass for one that found nothing. */
+export interface SearchStructured {
+  notes: readonly Found[];
+  files: readonly FoundFile[];
+  totals?: Partial<Record<SearchGroupKind, number>>;
+  incomplete?: readonly SearchGroupKind[];
+  message?: string;
+  nextCursor?: string | null;
+}
 
-export function projectSearch(s: SearchStructured, _args: { query: string; keywords?: "all" | "any"; limit?: number }, max: number, ignored: Ignored = []): ProjectedResult {
-  return fitted(s.notes, kept => {
-    const cut = kept < s.notes.length;
-    return {
-      notes: s.notes.slice(0, kept),
-      truncated: cut ? true : s.truncated,
-      ...(s.matchesTruncated ? { matchesTruncated: true } : {}),
-      ...(cut ? { note: SEARCH_MORE(s.notes.length - kept) } : {}),
-      ...withIgnored(ignored),
-    };
-  }, max);
+const placesFound = (f: Found): number => f.matches?.length ?? 0;
+
+/** To fit, results first give up places, down to one each, and only then are left out; what room is left is filled with places again, the best results first. */
+export function projectSearch(s: SearchStructured, args: { query: string; limit?: number; file_id?: string; cursor?: string }, max: number, ignored: Ignored = []): ProjectedResult {
+  // The tool has already cut the places of one file to fit: only it can make the cursor that goes on after the last one.
+  if (args.file_id !== undefined) return whole(s, max, ignored);
+  const { notes, files, ...rest } = s;
+  const found = inTurns<Found>([notes, files.filter(f => f.source === "attachment"), files.filter(f => f.source === "library")]);
+  const body = (kept: number, places: readonly number[]) => {
+    const sent = new Map(found.slice(0, kept).map((f, i) => [f, f.matches === undefined ? f : { ...f, matches: f.matches.slice(0, places[i]) }]));
+    const sentOf = (group: readonly Found[]) => group.flatMap(f => sent.get(f) ?? []);
+    const note = [...(kept < found.length ? [SEARCH_MORE(found.length - kept)] : []), ...(found.slice(0, kept).some((f, i) => places[i]! < placesFound(f)) ? [FEWER_PLACES] : [])];
+    return { notes: sentOf(notes), files: sentOf(files), ...rest, ...(note.length > 0 ? { note: note.join(" ") } : {}), ...withIgnored(ignored) };
+  };
+  const all = JSON.stringify(body(found.length, found.map(placesFound)));
+  if (all.length <= max) return { content: all };
+  const places = found.map(f => Math.min(1, placesFound(f)));
+  const fit = fitWholeItems(slice => body(slice.length, places), found, max);
+  if (fit === "none") return "budget_exhausted";
+  const kept = found.slice(0, fit.kept);
+  let chars = JSON.stringify(body(fit.kept, places)).length;
+  fill: for (let shown = 1; kept.some(f => placesFound(f) > shown); shown += 1) {
+    for (const [i, f] of kept.entries()) {
+      if (placesFound(f) <= shown) continue;
+      chars += JSON.stringify(f.matches![shown]).length + 1;
+      if (chars > max) break fill;
+      places[i] = shown + 1;
+    }
+  }
+  return { content: JSON.stringify(body(fit.kept, places)) };
 }
 
 /** One page of text: sent whole or not at all. */

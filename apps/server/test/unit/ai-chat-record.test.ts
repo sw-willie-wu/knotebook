@@ -56,6 +56,8 @@ describe("what an answer's record keeps", () => {
     r.read(1, { kind: "attachment", noteId: upper, title: secret, fileName: secret, readable: false, reason: "pending" }, FILE);
     r.read(1, { kind: "reference_file", noteId: upper, title: secret, fileName: secret, readable: true }, FILE);
     r.read(1, { kind: "reference_file", noteId: null, title: null, fileName: secret, readable: false, reason: "failed" }, FILE);
+    r.read(1, { kind: "search_file", fileName: secret, query: "plan", count: 3, noteId: upper, source: "attachment" }, FILE.toUpperCase());
+    r.read(1, { kind: "search_file", fileName: secret, query: "plan", count: 0, noteId: null, source: "library" }, FILE);
     r.read(1, { kind: "failed", reason: "not_found" });
     const record = r.finish("done")!;
     expect(JSON.stringify(record)).not.toContain(secret);
@@ -68,6 +70,8 @@ describe("what an answer's record keeps", () => {
       { step: 1, kind: "attachment", noteId: NOTE, uploadId: FILE, readable: false, reason: "pending" },
       { step: 1, kind: "reference_file", noteId: NOTE, itemId: FILE, readable: true },
       { step: 1, kind: "reference_file", noteId: null, itemId: FILE, readable: false, reason: "failed" },
+      { step: 1, kind: "search_file", noteId: NOTE, query: "plan", count: 3, uploadId: FILE },
+      { step: 1, kind: "search_file", noteId: null, query: "plan", count: 0, itemId: FILE },
       { step: 1, kind: "failed", reason: "not_found" },
     ]);
   });
@@ -127,6 +131,13 @@ describe("the caps", () => {
     const record = r.finish("x")!;
     expect(record.rows.map(row => ("text" in row ? row.text.at(-1) : row.kind))).toEqual(["a", "search", "b"]);
     expect(record.cut).toEqual({ reads: 1 });
+  });
+
+  it("the words of a search in one file count toward the text cap, as those of any search do", () => {
+    const r = createChatRecorder();
+    r.read(1, { kind: "search_file", fileName: "f", query: "a".repeat(RECORD_TEXT_MAX), count: 1, noteId: null, source: "library" }, FILE);
+    r.read(1, { ...SEARCH, query: "b" });
+    expect(r.finish("x")).toMatchObject({ rows: [{ kind: "search_file" }], cut: { reads: 1 } });
   });
 
   it("text that fits exactly isn't cut, and a search after it is", () => {
@@ -212,6 +223,27 @@ describe("the record as it is loaded", () => {
         { kind: "unavailable", target: "file", readable: false },
       ],
     ]);
+  });
+
+  const tools = (rows: object[], l: ChatReadLookup) => chatRecordDto({ rows: rows.map(row => ({ step: 1, ...row })) } as unknown as StoredReadRecord, l).steps.flatMap(s => s.tools);
+
+  it("a search stored before files were counted, and one with every number, load as they are", () => {
+    const old = { kind: "search", query: "plan", count: 2 };
+    const later = { kind: "search", query: "plan", count: 0, attachments: 1, library: 3, incomplete: ["note"] };
+    const filesOnly = { kind: "search", query: "plan", library: 3 };
+    expect(tools([old, later, filesOnly], lookup({}))).toEqual([old, later, filesOnly]);
+  });
+
+  it("a search in one file has the file's name of now, or none when it can't be opened; its note only while that can be", () => {
+    const upload = { kind: "search_file", noteId: NOTE, query: "plan", count: 3, uploadId: FILE };
+    const item = { kind: "search_file", noteId: NOTE, query: "plan", count: 1, itemId: FILE };
+    expect(tools([upload, item], lookup({ title: "T", upload: "a.pdf", item: "b.pdf" }))).toEqual([
+      { kind: "search_file", fileName: "a.pdf", query: "plan", count: 3, noteId: NOTE, source: "attachment" },
+      { kind: "search_file", fileName: "b.pdf", query: "plan", count: 1, noteId: NOTE, source: "library" },
+    ]);
+    expect(tools([item], lookup({ item: "b.pdf" }))).toEqual([{ kind: "search_file", fileName: "b.pdf", query: "plan", count: 1, noteId: null, source: "library" }]);
+    const closed = { kind: "unavailable", target: "file", readable: true };
+    expect(tools([upload, item, { ...upload, uploadId: null }], lookup({ title: "T" }))).toEqual([closed, closed, closed]);
   });
 
   it("leaves out a kind this version doesn't know", () => {
