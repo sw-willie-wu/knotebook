@@ -1,7 +1,7 @@
 import { pgTable, uuid, text, timestamp, date, boolean, integer, bigint, smallint, jsonb, customType, primaryKey, unique, uniqueIndex, index, check, foreignKey } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { ChatEditKind, ChatEditReason, ChatEditState, ChatNoteDto, ChatNoteReason, ChatWriteChoice, ChatWriteMode, NoteWidth, TagColor } from "@knotebook/shared";
+import type { ChatEditKind, ChatEditReason, ChatEditState, ChatNoteDto, ChatNoteReason, ChatWriteChoice, ChatWriteMode, NoteHeaderButton, NoteWidth, TagColor } from "@knotebook/shared";
 import type { EncryptedApiKey } from "../ai/crypto.js";
 import type { EncryptedSecret } from "../lib/sealed-secret.js";
 import type { BulkRange } from "../auth/transfer-token.js";
@@ -69,12 +69,14 @@ export const users = pgTable("users", {
   chatNewGroupNote: text("chat_new_group_note").$type<ChatWriteChoice>().notNull().default("ask"),
   chatEditOwnNote: text("chat_edit_own_note").$type<ChatWriteChoice>().notNull().default("ask"),
   chatEditSharedNote: text("chat_edit_shared_note").$type<ChatWriteChoice>().notNull().default("ask"),
+  noteHeaderButtons: text("note_header_buttons").array().$type<NoteHeaderButton[]>().notNull().default(sql`'{favorite,width}'`),
 }, t => [
   check("users_chat_write_mode_chk", sql`${t.chatWriteMode} in ('ask','auto','custom')`),
   check("users_chat_new_own_note_chk", sql`${t.chatNewOwnNote} in ('ask','auto')`),
   check("users_chat_new_group_note_chk", sql`${t.chatNewGroupNote} in ('ask','auto')`),
   check("users_chat_edit_own_note_chk", sql`${t.chatEditOwnNote} in ('ask','auto')`),
   check("users_chat_edit_shared_note_chk", sql`${t.chatEditSharedNote} in ('ask','auto')`),
+  check("users_note_header_buttons_chk", sql`${t.noteHeaderButtons} <@ array['favorite','width','copy_link','add_tag','present','compare','ai_edits','export','move_to','copy_to'] and cardinality(${t.noteHeaderButtons}) <= 10`),
   uniqueIndex("users_oidc_idx").on(t.oidcIssuer, t.oidcSub),
   // Deliberately not unique: OIDC's `oidc_conflict` detection relies on case-variant duplicates being possible
   // (docs/known-limitations.md); a unique index would turn that into a write error. migrate.test.ts pins this.

@@ -8,7 +8,7 @@ import { errorMessage, useAddFavorite, useFavoriteStatus, useRemoveFavorite } fr
 import { useDeleteNote } from "@/api/notes";
 import { isTerminal, type CollabState } from "@/collab/connection";
 import { copyText } from "@/lib/clipboard";
-import { useShownInHeader, type HeaderControl } from "@/lib/header-control";
+import { useShownInHeader } from "@/lib/header-control";
 import { captureRemoveContext, focusAfterRemoveLater, type RemoveContext } from "@/lib/favorite-focus";
 import { placeNoteWithUndo } from "@/lib/note-place";
 import type { NotePageControls, OpenEditsState } from "@/lib/note-page-controls";
@@ -77,7 +77,7 @@ export interface NoteMenuProps {
   /** Passed in by NotePage so this shared file (sidebar imports it) has no static dependency. */
   widthItems?: (control: NoteWidthItemsControl) => ReactNode;
   /** Header only; undefined (the viewer cannot change tags, and every sidebar row) leaves the item out. Runs inside the select event: see the item's comment. */
-  onAddTag?: () => void;
+  onAddTag?: (returnFocus: () => void) => void;
   /** Header only, from NotePage, so the comments context stays out of this shared file; undefined leaves the phone item out. */
   onOpenComments?: () => void;
   /** As `onOpenComments`. */
@@ -87,7 +87,25 @@ export interface NoteMenuProps {
   /** False for the second note of the compare view: presenting in place belongs to the routed note, so it presents as the single note. */
   presentInPlace?: boolean;
   /** The first note's picker for the compare view, passed in so this shared file has no static dependency on it; undefined leaves the item out. */
-  comparePicker?: (onClose: () => void) => ReactNode;
+  comparePicker?: ComparePickerSlot;
+  /** What stands before ⋮ in the header and runs the same actions; passed in for the same reason as `widthItems`. */
+  leading?: (actions: NoteMenuActions) => ReactNode;
+  /** The last item, below Delete; passed in for the same reason as `widthItems`. */
+  lastItem?: ReactNode;
+}
+
+type ComparePickerSlot = (onClose: () => void, returnFocusRef: RefObject<HTMLElement | null>) => ReactNode;
+
+/** For the header's own buttons. `opener` is the pressed button: it gets the focus back when what it opened closes. */
+export interface NoteMenuActions {
+  copyLink: () => void;
+  /** Call within the click itself: iOS raises the keyboard only for focus given during the gesture. */
+  addTag?: (opener: HTMLElement) => void;
+  /** Call within the click itself: fullscreen needs a user gesture. */
+  present: () => void;
+  compare?: (opener: HTMLElement) => void;
+  /** The menu it was picked in must close in the same update, or its focus trap fights the dialog's. */
+  pickDestination: (pick: DestinationPick, opener: HTMLElement | null) => void;
 }
 
 /**
@@ -107,16 +125,18 @@ interface NoteMenuCoreProps {
   page: PageExit | null;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   widthItems?: (control: NoteWidthItemsControl) => ReactNode;
-  onAddTag?: () => void;
+  onAddTag?: (returnFocus: () => void) => void;
   onOpenComments?: () => void;
   /** As `onOpenComments`. */
   onOpenReferences?: () => void;
   onOpenChat?: () => void;
-  comparePicker?: (onClose: () => void) => ReactNode;
+  comparePicker?: ComparePickerSlot;
+  leading?: (actions: NoteMenuActions) => ReactNode;
+  lastItem?: ReactNode;
   onOpenAlongside?: () => void;
 }
 
-export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, presentInPlace = true, comparePicker }: NoteMenuProps) {
+export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, triggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, presentInPlace = true, comparePicker, leading, lastItem }: NoteMenuProps) {
   const { presentHere, presentNote } = usePresentEntry();
   return (
     <NoteMenuCore
@@ -132,6 +152,8 @@ export function NoteMenu({ note, state, leavingRef, onLeave, onOpenEdits, trigge
       onOpenReferences={onOpenReferences}
       onOpenChat={onOpenChat}
       comparePicker={comparePicker}
+      leading={leading}
+      lastItem={lastItem}
     />
   );
 }
@@ -240,17 +262,17 @@ function FavoriteMenuItem({ noteId, onAdd, onRemove }: { noteId: string; onAdd: 
   );
 }
 
-/** Inside the menu content, so the header is observed only while the menu is open; conditional render as in `PhoneMenuItem`. `onShown` must be stable. */
-function UnlessShownInHeader({ control, triggerRef, onShown, children }: { control: HeaderControl; triggerRef: RefObject<HTMLButtonElement | null>; onShown?: () => void; children: ReactNode }) {
-  const shown = useShownInHeader(control, triggerRef);
+const NO_HEADER: RefObject<null> = { current: null };
+
+/** Inside the menu content, so the header is observed only while the menu is open; items are left out rather than hidden, as in `PhoneMenuItem`. `onShown` must be stable. */
+function UnlessShownInHeader({ triggerRef, onShown, children }: { triggerRef: RefObject<HTMLButtonElement | null>; onShown: (shown: ReadonlySet<string>) => void; children: (shown: ReadonlySet<string>) => ReactNode }) {
+  const shown = useShownInHeader(triggerRef);
   // Without this an expanded state outlives the item it belongs to, and the next Esc collapses nothing instead of closing the menu.
-  useEffect(() => {
-    if (shown) onShown?.();
-  }, [shown, onShown]);
-  return shown ? null : <>{children}</>;
+  useEffect(() => onShown(shown), [shown, onShown]);
+  return <>{children(shown)}</>;
 }
 
-function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, comparePicker, onOpenAlongside }: NoteMenuCoreProps) {
+function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef: externalTriggerRef, widthItems, onAddTag, onOpenComments, onOpenReferences, onOpenChat, comparePicker, onOpenAlongside, leading, lastItem }: NoteMenuCoreProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -265,9 +287,10 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
   stateRef.current = page?.state;
 
   const [menuOpen, setMenuOpen] = useState(false);
-  /** No DialogTrigger, so Radix would drop focus to body: this ref returns focus to the ⋮ trigger after the move/copy dialog closes. */
   const ownTriggerRef = useRef<HTMLButtonElement>(null);
   const triggerRef = externalTriggerRef ?? ownTriggerRef;
+  /** What opened the move/copy or compare dialog (⋮ or a header button). They have no DialogTrigger, so Radix would drop focus to body when they close. */
+  const openerRef = useRef<HTMLElement | null>(null);
   /** Skip returning focus to the trigger on close: it is about to be inside the inert AppShell (the presentation layer focuses its own root), or a note opened alongside takes it for its title. */
   const keepFocusRef = useRef(false);
   /** Same, for the tag input: it takes focus itself, so it must not be pulled back to ⋮. */
@@ -277,8 +300,12 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
   const [groupExpanded, setGroupExpanded] = useState<GroupTransferKind | null>(null);
   const [paths, setPaths] = useState<DestPaths>(EMPTY_DEST_PATHS);
   const [widthExpanded, setWidthExpanded] = useState(false);
-  const collapseWidth = useCallback(() => setWidthExpanded(false), []);
   const [exportExpanded, setExportExpanded] = useState(false);
+  const collapseShown = useCallback((shown: ReadonlySet<string>) => {
+    if (shown.has("width")) setWidthExpanded(false);
+    if (shown.has("export")) setExportExpanded(false);
+    setGroupExpanded((kind) => (kind !== null && shown.has(`${kind}_to`) ? null : kind));
+  }, []);
   const resetMenu = () => {
     setGroupExpanded(null);
     setPaths(EMPTY_DEST_PATHS);
@@ -316,7 +343,8 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
     focusAfterRemoveLater(ctx);
   }
 
-  function handlePick(pick: DestinationPick): void {
+  function handlePick(pick: DestinationPick, opener: HTMLElement | null): void {
+    openerRef.current = opener;
     setGroupExpanded(null);
     setPaths(EMPTY_DEST_PATHS);
     setMenuOpen(false);
@@ -394,8 +422,20 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
     />
   );
 
+  const pickCompare = (opener: HTMLElement | null) => {
+    openerRef.current = opener;
+    setPickingCompare(true);
+  };
+
   return (
     <>
+      {leading?.({
+        copyLink: () => void handleCopyLink(),
+        addTag: onAddTag && ((opener) => flushSync(() => onAddTag(() => opener.focus()))),
+        present: onPresent,
+        compare: comparePicker && pickCompare,
+        pickDestination: handlePick,
+      })}
       <DropdownMenu
         phoneSheet
         open={menuOpen}
@@ -436,7 +476,8 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
         <DropdownMenuContent
           align="end"
           sheetTitle={groupExpanded === "move" ? t("note.menu.moveTo") : groupExpanded === "copy" ? t("note.menu.copyTo") : note.title}
-          className="max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto"
+          // A whole group can be in the header, so a line shows only between two groups that have items.
+          className="max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto [&>[role=separator]:first-child]:hidden [&>[role=separator]+[role=separator]]:hidden"
           onEscapeKeyDown={(event) => {
             if (widthExpanded) {
               event.preventDefault();
@@ -461,25 +502,24 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
             event.preventDefault();
           }}
         >
+          <UnlessShownInHeader triggerRef={trigger === "header" ? triggerRef : NO_HEADER} onShown={collapseShown}>
+          {(shown) => (
+          <>
           {/* drilled phone sheet shows only the submenu */}
           <DropdownMenuMainLevel drilled={groupExpanded !== null}>
-            {trigger === "header" ? (
-              <UnlessShownInHeader control="favorite" triggerRef={triggerRef}>
-                {favoriteItem}
-              </UnlessShownInHeader>
-            ) : (
-              favoriteItem
+            {!shown.has("favorite") && favoriteItem}
+            {!shown.has("copy_link") && (
+              <DropdownMenuItem
+                onSelect={(event) => {
+                  event.preventDefault();
+                  void handleCopyLink();
+                }}
+              >
+                <LinkIcon className="mr-2 h-4 w-4" />
+                {t("share.copyLink")}
+              </DropdownMenuItem>
             )}
-            <DropdownMenuItem
-              onSelect={(event) => {
-                event.preventDefault();
-                void handleCopyLink();
-              }}
-            >
-              <LinkIcon className="mr-2 h-4 w-4" />
-              {t("share.copyLink")}
-            </DropdownMenuItem>
-            {onAddTag && (
+            {onAddTag && !shown.has("add_tag") && (
               <DropdownMenuItem
                 onSelect={(event) => {
                   event.preventDefault();
@@ -487,7 +527,7 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
                   // Two steps inside this user event, because iOS only raises the keyboard for focus given within the gesture: the menu's focus trap lets go only once it has closed,
                   // and until then it would pull focus back from the input that mounts (and focuses itself) in the second step.
                   flushSync(() => setMenuOpen(false));
-                  flushSync(() => onAddTag());
+                  flushSync(() => onAddTag(() => triggerRef.current?.focus()));
                 }}
               >
                 <Tag className="mr-2 h-4 w-4" />
@@ -496,25 +536,27 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
             )}
             <DropdownMenuSeparator />
             {/* onPresent requests fullscreen inside this user event (usePresentEntry) */}
-            <DropdownMenuItem
-              onPointerEnter={preloadPresentation}
-              onFocus={preloadPresentation}
-              onSelect={(event) => {
-                event.preventDefault();
-                keepFocusRef.current = true;
-                setMenuOpen(false);
-                onPresent();
-              }}
-            >
-              <Presentation className="mr-2 h-4 w-4" />
-              {t("note.menu.present")}
-            </DropdownMenuItem>
-            {comparePicker !== undefined && (
+            {!shown.has("present") && (
+              <DropdownMenuItem
+                onPointerEnter={preloadPresentation}
+                onFocus={preloadPresentation}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  keepFocusRef.current = true;
+                  setMenuOpen(false);
+                  onPresent();
+                }}
+              >
+                <Presentation className="mr-2 h-4 w-4" />
+                {t("note.menu.present")}
+              </DropdownMenuItem>
+            )}
+            {comparePicker !== undefined && !shown.has("compare") && (
               <CompareMenuItem
                 label={t("note.compare")}
                 onActivate={() => {
                   setMenuOpen(false);
-                  setPickingCompare(true);
+                  pickCompare(triggerRef.current);
                 }}
               />
             )}
@@ -538,11 +580,8 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               />
             )}
             {/* header only, and not on phones (the article column is already full width) */}
-            {trigger === "header" && !phone && widthItems !== undefined && (
-              <UnlessShownInHeader control="width" triggerRef={triggerRef} onShown={collapseWidth}>
-                {widthItems({ expanded: widthExpanded, onExpandedChange: setWidthExpanded, onModeChange: closeAndReset })}
-              </UnlessShownInHeader>
-            )}
+            {trigger === "header" && !phone && !shown.has("width") &&
+              widthItems?.({ expanded: widthExpanded, onExpandedChange: setWidthExpanded, onModeChange: closeAndReset })}
             {hasPhonePanels && <DropdownMenuSeparator />}
             {/* only in NotePage VersionsProvider; sidebar rows get the no-op default */}
             {versions.enabled && (
@@ -586,52 +625,57 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               />
             )}
             {/* Keep `preventDefault` (focus-trap rule above); no test guards this line. */}
-            <DropdownMenuItem
-              onSelect={(event) => {
-                event.preventDefault();
-                setMenuOpen(false);
-                onOpenEdits();
-              }}
-            >
-              <MessageCircle className="mr-2 h-4 w-4" />
-              {t("note.menu.aiEdits")}
-            </DropdownMenuItem>
+            {!shown.has("ai_edits") && (
+              <DropdownMenuItem
+                onSelect={(event) => {
+                  event.preventDefault();
+                  setMenuOpen(false);
+                  onOpenEdits();
+                }}
+              >
+                <MessageCircle className="mr-2 h-4 w-4" />
+                {t("note.menu.aiEdits")}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
           </DropdownMenuMainLevel>
           {/* wide: stacked Radix submenus; narrow/touch: in-place levels */}
           <GroupTransferMenuItems
             note={note}
+            leaveOut={shown}
             expanded={groupExpanded}
             onExpandedChange={setGroupExpanded}
             paths={paths}
             onPathChange={(kind, path) => setPaths((prev) => (prev[kind] === path ? prev : { ...prev, [kind]: path }))}
-            onPick={handlePick}
+            onPick={(pick) => handlePick(pick, triggerRef.current)}
             onModeChange={closeAndReset}
           />
-          <DropdownMenuMainLevel drilled={groupExpanded !== null}>
-            <SidebarLazyBoundary
-              chunk="exportMenu"
-              fallback={
-                <DropdownMenuItem disabled>
-                  <span aria-hidden="true" className="mr-2 inline-block h-4 w-4 shrink-0" />
-                  {t("note.export.label")}
-                </DropdownMenuItem>
-              }
-              errorClassName="px-2 py-1.5 text-xs"
-            >
-              <NoteExportMenuItems
-                noteId={note.id}
-                noteTitle={note.title}
-                expanded={exportExpanded}
-                onExpandedChange={(open) => {
-                  setExportExpanded(open);
-                  if (open) setWidthExpanded(false);
-                }}
-                onCloseMenu={closeAndReset}
-                onModeChange={closeAndReset}
-              />
-            </SidebarLazyBoundary>
-          </DropdownMenuMainLevel>
+          {!shown.has("export") && (
+            <DropdownMenuMainLevel drilled={groupExpanded !== null}>
+              <SidebarLazyBoundary
+                chunk="exportMenu"
+                fallback={
+                  <DropdownMenuItem disabled>
+                    <span aria-hidden="true" className="mr-2 inline-block h-4 w-4 shrink-0" />
+                    {t("note.export.label")}
+                  </DropdownMenuItem>
+                }
+                errorClassName="px-2 py-1.5 text-xs"
+              >
+                <NoteExportMenuItems
+                  noteId={note.id}
+                  noteTitle={note.title}
+                  expanded={exportExpanded}
+                  onExpandedChange={(open) => {
+                    setExportExpanded(open);
+                    if (open) setWidthExpanded(false);
+                  }}
+                  onCloseMenu={closeAndReset}
+                  onModeChange={closeAndReset}
+                />
+              </SidebarLazyBoundary>
+            </DropdownMenuMainLevel>
+          )}
           {/* `permissions.delete`, not `role`: a group note's role is never owner, and `can_delete` members must be able to delete. No confirmation: the toast offers undo (#181); undo lives in `lib/trash-undo.ts`, not this component, because the menu has usually unmounted by then. Disabled while deleting so it cannot be sent twice. */}
           {note.permissions.delete && (
             <DropdownMenuMainLevel drilled={groupExpanded !== null}>
@@ -650,6 +694,15 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
               </DropdownMenuItem>
             </DropdownMenuMainLevel>
           )}
+          {lastItem !== undefined && (
+            <DropdownMenuMainLevel drilled={groupExpanded !== null}>
+              <DropdownMenuSeparator />
+              {lastItem}
+            </DropdownMenuMainLevel>
+          )}
+          </>
+          )}
+          </UnlessShownInHeader>
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -670,11 +723,11 @@ function NoteMenuCore({ note, trigger, onOpenEdits, onPresent, page, triggerRef:
 
       {transfer !== null && (
         <SidebarLazyBoundary chunk="transferDialog" fallback={null} errorClassName="p-2">
-          <GroupTransferDialog note={note} pick={transfer} onClose={() => setTransfer(null)} returnFocusRef={triggerRef} />
+          <GroupTransferDialog note={note} pick={transfer} onClose={() => setTransfer(null)} returnFocusRef={openerRef} />
         </SidebarLazyBoundary>
       )}
 
-      {pickingCompare && comparePicker?.(() => setPickingCompare(false))}
+      {pickingCompare && comparePicker?.(() => setPickingCompare(false), openerRef)}
 
       {/* DialogTitle reuses share.copyLink (Radix requires a title) */}
       <Dialog open={manualCopyUrl !== null} onOpenChange={(open) => !open && setManualCopyUrl(null)}>

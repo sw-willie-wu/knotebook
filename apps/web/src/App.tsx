@@ -51,6 +51,9 @@ const AuthorizePage = lazy(() => import("./pages/AuthorizePage"));
 const SettingsAccountSection = lazy(() =>
   import("./settings/SettingsAccountSection").then(m => ({ default: m.SettingsAccountSection })),
 );
+const SettingsHeaderButtonsSection = lazy(() =>
+  import("./settings/SettingsHeaderButtonsSection").then(m => ({ default: m.SettingsHeaderButtonsSection })),
+);
 const SettingsLoginSection = lazy(() =>
   import("./settings/SettingsLoginSection").then(m => ({ default: m.SettingsLoginSection })),
 );
@@ -323,6 +326,7 @@ export function AppRoutes() {
             <Route element={<SettingsModal />}>
               {/* Layout route, so switching sections doesn't remount the dialog. */}
               <Route path="/settings/account" element={<SettingsAccountSection />} />
+              <Route path="/settings/header-buttons" element={<SettingsHeaderButtonsSection />} />
               {/* Also the OIDC account-link return target. */}
               <Route path="/settings/login" element={<SettingsLoginSection />} />
               <Route path="/settings/authorization" element={<SettingsAuthorizationSection />} />

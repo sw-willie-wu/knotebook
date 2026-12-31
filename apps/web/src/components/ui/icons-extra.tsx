@@ -252,6 +252,14 @@ export function ChevronsRight(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function Grip(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="grip" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01" />
+    </svg>
+  );
+}
+
 /** Adapted from lucide `arrow-down` (ISC). */
 export function ArrowDown(props: SVGProps<SVGSVGElement>) {
   return (

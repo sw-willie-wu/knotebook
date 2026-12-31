@@ -1,0 +1,31 @@
+{
+  "headerButtons": {
+    "description": "選擇哪些功能直接放在筆記頁首。沒放的都在 ⋮ 選單裡。",
+    "inHeader": "放在頁首",
+    "inMenu": "放在 ⋮ 選單",
+    "reset": "恢復預設",
+    "empty": "沒有放任何按鈕，頁首只剩分享和 ⋮。",
+    "fit": "放不下時，寬度最先收回 ⋮，再從排在最後面的開始收。手機最多放前 {{max}} 個。",
+    "onPhone": "手機也有",
+    "drag": "拖曳排序",
+    "moveUp": "上移 {{name}}",
+    "moveDown": "下移 {{name}}",
+    "names": {
+      "favorite": "最愛",
+      "width": "寬度",
+      "copy_link": "複製連結",
+      "add_tag": "加標籤",
+      "present": "簡報模式",
+      "compare": "並排對照",
+      "ai_edits": "AI 修改紀錄",
+      "export": "匯出",
+      "move_to": "移動到",
+      "copy_to": "複製到"
+    },
+    "notes": {
+      "width": "頁首夠寬才有；手機沒有",
+      "compare": "手機沒有",
+      "add_tag": "只能看的筆記沒有"
+    }
+  }
+}

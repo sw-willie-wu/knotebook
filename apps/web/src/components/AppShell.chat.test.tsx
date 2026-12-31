@@ -22,6 +22,7 @@ const USER: UserDto = {
   mustChangePassword: false,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 const OTHER: UserDto = { ...USER, id: "u2", email: "b@example.com", handle: "other", displayName: "Bea" };

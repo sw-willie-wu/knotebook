@@ -12,7 +12,7 @@ import { OWNER_PERMS } from "@/test/fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { AppShell, SidebarDrawerButton } from "./AppShell";
 
-const USER = { id: "u1", email: "a@example.com", handle: "tester", displayName: "Ann", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null } satisfies UserDto;
+const USER = { id: "u1", email: "a@example.com", handle: "tester", displayName: "Ann", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null } satisfies UserDto;
 const WORK: NoteTagDto = { id: "t-work", name: "Work", color: "green" };
 const TODO: NoteTagDto = { id: "t-todo", name: "Todo", color: "red" };
 

@@ -42,7 +42,7 @@ const WIDE_TARGETS: readonly (readonly string[])[] = [
   ["newNote"],
   ["newFolder"],
   ["search"],
-  ["share", "noteMenu"],
+  ["noteWidth", "share", "noteMenu"],
   ["versions", "comments", "references"],
   ["knowledgeIcon"],
   ["noteMenu"],

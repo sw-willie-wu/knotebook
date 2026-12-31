@@ -225,14 +225,14 @@ describe("FavoriteToggle", () => {
     expect(count(server, `DELETE /api/favorites/${NOTE.id}`)).toBe(1);
   });
 
-  it("className: shrink-0 and @max-[18rem]:hidden, no separate hidden class", async () => {
+  it("className: shrink-0, and it never hides itself (the header decides what fits)", async () => {
     stubServer();
     setup();
     await ready();
     const classes = star().className.split(/\s+/);
     expect(classes).toContain("shrink-0");
-    expect(classes).toContain("@max-[18rem]:hidden");
+    expect(classes.some((c) => c.startsWith("@"))).toBe(false);
     expect(classes).not.toContain("hidden");
-    expect(classes.some((c) => c.startsWith("@min-"))).toBe(false);
+
   });
 });

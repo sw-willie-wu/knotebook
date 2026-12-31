@@ -1,0 +1,31 @@
+{
+  "headerButtons": {
+    "description": "Choose what goes straight in a note's header. Everything else is in the ⋮ menu.",
+    "inHeader": "In the header",
+    "inMenu": "In the ⋮ menu",
+    "reset": "Restore defaults",
+    "empty": "No buttons here. The header has only Share and ⋮.",
+    "fit": "When there isn't enough room, the width button goes back to ⋮ first, then the ones at the end. A phone shows the first {{max}} at most.",
+    "onPhone": "Also on phones",
+    "drag": "Drag to reorder",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down",
+    "names": {
+      "favorite": "Favorite",
+      "width": "Width",
+      "copy_link": "Copy link",
+      "add_tag": "Add tag",
+      "present": "Present",
+      "compare": "Compare side by side",
+      "ai_edits": "AI edit history",
+      "export": "Export",
+      "move_to": "Move to",
+      "copy_to": "Copy to"
+    },
+    "notes": {
+      "width": "Only when the header is wide enough; not on phones",
+      "compare": "Not on phones",
+      "add_tag": "Not on notes you can only view"
+    }
+  }
+}

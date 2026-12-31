@@ -1,4 +1,5 @@
 import { and, eq, ne, sql } from "drizzle-orm";
+import type { NoteHeaderButton } from "@knotebook/shared";
 import type { Tx } from "../../db/tx.js";
 import { userIdentities, users } from "../../db/schema.js";
 import { TxAbort } from "../../http/tx-abort.js";
@@ -28,6 +29,7 @@ export interface LinkedUser {
   hasPassword: boolean;
   tokenVersion: number;
   autoVersions: boolean;
+  noteHeaderButtons: NoteHeaderButton[];
 }
 
 /**
@@ -51,6 +53,7 @@ export async function linkPendingIdentityInTx(tx: Tx, input: LinkPendingInput, h
       disabledAt: users.disabledAt,
       tokenVersion: users.tokenVersion,
       autoVersions: users.autoVersions,
+      noteHeaderButtons: users.noteHeaderButtons,
     })
     .from(users)
     .where(eq(users.id, input.targetUserId))
@@ -115,6 +118,7 @@ export async function linkPendingIdentityInTx(tx: Tx, input: LinkPendingInput, h
     hasPassword: row.passwordHash !== null,
     tokenVersion: row.tokenVersion,
     autoVersions: row.autoVersions,
+    noteHeaderButtons: row.noteHeaderButtons,
   };
 }
 
