@@ -137,7 +137,7 @@ An error answer looks like this. For `413`, `415` and `422` it must include `too
 | `413` | The file is larger than you accept, or your disk can't hold a file of this size. | Marks the file **Failed** (`too_large`) and goes on with the next one. |
 | `415` | You don't read this type. | Marks the file **Unsupported format**. |
 | `422` | You can't extract this file. `error.code` says why. | Marks the file **Failed**, with the first 100 characters of `error.code`. |
-| `503` | You are busy with another request, or your disk is full for now. | Doesn't count it, shows **Can't reach the extractor**, and tries again after the next health check. |
+| `503` | You are busy with another request, or your disk is full for now. Free the slot before you send the answer: the server may send the next request as soon as it has it. | Doesn't count it, shows **Can't reach the extractor**, and tries again after the next health check. |
 | anything else | `500`, another status, a broken answer, a dropped connection, or no answer within `timeout_ms` + 10 seconds + 1 second for every 10 MiB of the file. | Counts one try against the file, and shows **Can't reach the extractor**. After three tries the file is **Failed** (`sidecar_error`). |
 
 A connection that can't be made at all doesn't count against the file. A file marked **Failed** or **Unsupported format** isn't sent again until `extractor_version` changes, or, if it has parts with `source` `none`, an admin presses **Recognise scanned pages again**, or, for a failed file, someone presses **Retry**. A file that had text before keeps it when a later try fails.

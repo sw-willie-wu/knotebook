@@ -828,6 +828,9 @@ async function expectPanelSheet(page: Page, dialog: Locator): Promise<number> {
 /** The visible card (the panel frame is transparent, what is seen is the card inside): left and right flush with the viewport, bottom flush with the frame bottom, full-bleed like the menu sheet. */
 async function expectCardEdgeToEdge(page: Page, dialog: Locator, label: string): Promise<void> {
   const width = page.viewportSize()!.width;
+  // The help window's cards come with a lazy chunk; until then a loading card, which has none of these attributes, fills the
+  // sheet. React keeps a fallback up for about 300ms once shown, so the sheet can finish sliding in before the cards replace it.
+  await expect(dialog.locator("[data-management-card], [data-shortcuts-card]").filter({ visible: true }).first()).toBeVisible();
   const edges = await dialog.evaluate((el) => {
     const outer = el.getBoundingClientRect();
     const card = Array.from(el.querySelectorAll<HTMLElement>("[data-management-card], [data-shortcuts-card]")).find((c) => c.getBoundingClientRect().width > 0);

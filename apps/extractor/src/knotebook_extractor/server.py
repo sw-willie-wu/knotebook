@@ -225,6 +225,27 @@ class WorkFolder:
         os.close(self._lock)
 
 
+class _Answers:
+    """Answers not sent yet. The busy lock is released before a job's answer goes out, so stop() needs this as well."""
+
+    def __init__(self):
+        self._pending = 0
+        self._changed = threading.Condition()
+
+    def __enter__(self):
+        with self._changed:
+            self._pending += 1
+
+    def __exit__(self, *_exc):
+        with self._changed:
+            self._pending -= 1
+            self._changed.notify_all()
+
+    def wait_sent(self, timeout_s: float) -> None:
+        with self._changed:
+            self._changed.wait_for(lambda: self._pending == 0, timeout_s)
+
+
 class ExtractorServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -235,6 +256,7 @@ class ExtractorServer(ThreadingHTTPServer):
         self.max_body = folder.max_body
         self.pool = pool
         self.busy = threading.Lock()
+        self.answers = _Answers()
         tool = tool_info()
         self.health_body = _json(
             {
@@ -258,7 +280,10 @@ class ExtractorServer(ThreadingHTTPServer):
         # The running job's request is answered 503, which the knotebook server does not count against the file.
         self.pool.close()
         # Not released: a request accepted just before the shutdown must not store a file in the folder being deleted.
+        deadline = time.monotonic() + grace_s
         self.busy.acquire(timeout=grace_s)
+        # The process exits after this, and would take an answer still being written with it.
+        self.answers.wait_sent(max(0.0, deadline - time.monotonic()))
         self.server_close()
         self.folder.close()
 
@@ -348,15 +373,25 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(415, "unsupported_type")
         if not self.server.busy.acquire(blocking=False):
             return self._error(503, "busy")
-        try:
-            self._run(params, mime)
-            return
-        except _Refused as e:
-            refused = e
-        finally:
-            self.server.busy.release()
-        # Answered without the lock: reading the rest of a large body would keep the next, smaller file waiting.
-        self._error(refused.status, refused.code, refused.message)
+        # Entered while the lock is held, so that stop(), which takes the lock first, cannot miss this answer.
+        with self.server.answers:
+            refused = None
+            try:
+                result = self._run(params, mime)
+            except _Refused as e:
+                refused = e
+            finally:
+                self.server.busy.release()
+            # Answered without the lock: a client that has its answer may send the next file at once, and would be told
+            # busy. Reading the rest of a large refused body would also keep the next, smaller file waiting.
+            if refused is not None:
+                return self._error(refused.status, refused.code, refused.message)
+            if "ok" in result:
+                return self._reply(200, result["ok"])
+            status, code = result["error"]["status"], result["error"]["code"]
+            if status == 499:
+                raise _ClientGone
+            self._error(status, code)
 
     def _framing(self) -> int | None | str:
         if self.headers.get_all("Transfer-Encoding"):
@@ -370,7 +405,7 @@ class _Handler(BaseHTTPRequestHandler):
         (value,) = distinct
         return int(value) if _CONTENT_LENGTH.fullmatch(value) else "unknown"
 
-    def _run(self, params: dict, mime: str | None) -> None:
+    def _run(self, params: dict, mime: str | None) -> dict:
         # With the lock held, so that the space another request's file takes for a while is not counted against this one.
         self._check_space(self._body_left)
         try:
@@ -385,18 +420,12 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 job = {"kind": "extract", "path": path, "mime": mime, **params}
                 hard_timeout_s = params["timeout_ms"] / 1000
-            result = self.server.pool.run(job, hard_timeout_s, watch=self.connection)
+            return self.server.pool.run(job, hard_timeout_s, watch=self.connection)
         finally:
             try:
                 os.unlink(path)
             except FileNotFoundError:
                 pass
-        if "ok" in result:
-            return self._reply(200, result["ok"])
-        status, code = result["error"]["status"], result["error"]["code"]
-        if status == 499:
-            raise _ClientGone
-        self._error(status, code)
 
     def _check_space(self, length: int) -> None:
         folder = self.server.folder
