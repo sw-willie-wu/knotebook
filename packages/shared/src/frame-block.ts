@@ -19,6 +19,23 @@ export function clampFrameHeight(value: unknown): number {
   return Math.min(FRAME_HEIGHT_MAX, Math.max(FRAME_HEIGHT_MIN, Math.round(value)));
 }
 
+// A media query, not `color-scheme: light dark`: WebKit resolves that keyword pair from the operating system, while all
+// three engines answer the query from the iframe element's own color-scheme, which follows the app's theme.
+// In a layer that comes first, so that any color-scheme rule of the source wins, layered or not.
+const FRAME_THEME_STYLE =
+  "<style>@layer{:root{color-scheme:light}@media (prefers-color-scheme:dark){:root{color-scheme:dark}}}</style>";
+
+// Each part stops at the next `<`, which keeps the scan linear on a hostile source.
+const COLOR_SCHEME_META = /<meta\b[^<>]*\bname\s*=\s*["']?color-scheme\b/i;
+
+/** What goes before a frame's source; empty when the source has a color-scheme meta, which any CSS rule would override. */
+export function frameThemeStyle(html: string): string {
+  return COLOR_SCHEME_META.test(html) ? "" : FRAME_THEME_STYLE;
+}
+
+/** The same rule for the frame host's ES5 bootstrap, which can't import it. */
+export const FRAME_THEME_SOURCE = { style: FRAME_THEME_STYLE, metaPattern: COLOR_SCHEME_META.toString() } as const;
+
 type AnyBlock = { type?: unknown; props?: Record<string, unknown>; content?: unknown; children?: unknown };
 
 function childrenOf(block: AnyBlock): AnyBlock[] {

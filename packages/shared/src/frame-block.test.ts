@@ -11,6 +11,7 @@ import {
   frameHtmlBytes,
   frameHtmlTooLarge,
   frameRunAllowed,
+  frameThemeStyle,
 } from "./frame-block.js";
 
 type Blk = { id?: string; type: string; props?: Record<string, unknown>; content?: unknown; children?: Blk[] };
@@ -75,6 +76,25 @@ describe("clampFrameHeight", () => {
     expect(clampFrameHeight(5000)).toBe(2000);
     expect(clampFrameHeight(300.4)).toBe(300);
     expect(clampFrameHeight(300.5)).toBe(301);
+  });
+});
+
+describe("frameThemeStyle", () => {
+  it.each(["", "<p>x</p>", '<meta name="viewport" content="width=device-width">', "<style>:root{color-scheme:light}</style>", '<meta name="theme-color" content="x"><p name="color-scheme">'])(
+    "is given to %j",
+    (html) => {
+      expect(frameThemeStyle(html)).toMatch(/^<style>@layer\{.*prefers-color-scheme:dark.*<\/style>$/);
+    },
+  );
+
+  it.each(['<meta name="color-scheme" content="light">', "<META content=dark name = 'color-scheme'>", "<p>x</p><meta\nname=color-scheme content=dark>"])("is left out for %j", (html) => {
+    expect(frameThemeStyle(html)).toBe("");
+  });
+
+  it("stays fast on a source at the size limit built to repeat the scan", () => {
+    const started = performance.now();
+    for (const piece of ["<meta ", "<meta name", "name ", "<meta name="]) frameThemeStyle("<meta " + piece.repeat(Math.floor(FRAME_HTML_MAX_BYTES / piece.length)));
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 

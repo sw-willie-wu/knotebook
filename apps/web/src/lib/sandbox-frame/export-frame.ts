@@ -1,3 +1,4 @@
+import { frameThemeStyle } from "@knotebook/shared";
 import { hasExecutableContent } from "./executable";
 
 const FRAME_CSP_STATIC =
@@ -20,7 +21,7 @@ function escapeAttr(text: string): string {
  */
 export function buildExportFrameSrcdoc(rawHtml: string, allowScripts: boolean): string {
   const csp = allowScripts ? FRAME_CSP_RUN : FRAME_CSP_STATIC;
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">${rawHtml}`;
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">${frameThemeStyle(rawHtml)}${rawHtml}`;
 }
 
 /**

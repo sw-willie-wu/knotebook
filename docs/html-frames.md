@@ -44,6 +44,38 @@ edit the note see the bar.
 A frame can't load scripts, styles, images or fonts from other addresses. Put styles in a `<style>` element or a
 `style` attribute, and put images in as `data:` URLs.
 
+## Colors and the dark theme
+
+A frame takes the theme that the reader has chosen in Knotebook, not the one of the operating system. It follows a change
+of theme at once, without loading again, and a running frame keeps running.
+
+- **No colors set**: the frame is transparent, so the note's own background shows through, and text, links and form
+  controls have the browser's default colors for that theme: dark text in the light theme, light text in the dark one.
+- **Set `color` and `background` together, or neither.** Knotebook doesn't adjust colors. A card with a light
+  `background` and no `color` gets light text in the dark theme and can't be read, and dark text with no `background` is
+  lost on a dark note.
+- **For a version of your own for each theme**, use `@media (prefers-color-scheme: dark)`. It answers for the reader's
+  Knotebook theme.
+- **To keep one look in both themes**, set `color-scheme` on the page, for example `<style>:root { color-scheme: light }</style>`:
+  the frame then has the browser's white background and dark text everywhere. What the source says about `color-scheme`,
+  in CSS or in a `<meta name="color-scheme">`, comes before what Knotebook sets.
+- **In a script**, find your own `<style>` by an `id`: the first one in a running frame can be the one Knotebook adds.
+
+For example, a card that is readable in both themes:
+
+~~~~html
+<style>
+  .card { color: #1c1917; background: #eef2ff; padding: 1em; border-radius: 8px }
+  @media (prefers-color-scheme: dark) { .card { color: #e7e5e4; background: #1e2a4a } }
+</style>
+<div class="card">Hello</div>
+~~~~
+
+This is the same in the editor, read-only views, public pages, version previews and presentations. A
+[standalone HTML export](#copying-and-exporting) has no Knotebook theme: the file, and the frames in it, follow the
+reader's browser or operating system. Browser differences are in
+[HTML frames](./known-limitations/html-frames.md).
+
 ## What a reader sees
 
 The frame is drawn in a sandbox where the block is, at the height stored with the block. A frame is

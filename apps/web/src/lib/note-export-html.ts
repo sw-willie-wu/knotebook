@@ -408,7 +408,7 @@ pre.kn-code code { background: transparent; padding: 0; font-size: 0.875rem; }
 .kn-frame-btn { font: inherit; font-size: 0.8rem; line-height: 1.2; padding: 0.25rem 0.6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--fg); cursor: pointer; }
 .kn-frame-btn:hover { opacity: 0.85; }
 .kn-frame-badge { font-size: 0.75rem; color: var(--muted); padding: 0.15rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
-.kn-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.kn-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; }
 .kn-table-wrap { margin: 1em 0; overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border: 1px solid var(--border); padding: 0.5rem 0.75rem; vertical-align: top; text-align: left; }
