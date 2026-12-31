@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { and, eq, isNull } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { uploadServedName, type ChatFailedReason, type ChatToolDisplay, type SearchGroupKind } from "@knotebook/shared";
+import { fitSearchQuery, parseSearchQuery, SEARCH_GROUP_KINDS, uploadServedName, type ChatFailedReason, type ChatToolDisplay, type SearchGroupKind } from "@knotebook/shared";
 import { notes, spaceItems, uploads } from "../../db/schema.js";
 import { errorSummaryFields } from "../../lib/redact-db-error.js";
 import type { McpToolCtx } from "../../mcp/context.js";
@@ -12,19 +12,22 @@ import { listNotes } from "../../mcp/tools/list-notes.js";
 import { ONE_FILE_MESSAGE, readNoteAttachment } from "../../mcp/tools/read-note-attachment.js";
 import { readNoteOutline } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSection } from "../../mcp/tools/read-note-section.js";
-import { searchNotes } from "../../mcp/tools/search-notes.js";
+import { searchedKinds, searchNotes } from "../../mcp/tools/search-notes.js";
 import type { NotesWithin } from "../../notes/search-groups-sql.js";
 import { filePartRead, type FileRead } from "./file-reads.js";
+import { createFoundFiles } from "./found-files.js";
 import type { ChatToolBudget, ChatToolExecutor, ChatToolOutcome } from "./loop.js";
 import type { ReadFingerprints } from "./read-fingerprints.js";
 import { readConversationFile } from "./read-conversation-file.js";
 import { failedReasonFor, normalizePartArgs, normalizeSectionArgs, runReadFileParts, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
 import { chatToolNames, inScope, listedKinds, misplacedFile, type ChatScope } from "./scope.js";
-import { listedFileMessage, outOfScopeMessage, refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
+import { listedFileMessage, outOfScopeMessage, refusalContent, unfinishedSearchMessage, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE, wordsNotUsedMessage } from "./strings.js";
 import type { AskedParts } from "./unfinished-reads.js";
+import { createUnfinishedSearches, type UnfinishedSearches } from "./unfinished-searches.js";
 import {
   argumentsErrorMessage,
   chatToolSchemas,
+  fieldChars,
   ignoredArguments,
   ignoredChars,
   projectAttachment,
@@ -49,15 +52,18 @@ const CALL: Record<OnePageTool, (args: never, ctx: McpToolCtx, within?: NotesWit
   list_note_references: listNoteReferencesTool,
   read_note_attachment: readNoteAttachment,
 };
-const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, read_note_outline: projectOutline, list_note_references: projectReferences, read_note_attachment: projectAttachment } satisfies Record<OnePageTool, (s: never, args: never, max: number, ignored: readonly string[]) => ProjectedResult>;
+const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, read_note_outline: projectOutline, list_note_references: projectReferences, read_note_attachment: projectAttachment } satisfies Record<OnePageTool, (s: never, args: never, max: number, ignored: readonly string[], searchLimit: number, stopSearching: boolean) => ProjectedResult>;
 
 /**
  * `conversationId` must be a conversation of `ctx.userId`, checked by the caller: reading a file of its references doesn't compare user_id.
  * `scope` null means all notes; required, so a caller can't leave the limit out by accident.
  * `readFingerprints`: filled with the sections read to their end; the results never hold them.
  * `itemIds`: the library files of the conversation's references, limited or not; lower-case.
+ * `searches`: told of every search whose result is sent, and of every one that failed on the server's side; without it, the executor keeps its own.
  */
-export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null; itemIds: ReadonlySet<string>; readFingerprints?: ReadFingerprints }
+export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null; itemIds: ReadonlySet<string>; readFingerprints?: ReadFingerprints; searches?: UnfinishedSearches }
+/** What this question's searches found and left unfinished. */
+interface Searched { files: ReturnType<typeof createFoundFiles>; searches: UnfinishedSearches }
 
 // The web app reads against the same limit, so a question that reads a long file leaves this much of it.
 const READS_LEFT_SHARE = 0.25;
@@ -89,11 +95,13 @@ function heldBack(tool: ChatToolName, args: Args, partIds?: readonly string[]): 
 export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
   const schemas = chatToolSchemas(o.limits, o);
   const names = new Set<string>(chatToolNames(o));
+  const searched: Searched = { files: createFoundFiles(), searches: o.searches ?? createUnfinishedSearches() };
   return {
     has: name => names.has(name),
-    async run(name, args, budget, signal) {
+    async run(name, given, budget, signal) {
       if (!names.has(name)) return refused("unknown_tool", unknownToolMessage(name));
       const tool = name as ChatToolName;
+      const args = tool === "read_note_attachment" ? searched.files.corrected(given, o.itemIds) : withinLimit(tool, given, o.limits);
       const misplaced = o.hasExtractor ? misplacedFile(tool, args, o.itemIds, o.scope) : null;
       if (misplaced !== null) return refused("invalid_arguments", listedFileMessage(misplaced));
       const schema = schemas[tool];
@@ -119,16 +127,25 @@ export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
         if (budget.calls === Infinity && !(await readsLeft(o.ctx, budget, signal))) return { kind: "budget_exhausted", cut: "time" };
         if (tool === "read_note_section") return await readSectionsCall(o, parsed.data as ReadSectionsArgs, budget, ignored, signal, () => (sectionReads += 1));
         if (file.partIds !== undefined) return await readFilePartsCall(o, file.args, file.partIds, budget, ignored, signal, () => (sectionReads += 1));
-        return await onePageCall(o, tool, fillLimit(tool, file.args, o.limits), budget, ignored, signal);
+        return await onePageCall(o, searched, tool, fillLimit(tool, file.args, o.limits), budget, ignored, signal);
       } catch (err) {
         // A stop has to reach the loop as a throw: returned as a refusal, it would count as an ordinary tool result.
         if (signal.aborted) throw err;
         o.ctx.log.warn({ tool, ...errorSummaryFields(err) }, "AI chat tool threw");
         // Sections read before the throw were charged to the person's read limit, so the question counts them too.
-        return { ...refused("internal", INTERNAL_MESSAGE), ...(sectionReads > 1 ? { calls: sectionReads } : {}) };
+        const message = tool === "search_notes" ? searchNotRun(o, searched, parsed.data as Args, INTERNAL_MESSAGE) : INTERNAL_MESSAGE;
+        return { ...refused("internal", message), ...(sectionReads > 1 ? { calls: sectionReads } : {}) };
       }
     },
   };
+}
+
+/** Asking for more than one call gives isn't refused: the call gets the most it can. */
+function withinLimit(tool: ChatToolName, args: unknown, l: ChatToolLimits): unknown {
+  const max = tool === "search_notes" ? l.searchLimit : tool === "list_notes" ? l.listNotesLimit : null;
+  if (max === null || args === null || typeof args !== "object" || Array.isArray(args)) return args;
+  const { limit } = args as Args;
+  return typeof limit === "number" && limit > max ? { ...args, limit: max } : args;
 }
 
 function fillLimit(tool: OnePageTool, data: Args, l: ChatToolLimits): Args {
@@ -141,19 +158,52 @@ const withinOf = (scope: ChatScope | null): NotesWithin | undefined => (scope ==
 
 const listMax = (tool: OnePageTool, chars: number, listChars: number) => (tool === "read_note_attachment" ? chars : Math.min(listChars, chars));
 
-async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal): Promise<ChatToolOutcome> {
+/** Counts a search that the person's search limit, a busy server or an error kept from running as one that finished nothing. Returns what the model is told of it. */
+function searchNotRun(o: ChatExecutorOpts, { files, searches }: Searched, args: Args, message: string): string {
+  const { file_id: fileId, cursor } = args as { file_id?: string; cursor?: string };
+  const query = fitSearchQuery(args.query as string)?.query ?? (args.query as string);
+  const parsed = parseSearchQuery(query);
+  if (!parsed.ok) return message;
+  const source = fileId === undefined ? undefined : (files.sourceOf(fileId) ?? (o.itemIds.has(fileId.toLowerCase()) ? "library" : undefined));
+  const kinds = searchedKinds(parsed.query, withinOf(o.scope));
+  const unfinished = fileId === undefined ? kinds : source !== undefined ? [source] : kinds.filter(kind => kind !== "note");
+  if (unfinished.length === 0) return message;
+  const again = searches.times() > 0;
+  searches.add({ query, fileId, cursor, finished: [], unfinished });
+  return unfinishedSearchMessage(message, again);
+}
+
+async function onePageCall(o: ChatExecutorOpts, searched: Searched, tool: OnePageTool, asked: Args, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal): Promise<ChatToolOutcome> {
   throwIfStopped(signal);
+  const { files, searches } = searched;
   const stepChars = budget.stepChars ?? Infinity;
   const max = Math.min(listMax(tool, budget.chars, o.limits.listChars), stepChars);
+  const fitted = tool === "search_notes" ? fitSearchQuery(asked.query as string) : null;
+  const filled = fitted === null ? asked : { ...asked, query: fitted.query };
+  const notUsed = fitted === null || fitted.dropped.length === 0 ? {} : { wordsNotUsed: wordsNotUsedMessage(fitted.dropped) };
   // Each call goes through the MCP tool function, or readConversationFile for a file of the conversation's references; both authorize as ctx.userId themselves, and nothing is cached between calls.
   const result = tool === "read_note_attachment"
     ? await readFilePart(o, filled)
-    : await CALL[tool](filled as never, o.ctx, withinOf(o.scope), max - ignoredChars(ignored), signal);
+    : await CALL[tool](filled as never, o.ctx, withinOf(o.scope), max - ignoredChars(ignored) - fieldChars(notUsed), signal);
+  const error = result.isError ? (result.structuredContent as unknown as ToolErrorFields) : null;
+  if (tool === "search_notes" && error?.code === "too_many_requests") return refused(error.code, searchNotRun(o, searched, filled, error.message));
   if (result.isError) return refusedFromToolError(o.ctx, filled, result, signal);
-  const structured = result.structuredContent as Args;
-  const projected = PROJECT[tool](structured as never, filled as never, max, ignored);
+  const structured: Args = { ...result.structuredContent, ...notUsed };
+  // Before this search is counted below: only from the second unfinished one on is the model told to stop.
+  const stopSearching = structured.incomplete !== undefined && searches.times() > 0;
+  if (structured.incomplete !== undefined) structured.message = unfinishedSearchMessage(structured.message as string, stopSearching);
+  const projected = PROJECT[tool](structured as never, filled as never, max, ignored, o.limits.searchLimit, stopSearching);
+  const searchDone = (finished: readonly SearchGroupKind[]) =>
+    searches.add({ query: filled.query as string, fileId: filled.file_id as string | undefined, cursor: filled.cursor as string | undefined, finished, unfinished: (structured as unknown as SearchStructured).incomplete ?? [] });
+  // The model never sees what this search did finish, so it settles nothing.
+  if (tool === "search_notes" && projected === "budget_exhausted") searchDone([]);
   if (projected === "budget_exhausted") return max === stepChars && stepChars < budget.chars ? heldBack(tool, filled) : { kind: "budget_exhausted" };
-  if (tool === "search_notes") return { kind: "ok", content: projected.content, ...searchOutcome(filled, structured as unknown as SearchStructured) };
+  if (tool === "search_notes") {
+    const s = structured as unknown as SearchStructured;
+    files.add(s.files);
+    searchDone(filled.file_id === undefined ? SEARCH_GROUP_KINDS.filter(kind => s.totals?.[kind] !== undefined) : s.files.map(f => f.source));
+    return { kind: "ok", content: projected.content, ...searchOutcome(filled, s) };
+  }
   const display = await displayFor(o.ctx, tool, filled, structured, projected.content, signal);
   if (tool === "read_note_attachment") return { kind: "ok", content: projected.content, display, ...fileOutcome(filled, [structured as unknown as AttachmentStructured], (filled.offset as number | undefined) ?? 0) };
   return { kind: "ok", content: projected.content, display, ...(tool === "list_notes" ? {} : { sourceNoteId: filled.note_id as string }) };

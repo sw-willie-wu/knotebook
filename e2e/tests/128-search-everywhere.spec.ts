@@ -97,6 +97,9 @@ async function searchInChat(page: Page, word: string): Promise<Locator> {
   return page.locator(`[id="${await button.getAttribute("aria-controls")}"]`);
 }
 
+const notSearched = (page: Page): Locator =>
+  page.getByRole("region", { name: "Chat", exact: true }).getByText("Not fully searched: references. The answer may be incomplete.", { exact: true });
+
 const psql = (sql: string): string =>
   execFileSync("docker", [...COMPOSE, "exec", "-T", "db", "psql", "-U", "knotebook", "-d", "knotebook", "-At", "-c", sql], { encoding: "utf8" }).trim();
 
@@ -185,7 +188,7 @@ test("128-1 the sidebar, AI chat and MCP find the same notes, attachments and li
   }
 });
 
-test("128-2 when the text of library files can't be searched in time, all three still list the rest and the file found by its name, and say the search is incomplete", async ({ browser }) => {
+test("128-2 when the text of library files can't be searched in time, all three still list the rest and the file found by its name, and say the search is incomplete, chat under its answer too", async ({ browser }) => {
   test.setTimeout(240_000);
   const owner = (await openAs(browser, alice)).page;
   let agent: Agent | undefined;
@@ -213,7 +216,15 @@ test("128-2 when the text of library files can't be searched in time, all three 
       expect(found.files.map((f) => f.id)).toEqual([named]);
 
       await expect(await searchInChat(owner, word)).toHaveText(`Searched “${word}” — 1 note, 0 attachments, at least 1 reference (not fully searched)`);
+      await expect(notSearched(owner)).toBeVisible();
     });
+
+    await owner.reload();
+    await expect(notSearched(owner)).toBeVisible({ timeout: 15_000 });
+    await owner.setViewportSize({ width: 390, height: 844 });
+    await expect(notSearched(owner)).toBeInViewport({ ratio: 1 });
+    expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await owner.setViewportSize({ width: 1280, height: 720 });
 
     await owner.goto("/");
     await searchBox(owner).fill(word);

@@ -1,4 +1,4 @@
-import { FRAME_HOST_PATH } from "@knotebook/shared";
+import { FRAME_HOST_PATH, FRAME_THEME_SOURCE } from "@knotebook/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Db } from "../db/index.js";
@@ -28,7 +28,8 @@ export const FRAME_HOST_BOOTSTRAP = `
   function refuse() {
     parentWindow.postMessage({ type: "frame-unprotected" }, "*");
   }
-  function show(html) {
+  function show(source) {
+    var html = (${FRAME_THEME_SOURCE.metaPattern}.test(source) ? "" : ${JSON.stringify(FRAME_THEME_SOURCE.style)}) + source;
     if (run) {
       document.open();
       document.write("<!doctype html>" + html);
@@ -59,8 +60,9 @@ export const FRAME_HOST_BOOTSTRAP = `
 })();
 `;
 
+// The empty page carries the theme style too: without it a dark theme shows a white box until the source arrives.
 function hostDocument(mode: FrameHostMode): string {
-  return `<!doctype html><html data-mode="${mode}"><head><meta charset="utf-8"><script>${FRAME_HOST_BOOTSTRAP}</script></head><body></body></html>`;
+  return `<!doctype html><html data-mode="${mode}"><head><meta charset="utf-8">${FRAME_THEME_SOURCE.style}<script>${FRAME_HOST_BOOTSTRAP}</script></head><body></body></html>`;
 }
 
 const DOCUMENTS: Readonly<Record<FrameHostMode, string>> = { static: hostDocument("static"), run: hostDocument("run") };

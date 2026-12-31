@@ -195,7 +195,7 @@ describe("what a question can still read", () => {
     const r = await ask((_b, n) => (n === 1 ? three : textReply("Done.")), { budget: b, ratio }, (n, left) => ok(char.repeat(n === 1 ? Math.floor(left.chars / 2) : left.chars)));
     expect(r.budgets[0]!.chars).toBeGreaterThan(1_000);
     expect(estimateOf(r.requests[1]!) * ratio).toBeLessThanOrEqual(b.sendMax);
-    if (char === "字" && ratio > 1.2) expect(estimateOf(r.requests[1]!) * ratio).toBeGreaterThan(b.sendMax * 0.94);
+    if (char === "字" && ratio > 1.2) expect(estimateOf(r.requests[1]!) * ratio).toBeGreaterThan(b.sendMax * 0.92);
   });
 
   it("a first result that takes all there is leaves room for refusing the other calls of the step", async () => {

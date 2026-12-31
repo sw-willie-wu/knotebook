@@ -69,6 +69,16 @@ describe("source guard: sandboxed frames", () => {
     expect(scan("fixture.ts", "ws.onmessage = run;\nsocket\n  .onmessage = run;\n", MESSAGE_PATTERN)).toEqual([]);
   });
 
+  // The e2e tests run in Chromium, which also takes an inherited value; WebKit takes it from the iframe element only.
+  it("the theme's color-scheme is set on the iframe itself, for both themes", () => {
+    const css = readFileSync(`${root}/index.css`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]*kn-sandbox-frame[^{}]*)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2].trim()]);
+    expect(rules).toEqual([
+      ["kn-sandbox-frame > iframe", "color-scheme: light;"],
+      [".dark kn-sandbox-frame > iframe", "color-scheme: dark;"],
+    ]);
+  });
+
   it("reveal postMessage stays false", () => {
     const config = readFileSync(`${root}/present/reveal-config.ts`, "utf8");
     expect(config).toMatch(/^\s*postMessage: false,\r?$/m);

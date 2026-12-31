@@ -398,6 +398,12 @@
       "omitted_one": "{{count}} earlier message wasn't sent to the AI",
       "omitted_other": "{{count}} earlier messages weren't sent to the AI"
     },
+    "searchCut": {
+      "line": "Not fully searched: {{kinds}}. The answer may be incomplete.",
+      "note": "notes",
+      "attachment": "attachments",
+      "library": "references"
+    },
     "readCut": {
       "label": "May not have read everything",
       "room": "The AI had no room left to read more, so some things weren't read. You can ask about those parts separately.",

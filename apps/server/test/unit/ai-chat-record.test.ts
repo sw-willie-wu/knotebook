@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SITE_LIMITS, type ChatToolDisplay } from "@knotebook/shared";
 import { createChatRecorder, RECORD_JSON_MAX, RECORD_ROWS_MAX, RECORD_TEXT_MAX, type StoredReadRecord } from "../../src/ai/chat/record.js";
-import { chatRecordDto, type ChatReadLookup } from "../../src/ai/chat/record-view.js";
+import { chatRecordDto, searchCutOf, type ChatReadLookup } from "../../src/ai/chat/record-view.js";
 
 const NOTE = "22222222-2222-4222-8222-22222222222a";
 const FILE = "33333333-3333-4333-8333-33333333333b";
@@ -42,6 +42,26 @@ describe("what an answer's record keeps", () => {
     r.read(1, SEARCH);
     r.delta(2, "Half a thought");
     expect(r.finish("")!.rows.at(-1)).toEqual({ step: 2, text: "Half a thought" });
+  });
+
+  it("the kinds never fully searched, also when the row of the search was left out", () => {
+    const r = createChatRecorder();
+    for (let i = 0; i < RECORD_ROWS_MAX; i++) r.read(1, OUTLINE);
+    r.read(1, { ...SEARCH, incomplete: ["library"] });
+    const record = r.finish("done", ["library"])!;
+    expect(record.cut).toEqual({ reads: 1 });
+    expect(searchCutOf(record)).toEqual(["library"]);
+    expect(createChatRecorder().finish("done", [])).toBeNull();
+    const none = createChatRecorder();
+    none.read(1, SEARCH);
+    expect(none.finish("done", [])).not.toHaveProperty("searchCut");
+  });
+
+  it("only kinds this version knows are given on", () => {
+    const of = (searchCut: unknown) => searchCutOf({ rows: [], searchCut } as unknown as StoredReadRecord);
+    expect(of(["library", "later", "note"])).toEqual(["note", "library"]);
+    for (const bad of [undefined, [], ["later"], "note", null]) expect(of(bad)).toBeUndefined();
+    expect(searchCutOf(null)).toBeUndefined();
   });
 
   it("ids and numbers, never a title or a file name", () => {

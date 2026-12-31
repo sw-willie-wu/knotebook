@@ -476,6 +476,7 @@ export async function buildCollabTestApp(
     slugUpdateTestHook?: AppDeps["slugUpdateTestHook"];
     noteCreateHooks?: AppDeps["noteCreateHooks"];
     searchIndexHooks?: AppDeps["searchIndexHooks"];
+    searchGroupsTestHooks?: AppDeps["searchGroupsTestHooks"];
     knowledgeIndexHooks?: AppDeps["knowledgeIndexHooks"];
     storageLockTimeoutMs?: number;
     editingTestHooks?: AppDeps["editingTestHooks"];
@@ -575,6 +576,7 @@ export async function buildCollabTestApp(
     slugUpdateTestHook: opts.slugUpdateTestHook,
     noteCreateHooks: opts.noteCreateHooks,
     searchIndexHooks: opts.searchIndexHooks,
+    searchGroupsTestHooks: opts.searchGroupsTestHooks,
     knowledgeIndexHooks: opts.knowledgeIndexHooks,
     ...(opts.reloginReverifyDelayMs === undefined ? {} : { reloginReverifyDelayMs: opts.reloginReverifyDelayMs }),
     ...(opts.storageLockTimeoutMs === undefined ? {} : { storageLockTimeoutMs: opts.storageLockTimeoutMs }),

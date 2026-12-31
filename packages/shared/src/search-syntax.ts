@@ -44,6 +44,8 @@ interface Token {
   field: "intitle" | "filetype" | null;
   /** The operator as typed, colon included. */
   typed: string;
+  /** The whole word as typed, with its sign, operator and quotes. */
+  raw: string;
 }
 
 /** Null stands for an OR between its two neighbours. */
@@ -81,7 +83,7 @@ function tokenize(q: string): Array<Token | null> {
     }
     const whole = q.slice(start, i);
     if (!quoted && (whole === "OR" || whole === WIDE_OR)) out.push(null);
-    else if (text.trim() !== "") out.push({ text, exclude, require, field: op ? (op[1]!.toLowerCase() as "intitle" | "filetype") : null, typed: op?.[0] ?? "" });
+    else if (text.trim() !== "") out.push({ text, exclude, require, field: op ? (op[1]!.toLowerCase() as "intitle" | "filetype") : null, typed: op?.[0] ?? "", raw: whole });
   }
   return out;
 }
@@ -181,6 +183,74 @@ export function parseSearchQuery(q: string, { requireAll = false }: { requireAll
   const words = groups.reduce((n, g) => n + g.length, query.ranking.length + excluded.length);
   if (words > SEARCH_TERMS_MAX || fileTypes.length + excludedFileTypes.length > SEARCH_FILE_TYPES_MAX) return { ok: false, reason: "too_many" };
   return { ok: true, query };
+}
+
+interface FittedClause { tokens: Token[]; kept: Set<Token>; kind: "narrows" | "must" | "plain" }
+
+function clausesOf(tokens: ReadonlyArray<Token | null>): FittedClause[] {
+  const clauses: FittedClause[] = [];
+  let open: FittedClause | null = null;
+  let joining = false;
+  for (const t of tokens) {
+    if (t === null) {
+      joining = open !== null;
+      continue;
+    }
+    if (t.exclude || (t.field === "filetype" && t.text.trim().replace(/^\.+/, "") !== "")) {
+      clauses.push({ tokens: [t], kept: new Set(), kind: "narrows" });
+      open = null;
+    } else {
+      if (!joining || open === null) clauses.push((open = { tokens: [], kept: new Set(), kind: "plain" }));
+      open.tokens.push(t);
+      if (t.require || t.field === "intitle") open.kind = "must";
+    }
+    joining = false;
+  }
+  return clauses;
+}
+
+/** A word that got its meaning from where it stood, such as the `-b` of `a|-b`, is quoted, so that it means the same after a space. */
+function standalone(t: Token): string {
+  const [again, more] = tokenize(t.raw);
+  const same = more === undefined && again != null && again.text === t.text && again.exclude === t.exclude && again.require === t.require && again.field === t.field;
+  return same ? t.raw : `"${t.text}"`;
+}
+
+/**
+ * For a caller that would rather search for fewer words than be refused with `too_many`: the query with only as many words as one search
+ * takes, and those left out, as typed. Words with a `-` and file types are never left out. The rest are kept in the order typed, those that must be
+ * there first; words joined by OR that must be there stay together, unless even the first of them don't all fit. Null when it can't be made to fit.
+ */
+export function fitSearchQuery(q: string): { query: string; dropped: string[] } | null {
+  const fits = (query: string): boolean => {
+    const parsed = parseSearchQuery(query);
+    return parsed.ok || parsed.reason !== "too_many";
+  };
+  if (fits(q)) return { query: q, dropped: [] };
+  const clauses = clausesOf(tokenize(q));
+  const built = (): string => clauses.flatMap(c => (c.kept.size === 0 ? [] : [c.tokens.filter(t => c.kept.has(t)).map(standalone).join(" OR ")])).join(" ");
+  const keep = (c: FittedClause, tokens: readonly Token[]): boolean => {
+    const before = c.kept;
+    c.kept = new Set([...before, ...tokens]);
+    if (fits(built())) return true;
+    c.kept = before;
+    return false;
+  };
+  const of = (kind: FittedClause["kind"]) => clauses.filter(c => c.kind === kind);
+  for (const c of of("narrows")) if (!keep(c, c.tokens)) return null;
+  let kept = false;
+  for (const c of of("must")) {
+    if (keep(c, c.tokens)) kept = true;
+    else if (!kept) {
+      // The ones that make the words required, or look only at titles, go first: without them the rest would mean something else.
+      const marks = [c.tokens.find(t => t.require), c.tokens.find(t => t.field === "intitle")].filter(t => t !== undefined);
+      for (const t of [...marks, ...c.tokens]) kept = keep(c, [t]) || kept;
+    }
+  }
+  // Without a sign, OR changes nothing: one of the words is enough anyway.
+  for (const c of of("plain")) for (const t of c.tokens) keep(c, [t]);
+  const query = built();
+  return parseSearchQuery(query).ok ? { query, dropped: clauses.flatMap(c => c.tokens.filter(t => !c.kept.has(t)).map(t => t.raw)) } : null;
 }
 
 /** For highlighting and the jump into a note. */

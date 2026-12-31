@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatBudget } from "../../src/ai/chat/budget.js";
 import { runChatLoop, type ChatEndingTool, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
-import { closingAfterCut, CLOSING_MESSAGE } from "../../src/ai/chat/strings.js";
+import { closingAfterCut, closingAfterUnfinished, CLOSING_MESSAGE } from "../../src/ai/chat/strings.js";
 import { loopInput, type LoopInput, type LoopLimits } from "./chat-loop-input.js";
 import { c, callReply, emptyReply, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
 
@@ -49,6 +49,8 @@ const PATHS: Path[] = [
   ["the steps", { limits: { ...LIMITS, maxSteps: 3 } }, () => ok, CLOSING_MESSAGE],
   ["the reads", { limits: { ...LIMITS, maxToolCalls: 1 } }, () => ok, closingAfterCut(CLOSING_MESSAGE, "calls")],
   ["the room", {}, () => ({ kind: "budget_exhausted" }), closingAfterCut(CLOSING_MESSAGE, "room")],
+  ["the steps, with an unfinished search,", { limits: { ...LIMITS, maxSteps: 3 }, unfinishedSearches: () => ["library"] }, () => ok, closingAfterUnfinished(CLOSING_MESSAGE, ["library"])],
+  ["the reads, with an unfinished search,", { limits: { ...LIMITS, maxToolCalls: 1 }, unfinishedSearches: () => ["note"] }, () => ok, closingAfterUnfinished(closingAfterCut(CLOSING_MESSAGE, "calls"), ["note"])],
   ["the time", {}, () => ((skew += 50_000), ok), closingAfterCut(CLOSING_MESSAGE, "time")],
 ];
 

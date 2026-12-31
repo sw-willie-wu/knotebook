@@ -323,10 +323,10 @@ describe("frame heights across a rewrite", () => {
     expect(await frameHeights(doc)).toEqual([["<p>two</p>", 111], ["<p>one</p>", 500], ["<p>two</p>", 700]]);
   });
 
-  it("replace_section gives a changed frame the default height", async () => {
+  it("replace_section keeps the height of a changed frame", async () => {
     const state = await stateWith(sectionBase);
     const doc = await edit(state, "replace_section", [{ type: "heading", content: "S" }, frame("<p>one</p>"), frame("<p>two!</p>")]);
-    expect(await frameHeights(doc)).toEqual([["<p>two</p>", 111], ["<p>one</p>", 500], ["<p>two!</p>", 320]]);
+    expect(await frameHeights(doc)).toEqual([["<p>two</p>", 111], ["<p>one</p>", 500], ["<p>two!</p>", 700]]);
   });
 
   it("replace_all keeps heights of unchanged frames in order", async () => {

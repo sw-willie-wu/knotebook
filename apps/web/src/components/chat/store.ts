@@ -11,6 +11,7 @@ import type {
   ChatRecordStepDto,
   ChatStatusDto,
   ChatWriteMode,
+  SearchGroupKind,
 } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
@@ -75,6 +76,8 @@ export interface ChatRun {
   note?: ChatNoteDto;
   /** From the `end` event: the changes to notes this answer made or suggested. */
   edits?: ChatNoteEditsDto[];
+  /** From the `end` event: what the searches for this answer never got through. */
+  searchCut?: SearchGroupKind[];
   /** It ended while its conversation was on screen. */
   endedOnScreen?: true;
 }
@@ -516,10 +519,10 @@ export function createChatStore(o: {
   }
 
   /**
-   * A question stopped before its first event may still be taken by the server, which then stores a stopped answer after the
-   * content was reread. The question is the first one not in the copy shown at the stop.
+   * A question stopped before its first event may still be taken by the server, which then stores it and a stopped answer after the
+   * content was reread at the stop. The question is the first one not in the copy shown at the stop.
    */
-  function markWithdrawnRead(conversationId: string, shownIds: ReadonlySet<string>): void {
+  function showWithdrawnAnswer(conversationId: string, shownIds: ReadonlySet<string>): void {
     const controller = new AbortController();
     withdrawn.get(conversationId)?.abort();
     withdrawn.set(conversationId, controller);
@@ -530,7 +533,10 @@ export function createChatStore(o: {
     };
     void rereadUntil(conversationId, STOP_REFETCH_ATTEMPTS, find, controller).then((result) => {
       if (withdrawn.get(conversationId) === controller) withdrawn.delete(conversationId);
-      if (result !== null) markRead(conversationId, result.found.id);
+      if (result === null) return;
+      // Not written into the cache from here: the reread at the stop may still be on its way and would put the older content back.
+      invalidate(conversationKey(conversationId));
+      markRead(conversationId, result.found.id);
     });
   }
 
@@ -553,7 +559,7 @@ export function createChatStore(o: {
     });
     const shown = queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(userId, conversationId));
     invalidate(chatKeys.conversation(userId, conversationId));
-    if (shown !== undefined && isOnScreen(conversationId)) markWithdrawnRead(conversationId, new Set(shown.messages.map((m) => m.id)));
+    if (shown !== undefined && isOnScreen(conversationId)) showWithdrawnAnswer(conversationId, new Set(shown.messages.map((m) => m.id)));
   }
 
   function clearDraft(conversationId: string): void {
@@ -581,11 +587,11 @@ export function createChatStore(o: {
         return;
       }
       case "end": {
-        const { status, code, messageId, note, edits, usage } = event.data;
+        const { status, code, messageId, note, edits, usage, searchCut } = event.data;
         const end: ChatRunEnd = code === undefined ? { status, messageId } : { status, code, messageId };
         const { conversationId } = ref.run;
         ref.endedOnScreen = isOnScreen(conversationId);
-        update(ref, { end, phase: "done", note, edits, ...(ref.endedOnScreen ? { endedOnScreen: true } : {}) });
+        update(ref, { end, phase: "done", note, edits, searchCut, ...(ref.endedOnScreen ? { endedOnScreen: true } : {}) });
         invalidate(chatKeys.conversations(userId));
         if (note?.state === "created") invalidate(["notes"]);
         if (edits !== undefined) rereadSuggestions();

@@ -70,6 +70,8 @@ export const editNoteInput = {
       "Writes take 2 to 4 columns. Rewriting a section that holds columns means sending the whole <div> block back. " +
       `Sizes are HTML too: an image shown at a set width reads as <figure><img … width="W">…</figure>, or in a table cell as <img … width="W"> with no <figure>, and a table with set column widths ` +
       "reads as an HTML table with colwidth on its first row's cells. Widths are whole pixels from 32 to 4000; write them back the same way to keep them. " +
+      "A ```frame fence is an HTML block: put HTML, CSS and SVG in it. It can't load anything from other addresses, and its scripts run only when a reader presses Run, where the site allows it. " +
+      "To set its height, start it with <!-- height: 500 --> (80 to 2000 px). Set color and background together, because readers can use a dark theme. " +
       // `\<` is a literal `<` (a patch to the BlockNote parser); in code and HTML blocks a backslash is not an escape.
       "HTML in the markdown is read as HTML; to keep a `<` that would start a tag or comment as text, write `\\<` " +
       "(as read_note_section returns it), except inside code or a block written as HTML. " +

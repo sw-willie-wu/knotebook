@@ -1,11 +1,11 @@
-import { SITE_LIMITS, type ChatActivityState, type ChatEndCode, type ChatFailedReason, type ChatMessageStatus, type ChatReadCut, type ChatToolDisplay } from "@knotebook/shared";
+import { SITE_LIMITS, type ChatActivityState, type ChatEndCode, type ChatFailedReason, type ChatMessageStatus, type ChatReadCut, type ChatToolDisplay, type SearchGroupKind } from "@knotebook/shared";
 import type { PlannedNoteEdits } from "../edits/types.js";
 import { buildChatRequestBody, streamChatStep, UpstreamError, UpstreamResponseTooLargeError, type ChatStepCall, type ChatStepResult, type ChatToolDef, type ChatWireMessage } from "../upstream.js";
 import type { ChatBudget } from "./budget.js";
 import type { FileRead } from "./file-reads.js";
 import { createChatMeter, type ChatMeter, type LoopMessages } from "./meter.js";
 import type { StoredUsage } from "./stored-usage.js";
-import { BUDGET_EXHAUSTED_MESSAGE, closingAfterCut, CLOSING_MESSAGE, HELD_BACK_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
+import { BUDGET_EXHAUSTED_MESSAGE, closingAfterCut, closingAfterUnfinished, CLOSING_MESSAGE, HELD_BACK_MESSAGE, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "./strings.js";
 import { createUnfinishedReads, type AskedParts } from "./unfinished-reads.js";
 
 export interface ChatLoopLimits {
@@ -73,6 +73,8 @@ export interface ChatLoopInput {
   closingMessage?: string;
   /** Sent instead of `closingMessage` when the model went on reading although only `endingTools` could be called; not longer than it. */
   answerOnlyMessage?: string;
+  /** The kinds this question's searches have left not fully searched so far. */
+  unfinishedSearches?(): readonly SearchGroupKind[];
   chargeStep(): boolean;
   emit(e: ChatLoopEvent): void;
 }
@@ -263,7 +265,7 @@ export async function runChatLoop(input: ChatLoopInput): Promise<ChatLoopResult>
       }
       const closing = closingAfter !== null || lastStep;
       const askFor = answerOnly ? (input.answerOnlyMessage ?? CLOSING_MESSAGE) : closingText;
-      const closingWith = readCut === undefined || offered.size === 0 ? askFor : closingAfterCut(askFor, readCut);
+      const closingWith = closingAfterUnfinished(readCut === undefined || offered.size === 0 ? askFor : closingAfterCut(askFor, readCut), input.unfinishedSearches?.() ?? []);
       const afterEmpty = closingAfter === "empty";
       stepText = "";
       stepSawCall = false;

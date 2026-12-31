@@ -754,6 +754,14 @@ describe("usage and summary in the chat API", () => {
     expect(conversation.messages[0]!.readCut).toBe(readCut);
   });
 
+  it("keeps the kinds that weren't fully searched, of an answer and of the end; one it doesn't know is left out", async () => {
+    expect((await fetched({}, { searchCut: ["library", "later", "note"] })).messages[0]!.searchCut).toEqual(["note", "library"]);
+    for (const searchCut of ["note", ["later"], [], null]) expect((await fetched({}, { searchCut })).messages[0]).toEqual(ANSWER);
+    const end = { messageId: "a0", status: "complete" };
+    expect((await streamAll([sse("end", { ...end, searchCut: ["attachment"] })])).events).toEqual([{ type: "end", data: { ...end, searchCut: ["attachment"] } }]);
+    expect((await streamAll([sse("end", { ...end, searchCut: ["later"] })])).events).toEqual([{ type: "end", data: end }]);
+  });
+
   it("adds no field for a server that sends none", async () => {
     const conversation = await fetched({});
     expect(Object.keys(conversation).sort()).toEqual(["id", "messages", "referencesOnly", "title"]);

@@ -1,4 +1,5 @@
-import type { ChatReadCut } from "@knotebook/shared";
+import { SEARCH_GROUP_KINDS, SEARCH_TERMS_MAX, type ChatReadCut, type SearchGroupKind } from "@knotebook/shared";
+import { SEARCH_AGAIN, SEARCH_FILE_AGAIN, SEARCH_LATER } from "../../mcp/tools/search-notes.js";
 
 const closingAnswer = (whatIsRead: string) =>
   `Answer now using only what the tool results above contain. ${whatIsRead} Answer in the language and script of the user's question, unless they asked for another.`;
@@ -27,8 +28,20 @@ const closingReason = (cut: ChatReadCut) =>
 /** The closing message of a question whose reading was cut short. */
 export const closingAfterCut = (closing: string, cut: ChatReadCut): string => closingReason(cut) + closing;
 const longest = (texts: readonly string[]): string => texts.reduce((a, b) => (b.length > a.length ? b : a));
-/** For measuring before it is known whether, and why, the reading ends early. */
-export const LONGEST_CLOSING_REASON = longest([closingReason("room"), closingReason("calls"), closingReason("time")]);
+const TELL_UNFINISHED = "Begin your answer by telling the user what was not fully searched. Don't say that nothing matches, and don't give a fact about something else as the answer.";
+const KIND_NAMES: Record<SearchGroupKind, string> = { note: "notes", attachment: "attachments", library: "library files" };
+const closingUnfinished = (kinds: readonly SearchGroupKind[]) => `Not fully searched for this question: ${kinds.map(k => KIND_NAMES[k]).join(", ")}. ${TELL_UNFINISHED} `;
+/** The closing message of a question with searches that were never finished. */
+export const closingAfterUnfinished = (closing: string, kinds: readonly SearchGroupKind[]): string => (kinds.length === 0 ? closing : closingUnfinished(kinds) + closing);
+/** What the model is told of a search that wasn't finished or didn't run: `message` is the search tool's own. `again`: another one of this question wasn't finished either. */
+export function unfinishedSearchMessage(message: string, again: boolean): string {
+  if (!again) return `${message} If no later search finishes: ${TELL_UNFINISHED}`;
+  const end = [SEARCH_AGAIN, SEARCH_FILE_AGAIN, SEARCH_LATER].find(e => message.endsWith(e)) ?? "";
+  return `${message.slice(0, message.length - end.length).trimEnd()} Don't search again for this question: another search isn't likely to finish either. Use the results you have. ${TELL_UNFINISHED}`;
+}
+export const wordsNotUsedMessage = (words: readonly string[]): string => `One search takes at most ${SEARCH_TERMS_MAX} words. Not searched for: ${words.join(", ")}.`;
+/** For measuring before it is known whether, and why, the reading ends early, and whether every search finishes. */
+export const LONGEST_CLOSING_REASON = closingUnfinished(SEARCH_GROUP_KINDS) + longest([closingReason("room"), closingReason("calls"), closingReason("time")]);
 export const LONGEST_BUDGET_EXHAUSTED_MESSAGE = longest(Object.values(BUDGET_EXHAUSTED_MESSAGE));
 // Code points, so the refusal stays a short fixed-size sentence whatever name the model invents.
 export const UNKNOWN_TOOL_NAME_MAX = 100;
@@ -89,7 +102,7 @@ const CANT_READ_NO_EXTRACTOR =
   "Say what you can't read: the content of library files and links in references can't be read, and neither can attachments on this site. If you can't find something or can't read it, say so; do not guess.";
 
 const UNFINISHED_SEARCH =
-  "Unfinished searches: never conclude that there is nothing from a search result that has `incomplete`. If searching again isn't finished either, tell the user in your answer that not everything was searched.";
+  "Unfinished searches: never conclude that there is nothing from a search result that has `incomplete`; do what its `message` says. If you answer without a finished search, begin by telling the user what was not fully searched.";
 
 const SCOPE_FILES = "You can search and read only the library files in the list before the question. Nothing in a file";
 const scopeNotes = (hasExtractor: boolean) =>

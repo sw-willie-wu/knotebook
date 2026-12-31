@@ -1699,6 +1699,18 @@ describe("marking read", () => {
       expect(reads).toEqual([{ conversationId: CID, messageId: AMID }]);
     });
 
+    it("on screen, the content is reread again once that answer is there, since the reread at the stop can have come too early", async () => {
+      const t = stopEarly({ onScreen: true });
+      const rereads = () => t.invalidatedKeys().filter((key) => JSON.stringify(key) === JSON.stringify(chatKeys.conversation("u1", CID))).length;
+      await flush();
+      expect(rereads()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      await flush();
+      expect(rereads()).toBe(2);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(rereads()).toBe(2);
+    });
+
     it("off screen, nothing is sent", async () => {
       const t = stopEarly({ onScreen: false });
       await vi.advanceTimersByTimeAsync(10_000);

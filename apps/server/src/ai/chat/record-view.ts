@@ -1,6 +1,6 @@
 import { and, sql } from "drizzle-orm";
 import { unionAll, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { uploadServedName, type ChatRecordDto, type ChatRecordStepDto, type ChatToolDisplay } from "@knotebook/shared";
+import { SEARCH_GROUP_KINDS, uploadServedName, type ChatRecordDto, type ChatRecordStepDto, type ChatToolDisplay, type SearchGroupKind } from "@knotebook/shared";
 import type { Db } from "../../db/index.js";
 import { noteReferences, notes, spaceItems, uploads } from "../../db/schema.js";
 import { truncateText } from "../../mcp/limits.js";
@@ -136,6 +136,13 @@ export function readFileNames(record: StoredReadRecord, lookup: ChatReadLookup):
     const name = row.kind === "attachment" ? row.uploadId !== null && lookup.uploadName(row.uploadId) : row.itemId !== null && lookup.itemName(row.itemId, row.noteId);
     return name ? [name] : [];
   });
+}
+
+/** Undefined when everything was. */
+export function searchCutOf(record: StoredReadRecord | null): SearchGroupKind[] | undefined {
+  const stored: unknown = record?.searchCut;
+  const kinds = Array.isArray(stored) ? SEARCH_GROUP_KINDS.filter(kind => stored.includes(kind)) : [];
+  return kinds.length > 0 ? kinds : undefined;
 }
 
 export function chatRecordDto(record: StoredReadRecord, lookup: ChatReadLookup): ChatRecordDto {

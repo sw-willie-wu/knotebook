@@ -36,12 +36,16 @@ export function searchNotesDescription(canRead: boolean, hasExtractor: boolean):
   ).trimEnd();
 }
 
-export const SEARCH_RATE_LIMITED_MESSAGE = "Too many searches right now. Wait a moment before searching again.";
 const CURSOR_NEEDS_FILE_MESSAGE = "`cursor` only continues a search of one file: give the same `file_id` too.";
 const CURSOR_INVALID_MESSAGE = "The cursor belongs to another search. Leave out `cursor` to start again from the file's first match.";
 const FILE_NEEDS_WORD_MESSAGE = "With `file_id`, `query` needs a word to look for in the file's text; `intitle:`, `filetype:` and `-word` alone don't give one.";
 const FILE_NOT_FOUND_MESSAGE = "No file with that id. It may not exist, or it may not be one you can see. Take `file_id` from `files` in a search_notes result.";
-const FILE_UNFINISHED_MESSAGE = "This file was not fully searched. Don't conclude that nothing was found: send the same call again, or search it for longer or more specific words.";
+/** The ends of the messages about a search that wasn't finished or didn't run; AI chat puts something else there once searching again is no use. */
+export const SEARCH_AGAIN = "Don't conclude that nothing was found: search again, with longer or more specific words if you can.";
+export const SEARCH_FILE_AGAIN = "Don't conclude that nothing was found: send the same call again, or search it for longer or more specific words.";
+export const SEARCH_LATER = "Wait a moment before searching again.";
+export const SEARCH_RATE_LIMITED_MESSAGE = `Too many searches right now. ${SEARCH_LATER}`;
+const FILE_UNFINISHED_MESSAGE = `This file was not fully searched. ${SEARCH_FILE_AGAIN}`;
 
 const queryInput = z
   .string()
@@ -188,7 +192,7 @@ export function unfinishedMessage(unfinished: ReadonlyArray<{ kind: SearchGroupK
   return (
     `Not fully searched: ${what}. ` +
     (byName.length > 0 ? `The ${byName.join(" and ")} listed match by file name only. ${excludesWords ? "Excluded words were looked for in their names only. " : ""}` : "") +
-    "There may be more matches than are listed. Don't conclude that nothing was found: search again, with longer or more specific words if you can."
+    `There may be more matches than are listed. ${SEARCH_AGAIN}`
   );
 }
 
@@ -202,6 +206,10 @@ export interface SearchNotesArgs {
 
 /** Whether anything of this kind is within the limits; a kind with nothing is not searched. */
 const isWithin = (kind: SearchGroupKind, within: NotesWithin | undefined): boolean => within === undefined || (kind === "library" ? within.itemIds : within.noteIds).length > 0;
+
+/** The kinds a search of everything looks at. A note has no file type. */
+export const searchedKinds = (query: SearchQuery, within: NotesWithin | undefined): SearchGroupKind[] =>
+  SEARCH_GROUP_KINDS.filter(k => (k !== "note" || query.fileTypes.length === 0) && isWithin(k, within));
 
 /**
  * `within`, `maxChars` and `signal` are only for AI chat; registration never passes them. `maxChars` is the length of the structured
@@ -229,8 +237,7 @@ async function searchEverything(ctx: McpToolCtx, query: SearchQuery, limit: numb
   if (!ctx.limiters.search.consume(ctx.userId)) return toolError("too_many_requests", SEARCH_RATE_LIMITED_MESSAGE);
   const { gate, tuning, hooks } = ctx.search;
   const fileText = ctx.attachmentText !== null;
-  // A note has no file type.
-  const kinds = SEARCH_GROUP_KINDS.filter(k => (k !== "note" || query.fileTypes.length === 0) && isWithin(k, within));
+  const kinds = searchedKinds(query, within);
   const found = new Map<SearchGroupKind, FoundGroup | null>();
   await searchGroups(ctx.db, {
     scope: { userId: ctx.userId, tagIds: [], within }, query, kinds, limit, fileText, cursor: null, tuning, gate, signal, hooks,
