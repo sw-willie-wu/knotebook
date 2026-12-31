@@ -697,10 +697,6 @@ export async function versionLabelOf(
   return `${v.name ?? derivedVersionName(v.id)} (${v.id.slice(0, 7).toLowerCase()})`;
 }
 
-/**
- * Escapes regex special characters when putting a string into a RegExp (version labels contain parentheses).
- * web has the same `reEscape` (`apps/web/src/test/version-fixtures.ts`); keep both in sync (e2e can't depend on the web package).
- */
 /** Null when the reply isn't a 200: the search limiter is shared with the page under test, so a poll can meet a 429. */
 export async function searchGroups(page: Page, q: string): Promise<Record<SearchGroupKind, SearchGroupDto> | null> {
   const res = await page.request.get(`/api/search/groups?q=${encodeURIComponent(q)}`);
@@ -740,6 +736,10 @@ export async function waitForNoteFound(page: Page, q: string, noteId: string): P
   return place;
 }
 
+/**
+ * Escapes regex special characters when putting a string into a RegExp (version labels contain parentheses).
+ * web has the same `reEscape` (`apps/web/src/test/version-fixtures.ts`); keep both in sync (e2e can't depend on the web package).
+ */
 export function reEscape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
