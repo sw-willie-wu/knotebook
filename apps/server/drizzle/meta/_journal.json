@@ -540,6 +540,13 @@
       "when": 1798544365660,
       "tag": "0076_chat-context-usage",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798616622577,
+      "tag": "0077_note-header-buttons",
+      "breakpoints": true
     }
   ]
 }

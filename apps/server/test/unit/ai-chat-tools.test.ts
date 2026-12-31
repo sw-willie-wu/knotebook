@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SITE_LIMITS, parseSiteNoteHref } from "@knotebook/shared";
 import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
-import { buildChatStrings, closingMessage, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
+import { buildChatStrings, closingMessage, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READ_CUT_REASON, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
 import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
-import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
+import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, FEWER_PLACES, fitWholeItems, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, READ_PARTS_ROOMY, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
 import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
 import { recordedStrings, startReplay, writeRecorded, startFakeUpstream, type RecordedToolResult } from "./chat-upstream-fake.js";
 import type { SectionEntry } from "../../src/ai/chat/tools.js";
@@ -27,30 +27,33 @@ describe("CHAT_TOOLS allow-list", () => {
   it.each([true, false])("every model-facing string names only allowed tools (extractor %s)", hasExtractor => {
     const all = [
       buildChatStrings({ hasExtractor, scope: "all", listed: NOTES }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor, scope: null })),
-      sectionNote("n"), NOT_SENT_SPLIT, NOT_SENT_BUDGET, TRUNCATED_BUDGET, SEARCH_MORE(1),
+      sectionNote("n"), NOT_SENT_SPLIT, ...Object.values(NOT_SENT_BUDGET), ...Object.values(TRUNCATED_BUDGET), SEARCH_MORE(1), FEWER_PLACES,
       SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
       ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
     ].join("\n");
     for (const name of OTHER_MCP_TOOLS) expect(all, name).not.toContain(name);
     const mentioned = all.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
-    const PARAMETER_NAMES = new Set(["note_id", "section_id", "section_ids", "section_offset", "upload_id"]);
+    const PARAMETER_NAMES = new Set(["note_id", "section_id", "section_ids", "section_offset", "upload_id", "space_item_id"]);
     for (const m of new Set(mentioned)) if (!PARAMETER_NAMES.has(m) && (m.includes("note") || m.startsWith("read_") || m.startsWith("list_"))) expect(CHAT_TOOL_NAMES as readonly string[], m).toContain(m);
   });
 });
 
 const NOTES = { notes: true, files: false };
+const EXTRACTOR = { hasExtractor: true };
 
 // Changed after the recording, so compared with these copies; every other model-facing string must still match the recording.
 const RECORDED_CANT_READ = "Say what you can't read: the content of library files and links in references can't be read. If you can't find something or can't read it, say so; do not guess.";
 const CANT_READ = "Say what you can't read: the content of links in references can't be read, and a file can be read only once the site has extracted its text. A call refused because of its ids or arguments says nothing about the file: correct them and call again. Say that a file can't be read only when a tool answers that its text has not been or could not be extracted, or that its type isn't supported. If you can't find something or can't read it, say so; do not guess.";
 const RECORDED_LANGUAGE = "Answer in the user's language.";
 const LANGUAGE = "Answer in the same language and script as the user's question unless they ask for another (a Traditional Chinese question gets a Traditional Chinese answer, not Simplified).";
-const FILE_READING = "Long files: once you have read a file's first part and know that more follow, read the next ones several at a time, passing their ids together in section_ids of read_note_attachment, not one part per call. When the user asks about a whole file, or wants it summed up or made into a note, keep reading from the first part to the last while the reading budget lasts; don't stop early. If you didn't read all of it, say how many of its parts you read and how many there are.";
+const UNFINISHED_SEARCH = "Unfinished searches: never conclude that there is nothing from a search result that has `incomplete`. If searching again isn't finished either, tell the user in your answer that not everything was searched.";
+const FILE_READING = "Long files: to find something in a file, search it with search_notes and read the parts that match. Once you have read a file's first part and know that more follow, read the next ones several at a time, passing their ids together in section_ids of read_note_attachment, not one part per call. When the user asks about a whole file, or wants it summed up or made into a note, keep reading from the first part to the last while the reading budget lasts; don't stop early. If you didn't read all of it, say how many of its parts you read and how many there are, give the reason if a result above states one, and suggest asking again about the parts that are left.";
 const CITE_FILE = "Cite a file in plain text, never as a link: its name and the page, slide, sheet or section, in the language of your answer, for example (report.pdf, page 3).";
+const withReason = (recorded: string) => recorded.replaceAll("The reading budget for this question is used up", READ_CUT_REASON.calls);
 // The recorded lines and notes gave the address of a `_top` section without link text, which a model then copied for files as well.
 const RECORDED_TOP = "for the `_top` section write /notes/<note id>. Do not";
 const TOP = "for the `_top` section write [<note title>](/notes/<note id>). Never write such an address without link text. Do not";
-const withLinkText = (recorded: string) => recorded.replace(/or (\/notes\/[^ ]+) for (_top|`_top`)\./, "or [<note title>]($1) for $2.").replace("or /notes/<note id> for `_top`.", "or [<note title>](/notes/<note id>) for `_top`.");
+const withLinkText = (recorded: string) => withReason(recorded).replace(/or (\/notes\/[^ ]+) for (_top|`_top`)\./, "or [<note title>]($1) for $2.").replace("or /notes/<note id> for `_top`.", "or [<note title>](/notes/<note id>) for `_top`.");
 const UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 const LIST_NOTE_REFERENCES = {
   name: "list_note_references",
@@ -78,18 +81,35 @@ const LIST_NOTES = {
   },
 };
 const RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION = "List the references a note cites: other notes (read them with read_note_outline), library files (only the name is known; their content can't be read here) and links (address and title only; never fetched). Pass `nextOffset` back as `offset` for more.";
-// All three ids are optional, so the converter writes no `required` list at all.
-const READ_NOTE_ATTACHMENT = {
-  name: "read_note_attachment",
-  description: "Read the text the site extracted from a file, by part (page, slide, sheet or section), up to 4000 characters of each. For a file attached in a note's body (the /api/uploads/<id> in a file block, or `attachment.uploadId` of a search_notes match), pass `note_id` and `upload_id`. For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`. For a library file in the reference list before the question, pass only `space_item_id`. Omit section_id to start at the first part; `parts` in the result is how many there are. Then pass up to 10 ids together in `section_ids` rather than one at a time; parts that were not sent are listed in `notSent`, and `more` says why; when none are, go on from `nextSectionId`. While a part's `truncated` is true, pass only that id with `nextOffset` as `offset` to read on. Cite a file in plain text, never as a link: its name and the page, slide, sheet or section, in the language of your answer, for example (report.pdf, page 3).",
+const SYNTAX = "Literal, ignoring case; put spaces between CJK words. One of the words is enough (a single character beside longer ones isn't; if all are single characters, all must be there), and what has more of them comes first. `+word` must be there, `-word` must not; `\"a phrase\"` is one word; `+a OR b` needs either; `intitle:word` looks only at titles and file names; `filetype:pdf` finds only such files. Returns up to 10 of each kind.";
+const NO_NEXT_PAGE = "There is no next page: if `totals` is more than was sent, search again with more specific words.";
+const SEARCH_NOTES = {
+  name: "search_notes",
+  description: `Search the notes and files the user can read: notes by title and text, attachments and library files by name and extracted text. ${SYNTAX} Each has its first 3 places (\`sectionId\`, \`label\` with the heading or page, an excerpt); for all of a file's, pass its \`id\` as \`file_id\`. ${NO_NEXT_PAGE}`,
   parameters: {
     type: "object",
     properties: {
-      note_id: { type: "string", pattern: UUID_PATTERN, description: "The id of the note the file is attached to or referenced from. Leave it out for a file in the reference list before the question." },
+      query: { type: "string", minLength: 1, maxLength: 200, description: "The words to look for, separated by spaces." },
+      limit: { type: "integer", minimum: 1, maximum: 10, description: "How many of each kind, or places with `file_id`, to return, 1 to 10. Defaults to 10." },
+      file_id: { type: "string", format: "uuid", description: "List only this file's places: its `id` from `files`." },
+      cursor: { type: "string", description: "Only with `file_id`: `nextCursor` from the previous call, for more places." },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+};
+// All three ids are optional, so the converter writes no `required` list at all.
+const READ_NOTE_ATTACHMENT = {
+  name: "read_note_attachment",
+  description: "Read the text the site extracted from a file, by part (page, slide, sheet or section), up to 4000 characters of each. For a file found by search_notes, pass its `id` as `upload_id` (an `attachment`) or `space_item_id` (a `library` file), and its `noteId`, if it has one, as `note_id`. For a file block in a note (/api/uploads/<id>), pass `note_id` and `upload_id`. For a library file in list_note_references, pass `note_id` and its `itemId` as `space_item_id`. For a library file in the reference list before the question, pass only `space_item_id`. Omit section_id to start at the first part; `parts` in the result is how many there are. Then read up to 10 parts together with `section_ids`, as ids or as a range such as `p2-11`, rather than one at a time; parts that were not sent are listed in `notSent`, and `more` says why; when none are, go on from `nextSectionId`. While a part's `truncated` is true, pass only that id with `nextOffset` as `offset` to read on. Cite a file in plain text, never as a link: its name and the page, slide, sheet or section, in the language of your answer, for example (report.pdf, page 3).",
+  parameters: {
+    type: "object",
+    properties: {
+      note_id: { type: "string", pattern: UUID_PATTERN, description: "The note the file is attached to or referenced from. Leave it out for a file in the reference list before the question, or found without a `noteId`." },
       upload_id: { type: "string", pattern: "^(?:\\/api\\/uploads\\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", description: "The file's upload id; `/api/uploads/<id>` is accepted too." },
-      space_item_id: { type: "string", pattern: UUID_PATTERN, description: "A library file's `itemId`. Give this or `upload_id`, not both." },
-      section_id: { type: "string", pattern: "^(p|s|sh|sec)([1-9][0-9]{0,5})$", description: "The part's id, such as `p1`; for a search_notes match in a file, its `sectionId` unless it is `_refs`. Omit it to start at the first part." },
-      section_ids: { type: "array", items: { type: "string", pattern: "^(p|s|sh|sec)([1-9][0-9]{0,5})$" }, minItems: 1, maxItems: 200, description: "Instead of `section_id`: 1 to 10 part ids of this file, such as `p1`, `p2`, `p3`, to read in one call." },
+      space_item_id: { type: "string", pattern: UUID_PATTERN, description: "A library file's id. Give this or `upload_id`, not both." },
+      section_id: { type: "string", pattern: "^(p|s|sh|sec)([1-9][0-9]{0,5})$", description: "The part's id, such as `p1`: the `sectionId` of a search_notes match in the file. Omit it to start at the first part." },
+      section_ids: { type: "array", items: { type: "string", pattern: "^(p|s|sh|sec)[1-9][0-9]{0,5}(-(p|s|sh|sec)?[1-9][0-9]{0,5})?$" }, minItems: 1, maxItems: 200, description: "Instead of `section_id`: 1 to 10 parts of this file to read in one call, as ids such as `p1` or ranges such as `p1-10`." },
       offset: { type: "integer", minimum: 0, description: "Where to resume in the part, in characters. Only with one part; use `nextOffset` from the previous call." },
     },
     additionalProperties: false,
@@ -104,7 +124,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(rec.system.split("\n").filter(line => line === RECORDED_LANGUAGE)).toHaveLength(1);
     expect(buildChatStrings({ hasExtractor: true, scope: "all", listed: NOTES }).system).toBe(
       rec.system
-        .replace(RECORDED_CANT_READ, CANT_READ)
+        .replace(RECORDED_CANT_READ, `${CANT_READ}\n${UNFINISHED_SEARCH}`)
         .replace(RECORDED_LANGUAGE, LANGUAGE)
         .replace(`${READING}\n`, `${READING}\n${FILE_READING}\n`)
         .replace(RECORDED_TOP, TOP)
@@ -185,7 +205,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(b.filter(line => !a.includes(line)).map(l => l.split(":")[0])).toEqual(["Sources", "Say what you can't read"]);
   });
 
-  it("the six tool definitions at the default settings: three = the recorded ones, the three changed since = their copies here", () => {
+  it("the six tool definitions at the default settings: two = the recorded ones, the four changed since = their copies here", () => {
     type Def = { name: string; description: string; parameters: Record<string, unknown> };
     // Constraint keywords come from the MCP field schemas the chat validates with; the recording's tools were written by hand.
     const CONSTRAINTS = ["pattern", "minLength", "maxLength"];
@@ -196,10 +216,11 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
       parameters: { ...t.parameters, properties: Object.fromEntries(Object.entries(t.parameters.properties as Record<string, Record<string, unknown>>).map(([k, p]) => [k, bare(p)])) },
     });
     const built = buildChatTools(DEFAULTS, { hasExtractor: true, scope: null });
-    const CHANGED = ["read_note_attachment", "list_note_references", "list_notes"];
+    const CHANGED = ["read_note_attachment", "list_note_references", "list_notes", "search_notes"];
     expect(built.map(t => t.name)).toEqual(rec.tools.map(t => t.name));
     expect(built.filter(t => !CHANGED.includes(t.name)).map(strip)).toEqual(rec.tools.filter(t => !CHANGED.includes(t.name)).map(strip).map(t => ({ ...t, description: withLinkText(t.description) })));
-    expect(built.filter(t => !CHANGED.includes(t.name))).toHaveLength(3);
+    expect(built.filter(t => !CHANGED.includes(t.name))).toHaveLength(2);
+    expect(built.find(t => t.name === "search_notes")).toStrictEqual(SEARCH_NOTES);
     expect(built.find(t => t.name === "list_notes")).toStrictEqual(LIST_NOTES);
     expect(built.find(t => t.name === "list_note_references")).toStrictEqual(LIST_NOTE_REFERENCES);
     expect(built.find(t => t.name === "read_note_attachment")).toStrictEqual(READ_NOTE_ATTACHMENT);
@@ -212,6 +233,23 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(rec.tools.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
     expect(built.find(t => t.name === "list_note_references")!.description).toBe(RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION);
     expect(built.map(t => t.name)).not.toContain("read_note_attachment");
+  });
+
+  it("without an extractor search_notes finds files by name only, and says nothing of what is inside them", () => {
+    const { query, limit } = SEARCH_NOTES.parameters.properties;
+    expect(buildChatTools(DEFAULTS, { hasExtractor: false, scope: null }).find(t => t.name === "search_notes")).toStrictEqual({
+      ...SEARCH_NOTES,
+      description: `Search the notes and files the user can read: notes by title and text, attachments and library files by name only. ${SYNTAX} A note has its first 3 places (\`sectionId\`, \`label\` with the heading, an excerpt). ${NO_NEXT_PAGE}`,
+      parameters: { ...SEARCH_NOTES.parameters, properties: { query, limit: { ...limit, description: "How many of each kind to return, 1 to 10. Defaults to 10." } } },
+    });
+  });
+
+  it("a model whose context size is given is told of more parts per call, and of nothing else that differs", () => {
+    const text = (partsPerCall?: number) => JSON.stringify(buildChatTools(DEFAULTS, { hasExtractor: true, scope: null, partsPerCall }));
+    const roomy = text(READ_PARTS_ROOMY);
+    expect(roomy).toContain("Then read up to 50 parts together with `section_ids`, as ids or as a range such as `p2-51`,");
+    expect(roomy).toContain("1 to 50 parts of this file to read in one call, as ids such as `p1` or ranges such as `p1-50`.");
+    expect(roomy.replace("up to 50 parts", "up to 10 parts").replace("p2-51", "p2-11").replace("1 to 50 parts", "1 to 10 parts").replace("p1-50", "p1-10")).toBe(text());
   });
 
   it("the file refusals", () => {
@@ -227,16 +265,16 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(sectionNote(NOTE_ID_IN(whole.note))).toBe(withLinkText(whole.note));
     expect(sectionsResult({ noteId: NOTE_ID_IN(whole.note), sections: whole.sections, lastEdited: whole.lastEdited })).toBe(withLinkText(rec.toolResults.sections));
     type Part = { sections: SectionEntry[]; notSent?: string[]; more: string; lastEdited: unknown; note: string };
-    const part = (key: RecordedToolResult) => JSON.parse(rec.toolResults[key]) as Part;
+    const part = (key: RecordedToolResult) => JSON.parse(withReason(rec.toolResults[key])) as Part;
     for (const key of ["sections_not_sent_split", "sections_not_sent_budget", "sections_truncated_budget", "sections_not_sent_truncated_budget"] as const) {
       const p = part(key);
       expect(sectionsResult({ noteId: NOTE_ID_IN(p.note), sections: p.sections, notSent: p.notSent, more: p.more, lastEdited: p.lastEdited }), key).toBe(withLinkText(rec.toolResults[key]));
     }
     expect(part("sections_not_sent_split").more).toBe(NOT_SENT_SPLIT);
-    expect(part("sections_not_sent_budget").more).toBe(NOT_SENT_BUDGET);
-    expect(part("sections_truncated_budget").more).toBe(TRUNCATED_BUDGET);
+    expect(part("sections_not_sent_budget").more).toBe(NOT_SENT_BUDGET.calls);
+    expect(part("sections_truncated_budget").more).toBe(TRUNCATED_BUDGET.calls);
     expect(Object.keys(part("sections_truncated_budget"))).toEqual(["sections", "more", "lastEdited", "note"]);
-    expect(part("sections_not_sent_truncated_budget").more).toBe(`${NOT_SENT_BUDGET} ${TRUNCATED_BUDGET}`);
+    expect(part("sections_not_sent_truncated_budget").more).toBe(`${NOT_SENT_BUDGET.calls} ${TRUNCATED_BUDGET.calls}`);
     const missing = JSON.parse(rec.toolResults.section_not_found) as { sections: Array<{ id: string; code: "section_not_found" }>; note: string };
     expect(sectionsResult({ noteId: NOTE_ID_IN(missing.note), sections: missing.sections })).toBe(withLinkText(rec.toolResults.section_not_found));
   });
@@ -248,9 +286,9 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
 
   it.each([["defaults", DEFAULTS], ["range maxima", MAXES]] as const)("numbers in descriptions and schemas follow the settings (%s)", (_n, l) => {
     const d = chatToolDescriptions(l, { hasExtractor: true, limited: false });
-    expect(d.search_notes).toContain(`up to ${l.searchLimit} notes`);
+    expect(d.search_notes).toContain(`up to ${l.searchLimit} of each kind`);
     expect(d.list_notes).toContain(`up to ${l.listNotesLimit} per call`);
-    const s = chatToolSchemas(l);
+    const s = chatToolSchemas(l, EXTRACTOR);
     expect(s.search_notes.safeParse({ query: "a", limit: l.searchLimit }).success).toBe(true);
     expect(s.search_notes.safeParse({ query: "a", limit: l.searchLimit + 1 }).success).toBe(false);
     expect(s.list_notes.safeParse({ limit: l.listNotesLimit + 1 }).success).toBe(false);
@@ -259,7 +297,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
   });
 
   it("a schema failure reports zod's first issue, as recorded", () => {
-    const r = chatToolSchemas(DEFAULTS).search_notes.safeParse({ query: "a", limit: 11 });
+    const r = chatToolSchemas(DEFAULTS, EXTRACTOR).search_notes.safeParse({ query: "a", limit: 11 });
     expect(r.success).toBe(false);
     expect(refusalContent("invalid_arguments", r.success ? "" : argumentsErrorMessage(r.error))).toBe(rec.toolResults.invalid_arguments_schema);
   });
@@ -267,7 +305,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
 
 describe("arguments the schema doesn't know", () => {
   it("are stripped, not rejected, and listed; known keys are still checked", () => {
-    const s = chatToolSchemas(DEFAULTS).read_note_outline;
+    const s = chatToolSchemas(DEFAULTS, EXTRACTOR).read_note_outline;
     const args = { note_id: "c062dac6-ff21-4028-ad98-369652da3897", section_offset: 0, limit: 10 };
     expect(s.safeParse(args)).toMatchObject({ success: true, data: { note_id: args.note_id, section_offset: 0 } });
     expect(ignoredArguments(s, args)).toEqual(["limit"]);
@@ -281,8 +319,8 @@ describe("arguments the schema doesn't know", () => {
     const out = await streamChatStep({ baseUrl: up.baseUrl, body: buildChatRequestBody({ model: "m", messages: [] }), step: 1, signal: new AbortController().signal, onText: () => undefined, onToolCall: () => undefined, onActivity: () => undefined });
     const call = out.calls.find(c => c.name === "read_note_outline")!;
     const args = JSON.parse(call.argsText);
-    expect(chatToolSchemas(DEFAULTS).read_note_outline.safeParse(args).success).toBe(true);
-    expect(ignoredArguments(chatToolSchemas(DEFAULTS).read_note_outline, args)).toEqual(["limit"]);
+    expect(chatToolSchemas(DEFAULTS, EXTRACTOR).read_note_outline.safeParse(args).success).toBe(true);
+    expect(ignoredArguments(chatToolSchemas(DEFAULTS, EXTRACTOR).read_note_outline, args)).toEqual(["limit"]);
   });
 
   it("the recorded outline result with an ignored argument is what the projection builds", () => {
@@ -299,14 +337,14 @@ describe("arguments the schema doesn't know", () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls) {
       const args = JSON.parse(call.argsText);
-      expect(chatToolSchemas(DEFAULTS).read_note_section.safeParse(args).success).toBe(true);
-      expect(ignoredArguments(chatToolSchemas(DEFAULTS).read_note_section, args)).toEqual([]);
+      expect(chatToolSchemas(DEFAULTS, EXTRACTOR).read_note_section.safeParse(args).success).toBe(true);
+      expect(ignoredArguments(chatToolSchemas(DEFAULTS, EXTRACTOR).read_note_section, args)).toEqual([]);
     }
   });
 });
 
 describe("section ids follow the MCP rule, with a message the model can act on", () => {
-  const schema = chatToolSchemas(DEFAULTS).read_note_section;
+  const schema = chatToolSchemas(DEFAULTS, EXTRACTOR).read_note_section;
   const NOTE = "c062dac6-ff21-4028-ad98-369652da3897";
   const refusal = (args: unknown) => {
     const r = schema.safeParse(args);
@@ -383,9 +421,9 @@ describe("fitting list results", () => {
 
   it("search cut says how many were not sent; a list_notes page is sent whole or not at all, because only the tool can make the cursor of a cut one", () => {
     const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, title: "t".repeat(700) }));
-    const s = projectSearch({ notes, truncated: false }, { query: "a" }, 3_000);
+    const s = projectSearch({ notes, files: [] }, { query: "a" }, 3_000);
     if (s === "budget_exhausted") throw new Error("unexpected");
-    expect(JSON.parse(s.content).note).toMatch(/^\d+ or more matching notes were not sent/);
+    expect(JSON.parse(s.content).note).toBe("6 of the results found were not sent; search again with more specific words.");
     const five = { notes: notes.slice(0, 5), nextCursor: "c" };
     expect(JSON.parse((projectListNotes(five, {}, 8_000) as { content: string }).content).nextCursor).toBe("c");
     expect(projectListNotes(five, {}, 2_000)).toBe("budget_exhausted");
@@ -394,23 +432,98 @@ describe("fitting list results", () => {
     expect(projectListNotes(cut, {}, 8_000, ["ofset"])).toEqual({ content: JSON.stringify({ ...cut, ignoredArguments: ["ofset"] }) });
   });
 
-  it("a cut search says exactly how many were held back and marks the result truncated", () => {
-    const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, title: "t".repeat(700) }));
-    const body = JSON.parse((projectSearch({ notes, truncated: false }, { query: "a" }, 3_000) as { content: string }).content);
-    expect(body.notes.length).toBeGreaterThan(0);
-    expect(body).toMatchObject({ truncated: true, note: SEARCH_MORE(10 - body.notes.length) });
+  const item = (id: string) => ({ id, title: "t".repeat(700) });
+  const fileOf = (id: string, source: "attachment" | "library") => ({ id, source, name: "f".repeat(700) });
+  const UNFINISHED = { totals: { note: 40 }, incomplete: ["attachment", "library"] as const, message: "Not fully searched: attachments, library files." };
+
+  it("a cut search keeps the best of each kind, in the order they came, and says exactly how many were held back", () => {
+    const found = {
+      notes: Array.from({ length: 10 }, (_, i) => item(`n${i}`)),
+      files: [...Array.from({ length: 10 }, (_, i) => fileOf(`a${i}`, "attachment")), ...Array.from({ length: 10 }, (_, i) => fileOf(`l${i}`, "library"))],
+      totals: { note: 10, attachment: 12, library: 10 },
+    };
+    const { content } = projectSearch(found, { query: "a" }, 4_500) as { content: string };
+    expect(content.length).toBeLessThanOrEqual(4_500);
+    const body = JSON.parse(content);
+    expect(body.notes.map((n: { id: string }) => n.id)).toEqual(["n0", "n1"]);
+    expect(body.files.map((f: { id: string }) => f.id)).toEqual(["a0", "a1", "l0"]);
+    expect(body).toMatchObject({ totals: found.totals, note: SEARCH_MORE(25) });
+  });
+
+  const placed = (id: string, places: number) => ({ ...item(id), matches: Array.from({ length: places }, (_, i) => ({ sectionId: `${id}-${i}`, snippet: "s".repeat(80) })) });
+  type Sent = { notes: Array<{ id: string; matches: Array<{ sectionId: string }> }>; files: Array<{ id: string; matches: Array<{ sectionId: string }> }>; note?: string };
+
+  it("places are given up before results: at every size, no result is left out while another has a second place", () => {
+    const found = {
+      notes: [placed("n0", 3), placed("n1", 0), placed("n2", 2)],
+      files: [{ ...placed("a0", 3), source: "attachment" as const, name: "a" }, { ...placed("l0", 1), source: "library" as const, name: "l" }],
+      totals: { note: 3, attachment: 1, library: 1 },
+    };
+    const first = <T extends { matches: object[] }>(f: T): T => ({ ...f, matches: f.matches.slice(0, 1) });
+    const oneEach = { ...found, notes: found.notes.map(first), files: found.files.map(first) };
+    const inOrder = ["n0", "a0", "l0", "n1", "n2"];
+    const had = new Map([...found.notes, ...found.files].map(f => [f.id, f.matches]));
+    const whole = JSON.stringify(found).length;
+    const shapes = new Set<string>();
+    for (let max = 800; max <= whole; max += 7) {
+      const r = projectSearch(found, { query: "a" }, max);
+      if (r === "budget_exhausted") continue;
+      expect(r.content.length).toBeLessThanOrEqual(max);
+      const body = JSON.parse(r.content) as Sent;
+      const sent = new Map([...body.notes, ...body.files].map(f => [f.id, f.matches]));
+      const kept = inOrder.filter(id => sent.has(id));
+      expect(kept).toEqual(inOrder.slice(0, kept.length));
+      for (const [id, matches] of sent) {
+        expect(matches, id).toEqual(had.get(id)!.slice(0, matches.length));
+        if (had.get(id)!.length > 0) expect(matches.length, id).toBeGreaterThan(0);
+      }
+      const cutPlaces = [...sent].some(([id, m]) => m.length < had.get(id)!.length);
+      const notes = [...(kept.length < 5 ? [SEARCH_MORE(5 - kept.length)] : []), ...(cutPlaces ? [FEWER_PLACES] : [])];
+      expect(body.note, String(max)).toBe(notes.length === 0 ? undefined : notes.join(" "));
+      // As many results as when none has a second place to begin with.
+      const least = projectSearch(oneEach, { query: "a" }, max - `,"note":"${FEWER_PLACES}"`.length);
+      if (least !== "budget_exhausted") {
+        const { notes: n, files: f } = JSON.parse(least.content) as Sent;
+        expect(kept.length, String(max)).toBeGreaterThanOrEqual(n.length + f.length);
+      }
+      shapes.add(inOrder.map(id => sent.get(id)?.length ?? "-").join(""));
+    }
+    expect([...shapes]).toEqual(expect.arrayContaining(["1----", "11101", "22101", "22102", "32102"]));
+    expect(JSON.parse((projectSearch(found, { query: "a" }, whole) as { content: string }).content)).toEqual(found);
+  });
+
+  it("the places of one file are never taken away here: the cursor goes on after the last of them", () => {
+    const found = { notes: [], files: [{ ...placed("f", 3), source: "library" as const, name: "f" }], nextCursor: "after the third" };
+    const { length } = JSON.stringify(found);
+    expect(projectSearch(found, { query: "a", file_id: "f" }, length)).toEqual({ content: JSON.stringify(found) });
+    expect(projectSearch(found, { query: "a", file_id: "f" }, length - 1)).toBe("budget_exhausted");
+  });
+
+  it("what says that a search wasn't finished is sent at every size the result is cut to, with results or without", () => {
+    const found = { notes: Array.from({ length: 4 }, (_, i) => item(`n${i}`)), files: [fileOf("a0", "attachment")], ...UNFINISHED };
+    let sizes = new Set<number>();
+    for (let max = 200; max <= 5_000; max += 37) {
+      const r = projectSearch(found, { query: "a" }, max);
+      if (r === "budget_exhausted") continue;
+      const body = JSON.parse(r.content);
+      expect(body, String(max)).toMatchObject(UNFINISHED);
+      sizes = sizes.add(body.notes.length + body.files.length);
+    }
+    expect([...sizes]).toEqual([1, 2, 3, 4, 5]);
+    expect(JSON.parse((projectSearch({ notes: [], files: [], ...UNFINISHED }, { query: "a" }, 300) as { content: string }).content)).toEqual({ notes: [], files: [], ...UNFINISHED });
   });
 
   it("when not even one item fits the result is budget_exhausted, not an empty page to ask for again", () => {
     expect(projectReferences({ noteId: "n", references: [link(0)], nextOffset: null }, { note_id: "n" }, 1_000)).toBe("budget_exhausted");
-    expect(projectSearch({ notes: [{ id: "n", title: "t".repeat(2_000) }], truncated: false }, { query: "a" }, 1_000)).toBe("budget_exhausted");
+    const long = { id: "n", title: "t".repeat(2_000) };
+    expect(projectSearch({ notes: [long], files: [] }, { query: "a" }, 1_000)).toBe("budget_exhausted");
     expect(projectReferences({ noteId: "n", references: [], nextOffset: null }, { note_id: "n" }, 10)).toBe("budget_exhausted");
     expect(fitWholeItems((kept: string[]) => kept, ["xx", "yy"], 3)).toBe("none");
   });
 
   it("an uncut search keeps the tool's own fields and adds no note", () => {
-    const s = projectSearch({ notes: [{ id: "n" }], truncated: true, matchesTruncated: true }, { query: "a" }, 8_000) as { content: string };
-    expect(JSON.parse(s.content)).toEqual({ notes: [{ id: "n" }], truncated: true, matchesTruncated: true });
+    const found = { notes: [], files: [{ id: "f", source: "library" as const, name: "a.pdf", matches: [] }], nextCursor: "c" };
+    expect(JSON.parse((projectSearch(found, { query: "a", file_id: "f" }, 8_000) as { content: string }).content)).toEqual(found);
   });
 
   it("ignored arguments go last and count toward the size", () => {

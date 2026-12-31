@@ -77,6 +77,11 @@ describe("stepSentence", () => {
     expect(text(d, zh)).toBe("搜尋「budget」— 筆記 2 篇、筆記附件 1 個、參考資料 0 個");
   });
 
+  it("a kind that wasn't searched isn't mentioned", () => {
+    expect(text({ kind: "search", query: "filetype:pdf", attachments: 1, library: 2 })).toBe("Searched “filetype:pdf” — 1 attachment, 2 references");
+    expect(text({ kind: "search", query: "budget", library: 0, incomplete: ["library"] })).toBe("Searched “budget” — references not fully searched");
+  });
+
   it("a kind that wasn't fully searched is never given an exact number, nor 0", () => {
     const d: ChatToolDisplay = { kind: "search", query: "budget", count: 0, attachments: 3, library: 0, incomplete: ["note", "attachment"] };
     expect(text(d)).toBe("Searched “budget” — notes not fully searched, at least 3 attachments (not fully searched), 0 references");
@@ -112,12 +117,12 @@ describe("stepSentence", () => {
     expect(text({ ...base, readable: false, reason: "pending" }, zh)).toBe("附件「a.pdf」的內文無法讀取（尚未抽取）");
   });
 
-  it("a file read from the conversation's references", () => {
+  it("a file read without a note", () => {
     const d = { kind: "reference_file" as const, noteId: null, title: null, fileName: "a.pdf", readable: true };
     const p = shown(d);
-    expect(p.textContent).toBe("Read the file “a.pdf” in this conversation's references");
+    expect(p.textContent).toBe("Read the file “a.pdf”");
     expect([...p.querySelectorAll("bdi")].map((b) => b.textContent)).toEqual(["a.pdf"]);
-    expect(text(d, zh)).toBe("讀取這條對話參考資料裡的檔案「a.pdf」");
+    expect(text(d, zh)).toBe("讀取檔案「a.pdf」");
   });
 
   it("a file read through a note's references names the note; an empty title shows the placeholder", () => {

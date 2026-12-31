@@ -1,25 +1,27 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { and, eq, isNull } from "drizzle-orm";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { uploadServedName, type ChatFailedReason, type ChatToolDisplay } from "@knotebook/shared";
+import { uploadServedName, type ChatFailedReason, type ChatToolDisplay, type SearchGroupKind } from "@knotebook/shared";
 import { notes, spaceItems, uploads } from "../../db/schema.js";
 import { errorSummaryFields } from "../../lib/redact-db-error.js";
 import type { McpToolCtx } from "../../mcp/context.js";
-import { truncateText } from "../../mcp/limits.js";
+import { MCP_SECTION_CHARS, truncateText } from "../../mcp/limits.js";
 import { INTERNAL_MESSAGE, toolError } from "../../mcp/tool-result.js";
 import { listNoteReferencesTool } from "../../mcp/tools/list-note-references.js";
 import { listNotes } from "../../mcp/tools/list-notes.js";
 import { ONE_FILE_MESSAGE, readNoteAttachment } from "../../mcp/tools/read-note-attachment.js";
 import { readNoteOutline } from "../../mcp/tools/read-note-outline.js";
 import { readNoteSection } from "../../mcp/tools/read-note-section.js";
-import type { NotesWithin } from "../../notes/search-sql.js";
+import { searchNotes } from "../../mcp/tools/search-notes.js";
+import type { NotesWithin } from "../../notes/search-groups-sql.js";
 import { filePartRead, type FileRead } from "./file-reads.js";
 import type { ChatToolBudget, ChatToolExecutor, ChatToolOutcome } from "./loop.js";
 import type { ReadFingerprints } from "./read-fingerprints.js";
 import { readConversationFile } from "./read-conversation-file.js";
 import { failedReasonFor, normalizePartArgs, normalizeSectionArgs, runReadFileParts, runReadSections, throwIfStopped, toolErrorContent, type ReadSectionsArgs, type ToolErrorFields } from "./read-sections.js";
 import { chatToolNames, inScope, listedKinds, misplacedFile, type ChatScope } from "./scope.js";
-import { searchNotes } from "./search-notes.js";
 import { listedFileMessage, outOfScopeMessage, refusalContent, unknownToolMessage, UPLOAD_NEEDS_NOTE_MESSAGE } from "./strings.js";
+import type { AskedParts } from "./unfinished-reads.js";
 import {
   argumentsErrorMessage,
   chatToolSchemas,
@@ -34,12 +36,13 @@ import {
   type ChatToolLimits,
   type ChatToolName,
   type ProjectedResult,
+  type SearchStructured,
 } from "./tools.js";
 
 type OnePageTool = Exclude<ChatToolName, "read_note_section">;
 type Args = Record<string, unknown>;
 
-const CALL: Record<OnePageTool, (args: never, ctx: McpToolCtx, within?: NotesWithin, maxChars?: number) => Promise<CallToolResult>> = {
+const CALL: Record<OnePageTool, (args: never, ctx: McpToolCtx, within?: NotesWithin, maxChars?: number, signal?: AbortSignal) => Promise<CallToolResult>> = {
   search_notes: searchNotes,
   list_notes: listNotes,
   read_note_outline: readNoteOutline,
@@ -56,11 +59,35 @@ const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, rea
  */
 export interface ChatExecutorOpts { ctx: McpToolCtx; limits: ChatToolLimits; hasExtractor: boolean; conversationId: string; scope: ChatScope | null; itemIds: ReadonlySet<string>; readFingerprints?: ReadFingerprints }
 
+// The web app reads against the same limit, so a question that reads a long file leaves this much of it.
+const READS_LEFT_SHARE = 0.25;
+const READS_WAIT_MS = 1_000;
+
+const hasReadsLeft = ({ limiters: { contentRead }, userId }: McpToolCtx): boolean => contentRead.remaining(userId) > contentRead.currentLimit() * READS_LEFT_SHARE;
+
+/** Waits for the person's next window of reads. False when the time for reading runs out first. */
+async function readsLeft(ctx: McpToolCtx, budget: ChatToolBudget, signal: AbortSignal): Promise<boolean> {
+  while (!hasReadsLeft(ctx)) {
+    if (budget.timeUp?.()) return false;
+    const from = performance.now();
+    await sleep(Math.min(READS_WAIT_MS, Math.max(1, ctx.limiters.contentRead.retryAfterMs(ctx.userId))), undefined, { signal });
+    budget.waited?.(performance.now() - from);
+  }
+  return true;
+}
+
 const failed = (reason: ChatFailedReason): ChatToolDisplay => ({ kind: "failed", reason });
 const refused = (code: ChatFailedReason, message: string): ChatToolOutcome => ({ kind: "refused", content: refusalContent(code, message), display: failed(code) });
 
+function heldBack(tool: ChatToolName, args: Args, partIds?: readonly string[]): ChatToolOutcome {
+  if (tool === "read_note_section") return { kind: "held_back", asked: { of: (args.note_id as string).toLowerCase(), read: [], notSent: args.section_ids as string[] } };
+  if (tool !== "read_note_attachment") return { kind: "held_back" };
+  const { section_id: one } = args as { section_id?: string };
+  return { kind: "held_back", asked: { of: ((args.upload_id ?? args.space_item_id) as string).toLowerCase(), read: [], notSent: partIds ?? (one === undefined ? [] : [one]) } };
+}
+
 export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
-  const schemas = chatToolSchemas(o.limits);
+  const schemas = chatToolSchemas(o.limits, o);
   const names = new Set<string>(chatToolNames(o));
   return {
     has: name => names.has(name),
@@ -86,6 +113,10 @@ export function createChatToolExecutor(o: ChatExecutorOpts): ChatToolExecutor {
       try {
         // Enforces the limit whatever the model was told; search and list pass here and get the ids to stay within from withinOf. Before any tool function, so a refusal costs no read.
         if (o.scope !== null && !(await inScope(o.ctx.db, tool, parsed.data as Args, o.scope))) return refused("out_of_scope", outOfScopeMessage(listedKinds(o.scope, o.hasExtractor)));
+        // Less than a full page is left. Before the wait, and before a read is charged for text that isn't sent.
+        if (budget.stepChars !== undefined && budget.stepChars < MCP_SECTION_CHARS) return heldBack(tool, file.args, file.partIds);
+        // Only reads whose number isn't limited can use up the person's allowance on their own.
+        if (budget.calls === Infinity && !(await readsLeft(o.ctx, budget, signal))) return { kind: "budget_exhausted", cut: "time" };
         if (tool === "read_note_section") return await readSectionsCall(o, parsed.data as ReadSectionsArgs, budget, ignored, signal, () => (sectionReads += 1));
         if (file.partIds !== undefined) return await readFilePartsCall(o, file.args, file.partIds, budget, ignored, signal, () => (sectionReads += 1));
         return await onePageCall(o, tool, fillLimit(tool, file.args, o.limits), budget, ignored, signal);
@@ -112,34 +143,62 @@ const listMax = (tool: OnePageTool, chars: number, listChars: number) => (tool =
 
 async function onePageCall(o: ChatExecutorOpts, tool: OnePageTool, filled: Args, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal): Promise<ChatToolOutcome> {
   throwIfStopped(signal);
-  const max = listMax(tool, budget.chars, o.limits.listChars);
+  const stepChars = budget.stepChars ?? Infinity;
+  const max = Math.min(listMax(tool, budget.chars, o.limits.listChars), stepChars);
   // Each call goes through the MCP tool function, or readConversationFile for a file of the conversation's references; both authorize as ctx.userId themselves, and nothing is cached between calls.
   const result = tool === "read_note_attachment"
     ? await readFilePart(o, filled)
-    : await CALL[tool](filled as never, o.ctx, withinOf(o.scope), max - ignoredChars(ignored));
+    : await CALL[tool](filled as never, o.ctx, withinOf(o.scope), max - ignoredChars(ignored), signal);
   if (result.isError) return refusedFromToolError(o.ctx, filled, result, signal);
   const structured = result.structuredContent as Args;
   const projected = PROJECT[tool](structured as never, filled as never, max, ignored);
-  if (projected === "budget_exhausted") return { kind: "budget_exhausted" };
+  if (projected === "budget_exhausted") return max === stepChars && stepChars < budget.chars ? heldBack(tool, filled) : { kind: "budget_exhausted" };
+  if (tool === "search_notes") return { kind: "ok", content: projected.content, ...searchOutcome(filled, structured as unknown as SearchStructured) };
   const display = await displayFor(o.ctx, tool, filled, structured, projected.content, signal);
   if (tool === "read_note_attachment") return { kind: "ok", content: projected.content, display, ...fileOutcome(filled, [structured as unknown as AttachmentStructured], (filled.offset as number | undefined) ?? 0) };
-  return { kind: "ok", content: projected.content, display, ...(tool === "search_notes" || tool === "list_notes" ? {} : { sourceNoteId: filled.note_id as string }) };
+  return { kind: "ok", content: projected.content, display, ...(tool === "list_notes" ? {} : { sourceNoteId: filled.note_id as string }) };
+}
+
+/** Counted before the result was cut to fit. */
+function searchOutcome(args: Args, s: SearchStructured): { display: ChatToolDisplay; fileId?: string } {
+  const query = truncateText(args.query as string).text;
+  const [file] = s.files;
+  if (args.file_id !== undefined && file !== undefined) {
+    return { fileId: file.id, display: { kind: "search_file", fileName: file.name, query, count: file.matches?.length ?? 0, noteId: file.noteId ?? null, source: file.source } };
+  }
+  const unfinished = s.incomplete ?? [];
+  const listed = { note: s.notes.length, attachment: s.files.filter(f => f.source === "attachment").length, library: s.files.filter(f => f.source === "library").length };
+  const found = (kind: SearchGroupKind) => (unfinished.includes(kind) ? listed[kind] : s.totals?.[kind]);
+  const [count, attachments, library] = [found("note"), found("attachment"), found("library")];
+  return {
+    display: {
+      kind: "search",
+      query,
+      ...(count === undefined ? {} : { count }),
+      ...(attachments === undefined ? {} : { attachments }),
+      ...(library === undefined ? {} : { library }),
+      ...(unfinished.length === 0 ? {} : { incomplete: [...unfinished] }),
+    },
+  };
 }
 
 async function readFilePart(o: ChatExecutorOpts, args: Args): Promise<CallToolResult> {
-  if (args.note_id === undefined) return readConversationFile(o.ctx, o.conversationId, args as { space_item_id: string });
-  const result = await CALL.read_note_attachment(args as never, o.ctx);
   const itemId = (args.space_item_id as string | undefined)?.toLowerCase();
+  if (args.note_id === undefined && o.itemIds.has(itemId!)) return readConversationFile(o.ctx, o.conversationId, args as { space_item_id: string });
+  const result = await CALL.read_note_attachment(args as never, o.ctx);
   // The note doesn't reference the file, but the conversation does.
   return result.isError && itemId !== undefined && o.itemIds.has(itemId) && (result.structuredContent as { code?: string }).code === "not_found" ? toolError("not_found", listedFileMessage(itemId)) : result;
 }
 
 /** `results`: one or more parts of the same file. */
-function fileOutcome(args: Args, results: readonly AttachmentStructured[], offset: number): { fileId: string; fileRead: FileRead; sourceNoteId?: string } {
+function fileOutcome(args: Args, results: readonly AttachmentStructured[], offset: number, notSent: readonly string[] = []): { fileId: string; fileRead: FileRead; asked: AskedParts; sourceNoteId?: string } {
   const { parts, status } = results[0]!.attachment;
+  const fileId = (args.upload_id ?? args.space_item_id) as string;
+  const read = results.map(r => filePartRead(r.part, offset, r.truncated));
   return {
-    fileId: (args.upload_id ?? args.space_item_id) as string,
-    fileRead: { parts, cut: status === "partial", read: results.map(r => filePartRead(r.part, offset, r.truncated)) },
+    fileId,
+    fileRead: { parts, cut: status === "partial", read },
+    asked: { of: fileId.toLowerCase(), parts, read, notSent },
     // Sources are notes only, and a file read from the conversation's references came through none.
     ...(args.note_id === undefined ? {} : { sourceNoteId: args.note_id as string }),
   };
@@ -149,14 +208,15 @@ async function readFilePartsCall(o: ChatExecutorOpts, args: Args, partIds: reado
   const out = await runReadFileParts(partIds, id => {
     onRead();
     return readFilePart(o, { ...args, section_id: id });
-  }, budget, ignored, signal);
+  }, budget, ignored, signal, () => hasReadsLeft(o.ctx));
   if (out.kind === "budget_exhausted") return out;
+  if (out.kind === "held_back") return heldBack("read_note_attachment", args, partIds);
   if (out.kind === "refused") {
     const refusal = out.error === undefined ? { kind: "refused" as const, content: out.content, display: failed(out.reason) } : await refusedFromToolError(o.ctx, args, out.error, signal);
     return { ...refusal, calls: out.calls };
   }
   const display = await displayFor(o.ctx, "read_note_attachment", args, out.read[0] as unknown as Args, out.content, signal);
-  return { kind: "ok", content: out.content, display, ...fileOutcome(args, out.read, 0), calls: out.calls, ...(out.cut === undefined ? {} : { cut: out.cut }) };
+  return { kind: "ok", content: out.content, display, ...fileOutcome(args, out.read, 0, out.notSent), calls: out.calls, ...(out.cut === undefined ? {} : { cut: out.cut }) };
 }
 
 async function readSectionsCall({ ctx, limits, readFingerprints }: ChatExecutorOpts, args: ReadSectionsArgs, budget: ChatToolBudget, ignored: readonly string[], signal: AbortSignal, onRead: () => void): Promise<ChatToolOutcome> {
@@ -166,6 +226,7 @@ async function readSectionsCall({ ctx, limits, readFingerprints }: ChatExecutorO
     return readNoteSection(a, ctx, fp => fingerprints.set(a.section_id, fp));
   }, budget, limits.listChars, ignored, signal);
   if (out.kind === "budget_exhausted") return out;
+  if (out.kind === "held_back") return heldBack("read_note_section", { ...args });
   if (out.kind === "refused") return { kind: "refused", content: out.content, display: failed(out.reason), calls: out.calls };
   for (const { section, nextOffset } of out.read) {
     const fingerprint = fingerprints.get(section.id);
@@ -174,7 +235,9 @@ async function readSectionsCall({ ctx, limits, readFingerprints }: ChatExecutorO
   throwIfStopped(signal);
   const title = await titleOf(ctx, args.note_id);
   const display: ChatToolDisplay = new Set(args.section_ids).size === 1 ? { kind: "section", noteId: args.note_id, title } : { kind: "sections", noteId: args.note_id, title, count: out.count };
-  return { kind: "ok", content: out.content, display, sourceNoteId: args.note_id, calls: out.calls, ...(out.cut === undefined ? {} : { cut: out.cut }) };
+  const from = args.offset ?? 0;
+  const asked: AskedParts = { of: args.note_id.toLowerCase(), read: out.read.map(({ section, nextOffset }) => ({ id: section.id, from, end: nextOffset === null })), notSent: out.notSent };
+  return { kind: "ok", content: out.content, display, sourceNoteId: args.note_id, asked, calls: out.calls, ...(out.cut === undefined ? {} : { cut: out.cut }) };
 }
 
 async function refusedFromToolError(ctx: McpToolCtx, filled: Args, result: CallToolResult, signal: AbortSignal): Promise<Extract<ChatToolOutcome, { kind: "refused" }>> {
@@ -194,9 +257,8 @@ async function refusedFromToolError(ctx: McpToolCtx, filled: Args, result: CallT
   return { kind: "refused", content, fileId: filled.space_item_id as string, display: { kind: "reference_file", noteId: noteId ?? null, title, fileName, readable: false, ...reason } };
 }
 
-async function displayFor(ctx: McpToolCtx, tool: OnePageTool, filled: Args, structured: Args, content: string, signal: AbortSignal): Promise<ChatToolDisplay> {
+async function displayFor(ctx: McpToolCtx, tool: Exclude<OnePageTool, "search_notes">, filled: Args, structured: Args, content: string, signal: AbortSignal): Promise<ChatToolDisplay> {
   const sent = JSON.parse(content) as Args;
-  if (tool === "search_notes") return { kind: "search", query: truncateText(filled.query as string).text, count: (sent.notes as unknown[]).length };
   if (tool === "list_notes") return { kind: "list", count: (sent.notes as unknown[]).length };
   const fileName = () => (structured.attachment as { name: string }).name;
   if (tool === "read_note_attachment" && filled.note_id === undefined) return { kind: "reference_file", noteId: null, title: null, fileName: fileName(), readable: true };

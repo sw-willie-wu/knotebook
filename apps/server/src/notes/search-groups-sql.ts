@@ -11,8 +11,14 @@ import { attachmentSegments, groupMembers, groupRoles, groups, noteReferences, n
 import type { DbOrTx } from "../db/tx.js";
 import { notesHavingAllTagsSql } from "../tags/queries.js";
 import { visibleNoteBranches } from "./list-query.js";
-import { SNIPPET_LEAD_CP, SNIPPET_TAIL_CP, usesTrigramPath, type NotesWithin } from "./search-sql.js";
+import { SNIPPET_LEAD_CP, SNIPPET_TAIL_CP, usesTrigramPath } from "./search-sql.js";
 import { ATTACHMENT_SOURCE, NOTE_SOURCE } from "./search-source.js";
+
+/** Limits a search or list to these notes, and what it finds in library files to these files. Lower-case ids. */
+export interface NotesWithin {
+  noteIds: readonly string[];
+  itemIds: readonly string[];
+}
 
 export interface SearchScope {
   userId: string;

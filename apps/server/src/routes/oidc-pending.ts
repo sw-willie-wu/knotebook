@@ -45,7 +45,7 @@ export interface OidcPendingRouteDeps {
 }
 
 function toUserDto(u: LinkedUser, avatar: UserDto["avatar"]): UserDto {
-  return { id: u.id, email: u.email, handle: u.handle, displayName: u.displayName, isAdmin: u.isAdmin, mustChangePassword: u.mustChangePassword, hasPassword: u.hasPassword, autoVersions: u.autoVersions, avatar };
+  return { id: u.id, email: u.email, handle: u.handle, displayName: u.displayName, isAdmin: u.isAdmin, mustChangePassword: u.mustChangePassword, hasPassword: u.hasPassword, autoVersions: u.autoVersions, noteHeaderButtons: u.noteHeaderButtons, avatar };
 }
 
 // Only the pending-link cookie counts, not the current session; completing in a browser signed in as someone else replaces that session.

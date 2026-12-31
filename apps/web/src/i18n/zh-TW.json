@@ -104,6 +104,7 @@
       "present": "簡報模式",
       "moveTo": "移動到…",
       "copyTo": "複製到…",
+      "customizeButtons": "自訂按鈕…",
       "makeCopy": "建立副本",
       "addFavorite": "加入最愛",
       "removeFavorite": "移出最愛",
@@ -290,6 +291,7 @@
     "description": "管理你的帳號與工作區設定。",
     "nav": {
       "account": "帳戶資訊",
+      "headerButtons": "頁首按鈕",
       "login": "登入",
       "authorization": "授權",
       "groups": "群組",

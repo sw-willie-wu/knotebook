@@ -258,7 +258,7 @@ describe("return landing: render /settings/login via AppRoutes (#247)", () => {
 
   const USER: UserDto = {
     id: "u1", email: "a@example.com", handle: "a", displayName: "A",
-    isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true,
+    isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"],
     avatar: null,
   };
 

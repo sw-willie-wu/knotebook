@@ -404,7 +404,7 @@ test("when no more reading is allowed, the model can still write the note", asyn
   await setSteps(2);
   try {
     await openConversation(page);
-    // Reading the outline takes the first step, and the last one offers only create_note.
+    // Reading the outline takes the first step, and in the last one only create_note can be called.
     await ask(page, `E2E-NOTE last-${RUN} E2E-READ ${secondSource.id}`);
     const chat = chatRegion(page);
     await expect(titleField(chat)).toHaveValue(`Drafted last-${RUN}`, { timeout: 20_000 });

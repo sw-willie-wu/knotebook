@@ -257,6 +257,7 @@ const USER: UserDto = {
   mustChangePassword: false,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 
@@ -1054,8 +1055,8 @@ describe("NotePage", () => {
     expect(screen.queryByRole("button", { name: "Back to notes" })).toBeNull();
   });
 
-  // A class assertion, not a behaviour assertion: jsdom has no layout. The header shrink order (title yields down to 64px -> label
-  // truncates -> the rest do not shrink) is the combination of TitleInput min-w-16, LastEditedLabel truncate, and Share / kebab shrink-0.
+  // A class assertion, not a behaviour assertion: jsdom has no layout. The header shrink order (label
+  // truncates -> title yields down to 64px -> the rest do not shrink) is the combination of TitleInput min-w-16 and basis-40, LastEditedLabel shrink-[99] truncate, and Share / kebab shrink-0.
   it("header shrink contract (class assertion, jsdom has no layout): title min-w-16, Share and kebab shrink-0", async () => {
     vi.stubGlobal("fetch", mockFetch());
 
@@ -1079,7 +1080,7 @@ describe("NotePage", () => {
     expect(findTourTarget("noteMenu")).toBe(header.getByRole("button", { name: "More" }));
   });
 
-  it("owner: the header is an @container; the width button comes after Share and before the kebab", async () => {
+  it("owner: the header is an @container; the width button comes before Share, and the kebab last", async () => {
     vi.stubGlobal("fetch", mockFetch());
 
     renderNotePage("my-note");
@@ -1090,8 +1091,8 @@ describe("NotePage", () => {
     const width = within(header).getByRole("button", { name: /^Width/ });
     const share = within(header).getByRole("button", { name: "Share" });
     const more = within(header).getByRole("button", { name: "More" });
-    expect(share.compareDocumentPosition(width) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(width.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(width.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(share.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("the header kebab leaves out Width and favorites while the header shows their buttons", async () => {
@@ -1129,7 +1130,7 @@ describe("NotePage", () => {
     expect(document.querySelector("header")).toHaveClass("gap-3", "max-sm:gap-2");
   });
 
-  it("header child order: nav button, title, connection, online users, last edited, star, share, width, kebab", async () => {
+  it("header child order: nav button, title, connection, online users, last edited, star, width, share, kebab", async () => {
     resetLocalPresenceFieldForTest();
     const awareness = new Awareness(new Y.Doc());
     onTestFinished(() => awareness.destroy());
@@ -1149,8 +1150,8 @@ describe("NotePage", () => {
       await within(header).findByRole("group", { name: "Also viewing this note" }),
       within(header).getByTestId("last-edited"),
       within(header).getByRole("button", { name: "Favorite" }),
-      within(header).getByRole("button", { name: "Share" }),
       within(header).getByRole("button", { name: /^Width/ }),
+      within(header).getByRole("button", { name: "Share" }),
       within(header).getByRole("button", { name: "More" }),
     ];
     for (let i = 0; i < order.length - 1; i++) {

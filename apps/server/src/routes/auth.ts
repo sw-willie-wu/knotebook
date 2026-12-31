@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, eq, gt, sql } from "drizzle-orm";
-import { MAX_REGISTER_DISPLAY_NAME_LENGTH, SESSION_COOKIE, normalizeEmail, normalizeHandle, validateHandle, type AuthConfigDto, type FrameScriptsPolicy, type UserAvatarDto, type UserDto } from "@knotebook/shared";
+import { MAX_REGISTER_DISPLAY_NAME_LENGTH, NOTE_HEADER_BUTTONS, SESSION_COOKIE, normalizeEmail, normalizeHandle, validateHandle, type AuthConfigDto, type FrameScriptsPolicy, type UserAvatarDto, type UserDto } from "@knotebook/shared";
 import { sendError, sendLoginThrottled } from "../http/errors.js";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/index.js";
@@ -155,6 +155,7 @@ export function authRoutes(deps: AuthRouteDeps) {
         mustChangePassword: user!.mustChangePassword,
         hasPassword: user!.passwordHash !== null,
         autoVersions: user!.autoVersions,
+        noteHeaderButtons: user!.noteHeaderButtons,
         avatar: await readCurrentAvatar(deps.db, user!.id),
       };
 
@@ -175,6 +176,10 @@ export function authRoutes(deps: AuthRouteDeps) {
       .object({
         handle: z.string().optional(),
         autoVersions: z.boolean().optional(),
+        noteHeaderButtons: z
+          .array(z.enum(NOTE_HEADER_BUTTONS))
+          .refine(ids => new Set(ids).size === ids.length, "A header button can be listed only once.")
+          .optional(),
         displayName: z
           .string()
           .trim()
@@ -183,11 +188,11 @@ export function authRoutes(deps: AuthRouteDeps) {
           .refine(s => [...s].length <= MAX_REGISTER_DISPLAY_NAME_LENGTH, `The display name can be at most ${MAX_REGISTER_DISPLAY_NAME_LENGTH} characters.`)
           .optional(),
       })
-      .refine(b => b.handle !== undefined || b.autoVersions !== undefined || b.displayName !== undefined, { message: "Invalid request body: send at least one field." });
+      .refine(b => b.handle !== undefined || b.autoVersions !== undefined || b.noteHeaderButtons !== undefined || b.displayName !== undefined, { message: "Invalid request body: send at least one field." });
     /** Values after the write: request.user is the gate's 60 s cache. */
     const profileReturning = () => ({
       id: users.id, email: users.email, handle: users.handle, displayName: users.displayName, isAdmin: users.isAdmin,
-      mustChangePassword: users.mustChangePassword, hasPassword: sql<boolean>`${users.passwordHash} is not null`, autoVersions: users.autoVersions,
+      mustChangePassword: users.mustChangePassword, hasPassword: sql<boolean>`${users.passwordHash} is not null`, autoVersions: users.autoVersions, noteHeaderButtons: users.noteHeaderButtons,
       // Literal `users.id`: an interpolated column renders as a bare "id" in a single-table RETURNING and is captured by the inner FROM (always null).
       avatar: sql<UserAvatarDto | null>`(select json_build_object('id', ua.id, 'v', ua.version, 'pending', ua.display_data is null) from ${userAvatars} ua where ua.user_id = users.id and ua.is_current)`,
     });
@@ -196,16 +201,17 @@ export function authRoutes(deps: AuthRouteDeps) {
      * Rename (#122, #291). Order inside the transaction matters: lock own row first (concurrent renames queue), count renames in the last 24 h after the lock
      * (so a queued rename sees the earlier one's commit and both can't pass the quota; >= 5 → 429), INSERT the new name (another user's current name → 409) before
      * DELETEing the old one (the other order deadlocks two people swapping names), then UPDATE users and record the rename.
-     * The old name comes from the in-tx SELECT (request.user is a 60 s cache). With only autoVersions/displayName it is a plain UPDATE outside the rename transaction and quota;
+     * The old name comes from the in-tx SELECT (request.user is a 60 s cache). With no handle in the body it is a plain UPDATE outside the rename transaction and quota;
      * sent with handle, they go in the same UPDATE users and roll back with a name collision. Every branch must reach the single gate.invalidate at the end.
      */
     app.patch("/api/auth/profile", { preHandler: app.authenticate }, async (request, reply) => {
       const parsed = profileBodySchema.safeParse(request.body);
       if (!parsed.success) return sendError(reply, 400, "invalid_body", "Invalid request body.");
       const userId = request.user!.id;
-      const { autoVersions, displayName } = parsed.data;
+      const { autoVersions, noteHeaderButtons, displayName } = parsed.data;
       const extra = {
         ...(autoVersions !== undefined ? { autoVersions } : {}),
+        ...(noteHeaderButtons !== undefined ? { noteHeaderButtons } : {}),
         ...(displayName !== undefined ? { displayName } : {}),
       };
       let normalized: string | undefined;

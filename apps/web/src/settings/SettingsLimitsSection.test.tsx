@@ -129,7 +129,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     setup({ data: dto() });
     await loaded();
     expect(row("Steps per question").getByText("steps")).toBeInTheDocument();
-    expect(field("Time per question")).toHaveValue("240");
+    expect(field("Time per question")).toHaveValue("600");
     expect(row("Time per question").getByText("seconds")).toBeInTheDocument();
     expect(field("Idle limit per step")).toHaveValue("60");
     expect(row("Idle limit per step").getByText("seconds")).toBeInTheDocument();
@@ -146,7 +146,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
       ["Characters read per question", "chars"],
       ["Characters per list", "chars"],
       ["Characters of the reference list", "chars"],
-      ["Notes per search", "notes"],
+      ["Results per search", "items"],
       ["Notes per list", "notes"],
       ["Conversations per person", "conversations"],
       ["Messages per conversation", "messages"],
@@ -165,7 +165,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     expect(zhRow("AI 對話").getByText("預設 120 步 · 建議 32–1200 步 · 每 10 分鐘")).toBeInTheDocument();
     expect(zhRow("每題讀取次數").getByText("預設 24 次 · 範圍 2–120 次")).toBeInTheDocument();
     expect(zhRow("題目長度").getByText("預設 4000 字 · 範圍 1000–8000 字")).toBeInTheDocument();
-    expect(zhRow("每次搜尋的篇數").getByText("預設 10 篇 · 範圍 1–50 篇")).toBeInTheDocument();
+    expect(zhRow("每次搜尋的結果數").getByText("預設 10 項 · 範圍 1–50 項")).toBeInTheDocument();
     expect(zhRow("每人同時回答的對話數").getByText("預設 3 條 · 範圍 1–5 條")).toBeInTheDocument();
     expect(zhRow("每人對話數").getByText("預設 200 條 · 範圍 10–2000 條")).toBeInTheDocument();
     expect(zhRow("每條對話的訊息數").getByText("預設 200 則 · 範圍 20–200 則")).toBeInTheDocument();

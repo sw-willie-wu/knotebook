@@ -9,7 +9,7 @@ import { PersonalAiActionsSection } from "./PersonalAiActionsSection";
 
 const ME: UserDto = {
   id: "u-alice", email: "alice@example.com", handle: "alice", displayName: "Alice",
-  isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null,
+  isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null,
 };
 const INSTRUCT: AiActionDto = { id: "i-1", name: "Instruct", applyMode: "preview", kind: "instruct" };
 const REWRITE: AiActionDto = { id: "q-1", name: "Rewrite", applyMode: "direct", kind: "quick" };

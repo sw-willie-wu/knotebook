@@ -4,12 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
 import type { ChatConversationDto, ChatMessageDto, ChatNoteDto, ChatRecordStepDto, ChatToolDisplay } from "@knotebook/shared";
 import type { StoredReadRecord, StoredRow } from "../src/ai/chat/record.js";
-import { aiChatNotes, aiMessages, groupMembers, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
+import { aiChatNotes, aiMessages, aiModels, groupMembers, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
 import { chatApp, type ChatEvent } from "./ai-chat-helpers.js";
 import { seedUpload } from "./copy-helpers.js";
 import { insertLibraryFile, PDF, seedExtraction } from "./extraction-helpers.js";
 import { seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
+import { attachment } from "./search-groups-helpers.js";
 import { seedIndexedNote } from "./search-helpers.js";
 import { c, callReply, textReply, writeSse } from "./unit/chat-upstream-fake.js";
 
@@ -56,10 +57,13 @@ describe("an answer's record after a reload", () => {
     const cited = await insertLibraryFile(s.ctx.db, { ownerId: alice.id }, { fileName: "cited-secret.pdf" });
     await referenceItem(s.ctx.db, note.id, cited);
     const own = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "page" }], { fileName: "own-secret.pdf" });
+    const shownFile = await attachment(s.ctx.db, note.id, alice.id, { name: "shown-secret.pdf", pages: ["alpha"] });
     const conv = await s.create(alice);
     await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: own }] });
     const calls: Array<[string, unknown]> = [
       ["search_notes", { query: "harvest" }],
+      ["search_notes", { query: "page", file_id: own.toUpperCase() }],
+      ["search_notes", { query: "alpha", file_id: shownFile }],
       ["list_notes", {}],
       ["read_note_outline", { note_id: note.id.toUpperCase() }],
       ["read_note_section", { note_id: note.id, section_ids: ["_top"] }],
@@ -71,14 +75,14 @@ describe("an answer's record after a reload", () => {
     ];
     s.setModel((_b, res, step) => {
       const call = calls[step - 1];
-      writeSse(res, call ? [...(step === 3 ? [c({ content: "PREAMBLE, then more." })] : []), ...callReply(...call)] : textReply("The answer."));
+      writeSse(res, call ? [...(step === 5 ? [c({ content: "PREAMBLE, then more." })] : []), ...callReply(...call)] : textReply("The answer."));
     });
     const { events } = await s.ask(alice, conv, "look it all up");
     expect(events.at(-1)!.data).toMatchObject({ status: "complete" });
     const answer = await lastAnswer(s, alice, conv);
     const expected = shown(events, answer.text);
     expect(expected.flatMap(step => step.tools).map(d => d.kind)).toEqual([
-      "conversation_references", "search", "list", "outline", "section", "references", "attachment", "reference_file", "reference_file", "failed",
+      "conversation_references", "search", "search_file", "search_file", "list", "outline", "section", "references", "attachment", "reference_file", "reference_file", "failed",
     ]);
     // Only the id's letter case can differ: the event repeats what the model wrote.
     const lower = (steps: ChatRecordStepDto[]) => steps.map(step => ({ ...step, tools: step.tools.map(d => ("noteId" in d && d.noteId !== null ? { ...d, noteId: d.noteId.toLowerCase() } : d)) }));
@@ -148,6 +152,49 @@ describe("how much of a file was read, on the note's card", () => {
     expect((await asks()).files).toEqual(first.files);
     expect((await asks({ section_id: "p2" }, { section_id: "p2", offset: 4_000 }, { section_id: "p3" })).files).toEqual([{ fileName: "wells.pdf", unit: "page", parts: 4, read: 3 }]);
     expect(await asks({ section_id: "p4" })).not.toHaveProperty("files");
+  });
+
+  it("40 pages in one question with a model whose context size is given; the last of the steps stops a file read in order", async () => {
+    const s = await chatApp({ extractor: true });
+    const alice = await seedUser(s.ctx.db);
+    await s.ctx.db.update(aiModels).set({ contextTokens: 262_144 });
+    const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, Array.from({ length: 60 }, (_, i) => ({ number: i + 1, text: `page ${i + 1}` })), { fileName: "wells.pdf" });
+    const conv = await s.create(alice);
+    await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: file }] });
+    const tenFrom = (n: number) => callReply("read_note_attachment", { space_item_id: file, section_ids: Array.from({ length: 10 }, (_, i) => `p${n + i}`) });
+    s.setModel((_b, res, step) => writeSse(res, step <= 4 ? tenFrom(step * 10 - 9) : textReply("Fine.")));
+    await s.ask(alice, conv, "Sum it up");
+    expect((await storedRecord(s, conv))!.files).toMatchObject([{ id: file, parts: 60, read: "p1-40" }]);
+    expect(await lastAnswer(s, alice, conv)).toMatchObject({ status: "complete", text: "Fine." });
+    expect(await lastAnswer(s, alice, conv)).not.toHaveProperty("readCut");
+
+    const admin = await seedUser(s.ctx.db);
+    await s.ctx.siteLimits.update(admin.id, { aiChatMaxSteps: 3 });
+    s.setModel((b, res, step) => writeSse(res, b.tool_choice === undefined ? tenFrom(step * 10 - 9) : textReply("Fine.")));
+    await s.ask(alice, conv, "Sum it up");
+    expect(await lastAnswer(s, alice, conv)).toMatchObject({ status: "complete", text: "Fine.", readCut: "calls" });
+  });
+
+  it.each([
+    ["50 pages in one call with a context size", 262_144, 120, "p1-50"],
+    ["fewer when only a quarter of the person's reads would be left", 262_144, 40, "p1-30"],
+    ["10 without one", null, 120, "p1-10"],
+  ] as const)("%s, asked for as a range", async (_name, contextTokens, rateContentRead, read) => {
+    const s = await chatApp({ extractor: true });
+    const alice = await seedUser(s.ctx.db);
+    await s.ctx.db.update(aiModels).set({ contextTokens });
+    await s.ctx.siteLimits.update(s.admin.id, { rateContentRead });
+    const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, Array.from({ length: 60 }, (_, i) => ({ number: i + 1, text: `page ${i + 1}` })), { fileName: "wells.pdf" });
+    const conv = await s.create(alice);
+    await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: file }] });
+    let offered = "";
+    s.setModel((b, res, step) => {
+      if (step === 1) offered = JSON.stringify(b.tools);
+      writeSse(res, step === 1 ? callReply("read_note_attachment", { space_item_id: file, section_ids: ["p1-60"] }) : textReply("Fine."));
+    });
+    await s.ask(alice, conv, "Sum it up");
+    expect((await storedRecord(s, conv))!.files).toMatchObject([{ id: file, parts: 60, read }]);
+    expect(offered).toContain(`Then read up to ${contextTokens === null ? 10 : 50} parts together`);
   });
 
   it("a file the reader can't open now isn't named, and an answer from before this was kept has nothing", async () => {

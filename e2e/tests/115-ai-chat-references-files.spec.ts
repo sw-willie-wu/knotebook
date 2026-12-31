@@ -208,7 +208,7 @@ test("a text file uploaded in the conversation's references is read by chat, and
   await record.click();
   const steps = page.locator(`[id="${await record.getAttribute("aria-controls")}"]`);
   await expect(steps).toContainText("Read this conversation's references: 1 file.");
-  await expect(steps).toContainText(`Read the file “${FIRST_FILE}” in this conversation's references`);
+  await expect(steps).toContainText(`Read the file “${FIRST_FILE}”`);
   await expect(chat).toContainText(`File text: The ${MARKER} report`);
   await expect(page.getByText("AI can make mistakes. Check important information.", { exact: true })).toBeVisible();
   await expect(chat).not.toContainText("can't read");

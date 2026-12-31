@@ -135,7 +135,7 @@ const LABELS: Record<string, [string, string]> = {
   aiChatToolResultChars: ["Characters read per question", "每題讀取的字元"],
   aiChatListChars: ["Characters per list", "每次清單的字元"],
   aiChatReferencesListChars: ["Characters of the reference list", "對話參考資料清單的字元"],
-  aiChatSearchLimit: ["Notes per search", "每次搜尋的篇數"],
+  aiChatSearchLimit: ["Results per search", "每次搜尋的結果數"],
   aiChatListNotesLimit: ["Notes per list", "每次列筆記的篇數"],
   aiChatConversationsPerUser: ["Conversations per person", "每人對話數"],
   aiChatMessagesPerConversation: ["Messages per conversation", "每條對話的訊息數"],

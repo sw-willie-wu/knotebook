@@ -563,7 +563,7 @@ describe("streamChatQuestion: the stream", () => {
       sse("delta", { step: 1, text: 7 }),
       sse("delta", { step: -1, text: "x" }),
       sse("tool", { step: 1, display: { kind: "write_note" } }),
-      sse("tool", { step: 1, display: { kind: "search", query: "q" } }),
+      sse("tool", { step: 1, display: { kind: "search", query: "q", count: "1" } }),
       sse("tool", { step: 1, display: { kind: "search", query: "q", count: 1, incomplete: "note" } }),
       sse("tool", { step: 1, display: { kind: "search_file", fileName: "a.pdf", query: "q", count: 1, noteId: null } }),
       sse("tool", { step: 1, display: { kind: "failed", reason: "boom" } }),
@@ -581,6 +581,7 @@ describe("streamChatQuestion: the stream", () => {
       { kind: "conversation_references", notes: 2, files: 0, links: 0, inaccessible: 1, more: false },
       { kind: "search", query: "q", count: 0 },
       { kind: "search", query: "q", count: 0, attachments: 1, library: 2, incomplete: ["note"] },
+      { kind: "search", query: "q", library: 2 },
       { kind: "search_file", fileName: "a.pdf", query: "q", count: 3, noteId: null, source: "library" },
       { kind: "list", count: 5 },
       { kind: "outline", noteId: NOTE, title: "T" },
@@ -745,12 +746,12 @@ async function fetched(extra: object, answer: object = {}) {
 }
 
 describe("usage and summary in the chat API", () => {
-  it("keeps usage, summary, omitted and readCut", async () => {
+  it.each(["room", "calls", "time"])("keeps usage, summary, omitted and readCut: %s", async (readCut) => {
     const usage = { ...USAGE, summary: true, estimatedAfterCondensing: true };
     const omitted = { throughMessageId: "a0", count: 6 };
-    const conversation = await fetched({ usage, summary: SUMMARY, omitted }, { readCut: "calls" });
+    const conversation = await fetched({ usage, summary: SUMMARY, omitted }, { readCut });
     expect(conversation).toMatchObject({ usage, summary: SUMMARY, omitted });
-    expect(conversation.messages[0]!.readCut).toBe("calls");
+    expect(conversation.messages[0]!.readCut).toBe(readCut);
   });
 
   it("adds no field for a server that sends none", async () => {
@@ -775,7 +776,7 @@ describe("usage and summary in the chat API", () => {
   });
 
   it("leaves out a malformed summary, omitted or readCut and keeps the rest", async () => {
-    const conversation = await fetched({ usage: USAGE, summary: { ...SUMMARY, sources: [{ noteId: NOTE }] }, omitted: { count: 2 } }, { readCut: "time" });
+    const conversation = await fetched({ usage: USAGE, summary: { ...SUMMARY, sources: [{ noteId: NOTE }] }, omitted: { count: 2 } }, { readCut: "later" });
     expect(conversation.usage).toEqual(USAGE);
     expect(conversation).not.toHaveProperty("summary");
     expect(conversation).not.toHaveProperty("omitted");

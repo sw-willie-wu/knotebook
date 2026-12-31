@@ -38,10 +38,10 @@ export async function runNoteSearchInTx(tx: Tx, input: NoteSearchInput): Promise
     ? await buildNoteSearchQuery(tx, { ...rest, query: terms[0]! })
     : await buildMultiTermNoteSearchQuery(tx, { ...rest, terms, mode });
   const ids = rows.slice(0, input.limit).filter(r => r.bodyHit).map(r => r.id);
-  const { includeAttachments, itemIds } = input;
+  const { includeAttachments } = input;
   const matchesSql = single
-    ? buildSearchMatchesQuery({ query: terms[0]!, ids, includeAttachments, itemIds })
-    : buildMultiTermSearchMatchesQuery({ terms, ids, includeAttachments, itemIds });
+    ? buildSearchMatchesQuery({ query: terms[0]!, ids, includeAttachments })
+    : buildMultiTermSearchMatchesQuery({ terms, ids, includeAttachments });
   const matches = ids.length === 0 ? [] : (await tx.execute<SearchMatchRow>(matchesSql)).rows;
   return { rows, matches };
 }

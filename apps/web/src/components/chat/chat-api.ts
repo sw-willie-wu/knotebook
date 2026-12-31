@@ -258,7 +258,7 @@ const NOTE_STATES: ReadonlySet<string> = new Set<ChatNoteDto["state"]>(["draft",
 const NOTE_REASONS: ReadonlySet<string> = new Set<ChatNoteReason>(["group_unknown", "group_no_create", "site_off", "group_not_named", "group_first", "limit", "failed"]);
 const USAGE_UNITS: ReadonlySet<string> = new Set<ChatUsageDto["unit"]>(["token", "char"]);
 const CONDENSE_STATES: ReadonlySet<string> = new Set<ChatUsageDto["condense"]>(["ready", "single", "done"]);
-const READ_CUTS: ReadonlySet<string> = new Set<ChatReadCut>(["room", "calls"]);
+const READ_CUTS: ReadonlySet<string> = new Set<ChatReadCut>(["room", "calls", "time"]);
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -297,7 +297,7 @@ function isToolDisplay(d: unknown): d is ChatToolDisplay {
     case "search":
       return (
         isStr(d.query) &&
-        isCount(d.count) &&
+        (d.count === undefined || isCount(d.count)) &&
         (d.attachments === undefined || isCount(d.attachments)) &&
         (d.library === undefined || isCount(d.library)) &&
         (d.incomplete === undefined || (Array.isArray(d.incomplete) && d.incomplete.every(isStr)))

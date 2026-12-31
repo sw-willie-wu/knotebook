@@ -34,6 +34,7 @@ const PASSWORD_USER: UserDto = {
   mustChangePassword: false,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 
@@ -46,6 +47,7 @@ const SSO_ONLY_USER: UserDto = {
   mustChangePassword: false,
   hasPassword: false,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 

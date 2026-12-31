@@ -54,7 +54,7 @@ const CHAT_UNITS: Partial<Record<SiteLimitKey, "steps" | "reads" | "characters" 
   aiChatToolResultChars: "characters",
   aiChatListChars: "characters",
   aiChatReferencesListChars: "characters",
-  aiChatSearchLimit: "notes",
+  aiChatSearchLimit: "items",
   aiChatListNotesLimit: "notes",
   aiChatConversationsPerUser: "conversations",
   aiChatMessagesPerConversation: "messages",

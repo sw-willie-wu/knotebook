@@ -529,11 +529,11 @@
         },
         "aiChatMaxSteps": {
           "label": "Steps per question",
-          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question and the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 30,000 at 100). Fewer steps mean the model answers from less reading. The total read stays within what one question can read. When raising this, also raise the reads per question (at the default 24, a model that reads one item per step stops reading after 24 steps) and the time per question. It can't be higher than the AI chat rate limit."
+          "description": "How many times the model can go back and forth on one question; for a model that reads one item per step this sets how many notes a question can read (a model that reads many items per step hits the reads per question or the time first). Each extra step makes the question slower, and because every step sends the whole question so far again, the model service processes more tokens in total; each step also adds about 300 tokens of input (about 5,000 more at 16 steps, 30,000 at 100). Fewer steps mean the model answers from less reading. The total read stays within what one question can read. When raising this, also raise the time per question and, for a model with no context size set, the reads per question (at the default 24, a model that reads one item per step stops reading after 24 steps). It can't be higher than the AI chat rate limit."
         },
         "aiChatTimeoutMs": {
           "label": "Time per question",
-          "description": "The longest one question can run. If time runs out while the answer is being written, the part written so far is kept; if notes are still being read, there is no answer. Longer suits slow models and long answers, but the question holds its connection, the model service and one of the person's places for answering for longer; shorter leaves questions that read a lot without an answer. Condensing the earlier conversation isn't counted: it can add as long again, or two minutes where this is shorter."
+          "description": "The longest one question can run. Reading stops by about half of it, or a step earlier when another step of reading would go past that; the model then answers from what it has read, so there is time left for the answer. If time runs out while the answer is being written, the part written so far is kept; if the answer hasn't started, there is none. Longer suits slow models and long answers, but the question holds its connection, the model service and one of the person's places for answering for longer; shorter means less is read, and a slow model may give no answer. Condensing the earlier conversation isn't counted: it can add as long again, or two minutes where this is shorter."
         },
         "aiChatIdleMs": {
           "label": "Idle limit per step",
@@ -561,7 +561,7 @@
         },
         "aiChatMaxToolCalls": {
           "label": "Reads per question",
-          "description": "The most reads in one question: each read-tool call counts once, and a call that reads several sections counts once per section. At the default 24, a summary of five or more notes often stops here first and says which sections it did not read; more reads more but takes longer. Each read counts against the person's read and search limits (reads: 120 a minute by default); when one runs out, the question's further reads fail and the person's own page reads are blocked until that minute ends."
+          "description": "The most reads in one question: each read-tool call counts once, and a call that reads several sections counts once per section. For a model with a context size set, reading note sections and file text isn't counted: what fits in the context, the steps and the time limit it; searches, lists and outlines still count. Otherwise, at the default 24, a summary of five or more notes often stops here first and says which sections it did not read; more reads more but takes longer. Each read counts against the person's read and search limits (reads: 120 a minute by default); when one runs out, the question's further reads fail and the person's own page reads are blocked until that minute ends. With a context size set, reading note sections and file text leaves about a quarter of the reads for the person's own pages and waits for the next minute. One call then reads up to 50 pages of a file, as many as the room allows, instead of 10, and the reads of one step bring back at most 50,000 characters."
         },
         "aiChatToolResultChars": {
           "label": "Characters read per question",
@@ -576,8 +576,8 @@
           "description": "The most characters of the reference list the model gets at the start of each question (about 47 notes by default). More lists more but takes more of the room for reading before any reading starts; less lists fewer, and the model is told how many were left out. With no context size set, any amount above the characters read per question minus 8,000 has no effect; with one, the context can cap it too."
         },
         "aiChatSearchLimit": {
-          "label": "Notes per search",
-          "description": "The most notes one search returns to the model. More can be cut to fit, and each search uses more of the room for reading; fewer can leave out the note a question needs, because a search has no next page."
+          "label": "Results per search",
+          "description": "The most notes, attachments and library files, each, that one search returns to the model. More can be cut to fit, and each search uses more of the room for reading; fewer can leave out what a question needs, because only a search in one file has a next page."
         },
         "aiChatListNotesLimit": {
           "label": "Notes per list",

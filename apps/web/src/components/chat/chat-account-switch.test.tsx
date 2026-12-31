@@ -25,6 +25,7 @@ const ALICE: UserDto = {
   mustChangePassword: false,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 const BOB: UserDto = { ...ALICE, id: "u-bob", email: "bob@example.com", handle: "bob", displayName: "Bob" };

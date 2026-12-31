@@ -104,7 +104,7 @@ function sentenceOf(display: ChatToolDisplay, t: TFunction): Sentence | null {
       if (display.attachments !== undefined || display.library !== undefined || (display.incomplete ?? []).length > 0) {
         return sentence(t("chat.step.searchKinds", { query: slot(0), parts: searchParts(display, t) }), [display.query]);
       }
-      return sentence(t("chat.step.search", { query: slot(0), count: display.count }), [display.query]);
+      return sentence(t("chat.step.search", { query: slot(0), count: display.count ?? 0 }), [display.query]);
     case "search_file":
       return sentence(t("chat.step.searchFile", { fileName: slot(0), query: slot(1), count: display.count }), [display.fileName, display.query]);
     case "list":

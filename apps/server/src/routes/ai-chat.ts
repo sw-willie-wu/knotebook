@@ -53,7 +53,7 @@ import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { chatScopeOf, chatToolNames, listedKinds } from "../ai/chat/scope.js";
 import { readStoredUsage, type StoredUsage } from "../ai/chat/stored-usage.js";
 import { buildChatStrings, closingMessage } from "../ai/chat/strings.js";
-import { buildChatTools } from "../ai/chat/tools.js";
+import { buildChatTools, READ_PARTS_MAX, READ_PARTS_ROOMY } from "../ai/chat/tools.js";
 import { carriedRatio, chatSummaryDto, conversationUsage, omittedMessages, skipsCondensing, type MessageUsage } from "../ai/chat/usage-view.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
 import { noteEditPlanner, planChatEdits } from "../ai/edits/plan.js";
@@ -359,7 +359,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             ...(createNote ? [createNoteTool({ ctx, maxChars: q.loop.stepTextChars, checkLinks: (text, use) => withCheckedNoteLinks(deps.db, userId, text, ctx.publicOrigin, use), groupFor: async name => (await loadAskedPlace(deps.db, userId, name, question)).groupId })] : []),
             ...(editNotes ? [editNotesTool({ ctx, scope, readFingerprints, maxNotes: EDIT_NOTES_MAX, maxPlaces: EDIT_PLACES_MAX, maxChars: q.loop.stepTextChars, plan: noteEditPlanner(ctx) })] : []),
           ];
-          const fixed: ChatFixedText = { system: buildChatStrings(told).system, tools: buildChatTools(q.tools, { hasExtractor, scope }), endingTools: endingTools.map(t => t.def), closingMessage: closingMessage(told) };
+          const fixed: ChatFixedText = { system: buildChatStrings(told).system, tools: buildChatTools(q.tools, { hasExtractor, scope, partsPerCall: model.contextTokens === null ? READ_PARTS_MAX : READ_PARTS_ROOMY }), endingTools: endingTools.map(t => t.def), closingMessage: closingMessage(told) };
           const around = aroundQuestion(refs.length > 0, openNote);
           const budget = chatBudget({ contextTokens: model.contextTokens, fixedChars: chatFixedChars(fixed, around), limits: { questionChars: questionMax, historyChars: q.historyChars, toolResultChars: q.toolResultChars } });
           const ratio = carriedRatio(turns, model.id);
@@ -378,7 +378,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           });
           const listBeside = (sent: readonly ChatWireMessage[]): Step0Block | null => {
             const roomChars = referencesRoom({ budget, ratio, fixed, user: around + question, history: sent, toolResultChars: q.toolResultChars });
-            return buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, roomChars, limited: stringScope === "limited" && kinds.notes });
+            return buildStep0Block(readable, inaccessible, { referencesListChars: q.referencesListChars, roomChars, searchable: stringScope !== "nothing" });
           };
           // How long the list may be depends on the history, so the history is fitted beside the longest it could be.
           const longest = listBeside([]);
@@ -402,6 +402,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             limits: q.loop,
             signal: clientGone.signal,
             closingMessage: fixed.closingMessage,
+            answerOnlyMessage: closingMessage({ ...told, createNote: false, editNotes: false }),
             budget,
             ratio,
             modelId: model.id,

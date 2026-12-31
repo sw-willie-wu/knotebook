@@ -1,6 +1,7 @@
 import type { ProviderIconDto, ProviderIconKind } from "./provider-icon.js";
 import type { UserAvatarDto, AvatarRef } from "./avatar.js";
 import type { FrameScriptsPolicy } from "./frame-block.js";
+import type { NoteHeaderButton } from "./note-header-buttons.js";
 
 export const SESSION_COOKIE = "knotebook_session";
 
@@ -19,6 +20,8 @@ export interface UserDto {
   hasPassword: boolean;
   /** Personal setting; the effective value also needs the site-wide switch. */
   autoVersions: boolean;
+  /** The person's choice in order, whatever fits a given screen; an empty list means none. */
+  noteHeaderButtons: NoteHeaderButton[];
   /** Build the URL with avatarUrl only. */
   avatar: UserAvatarDto | null;
 }

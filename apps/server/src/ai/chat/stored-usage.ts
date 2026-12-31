@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ChatUsageDto, UsageParts, UsageUnit } from "@knotebook/shared";
+import type { ChatReadCut, ChatUsageDto, UsageParts, UsageUnit } from "@knotebook/shared";
 
 /** What is kept of one request's size (#779). */
 export interface StoredUsage {
@@ -16,11 +16,11 @@ export interface StoredUsage {
   /** The newest message left out because it couldn't be condensed. */
   omittedThroughSeq?: number;
   condenseFailed?: true;
-  readCut?: "room" | "calls";
+  readCut?: ChatReadCut;
 }
 
 const size = z.number().finite().nonnegative();
-const storedUsage: z.ZodType<StoredUsage> = z.object({
+const storedUsage: z.ZodType<StoredUsage, z.ZodTypeDef, unknown> = z.object({
   unit: z.enum(["token", "char"]),
   limit: z.number().int().positive(),
   total: z.number().int().nonnegative(),
@@ -30,7 +30,8 @@ const storedUsage: z.ZodType<StoredUsage> = z.object({
   summary: z.literal(true).optional(),
   omittedThroughSeq: z.number().int().positive().optional(),
   condenseFailed: z.literal(true).optional(),
-  readCut: z.enum(["room", "calls"]).optional(),
+  // A reason only a later release knows costs the reason, not the sizes.
+  readCut: z.enum(["room", "calls", "time"]).optional().catch(undefined),
 });
 
 /** Null for anything else: a later release may have stored another shape before a rollback. */

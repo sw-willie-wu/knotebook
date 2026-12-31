@@ -90,7 +90,7 @@ export function TitleInput({ note, readOnly, isNavigatingAway }: TitleInputProps
 
   if (readOnly) {
     return (
-      <h1 className="min-w-16 flex-1 truncate text-xl font-semibold" title={note.title}>
+      <h1 className="min-w-16 flex-1 sm:basis-40 truncate text-xl font-semibold" title={note.title}>
         {note.title}
       </h1>
     );
@@ -100,7 +100,7 @@ export function TitleInput({ note, readOnly, isNavigatingAway }: TitleInputProps
     <input
       // NotePage focuses this after restore; use this attribute, not "the first input in the header".
       data-note-title-input=""
-      className="min-w-16 flex-1 bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground"
+      className="min-w-16 flex-1 sm:basis-40 bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground"
       aria-label={t("note.titleLabel")}
       placeholder={t("note.titlePlaceholder")}
       value={value}

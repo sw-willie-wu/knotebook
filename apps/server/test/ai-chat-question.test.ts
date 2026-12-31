@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { asc, count, eq } from "drizzle-orm";
 import { SESSION_COOKIE, type ChatConversationDto, type ChatEndEvent, type NoteReferenceDto } from "@knotebook/shared";
 import { QUESTION_LINE, REFERENCES_INTRO } from "../src/ai/chat/context.js";
-import { CLOSING_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
+import { CLOSING_MESSAGE, refusalContent, unknownToolMessage } from "../src/ai/chat/strings.js";
 import { toolCheckFingerprint } from "../src/ai/chat/tool-check.js";
 import { encryptApiKey } from "../src/ai/crypto.js";
 import { hashPassword } from "../src/auth/password.js";
@@ -859,11 +859,11 @@ describe("settings", () => {
       } else writeSse(res, textReply("answer"));
     });
     expect((await s.ask(conv, "first")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-    expect(s.requests()[1]!.tools).toBeDefined();
+    expect(s.requests()[1]!.tool_choice).toBeUndefined();
 
     s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("read_note_outline", { note_id: n.id }) : textReply("answer")));
     expect((await s.ask(conv, "second")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-    expect(s.requests()[1]!.tools).toBeUndefined();
+    expect(s.requests()[1]!.tool_choice).toBe("none");
   });
 
   it("the list size per call follows aiChatListChars", async () => {
@@ -995,16 +995,22 @@ describe("files and links in the conversation's references", () => {
     expect(answer).toMatchObject({ role: "assistant", text: "read it", sources: [], unavailableSources: 0 });
   });
 
-  it("a file in another of the asker's conversations is not_found from this one", async () => {
+  it("a file of the asker's library that isn't in the conversation is read, unless the conversation is limited to its references", async () => {
     const s = await chatApp({ extractor: true });
     const alice = await seedUser(s.ctx.db);
     const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "personal page" }], { fileName: "mine.pdf" });
     const conv = await s.create(alice);
-    await addItems(s, alice, await s.create(alice), [{ kind: "item", itemId: file }]);
-    s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("read_note_attachment", { space_item_id: file }) : textReply("can't read it")));
-    const from = s.up.requests.length;
-    expect((await s.ask(alice, conv, "what does my file say?")).events.at(-1)!.data).toMatchObject({ status: "complete" });
-    expect(toolMessages(s.up.requests[from + 1]!)).toEqual([refusalContent("not_found", CONVERSATION_FILE_NOT_FOUND_MESSAGE)]);
+    const listed = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "listed page" }], { fileName: "listed.pdf" });
+    await addItems(s, alice, conv, [{ kind: "item", itemId: listed }]);
+    const reply = async () => {
+      s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("read_note_attachment", { space_item_id: file }) : textReply("done")));
+      const from = s.up.requests.length;
+      expect((await s.ask(alice, conv, "what does my file say?")).events.at(-1)!.data).toMatchObject({ status: "complete" });
+      return JSON.parse(toolMessages(s.up.requests[from + 1]!)[0]!) as object;
+    };
+    expect(await reply()).toMatchObject({ attachment: { spaceItemId: file, name: "mine.pdf" }, part: { text: "personal page" } });
+    expect((await s.call(alice, "PATCH", `/api/ai/chat/conversations/${conv}`, { references_only: true })).statusCode).toBe(200);
+    expect(await reply()).toMatchObject({ code: "out_of_scope" });
   });
 });
 
@@ -1020,7 +1026,7 @@ describe("an empty step", () => {
     expect(answer).toMatchObject({ text: "", status: "error", code: "empty_answer" });
     expect(s.requests()).toHaveLength(3);
     expect(s.raws()[1]).toBe(s.raws()[0]);
-    expect(s.requests()[2]!.tools).toBeUndefined();
+    expect(s.requests()[2]!.tool_choice).toBe("none");
     expect(s.requests()[2]!.messages.at(-1)).toEqual({ role: "user", content: CLOSING_MESSAGE });
     expect(s.chargesFor(s.asker.id) - before).toBe(3);
 

@@ -29,6 +29,7 @@ export const ME: UserDto = {
   mustChangePassword: false,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 export const ADMIN_ROLE = adminRole({ id: "11111111-1111-1111-1111-111111111111" });

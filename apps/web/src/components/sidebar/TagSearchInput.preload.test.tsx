@@ -28,7 +28,7 @@ vi.mock("./TagSearchController", async () => {
 });
 
 
-const USER = { id: "u1", email: "a@example.com", handle: "tester", displayName: "Ann", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null } satisfies UserDto;
+const USER = { id: "u1", email: "a@example.com", handle: "tester", displayName: "Ann", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null } satisfies UserDto;
 const WORK: NoteTagDto = { id: "t-work", name: "Work", color: "green" };
 const TODO: NoteTagDto = { id: "t-todo", name: "Todo", color: "red" };
 

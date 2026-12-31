@@ -115,10 +115,12 @@ describe("all or nothing", () => {
 describe("AI chat limits", () => {
   it("an idle limit longer than the time per question -> 409 limit_relation, nothing written", async () => {
     const b = await adminApp();
+    expect((await patch(b, { set: { aiChatTimeoutMs: 240_000 } })).statusCode).toBe(200);
+    const before = await counts(b);
     const res = await patch(b, { set: { aiChatIdleMs: 300_000 } });
     expect(res.statusCode, res.body).toBe(409);
     expect(res.json().error).toEqual({ code: "limit_relation", message: "The idle limit for a step can't be longer than the time per question." });
-    expect(await counts(b)).toEqual({ limits: 0, changes: 0 });
+    expect(await counts(b)).toEqual(before);
   });
 
   it("a rate limit below the steps per question -> 409 limit_relation_chat_rate, nothing written", async () => {

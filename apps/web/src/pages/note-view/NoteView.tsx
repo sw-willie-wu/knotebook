@@ -39,7 +39,6 @@ import { NoteLocation } from "@/components/NoteLocation";
 import { useIsPhone } from "@/lib/layout-tiers";
 import { BacklinksSection } from "@/components/BacklinksSection";
 import { ConnectionBadge } from "@/components/ConnectionBadge";
-import { FavoriteToggle } from "@/components/FavoriteToggle";
 import { ChunkLoadBeacon, LazyRouteErrorBoundary, LazyRouteLoading } from "@/components/ErrorBoundary";
 import { LastEditedLabel } from "@/components/LastEditedLabel";
 import { NoteEditor } from "@/components/NoteEditor";
@@ -49,7 +48,7 @@ import { applyHashTags, currentNoteTagNames, preloadHashTagBatch } from "@/compo
 import { openTagEntry, type TagEntryOptions } from "@/components/tags/tag-entry";
 import { NoteMenu } from "@/components/NoteMenu";
 import { NoteWidthMenuItems } from "@/components/NoteWidthMenuItems";
-import { NoteWidthToggle } from "@/components/NoteWidthToggle";
+import { CustomizeHeaderButtonsItem, NoteHeaderButtons } from "@/components/NoteHeaderButtons";
 import { OutdatedClientBanner } from "@/components/OutdatedClientBanner";
 import { useAuthConfig } from "@/api/authConfig";
 import { useNoteOverLimit } from "@/hooks/useNoteOverLimit";
@@ -246,6 +245,7 @@ export function NoteView({
   // (the sidebar note row menu is a third, through this view's registered `controls.openEdits`).
   const [editsOpen, setEditsOpen] = useState(false);
   const openEdits = useCallback(() => setEditsOpen(true), []);
+  const editsOpenerRef = useRef<HTMLElement | null>(null);
 
   const { openEdits: openEditsRequested, consumeOpenEdits } = requests;
   useEffect(() => {
@@ -696,7 +696,7 @@ export function NoteView({
       <NoteMenu
         note={note}
         // The tag row is hidden along with the editor while a version is previewed, so there is nothing to focus.
-        onAddTag={tagEntry && versions.preview === null ? () => tagEntry.open({ returnFocus: () => noteMenuTriggerRef.current?.focus() }) : undefined}
+        onAddTag={tagEntry && versions.preview === null ? (returnFocus) => tagEntry.open({ returnFocus }) : undefined}
         state={state}
         leavingRef={leavingRef}
         onLeave={leave}
@@ -707,7 +707,21 @@ export function NoteView({
         onOpenReferences={references.enabled ? () => references.open() : undefined}
         onOpenChat={chat.enabled ? () => chat.open() : undefined}
         presentInPlace={first}
-        comparePicker={first ? (onClose) => <ComparePicker noteId={note.id} returnFocusRef={noteMenuTriggerRef} onClose={onClose} /> : undefined}
+        comparePicker={first ? (onClose, returnFocusRef) => <ComparePicker noteId={note.id} returnFocusRef={returnFocusRef} onClose={onClose} /> : undefined}
+        leading={(actions) => (
+          <>
+            <NoteHeaderButtons
+              note={note}
+              actions={actions}
+              onOpenEdits={(opener) => {
+                editsOpenerRef.current = opener;
+                openEdits();
+              }}
+            />
+            <ShareDialog note={note} />
+          </>
+        )}
+        lastItem={<CustomizeHeaderButtonsItem />}
       />
     );
     body = (
@@ -779,8 +793,6 @@ export function NoteView({
                               <LastEditedLabel note={note} onOpenEdits={openEdits} />
                             </div>
                           </div>
-                          <FavoriteToggle note={note} />
-                          <ShareDialog note={note} />
                           {noteMenu}
                         </div>
                       </>
@@ -792,10 +804,6 @@ export function NoteView({
                         <ConnectionBadge state={state} synced={synced} canEdit={roleCanEdit} />
                         {presenceAvatars}
                         <LastEditedLabel note={note} onOpenEdits={openEdits} />
-                        <FavoriteToggle note={note} />
-                        <ShareDialog note={note} />
-                        {/* Width icon only when the header is wide enough (#297; @container, see NoteWidthToggle). */}
-                        <NoteWidthToggle noteId={noteId!} />
                         {noteMenu}
                         {secondShown && <CloseNoteButton onClose={splitActions.close} />}
                       </>
@@ -827,7 +835,7 @@ export function NoteView({
             </PanelOwnerContext.Provider>
             </SplitPanelHostContext.Provider>
             {/* Outside the header: its state lives in this view, shared by both triggers. */}
-            <AiEditsDialog note={note} open={editsOpen} onOpenChange={setEditsOpen} />
+            <AiEditsDialog note={note} open={editsOpen} onOpenChange={setEditsOpen} returnFocusRef={editsOpenerRef} />
             {/* Narrow-width full page. It always opens before the dialog (a modal dialog blocks the menu), and both are z-50 portals to body with the later mount on top, so the dialog always overlays the page.
                 As the editor's sibling it is outside the editor's field settings, and the cards in its preview need their own. */}
             {versions.mode === "sheet" && (
