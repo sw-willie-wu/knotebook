@@ -7,12 +7,14 @@ import {
   normalizePartArgs,
   normalizeSectionArgs,
   OFFSET_NEEDS_ONE_ID_MESSAGE,
+  RANGE_INVALID_MESSAGE,
+  TOO_MANY_PARTS_MESSAGE,
   runReadFileParts,
   runReadSections,
   type ReadSectionsArgs,
   type SectionReader,
 } from "../../src/ai/chat/read-sections.js";
-import { refusalContent } from "../../src/ai/chat/strings.js";
+import { READ_CUT_REASON, refusalContent } from "../../src/ai/chat/strings.js";
 import { chatToolSchemas, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_FILE_PARTS, NOT_SENT_SPLIT, sectionsResult, TRUNCATED_BUDGET, type SectionEntry, type SectionsResultPart } from "../../src/ai/chat/tools.js";
 import { toolError, toolResult } from "../../src/mcp/tool-result.js";
 import { loopInput, type LoopLimits } from "./chat-loop-input.js";
@@ -20,7 +22,9 @@ import { callReply, recordedStrings, startFakeUpstream, textReply, writeSse } fr
 
 const rec = recordedStrings();
 // Changed after the recording: the address of a `_top` section has link text too.
-const withLinkText = (recorded: string) => recorded.replace(/or (\/notes\/[0-9a-f-]{36}) for _top\./, "or [<note title>]($1) for _top.");
+// So has the reason a reading ended early.
+const withReason = (recorded: string) => recorded.replaceAll("The reading budget for this question is used up", READ_CUT_REASON.calls);
+const withLinkText = (recorded: string) => withReason(recorded).replace(/or (\/notes\/[0-9a-f-]{36}) for _top\./, "or [<note title>]($1) for _top.");
 type Recorded = { sections: SectionsResultPart[]; notSent?: string[]; more?: string; lastEdited?: unknown; note: string };
 const parsed = (k: keyof typeof rec.toolResults) => JSON.parse(rec.toolResults[k]) as Recorded;
 const noteIdOf = (r: Recorded) => /\/notes\/([0-9a-f-]{36})#/.exec(r.note)![1]!;
@@ -64,7 +68,7 @@ const budget = (chars: number, calls: number): ChatToolBudget => ({ chars, calls
 const run = (args: ReadSectionsArgs, read: SectionReader, b: ChatToolBudget, listChars = 8_000, ignored: readonly string[] = [], s = signal()) =>
   runReadSections(args, read, b, listChars, ignored, s);
 const contentOf = (o: Awaited<ReturnType<typeof runReadSections>>) => {
-  if (o.kind === "budget_exhausted") throw new Error("budget_exhausted");
+  if (o.kind === "budget_exhausted" || o.kind === "held_back") throw new Error(o.kind);
   return o.content;
 };
 
@@ -109,7 +113,7 @@ describe("the recorded multi-section results, rebuilt", () => {
     expect(read).toHaveBeenCalledTimes(3);
     expect(out).toMatchObject({ kind: "ok", count: 3, calls: 3 });
     expect(contentOf(out)).toBe(withLinkText(rec.toolResults.sections_not_sent_truncated_budget));
-    expect(JSON.parse(contentOf(out)).more).toBe(`${NOT_SENT_BUDGET} ${TRUNCATED_BUDGET}`);
+    expect(JSON.parse(contentOf(out)).more).toBe(`${NOT_SENT_BUDGET.calls} ${TRUNCATED_BUDGET.calls}`);
   });
 
   it("the one-section form on the long section with its last read: TRUNCATED_BUDGET right after `sections`", async () => {
@@ -118,7 +122,7 @@ describe("the recorded multi-section results, rebuilt", () => {
     if ("message" in normalized) throw new Error(normalized.message);
     const out = await run(chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }).read_note_section.parse(normalized.args), recordedReader(r), budget(40_000, 1));
     const body = JSON.parse(contentOf(out));
-    expect(body.more).toBe(TRUNCATED_BUDGET);
+    expect(body.more).toBe(TRUNCATED_BUDGET.calls);
     expect(Object.keys(body)).toEqual(["sections", "more", "lastEdited", "note"]);
   });
 });
@@ -134,7 +138,7 @@ describe("reads are counted by section", () => {
     expect(out).toMatchObject({ kind: "ok", count: 2, calls: 2 });
     const body = JSON.parse(contentOf(out));
     expect(body.notSent).toEqual(["s3", "s4", "s5"]);
-    expect(body.more).toBe(NOT_SENT_BUDGET);
+    expect(body.more).toBe(NOT_SENT_BUDGET.calls);
   });
 });
 
@@ -155,7 +159,7 @@ describe("why a section was held back", () => {
     expect(out).toMatchObject({ kind: "ok", count: 1, calls: 2 });
     const body = JSON.parse(contentOf(out));
     expect(body.notSent).toEqual(["b"]);
-    expect(body.more).toBe(NOT_SENT_BUDGET);
+    expect(body.more).toBe(NOT_SENT_BUDGET.calls);
   });
 
   it("what is left of the question's budget cut it: NOT_SENT_BUDGET", async () => {
@@ -168,7 +172,7 @@ describe("why a section was held back", () => {
     expect(out).toMatchObject({ kind: "ok", count: 1, calls: 2 });
     const body = JSON.parse(contentOf(out));
     expect(body.notSent).toEqual(["b"]);
-    expect(body.more).toBe(NOT_SENT_BUDGET);
+    expect(body.more).toBe(NOT_SENT_BUDGET.room);
   });
 
   it("whatever ends the call, the result stays within the size it was measured against", async () => {
@@ -345,7 +349,7 @@ describe("no read after a stop", () => {
       has: () => true,
       run: async (_n, a, b, s): Promise<ChatToolOutcome> => {
         const o = await runReadSections(a as ReadSectionsArgs, read, b, 8_000, [], s);
-        return o.kind === "budget_exhausted" ? o : { kind: o.kind, content: o.content, calls: o.calls, display: { kind: "list", count: 0 } };
+        return o.kind === "budget_exhausted" || o.kind === "held_back" ? o : { kind: o.kind, content: o.content, calls: o.calls, display: { kind: "list", count: 0 } };
       },
     };
     const up = await startFakeUpstream((_b, res, n) => writeSse(res, n === 1 ? callReply("read_note_section", { note_id: "n1", section_ids: four }) : textReply("late")));
@@ -386,7 +390,7 @@ describe("several parts of a file in one call", () => {
     return { read, out: runReadFileParts(ids, read, b, ignored, signal()) };
   };
   const contentOfParts = (o: Awaited<ReturnType<typeof runReadFileParts>>) => {
-    if (o.kind === "budget_exhausted") throw new Error("budget_exhausted");
+    if (o.kind === "budget_exhausted" || o.kind === "held_back") throw new Error(o.kind);
     return JSON.parse(o.content) as Record<string, unknown> & { parts: Array<Record<string, unknown>> };
   };
 
@@ -410,7 +414,7 @@ describe("several parts of a file in one call", () => {
     expect(b.parts.map(p => p.id)).toEqual(["p1", "p2"]);
     expect(b.notSent).toEqual(["p3", "p4"]);
     expect(b).not.toHaveProperty("nextSectionId");
-    expect(b.more).toBe(NOT_SENT_BUDGET);
+    expect(b.more).toBe(NOT_SENT_BUDGET.room);
     expect(JSON.stringify(b).length).toBeLessThanOrEqual(10_000);
     // The part that didn't fit was read, and so counts as a call, but isn't among the ones sent.
     expect(r).toMatchObject({ calls: 3 });
@@ -430,7 +434,7 @@ describe("several parts of a file in one call", () => {
     expect(r).toMatchObject({ kind: "ok", calls: 10 });
     expect(contentOfParts(r)).toMatchObject({ notSent: ids.slice(10), more: NOT_SENT_FILE_PARTS });
     expect(contentOfParts(r)).not.toHaveProperty("nextSectionId");
-    expect(contentOfParts(await runParts(ids, id => filePart(id, "x"), budget(60_000, 10)).out)).toMatchObject({ notSent: ids.slice(10), more: NOT_SENT_BUDGET });
+    expect(contentOfParts(await runParts(ids, id => filePart(id, "x"), budget(60_000, 10)).out)).toMatchObject({ notSent: ids.slice(10), more: NOT_SENT_BUDGET.calls });
     const many = Array.from({ length: 200 }, (_, i) => `p${i + 1}`);
     const tight = await runParts(many, id => filePart(id, "x".repeat(1_000)), budget(6_000, 24)).out;
     expect(tight.kind === "ok" && tight.content.length).toBeLessThanOrEqual(6_000);
@@ -439,7 +443,7 @@ describe("several parts of a file in one call", () => {
 
   it("each part is a call: with two left, two are read", async () => {
     const { read, out } = runParts(["p1", "p2", "p3"], id => filePart(id, "x"), budget(40_000, 2));
-    expect(contentOfParts(await out)).toMatchObject({ notSent: ["p3"], more: NOT_SENT_BUDGET });
+    expect(contentOfParts(await out)).toMatchObject({ notSent: ["p3"], more: NOT_SENT_BUDGET.calls });
     expect(read).toHaveBeenCalledTimes(2);
   });
 
@@ -455,6 +459,100 @@ describe("several parts of a file in one call", () => {
     const error = toolError("not_extracted", "Not yet.", { status: "pending" });
     expect(await runParts(["p1", "p2"], () => error, budget(40_000, 24)).out).toMatchObject({ kind: "refused", calls: 1, error });
     expect(await runParts(["p1", "p2"], id => filePart(id, "x".repeat(4_000)), budget(1_000, 24)).out).toEqual({ kind: "budget_exhausted" });
+  });
+
+  describe("when reads aren't counted", () => {
+    const ids = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `p${from + i}`);
+    const free = (chars: number): ChatToolBudget => ({ chars, calls: Infinity });
+    const sentIds = (r: Awaited<ReturnType<typeof runReadFileParts>>) => contentOfParts(r).parts.map(p => p.id);
+
+    it("up to 50 parts are read, the rest listed for the next call", async () => {
+      const { read, out } = runParts(ids(1, 60), id => filePart(id, "x"), free(400_000));
+      const r = await out;
+      expect(read).toHaveBeenCalledTimes(50);
+      expect(sentIds(r)).toEqual(ids(1, 50));
+      expect(contentOfParts(r)).toMatchObject({ notSent: ids(51, 60), more: NOT_SENT_FILE_PARTS });
+      expect(r).not.toHaveProperty("cut");
+    });
+
+    it("past ten, only as many as take half of the room, by their real length", async () => {
+      const r = await runParts(ids(1, 50), id => filePart(id, "x".repeat(4_000)), free(120_000)).out;
+      expect(sentIds(r)).toEqual(ids(1, 14));
+      expect(r.kind === "ok" && r.content.length).toBeLessThanOrEqual(60_000);
+      expect(contentOfParts(r)).toMatchObject({ notSent: ids(15, 50), more: NOT_SENT_FILE_PARTS });
+      expect(r).not.toHaveProperty("cut");
+    });
+
+    it("ten are read when they fit, though they take more than half; an eleventh isn't looked up", async () => {
+      const { read, out } = runParts(ids(1, 50), id => filePart(id, "x".repeat(4_000)), free(50_000));
+      expect(sentIds(await out)).toEqual(ids(1, 10));
+      expect(read).toHaveBeenCalledTimes(10);
+    });
+
+    it("with little room left, fewer than ten, and the reason is the room", async () => {
+      const r = await runParts(ids(1, 50), id => filePart(id, "x".repeat(4_000)), free(20_000)).out;
+      expect(sentIds(r)).toEqual(ids(1, 4));
+      expect(r).toMatchObject({ cut: "room" });
+    });
+
+    it("no more than the step may still bring back: the rest is for the next call, not out of reach", async () => {
+      const big = (id: string) => filePart(id, "x".repeat(4_000));
+      const r = await runParts(ids(1, 50), big, { ...free(400_000), stepChars: 10_000 }).out;
+      expect(sentIds(r)).toEqual(["p1", "p2"]);
+      expect(contentOfParts(r)).toMatchObject({ notSent: ids(3, 50), more: NOT_SENT_FILE_PARTS });
+      expect(r).not.toHaveProperty("cut");
+      expect(await runParts(ids(1, 5), big, { ...free(400_000), stepChars: 3_000 }).out).toEqual({ kind: "held_back" });
+      expect(await runParts(ids(1, 5), big, { ...free(2_000), stepChars: 3_000 }).out).toEqual({ kind: "budget_exhausted" });
+    });
+
+    it("past ten, only while the person's reads allow it", async () => {
+      let left = 13;
+      const read = vi.fn(async (id: string) => {
+        left -= 1;
+        return filePart(id, "x");
+      });
+      const r = await runReadFileParts(ids(1, 50), read, free(400_000), [], signal(), () => left > 0);
+      expect(sentIds(r)).toEqual(ids(1, 13));
+      expect(contentOfParts(r)).toMatchObject({ notSent: ids(14, 50), more: NOT_SENT_FILE_PARTS });
+      left = 0;
+      expect(sentIds(await runReadFileParts(ids(1, 50), read, free(400_000), [], signal(), () => left > 0))).toEqual(ids(1, 10));
+    });
+  });
+
+  it("ids past the file's last part are marked without being looked up, also with no calls left", async () => {
+    const { read, out } = runParts(["p1", "p2", "p3", "p4"], id => filePart(id, "x", { next: id === "p2" ? null : undefined }), budget(40_000, 2));
+    const r = await out;
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(contentOfParts(r).parts.slice(2)).toEqual(["p3", "p4"].map(id => ({ id, code: "section_not_found" })));
+    expect(contentOfParts(r)).not.toHaveProperty("notSent");
+    expect(r).not.toHaveProperty("cut");
+  });
+
+  it("ids past the file's last part aren't listed for a next call, and count toward the size of the result", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `p${i + 1}`);
+    const eightPages = (chars: number) => runParts(ids, id => filePart(id, "x".repeat(2_000), { next: id === "p8" ? null : undefined }), { chars, calls: Infinity }).out;
+    const r = await eightPages(400_000);
+    expect(r).toMatchObject({ kind: "ok", notSent: [] });
+    expect(contentOfParts(r)).toMatchObject({ nextSectionId: null });
+    for (let chars = 16_000; chars < 20_000; chars += 100) {
+      const tight = await eightPages(chars);
+      expect(tight.kind === "ok" && tight.content.length).toBeLessThanOrEqual(chars);
+    }
+  });
+
+  it("ranges are expanded in place; one that is backwards, mixed or too long is refused", () => {
+    const of = (...section_ids: string[]) => normalizePartArgs({ space_item_id: "f", section_ids });
+    expect(of("p3-5", "p1", "p4-p6")).toEqual({ args: { space_item_id: "f" }, partIds: ["p3", "p4", "p5", "p1", "p6"] });
+    expect(of("sec7-7")).toEqual({ args: { space_item_id: "f", section_id: "sec7" } });
+    expect(of("p1-200")).toMatchObject({ partIds: { length: 200 } });
+    expect(of("p1-201")).toEqual({ message: TOO_MANY_PARTS_MESSAGE });
+    expect(of("p1-150", "p200-260")).toEqual({ message: TOO_MANY_PARTS_MESSAGE });
+    expect(of("p1-999999")).toEqual({ message: TOO_MANY_PARTS_MESSAGE });
+    expect(of("p5-3")).toEqual({ message: RANGE_INVALID_MESSAGE });
+    expect(of("p1-s3")).toEqual({ message: RANGE_INVALID_MESSAGE });
+    const schema = chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }).read_note_attachment;
+    expect(["p11-60", "p11-p60", "p1"].map(id => schema.safeParse({ section_ids: [id] }).success)).toEqual([true, true, true]);
+    expect(["p11-", "11-60", "p0-3", "p1-2-3"].map(id => schema.safeParse({ section_ids: [id] }).success)).toEqual([false, false, false, false]);
   });
 
   it("arguments: one id is the single form, two forms and an offset for several are refused", () => {

@@ -171,11 +171,12 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
   const statusWord = status === "stopped" ? t("chat.answer.stopped") : status === "error" && sentence === null ? t("chat.answer.error") : null;
 
   const listed = card === undefined && (sources.length > 0 || unavailableSources > 0);
+  const cutWhy = readCut === "time" && !hasText && card === undefined ? "timeUnanswered" : readCut;
   const cutLine = readCut !== undefined && !streaming && (
-    <p title={t(`chat.readCut.${readCut}`)} className="mt-1.5 flex items-center gap-[5px] text-xs text-muted-foreground">
+    <p title={t(`chat.readCut.${cutWhy}`)} className="mt-1.5 flex items-center gap-[5px] text-xs text-muted-foreground">
       <CircleAlert className="size-3.5 shrink-0 text-(--kb-usage-mid)" />
       {t("chat.readCut.label")}
-      <span className="sr-only">{t(`chat.readCut.${readCut}`)}</span>
+      <span className="sr-only">{t(`chat.readCut.${cutWhy}`)}</span>
     </p>
   );
 

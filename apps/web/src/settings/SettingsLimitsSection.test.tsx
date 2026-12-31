@@ -129,7 +129,7 @@ describe("SettingsLimitsSection (site limits tab)", () => {
     setup({ data: dto() });
     await loaded();
     expect(row("Steps per question").getByText("steps")).toBeInTheDocument();
-    expect(field("Time per question")).toHaveValue("240");
+    expect(field("Time per question")).toHaveValue("600");
     expect(row("Time per question").getByText("seconds")).toBeInTheDocument();
     expect(field("Idle limit per step")).toHaveValue("60");
     expect(row("Idle limit per step").getByText("seconds")).toBeInTheDocument();

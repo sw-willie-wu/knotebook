@@ -13,6 +13,12 @@ export const filePartRead = (part: PartStructured, offset: number, truncated: bo
   id: part.id, from: offset, to: offset + part.text.length, end: !truncated, noText: part.notRecognized === true,
 });
 
+/** "p3-6" as its first and last id's number; one id alone is a range of one. */
+export function parseIdRange(range: string): { prefix: string; from: number; to: number } | null {
+  const m = /^(p|s|sh|sec)([1-9]\d{0,5})(?:-\1?([1-9]\d{0,5}))?$/.exec(range);
+  return m === null ? null : { prefix: m[1]!, from: Number(m[2]), to: Number(m[3] ?? m[2]) };
+}
+
 function idRanges(ids: Iterable<string>): string {
   const numbers = new Map<string, number[]>();
   for (const id of ids) {
@@ -34,10 +40,8 @@ function idRanges(ids: Iterable<string>): string {
 function idsOf(ranges: unknown): string[] {
   if (typeof ranges !== "string") return [];
   return ranges.split(",").flatMap(range => {
-    const m = /^(p|s|sh|sec)([1-9]\d{0,5})(?:-([1-9]\d{0,5}))?$/.exec(range);
-    if (m === null) return [];
-    const from = Number(m[2]);
-    return Array.from({ length: Math.max(0, Number(m[3] ?? from) - from + 1) }, (_, i) => `${m[1]}${from + i}`);
+    const r = parseIdRange(range);
+    return r === null ? [] : Array.from({ length: Math.max(0, r.to - r.from + 1) }, (_, i) => `${r.prefix}${r.from + i}`);
   });
 }
 

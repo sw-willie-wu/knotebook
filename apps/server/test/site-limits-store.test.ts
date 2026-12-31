@@ -114,14 +114,17 @@ describe("SiteLimits.update validation", () => {
 describe("idle vs total", () => {
   const storedRows = async (db: Db) => new Map((await db.select().from(siteLimits)).map(r => [r.key, r.value]));
 
-  it("saving only an idle limit above the default total is rejected; snapshot and DB unchanged", async () => {
+  it("saving only an idle limit above the stored total is rejected; snapshot and DB unchanged", async () => {
     const { db, admin, s } = await setup();
+    await s.update(admin.id, { aiChatTimeoutMs: 240_000 });
+    const before = await countRows(db);
     const e = await caught(s.update(admin.id, { aiChatIdleMs: 300_000 }));
     expect(e).toBeInstanceOf(LimitRelationError);
     expect((e as Error).message).toBe("The idle limit for a step can't be longer than the time per question.");
     expect(s.get("aiChatIdleMs")).toBe(60_000);
     expect(s.get("aiChatTimeoutMs")).toBe(240_000);
-    expect(await countRows(db)).toEqual({ limits: 0, changes: 0 });
+    expect(await storedRows(db)).toEqual(new Map([["aiChatTimeoutMs", 240_000]]));
+    expect(await countRows(db)).toEqual(before);
   });
 
   it("raising both in one save passes", async () => {
@@ -132,13 +135,13 @@ describe("idle vs total", () => {
     expect(await storedRows(db)).toEqual(new Map([["aiChatIdleMs", 300_000], ["aiChatTimeoutMs", 300_000]]));
   });
 
-  it("restoring the total to its default while the stored idle is longer is rejected", async () => {
+  it("restoring the idle limit to its default while the stored total is shorter is rejected", async () => {
     const { db, admin, s } = await setup();
-    await s.update(admin.id, { aiChatIdleMs: 300_000, aiChatTimeoutMs: 300_000 });
+    await s.update(admin.id, { aiChatIdleMs: 30_000, aiChatTimeoutMs: 30_000 });
     const before = await countRows(db);
-    expect(await caught(s.update(admin.id, { aiChatTimeoutMs: null }))).toBeInstanceOf(LimitRelationError);
-    expect(s.get("aiChatTimeoutMs")).toBe(300_000);
-    expect(await storedRows(db)).toEqual(new Map([["aiChatIdleMs", 300_000], ["aiChatTimeoutMs", 300_000]]));
+    expect(await caught(s.update(admin.id, { aiChatIdleMs: null }))).toBeInstanceOf(LimitRelationError);
+    expect(s.get("aiChatIdleMs")).toBe(30_000);
+    expect(await storedRows(db)).toEqual(new Map([["aiChatIdleMs", 30_000], ["aiChatTimeoutMs", 30_000]]));
     expect(await countRows(db)).toEqual(before);
   });
 

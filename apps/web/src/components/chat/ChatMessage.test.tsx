@@ -438,8 +438,9 @@ describe("ChatAnswer: it may not have read everything", () => {
   const SOURCE = { noteId: NOTE, title: "Plan" };
 
   it.each([
-    ["room", "The AI had no room left to read more, so some things weren't read."],
-    ["calls", "The AI used up its reads for this question, so some things weren't read."],
+    ["room", "The AI had no room left to read more, so some things weren't read. You can ask about those parts separately."],
+    ["calls", "The AI used up its reads or steps for this question, so some things weren't read. You can ask about those parts separately."],
+    ["time", "The time for this question was running out, so the AI stopped reading and answered; some things may not have been read. You can ask about those parts separately."],
   ] as const)("says so under what was read, and why: %s", (readCut, why) => {
     answer({ readCut, sources: [SOURCE] });
     const line = screen.getByText("May not have read everything").closest("p")!;
@@ -454,6 +455,21 @@ describe("ChatAnswer: it may not have read everything", () => {
   ])("says so %s", (_name, props) => {
     answer({ readCut: "room", ...props });
     expect(screen.getByText("May not have read everything")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the time ran out", { status: "stopped", code: "time_limit" }],
+    ["the service stopped answering", { status: "error", code: "idle_timeout" }],
+  ] as const)("doesn't say that the AI answered when there is no answer: %s", (_name, end) => {
+    answer({ readCut: "time", text: "", ...end });
+    const line = screen.getByText("May not have read everything").closest("p")!;
+    expect(line).toHaveAttribute("title", "The time for this question was running out, so the AI stopped reading, but it gave no answer; some things may not have been read. You can ask about less at a time.");
+    expect(line).not.toHaveTextContent("stopped reading and answered");
+  });
+
+  it("a note or changes without a text are an answer", () => {
+    answer({ readCut: "time", text: "", card: <div>card</div> });
+    expect(screen.getByText("May not have read everything").closest("p")).toHaveTextContent("stopped reading and answered");
   });
 
   it("says nothing while the answer is still coming, or when everything was read", () => {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type http from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { runChatLoop, type ChatLoopEvent, type ChatToolBudget, type ChatToolExecutor } from "../../src/ai/chat/loop.js";
+import { BUDGET_EXHAUSTED_MESSAGE, closingAfterCut, refusalContent } from "../../src/ai/chat/strings.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
 import { loopInput, type LoopLimits } from "./chat-loop-input.js";
 import { callReply, CLOSING_ADDED, recorded, recordedStrings, startFakeUpstream, startReplay, textReply, writeRecorded, writeSse, type FakeHandler, type FakeUpstream } from "./chat-upstream-fake.js";
@@ -62,7 +63,7 @@ const tool = (id: string, content = OK) => ({ role: "tool", tool_call_id: id, co
 const turn = (label: string, n: number, contents: Record<number, string> = {}) => [assistant(label, n), ...recorded(label, n).calls.map((c, i) => tool(c.id, contents[i] ?? OK))];
 const body = (messages: unknown[]) => ({ model: "m", stream: true, messages, tools: WIRE_TOOLS });
 const rec = recordedStrings();
-const closingBody = (messages: unknown[]) => ({ model: "m", stream: true, messages: [...messages, { role: "user", content: rec.closing + CLOSING_ADDED }] });
+const closingBody = (messages: unknown[]) => ({ model: "m", stream: true, messages: [...messages, { role: "user", content: rec.closing + CLOSING_ADDED }], tools: WIRE_TOOLS, tool_choice: "none" });
 
 const LIST = { kind: "list", count: 0 } as const;
 const okEvents = (step: number, n: number): ChatLoopEvent[] => Array.from({ length: n }, () => ({ type: "tool", step, display: LIST }));
@@ -76,7 +77,7 @@ function joinDeltas(events: ChatLoopEvent[]): ChatLoopEvent[] {
   }
   return out;
 }
-const runs = (exec: ReturnType<typeof fake>) => exec.run.mock.calls.map(c => [c[0], c[1], c[2]] as const);
+const runs = (exec: ReturnType<typeof fake>) => exec.run.mock.calls.map(c => [c[0], c[1], { chars: c[2].chars, calls: c[2].calls }] as const);
 // Every earlier run returned OK, so the characters left drop by its length per run.
 const budgets = (calls: number[]) => calls.map((n, i) => ({ chars: LIMITS.toolResultChars - OK.length * i, calls: n }));
 const notesOf = (...pairs: Array<[string, number, number?]>) => [
@@ -84,7 +85,7 @@ const notesOf = (...pairs: Array<[string, number, number?]>) => [
 ];
 
 describe("whole recorded questions replayed through the loop", () => {
-  it("at a step limit of 4, three steps read 7 times, the 4th request is the closing step without tools, and the model's answer is kept (a-step-limit)", async () => {
+  it("at a step limit of 4, three steps read 7 times, the 4th request is the closing step, and the model's answer is kept (a-step-limit)", async () => {
     const { result, requests, exec, events } = await loop(await startReplay("a-step-limit"), { maxSteps: 4 });
     const m1 = [...START, ...turn("a-step-limit", 1)];
     const m2 = [...m1, ...turn("a-step-limit", 2)];
@@ -114,8 +115,12 @@ describe("whole recorded questions replayed through the loop", () => {
   it("parallel multi-section reads past 24: the 4th read call gets the 1 read left, the last 4 calls of that response get budget_exhausted, and the 3rd request is the closing step (b-budget-exhausted)", async () => {
     const { result, requests, exec, events } = await loop(await startReplay("b-budget-exhausted"));
     const m1 = [...START, ...turn("b-budget-exhausted", 1)];
-    const exhausted = { 4: rec.toolResults.budget_exhausted, 5: rec.toolResults.budget_exhausted, 6: rec.toolResults.budget_exhausted, 7: rec.toolResults.budget_exhausted };
-    expect(requests).toEqual([body(START), body(m1), closingBody([...m1, ...turn("b-budget-exhausted", 2, exhausted)])]);
+    // The reason and what to tell the user about it came after the recording.
+    const refusal = refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE.calls);
+    const exhausted = { 4: refusal, 5: refusal, 6: refusal, 7: refusal };
+    const closing = closingBody([...m1, ...turn("b-budget-exhausted", 2, exhausted)]);
+    closing.messages[closing.messages.length - 1] = { role: "user", content: closingAfterCut(rec.closing + CLOSING_ADDED, "calls") };
+    expect(requests).toEqual([body(START), body(m1), closing]);
     const ran = [...argsOf("b-budget-exhausted", 1), ...argsOf("b-budget-exhausted", 2).slice(0, 4)];
     expect(runs(exec)).toEqual(ran.map(([name, args], i) => [name, args, budgets([24, 23, 22, 21, 20, 19, 18, 17, 16, 11, 5, 1])[i]]));
     const answer = recorded("b-budget-exhausted", 3).text;
@@ -165,7 +170,7 @@ describe("whole recorded questions replayed through the loop", () => {
     expect(charged()).toBe(4);
   });
 
-  it("an empty step that is empty again on the re-send: the 5th request is the 3rd request's messages plus the closing message, without tools (a-resend)", async () => {
+  it("an empty step that is empty again on the re-send: the 5th request is the 3rd request's messages plus the closing message (a-resend)", async () => {
     const { result, requests, raw, exec, events } = await loop(await mixed({ 1: ["a-resend", 1], 2: ["a-resend", 2], 3: ["a-resend", 3], 4: ["a-resend", 3] }));
     const m2 = [...START, ...turn("a-resend", 1), ...turn("a-resend", 2)];
     expect(requests).toEqual([body(START), body([...START, ...turn("a-resend", 1)]), body(m2), body(m2), closingBody(m2)]);
@@ -283,7 +288,7 @@ describe("single recorded steps inside a question", () => {
     expect(b.events).toEqual([failedEvent(1, "unknown_tool"), { type: "delta", step: 2, text: ANSWER }]);
   });
 
-  it("a tool call on a step sent without tools ends the question as step_limit and is not run (a-d-08)", async () => {
+  it("a tool call on a step that allows none ends the question as step_limit and is not run (a-d-08)", async () => {
     const { result, requests, exec, events } = await loop(await mixed({ 2: ["a-d-08", 1] }, (_b, res) => writeSse(res, callReply("list_notes", {}))), { maxSteps: 2 });
     const listCall = { role: "assistant", content: null, tool_calls: [{ id: "call_list_notes", type: "function", function: { name: "list_notes", arguments: "{}" } }] };
     expect(requests).toEqual([body(START), closingBody([...START, listCall, tool("call_list_notes")])]);

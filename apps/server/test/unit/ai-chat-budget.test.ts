@@ -78,6 +78,11 @@ describe("readStoredUsage", () => {
     expect(readStoredUsage({ ...full, added: 1 })).toEqual(full);
   });
 
+  it("without a reason for the cut it doesn't know, which a later release may have stored, and with the rest", () => {
+    expect(readStoredUsage({ ...usage, readCut: "time" })).toEqual({ ...usage, readCut: "time" });
+    expect(readStoredUsage({ ...usage, summary: true, readCut: "later" })).toEqual({ ...usage, summary: true });
+  });
+
   it.each([
     null,
     undefined,
@@ -89,7 +94,6 @@ describe("readStoredUsage", () => {
     { ...usage, limit: 0 },
     { ...usage, parts: { fixed: 1 } },
     { ...usage, parts: { ...usage.parts, read: -1 } },
-    { ...usage, readCut: "time" },
   ])("is null for %j, without throwing", value => {
     expect(readStoredUsage(value)).toBeNull();
   });

@@ -5,7 +5,7 @@ import { runChatLoop, type ChatEndingTool, type ChatToolBudget, type ChatToolOut
 import { chatFixedChars, createChatMeter, referencesRoom, usageRatio, type ChatFixedText } from "../../src/ai/chat/meter.js";
 import { runReadSections, type SectionReader } from "../../src/ai/chat/read-sections.js";
 import type { StoredUsage } from "../../src/ai/chat/stored-usage.js";
-import { CLOSING_MESSAGE } from "../../src/ai/chat/strings.js";
+import { CLOSING_MESSAGE, LONGEST_CLOSING_REASON } from "../../src/ai/chat/strings.js";
 import { toolResult } from "../../src/mcp/tool-result.js";
 import { buildChatRequestBody, type ChatWireMessage } from "../../src/ai/upstream.js";
 import { loopInput, type LoopInput, type LoopLimits } from "./chat-loop-input.js";
@@ -103,11 +103,17 @@ describe("a question's usage", () => {
     expect(sum(r.usage!)).toBe(estimateOf(r.requests[0]!));
   });
 
-  it("the closing request has no reading tools but its own message", async () => {
-    const r = await ask(b => (b.tools ? read() : textReply("Done.")), { budget, limits: { ...LIMITS, maxSteps: 2 } });
-    expect(r.requests[1]!.tools).toBeUndefined();
-    expect(r.usage!.parts.fixed).toBe(measure("token", "You answer questions.") + measure("token", CLOSING_MESSAGE));
+  it("the closing request has the same tools and its own message", async () => {
+    const r = await ask(b => (b.tool_choice === undefined ? read() : textReply("Done.")), { budget, limits: { ...LIMITS, maxSteps: 2 } });
+    expect(r.requests[1]!.tool_choice).toBe("none");
+    expect(r.usage!.parts.fixed).toBe(measure("token", "You answer questions.") + measure("token", JSON.stringify(r.requests[0]!.tools)) + measure("token", CLOSING_MESSAGE));
     expect(sum(r.usage!)).toBe(estimateOf(r.requests[1]!));
+  });
+
+  it("the closing request sent again without tools is counted without them", async () => {
+    const r = await ask(b => (b.tool_choice !== undefined ? 400 : b.tools ? read() : textReply("Done.")), { budget, limits: { ...LIMITS, maxSteps: 2 } });
+    expect(r.requests).toHaveLength(3);
+    expect(sum(r.usage!)).toBe(estimateOf(r.requests[2]!));
   });
 
   it("a report far below the estimate isn't believed, one just above the line is", async () => {
@@ -189,7 +195,7 @@ describe("what a question can still read", () => {
     const r = await ask((_b, n) => (n === 1 ? three : textReply("Done.")), { budget: b, ratio }, (n, left) => ok(char.repeat(n === 1 ? Math.floor(left.chars / 2) : left.chars)));
     expect(r.budgets[0]!.chars).toBeGreaterThan(1_000);
     expect(estimateOf(r.requests[1]!) * ratio).toBeLessThanOrEqual(b.sendMax);
-    if (char === "字" && ratio > 1.2) expect(estimateOf(r.requests[1]!) * ratio).toBeGreaterThan(b.sendMax * 0.95);
+    if (char === "字" && ratio > 1.2) expect(estimateOf(r.requests[1]!) * ratio).toBeGreaterThan(b.sendMax * 0.94);
   });
 
   it("a first result that takes all there is leaves room for refusing the other calls of the step", async () => {
@@ -211,15 +217,15 @@ describe("what a question can still read", () => {
   it("less than what was reported is predicted in proportion to it", () => {
     const meter = createChatMeter({ budget, ratio: 1, fixed: { system: "", tools: [], endingTools: [], closingMessage: "" }, user: "", preloadedToolChars: 0 });
     const holding = (chars: number) => ({ history: [], turn: [{ role: "tool" as const, tool_call_id: "k", content: "字".repeat(chars) }], toolChars: 0 });
-    meter.sending(holding(60_000), false);
+    meter.sending(holding(60_000), null);
     meter.reported(27_000);
-    meter.sending(holding(6_000), false);
+    meter.sending(holding(6_000), null);
     expect(meter.last()).toMatchObject({ total: 2_700, reported: false });
-    expect(meter.readable(holding(6_000), 0)).toBe(budget.sendMax - 2_700);
+    expect(meter.readable(holding(6_000), 0)).toBe(Math.floor(budget.sendMax - 2_700 - measure("token", LONGEST_CLOSING_REASON) / 2));
   });
 
   it("only the first of two reads that don't fit together is sent; the other ends the reading for lack of room", async () => {
-    const r = await ask((b, n) => (n <= 2 ? read(`k${n}`) : b.tools ? read("late") : textReply("Done.")), { budget: tokens(16_384) }, () => ok("字".repeat(9_000)));
+    const r = await ask((b, n) => (n <= 2 ? read(`k${n}`) : b.tool_choice === undefined ? read("late") : textReply("Done.")), { budget: tokens(16_384) }, () => ok("字".repeat(9_000)));
     expect(r.result).toMatchObject({ status: "complete", answer: "Done.", usage: { readCut: "room" } });
     expect(r.requests).toHaveLength(3);
   });
@@ -249,7 +255,7 @@ describe("what a question can still read", () => {
 
 describe("a reading that was cut short", () => {
   it("calls used up", async () => {
-    const r = await ask(b => (b.tools ? read() : textReply("Done.")), { limits: { ...LIMITS, maxToolCalls: 1 } });
+    const r = await ask(b => (b.tool_choice === undefined ? read() : textReply("Done.")), { limits: { ...LIMITS, maxToolCalls: 1 } });
     expect(r.usage).toMatchObject({ readCut: "calls" });
   });
 

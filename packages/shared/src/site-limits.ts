@@ -64,7 +64,7 @@ export const SITE_LIMITS = {
   sessionTtlSeconds: { type: "int", unit: "seconds", default: 604_800, min: 3_600, max: 34_560_000, category: "signIn", input: { unit: "hours", step: 1 } },
   apiTokensPerUser: { type: "int", unit: "count", default: 20, min: 1, max: 1_000, category: "signIn", input: { unit: "count", step: 1 } },
   aiChatMaxSteps: { type: "int", unit: "count", default: 16, min: 2, max: 100, category: "aiChatModel", input: { unit: "count", step: 1 } },
-  aiChatTimeoutMs: { type: "int", unit: "ms", default: 240_000, min: 30_000, max: 3_600_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
+  aiChatTimeoutMs: { type: "int", unit: "ms", default: 600_000, min: 30_000, max: 3_600_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
   // Node's fetch gives up after 300 s without any bytes, so a longer limit wouldn't help with a service that sends nothing.
   aiChatIdleMs: { type: "int", unit: "ms", default: 60_000, min: 30_000, max: 300_000, category: "aiChatModel", input: { unit: "seconds", step: 1 } },
   aiChatQuestionChars: { type: "int", unit: "count", default: 4_000, min: 1_000, max: 8_000, category: "aiChatModel", input: { unit: "count", step: 1 } },

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PgDialect, getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { CHAT_EDIT_KINDS, CHAT_EDIT_REASONS, CHAT_EDIT_STATES, SITE_LIMITS } from "@knotebook/shared";
+import { SOURCES_MAX } from "../../src/ai/chat/loop.js";
 import { RECORD_JSON_MAX, RECORD_ROWS_MAX } from "../../src/ai/chat/record.js";
 import { aiChatNotes, aiEditSuggestions, aiMessages } from "../../src/db/schema.js";
 
@@ -43,11 +44,11 @@ describe("ai_messages and ai_chat_notes CHECKs match the site-limit range maxima
   it.each([
     [aiMessages, "ai_messages_text_chk", `between 1 and ${SITE_LIMITS.aiChatQuestionChars.max}`],
     [aiMessages, "ai_messages_text_chk", `<= ${SITE_LIMITS.aiChatStepTextChars.max}`],
-    [aiMessages, "ai_messages_sources_chk", `<= ${SITE_LIMITS.aiChatMaxToolCalls.max}`],
+    [aiMessages, "ai_messages_sources_chk", `<= ${SOURCES_MAX}`],
     [aiMessages, "ai_messages_read_record_chk", `<= ${RECORD_ROWS_MAX}`],
     [aiMessages, "ai_messages_read_record_chk", `<= ${RECORD_JSON_MAX}`],
     [aiChatNotes, "ai_chat_notes_markdown_chk", `<= ${SITE_LIMITS.aiChatStepTextChars.max}`],
-    [aiChatNotes, "ai_chat_notes_sources_chk", `<= ${SITE_LIMITS.aiChatMaxToolCalls.max}`],
+    [aiChatNotes, "ai_chat_notes_sources_chk", `<= ${SOURCES_MAX}`],
   ])("$1 contains $2 in schema.ts and in the migration", (table, name, fragment) => {
     const bounded = new RegExp(`${fragment}(?!\\d)`);
     expect(schemaCheckSql(table, name)).toMatch(bounded);

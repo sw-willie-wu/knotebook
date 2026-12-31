@@ -5,6 +5,7 @@ import type { SeqTurn, StoredSummary } from "../../src/ai/chat/context.js";
 import { runChatLoop, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
 import { condenseConversation, createChatRoom } from "../../src/ai/chat/make-room.js";
 import { chatFixedChars, createChatMeter, type ChatMeter, type LoopMessages } from "../../src/ai/chat/meter.js";
+import { LONGEST_CLOSING_REASON } from "../../src/ai/chat/strings.js";
 import type { StoredUsage } from "../../src/ai/chat/stored-usage.js";
 import { carriedRatio, conversationUsage, omittedMessages, skipsCondensing, usageAfterCondensing, type MessageUsage } from "../../src/ai/chat/usage-view.js";
 import type { Db } from "../../src/db/index.js";
@@ -28,7 +29,7 @@ function room(budget: ChatBudget, turns: SeqTurn[], o: { outcome?: CondenseOutco
   const condense = vi.fn(async () => o.outcome ?? FAILED);
   const r = createChatRoom({ budget, turns, summary: o.summary ?? null, skipCondensing: o.skip ?? false, condense });
   // One character of English is 0.32 of a token, so the fixed part is about 4,800 tokens.
-  const meter = createChatMeter({ budget, ratio: o.ratio ?? 1, fixed: { system: "x".repeat(FIXED), tools: [], endingTools: [], closingMessage: "" }, user: o.question ?? "q", preloadedToolChars: 0 });
+  const meter = createChatMeter({ budget, ratio: o.ratio ?? 1, fixed: { system: "x".repeat(FIXED - LONGEST_CLOSING_REASON.length), tools: [], endingTools: [], closingMessage: "" }, user: o.question ?? "q", preloadedToolChars: 0 });
   const signal = new AbortController().signal;
   const at = (history: LoopMessages["history"]): LoopMessages => ({ history, turn: [], toolChars: 0 });
   return {
