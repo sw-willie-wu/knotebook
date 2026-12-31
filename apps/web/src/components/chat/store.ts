@@ -519,10 +519,10 @@ export function createChatStore(o: {
   }
 
   /**
-   * A question stopped before its first event may still be taken by the server, which then stores a stopped answer after the
-   * content was reread. The question is the first one not in the copy shown at the stop.
+   * A question stopped before its first event may still be taken by the server, which then stores it and a stopped answer after the
+   * content was reread at the stop. The question is the first one not in the copy shown at the stop.
    */
-  function markWithdrawnRead(conversationId: string, shownIds: ReadonlySet<string>): void {
+  function showWithdrawnAnswer(conversationId: string, shownIds: ReadonlySet<string>): void {
     const controller = new AbortController();
     withdrawn.get(conversationId)?.abort();
     withdrawn.set(conversationId, controller);
@@ -533,7 +533,10 @@ export function createChatStore(o: {
     };
     void rereadUntil(conversationId, STOP_REFETCH_ATTEMPTS, find, controller).then((result) => {
       if (withdrawn.get(conversationId) === controller) withdrawn.delete(conversationId);
-      if (result !== null) markRead(conversationId, result.found.id);
+      if (result === null) return;
+      // Not written into the cache from here: the reread at the stop may still be on its way and would put the older content back.
+      invalidate(conversationKey(conversationId));
+      markRead(conversationId, result.found.id);
     });
   }
 
@@ -556,7 +559,7 @@ export function createChatStore(o: {
     });
     const shown = queryClient.getQueryData<ChatConversationDto>(chatKeys.conversation(userId, conversationId));
     invalidate(chatKeys.conversation(userId, conversationId));
-    if (shown !== undefined && isOnScreen(conversationId)) markWithdrawnRead(conversationId, new Set(shown.messages.map((m) => m.id)));
+    if (shown !== undefined && isOnScreen(conversationId)) showWithdrawnAnswer(conversationId, new Set(shown.messages.map((m) => m.id)));
   }
 
   function clearDraft(conversationId: string): void {
