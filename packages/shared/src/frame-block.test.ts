@@ -8,6 +8,7 @@ import {
   carryFrameHeights,
   clampFrameHeight,
   findOversizeFrame,
+  frameHeightComment,
   frameHtmlBytes,
   frameHtmlTooLarge,
   frameRunAllowed,
@@ -79,6 +80,27 @@ describe("clampFrameHeight", () => {
   });
 });
 
+describe("frameHeightComment", () => {
+  it.each<[string, number]>([
+    ["<!-- height: 500 --><p>x</p>", 500],
+    ["<!--height:500-->\n<p>x</p>", 500],
+    ["  <!-- Height: 500px -->", 500],
+    ["<!-- height: 500 px -->", 500],
+    ["<!-- height: 10 -->", 80],
+    ["<!-- height: 999999999 -->", 2000],
+  ])("%j asks for %i", (html, height) => {
+    expect(frameHeightComment(html)).toBe(height);
+  });
+
+  it.each([
+    "", "<p>x</p>", "<!-- height: tall -->", "<!-- height: 50% -->", "<!-- height: -5 -->", "<!-- height: 500.5 -->", "<!-- height 500 -->",
+    "<!-- max-height: 500 -->", "<!-- height: 500; width: 3 -->", "<!-- height: 500", "<p>x</p><!-- height: 500 -->", "\n<!-- height: 500 -->",
+    "<!-- height: 9999999999 -->",
+  ])("%j is an ordinary source", (html) => {
+    expect(frameHeightComment(html)).toBeUndefined();
+  });
+});
+
 describe("frameThemeStyle", () => {
   it.each(["", "<p>x</p>", '<meta name="viewport" content="width=device-width">', "<style>:root{color-scheme:light}</style>", '<meta name="theme-color" content="x"><p name="color-scheme">'])(
     "is given to %j",
@@ -98,15 +120,81 @@ describe("frameThemeStyle", () => {
   });
 });
 
+describe("carryFrameHeights with height comments", () => {
+  const at = (height: number, body: string) => `<!-- height: ${height} -->${body}`;
+  const fromFence = (html: string): Blk => frame(html, frameHeightComment(html));
+  const heights = (before: Blk[], after: Blk[]) => carryFrameHeights(before, after).map((b) => b.props!.height);
+
+  it("an unchanged source keeps the dragged height, not the comment's", () => {
+    expect(heights([frame(at(500, "a"), 700)], [fromFence(at(500, "a"))])).toEqual([700]);
+  });
+
+  it("a changed source with the same number keeps the dragged height", () => {
+    expect(heights([frame(at(500, "a"), 700)], [fromFence(at(500, "b"))])).toEqual([700]);
+  });
+
+  it("a changed number wins over the dragged height", () => {
+    expect(heights([frame(at(500, "a"), 700)], [fromFence(at(600, "a"))])).toEqual([600]);
+  });
+
+  it("a comment added to a frame that had none, and a new frame, take the comment's height", () => {
+    expect(heights([frame("a", 700)], [fromFence(at(500, "a"))])).toEqual([500]);
+    expect(heights([], [fromFence(at(500, "a"))])).toEqual([500]);
+  });
+
+  it("a comment taken out keeps the height the frame had", () => {
+    expect(heights([frame(at(500, "a"), 700)], [fromFence("a")])).toEqual([700]);
+  });
+
+  it("a new number uses up the place of the frame it replaces", () => {
+    expect(heights([frame("a", 700), frame("b", 900)], [fromFence(at(600, "a2")), fromFence("b2")])).toEqual([600, 900]);
+    expect(heights([frame("a", 700), frame("b", 900)], [fromFence("a2"), fromFence(at(600, "b2"))])).toEqual([700, 600]);
+  });
+
+  it("frames matched by source or by number are not counted among those left", () => {
+    const before = [frame("same", 400), frame(at(500, "x"), 800), frame("a", 700)];
+    expect(heights(before, [fromFence("a2"), fromFence("same"), fromFence(at(500, "x2"))])).toEqual([700, 400, 800]);
+  });
+
+  it("an unchanged frame gets its own height even when a changed one with the same number comes first", () => {
+    expect(heights([frame(at(500, "a"), 700), frame(at(500, "b"), 900)], [fromFence(at(500, "new")), fromFence(at(500, "a"))])).toEqual([900, 700]);
+  });
+
+  it("each replaced frame gives its height once", () => {
+    expect(heights([frame(at(500, "a"), 700)], [fromFence(at(500, "b")), fromFence(at(500, "c"))])).toEqual([700, 500]);
+  });
+
+  it("a height written on the block itself, other than the comment's, is left alone", () => {
+    expect(heights([frame(at(500, "a"), 700)], [frame(at(500, "a"), 900)])).toEqual([900]);
+  });
+
+  it("works for nested frames", () => {
+    const out = carryFrameHeights([columnList(column(frame(at(500, "a"), 700)))], [columnList(column(fromFence(at(500, "b"))))]);
+    expect(out[0]!.children![0]!.children![0]!.props!.height).toBe(700);
+  });
+});
+
 describe("carryFrameHeights", () => {
   it("keeps the height of an unchanged frame", () => {
     const out = carryFrameHeights([frame("<p>a</p>", 500)], [frame("<p>a</p>")]);
     expect(out[0]!.props).toEqual({ html: "<p>a</p>", height: 500 });
   });
 
-  it("gives a changed frame no height (default applies)", () => {
+  it("a changed frame keeps the height of the one it replaces", () => {
     const out = carryFrameHeights([frame("<p>a</p>", 500)], [frame("<p>b</p>")]);
-    expect(out[0]!.props).toEqual({ html: "<p>b</p>" });
+    expect(out[0]!.props).toEqual({ html: "<p>b</p>", height: 500 });
+  });
+
+  it("several changed frames keep their heights in document order, nested ones too", () => {
+    const before = [columnList(column(frame("a", 500))), frame("b", 700)];
+    const out = carryFrameHeights(before, [columnList(column(frame("a2"))), frame("b2")]);
+    expect([out[0]!.children![0]!.children![0]!.props!.height, out[1]!.props!.height]).toEqual([500, 700]);
+  });
+
+  it("changed frames get no height when one was added or removed, and an unchanged one still keeps its own", () => {
+    expect(carryFrameHeights([frame("a", 500)], [frame("a2"), frame("new")]).map((b) => b.props!.height)).toEqual([undefined, undefined]);
+    expect(carryFrameHeights([frame("a", 500), frame("b", 700)], [frame("b2")]).map((b) => b.props!.height)).toEqual([undefined]);
+    expect(carryFrameHeights([frame("a", 500)], [frame("new"), frame("a")]).map((b) => b.props!.height)).toEqual([undefined, 500]);
   });
 
   it("assigns heights of identical sources in order, each used once", () => {
@@ -139,8 +227,8 @@ describe("carryFrameHeights", () => {
     expect(carryFrameHeights([frame("x\n\n", 500)], [frame("x\n")])[0]!.props!.height).toBe(500);
   });
 
-  it("does not carry when only the arriving side has the extra newline", () => {
-    expect(carryFrameHeights([frame("x", 500)], [frame("x\n")])[0]!.props).toEqual({ html: "x\n" });
+  it("does not take a source with an extra newline on the arriving side for the same source", () => {
+    expect(carryFrameHeights([frame("x", 500)], [frame("x\n"), frame("new")])[0]!.props).toEqual({ html: "x\n" });
   });
 
   it("leaves a frame that already has a height alone", () => {

@@ -668,11 +668,14 @@ describe("HTML frames in AI results", () => {
     expect(framesOf(result.blocks)).toEqual([{ html: SOURCE, height: 500 }]);
   });
 
-  it("a changed source does not take another frame's height", () => {
+  it("a changed source keeps the height of the frame it replaces, and an added frame takes none", () => {
     const editor = mountedEditor([{ id: "f", type: "frame", props: { html: SOURCE, height: 500 } }]);
     const result = prepared(editor, fence("<p>other</p>"), "top", contextOf(editor.document));
     if ("empty" in result || "invalid" in result) throw new Error("expected a prepared result");
-    expect(framesOf(result.blocks)[0]!.height).not.toBe(500);
+    expect(framesOf(result.blocks)).toEqual([{ html: "<p>other</p>", height: 500 }]);
+    const added = prepared(editor, `${fence(SOURCE)}\n\n${fence("<p>new</p>")}`, "top", contextOf(editor.document));
+    if ("empty" in added || "invalid" in added) throw new Error("expected a prepared result");
+    expect(framesOf(added.blocks).map((f) => f.height === 500)).toEqual([true, false]);
   });
 
   it("over-cap frame block is rejected with frame_too_large", () => {
