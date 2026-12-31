@@ -1,4 +1,4 @@
-import { FRAME_HTML_MAX_BYTES, frameHtmlBytes } from "./frame-block.js";
+import { FRAME_HTML_MAX_BYTES, frameHeightComment, frameHtmlBytes } from "./frame-block.js";
 import { withoutOneLineIndent } from "./display-math.js";
 
 // The one table of code-fence languages that become a block of their own. Import, AI edits and paste all read it,
@@ -15,7 +15,7 @@ export const FENCE_BLOCKS: ReadonlyMap<string, { type: string; prop: string; max
   ["frame", { type: "frame", prop: "html", maxBytes: FRAME_HTML_MAX_BYTES }],
 ]);
 
-export function fenceBlockFor(language: unknown, source: string): { type: string; props: Record<string, string> } | null {
+export function fenceBlockFor(language: unknown, source: string): { type: string; props: Record<string, string | number> } | null {
   if (typeof language !== "string") return null;
   const target = FENCE_BLOCKS.get(language.trim().toLowerCase());
   if (target === undefined) return null;
@@ -23,5 +23,6 @@ export function fenceBlockFor(language: unknown, source: string): { type: string
   // The only line of a formula can still start with spaces (a fence whose line is indented past the fence, or a `<pre>` paste),
   // and they are not TeX. The `$$` paragraph route applies the same rule in `displayMathSource`.
   const value = target.type === "math" ? withoutOneLineIndent(source) : source;
-  return { type: target.type, props: { [target.prop]: value } };
+  const height = target.type === "frame" ? frameHeightComment(source) : undefined;
+  return { type: target.type, props: { [target.prop]: value, ...(height === undefined ? {} : { height }) } };
 }

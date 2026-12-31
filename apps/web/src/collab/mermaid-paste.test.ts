@@ -587,6 +587,11 @@ describe("pasted frames", () => {
       expect(r.blocks.find((b) => b.type === "frame")?.props.html).toBe(SOURCE);
     });
 
+    it("a pasted frame fence takes the height its source asks for", () => {
+      const r = paste((e) => e.pasteMarkdown("```frame\n<!-- height: 500 -->\n<p>hi</p>\n```"));
+      expect(r.blocks.find((b) => b.type === "frame")?.props).toMatchObject({ html: "<!-- height: 500 -->\n<p>hi</p>", height: 500 });
+    });
+
     it("a pasted over-cap markdown frame fence stays a code block", () => {
       const r = paste((e) => e.pasteMarkdown("```frame\n" + OVER_CAP + "\n```"));
       expect(r.converted).toBe(0);

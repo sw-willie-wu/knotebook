@@ -157,7 +157,7 @@ describe("#222 colors in tool descriptions", () => {
     expect(d).toContain("read_note_section");
   });
   it("create_note's content description points back to edit_note; read_note_section's markdown description says colors are HTML and are kept when written back as-is", () => {
-    expect(createNoteInput.content.description).toContain("Colors, side-by-side columns and sizes work as in edit_note");
+    expect(createNoteInput.content.description).toContain("Colors, side-by-side columns, sizes and HTML blocks (```frame) work as in edit_note");
     const d = readNoteSectionOutput.section.shape.markdown.description ?? "";
     expect(d).toContain("Colored text and blocks come back as HTML");
     expect(d).toContain("unchanged");

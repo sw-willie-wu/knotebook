@@ -29,7 +29,7 @@ is read-only. The copy button next to it puts the source on the clipboard, not a
 
 **Resize** by dragging the bar under the frame, or by focusing it and pressing the up and down arrow keys, which
 change the height in steps of 16 px. The height is between 80 and 2000 px and starts at 320 px. Only people who can
-edit the note see the bar.
+edit the note see the bar. An agent can ask for a height in the source ([Height in the source](#height-in-the-source)).
 
 **Size limit.** The source of one frame can be at most **128 KB** (131,072 bytes). Over that:
 
@@ -43,6 +43,38 @@ edit the note see the bar.
 
 A frame can't load scripts, styles, images or fonts from other addresses. Put styles in a `<style>` element or a
 `style` attribute, and put images in as `data:` URLs.
+
+## Colors and the dark theme
+
+A frame takes the theme that the reader has chosen in Knotebook, not the one of the operating system. It follows a change
+of theme at once, without loading again, and a running frame keeps running.
+
+- **No colors set**: the frame is transparent, so the note's own background shows through, and text, links and form
+  controls have the browser's default colors for that theme: dark text in the light theme, light text in the dark one.
+- **Set `color` and `background` together, or neither.** Knotebook doesn't adjust colors. A card with a light
+  `background` and no `color` gets light text in the dark theme and can't be read, and dark text with no `background` is
+  lost on a dark note.
+- **For a version of your own for each theme**, use `@media (prefers-color-scheme: dark)`. It answers for the reader's
+  Knotebook theme.
+- **To keep one look in both themes**, set `color-scheme` on the page, for example `<style>:root { color-scheme: light }</style>`:
+  the frame then has the browser's white background and dark text everywhere. What the source says about `color-scheme`,
+  in CSS or in a `<meta name="color-scheme">`, comes before what Knotebook sets.
+- **In a script**, find your own `<style>` by an `id`: the first one in a running frame can be the one Knotebook adds.
+
+For example, a card that is readable in both themes:
+
+~~~~html
+<style>
+  .card { color: #1c1917; background: #eef2ff; padding: 1em; border-radius: 8px }
+  @media (prefers-color-scheme: dark) { .card { color: #e7e5e4; background: #1e2a4a } }
+</style>
+<div class="card">Hello</div>
+~~~~
+
+This is the same in the editor, read-only views, public pages, version previews and presentations. A
+[standalone HTML export](#copying-and-exporting) has no Knotebook theme: the file, and the frames in it, follow the
+reader's browser or operating system. Browser differences are in
+[HTML frames](./known-limitations/html-frames.md).
 
 ## What a reader sees
 
@@ -143,9 +175,37 @@ A frame is written as a fenced block with the language `frame`, the way a diagra
 Exporting a note, and reading it over the API or MCP, gives that fence, so agents can read and write frames. Writing a ```` ```frame ````
 fence restores a real frame block. The round trip is not byte for byte: a carriage return (`\r`,
 or `\r\n`) in the source becomes a line feed, and one line feed at the very end of the source is dropped when the
-fence is read back. The size limit above applies to every write of a fence. The fence carries no height: a frame an agent
-writes as a fence that is new, or whose source it changes, gets the default height of 320 px, and a frame it leaves as it was keeps its
-height. See [AI editing](./ai-editing.md#markdown-round-trip).
+fence is read back. The size limit above applies to every write of a fence. See [AI editing](./ai-editing.md#markdown-round-trip).
+
+### Height in the source
+
+The fence itself carries no height, so a frame that is written as a fence says how high it should be in a comment at the very start
+of its source:
+
+~~~~
+```frame
+<!-- height: 500 -->
+<div>Hello</div>
+```
+~~~~
+
+The number is in pixels (`500px` works too); one below 80 or above 2000 becomes 80 or 2000. Anything else, such as
+`height: tall` or a comment that isn't first, is an ordinary comment and has no effect. The comment is read when a fence
+turns into a frame: written over the API or MCP, sent back in a file, pasted, or in the result of an AI action. Typing it in the
+source editor doesn't change the height of the frame you are editing, and dragging the bar doesn't change the comment.
+
+When a write replaces frames that are already in the note, each frame's height is the first of these that applies:
+
+1. A frame with the same source as one of the frames being replaced keeps that frame's height, whatever its comment says.
+2. A frame whose source changed, and whose comment asks for the same height as the comment of a frame being replaced,
+   keeps that frame's height. So a height you dragged stays when an agent edits the rest of the source.
+3. A frame with a height comment gets that height.
+4. A changed frame without a height comment keeps the height of the frame in the same place: the frames that rules 1 and 2
+   leave over are paired in the order they have in the note. This also holds when the comment was taken out. It applies only
+   when as many frames are left over on both sides, that is, when none was added or removed among them.
+5. Any other frame gets the default height of 320 px.
+
+Restoring a version brings back the heights that version had.
 
 The copy button on a frame puts its HTML source on the clipboard.
 

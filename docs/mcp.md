@@ -253,7 +253,7 @@ A reply can also return fewer than `limit` notes with `truncated: true` when the
 | `if_match` | every operation except `append` (for `rename`, the title's `titleFingerprint`) |
 | `title` | `rename` only |
 
-A ```` ```frame ```` fence in `markdown` is written as an HTML frame, and one over 131,072 bytes is refused with `unsupported_block` (see [AI editing](./ai-editing.md#markdown-round-trip)).
+A ```` ```frame ```` fence in `markdown` is written as an HTML frame, and one over 131,072 bytes is refused with `unsupported_block` (see [AI editing](./ai-editing.md#markdown-round-trip)). The tool's description tells an assistant so: the frame holds HTML, CSS and SVG, can't load anything from other addresses, and runs its scripts only when a reader presses **Run**, where the site allows it; a first line such as `<!-- height: 500 -->` sets its height (80 to 2000 px); and `color` and `background` are best set together, because readers can use a dark theme. `create_note` takes the same fence in `content`.
 
 Fields that do not belong to the operation you asked for are rejected rather than ignored. What each operation does to a note — including the fact that replacing a section replaces its heading, and that section ids are block ids — is in [AI editing](./ai-editing.md#the-five-operations).
 

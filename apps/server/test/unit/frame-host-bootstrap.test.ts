@@ -1,10 +1,13 @@
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
+import { frameThemeStyle } from "@knotebook/shared";
 import { describe, expect, it, vi } from "vitest";
 import { FRAME_HOST_BOOTSTRAP, frameHostDocument, type FrameHostMode } from "../../src/http/frame-host.js";
 
 // Runs the exact string the server sends. The document comes from frameHostDocument, but jsdom does not run its inline
 // copy ("outside-only"; under "dangerously" that copy sees a top-level window and returns), so only the vm run below acts.
+
+const THEME_STYLE = frameThemeStyle("");
 
 type Listener = (event: { source: unknown; data: unknown }) => void;
 
@@ -155,7 +158,7 @@ describe("frame host bootstrap", () => {
     expect(h.listeners).toHaveLength(0);
     h.dispatch({ source: h.parentWindow, data: { html: "<p>second</p>" } });
     expect(h.write).toHaveBeenCalledTimes(1);
-    expect(h.write).toHaveBeenCalledWith("<!doctype html><p>first</p>");
+    expect(h.write).toHaveBeenCalledWith(`<!doctype html>${THEME_STYLE}<p>first</p>`);
   });
 
   it("static mode strips the ten kinds and imports the parsed tree", async () => {
@@ -177,7 +180,7 @@ describe("frame host bootstrap", () => {
     h.dispatch({ source: h.parentWindow, data: { html } });
 
     expect(h.parse).toHaveBeenCalledTimes(1);
-    expect(h.parse).toHaveBeenCalledWith(`<!doctype html>${html}`, "text/html");
+    expect(h.parse).toHaveBeenCalledWith(`<!doctype html>${THEME_STYLE}${html}`, "text/html");
     expect(h.open).toHaveBeenCalledTimes(1);
     expect(h.write).toHaveBeenCalledTimes(1);
     expect(h.write).toHaveBeenCalledWith("<!doctype html><html><head></head><body></body></html>");
@@ -190,10 +193,35 @@ describe("frame host bootstrap", () => {
     expect(doc.documentElement).toBe(h.importNode.mock.results[0]!.value);
     expect(doc.querySelectorAll("iframe, frame, frameset, object, embed, fencedframe, portal, noscript, link, meta[http-equiv]")).toHaveLength(0);
     expect(doc.getElementById("kept")?.textContent).toBe("kept");
-    expect(doc.querySelector("style")?.textContent).toBe("p{color:red}");
+    expect([...doc.querySelectorAll("style")].map((s) => s.outerHTML)).toEqual([THEME_STYLE, "<style>p{color:red}</style>"]);
     expect(doc.querySelector('meta[name="viewport"]')).not.toBeNull();
     expect(doc.querySelector("svg circle")).not.toBeNull();
     expect(doc.querySelector("script")).toBeNull();
+  });
+
+  it.each(["static", "run"] as const)("a source with a color-scheme meta gets no theme style, and keeps its meta (%s)", async (mode) => {
+    const h = harness({ mode });
+    await h.run();
+    const html = '<meta content="light" NAME = color-scheme><p>x</p>';
+    h.dispatch({ source: h.parentWindow, data: { html } });
+    if (mode === "run") expect(h.write).toHaveBeenCalledWith(`<!doctype html>${html}`);
+    else {
+      expect(h.parse).toHaveBeenCalledWith(`<!doctype html>${html}`, "text/html");
+      expect(h.dom.window.document.querySelectorAll("style")).toHaveLength(0);
+      expect(h.dom.window.document.querySelector("meta")?.getAttribute("content")).toBe("light");
+    }
+  });
+
+  it.each(["static", "run"] as const)("the page before the source arrives carries the theme style (%s)", (mode) => {
+    expect(frameHostDocument(mode)).toContain(THEME_STYLE);
+  });
+
+  it("a source that names its own html element, language and doctype keeps them behind the theme style", async () => {
+    const h = harness({ mode: "static" });
+    await h.run();
+    h.dispatch({ source: h.parentWindow, data: { html: '<!doctype html><html lang="fr" class="page"><head><title>T</title></head><body class="b"><p>x</p></body></html>' } });
+    const doc = h.dom.window.document;
+    expect([doc.documentElement.lang, doc.documentElement.className, doc.body.className, doc.title]).toEqual(["fr", "page", "b", "T"]);
   });
 
   it("run mode writes the doctype plus the source", async () => {
@@ -202,7 +230,7 @@ describe("frame host bootstrap", () => {
     const html = '<script>document.title = "x"</script><p onclick="go()">y</p>';
     h.dispatch({ source: h.parentWindow, data: { html } });
     expect(h.open).toHaveBeenCalledTimes(1);
-    expect(h.write).toHaveBeenCalledWith(`<!doctype html>${html}`);
+    expect(h.write).toHaveBeenCalledWith(`<!doctype html>${THEME_STYLE}${html}`);
     expect(h.close).toHaveBeenCalledTimes(1);
     expect(h.parse).not.toHaveBeenCalled();
     expect(h.importNode).not.toHaveBeenCalled();

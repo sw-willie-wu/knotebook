@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
-import { FRAME_HOST_PATH } from "@knotebook/shared";
+import { FRAME_HOST_PATH, frameThemeStyle } from "@knotebook/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   FRAME_HOST_BOOTSTRAP,
@@ -62,7 +62,7 @@ describe("frame host strings", () => {
       const html = frameHostDocument(mode);
       expect(html.match(/<script/gi)).toHaveLength(1);
       expect(html).toBe(
-        `<!doctype html><html data-mode="${mode}"><head><meta charset="utf-8"><script>${FRAME_HOST_BOOTSTRAP}</script></head><body></body></html>`
+        `<!doctype html><html data-mode="${mode}"><head><meta charset="utf-8">${frameThemeStyle("")}<script>${FRAME_HOST_BOOTSTRAP}</script></head><body></body></html>`
       );
     }
   });
