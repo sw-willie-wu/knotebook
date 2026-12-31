@@ -1,4 +1,5 @@
 import "@/i18n/ai-edits-strings";
+import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { AI_EDITS_RETENTION, REFERENCE_EVENTS_RETENTION, type NoteDto, type NoteEditDto, type ReferenceTargetView } from "@knotebook/shared";
@@ -96,10 +97,13 @@ export function AiEditsDialog({
   note,
   open,
   onOpenChange,
+  returnFocusRef,
 }: {
   note: NoteDto;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** What opened it, when that is still there to take the focus back: there is no DialogTrigger, so Radix would drop it to body. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
   const edits = useNoteEdits(note.id, { enabled: open });
@@ -107,7 +111,16 @@ export function AiEditsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* no description: avoid a dangling aria-describedby */}
-      <DialogContent className="max-w-lg" aria-describedby={undefined}>
+      <DialogContent
+        className="max-w-lg"
+        aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          if (!returnFocusRef?.current) return;
+          event.preventDefault();
+          returnFocusRef.current.focus();
+          returnFocusRef.current = null;
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t("aiEdits.title")}</DialogTitle>
         </DialogHeader>

@@ -104,6 +104,7 @@
       "present": "Present",
       "moveTo": "Move to…",
       "copyTo": "Copy to…",
+      "customizeButtons": "Customize buttons…",
       "makeCopy": "Make a copy",
       "addFavorite": "Add to favorites",
       "removeFavorite": "Remove from favorites",
@@ -290,6 +291,7 @@
     "description": "Manage your account and workspace settings.",
     "nav": {
       "account": "Account info",
+      "headerButtons": "Header buttons",
       "login": "Sign-in",
       "authorization": "Authorization",
       "groups": "Groups",

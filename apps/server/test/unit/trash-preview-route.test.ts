@@ -76,6 +76,7 @@ async function buildUnitApp(opts: { authenticated?: boolean; uploadRow?: { id: s
       mustChangePassword: false,
       hasPassword: true,
       autoVersions: true,
+      noteHeaderButtons: ["favorite", "width"],
       avatar: null,
     };
   });

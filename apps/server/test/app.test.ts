@@ -113,6 +113,7 @@ describe("buildApp", () => {
       mustChangePassword: false,
       hasPassword: false,
       autoVersions: true,
+      noteHeaderButtons: ["favorite", "width"],
       avatar: null,
     });
   });

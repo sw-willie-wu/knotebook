@@ -221,6 +221,7 @@ For people writing notes:
 - [References and space libraries](docs/references.md): the References panel, adding and removing references, the space library for files and links, and what happens when a note moves.
 - [Browser notifications](docs/browser-notifications.md): turning on notifications from your browser for what arrives in the bell, what you get, and what the server needs for them.
 - [Side-by-side columns](docs/columns.md): making, resizing, removing, copying and undoing rows of columns.
+- [Header buttons](docs/header-buttons.md): choosing which buttons a note's header has, their order, and what happens when they don't fit.
 - [Compare view](docs/compare-view.md): opening two notes together, side by side or one above the other, swapping them, sync scrolling, closing one, and the panel beside both.
 - [Images in table cells](docs/table-images.md): putting images in table cells, resizing them with their columns, moving, deleting and viewing them, and uploading.
 - [Diagrams (Mermaid)](docs/diagrams.md): inserting, editing, pasting and copying out Mermaid diagrams.

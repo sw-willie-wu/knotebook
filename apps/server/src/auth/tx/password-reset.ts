@@ -85,6 +85,7 @@ export async function completePasswordResetInTx(
       isAdmin: users.isAdmin,
       mustChangePassword: users.mustChangePassword,
       autoVersions: users.autoVersions,
+      noteHeaderButtons: users.noteHeaderButtons,
       tokenVersion: users.tokenVersion,
     });
   await tx.update(oneTimeLinks).set({ usedAt: sql`now()` }).where(eq(oneTimeLinks.id, input.linkId));

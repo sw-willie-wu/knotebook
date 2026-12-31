@@ -42,8 +42,8 @@
       },
       "header": {
         "title": "Share and more",
-        "body": "\"Share\" invites others to view or edit. Switch the note between Standard, Wide and Full width with the icon next to Share, or from ⋮ → \"Width\" when the header is too narrow for the icon. The ⋮ menu also has \"Present\", \"AI edit history\", \"Move to…\" and \"Copy to…\".",
-        "phoneBody": "\"Share\" invites others to view or edit. The ⋮ menu has \"Present\", \"AI edit history\", \"Move to…\", and \"Copy to…\"."
+        "body": "\"Share\" invites others to view or edit, and ⋮ holds the note's other actions: \"Present\", \"AI edit history\", \"Move to…\", \"Copy to…\" and more. \"Width\", an icon in the header or an item in ⋮, switches the note between Standard, Wide and Full width. \"Customize buttons…\" in ⋮ chooses which of these are in the header instead.",
+        "phoneBody": "\"Share\" invites others to view or edit, and ⋮ holds the note's other actions: \"Present\", \"AI edit history\", \"Move to…\", \"Copy to…\" and more. \"Customize buttons…\" in ⋮ chooses which of these are in the header instead."
       },
       "versions": {
         "title": "Version history, comments and references",
@@ -57,8 +57,8 @@
       },
       "tags": {
         "title": "Tags",
-        "body": "Tag a note with \"Add tag\" in this ⋮ menu, by typing /tag, or by typing #name and a space on its first line when that line is a plain paragraph. Tags sit in a row above the text and show as colored dots in the sidebar. To list notes by tag, use the funnel button in the sidebar or type # in the search box.",
-        "phoneBody": "Tag a note with \"Add tag\" in this ⋮ menu, by typing /tag, or by typing #name and a space on its first line when that line is a plain paragraph. Tags sit in a row above the text and show as colored dots in the list. To list notes by tag, use the funnel button or type # in the search box."
+        "body": "Tag a note with \"Add tag\" in this ⋮ menu (or in the header, if you put it there), by typing /tag, or by typing #name and a space on its first line when that line is a plain paragraph. Tags sit in a row above the text and show as colored dots in the sidebar. To list notes by tag, use the funnel button in the sidebar or type # in the search box.",
+        "phoneBody": "Tag a note with \"Add tag\" in this ⋮ menu (or in the header, if you put it there), by typing /tag, or by typing #name and a space on its first line when that line is a plain paragraph. Tags sit in a row above the text and show as colored dots in the list. To list notes by tag, use the funnel button or type # in the search box."
       },
       "wikilink": {
         "title": "Link to another note",

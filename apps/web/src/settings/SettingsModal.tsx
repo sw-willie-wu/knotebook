@@ -35,6 +35,7 @@ export function SettingsModal() {
 
   const items: ManagementNavItemSpec[] = [
     { to: "/settings/account", label: t("settings.nav.account") },
+    { to: "/settings/header-buttons", label: t("settings.nav.headerButtons") },
     { to: "/settings/login", label: t("settings.nav.login") },
     { to: "/settings/authorization", label: t("settings.nav.authorization") },
     { to: "/settings/storage", label: t("settings.nav.storage") },

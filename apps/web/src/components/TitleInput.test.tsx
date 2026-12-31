@@ -296,6 +296,11 @@ describe("TitleInput", () => {
     expect(screen.getByRole("heading", { name: NOTE.title })).toHaveClass("min-w-16");
   });
 
+  it("the title starts from the 10rem that lib/header-fit keeps for it (class contract)", () => {
+    renderTitle();
+    expect(screen.getByLabelText("Note title")).toHaveClass("sm:basis-40");
+  });
+
   it("external title changes (made by someone else) sync into the input", async () => {
     vi.stubGlobal(
       "fetch",

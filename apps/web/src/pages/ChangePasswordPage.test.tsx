@@ -33,6 +33,7 @@ const USER_MUST_CHANGE: UserDto = {
   mustChangePassword: true,
   hasPassword: true,
   autoVersions: true,
+  noteHeaderButtons: ["favorite", "width"],
   avatar: null,
 };
 

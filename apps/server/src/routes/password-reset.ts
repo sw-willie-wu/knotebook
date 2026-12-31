@@ -125,6 +125,7 @@ export function passwordResetRoutes(deps: PasswordResetRouteDeps) {
         mustChangePassword: updated.mustChangePassword,
         hasPassword: true,
         autoVersions: updated.autoVersions,
+        noteHeaderButtons: updated.noteHeaderButtons,
         avatar: await readCurrentAvatar(deps.db, updated.id),
       };
       return reply.send(dto);

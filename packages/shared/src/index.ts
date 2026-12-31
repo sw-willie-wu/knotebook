@@ -65,3 +65,4 @@ export * from "./extraction.js";
 export * from "./exporter.js";
 export * from "./export-ir.js";
 export * from "./account-deletion.js";
+export * from "./note-header-buttons.js";

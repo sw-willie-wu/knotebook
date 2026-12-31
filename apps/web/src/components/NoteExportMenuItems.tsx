@@ -53,27 +53,15 @@ function getExportInFlight(): boolean {
   return exportInFlight;
 }
 
-/** Two forms (same criterion as `NoteWidthMenuItems`): nested submenu when wide and hoverable; in-place items when narrow or touch, with Esc collapsing first. */
-export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedChange, onCloseMenu, onModeChange }: NoteExportMenuItemsProps) {
-  const { t } = useTranslation();
-  const wide = useWidePointer();
-  const capabilities = useExportCapabilities();
-  const exporting = useSyncExternalStore(subscribeExportState, getExportInFlight, getExportInFlight);
-  const prevWide = useRef(wide);
-  useEffect(() => {
-    if (prevWide.current === wide) return;
-    prevWide.current = wide;
-    onModeChange();
-  }, [wide, onModeChange]);
+function useExporting(): boolean {
+  return useSyncExternalStore(subscribeExportState, getExportInFlight, getExportInFlight);
+}
 
-  const [subOpen, setSubOpen] = useState(false);
-  const triggerRef = useRef<HTMLDivElement>(null);
-  const prevExpanded = useRef(expanded);
-  useEffect(() => {
-    const prev = prevExpanded.current;
-    prevExpanded.current = expanded;
-    if (prev && !expanded && !document.activeElement?.closest('[role="menuitem"]')) triggerRef.current?.focus();
-  }, [expanded]);
+/** The formats alone: inside Export in the ⋮ menu, or as the whole menu of the header's Export button. */
+export function NoteExportFormatItems({ noteId, noteTitle, onCloseMenu, itemClassName, separated }: { noteId: string; noteTitle: string; onCloseMenu: () => void; itemClassName?: string; separated: boolean }) {
+  const { t } = useTranslation();
+  const capabilities = useExportCapabilities();
+  const exporting = useExporting();
 
   function startExport(format: NoteExportFormat): void {
     if (exportInFlight) return;
@@ -94,13 +82,12 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
     })();
   }
 
-  const label = exporting ? t("note.export.inProgress") : t("note.export.label");
   const pluginFormats = capabilities.data?.formats ?? [];
   const renderItem = (format: NoteExportFormat, labelKey: string) => (
     <DropdownMenuItem
       key={format}
       disabled={exporting}
-      className={wide ? undefined : "pl-8"}
+      className={itemClassName}
       onSelect={(event) => {
         event.preventDefault();
         startExport(format);
@@ -109,16 +96,45 @@ export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedCha
       {t(labelKey)}
     </DropdownMenuItem>
   );
-  const items = (
+  return (
     <>
       {BUILTIN_FORMATS.map(({ format, labelKey }) => renderItem(format, labelKey))}
       {pluginFormats.length > 0 && (
         <>
-          {wide && <DropdownMenuSeparator />}
+          {separated && <DropdownMenuSeparator />}
           {pluginFormats.map((fmt) => renderItem(fmt, PLUGIN_FORMAT_LABELS[fmt]))}
         </>
       )}
     </>
+  );
+}
+
+/** Two forms (same criterion as `NoteWidthMenuItems`): nested submenu when wide and hoverable; in-place items when narrow or touch, with Esc collapsing first. */
+export function NoteExportMenuItems({ noteId, noteTitle, expanded, onExpandedChange, onCloseMenu, onModeChange }: NoteExportMenuItemsProps) {
+  const { t } = useTranslation();
+  const wide = useWidePointer();
+  // Asked for while the menu opens, so the plugin formats don't appear late in the list.
+  useExportCapabilities();
+  const exporting = useExporting();
+  const prevWide = useRef(wide);
+  useEffect(() => {
+    if (prevWide.current === wide) return;
+    prevWide.current = wide;
+    onModeChange();
+  }, [wide, onModeChange]);
+
+  const [subOpen, setSubOpen] = useState(false);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const prevExpanded = useRef(expanded);
+  useEffect(() => {
+    const prev = prevExpanded.current;
+    prevExpanded.current = expanded;
+    if (prev && !expanded && !document.activeElement?.closest('[role="menuitem"]')) triggerRef.current?.focus();
+  }, [expanded]);
+
+  const label = exporting ? t("note.export.inProgress") : t("note.export.label");
+  const items = (
+    <NoteExportFormatItems noteId={noteId} noteTitle={noteTitle} onCloseMenu={onCloseMenu} itemClassName={wide ? undefined : "pl-8"} separated={wide} />
   );
 
   if (wide) {

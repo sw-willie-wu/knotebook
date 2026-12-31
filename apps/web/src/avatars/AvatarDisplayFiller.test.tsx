@@ -23,6 +23,7 @@ function user(avatar: UserDto["avatar"]): UserDto {
     mustChangePassword: false,
     hasPassword: true,
     autoVersions: true,
+    noteHeaderButtons: ["favorite", "width"],
     avatar,
   };
 }

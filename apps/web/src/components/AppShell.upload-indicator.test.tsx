@@ -13,7 +13,7 @@ import { putUpload, resetUploadQueueForTest } from "@/uploads/upload-queue-store
 import { SIDEBAR_PANEL_ANCHOR_ATTR } from "./ui/panel-shell";
 import { AppShell } from "./AppShell";
 
-const USER = { id: "u1", email: "alice@example.com", handle: "alice", displayName: "Alice", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, avatar: null } satisfies UserDto;
+const USER = { id: "u1", email: "alice@example.com", handle: "alice", displayName: "Alice", isAdmin: false, mustChangePassword: false, hasPassword: true, autoVersions: true, noteHeaderButtons: ["favorite", "width"], avatar: null } satisfies UserDto;
 
 function fakeResponse(body: unknown, status = 200): Response {
   return { ok: status < 400, status, json: () => Promise.resolve(body) } as unknown as Response;

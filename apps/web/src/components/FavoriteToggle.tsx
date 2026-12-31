@@ -12,7 +12,6 @@ import { toast } from "@/components/ui/toast";
 
 /**
  * `aria-disabled` + early return while submitting, not `disabled`: `disabled` drops keyboard focus to body.
- * Hidden below 18rem (header is an `@container`): the star would push share or ⋮ out of the card; the ⋮ menu item of the same name takes over.
  */
 export function FavoriteToggle({ note }: { note: NoteDto }) {
   const { t } = useTranslation();
@@ -52,7 +51,7 @@ export function FavoriteToggle({ note }: { note: NoteDto }) {
         variant="ghost"
         size="icon"
         className={cn(
-          "shrink-0 text-brand hover:text-brand aria-disabled:cursor-not-allowed aria-disabled:opacity-50 @max-[18rem]:hidden",
+          "shrink-0 text-brand hover:text-brand aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
           HEADER_ICON_HIT,
         )}
         {...headerControl("favorite")}
