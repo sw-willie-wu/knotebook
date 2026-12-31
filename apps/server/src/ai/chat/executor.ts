@@ -52,7 +52,7 @@ const CALL: Record<OnePageTool, (args: never, ctx: McpToolCtx, within?: NotesWit
   list_note_references: listNoteReferencesTool,
   read_note_attachment: readNoteAttachment,
 };
-const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, read_note_outline: projectOutline, list_note_references: projectReferences, read_note_attachment: projectAttachment } satisfies Record<OnePageTool, (s: never, args: never, max: number, ignored: readonly string[], searchLimit: number) => ProjectedResult>;
+const PROJECT = { search_notes: projectSearch, list_notes: projectListNotes, read_note_outline: projectOutline, list_note_references: projectReferences, read_note_attachment: projectAttachment } satisfies Record<OnePageTool, (s: never, args: never, max: number, ignored: readonly string[], searchLimit: number, stopSearching: boolean) => ProjectedResult>;
 
 /**
  * `conversationId` must be a conversation of `ctx.userId`, checked by the caller: reading a file of its references doesn't compare user_id.
@@ -189,8 +189,10 @@ async function onePageCall(o: ChatExecutorOpts, searched: Searched, tool: OnePag
   if (tool === "search_notes" && error?.code === "too_many_requests") return refused(error.code, searchNotRun(o, searched, filled, error.message));
   if (result.isError) return refusedFromToolError(o.ctx, filled, result, signal);
   const structured: Args = { ...result.structuredContent, ...notUsed };
-  if (structured.incomplete !== undefined) structured.message = unfinishedSearchMessage(structured.message as string, searches.times() > 0);
-  const projected = PROJECT[tool](structured as never, filled as never, max, ignored, o.limits.searchLimit);
+  // Before this search is counted below: only from the second unfinished one on is the model told to stop.
+  const stopSearching = structured.incomplete !== undefined && searches.times() > 0;
+  if (structured.incomplete !== undefined) structured.message = unfinishedSearchMessage(structured.message as string, stopSearching);
+  const projected = PROJECT[tool](structured as never, filled as never, max, ignored, o.limits.searchLimit, stopSearching);
   const searchDone = (finished: readonly SearchGroupKind[]) =>
     searches.add({ query: filled.query as string, fileId: filled.file_id as string | undefined, cursor: filled.cursor as string | undefined, finished, unfinished: (structured as unknown as SearchStructured).incomplete ?? [] });
   // The model never sees what this search did finish, so it settles nothing.

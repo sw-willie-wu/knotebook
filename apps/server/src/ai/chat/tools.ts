@@ -173,6 +173,9 @@ export function toSectionEntry(s: { section: { id: string; level: number; chars:
   return { id: s.section.id, level: s.section.level, chars: s.section.chars, markdown: s.section.markdown, truncated: s.truncated, nextOffset: s.nextOffset };
 }
 
+/** Facts only, for a result whose `message` says not to search again. */
+export const NOT_SENT_FACT = (n: number) => `${n} of the results found were not sent.`;
+export const MORE_MATCHED_FACT = "More matched than are listed (see `totals`).";
 export const SEARCH_MORE = (n: number) => `${n} of the results found were not sent; search again with more specific words.`;
 /** `limit`: the most one search can be asked for, whatever this one was. */
 export const MORE_MATCHED = (limit: number) => `More matched than are listed (see \`totals\`): one search sends at most ${limit} of each kind. To see the rest, search again and leave out the ones you already have with \`-word\`, or use more specific words.`;
@@ -293,9 +296,9 @@ const placesFound = (f: Found): number => f.matches?.length ?? 0;
 
 /**
  * To fit, results first give up places, down to one each, and only then are left out; what room is left is filled with places again, the best results first.
- * `searchLimit`: the most of each kind one search can be asked for.
+ * `searchLimit`: the most of each kind one search can be asked for. `stopSearching`: `message` tells the model not to search again.
  */
-export function projectSearch(s: SearchStructured, args: { query: string; limit?: number; file_id?: string; cursor?: string }, max: number, ignored: Ignored, searchLimit: number): ProjectedResult {
+export function projectSearch(s: SearchStructured, args: { query: string; limit?: number; file_id?: string; cursor?: string }, max: number, ignored: Ignored, searchLimit: number, stopSearching = false): ProjectedResult {
   // The tool has already cut the places of one file to fit: only it can make the cursor that goes on after the last one.
   if (args.file_id !== undefined) return whole(s, max, ignored);
   const { notes, files, ...rest } = s;
@@ -305,7 +308,7 @@ export function projectSearch(s: SearchStructured, args: { query: string; limit?
     const sent = new Map(found.slice(0, kept).map((f, i) => [f, f.matches === undefined ? f : { ...f, matches: f.matches.slice(0, places[i]) }]));
     const sentOf = (group: readonly Found[]) => group.flatMap(f => sent.get(f) ?? []);
     const moreMatched = SEARCH_GROUP_KINDS.some(kind => (s.totals?.[kind] ?? 0) > groups[kind].filter(f => sent.has(f)).length);
-    const note = [...(kept < found.length ? [SEARCH_MORE(found.length - kept)] : []), ...(moreMatched ? [MORE_MATCHED(searchLimit)] : []), ...(found.slice(0, kept).some((f, i) => places[i]! < placesFound(f)) ? [FEWER_PLACES] : [])];
+    const note = [...(kept < found.length ? [(stopSearching ? NOT_SENT_FACT : SEARCH_MORE)(found.length - kept)] : []), ...(moreMatched ? [stopSearching ? MORE_MATCHED_FACT : MORE_MATCHED(searchLimit)] : []), ...(found.slice(0, kept).some((f, i) => places[i]! < placesFound(f)) ? [FEWER_PLACES] : [])];
     return { notes: sentOf(notes), files: sentOf(files), ...rest, ...(note.length > 0 ? { note: note.join(" ") } : {}), ...withIgnored(ignored) };
   };
   const all = JSON.stringify(body(found.length, found.map(placesFound)));

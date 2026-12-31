@@ -8,7 +8,7 @@ import { createChatToolExecutor } from "../src/ai/chat/executor.js";
 import { createUnfinishedSearches, type UnfinishedSearches } from "../src/ai/chat/unfinished-searches.js";
 import type { ChatToolOutcome } from "../src/ai/chat/loop.js";
 import { refusalContent, SECTION_ID_INVALID_MESSAGE, unknownToolMessage } from "../src/ai/chat/strings.js";
-import { CHAT_TOOL_NAMES, FEWER_PLACES, MORE_MATCHED, sectionsResult, type ChatToolLimits } from "../src/ai/chat/tools.js";
+import { CHAT_TOOL_NAMES, FEWER_PLACES, MORE_MATCHED, MORE_MATCHED_FACT, sectionsResult, type ChatToolLimits } from "../src/ai/chat/tools.js";
 import { noopCollabHooks } from "../src/collab/hooks.js";
 import { publicUrlIssuer } from "../src/config.js";
 import type { Db } from "../src/db/index.js";
@@ -605,6 +605,16 @@ describe("searching files", () => {
     const rest = await run("search_notes", { query: "egret -daily" });
     expect(found(rest).notes).toHaveLength(1);
     expect(found(rest)).not.toHaveProperty("note");
+  });
+
+  it("more matches in a search that isn't finished: from the second one on, nothing in the result asks for another search", async () => {
+    const s = await filesScene({ searchLimit: 2 });
+    for (let i = 0; i < 3; i++) await seedIndexedNote(s.ctx.db, { ownerId: s.asker.id }, `Egret ${i}`, [{ id: "p0", text: "egret" }]);
+    const { run } = s.as(s.asker, undefined, { search: slow("library") });
+    expect(found(await run("search_notes", { query: "egret" }))).toMatchObject({ incomplete: ["library"], totals: { note: 3 }, note: MORE_MATCHED(2) });
+    const second = await run("search_notes", { query: "egret" });
+    expect(found(second)).toMatchObject({ incomplete: ["library"], totals: { note: 3 }, message: expect.stringContaining("Don't search again for this question"), note: MORE_MATCHED_FACT });
+    expect(ok(second).content.replace("Don't search again", "")).not.toMatch(/search again/);
   });
 
   describe("a search that didn't run", () => {

@@ -3,7 +3,7 @@ import { SITE_LIMITS, parseSiteNoteHref, type SearchGroupKind } from "@knotebook
 import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
 import { buildChatStrings, closingMessage, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READ_CUT_REASON, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
 import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
-import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, FEWER_PLACES, fitWholeItems, ignoredArguments, MORE_MATCHED, NOT_SENT_BUDGET, NOT_SENT_SPLIT, READ_PARTS_ROOMY, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
+import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, FEWER_PLACES, fitWholeItems, ignoredArguments, MORE_MATCHED, MORE_MATCHED_FACT, NOT_SENT_BUDGET, NOT_SENT_FACT, NOT_SENT_SPLIT, READ_PARTS_ROOMY, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
 import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
 import { recordedStrings, startReplay, writeRecorded, startFakeUpstream, type RecordedToolResult } from "./chat-upstream-fake.js";
 import type { SectionEntry } from "../../src/ai/chat/tools.js";
@@ -28,7 +28,7 @@ describe("CHAT_TOOLS allow-list", () => {
   it.each([true, false])("every model-facing string names only allowed tools (extractor %s)", hasExtractor => {
     const all = [
       buildChatStrings({ hasExtractor, scope: "all", listed: NOTES }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor, scope: null })),
-      sectionNote("n"), NOT_SENT_SPLIT, ...Object.values(NOT_SENT_BUDGET), ...Object.values(TRUNCATED_BUDGET), SEARCH_MORE(1), MORE_MATCHED(10), FEWER_PLACES,
+      sectionNote("n"), NOT_SENT_SPLIT, ...Object.values(NOT_SENT_BUDGET), ...Object.values(TRUNCATED_BUDGET), SEARCH_MORE(1), MORE_MATCHED(10), NOT_SENT_FACT(1), MORE_MATCHED_FACT, FEWER_PLACES,
       SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
       ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
     ].join("\n");
@@ -461,6 +461,13 @@ describe("fitting list results", () => {
     for (const more of [{ note: 3 }, { note: 2, attachment: 2, library: 1 }, { note: 2, attachment: 1, library: 2 }]) expect(noteOf(more, 8_000, 2), JSON.stringify(more)).toBe(MORE_MATCHED(10));
     // Left out for lack of room, not by the number asked for.
     expect(noteOf({ note: 2, attachment: 1, library: 1 }, 2_800)).toMatch(/^\d of the results found were not sent.*More matched than are listed/);
+  });
+
+  it("gives only the facts when the model is told not to search again", () => {
+    const found = { notes: [item("n0"), item("n1")], files: [], totals: { note: 30 }, incomplete: ["library"] as const, message: "Don't search again." };
+    const noteOf = (max: number) => (JSON.parse((projectSearch(found, { query: "a" }, max, [], 10, true) as { content: string }).content) as { note: string }).note;
+    expect(noteOf(8_000)).toBe("More matched than are listed (see `totals`).");
+    expect(noteOf(1_200)).toBe("1 of the results found were not sent. More matched than are listed (see `totals`).");
   });
 
   it("the sentence that more matched counts toward the size", () => {
