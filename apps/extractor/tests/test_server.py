@@ -1,6 +1,7 @@
 import errno
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -451,6 +452,30 @@ def test_busy_while_extracting_and_health_still_answers(gated, tmp_path):
     assert live.extract(order()).status == 200
 
 
+@pytest.fixture
+def slow_after_answer(monkeypatch):
+    """Holds every handler back between sending its answer and returning, as a throttled CPU can."""
+    write = server._Handler._write
+
+    def write_then_pause(self, *args, **kw):
+        write(self, *args, **kw)
+        time.sleep(0.3)
+
+    monkeypatch.setattr(server._Handler, "_write", write_then_pause)
+
+
+@pytest.mark.parametrize("plan", [{}, {"raise": "extract_error"}], ids=["extracted", "failed"])
+def test_a_client_with_its_answer_can_send_the_next_file_at_once(gated, slow_after_answer, plan):
+    live = gated()
+    body = order(**plan)
+    with socket.create_connection(("127.0.0.1", live.port), timeout=60) as s:
+        s.sendall(request_head("POST", f"/v1/extract?{QUERY}", extract_headers(body)) + body)
+        with s.makefile("rb") as f:
+            head = b"".join(iter(f.readline, b"\r\n"))
+            f.read(int(re.search(rb"(?i)content-length: ([0-9]+)", head)[1]))
+        assert live.extract(order()).status == 200
+
+
 def test_client_leaving_during_a_job_frees_the_slot(gated, tmp_path):
     live = gated()
     running = Running(live, tmp_path)
@@ -471,6 +496,23 @@ def test_stop_answers_the_running_job_503_and_cleans_up(tmp_path):
     assert (resp.status, resp.json["error"]["code"]) == (503, "busy")
     assert gone(running.pid)
     assert os.listdir(live.work_dir) == [".lock"]
+
+
+def test_stop_waits_until_the_answer_is_out(tmp_path, monkeypatch):
+    live = start(HTTP_JOB)
+    running = Running(live, tmp_path)
+    write = server._Handler._write
+    written = threading.Event()
+
+    def pause_then_write(self, *args, **kw):
+        time.sleep(0.5)
+        write(self, *args, **kw)
+        written.set()
+
+    monkeypatch.setattr(server._Handler, "_write", pause_then_write)
+    live.srv.stop()
+    assert written.is_set()
+    running.sock.close()
 
 
 def test_a_request_accepted_just_before_the_shutdown_stores_nothing():
