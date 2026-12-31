@@ -77,4 +77,4 @@ All non-`200` responses return `application/json`:
 | `415` | Requested `format` is not supported by this flavor (`tool` included) |
 | `422` | Invalid ZIP bundle or invalid Export IR v1 JSON (`tool` included) |
 | `500` | Conversion error or timeout (never include note content in error messages or logs) |
-| `503` | Sidecar at `max_concurrency` (`Retry-After` header recommended) |
+| `503` | Sidecar at `max_concurrency` (`Retry-After` header recommended). Free the slot before you send the answer: the server may send the next request as soon as it has it. |

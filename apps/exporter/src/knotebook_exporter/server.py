@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hmac
 import json
+import os
 import shutil
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import parse_qs, urlsplit
 
 from . import EXPORTER_VERSION
@@ -25,10 +26,12 @@ from .contract import (
     health_payload,
 )
 from .pdf_export import detect_chromium_version, find_chromium
-from .worker import run_export_job
+from .worker import JobOutcome, run_export_job
 
 _MAX_DRAIN_BYTES = 16 * 1024 * 1024
 _CHUNK_SIZE = 65536
+# Under the 10 s after which Docker kills a container that has not stopped.
+_SHUTDOWN_GRACE_S = 5.0
 
 
 class ExporterConfig:
@@ -67,6 +70,27 @@ class ExporterConfig:
         self.engines = engine_versions(chromium_ver)
 
 
+class _Answers:
+    """Requests with a job whose answer is not sent yet. The slot is released before the answer goes out, so it cannot tell."""
+
+    def __init__(self) -> None:
+        self._pending = 0
+        self._changed = threading.Condition()
+
+    def __enter__(self) -> None:
+        with self._changed:
+            self._pending += 1
+
+    def __exit__(self, *_exc: object) -> None:
+        with self._changed:
+            self._pending -= 1
+            self._changed.notify_all()
+
+    def wait_sent(self, timeout_s: float) -> None:
+        with self._changed:
+            self._changed.wait_for(lambda: self._pending == 0, timeout_s)
+
+
 class ExporterServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -74,7 +98,13 @@ class ExporterServer(ThreadingHTTPServer):
     def __init__(self, server_address: tuple[str, int], config: ExporterConfig) -> None:
         self.config = config
         self.slots = threading.BoundedSemaphore(config.max_concurrency)
+        self.answers = _Answers()
         super().__init__(server_address, ExporterHandler)
+
+    def server_close(self) -> None:
+        super().server_close()
+        # The process exits after this, and would cut off a file still being sent: handler threads are daemons.
+        self.answers.wait_sent(_SHUTDOWN_GRACE_S)
 
 
 class ExporterHandler(BaseHTTPRequestHandler):
@@ -179,6 +209,23 @@ class ExporterHandler(BaseHTTPRequestHandler):
             self._send_error_json(415, "unsupported_format", "Requested export format is not supported.", include_tool=True)
             return
 
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            self._send_error_json(400, "invalid_request", "Content-Length header is required.")
+            return
+        try:
+            content_length = int(raw_len)
+        except ValueError:
+            self._send_error_json(400, "invalid_request", "Invalid Content-Length header.")
+            return
+        if content_length <= 0:
+            self._send_error_json(400, "invalid_request", "Empty request body.")
+            return
+        if content_length > cfg.max_body_bytes:
+            self._drain_body()
+            self._send_error_json(413, "payload_too_large", "Export bundle exceeds max_body_bytes.", include_tool=True)
+            return
+
         if not self.server.slots.acquire(blocking=False):
             self._drain_body()
             self._send_error_json(
@@ -189,26 +236,25 @@ class ExporterHandler(BaseHTTPRequestHandler):
             )
             return
 
-        job_dir: Path | None = None
-        try:
-            raw_len = self.headers.get("Content-Length")
-            if raw_len is None:
-                self._send_error_json(400, "invalid_request", "Content-Length header is required.")
-                return
+        with self.server.answers:
             try:
-                content_length = int(raw_len)
-            except ValueError:
-                self._send_error_json(400, "invalid_request", "Invalid Content-Length header.")
-                return
-            if content_length <= 0:
-                self._send_error_json(400, "invalid_request", "Empty request body.")
-                return
-            if content_length > cfg.max_body_bytes:
-                self._drain_body()
-                self._send_error_json(413, "payload_too_large", "Export bundle exceeds max_body_bytes.", include_tool=True)
-                return
+                outcome, output = self._run_job(fmt, content_length)
+            finally:
+                self.server.slots.release()
+            # Answered without the slot: a client that has its file may send the next export at once, and would be told busy.
+            if output is not None:
+                with output:
+                    self._send_file(fmt, output)
+            elif outcome.status == 499:
+                self.close_connection = True
+            else:
+                include_tool = outcome.status in (413, 415, 422)
+                self._send_error_json(outcome.status, outcome.code, outcome.message, include_tool=include_tool)
 
-            job_dir = Path(tempfile.mkdtemp(prefix="knotebook-exporter-", dir=cfg.work_dir))
+    def _run_job(self, fmt: str, content_length: int) -> tuple[JobOutcome, BinaryIO | None]:
+        cfg = self.server.config
+        job_dir = Path(tempfile.mkdtemp(prefix="knotebook-exporter-", dir=cfg.work_dir))
+        try:
             zip_path = job_dir / "bundle.zip"
             out_path = job_dir / f"output.{fmt}"
 
@@ -217,8 +263,7 @@ class ExporterHandler(BaseHTTPRequestHandler):
                 while remaining > 0:
                     chunk = self.rfile.read(min(_CHUNK_SIZE, remaining))
                     if not chunk:
-                        self._send_error_json(400, "invalid_request", "Unexpected end of request body.")
-                        return
+                        return JobOutcome(ok=False, status=400, code="invalid_request", message="Unexpected end of request body."), None
                     out_f.write(chunk)
                     remaining -= len(chunk)
 
@@ -233,30 +278,18 @@ class ExporterHandler(BaseHTTPRequestHandler):
                 task_memory_mb=cfg.task_memory_mb,
                 client_sock=self.connection,
             )
-
-            if not outcome.ok:
-                if outcome.status == 499:
-                    self.close_connection = True
-                    return
-                include_tool = outcome.status in (413, 415, 422)
-                self._send_error_json(outcome.status, outcome.code, outcome.message, include_tool=include_tool)
-                return
-
-            size = out_path.stat().st_size
-            self.send_response(200)
-            self.send_header("Content-Type", MIME_BY_FORMAT[fmt])
-            self.send_header("Content-Length", str(size))
-            self.send_header("Connection", "close")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            with out_path.open("rb") as src:
-                while True:
-                    chunk = src.read(_CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-            self.close_connection = True
+            # Opened before the folder is deleted: the open file stays readable, and its space is freed when it is closed.
+            return outcome, out_path.open("rb") if outcome.ok else None
         finally:
-            if job_dir is not None:
-                shutil.rmtree(job_dir, ignore_errors=True)
-            self.server.slots.release()
+            shutil.rmtree(job_dir, ignore_errors=True)
+
+    def _send_file(self, fmt: str, output: BinaryIO) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", MIME_BY_FORMAT[fmt])
+        self.send_header("Content-Length", str(os.fstat(output.fileno()).st_size))
+        self.send_header("Connection", "close")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        while chunk := output.read(_CHUNK_SIZE):
+            self.wfile.write(chunk)
+        self.close_connection = True
