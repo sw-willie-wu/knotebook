@@ -54,7 +54,7 @@ export async function runToolCheck(o: { baseUrl: string; apiKey?: string; model:
   if (first === "unsupported") return first;
   if (first.calls.length === 0) return "inconclusive";
   if (first.calls.some(call => call.name !== "ping")) return "unsupported";
-  // Built with the loop's own helpers so the check sends the request a real closing step sends.
+  // What the loop falls back to when a service refuses its closing step with tools: a service that takes this can always be asked for the answer.
   const second = await ask(closingStepMessages([user, assistantToolCallMessage(first), ...first.calls.map(call => ({ role: "tool" as const, tool_call_id: call.id, content: PING_RESULT }))]), undefined, 2);
   if (second === "unsupported") return second;
   if (second.calls.length > 0) return "unsupported";

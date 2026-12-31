@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { runChatLoop, type ChatLoopInput, type ChatToolExecutor, type ChatToolOutcome } from "../../src/ai/chat/loop.js";
-import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, CLOSING_WITHOUT_REFERENCES, INVALID_JSON_MESSAGE, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
+import { BUDGET_EXHAUSTED_MESSAGE, CLOSING_MESSAGE, CLOSING_WITHOUT_REFERENCES, INVALID_JSON_MESSAGE, READ_CUT_REASON, refusalContent, unknownToolMessage } from "../../src/ai/chat/strings.js";
 import { UpstreamError } from "../../src/ai/upstream.js";
 import { loopInput, type LoopInput, type LoopLimits } from "./chat-loop-input.js";
 import { c, callReply, CLOSING_ADDED, emptyReply, recordedStrings, startFakeUpstream, textReply, writeSse, type ChatRequestBody } from "./chat-upstream-fake.js";
@@ -14,7 +14,7 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(CLOSING_MESSAGE).toBe(rec.closing + CLOSING_ADDED);
     expect(refusalContent("unknown_tool", unknownToolMessage("list_notes<|channel|>commentary"))).toBe(rec.toolResults.unknown_tool);
     expect(refusalContent("invalid_arguments", INVALID_JSON_MESSAGE)).toBe(rec.toolResults.invalid_arguments_json);
-    expect(refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE)).toBe(rec.toolResults.budget_exhausted);
+    expect(refusalContent("budget_exhausted", BUDGET_EXHAUSTED_MESSAGE.calls)).toBe(rec.toolResults.budget_exhausted.replace("The reading budget for this question is used up", READ_CUT_REASON.calls));
   });
 });
 
@@ -62,7 +62,7 @@ async function loop(handler: (body: ChatRequestBody, n: number) => unknown[] | "
 }
 const isActivity = (e: unknown) => (e as { type: string }).type === "activity";
 const lastMessage = (b: ChatRequestBody) => b.messages[b.messages.length - 1];
-const closingCount = (b: ChatRequestBody) => b.messages.filter(m => m.role === "user" && m.content === CLOSING_MESSAGE).length;
+const closingCount = (b: ChatRequestBody) => b.messages.filter(m => m.role === "user" && String(m.content).endsWith(CLOSING_MESSAGE)).length;
 
 describe("runChatLoop: steps and the closing step", () => {
   it("no tool call → complete; the answer is the step's text", async () => {
@@ -73,10 +73,10 @@ describe("runChatLoop: steps and the closing step", () => {
     expect(closingCount(requests[0]!)).toBe(0);
   });
 
-  it("at the step cap the request has no tools and ends with CLOSING_MESSAGE exactly once, and the model answers", async () => {
-    const { result, requests } = await loop(b => (b.tools ? callReply("list_notes", {}) : textReply("Done.")), { limits: { ...LIMITS, maxSteps: 3 } });
+  it("at the step cap the request allows no call and ends with CLOSING_MESSAGE exactly once, and the model answers", async () => {
+    const { result, requests } = await loop(b => (b.tool_choice === undefined ? callReply("list_notes", {}) : textReply("Done.")), { limits: { ...LIMITS, maxSteps: 3 } });
     expect(requests).toHaveLength(3);
-    expect(requests[2]!.tools).toBeUndefined();
+    expect(requests[2]!.tool_choice).toBe("none");
     expect(lastMessage(requests[2]!)).toEqual({ role: "user", content: CLOSING_MESSAGE });
     expect(closingCount(requests[2]!)).toBe(1);
     expect(requests.slice(0, 2).every(b => closingCount(b) === 0)).toBe(true);
@@ -98,7 +98,7 @@ describe("runChatLoop: steps and the closing step", () => {
 
   it("a cap of 100 steps gives 99 tool steps and then the closing step", async () => {
     const exec = executor();
-    const { result, requests } = await loop(b => (b.tools ? callReply("list_notes", {}) : textReply("Done.")), { executor: exec, limits: { ...LIMITS, maxSteps: 100, maxToolCalls: 120, timeoutMs: 60_000 } });
+    const { result, requests } = await loop(b => (b.tool_choice === undefined ? callReply("list_notes", {}) : textReply("Done.")), { executor: exec, limits: { ...LIMITS, maxSteps: 100, maxToolCalls: 120, timeoutMs: 60_000 } });
     expect(exec.run).toHaveBeenCalledTimes(99);
     expect(requests).toHaveLength(100);
     expect(lastMessage(requests[99]!)).toEqual({ role: "user", content: CLOSING_MESSAGE });
@@ -185,7 +185,7 @@ describe("runChatLoop: an empty tools-allowed step", () => {
     let charged = 0;
     const { result, requests } = await loop((b, n) => (n <= 2 ? emptyReply() : textReply("Real answer.")), { chargeStep: () => (charged++, true) });
     expect(requests).toHaveLength(3);
-    expect(requests[2]!.tools).toBeUndefined();
+    expect(requests[2]!.tool_choice).toBe("none");
     expect(requests[2]!.messages.filter(m => m.role === "assistant")).toEqual([]);
     expect(requests[2]!.messages.map(m => m.role)).toEqual(["system", "user", "user"]);
     expect(lastMessage(requests[2]!)).toEqual({ role: "user", content: CLOSING_MESSAGE });
@@ -202,9 +202,9 @@ describe("runChatLoop: an empty tools-allowed step", () => {
   });
 
   it("the re-send counts toward the step cap: empty, the re-send calls a tool, another call, then the cap step is the closing step", async () => {
-    const { result, requests } = await loop((b, n) => (n === 1 ? emptyReply() : b.tools ? callReply("list_notes", {}) : textReply("Done.")), { limits: { ...LIMITS, maxSteps: 4 } });
+    const { result, requests } = await loop((b, n) => (n === 1 ? emptyReply() : b.tool_choice === undefined ? callReply("list_notes", {}) : textReply("Done.")), { limits: { ...LIMITS, maxSteps: 4 } });
     expect(requests).toHaveLength(4);
-    expect(requests[3]!.tools).toBeUndefined();
+    expect(requests[3]!.tool_choice).toBe("none");
     expect(closingCount(requests[3]!)).toBe(1);
     expect(result).toMatchObject({ status: "complete", answer: "Done.", steps: 4 });
   });
@@ -212,7 +212,7 @@ describe("runChatLoop: an empty tools-allowed step", () => {
   it("empty at step cap − 1: no re-send; the closing step is the cap step and there is no request after it", async () => {
     const { result, requests } = await loop((b, n) => (n <= 2 ? callReply("list_notes", {}) : emptyReply()), { limits: { ...LIMITS, maxSteps: 4 } });
     expect(requests).toHaveLength(4);
-    expect(requests[3]!.tools).toBeUndefined();
+    expect(requests[3]!.tool_choice).toBe("none");
     expect(closingCount(requests[3]!)).toBe(1);
     expect(result.code).toBe("empty_answer");
   });
@@ -221,7 +221,7 @@ describe("runChatLoop: an empty tools-allowed step", () => {
     const exec = executor();
     const { result, requests } = await loop((b, n) => (n === 3 ? emptyReply() : callReply("list_notes", {})), { executor: exec, limits: { ...LIMITS, maxSteps: 4 } });
     expect(requests).toHaveLength(4);
-    expect(requests[3]!.tools).toBeUndefined();
+    expect(requests[3]!.tool_choice).toBe("none");
     expect(result).toMatchObject({ status: "error", code: "empty_answer", answer: "" });
     expect(exec.run).toHaveBeenCalledTimes(2);
   });
@@ -239,10 +239,10 @@ describe("runChatLoop: an empty tools-allowed step", () => {
   });
 
   it("a second empty step later in the question goes straight to the closing step", async () => {
-    const { result, requests } = await loop((b, n) => (n === 1 || n === 3 ? emptyReply() : b.tools ? callReply("list_notes", {}) : textReply("Done.")), { limits: { ...LIMITS, maxSteps: 8 } });
+    const { result, requests } = await loop((b, n) => (n === 1 || n === 3 ? emptyReply() : b.tool_choice === undefined ? callReply("list_notes", {}) : textReply("Done.")), { limits: { ...LIMITS, maxSteps: 8 } });
     expect(requests).toHaveLength(4);
     expect(requests[1]!.tools).toHaveLength(NAMES.length);
-    expect(requests[3]!.tools).toBeUndefined();
+    expect(requests[3]!.tool_choice).toBe("none");
     expect(closingCount(requests[3]!)).toBe(1);
     expect(result).toMatchObject({ status: "complete", answer: "Done.", steps: 4 });
   });
@@ -251,7 +251,7 @@ describe("runChatLoop: an empty tools-allowed step", () => {
     const { result, requests } = await loop((b, n) => (n === 1 ? callReply("list_notes", {}) : n === 2 ? emptyReply() : textReply("Done.")), { limits: { ...LIMITS, maxSteps: 8, maxToolCalls: 1 } });
     expect(requests).toHaveLength(3);
     expect(requests[1]!.tools).toHaveLength(NAMES.length);
-    expect(requests[2]!.tools).toBeUndefined();
+    expect(requests[2]!.tool_choice).toBe("none");
     expect(result).toMatchObject({ status: "complete", answer: "Done." });
   });
 
@@ -302,7 +302,7 @@ describe("runChatLoop: tool execution rules", () => {
     const { requests, result } = await loop((b, n) => (n === 1 ? three : textReply("ok")), { executor: exec, limits: { ...LIMITS, maxToolCalls: 2 } });
     expect(exec.run).toHaveBeenCalledTimes(2);
     expect(JSON.parse(requests[1]!.messages.filter(m => m.role === "tool")[2]!.content as string).code).toBe("budget_exhausted");
-    expect(requests[1]!.tools).toBeUndefined();
+    expect(requests[1]!.tool_choice).toBe("none");
     expect(closingCount(requests[1]!)).toBe(1);
     expect(result.status).toBe("complete");
   });
@@ -312,7 +312,7 @@ describe("runChatLoop: tool execution rules", () => {
     const two = [c({ tool_calls: [0, 1].map(i => ({ index: i, id: `k${i}`, type: "function", function: { name: "list_notes", arguments: "{}" } })) }), c({}, "tool_calls")];
     const { requests } = await loop((b, n) => (n === 1 ? two : textReply("ok")), { executor: exec });
     expect(exec.run).toHaveBeenCalledTimes(1);
-    expect(requests[1]!.tools).toBeUndefined();
+    expect(requests[1]!.tool_choice).toBe("none");
     expect(closingCount(requests[1]!)).toBe(1);
   });
 
@@ -326,7 +326,7 @@ describe("runChatLoop: tool execution rules", () => {
     const exec = executor(async () => ({ kind: "budget_exhausted" }));
     const { result, requests } = await loop(() => [c({ content: "partial" }), ...callReply("list_notes", {})], { executor: exec, limits: { ...LIMITS, maxSteps: 8 } });
     expect(requests).toHaveLength(2);
-    expect(requests[1]!.tools).toBeUndefined();
+    expect(requests[1]!.tool_choice).toBe("none");
     expect(result).toMatchObject({ status: "stopped", code: "step_limit", answer: "partial" });
     expect(exec.run).toHaveBeenCalledTimes(1);
   });
@@ -664,7 +664,7 @@ describe("runChatLoop: time limits, abort and upstream errors", () => {
       if (e.type === "delta") client.abort();
     };
     const result = await runChatLoop(base(up.baseUrl, { ...over(), signal: client.signal, emit }));
-    expect(up.requests[up.requests.length - 1]!.tools).toBeUndefined();
+    expect(up.requests[up.requests.length - 1]!.tool_choice).toBe("none");
     expect(result).toMatchObject({ status: "stopped", code: "aborted", answer: "partial" });
   });
 

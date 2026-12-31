@@ -745,12 +745,12 @@ async function fetched(extra: object, answer: object = {}) {
 }
 
 describe("usage and summary in the chat API", () => {
-  it("keeps usage, summary, omitted and readCut", async () => {
+  it.each(["room", "calls", "time"])("keeps usage, summary, omitted and readCut: %s", async (readCut) => {
     const usage = { ...USAGE, summary: true, estimatedAfterCondensing: true };
     const omitted = { throughMessageId: "a0", count: 6 };
-    const conversation = await fetched({ usage, summary: SUMMARY, omitted }, { readCut: "calls" });
+    const conversation = await fetched({ usage, summary: SUMMARY, omitted }, { readCut });
     expect(conversation).toMatchObject({ usage, summary: SUMMARY, omitted });
-    expect(conversation.messages[0]!.readCut).toBe("calls");
+    expect(conversation.messages[0]!.readCut).toBe(readCut);
   });
 
   it("adds no field for a server that sends none", async () => {
@@ -775,7 +775,7 @@ describe("usage and summary in the chat API", () => {
   });
 
   it("leaves out a malformed summary, omitted or readCut and keeps the rest", async () => {
-    const conversation = await fetched({ usage: USAGE, summary: { ...SUMMARY, sources: [{ noteId: NOTE }] }, omitted: { count: 2 } }, { readCut: "time" });
+    const conversation = await fetched({ usage: USAGE, summary: { ...SUMMARY, sources: [{ noteId: NOTE }] }, omitted: { count: 2 } }, { readCut: "later" });
     expect(conversation.usage).toEqual(USAGE);
     expect(conversation).not.toHaveProperty("summary");
     expect(conversation).not.toHaveProperty("omitted");

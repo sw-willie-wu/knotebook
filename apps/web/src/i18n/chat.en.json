@@ -400,8 +400,10 @@
     },
     "readCut": {
       "label": "May not have read everything",
-      "room": "The AI had no room left to read more, so some things weren't read.",
-      "calls": "The AI used up its reads for this question, so some things weren't read."
+      "room": "The AI had no room left to read more, so some things weren't read. You can ask about those parts separately.",
+      "calls": "The AI used up its reads or steps for this question, so some things weren't read. You can ask about those parts separately.",
+      "time": "The time for this question was running out, so the AI stopped reading and answered; some things may not have been read. You can ask about those parts separately.",
+      "timeUnanswered": "The time for this question was running out, so the AI stopped reading, but it gave no answer; some things may not have been read. You can ask about less at a time."
     }
   }
 }

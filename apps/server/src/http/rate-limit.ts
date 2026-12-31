@@ -106,6 +106,13 @@ export class FixedWindowLimiter {
     window.count -= 1;
   }
 
+  /** Non-counting, like isBlocked. */
+  remaining(key: string): number {
+    const window = this.windows.get(key);
+    const used = !window || Date.now() - window.windowStart >= this.windowMs ? 0 : window.count;
+    return Math.max(0, this.limitOf() - used);
+  }
+
   retryAfterMs(key: string): number {
     const window = this.windows.get(key);
     if (!window) return 0;

@@ -797,7 +797,7 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [When the model stops reading and answers before reaching a limit, the answer does not always say which sections it skipped.](./known-limitations/ai.md)
 - [The model's list of what it did not read can name sections that do not exist; the capability check in Site admin does not look for this.](./known-limitations/ai.md)
 - [Answers can get details slightly wrong, such as the end of a range of numbers; check them against the cited section.](./known-limitations/ai.md)
-- [Models that reason at length can take two to three and a half minutes to summarize five or more notes, and a longer summary can reach Time per question (240 seconds by default, in Site admin → Site limits) before an answer is written; raising that limit lets it finish.](./known-limitations/ai.md)
+- [A model that reasons at length can reach Time per question (600 seconds by default, in Site admin → Site limits) before an answer is written; raising that limit lets it finish.](./known-limitations/ai.md)
 - [When Conversations per person is lowered below how many conversations someone has, their list shows only the newest.](./known-limitations/ai.md)
 - [Copying an AI chat answer and pasting it into a note turns its images and links into real ones.](./known-limitations/ai.md)
 - [Only a Markdown link or a path standing on its own makes a link to a note in an AI chat answer.](./known-limitations/ai.md)
