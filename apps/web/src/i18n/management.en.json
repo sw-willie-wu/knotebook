@@ -445,7 +445,7 @@
         },
         "rateSearch": {
           "label": "Searches",
-          "description": "Full-text searches allowed per person, in the sidebar, over the API and MCP, and in AI chat together. Raising it lets agents search more, but each search makes the database look through the text of the notes. Lowering it can leave a person's own sidebar search refused while an agent of theirs is searching."
+          "description": "Full-text searches allowed per person, in the sidebar, over the API and MCP, and in AI chat together. Raising it lets agents search more, but each search makes the database look through the text of notes and files. Lowering it can leave a person's own sidebar search refused while an agent of theirs is searching."
         },
         "rateUpload": {
           "label": "Uploads and copies",

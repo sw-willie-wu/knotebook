@@ -44,7 +44,7 @@
       },
       "tagSearch": {
         "name": "Search by tag",
-        "desc": "In the search box, # lists tags. Pick one or more to list only the notes that have all of them, type words to narrow the list further, and press Backspace to take the last tag off."
+        "desc": "In the search box, # lists tags. Pick one or more to find only the notes that have all of them and the files in those notes, type words to narrow the list further, and press Backspace to take the last tag off."
       },
       "saveVersion": {
         "name": "Save current version",
