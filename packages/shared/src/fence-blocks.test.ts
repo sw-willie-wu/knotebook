@@ -39,6 +39,12 @@ describe("fenceBlockFor", () => {
     expect(fenceBlockFor(" FRAME ", "<p>hi</p>")).toEqual({ type: "frame", props: { html: "<p>hi</p>" } });
   });
 
+  it("a frame fence that starts with a height comment carries that height and keeps the comment", () => {
+    const html = "<!-- height: 500 -->\n<p>hi</p>";
+    expect(fenceBlockFor("frame", html)).toEqual({ type: "frame", props: { html, height: 500 } });
+    expect(fenceBlockFor("mermaid", html)).toEqual({ type: "mermaid", props: { code: html } });
+  });
+
   it("over-cap frame fence returns null", () => {
     expect(fenceBlockFor("frame", "a".repeat(FRAME_HTML_MAX_BYTES + 1))).toBeNull();
     expect(fenceBlockFor("frame", "中".repeat(Math.floor(FRAME_HTML_MAX_BYTES / 3) + 1))).toBeNull();

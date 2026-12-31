@@ -337,6 +337,16 @@ input[name="share-access"] {
   border-width: 1px;
 }
 
+/* The browser paints an opaque ground behind an iframe whose document has the other scheme, and prefers-color-scheme inside
+   follows this value, so an HTML frame takes the app's theme and not the system's. On the iframe itself: WebKit ignores an
+   inherited value. */
+kn-sandbox-frame > iframe {
+  color-scheme: light;
+}
+.dark kn-sandbox-frame > iframe {
+  color-scheme: dark;
+}
+
 /* BlockNote overrides. Keep the dark selector exactly `.dark .bn-root[data-color-scheme="dark"]` (0,3,0); don't
    broaden it or anchor it on .bn-container: menus are portaled under .bn-root without .bn-container, and BlockNote's
    later-loaded built-in is (0,2,0). Keep these rules in this Tailwind-processed file: their var() references stop

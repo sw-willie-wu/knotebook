@@ -57,7 +57,7 @@ function paragraphDisplayMath(block: MinimalBlock): string | null {
 
 export interface PastedFenceTarget {
   id: string;
-  block: { type: string; props: Record<string, string>; content?: string };
+  block: { type: string; props: Record<string, string | number>; content?: string };
 }
 
 // The language -> block table lives in shared (`fenceBlockFor`), the same one import and AI edits read.

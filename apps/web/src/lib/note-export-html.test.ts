@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ExportDocumentIr } from "@knotebook/shared";
+import { frameThemeStyle, type ExportDocumentIr } from "@knotebook/shared";
 import { buildExportFrameSrcdoc } from "@/lib/sandbox-frame/export-frame";
 import { renderExportIrToHtml } from "./note-export-html";
 
@@ -184,5 +184,13 @@ describe("note-export-html", () => {
     const fullDoc = buildExportFrameSrcdoc("<!DOCTYPE html><html><head><title>T</title></head><body><p>ok</p></body></html>", true);
     expect(fullDoc.startsWith('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"')).toBe(true);
     expect(fullDoc).toContain("script-src 'unsafe-inline'");
+  });
+
+  it("puts the theme style between the CSP meta and the source, unless the source has a color-scheme meta", () => {
+    for (const allowScripts of [false, true]) {
+      expect(buildExportFrameSrcdoc("<p>x</p>", allowScripts).endsWith(`form-action 'none'">${frameThemeStyle("")}<p>x</p>`)).toBe(true);
+      const own = '<meta name="color-scheme" content="light"><p>x</p>';
+      expect(buildExportFrameSrcdoc(own, allowScripts).endsWith(`form-action 'none'">${own}`)).toBe(true);
+    }
   });
 });

@@ -325,15 +325,18 @@ describe("#108 tools/list", () => {
     const SIZES =
       'Sizes are HTML too: an image shown at a set width reads as <figure><img … width="W">…</figure>, or in a table cell as <img … width="W"> with no <figure>, and a table with set column widths ' +
       "reads as an HTML table with colwidth on its first row's cells. Widths are whole pixels from 32 to 4000; write them back the same way to keep them.";
+    const FRAMES =
+      "A ```frame fence is an HTML block: put HTML, CSS and SVG in it. It can't load anything from other addresses, and its scripts run only when a reader presses Run, where the site allows it. " +
+      "To set its height, start it with <!-- height: 500 --> (80 to 2000 px). Set color and background together, because readers can use a dark theme.";
     const EDIT_MD =
       "The new markdown. Required for every operation except delete_section and rename. Colors are HTML, as read_note_section returns them: " +
       'colored text is <span style="color:red">…</span> inside the markdown; a block\'s own color is e.g. <p data-background-color="yellow">…</p>. ' +
-      `For a color, use one of these names: default, gray, brown, red, orange, yellow, green, blue, purple, pink, or a hex color such as #ff6600 (written #rgb or #rrggbb). ${COLUMNS} ${SIZES} ` +
+      `For a color, use one of these names: default, gray, brown, red, orange, yellow, green, blue, purple, pink, or a hex color such as #ff6600 (written #rgb or #rrggbb). ${COLUMNS} ${SIZES} ${FRAMES} ` +
       "HTML in the markdown is read as HTML; to keep a `<` that would start a tag or comment as text, write `\\<` (as read_note_section returns it), except inside code or a block written as HTML. " +
       `${WRITE_LINK} ${WRITE_KNOWLEDGE_SENTENCE} ${EDIT_TAG_SENTENCE}`;
     const CREATE_CONTENT =
       "Markdown for the new note. Leave it out to create an empty note. Some deployments cannot store content this way and answer `invalid_body`; " +
-      `create the note without it and the note still exists. Colors, side-by-side columns and sizes work as in edit_note. ${WRITE_LINK} ${CREATE_KNOWLEDGE_SENTENCE}`;
+      `create the note without it and the note still exists. Colors, side-by-side columns, sizes and HTML blocks (\`\`\`frame) work as in edit_note. ${WRITE_LINK} ${CREATE_KNOWLEDGE_SENTENCE}`;
     const SECTION_MD =
       "This page of the section, as markdown. The first page starts with the section's heading line — except `_top`, which has no heading; " +
       "a later page resumes where the last one stopped. Colored text and blocks come back as HTML, as do images shown at a set width, audio, video and file blocks, tables " +
@@ -348,7 +351,7 @@ describe("#108 tools/list", () => {
     const section = byName("read_note_section");
     expect((section.outputSchema as { properties: { section: { properties: { markdown: { description: string } } } } }).properties.section.properties.markdown.description).toBe(SECTION_MD);
     expect(section.description.endsWith(` ${SECTION_IMAGES} ${READ_SECTION_KNOWLEDGE_SENTENCE}`)).toBe(true);
-    for (const s of [COLUMNS, SIZES, EDIT_MD, CREATE_CONTENT, SECTION_MD, SECTION_IMAGES]) expect(res.body).toContain(JSON.stringify(s).slice(1, -1));
+    for (const s of [COLUMNS, SIZES, FRAMES, EDIT_MD, CREATE_CONTENT, SECTION_MD, SECTION_IMAGES]) expect(res.body).toContain(JSON.stringify(s).slice(1, -1));
     for (const gone of [
       "Colors work as in edit_note.",
       "write it back unchanged to keep the colors.",
