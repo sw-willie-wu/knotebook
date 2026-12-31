@@ -57,7 +57,7 @@ Everything a program needs in order to write safely — how sections are address
 | `GET /api/notes/:id/edits` — list a note's recorded API writes, and whether each can still be undone | `notes:read` |
 | `GET /api/folders` — list the folders you can see (in your notes, in notes shared with you, and in your groups) | `notes:read` |
 | `GET /api/search/groups`, `GET /api/search/places` — search notes, their attachments and library files, each as a list of its own (see [REST API](./api.md)) | `notes:read` |
-| `GET /api/search` — **deprecated**, removed in the release after the one that added `GET /api/search/groups`; use that instead, where one word is enough unless you put `+` before it, and files are results of their own | `notes:read` |
+| `GET /api/search` — **deprecated** since v0.22, removed in v0.23; use `GET /api/search/groups` instead, where one word is enough unless you put `+` before it, and files are results of their own | `notes:read` |
 | `GET /api/notes/:id/comments`, `GET /api/comments/:id`, `GET /api/notes/:id/comments/unread-count` — read a note's comments (see [Comments](./comments.md)) | `notes:read` |
 | `POST /api/notes` — create a note, optionally with its `content` and in a folder (`folderId`) | `notes:write` |
 | `POST /api/notes/:id/edits` — write a note's content: replace the whole note, replace/insert after/delete one section, or append | `notes:write` |

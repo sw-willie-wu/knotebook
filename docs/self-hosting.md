@@ -1010,6 +1010,12 @@ then start that build. Steps 2 and 3 are for the bundled database; with your own
 
 **Header buttons (migration 0077).** The migration adds the column `note_header_buttons` to `users`, the buttons each person keeps in a note's header, with a check on its values. Every account starts with Favorite and Width, and no existing value changes. **Rolling back:** the previous version doesn't read the column and shows both; the choices stay and count again after the next upgrade.
 
+**Search with files (no migration).** Nothing in the database changes for the new search rules, and the search index isn't rebuilt because of them (it is for migration 0062, see [Upgrading to a release with the extractor](#upgrading-to-a-release-with-the-extractor)). What changes is for agents and scripts:
+
+- **MCP:** `search_notes` finds what has any of the words instead of only what has all of them, and its reply has `notes`, `files` and `totals` in place of the old fields. Restart your MCP clients, and change scripts that read the reply (see [MCP](./mcp.md#search_notes)); `keywords: "all"` needs every word as before.
+- **REST:** `GET /api/search` is deprecated since v0.22 and v0.23 removes it. Its answers carry a `Deprecation` header. Change scripts to `GET /api/search/groups` (see [API](./api.md)), where a word that must be there takes a `+`.
+- **Rolling back** needs nothing for this: the previous version searches by its own rules again, and `GET /api/search/groups` and `GET /api/search/places` answer `404`. Restart the MCP clients again.
+
 **Upgrading to v0.21 (references and space libraries, browser notifications).**
 
 1. **Back up the database first.** Migrations 0054–0059 run automatically when the new server starts, and change no existing value. 0054 adds two tables and a column for browser notifications (see **Browser notifications** above). 0055–0058 add three tables for references and libraries, a nullable column on `transfer_tokens`, checks and indexes, and widen two checks on `transfer_tokens`; 0059 adds an index on `note_ai_edits` (see **References and space libraries** above).

@@ -159,7 +159,7 @@ REST `POST /api/notes/:id/edits` (`routes/note-content.ts`) takes the same path 
 
 ## Search
 
-Search covers note titles and body text. The body is indexed one row per section in `note_search_sections`, with one `note_search_state` row per note recording which `note_states.version` and content hash the rows were built from:
+Search covers note titles and body text, and the names and extracted text of attachments and library files. A note's body is indexed one row per section in `note_search_sections`, with one `note_search_state` row per note recording which `note_states.version` and content hash the rows were built from:
 
 - extraction: `apps/server/src/notes/search-text.ts`;
 - writing: `apps/server/src/notes/search-index.ts` and `apps/server/src/notes/tx/search-index.ts`, called from `onStoreDocument`, when a note is copied, and by the backfill;
