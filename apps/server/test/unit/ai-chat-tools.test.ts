@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SITE_LIMITS, parseSiteNoteHref } from "@knotebook/shared";
 import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
-import { buildChatStrings, closingMessage, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
+import { buildChatStrings, closingMessage, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READ_CUT_REASON, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
 import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
-import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
+import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, fitWholeItems, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, READ_PARTS_ROOMY, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
 import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
 import { recordedStrings, startReplay, writeRecorded, startFakeUpstream, type RecordedToolResult } from "./chat-upstream-fake.js";
 import type { SectionEntry } from "../../src/ai/chat/tools.js";
@@ -27,7 +27,7 @@ describe("CHAT_TOOLS allow-list", () => {
   it.each([true, false])("every model-facing string names only allowed tools (extractor %s)", hasExtractor => {
     const all = [
       buildChatStrings({ hasExtractor, scope: "all", listed: NOTES }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor, scope: null })),
-      sectionNote("n"), NOT_SENT_SPLIT, NOT_SENT_BUDGET, TRUNCATED_BUDGET, SEARCH_MORE(1),
+      sectionNote("n"), NOT_SENT_SPLIT, ...Object.values(NOT_SENT_BUDGET), ...Object.values(TRUNCATED_BUDGET), SEARCH_MORE(1),
       SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
       ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
     ].join("\n");
@@ -45,12 +45,13 @@ const RECORDED_CANT_READ = "Say what you can't read: the content of library file
 const CANT_READ = "Say what you can't read: the content of links in references can't be read, and a file can be read only once the site has extracted its text. A call refused because of its ids or arguments says nothing about the file: correct them and call again. Say that a file can't be read only when a tool answers that its text has not been or could not be extracted, or that its type isn't supported. If you can't find something or can't read it, say so; do not guess.";
 const RECORDED_LANGUAGE = "Answer in the user's language.";
 const LANGUAGE = "Answer in the same language and script as the user's question unless they ask for another (a Traditional Chinese question gets a Traditional Chinese answer, not Simplified).";
-const FILE_READING = "Long files: once you have read a file's first part and know that more follow, read the next ones several at a time, passing their ids together in section_ids of read_note_attachment, not one part per call. When the user asks about a whole file, or wants it summed up or made into a note, keep reading from the first part to the last while the reading budget lasts; don't stop early. If you didn't read all of it, say how many of its parts you read and how many there are.";
+const FILE_READING = "Long files: once you have read a file's first part and know that more follow, read the next ones several at a time, passing their ids together in section_ids of read_note_attachment, not one part per call. When the user asks about a whole file, or wants it summed up or made into a note, keep reading from the first part to the last while the reading budget lasts; don't stop early. If you didn't read all of it, say how many of its parts you read and how many there are, give the reason if a result above states one, and suggest asking again about the parts that are left.";
 const CITE_FILE = "Cite a file in plain text, never as a link: its name and the page, slide, sheet or section, in the language of your answer, for example (report.pdf, page 3).";
+const withReason = (recorded: string) => recorded.replaceAll("The reading budget for this question is used up", READ_CUT_REASON.calls);
 // The recorded lines and notes gave the address of a `_top` section without link text, which a model then copied for files as well.
 const RECORDED_TOP = "for the `_top` section write /notes/<note id>. Do not";
 const TOP = "for the `_top` section write [<note title>](/notes/<note id>). Never write such an address without link text. Do not";
-const withLinkText = (recorded: string) => recorded.replace(/or (\/notes\/[^ ]+) for (_top|`_top`)\./, "or [<note title>]($1) for $2.").replace("or /notes/<note id> for `_top`.", "or [<note title>](/notes/<note id>) for `_top`.");
+const withLinkText = (recorded: string) => withReason(recorded).replace(/or (\/notes\/[^ ]+) for (_top|`_top`)\./, "or [<note title>]($1) for $2.").replace("or /notes/<note id> for `_top`.", "or [<note title>](/notes/<note id>) for `_top`.");
 const UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 const LIST_NOTE_REFERENCES = {
   name: "list_note_references",
@@ -81,7 +82,7 @@ const RECORDED_LIST_NOTE_REFERENCES_DESCRIPTION = "List the references a note ci
 // All three ids are optional, so the converter writes no `required` list at all.
 const READ_NOTE_ATTACHMENT = {
   name: "read_note_attachment",
-  description: "Read the text the site extracted from a file, by part (page, slide, sheet or section), up to 4000 characters of each. For a file attached in a note's body (the /api/uploads/<id> in a file block, or `attachment.uploadId` of a search_notes match), pass `note_id` and `upload_id`. For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`. For a library file in the reference list before the question, pass only `space_item_id`. Omit section_id to start at the first part; `parts` in the result is how many there are. Then pass up to 10 ids together in `section_ids` rather than one at a time; parts that were not sent are listed in `notSent`, and `more` says why; when none are, go on from `nextSectionId`. While a part's `truncated` is true, pass only that id with `nextOffset` as `offset` to read on. Cite a file in plain text, never as a link: its name and the page, slide, sheet or section, in the language of your answer, for example (report.pdf, page 3).",
+  description: "Read the text the site extracted from a file, by part (page, slide, sheet or section), up to 4000 characters of each. For a file attached in a note's body (the /api/uploads/<id> in a file block, or `attachment.uploadId` of a search_notes match), pass `note_id` and `upload_id`. For a library file a note references (`itemId` from list_note_references, or `reference.itemId` of a search_notes match), pass `note_id` and `space_item_id`. For a library file in the reference list before the question, pass only `space_item_id`. Omit section_id to start at the first part; `parts` in the result is how many there are. Then read up to 10 parts together with `section_ids`, as ids or as a range such as `p2-11`, rather than one at a time; parts that were not sent are listed in `notSent`, and `more` says why; when none are, go on from `nextSectionId`. While a part's `truncated` is true, pass only that id with `nextOffset` as `offset` to read on. Cite a file in plain text, never as a link: its name and the page, slide, sheet or section, in the language of your answer, for example (report.pdf, page 3).",
   parameters: {
     type: "object",
     properties: {
@@ -89,7 +90,7 @@ const READ_NOTE_ATTACHMENT = {
       upload_id: { type: "string", pattern: "^(?:\\/api\\/uploads\\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$", description: "The file's upload id; `/api/uploads/<id>` is accepted too." },
       space_item_id: { type: "string", pattern: UUID_PATTERN, description: "A library file's `itemId`. Give this or `upload_id`, not both." },
       section_id: { type: "string", pattern: "^(p|s|sh|sec)([1-9][0-9]{0,5})$", description: "The part's id, such as `p1`; for a search_notes match in a file, its `sectionId` unless it is `_refs`. Omit it to start at the first part." },
-      section_ids: { type: "array", items: { type: "string", pattern: "^(p|s|sh|sec)([1-9][0-9]{0,5})$" }, minItems: 1, maxItems: 200, description: "Instead of `section_id`: 1 to 10 part ids of this file, such as `p1`, `p2`, `p3`, to read in one call." },
+      section_ids: { type: "array", items: { type: "string", pattern: "^(p|s|sh|sec)[1-9][0-9]{0,5}(-(p|s|sh|sec)?[1-9][0-9]{0,5})?$" }, minItems: 1, maxItems: 200, description: "Instead of `section_id`: 1 to 10 parts of this file to read in one call, as ids such as `p1` or ranges such as `p1-10`." },
       offset: { type: "integer", minimum: 0, description: "Where to resume in the part, in characters. Only with one part; use `nextOffset` from the previous call." },
     },
     additionalProperties: false,
@@ -214,6 +215,14 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(built.map(t => t.name)).not.toContain("read_note_attachment");
   });
 
+  it("a model whose context size is given is told of more parts per call, and of nothing else that differs", () => {
+    const text = (partsPerCall?: number) => JSON.stringify(buildChatTools(DEFAULTS, { hasExtractor: true, scope: null, partsPerCall }));
+    const roomy = text(READ_PARTS_ROOMY);
+    expect(roomy).toContain("Then read up to 50 parts together with `section_ids`, as ids or as a range such as `p2-51`,");
+    expect(roomy).toContain("1 to 50 parts of this file to read in one call, as ids such as `p1` or ranges such as `p1-50`.");
+    expect(roomy.replace("up to 50 parts", "up to 10 parts").replace("p2-51", "p2-11").replace("1 to 50 parts", "1 to 10 parts").replace("p1-50", "p1-10")).toBe(text());
+  });
+
   it("the file refusals", () => {
     expect(ONE_FILE_MESSAGE).toBe("Give either `upload_id` or `space_item_id`, not both.");
     expect(UPLOAD_NEEDS_NOTE_MESSAGE).toBe("`upload_id` needs `note_id`: the id of the note the file is attached to.");
@@ -227,16 +236,16 @@ describe("model-facing strings are the recorded ones, verbatim", () => {
     expect(sectionNote(NOTE_ID_IN(whole.note))).toBe(withLinkText(whole.note));
     expect(sectionsResult({ noteId: NOTE_ID_IN(whole.note), sections: whole.sections, lastEdited: whole.lastEdited })).toBe(withLinkText(rec.toolResults.sections));
     type Part = { sections: SectionEntry[]; notSent?: string[]; more: string; lastEdited: unknown; note: string };
-    const part = (key: RecordedToolResult) => JSON.parse(rec.toolResults[key]) as Part;
+    const part = (key: RecordedToolResult) => JSON.parse(withReason(rec.toolResults[key])) as Part;
     for (const key of ["sections_not_sent_split", "sections_not_sent_budget", "sections_truncated_budget", "sections_not_sent_truncated_budget"] as const) {
       const p = part(key);
       expect(sectionsResult({ noteId: NOTE_ID_IN(p.note), sections: p.sections, notSent: p.notSent, more: p.more, lastEdited: p.lastEdited }), key).toBe(withLinkText(rec.toolResults[key]));
     }
     expect(part("sections_not_sent_split").more).toBe(NOT_SENT_SPLIT);
-    expect(part("sections_not_sent_budget").more).toBe(NOT_SENT_BUDGET);
-    expect(part("sections_truncated_budget").more).toBe(TRUNCATED_BUDGET);
+    expect(part("sections_not_sent_budget").more).toBe(NOT_SENT_BUDGET.calls);
+    expect(part("sections_truncated_budget").more).toBe(TRUNCATED_BUDGET.calls);
     expect(Object.keys(part("sections_truncated_budget"))).toEqual(["sections", "more", "lastEdited", "note"]);
-    expect(part("sections_not_sent_truncated_budget").more).toBe(`${NOT_SENT_BUDGET} ${TRUNCATED_BUDGET}`);
+    expect(part("sections_not_sent_truncated_budget").more).toBe(`${NOT_SENT_BUDGET.calls} ${TRUNCATED_BUDGET.calls}`);
     const missing = JSON.parse(rec.toolResults.section_not_found) as { sections: Array<{ id: string; code: "section_not_found" }>; note: string };
     expect(sectionsResult({ noteId: NOTE_ID_IN(missing.note), sections: missing.sections })).toBe(withLinkText(rec.toolResults.section_not_found));
   });

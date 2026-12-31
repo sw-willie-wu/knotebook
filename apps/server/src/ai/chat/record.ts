@@ -17,10 +17,10 @@ export type StoredRead =
   | ({ kind: "attachment"; noteId: string; uploadId: string | null } & Unreadable)
   | ({ kind: "reference_file"; noteId: string | null; itemId: string | null } & Unreadable);
 export type StoredRow = { step: number } & ({ text: string } | StoredRead);
-/** `cut.reads`: how many reads were left out, pages of a note list in a row counted once. `files` holds every file read, also when its rows were left out; a record from before it was kept has none. */
+/** `cut.reads`: how many reads were left out, pages of a note list in a row counted once. `files` holds the files read, also when their rows were left out, as far as they fit in RECORD_JSON_MAX; a record from before it was kept has none. */
 export interface StoredReadRecord { rows: StoredRow[]; cut?: { reads: number }; files?: StoredFileRead[] }
 
-/** Both are also in ai_messages_read_record_chk. A question at the highest limits has this many reads and texts at most, except for reads refused after its allowance ran out. */
+/** Both are also in ai_messages_read_record_chk. A question can have more rows than this only by reading text with a model that has a context size, or with reads refused after its allowance ran out. */
 export const RECORD_ROWS_MAX = SITE_LIMITS.aiChatMaxToolCalls.max + SITE_LIMITS.aiChatMaxSteps.max;
 export const RECORD_JSON_MAX = 100_000;
 /** Counted as JSON writes them, so that text full of line breaks stays within RECORD_JSON_MAX too. */
@@ -35,6 +35,16 @@ export interface ChatRecorder {
 
 // Postgres takes neither in jsonb nor U+0000 in text, and a refused write would lose the answer with it.
 export const storable = (s: string): string => s.replaceAll("\u0000", "").replace(/\p{Surrogate}/gu, "\uFFFD");
+
+/** Postgres writes a space after each comma and colon of a jsonb value. */
+function jsonbLength(value: unknown): number {
+  const spaces = (v: unknown): number => {
+    if (typeof v !== "object" || v === null) return 0;
+    const inside = Object.values(v);
+    return Math.max(0, inside.length - 1) + (Array.isArray(v) ? 0 : inside.length) + inside.reduce((n: number, x) => n + spaces(x), 0);
+  };
+  return JSON.stringify(value).length + spaces(value);
+}
 
 function storedRead(display: ChatToolDisplay, fileId: string | undefined): StoredRead | null {
   switch (display.kind) {
@@ -114,8 +124,16 @@ export function createChatRecorder(): ChatRecorder {
     },
     finish(answer) {
       if (answer === "") flush();
-      const read = files.stored();
-      return rows.length === 0 ? null : { rows, ...(cut ? { cut } : {}), ...(read.length > 0 ? { files: read } : {}) };
+      if (rows.length === 0) return null;
+      const record = { rows, ...(cut ? { cut } : {}) };
+      let left = RECORD_JSON_MAX - jsonbLength({ ...record, files: [] });
+      const read = files.stored().filter(file => {
+        const size = jsonbLength(file) + 2;
+        if (size > left) return false;
+        left -= size;
+        return true;
+      });
+      return { ...record, ...(read.length > 0 ? { files: read } : {}) };
     },
   };
 }

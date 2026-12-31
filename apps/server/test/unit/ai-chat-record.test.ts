@@ -154,6 +154,20 @@ describe("the caps", () => {
     for (let i = 0; i < 300; i++) reads.read(100, { kind: "references", noteId: NOTE, title: "t", notes: 200, files: 200, links: 200, inaccessible: 200, more: false });
     expect(asJsonb(reads.finish("x")).length + RECORD_TEXT_MAX).toBeLessThanOrEqual(RECORD_JSON_MAX);
   });
+
+  it("files past the database's limit are left out, the rest and the rows stay", () => {
+    const r = createChatRecorder();
+    for (let i = 0; i < 1_000; i++) {
+      const id = `33333333-3333-4333-8333-${String(i).padStart(12, "0")}`;
+      r.read(1, { kind: "reference_file", noteId: NOTE, title: "t", fileName: "f", readable: true }, id, { parts: 999_999, cut: true, read: [{ id: `sec${900_000 + i * 2}`, from: 0, to: 1, end: false, noText: false }] });
+    }
+    const record = r.finish("x")!;
+    expect(record.rows).toHaveLength(RECORD_ROWS_MAX);
+    expect(record.files!.length).toBeGreaterThan(SITE_LIMITS.aiChatMaxToolCalls.max);
+    expect(record.files![0]!.id).toMatch(/0000$/);
+    expect(asJsonb(record).length).toBeLessThanOrEqual(RECORD_JSON_MAX);
+    expect(asJsonb(record).length).toBeGreaterThan(RECORD_JSON_MAX - 500);
+  });
 });
 
 describe("the record as it is loaded", () => {

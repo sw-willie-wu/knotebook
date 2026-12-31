@@ -31,6 +31,12 @@ describe("buildChatRequestBody", () => {
     expect(Object.keys(JSON.parse(buildChatRequestBody({ model: "m", messages: [] }))).sort()).toEqual(["messages", "model", "stream"]);
   });
 
+  it("noCalls adds tool_choice after everything else, so what comes before stays the same, and only when there are tools", () => {
+    const o = { model: "m", messages: [{ role: "user" as const, content: "q" }], tools: [{ name: "t", description: "d", parameters: {} }] };
+    expect(buildChatRequestBody({ ...o, noCalls: true })).toBe(`${buildChatRequestBody(o).slice(0, -1)},"tool_choice":"none"}`);
+    expect(buildChatRequestBody({ ...o, tools: [], noCalls: true })).toBe(buildChatRequestBody({ ...o, tools: [] }));
+  });
+
   it("sends only name, description and parameters of each tool, and no tools key for an empty list", () => {
     const tool = { name: "t", description: "d", parameters: { type: "object" }, run: () => undefined, extra: 1 };
     const body = JSON.parse(buildChatRequestBody({ model: "m", messages: [], tools: [tool] }));

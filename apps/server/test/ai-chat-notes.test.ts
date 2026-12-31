@@ -185,7 +185,7 @@ describe("what the model is offered", () => {
   it("create_note, its system text and its closing message only when the question carries a mode", async () => {
     const s = await scene();
     await s.db.update(users).set({ chatWriteMode: "auto" });
-    s.setModel((b, res) => writeSse(res, b.tools ? callReply("create_note", { title: "T", content: "x" }) : textReply("No tools.")));
+    s.setModel((b, res) => writeSse(res, b.tool_choice === undefined ? callReply("create_note", { title: "T", content: "x" }) : textReply("No tools.")));
     const without = await s.once();
     const first = s.up.requests[0]!;
     const last = s.up.requests.at(-1)!;
@@ -197,12 +197,13 @@ describe("what the model is offered", () => {
     expect(await s.drafts()).toEqual([]);
 
     const from = s.up.requests.length;
-    s.setModel((b, res) => writeSse(res, b.tools!.length > 1 ? callReply("list_notes", {}) : textReply("Nothing.")));
+    s.setModel((b, res) => writeSse(res, b.messages.at(-1)!.content !== CLOSING_WITH_NOTE_TOOL ? callReply("list_notes", {}) : textReply("Nothing.")));
     await s.once("ask");
     const requests = s.up.requests.slice(from);
     expect(offered(requests[0]!)).toContain("create_note");
     expect(systemOf(requests[0]!)).toContain("use create_note instead of writing the note in your answer");
-    expect(offered(requests.at(-1)!)).toEqual(["create_note"]);
+    expect(requests.at(-1)!.tools).toEqual(requests[0]!.tools);
+    expect(requests.at(-1)!).not.toHaveProperty("tool_choice");
     expect(requests.at(-1)!.messages.at(-1)!.content).toBe(CLOSING_WITH_NOTE_TOOL);
   });
 

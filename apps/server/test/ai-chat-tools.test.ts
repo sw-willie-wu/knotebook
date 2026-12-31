@@ -303,9 +303,10 @@ describe("library files", () => {
     const before = s.readsBy(s.alice.id);
     const pages = Array.from({ length: 200 }, (_, i) => `p${i + 1}`);
     const whole = ok(await run("read_note_attachment", { space_item_id: long, section_ids: pages }));
-    expect(whole.calls).toBe(10);
-    expect(s.readsBy(s.alice.id) - before).toBe(10);
-    expect((JSON.parse(whole.content) as { notSent: string[] }).notSent).toEqual(pages.slice(10));
+    // The file ends at its third part; the ones after it aren't looked up.
+    expect(whole.calls).toBe(3);
+    expect(s.readsBy(s.alice.id) - before).toBe(3);
+    expect(JSON.parse(whole.content)).not.toHaveProperty("notSent");
     expect(await run("read_note_attachment", { space_item_id: long, section_ids: [...pages, "p201"] })).toMatchObject({ kind: "refused", display: failed("invalid_arguments") });
     expect(own.fileRead).toEqual({
       parts: 3,
@@ -466,6 +467,15 @@ describe("library files", () => {
     const short = { chars: 50, calls: 24 };
     expect(await exec.run("read_note_attachment", { space_item_id: s.p }, short, new AbortController().signal)).toEqual({ kind: "budget_exhausted" });
     expect(await exec.run("read_note_attachment", { note_id: s.n.id, space_item_id: s.f }, short, new AbortController().signal)).toEqual({ kind: "budget_exhausted" });
+  });
+
+  it("a page longer than what the step may still bring back is held back, not out of reach", async () => {
+    const s = await libraryScene();
+    const full = await seedLibraryFileWithText(s.ctx.db, { ownerId: s.alice.id }, [{ number: 1, text: "x".repeat(4_000) }], { fileName: "full.pdf" });
+    const { exec } = s.as(s.alice, await s.conversation([full]));
+    const page = (stepChars: number) => exec.run("read_note_attachment", { space_item_id: full, section_id: "p1" }, { ...BUDGET, stepChars }, new AbortController().signal);
+    expect(await page(4_000)).toEqual({ kind: "held_back", asked: { of: full, read: [], notSent: ["p1"] } });
+    expect((await page(6_000)).kind).toBe("ok");
   });
 });
 

@@ -194,8 +194,8 @@ export interface ChatSummaryDto {
   sources: Array<{ noteId: string; title: string }>;
   fileNames: string[];
 }
-/** Why the answer may not have read everything: it ran out of room or of reads. */
-export type ChatReadCut = "room" | "calls";
+/** Why the answer may not have read everything: it ran out of room, of reads or steps (`calls`), or of time to read. */
+export type ChatReadCut = "room" | "calls" | "time";
 
 export const AI_CHAT_SSE_EVENTS = { conversation: "conversation", delta: "delta", tool: "tool", activity: "activity", end: "end" } as const;
 export interface ChatConversationEvent { id: string; title: string | null; userMessageId: string }

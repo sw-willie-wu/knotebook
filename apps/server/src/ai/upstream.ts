@@ -246,14 +246,14 @@ interface RawToolCallDelta {
 
 export const wireTools = (tools: readonly ChatToolDef[]) => tools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
 
-/** `includeUsage`: some servers refuse a request that asks for it. */
-export function buildChatRequestBody(o: { model: string; messages: readonly ChatWireMessage[]; tools?: readonly ChatToolDef[]; includeUsage?: boolean }): string {
+/** `includeUsage`, `noCalls`: some servers refuse a request that has the field either adds. */
+export function buildChatRequestBody(o: { model: string; messages: readonly ChatWireMessage[]; tools?: readonly ChatToolDef[]; noCalls?: boolean; includeUsage?: boolean }): string {
   return JSON.stringify({
     model: o.model,
     stream: true,
     ...(o.includeUsage === true ? { stream_options: { include_usage: true } } : {}),
     messages: o.messages,
-    ...(o.tools && o.tools.length > 0 ? { tools: wireTools(o.tools) } : {}),
+    ...(o.tools && o.tools.length > 0 ? { tools: wireTools(o.tools), ...(o.noCalls === true ? { tool_choice: "none" } : {}) } : {}),
   });
 }
 

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
 import type { ChatConversationDto, ChatMessageDto, ChatNoteDto, ChatRecordStepDto, ChatToolDisplay } from "@knotebook/shared";
 import type { StoredReadRecord, StoredRow } from "../src/ai/chat/record.js";
-import { aiChatNotes, aiMessages, groupMembers, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
+import { aiChatNotes, aiMessages, aiModels, groupMembers, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
 import { chatApp, type ChatEvent } from "./ai-chat-helpers.js";
 import { seedUpload } from "./copy-helpers.js";
 import { insertLibraryFile, PDF, seedExtraction } from "./extraction-helpers.js";
@@ -148,6 +148,49 @@ describe("how much of a file was read, on the note's card", () => {
     expect((await asks()).files).toEqual(first.files);
     expect((await asks({ section_id: "p2" }, { section_id: "p2", offset: 4_000 }, { section_id: "p3" })).files).toEqual([{ fileName: "wells.pdf", unit: "page", parts: 4, read: 3 }]);
     expect(await asks({ section_id: "p4" })).not.toHaveProperty("files");
+  });
+
+  it("40 pages in one question with a model whose context size is given; the last of the steps stops a file read in order", async () => {
+    const s = await chatApp({ extractor: true });
+    const alice = await seedUser(s.ctx.db);
+    await s.ctx.db.update(aiModels).set({ contextTokens: 262_144 });
+    const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, Array.from({ length: 60 }, (_, i) => ({ number: i + 1, text: `page ${i + 1}` })), { fileName: "wells.pdf" });
+    const conv = await s.create(alice);
+    await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: file }] });
+    const tenFrom = (n: number) => callReply("read_note_attachment", { space_item_id: file, section_ids: Array.from({ length: 10 }, (_, i) => `p${n + i}`) });
+    s.setModel((_b, res, step) => writeSse(res, step <= 4 ? tenFrom(step * 10 - 9) : textReply("Fine.")));
+    await s.ask(alice, conv, "Sum it up");
+    expect((await storedRecord(s, conv))!.files).toMatchObject([{ id: file, parts: 60, read: "p1-40" }]);
+    expect(await lastAnswer(s, alice, conv)).toMatchObject({ status: "complete", text: "Fine." });
+    expect(await lastAnswer(s, alice, conv)).not.toHaveProperty("readCut");
+
+    const admin = await seedUser(s.ctx.db);
+    await s.ctx.siteLimits.update(admin.id, { aiChatMaxSteps: 3 });
+    s.setModel((b, res, step) => writeSse(res, b.tool_choice === undefined ? tenFrom(step * 10 - 9) : textReply("Fine.")));
+    await s.ask(alice, conv, "Sum it up");
+    expect(await lastAnswer(s, alice, conv)).toMatchObject({ status: "complete", text: "Fine.", readCut: "calls" });
+  });
+
+  it.each([
+    ["50 pages in one call with a context size", 262_144, 120, "p1-50"],
+    ["fewer when only a quarter of the person's reads would be left", 262_144, 40, "p1-30"],
+    ["10 without one", null, 120, "p1-10"],
+  ] as const)("%s, asked for as a range", async (_name, contextTokens, rateContentRead, read) => {
+    const s = await chatApp({ extractor: true });
+    const alice = await seedUser(s.ctx.db);
+    await s.ctx.db.update(aiModels).set({ contextTokens });
+    await s.ctx.siteLimits.update(s.admin.id, { rateContentRead });
+    const file = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, Array.from({ length: 60 }, (_, i) => ({ number: i + 1, text: `page ${i + 1}` })), { fileName: "wells.pdf" });
+    const conv = await s.create(alice);
+    await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: file }] });
+    let offered = "";
+    s.setModel((b, res, step) => {
+      if (step === 1) offered = JSON.stringify(b.tools);
+      writeSse(res, step === 1 ? callReply("read_note_attachment", { space_item_id: file, section_ids: ["p1-60"] }) : textReply("Fine."));
+    });
+    await s.ask(alice, conv, "Sum it up");
+    expect((await storedRecord(s, conv))!.files).toMatchObject([{ id: file, parts: 60, read }]);
+    expect(offered).toContain(`Then read up to ${contextTokens === null ? 10 : 50} parts together`);
   });
 
   it("a file the reader can't open now isn't named, and an answer from before this was kept has nothing", async () => {
