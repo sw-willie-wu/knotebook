@@ -356,6 +356,12 @@
       "skipped_other": "最早的 {{count}} 則太長，沒有整理進去。",
       "omitted_other": "較早的 {{count}} 則沒有帶給 AI"
     },
+    "searchCut": {
+      "line": "{{kinds}}沒有全部搜完，答案可能不完整。",
+      "note": "筆記",
+      "attachment": "筆記附件",
+      "library": "參考資料"
+    },
     "readCut": {
       "label": "可能沒讀完",
       "room": "這題能讀的量已到上限，有些沒有讀到。可以另外問沒讀到的部分。",

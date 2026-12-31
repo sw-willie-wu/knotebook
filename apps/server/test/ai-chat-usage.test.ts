@@ -77,7 +77,8 @@ describe("without a context size", () => {
   it("below 80% the whole conversation goes out, in one request that asks for no usage; at 80% it is condensed first", async () => {
     const s = await scene();
     const room = await s.charsTo80();
-    const below = await s.ask(await s.conversation([20_000, room - TWO_QUESTIONS - 20_000 - 700]));
+    // Room for the longest closing message is counted before it is known whether one is needed.
+    const below = await s.ask(await s.conversation([20_000, room - TWO_QUESTIONS - 20_000 - 1_000]));
     expect(kinds(below.requests)).toEqual(["answer"]);
     expect(below.requests[0]!.messages.map(m => m.role)).toEqual(["system", "user", "assistant", "user", "assistant", "user"]);
     expect(below.requests[0]).not.toHaveProperty("stream_options");

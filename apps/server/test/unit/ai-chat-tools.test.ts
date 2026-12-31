@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { SITE_LIMITS, parseSiteNoteHref } from "@knotebook/shared";
+import { SITE_LIMITS, parseSiteNoteHref, type SearchGroupKind } from "@knotebook/shared";
 import { buildChatRequestBody, streamChatStep } from "../../src/ai/upstream.js";
 import { buildChatStrings, closingMessage, CLOSING_MESSAGE, CLOSING_WITH_NOTE_TOOL, CONVERSATION_FILE_NOT_FOUND_MESSAGE, INVALID_ARGUMENTS_MESSAGE, READ_CUT_REASON, READING, refusalContent, SECTION_ID_INVALID_MESSAGE, SOURCES, UPLOAD_NEEDS_NOTE_MESSAGE } from "../../src/ai/chat/strings.js";
 import { inaccessibleLine, notListedLine, QUESTION_LINE, REFERENCES_INTRO } from "../../src/ai/chat/context.js";
-import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, FEWER_PLACES, fitWholeItems, ignoredArguments, NOT_SENT_BUDGET, NOT_SENT_SPLIT, READ_PARTS_ROOMY, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
+import { argumentsErrorMessage, buildChatTools, CHAT_TOOL_NAMES, chatToolDescriptions, chatToolSchemas, FEWER_PLACES, fitWholeItems, ignoredArguments, MORE_MATCHED, NOT_SENT_BUDGET, NOT_SENT_SPLIT, READ_PARTS_ROOMY, SEARCH_MORE, TRUNCATED_BUDGET, projectAttachment, projectReferences, projectOutline, projectSearch, projectListNotes, sectionNote, sectionsResult, toSectionEntry } from "../../src/ai/chat/tools.js";
 import { ONE_FILE_MESSAGE } from "../../src/mcp/tools/read-note-attachment.js";
 import { recordedStrings, startReplay, writeRecorded, startFakeUpstream, type RecordedToolResult } from "./chat-upstream-fake.js";
 import type { SectionEntry } from "../../src/ai/chat/tools.js";
 
 const DEFAULTS = { searchLimit: SITE_LIMITS.aiChatSearchLimit.default, listNotesLimit: SITE_LIMITS.aiChatListNotesLimit.default, listChars: SITE_LIMITS.aiChatListChars.default };
 const MAXES = { searchLimit: SITE_LIMITS.aiChatSearchLimit.max, listNotesLimit: SITE_LIMITS.aiChatListNotesLimit.max, listChars: SITE_LIMITS.aiChatListChars.max };
+const searched = (s: Parameters<typeof projectSearch>[0], args: Parameters<typeof projectSearch>[1], max: number) => projectSearch(s, args, max, [], DEFAULTS.searchLimit);
 const OTHER_MCP_TOOLS = [
   "read_note_image", "list_space_items", "read_comments", "list_folders", "list_notifications", "list_trash",
   "create_note", "edit_note", "delete_note", "restore_note", "copy_note", "move_note_to_folder", "move_note_to_group",
@@ -27,7 +28,7 @@ describe("CHAT_TOOLS allow-list", () => {
   it.each([true, false])("every model-facing string names only allowed tools (extractor %s)", hasExtractor => {
     const all = [
       buildChatStrings({ hasExtractor, scope: "all", listed: NOTES }).system, CLOSING_MESSAGE, JSON.stringify(buildChatTools(MAXES, { hasExtractor, scope: null })),
-      sectionNote("n"), NOT_SENT_SPLIT, ...Object.values(NOT_SENT_BUDGET), ...Object.values(TRUNCATED_BUDGET), SEARCH_MORE(1), FEWER_PLACES,
+      sectionNote("n"), NOT_SENT_SPLIT, ...Object.values(NOT_SENT_BUDGET), ...Object.values(TRUNCATED_BUDGET), SEARCH_MORE(1), MORE_MATCHED(10), FEWER_PLACES,
       SECTION_ID_INVALID_MESSAGE, INVALID_ARGUMENTS_MESSAGE, REFERENCES_INTRO, QUESTION_LINE, inaccessibleLine(1), notListedLine(1),
       ONE_FILE_MESSAGE, UPLOAD_NEEDS_NOTE_MESSAGE, CONVERSATION_FILE_NOT_FOUND_MESSAGE,
     ].join("\n");
@@ -46,7 +47,7 @@ const RECORDED_CANT_READ = "Say what you can't read: the content of library file
 const CANT_READ = "Say what you can't read: the content of links in references can't be read, and a file can be read only once the site has extracted its text. A call refused because of its ids or arguments says nothing about the file: correct them and call again. Say that a file can't be read only when a tool answers that its text has not been or could not be extracted, or that its type isn't supported. If you can't find something or can't read it, say so; do not guess.";
 const RECORDED_LANGUAGE = "Answer in the user's language.";
 const LANGUAGE = "Answer in the same language and script as the user's question unless they ask for another (a Traditional Chinese question gets a Traditional Chinese answer, not Simplified).";
-const UNFINISHED_SEARCH = "Unfinished searches: never conclude that there is nothing from a search result that has `incomplete`. If searching again isn't finished either, tell the user in your answer that not everything was searched.";
+const UNFINISHED_SEARCH = "Unfinished searches: never conclude that there is nothing from a search result that has `incomplete`; do what its `message` says. If you answer without a finished search, begin by telling the user what was not fully searched.";
 const FILE_READING = "Long files: to find something in a file, search it with search_notes and read the parts that match. Once you have read a file's first part and know that more follow, read the next ones several at a time, passing their ids together in section_ids of read_note_attachment, not one part per call. When the user asks about a whole file, or wants it summed up or made into a note, keep reading from the first part to the last while the reading budget lasts; don't stop early. If you didn't read all of it, say how many of its parts you read and how many there are, give the reason if a result above states one, and suggest asking again about the parts that are left.";
 const CITE_FILE = "Cite a file in plain text, never as a link: its name and the page, slide, sheet or section, in the language of your answer, for example (report.pdf, page 3).";
 const withReason = (recorded: string) => recorded.replaceAll("The reading budget for this question is used up", READ_CUT_REASON.calls);
@@ -421,7 +422,7 @@ describe("fitting list results", () => {
 
   it("search cut says how many were not sent; a list_notes page is sent whole or not at all, because only the tool can make the cursor of a cut one", () => {
     const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, title: "t".repeat(700) }));
-    const s = projectSearch({ notes, files: [] }, { query: "a" }, 3_000);
+    const s = searched({ notes, files: [] }, { query: "a" }, 3_000);
     if (s === "budget_exhausted") throw new Error("unexpected");
     expect(JSON.parse(s.content).note).toBe("6 of the results found were not sent; search again with more specific words.");
     const five = { notes: notes.slice(0, 5), nextCursor: "c" };
@@ -442,12 +443,33 @@ describe("fitting list results", () => {
       files: [...Array.from({ length: 10 }, (_, i) => fileOf(`a${i}`, "attachment")), ...Array.from({ length: 10 }, (_, i) => fileOf(`l${i}`, "library"))],
       totals: { note: 10, attachment: 12, library: 10 },
     };
-    const { content } = projectSearch(found, { query: "a" }, 4_500) as { content: string };
+    const { content } = searched(found, { query: "a" }, 4_500) as { content: string };
     expect(content.length).toBeLessThanOrEqual(4_500);
     const body = JSON.parse(content);
     expect(body.notes.map((n: { id: string }) => n.id)).toEqual(["n0", "n1"]);
     expect(body.files.map((f: { id: string }) => f.id)).toEqual(["a0", "a1", "l0"]);
-    expect(body).toMatchObject({ totals: found.totals, note: SEARCH_MORE(25) });
+    expect(body).toMatchObject({ totals: found.totals, note: `${SEARCH_MORE(25)} ${MORE_MATCHED(10)}` });
+  });
+
+  it("says that more matched only when a kind has more than are sent, however many were asked for", () => {
+    const found = { notes: [item("n0"), item("n1")], files: [fileOf("a0", "attachment"), fileOf("l0", "library")] };
+    const noteOf = (totals: Partial<Record<SearchGroupKind, number>>, max = 8_000, limit?: number) => (JSON.parse((searched({ ...found, totals }, { query: "a", limit }, max) as { content: string }).content) as { note?: string }).note;
+    expect(MORE_MATCHED(10)).toBe("More matched than are listed (see `totals`): one search sends at most 10 of each kind. To see the rest, search again and leave out the ones you already have with `-word`, or use more specific words.");
+    expect(noteOf({ note: 2, attachment: 1, library: 1 })).toBeUndefined();
+    // Without a number, what is missing is told by the message about the unfinished search.
+    expect(noteOf({ note: 2 })).toBeUndefined();
+    for (const more of [{ note: 3 }, { note: 2, attachment: 2, library: 1 }, { note: 2, attachment: 1, library: 2 }]) expect(noteOf(more, 8_000, 2), JSON.stringify(more)).toBe(MORE_MATCHED(10));
+    // Left out for lack of room, not by the number asked for.
+    expect(noteOf({ note: 2, attachment: 1, library: 1 }, 2_800)).toMatch(/^\d of the results found were not sent.*More matched than are listed/);
+  });
+
+  it("the sentence that more matched counts toward the size", () => {
+    const found = { notes: [item("n0"), item("n1")], files: [], totals: { note: 30 } };
+    const exact = JSON.stringify({ ...found, note: MORE_MATCHED(10) }).length;
+    expect(JSON.parse((searched(found, { query: "a" }, exact) as { content: string }).content)).toEqual({ ...found, note: MORE_MATCHED(10) });
+    const cut = searched(found, { query: "a" }, exact - 1) as { content: string };
+    expect(cut.content.length).toBeLessThan(exact);
+    expect((JSON.parse(cut.content) as { notes: unknown[] }).notes).toHaveLength(1);
   });
 
   const placed = (id: string, places: number) => ({ ...item(id), matches: Array.from({ length: places }, (_, i) => ({ sectionId: `${id}-${i}`, snippet: "s".repeat(80) })) });
@@ -466,7 +488,7 @@ describe("fitting list results", () => {
     const whole = JSON.stringify(found).length;
     const shapes = new Set<string>();
     for (let max = 800; max <= whole; max += 7) {
-      const r = projectSearch(found, { query: "a" }, max);
+      const r = searched(found, { query: "a" }, max);
       if (r === "budget_exhausted") continue;
       expect(r.content.length).toBeLessThanOrEqual(max);
       const body = JSON.parse(r.content) as Sent;
@@ -478,10 +500,10 @@ describe("fitting list results", () => {
         if (had.get(id)!.length > 0) expect(matches.length, id).toBeGreaterThan(0);
       }
       const cutPlaces = [...sent].some(([id, m]) => m.length < had.get(id)!.length);
-      const notes = [...(kept.length < 5 ? [SEARCH_MORE(5 - kept.length)] : []), ...(cutPlaces ? [FEWER_PLACES] : [])];
+      const notes = [...(kept.length < 5 ? [SEARCH_MORE(5 - kept.length), MORE_MATCHED(10)] : []), ...(cutPlaces ? [FEWER_PLACES] : [])];
       expect(body.note, String(max)).toBe(notes.length === 0 ? undefined : notes.join(" "));
       // As many results as when none has a second place to begin with.
-      const least = projectSearch(oneEach, { query: "a" }, max - `,"note":"${FEWER_PLACES}"`.length);
+      const least = searched(oneEach, { query: "a" }, max - `,"note":"${FEWER_PLACES}"`.length);
       if (least !== "budget_exhausted") {
         const { notes: n, files: f } = JSON.parse(least.content) as Sent;
         expect(kept.length, String(max)).toBeGreaterThanOrEqual(n.length + f.length);
@@ -489,41 +511,41 @@ describe("fitting list results", () => {
       shapes.add(inOrder.map(id => sent.get(id)?.length ?? "-").join(""));
     }
     expect([...shapes]).toEqual(expect.arrayContaining(["1----", "11101", "22101", "22102", "32102"]));
-    expect(JSON.parse((projectSearch(found, { query: "a" }, whole) as { content: string }).content)).toEqual(found);
+    expect(JSON.parse((searched(found, { query: "a" }, whole) as { content: string }).content)).toEqual(found);
   });
 
   it("the places of one file are never taken away here: the cursor goes on after the last of them", () => {
     const found = { notes: [], files: [{ ...placed("f", 3), source: "library" as const, name: "f" }], nextCursor: "after the third" };
     const { length } = JSON.stringify(found);
-    expect(projectSearch(found, { query: "a", file_id: "f" }, length)).toEqual({ content: JSON.stringify(found) });
-    expect(projectSearch(found, { query: "a", file_id: "f" }, length - 1)).toBe("budget_exhausted");
+    expect(searched(found, { query: "a", file_id: "f" }, length)).toEqual({ content: JSON.stringify(found) });
+    expect(searched(found, { query: "a", file_id: "f" }, length - 1)).toBe("budget_exhausted");
   });
 
   it("what says that a search wasn't finished is sent at every size the result is cut to, with results or without", () => {
     const found = { notes: Array.from({ length: 4 }, (_, i) => item(`n${i}`)), files: [fileOf("a0", "attachment")], ...UNFINISHED };
     let sizes = new Set<number>();
     for (let max = 200; max <= 5_000; max += 37) {
-      const r = projectSearch(found, { query: "a" }, max);
+      const r = searched(found, { query: "a" }, max);
       if (r === "budget_exhausted") continue;
       const body = JSON.parse(r.content);
       expect(body, String(max)).toMatchObject(UNFINISHED);
       sizes = sizes.add(body.notes.length + body.files.length);
     }
     expect([...sizes]).toEqual([1, 2, 3, 4, 5]);
-    expect(JSON.parse((projectSearch({ notes: [], files: [], ...UNFINISHED }, { query: "a" }, 300) as { content: string }).content)).toEqual({ notes: [], files: [], ...UNFINISHED });
+    expect(JSON.parse((searched({ notes: [], files: [], ...UNFINISHED }, { query: "a" }, 600) as { content: string }).content)).toEqual({ notes: [], files: [], ...UNFINISHED, note: MORE_MATCHED(10) });
   });
 
   it("when not even one item fits the result is budget_exhausted, not an empty page to ask for again", () => {
     expect(projectReferences({ noteId: "n", references: [link(0)], nextOffset: null }, { note_id: "n" }, 1_000)).toBe("budget_exhausted");
     const long = { id: "n", title: "t".repeat(2_000) };
-    expect(projectSearch({ notes: [long], files: [] }, { query: "a" }, 1_000)).toBe("budget_exhausted");
+    expect(searched({ notes: [long], files: [] }, { query: "a" }, 1_000)).toBe("budget_exhausted");
     expect(projectReferences({ noteId: "n", references: [], nextOffset: null }, { note_id: "n" }, 10)).toBe("budget_exhausted");
     expect(fitWholeItems((kept: string[]) => kept, ["xx", "yy"], 3)).toBe("none");
   });
 
   it("an uncut search keeps the tool's own fields and adds no note", () => {
     const found = { notes: [], files: [{ id: "f", source: "library" as const, name: "a.pdf", matches: [] }], nextCursor: "c" };
-    expect(JSON.parse((projectSearch(found, { query: "a", file_id: "f" }, 8_000) as { content: string }).content)).toEqual(found);
+    expect(JSON.parse((searched(found, { query: "a", file_id: "f" }, 8_000) as { content: string }).content)).toEqual(found);
   });
 
   it("ignored arguments go last and count toward the size", () => {

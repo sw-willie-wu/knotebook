@@ -48,11 +48,12 @@ import { createNoteTool } from "../ai/chat/notes/tool.js";
 import { loadChatNotes } from "../ai/chat/notes/view.js";
 import { ReadFingerprints } from "../ai/chat/read-fingerprints.js";
 import { createChatRecorder } from "../ai/chat/record.js";
-import { chatRecordDto, loadChatReadLookup } from "../ai/chat/record-view.js";
+import { chatRecordDto, loadChatReadLookup, searchCutOf } from "../ai/chat/record-view.js";
 import type { RunningChatQuestions } from "../ai/chat/running.js";
 import { chatScopeOf, chatToolNames, listedKinds } from "../ai/chat/scope.js";
 import { readStoredUsage, type StoredUsage } from "../ai/chat/stored-usage.js";
 import { buildChatStrings, closingMessage } from "../ai/chat/strings.js";
+import { createUnfinishedSearches } from "../ai/chat/unfinished-searches.js";
 import { buildChatTools, READ_PARTS_MAX, READ_PARTS_ROOMY } from "../ai/chat/tools.js";
 import { carriedRatio, chatSummaryDto, conversationUsage, omittedMessages, skipsCondensing, type MessageUsage } from "../ai/chat/usage-view.js";
 import { addConversationReferencesInTx, createAiConversationInTx, insertAssistantMessageInTx, insertUserMessageInTx } from "../ai/chat/tx/conversations.js";
@@ -298,13 +299,14 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           heldEdits = [];
         };
         const recorder = createChatRecorder();
+        const searches = createUnfinishedSearches();
         const sendTool = (step: number, display: ChatToolDisplay, fileId?: string, fileRead?: FileRead): void => {
           recorder.read(step, display, fileId, fileRead);
           send(AI_CHAT_SSE_EVENTS.tool, { step, display });
         };
         const saveAnswer = async (a: { conversationId: string; text: string; status: ChatMessageStatus; code: ChatEndCode | null; sourceNoteIds: readonly string[]; usage: StoredUsage | null; note: ChatNotePlan["draft"] | null; edits: readonly NoteSuggestions[] }): Promise<string | null> => {
           answerTried = true;
-          const readRecord = recorder.finish(a.text);
+          const readRecord = recorder.finish(a.text, searches.kinds());
           try {
             return await deps.db.transaction(tx => insertAssistantMessageInTx(tx, { ...a, userId, withoutReferences, readRecord, applying: deps.applyingEdits }));
           } catch (err) {
@@ -338,7 +340,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
 
           // conversationId was loaded above by id and asker; reading a file of its references relies on that and doesn't compare user_id.
           const readFingerprints = new ReadFingerprints();
-          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId, scope, itemIds: listed.itemIds, readFingerprints });
+          const tools = createChatToolExecutor({ ctx, limits: q.tools, hasExtractor, conversationId, scope, itemIds: listed.itemIds, readFingerprints, searches });
           const hook = deps.chatExecutorTestHook;
           const executor: ChatToolExecutor =
             hook === undefined
@@ -403,6 +405,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
             signal: clientGone.signal,
             closingMessage: fixed.closingMessage,
             answerOnlyMessage: closingMessage({ ...told, createNote: false, editNotes: false }),
+            unfinishedSearches: searches.kinds,
             budget,
             ratio,
             modelId: model.id,
@@ -507,8 +510,10 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
               request.log.error({ userId, conversationId, ...errorSummaryFields(err) }, "AI chat usage could not be read back");
             }
           }
-          if (messageId === null) send(AI_CHAT_SSE_EVENTS.end, { messageId: null, status: "error", code: "save_failed" });
-          else send(AI_CHAT_SSE_EVENTS.end, { messageId, status: result.status, ...(result.code ? { code: result.code } : {}), ...(note !== undefined ? { note } : {}), ...(edits !== undefined ? { edits } : {}), ...(usage !== undefined ? { usage } : {}) });
+          const unfinished = searches.kinds();
+          const searchCut = unfinished.length > 0 ? { searchCut: unfinished } : {};
+          if (messageId === null) send(AI_CHAT_SSE_EVENTS.end, { messageId: null, status: "error", code: "save_failed", ...searchCut });
+          else send(AI_CHAT_SSE_EVENTS.end, { messageId, status: result.status, ...(result.code ? { code: result.code } : {}), ...(note !== undefined ? { note } : {}), ...(edits !== undefined ? { edits } : {}), ...(usage !== undefined ? { usage } : {}), ...searchCut });
 
           const failure = result.upstreamFailure;
           // Never the error itself or its body: a fetch error can carry user:pass@ from the base URL, and the body can echo the request, which holds note text.
@@ -657,6 +662,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
       const summaryDto = summary === null ? undefined : chatSummaryDto(summary, rows, lookup);
       const messages: ChatMessageDto[] = rows.map((r, i) => {
         const readCut = usages[i]!.usage?.readCut;
+        const searchCut = searchCutOf(r.readRecord);
         const note = chatNotes.get(r.id);
         const edits = chatEdits.get(r.id);
         const sources = r.sourceNoteIds.flatMap(noteId => {
@@ -677,6 +683,7 @@ export function aiChatRoutes(deps: AiChatRouteDeps) {
           ...(note !== undefined ? { note } : {}),
           ...(edits !== undefined ? { edits } : {}),
           ...(readCut !== undefined ? { readCut } : {}),
+          ...(searchCut !== undefined ? { searchCut } : {}),
         };
       });
       return {

@@ -11,6 +11,7 @@ import type {
   ChatRecordStepDto,
   ChatStatusDto,
   ChatWriteMode,
+  SearchGroupKind,
 } from "@knotebook/shared";
 import { chatKeys } from "@/api/ai-chat-status";
 import { ApiFail } from "@/api/client";
@@ -75,6 +76,8 @@ export interface ChatRun {
   note?: ChatNoteDto;
   /** From the `end` event: the changes to notes this answer made or suggested. */
   edits?: ChatNoteEditsDto[];
+  /** From the `end` event: what the searches for this answer never got through. */
+  searchCut?: SearchGroupKind[];
   /** It ended while its conversation was on screen. */
   endedOnScreen?: true;
 }
@@ -581,11 +584,11 @@ export function createChatStore(o: {
         return;
       }
       case "end": {
-        const { status, code, messageId, note, edits, usage } = event.data;
+        const { status, code, messageId, note, edits, usage, searchCut } = event.data;
         const end: ChatRunEnd = code === undefined ? { status, messageId } : { status, code, messageId };
         const { conversationId } = ref.run;
         ref.endedOnScreen = isOnScreen(conversationId);
-        update(ref, { end, phase: "done", note, edits, ...(ref.endedOnScreen ? { endedOnScreen: true } : {}) });
+        update(ref, { end, phase: "done", note, edits, searchCut, ...(ref.endedOnScreen ? { endedOnScreen: true } : {}) });
         invalidate(chatKeys.conversations(userId));
         if (note?.state === "created") invalidate(["notes"]);
         if (edits !== undefined) rereadSuggestions();

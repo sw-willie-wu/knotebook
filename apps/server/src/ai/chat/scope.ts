@@ -44,6 +44,9 @@ export function chatToolNames(o: { hasExtractor: boolean; scope: ChatScope | nul
   return available.filter(n => LIMITED_TOOLS[n] !== false);
 }
 
+/** An id as the model gave it, also at the end of an address. Empty when it isn't text. */
+export const givenId = (value: unknown): string => (typeof value === "string" ? value.trim().toLowerCase().replace(/^.*\//s, "") : "");
+
 /**
  * The file of the conversation's references a call means, when its id stands where a note's or an upload's belongs, or comes with an id that keeps it from being read. `args` are the model's own, not checked yet.
  * Looks only at ids the model was given, so nothing is told about any other.
@@ -51,7 +54,7 @@ export function chatToolNames(o: { hasExtractor: boolean; scope: ChatScope | nul
 export function misplacedFile(tool: ChatToolName, args: unknown, itemIds: ReadonlySet<string>, scope: ChatScope | null): string | null {
   if (LIMITED_TOOLS[tool] === "filter" || args === null || typeof args !== "object") return null;
   const given = args as Record<string, unknown>;
-  const id = (key: string) => (typeof given[key] === "string" ? (given[key] as string).trim().toLowerCase().replace(/^.*\//s, "") : "");
+  const id = (key: string) => givenId(given[key]);
   const noteId = id("note_id");
   const misplaced = [noteId, id("upload_id")].find(v => itemIds.has(v));
   if (misplaced !== undefined) return misplaced;

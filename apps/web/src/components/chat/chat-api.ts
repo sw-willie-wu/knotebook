@@ -3,6 +3,7 @@ import {
   AI_CHAT_SSE_EVENTS,
   CHAT_EDIT_REASONS,
   CHAT_EDIT_STATES,
+  SEARCH_GROUP_KINDS,
   type ChatActivityEvent,
   type ChatActivityState,
   type ChatConversationDto,
@@ -28,6 +29,7 @@ import {
   type ChatUsageDto,
   type ChatWriteMode,
   type NoteReferenceDto,
+  type SearchGroupKind,
 } from "@knotebook/shared";
 import { chatKeys, useChatQueryRetry } from "@/api/ai-chat-status";
 import { api, ApiFail } from "@/api/client";
@@ -408,14 +410,21 @@ function toOmitted(d: unknown): ChatConversationDto["omitted"] {
   return isObject(d) && isStr(d.throughMessageId) && isCount(d.count) && d.count > 0 ? { throughMessageId: d.throughMessageId, count: d.count } : undefined;
 }
 
+function toSearchCut(d: unknown): SearchGroupKind[] | undefined {
+  const kinds = Array.isArray(d) ? SEARCH_GROUP_KINDS.filter((kind) => d.includes(kind)) : [];
+  return kinds.length > 0 ? kinds : undefined;
+}
+
 function checkedMessage(message: ChatMessageDto): ChatMessageDto {
-  if (message.edits === undefined && message.readCut === undefined) return message;
-  const { edits, readCut, ...rest } = message;
+  if (message.edits === undefined && message.readCut === undefined && message.searchCut === undefined) return message;
+  const { edits, readCut, searchCut, ...rest } = message;
   const checked = toEdits(edits);
+  const cut = toSearchCut(searchCut);
   return {
     ...rest,
     ...(checked === undefined ? {} : { edits: checked }),
     ...(isStr(readCut) && READ_CUTS.has(readCut) ? { readCut } : {}),
+    ...(cut === undefined ? {} : { searchCut: cut }),
   };
 }
 
@@ -458,6 +467,8 @@ function toStreamEvent(event: string, d: unknown): ChatStreamEvent | null {
       if (edits !== undefined) data.edits = edits;
       const usage = toUsage(d.usage);
       if (usage !== undefined) data.usage = usage;
+      const searchCut = toSearchCut(d.searchCut);
+      if (searchCut !== undefined) data.searchCut = searchCut;
       return { type: "end", data };
     }
     default:

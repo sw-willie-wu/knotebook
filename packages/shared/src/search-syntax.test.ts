@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSearchQuery, searchQueryKey, searchWordsOf, type SearchQuery } from "./search-syntax.js";
+import { fitSearchQuery, parseSearchQuery, searchQueryKey, searchWordsOf, type SearchQuery } from "./search-syntax.js";
 
 const q = (s: string): SearchQuery => {
   const r = parseSearchQuery(s);
@@ -213,4 +213,94 @@ describe("searchWordsOf and searchQueryKey", () => {
     expect(new Set(["mud rig", "+mud rig", "mud +rig", "+mud +rig", "mud -rig", "mud intitle:rig", '"mud rig"', "mud filetype:rig", "mud -filetype:rig"].map(key)).size).toBe(9);
     expect(key("+mud OR rig")).toBe(key("mud rig"));
   });
+});
+
+describe("fitSearchQuery", () => {
+  const w = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `w${from + i}`);
+  const fit = (s: string) => fitSearchQuery(s);
+
+  it("a query that fits, or that can't be searched for another reason, is left exactly as typed", () => {
+    for (const s of [w(1, 8).join("  "), '"a  b"|-c OR', "-only", " "]) expect(fit(s)).toEqual({ query: s, dropped: [] });
+  });
+
+  it("keeps the first words, and says which it left out as they were typed", () => {
+    expect(fit(`${w(1, 7).join(" ")} "a phrase" extra "another one"`)).toEqual({ query: `${w(1, 7).join(" ")} "a phrase"`, dropped: ["extra", '"another one"'] });
+  });
+
+  it("a repeated word takes no place", () => {
+    expect(fit(`w1 W1 ${w(2, 9).join(" ")}`)).toEqual({ query: `w1 W1 ${w(2, 8).join(" ")}`, dropped: ["w9"] });
+  });
+
+  it("never leaves out an excluded word or a file type, wherever it stands", () => {
+    expect(fit(`${w(1, 8).join(" ")} -"not this" -intitle:draft filetype:pdf -filetype:xlsx`)).toEqual({
+      query: `${w(1, 6).join(" ")} -"not this" -intitle:draft filetype:pdf -filetype:xlsx`,
+      dropped: ["w7", "w8"],
+    });
+  });
+
+  it("words that must be there come before the ones that only rank", () => {
+    expect(fit(`${w(1, 7).join(" ")} +must intitle:plan`)).toEqual({ query: `${w(1, 6).join(" ")} +must intitle:plan`, dropped: ["w7"] });
+  });
+
+  it("words joined by OR that must be there stay together or go together", () => {
+    expect(fit(`+a1 +a2 +a3 +a4 +a5 +a6 +b1 OR b2 OR b3 +c1 plain`)).toEqual({ query: "+a1 +a2 +a3 +a4 +a5 +a6 +c1 plain", dropped: ["+b1", "b2", "b3"] });
+  });
+
+  it("when even the first of them is too long, it is cut, and keeps what makes it required or about titles", () => {
+    expect(fit(`${w(1, 9).join(" OR ")} OR +must`)).toEqual({ query: `${w(1, 7).join(" OR ")} OR +must`, dropped: ["w8", "w9"] });
+    const titled = fit(`+${w(1, 9).join(" OR ")} OR intitle:plan`)!;
+    expect(titled).toEqual({ query: `+${w(1, 7).join(" OR ")} OR intitle:plan`, dropped: ["w8", "w9"] });
+    expect(groups(titled.query)).toEqual([[...w(1, 7), "title:plan"]]);
+  });
+
+  it("a word that was only text where it stood stays text", () => {
+    const r = fit(`aa|-b|+c|intitle:d ${w(1, 6).join(" ")}`)!;
+    expect(r.dropped).toEqual(["w5", "w6"]);
+    expect(q(r.query)).toEqual(q(`aa|-b|+c|intitle:d ${w(1, 4).join(" ")}`));
+    expect(q(r.query)).toMatchObject({ excluded: [], groups: [["aa", "-b", "+c", "intitle:d", ...w(1, 4)].map(text => ({ text }))] });
+  });
+
+  it("an unclosed quote doesn't take in what follows", () => {
+    expect(fit(`${w(1, 8).join(" ")} "to the end`)).toEqual({ query: w(1, 8).join(" "), dropped: ['"to the end'] });
+  });
+
+  it("is null when what can't be left out is already too much", () => {
+    expect(fit(w(1, 9).map(x => `-${x}`).join(" ") + " a")).toBeNull();
+    expect(fit(w(1, 9).map(x => `filetype:${x}`).join(" "))).toBeNull();
+    expect(fit(w(1, 8).map(x => `-${x}`).join(" ") + " a")).toBeNull();
+  });
+
+  it("whatever is typed, the result can be searched, excludes the same and gives the same again", () => {
+    const pieces = ["w1", "w2", "w3", "w4", "w5", "-n1", "+m1", "+m2", "OR", "|", '"p q"', '+"r s"', "-\"t u\"", "intitle:v", "+intitle:x", "filetype:pdf", "-filetype:doc", "filetype:", "字", "w6", "w7", "w8", "“y z”", "－n2", "＋m3"];
+    let seed = 7;
+    const next = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    let cut = 0;
+    for (let i = 0; i < 4_000; i++) {
+      const typed = Array.from({ length: 6 + next(12) }, () => pieces[next(pieces.length)]!);
+      const s = typed.join(" ");
+      const r = fit(s);
+      if (r === null) {
+        expect(problem(s), s).toBe("too_many");
+        continue;
+      }
+      if (r.dropped.length === 0) continue;
+      cut += 1;
+      const [from, to] = [narrowing(typed), q(r.query)];
+      expect(names(to.excluded), s).toEqual(from.excluded);
+      expect([to.fileTypes, to.excludedFileTypes], s).toEqual([from.fileTypes, from.excludedFileTypes]);
+      expect(fit(r.query), s).toEqual({ query: r.query, dropped: [] });
+    }
+    expect(cut).toBeGreaterThan(500);
+  });
+
+  /** What the pieces exclude and which file types they name, each parsed on its own. */
+  function narrowing(typed: readonly string[]) {
+    const found = { excluded: new Set<string>(), fileTypes: new Set<string>(), excludedFileTypes: new Set<string>() };
+    for (const piece of typed) {
+      const one = q(`zz ${piece}`);
+      for (const n of names(one.excluded)) found.excluded.add(n);
+      for (const key of ["fileTypes", "excludedFileTypes"] as const) for (const t of one[key]) found[key].add(t);
+    }
+    return { excluded: [...found.excluded], fileTypes: [...found.fileTypes], excludedFileTypes: [...found.excludedFileTypes] };
+  }
 });

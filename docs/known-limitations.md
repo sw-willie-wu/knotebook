@@ -779,6 +779,8 @@ Each section below names one page and lists the bold headings of its entries; fo
 - [One AI chat question can read only so much.](./known-limitations/ai.md)
 - [AI chat can't read a long file whole in one question.](./known-limitations/ai.md)
 - [With a context size set, an AI chat question that asks for too much in one step stops reading without condensing first.](./known-limitations/ai.md)
+- [Not fully searched can show on an AI chat answer that missed nothing.](./known-limitations/ai.md)
+- [When AI chat searches for more words than one search takes, the words left out can change what the rest must have.](./known-limitations/ai.md)
 - [May not have read everything doesn't show for every AI chat answer that missed something.](./known-limitations/ai.md)
 - [How much of a file was read is shown only on a note's card, and can be too low.](./known-limitations/ai.md)
 - [A made-up link to a note is taken out of the notes AI chat writes, but not out of its answers.](./known-limitations/ai.md)

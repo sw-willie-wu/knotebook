@@ -135,6 +135,7 @@ const RunItem = memo(function RunItem({
         streaming={stored === null && run.phase !== "done"}
         linkState={linkState}
         readCut={stored?.readCut}
+        searchCut={(stored ?? run).searchCut}
         {...answerNote(stored?.note ?? run.note, stored, canSave, { conversationId, linkState })}
         {...answerEdits(stored?.edits ?? run.edits, text, editsLinkState, run.endedOnScreen ? run.edits : undefined)}
       />
@@ -170,6 +171,7 @@ const StoredAnswer = memo(function StoredAnswer({
         streaming={false}
         linkState={linkState}
         readCut={message.readCut}
+        searchCut={message.searchCut}
         {...answerNote(message.note, message, canSave, { conversationId, linkState })}
         {...answerEdits(message.edits, message.text, editsLinkState)}
       />
