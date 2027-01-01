@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { expect, request as pwRequest, type APIRequestContext, type Frame, type Locator, type Page } from "@playwright/test";
+import type { SearchGroupDto, SearchGroupKind, SearchGroupsDto, SearchPlaceDto } from "../../packages/shared/src/note-search.js";
 import { derivedVersionName } from "../../packages/shared/src/version-names.js";
 import { E2E_ORIGIN } from "../ports.js";
 
@@ -694,6 +695,45 @@ export async function versionLabelOf(
   const v = versions.find(pick);
   if (!v) throw new Error(`versionLabelOf：清單裡沒有符合條件的版本（共 ${versions.length} 筆）`);
   return `${v.name ?? derivedVersionName(v.id)} (${v.id.slice(0, 7).toLowerCase()})`;
+}
+
+/** Null when the reply isn't a 200: the search limiter is shared with the page under test, so a poll can meet a 429. */
+export async function searchGroups(page: Page, q: string): Promise<Record<SearchGroupKind, SearchGroupDto> | null> {
+  const res = await page.request.get(`/api/search/groups?q=${encodeURIComponent(q)}`);
+  if (res.status() !== 200) return null;
+  const { groups } = (await res.json()) as SearchGroupsDto;
+  return Object.fromEntries(groups.map((g) => [g.kind, g])) as Record<SearchGroupKind, SearchGroupDto>;
+}
+
+/** Waits until a note's text can be found, and gives the places it was found at. */
+export async function waitForNotePlaces(page: Page, q: string, noteId: string, atLeast = 1): Promise<SearchPlaceDto[]> {
+  let places: SearchPlaceDto[] = [];
+  await expect
+    .poll(
+      async () => {
+        places = (await searchGroups(page, q))?.note.results.find((r) => r.id === noteId)?.places ?? [];
+        return places.length;
+      },
+      { intervals: [500, 1000], timeout: 20_000, message: `the text of note ${noteId} never became searchable` },
+    )
+    .toBeGreaterThanOrEqual(atLeast);
+  return places;
+}
+
+/** Waits until a note is found by its title or its text. */
+export async function waitForNoteFound(page: Page, q: string, noteId: string): Promise<SearchPlaceDto | null> {
+  let place: SearchPlaceDto | null = null;
+  await expect
+    .poll(
+      async () => {
+        const found = (await searchGroups(page, q))?.note.results.find((r) => r.id === noteId);
+        place = found?.places[0] ?? null;
+        return found !== undefined;
+      },
+      { intervals: [500, 1000], timeout: 20_000, message: `note ${noteId} never became searchable` },
+    )
+    .toBe(true);
+  return place;
 }
 
 /**

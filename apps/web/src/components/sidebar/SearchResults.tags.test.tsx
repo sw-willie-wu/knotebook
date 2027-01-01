@@ -13,6 +13,7 @@ import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { SearchResults } from "./SearchResults";
 import type { SearchTagToken } from "./search-tags";
 import { tokenFromTag } from "./search-tags-logic";
+import { foundNote, group, groupsBody, place } from "@/test/search-fixtures";
 
 const GROUP: GroupDto = groupDto({ id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", name: "Product team" }, adminRole());
 const GROUP_SPACE = { kind: "group", groupId: GROUP.id, groupName: GROUP.name } as const;
@@ -54,9 +55,9 @@ function stubFetch(opts: { notes: () => NoteDto[]; search?: (url: string) => Res
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.startsWith("/api/search?")) {
+      if (url.startsWith("/api/search/groups?")) {
         searchUrls.push(url);
-        return Promise.resolve(opts.search?.(url) ?? json({ hits: [], nextCursor: null }));
+        return Promise.resolve(opts.search?.(url) ?? json(groupsBody()));
       }
       if (url === "/api/notes") {
         notesCalls += 1;
@@ -118,25 +119,25 @@ describe("SearchResults with tag tokens", () => {
     renderResults("w", [tokenFromTag(MEETINGS, GROUP_SPACE)]);
     await screen.findByRole("link", { name: /^Weekly sync/ });
     expect(screen.queryByRole("link", { name: /^Work log/ })).toBeNull();
-    expect(screen.getByText("Type one more character to search note text too.")).toBeInTheDocument();
+    expect(screen.getByText("Type one more character to search note text, attachments and references too.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Product team · Meetings · 1 result"));
     expect(searchUrls).toEqual([]);
   });
 
-  it("a two-letter keyword sends tags=<ids> with match=body, and only token-space notes can be listed", async () => {
+  it("a two-letter keyword sends tags=<ids>, and the status line names the tags", async () => {
     stubFetch({
       notes: () => NOTES,
-      search: () => json({ hits: [{ note: NOTES[0], matchedOn: "body", matches: [{ sectionId: "_top", heading: "", snippet: "the sync notes" }] }, { note: NOTES[4], matchedOn: "body", matches: [{ sectionId: "_top", heading: "", snippet: "sync elsewhere" }] }], nextCursor: null }),
+      search: () => json(groupsBody([group("note", [foundNote(NOTES[0]!, [place("the sync notes")])])])),
     });
     renderResults("sync", BOTH);
     await waitFor(() => expect(searchUrls).toHaveLength(1), { timeout: 3000 });
     const params = new URL(searchUrls[0]!, "http://x").searchParams;
     expect(params.get("tags")).toBe(`${MEETINGS.id},${DECISIONS.id}`);
-    expect(params.get("match")).toBe("body");
     expect(params.get("q")).toBe("sync");
     const matches = await screen.findAllByTestId("body-match");
     expect(matches).toHaveLength(1);
     expect(matches[0]).toHaveTextContent("the sync notes");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Product team · Meetings+Decisions · Note text 1 · Attachments 0 · References 0"));
   });
 
   it("without tokens the request has no tags parameter", async () => {
@@ -186,7 +187,7 @@ describe("SearchResults with tag tokens", () => {
       notes: () => notes,
       search: (url) => {
         const tags = new URL(url, "http://x").searchParams.get("tags") ?? "";
-        if (!tags.includes(DECISIONS.id)) return json({ hits: [], nextCursor: null });
+        if (!tags.includes(DECISIONS.id)) return json(groupsBody());
         // Someone else merged Decisions away: from now on the list no longer carries it.
         notes = NOTES.map((n) => ({ ...n, tags: (n.tags ?? []).filter((t) => t.id !== DECISIONS.id) }));
         return invalidTags();
@@ -201,7 +202,7 @@ describe("SearchResults with tag tokens", () => {
     // Recovered: no error text, and nothing keeps retrying afterwards.
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(searchUrls).toHaveLength(2);
-    expect(screen.queryByText("Couldn't search note text.")).toBeNull();
+    expect(screen.queryByText("Search failed.")).toBeNull();
   });
 
   it("while the lists are refreshed after invalid_tags the failure is not shown; if the tags are still there afterwards it is", async () => {
@@ -214,7 +215,7 @@ describe("SearchResults with tag tokens", () => {
     await waitFor(() => expect(notesCalls).toBeGreaterThanOrEqual(2), { timeout: 3000 });
     // The refresh is in flight: neither the error nor the searching hint of a settled failure.
     expect(searchUrls).toHaveLength(1);
-    expect(screen.queryByText("Couldn't search note text.")).toBeNull();
-    expect(await screen.findByText("Couldn't search note text.", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByText("Search failed.")).toBeNull();
+    expect(await screen.findByText("Search failed.", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 });

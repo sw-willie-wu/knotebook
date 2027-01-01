@@ -32,15 +32,20 @@ export const LIMITED_TOOLS = {
   read_note_attachment: "file",
 } as const satisfies Record<ChatToolName, "filter" | "note" | "file" | false>;
 
+const FILE_TOOLS: ReadonlySet<ChatToolName> = new Set(["search_notes", "read_note_attachment"]);
+
 /** `scope` null: all notes. Empty when a limited question has nothing it could read. */
 export function chatToolNames(o: { hasExtractor: boolean; scope: ChatScope | null }): ChatToolName[] {
   const { scope } = o;
   const available = CHAT_TOOL_NAMES.filter(n => n !== "read_note_attachment" || o.hasExtractor);
   if (scope === null) return available;
   const { notes, files } = listedKinds(scope, o.hasExtractor);
-  if (!notes) return files ? ["read_note_attachment"] : [];
+  if (!notes) return files ? available.filter(n => FILE_TOOLS.has(n)) : [];
   return available.filter(n => LIMITED_TOOLS[n] !== false);
 }
+
+/** An id as the model gave it, also at the end of an address. Empty when it isn't text. */
+export const givenId = (value: unknown): string => (typeof value === "string" ? value.trim().toLowerCase().replace(/^.*\//s, "") : "");
 
 /**
  * The file of the conversation's references a call means, when its id stands where a note's or an upload's belongs, or comes with an id that keeps it from being read. `args` are the model's own, not checked yet.
@@ -49,7 +54,7 @@ export function chatToolNames(o: { hasExtractor: boolean; scope: ChatScope | nul
 export function misplacedFile(tool: ChatToolName, args: unknown, itemIds: ReadonlySet<string>, scope: ChatScope | null): string | null {
   if (LIMITED_TOOLS[tool] === "filter" || args === null || typeof args !== "object") return null;
   const given = args as Record<string, unknown>;
-  const id = (key: string) => (typeof given[key] === "string" ? (given[key] as string).trim().toLowerCase().replace(/^.*\//s, "") : "");
+  const id = (key: string) => givenId(given[key]);
   const noteId = id("note_id");
   const misplaced = [noteId, id("upload_id")].find(v => itemIds.has(v));
   if (misplaced !== undefined) return misplaced;

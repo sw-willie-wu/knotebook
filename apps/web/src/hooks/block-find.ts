@@ -1,5 +1,6 @@
 import { TOP_SECTION_ID } from "@knotebook/shared";
-import { firstFoldedHit, lowerSearchTerms } from "@/lib/search-match";
+import { firstFoldedHit } from "@/lib/search-match";
+import { lowerPlaceWords } from "@/lib/search-words";
 
 // Sections must match sectionize in note-sections.ts: only top-level units (blocks and columnList rows) count, and
 // nested or in-column headings don't start sections. Blocks are matched on their own text, so the innermost matching
@@ -86,7 +87,7 @@ function blockOuters(unit: HTMLElement): HTMLElement[] {
 }
 
 export function findMatchBlock(root: HTMLElement, sectionId: string, findText: string): HTMLElement | null {
-  const lowerTerms = lowerSearchTerms(findText);
+  const lowerTerms = lowerPlaceWords(findText);
   if (lowerTerms.length === 0) return null;
   const units = sectionUnits(root, sectionId);
   if (units === null) return null;

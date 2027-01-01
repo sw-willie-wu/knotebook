@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
-import type { NoteSearchResultDto } from "../../packages/shared/src/note-search.js";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, createUserViaInvite, loginAs, randomEmail } from "./helpers.js";
+import { ADMIN, createUserViaInvite, loginAs, randomEmail, searchGroups } from "./helpers.js";
 import { pdfWithStubPages } from "./upload-fixtures.js";
 
-// #712. A library file's text becomes searchable once the extraction that follows the upload has finished, so the first hit
+// #712. The reader is never a member of the library the file is in: a member's click opens the file by itself, anyone else's goes
+// through a note that references it. A library file's text becomes searchable once the extraction that follows the upload has finished, so the first hit
 // is polled for, with room for slow CI machines. Fresh users per test: the search limiter (60 per minute per user) is shared
 // by the polling and the sidebar.
 
@@ -38,14 +38,14 @@ async function createNoteViaApi(page: Page, title: string, content: string): Pro
   return (await res.json()) as Created;
 }
 
-async function search(page: Page, q: string): Promise<NoteSearchResultDto> {
-  const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}&match=body`);
-  expect(res.status(), `GET /api/search → ${res.status()} ${await res.text()}`).toBe(200);
-  return (await res.json()) as NoteSearchResultDto;
+async function shareWith(owner: Page, noteId: string, reader: Page): Promise<void> {
+  const me = (await (await reader.request.get("/api/auth/me")).json()) as { email: string };
+  const res = await owner.request.put(`/api/notes/${noteId}/shares`, { data: { email: me.email, role: "editor" } });
+  expect(res.ok(), await res.text()).toBe(true);
 }
 
-async function referenceMinutes(page: Page, noteId: string, word: string): Promise<string> {
-  const uploaded = await page.request.post(`/api/notes/${noteId}/references/files`, {
+async function referenceMinutes(owner: Page, reader: Page, noteId: string, word: string): Promise<string> {
+  const uploaded = await owner.request.post(`/api/notes/${noteId}/references/files`, {
     headers: { Origin: E2E_ORIGIN },
     multipart: {
       file: {
@@ -63,19 +63,19 @@ async function referenceMinutes(page: Page, noteId: string, word: string): Promi
   await expect
     .poll(
       async () => {
-        const reference = (await search(page, word)).hits.find((h) => h.note.id === noteId)?.matches.find((m) => m.reference?.kind === "page")?.reference;
-        return reference === undefined ? null : `${reference.itemId}:${reference.number}`;
+        const file = (await searchGroups(reader, word))?.library.results.find((r) => r.id === itemId);
+        return file?.kind === "library" ? { space: file.space, via: file.viaNote?.id, page: file.places[0]?.part?.number } : null;
       },
       { intervals: [1_000, 2_000], timeout: 60_000, message: "the referenced file's second page never became searchable" },
     )
-    .toBe(`${itemId}:2`);
+    .toEqual({ space: null, via: noteId, page: 2 });
   return itemId;
 }
 
 const fileRow = (scope: Locator, itemId: string) => scope.locator(`a[data-file-preview][href*="/api/space-items/${itemId}/file"]`);
 
-const hitRow = (scope: Page | Locator, noteId: string) =>
-  scope.getByRole("region", { name: "Search results" }).locator(`li[data-testid="search-hit"][data-node-id="${noteId}"]`);
+const hitRow = (scope: Page | Locator, itemId: string) =>
+  scope.getByRole("region", { name: "Search results" }).locator(`li[data-testid="search-hit"][data-node-id="${itemId}"]`);
 
 const searchShownNow = (page: Page) => page.evaluate(() => (window as unknown as { __searchShown: () => boolean }).__searchShown());
 
@@ -132,35 +132,39 @@ async function expectViewerAtPage2(page: Page, itemId: string, note: Created): P
 test("112-1 a match in a referenced file's text names the file and page, and opens the References panel and the file at that page", async ({ browser }) => {
   test.setTimeout(240_000);
   const admin = await adminPage(browser);
-  const alice = await newUserPage(browser, admin, "E2E Reference Results Alice", { viewport: DESKTOP });
+  const alice = await newUserPage(browser, admin, "E2E Reference Results Alice");
+  const bob = await newUserPage(browser, admin, "E2E Reference Results Bob", { viewport: DESKTOP });
   try {
-    await alice.addInitScript(recordFlashes);
+    await bob.addInitScript(recordFlashes);
     const stamp = Date.now();
     const word = `kestrel${stamp}`;
     const note = await createNoteViaApi(alice, `E2E reference results ${stamp}`, "Quarterly papers.");
-    const itemId = await referenceMinutes(alice, note.id, word);
+    await shareWith(alice, note.id, bob);
+    const itemId = await referenceMinutes(alice, bob, note.id, word);
 
-    await alice.goto("/");
-    const sidebar = alice.getByRole("complementary");
+    await bob.goto("/");
+    const sidebar = bob.getByRole("complementary");
     await sidebar.getByRole("textbox", { name: "Search notes" }).fill(word);
-    const row = hitRow(sidebar, note.id);
+    const row = hitRow(sidebar, itemId);
     await expect(row).toHaveCount(1, { timeout: 15_000 });
-    await expect(row.getByText("In referenced file “minutes.pdf”, page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(row.getByText("Page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(row.getByTestId("body-match")).toContainText(word);
-    await expect(row.locator(`a[href="${pathOf(note)}"]`)).toBeVisible();
+    await expect(row.getByText(`In note “${note.title}”`, { exact: true })).toBeVisible();
+    await expect(row.getByTestId("body-match")).toHaveAttribute("href", pathOf(note));
     await expect(sidebar.getByRole("region", { name: "Search results" }).locator('a[href*="#b-"]')).toHaveCount(0);
 
     await row.getByTestId("body-match").click();
-    await alice.waitForURL((u) => u.pathname === pathOf(note) && u.hash === "", { timeout: 15_000 });
-    await expectViewerAtPage2(alice, itemId, note);
-    await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
-    const panel = alice.getByTestId("references-panel");
+    await bob.waitForURL((u) => u.pathname === pathOf(note) && u.hash === "", { timeout: 15_000 });
+    await expectViewerAtPage2(bob, itemId, note);
+    await expect(bob.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
+    const panel = bob.getByTestId("references-panel");
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByTestId("references-category-file").locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "true");
     await expect(fileRow(panel, itemId)).toBeVisible();
-    await expectRowFlashed(alice, itemId);
+    await expectRowFlashed(bob, itemId);
   } finally {
     await alice.context().close();
+    await bob.context().close();
     await admin.context().close();
   }
 });
@@ -168,38 +172,41 @@ test("112-1 a match in a referenced file's text names the file and page, and ope
 test("112-2 with the Files category folded, the click still finds the file's row", async ({ browser }) => {
   test.setTimeout(240_000);
   const admin = await adminPage(browser);
-  const alice = await newUserPage(browser, admin, "E2E Reference Folded Alice", { viewport: DESKTOP });
+  const alice = await newUserPage(browser, admin, "E2E Reference Folded Alice");
+  const bob = await newUserPage(browser, admin, "E2E Reference Folded Bob", { viewport: DESKTOP });
   try {
-    await alice.addInitScript(recordFlashes);
+    await bob.addInitScript(recordFlashes);
     const stamp = Date.now();
     const word = `plover${stamp}`;
     const note = await createNoteViaApi(alice, `E2E reference folded ${stamp}`, "Quarterly papers.");
-    const itemId = await referenceMinutes(alice, note.id, word);
+    await shareWith(alice, note.id, bob);
+    const itemId = await referenceMinutes(alice, bob, note.id, word);
 
-    await alice.goto(pathOf(note));
-    await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
-    await alice.getByTestId("references-bubble").click();
-    const panel = alice.getByTestId("references-panel");
+    await bob.goto(pathOf(note));
+    await expect(bob.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
+    await bob.getByTestId("references-bubble").click();
+    const panel = bob.getByTestId("references-panel");
     const filesHeader = panel.getByTestId("references-category-file").locator("button[aria-expanded]");
     await expect(filesHeader).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
     await filesHeader.click();
     await expect(filesHeader).toHaveAttribute("aria-expanded", "false");
     await expect(fileRow(panel, itemId)).toHaveCount(0);
 
-    await alice.goto("/");
-    const sidebar = alice.getByRole("complementary");
+    await bob.goto("/");
+    const sidebar = bob.getByRole("complementary");
     await sidebar.getByRole("textbox", { name: "Search notes" }).fill(word);
-    const row = hitRow(sidebar, note.id);
-    await expect(row.getByText("In referenced file “minutes.pdf”, page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const row = hitRow(sidebar, itemId);
+    await expect(row.getByText("Page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
     await row.getByTestId("body-match").click();
-    await alice.waitForURL((u) => u.pathname === pathOf(note), { timeout: 15_000 });
-    await expectViewerAtPage2(alice, itemId, note);
-    await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
+    await bob.waitForURL((u) => u.pathname === pathOf(note), { timeout: 15_000 });
+    await expectViewerAtPage2(bob, itemId, note);
+    await expect(bob.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
     await expect(filesHeader).toHaveAttribute("aria-expanded", "true");
     await expect(fileRow(panel, itemId)).toBeVisible();
-    await expectRowFlashed(alice, itemId);
+    await expectRowFlashed(bob, itemId);
   } finally {
     await alice.context().close();
+    await bob.context().close();
     await admin.context().close();
   }
 });
@@ -207,38 +214,41 @@ test("112-2 with the Files category folded, the click still finds the file's row
 test("112-3 a click while the open note's References panel shows the change log goes back to the list and flashes the file's row", async ({ browser }) => {
   test.setTimeout(240_000);
   const admin = await adminPage(browser);
-  const alice = await newUserPage(browser, admin, "E2E Reference Log Alice", { viewport: DESKTOP });
+  const alice = await newUserPage(browser, admin, "E2E Reference Log Alice");
+  const bob = await newUserPage(browser, admin, "E2E Reference Log Bob", { viewport: DESKTOP });
   try {
-    await alice.addInitScript(recordFlashes);
+    await bob.addInitScript(recordFlashes);
     const stamp = Date.now();
     const word = `avocet${stamp}`;
     const note = await createNoteViaApi(alice, `E2E reference log ${stamp}`, "Quarterly papers.");
-    const itemId = await referenceMinutes(alice, note.id, word);
+    await shareWith(alice, note.id, bob);
+    const itemId = await referenceMinutes(alice, bob, note.id, word);
 
-    await alice.goto(pathOf(note));
-    await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
-    await alice.getByTestId("references-bubble").click();
-    const panel = alice.getByTestId("references-panel");
+    await bob.goto(pathOf(note));
+    await expect(bob.getByRole("textbox", { name: "Note title" })).toHaveValue(note.title, { timeout: 15_000 });
+    await bob.getByTestId("references-bubble").click();
+    const panel = bob.getByTestId("references-panel");
     await expect(fileRow(panel, itemId)).toBeVisible({ timeout: 15_000 });
     const logButton = panel.getByRole("button", { name: "Change log", exact: true });
     await logButton.click();
     await expect(logButton).toHaveAttribute("aria-pressed", "true");
     await expect(fileRow(panel, itemId)).toBeHidden();
 
-    const sidebar = alice.getByRole("complementary");
+    const sidebar = bob.getByRole("complementary");
     await sidebar.getByRole("textbox", { name: "Search notes" }).fill(word);
-    const row = hitRow(sidebar, note.id);
-    await expect(row.getByText("In referenced file “minutes.pdf”, page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
-    const historyLength = await alice.evaluate(() => history.length);
+    const row = hitRow(sidebar, itemId);
+    await expect(row.getByText("Page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
+    const historyLength = await bob.evaluate(() => history.length);
     await row.getByTestId("body-match").click();
-    await expectViewerAtPage2(alice, itemId, note);
-    expect(new URL(alice.url()).pathname).toBe(pathOf(note));
-    expect(await alice.evaluate(() => history.length)).toBe(historyLength);
+    await expectViewerAtPage2(bob, itemId, note);
+    expect(new URL(bob.url()).pathname).toBe(pathOf(note));
+    expect(await bob.evaluate(() => history.length)).toBe(historyLength);
     await expect(logButton).toHaveAttribute("aria-pressed", "false");
     await expect(fileRow(panel, itemId)).toBeVisible();
-    await expectRowFlashed(alice, itemId);
+    await expectRowFlashed(bob, itemId);
   } finally {
     await alice.context().close();
+    await bob.context().close();
     await admin.context().close();
   }
 });
@@ -246,38 +256,41 @@ test("112-3 a click while the open note's References panel shows the change log 
 test("112-4 phone: the tap closes the search layer before the file's row in the References sheet flashes, and no viewer opens", async ({ browser }) => {
   test.setTimeout(240_000);
   const admin = await adminPage(browser);
-  const alice = await newUserPage(browser, admin, "E2E Reference Phone Alice", { viewport: PHONE });
+  const alice = await newUserPage(browser, admin, "E2E Reference Phone Alice");
+  const bob = await newUserPage(browser, admin, "E2E Reference Phone Bob", { viewport: PHONE });
   try {
-    await alice.addInitScript(recordFlashes);
+    await bob.addInitScript(recordFlashes);
     const stamp = Date.now();
     const word = `curlew${stamp}`;
     const target = await createNoteViaApi(alice, `E2E reference phone target ${stamp}`, "Quarterly papers.");
-    const start = await createNoteViaApi(alice, `E2E reference phone start ${stamp}`, "Nothing referenced here.");
-    const itemId = await referenceMinutes(alice, target.id, word);
+    const start = await createNoteViaApi(bob, `E2E reference phone start ${stamp}`, "Nothing referenced here.");
+    await shareWith(alice, target.id, bob);
+    const itemId = await referenceMinutes(alice, bob, target.id, word);
 
-    await alice.goto(pathOf(start));
-    await expect(alice.getByRole("textbox", { name: "Note title" })).toHaveValue(start.title, { timeout: 15_000 });
-    await clickAt(alice, alice.getByTestId("note-browse-bar").getByRole("button", { name: "Search notes", exact: true }));
-    const input = alice.getByRole("textbox", { name: "Search notes", exact: true });
+    await bob.goto(pathOf(start));
+    await expect(bob.getByRole("textbox", { name: "Note title" })).toHaveValue(start.title, { timeout: 15_000 });
+    await clickAt(bob, bob.getByTestId("note-browse-bar").getByRole("button", { name: "Search notes", exact: true }));
+    const input = bob.getByRole("textbox", { name: "Search notes", exact: true });
     await expect(input).toBeFocused();
     await input.fill(word);
-    const match = hitRow(alice.getByRole("complementary"), target.id).getByTestId("body-match");
-    await expect(match.getByText("In referenced file “minutes.pdf”, page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
-    expect(await searchShownNow(alice), "the probe sees the open search layer").toBe(true);
-    await clickAt(alice, match);
+    const match = hitRow(bob.getByRole("complementary"), itemId).getByTestId("body-match");
+    await expect(match.getByText("Page 2", { exact: true })).toBeVisible({ timeout: 15_000 });
+    expect(await searchShownNow(bob), "the probe sees the open search layer").toBe(true);
+    await clickAt(bob, match);
 
     await expect(input).toBeHidden();
-    await alice.waitForURL((u) => u.pathname === pathOf(target) && u.hash === "", { timeout: 15_000 });
-    const sheet = alice.getByTestId("references-sheet");
+    await bob.waitForURL((u) => u.pathname === pathOf(target) && u.hash === "", { timeout: 15_000 });
+    const sheet = bob.getByTestId("references-sheet");
     await expect(sheet).toBeVisible({ timeout: 15_000 });
     await expect(fileRow(sheet, itemId)).toBeVisible({ timeout: 15_000 });
-    const flash = await expectRowFlashed(alice, itemId);
+    const flash = await expectRowFlashed(bob, itemId);
     expect(flash.searchShown, JSON.stringify(flash)).toBe(false);
     // Nothing to wait for: this checks that no viewer opens afterwards.
-    await alice.waitForTimeout(1_000);
-    await expect(alice.getByRole("dialog", { name: "minutes.pdf" })).toHaveCount(0);
+    await bob.waitForTimeout(1_000);
+    await expect(bob.getByRole("dialog", { name: "minutes.pdf" })).toHaveCount(0);
   } finally {
     await alice.context().close();
+    await bob.context().close();
     await admin.context().close();
   }
 });

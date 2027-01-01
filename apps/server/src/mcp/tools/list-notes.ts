@@ -13,7 +13,7 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { UUID_RE } from "../../notes/service.js";
 import { noNul } from "../../notes/schemas.js";
-import type { NotesWithin } from "../../notes/search-sql.js";
+import type { NotesWithin } from "../../notes/search-groups-sql.js";
 import { noteSummariesForModel, noteSummarySchema } from "../dto.js";
 import { BAD_CURSOR_MESSAGE, BASE64URL_RE, parseCursorTimestamp } from "../keyset-cursor.js";
 import { MCP_PAGE_MAX } from "../limits.js";

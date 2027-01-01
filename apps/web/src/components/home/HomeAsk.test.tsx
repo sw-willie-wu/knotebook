@@ -13,6 +13,7 @@ import { stubLayoutTier } from "@/test/layout-tier";
 import { pressTrigger } from "@/test/menu-trigger";
 import { createChatStore, type ChatStore } from "@/components/chat/store";
 import { HomeAsk } from "./HomeAsk";
+import { foundNote, group, groupsBody, searchNote } from "@/test/search-fixtures";
 
 const uploadLibraryFile = vi.hoisted(() => vi.fn());
 vi.mock("@/api/space-items", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/api/space-items")>()), uploadLibraryFile }));
@@ -60,8 +61,8 @@ function stubServer() {
       if (method === "DELETE") return new Response(null, { status: 204 });
       if (method === "POST" && url === LINKS) return server.link?.() ?? json({ item: linkItem, created: true }, 201);
       if (method === "GET" && url.startsWith("/api/spaces/me/items?")) return json({ items: [fileItem], nextCursor: null });
-      if (method === "GET" && url.startsWith("/api/search?")) {
-        return json({ hits: [{ note: { id: "n-beta", title: "Beta", slug: "beta", ownerHandle: "alice", groupId: null }, matchedOn: "title", matches: [] }], nextCursor: null });
+      if (method === "GET" && url.startsWith("/api/search/groups?")) {
+        return json(groupsBody([group("note", [foundNote(searchNote("n-beta", "Beta", { slug: "beta" }))])]));
       }
       return json({});
     }),

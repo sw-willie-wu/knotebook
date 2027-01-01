@@ -18,6 +18,7 @@ import { adminRole, groupDto, OWNER_PERMS } from "@/test/fixtures";
 import { FOLDER_LIST_EMPTY, folderDto, groupFolder } from "@/test/folder-fixtures";
 import { __resetCollapseForTests, isCollapsed, setCollapsed } from "@/components/sidebar/collapse";
 import { __resetFolderSortForTests } from "@/components/sidebar/folder-sort";
+import { groupsBody, jsonResponse, titleSearch } from "@/test/search-fixtures";
 
 // `sidebar.tab` leaks through localStorage: a case that switches tab would make later cases looking for personal notes miss them on the wrong tab.
 afterEach(() => localStorage.removeItem("sidebar.tab"));
@@ -104,8 +105,8 @@ describe("AppShell - new note", () => {
         if (url === "/api/notes" && method === "GET") {
           return Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve([]) }));
         }
-        // #93: with search text of 2+ characters the sidebar content area calls /api/search (returns empty).
-        if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+        // #93: with search text of 2+ characters the sidebar searches the server.
+        if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
         throw new Error(`unexpected fetch: ${method} ${url}`);
       }),
     );
@@ -166,8 +167,8 @@ describe("AppShell - new note", () => {
         if (url === "/api/notes" && method === "GET") {
           return Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve([CREATED]) }));
         }
-        // #93: with search text of 2+ characters the sidebar content area calls /api/search (returns empty).
-        if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+        // #93: with search text of 2+ characters the sidebar searches the server.
+        if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
         throw new Error(`unexpected fetch: ${method} ${url}`);
       }),
     );
@@ -302,8 +303,8 @@ describe("AppShell - search box & Ctrl/Cmd+K", () => {
         if (url === "/api/notes" && method === "GET") {
           return Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve(notes) }));
         }
-        // #93: with search text of 2+ characters the sidebar content area calls /api/search (returns empty).
-        if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+        // #93: with search text of 2+ characters the sidebar searches the server.
+        if (url.startsWith("/api/search/groups?")) return Promise.resolve(titleSearch(notes, url));
         throw new Error(`unexpected fetch: ${method} ${url}`);
       }),
     );
@@ -589,8 +590,8 @@ describe("AppShell - #115 sidebar drawer", () => {
         if (url === "/api/notes" && method === "GET") {
           return Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve(notes) }));
         }
-        // #93: with search text of 2+ characters the sidebar content area calls /api/search (returns empty).
-        if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+        // #93: with search text of 2+ characters the sidebar searches the server.
+        if (url.startsWith("/api/search/groups?")) return Promise.resolve(titleSearch(notes, url));
         throw new Error(`unexpected fetch: ${method} ${url}`);
       }),
     );
@@ -886,8 +887,8 @@ describe("AppShell - creating a note in a folder", () => {
         if (url === "/api/notes" && method === "GET") return Promise.resolve(json([]));
         if (url === "/api/groups" && method === "GET") return Promise.resolve(json([G]));
         if (url === "/api/auth/me") return Promise.resolve(json(USER));
-        // #93: with search text of 2+ characters the sidebar content area calls /api/search (returns empty).
-        if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+        // #93: with search text of 2+ characters the sidebar searches the server.
+        if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
         throw new Error(`unexpected fetch: ${method} ${url}`);
       }),
     );

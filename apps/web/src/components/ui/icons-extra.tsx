@@ -195,6 +195,15 @@ export function ImageIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function VideoIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg data-icon="video" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="m10 9 5 3-5 3z" />
+    </svg>
+  );
+}
+
 /** Adapted from lucide `send` (ISC). */
 export function Send(props: SVGProps<SVGSVGElement>) {
   return (
@@ -355,22 +364,12 @@ export function IndentIcon({ direction, ...props }: { direction: "in" | "out" } 
   );
 }
 
-/** Adapted from lucide `circle-check`, `info`, `circle-alert` and `ban` (ISC); the knowledge status glyphs. */
+/** Adapted from lucide `circle-check`, `circle-alert` and `ban` (ISC); the knowledge status glyphs. */
 export function CircleCheck(props: SVGProps<SVGSVGElement>) {
   return (
     <svg data-icon="circle-check" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
       <circle cx="12" cy="12" r="10" />
       <path d="m9 12 2 2 4-4" />
-    </svg>
-  );
-}
-
-export function CircleInfo(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg data-icon="circle-info" aria-hidden="true" viewBox="0 0 24 24" {...STROKE} {...props}>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4" />
-      <path d="M12 8h.01" />
     </svg>
   );
 }

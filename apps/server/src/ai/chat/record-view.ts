@@ -1,6 +1,6 @@
 import { and, sql } from "drizzle-orm";
 import { unionAll, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { uploadServedName, type ChatRecordDto, type ChatRecordStepDto, type ChatToolDisplay } from "@knotebook/shared";
+import { SEARCH_GROUP_KINDS, uploadServedName, type ChatRecordDto, type ChatRecordStepDto, type ChatToolDisplay, type SearchGroupKind } from "@knotebook/shared";
 import type { Db } from "../../db/index.js";
 import { noteReferences, notes, spaceItems, uploads } from "../../db/schema.js";
 import { truncateText } from "../../mcp/limits.js";
@@ -15,7 +15,7 @@ interface VisibleNote { title: string; ownerId: string | null; groupId: string |
 export interface ChatReadLookup {
   notes: ReadonlyMap<string, VisibleNote>;
   uploadName(uploadId: string): string | null;
-  /** `noteId`: the visible note the file was read through; null for a file of the conversation's own references. */
+  /** `noteId`: the visible note the file was read through; null when it was read without one. */
   itemName(itemId: string, noteId: string | null): string | null;
 }
 
@@ -103,6 +103,14 @@ function displayOf(read: StoredRead, lookup: ChatReadLookup): ChatToolDisplay | 
       const title = titleOf(read.noteId);
       return title === null ? { kind: "unavailable", target: "note", readable: true } : { ...read, title };
     }
+    case "search_file": {
+      const { query, count, noteId } = read;
+      const source = "uploadId" in read ? "attachment" : "library";
+      const id = "uploadId" in read ? read.uploadId : read.itemId;
+      const fileName = id === null ? null : source === "attachment" ? lookup.uploadName(id) : lookup.itemName(id, noteId);
+      if (fileName === null) return { kind: "unavailable", target: "file", readable: true };
+      return { kind: "search_file", fileName, query, count, noteId: noteId !== null && lookup.notes.has(noteId) ? noteId : null, source };
+    }
     case "attachment": {
       const { uploadId, ...rest } = read;
       const title = titleOf(read.noteId);
@@ -128,6 +136,13 @@ export function readFileNames(record: StoredReadRecord, lookup: ChatReadLookup):
     const name = row.kind === "attachment" ? row.uploadId !== null && lookup.uploadName(row.uploadId) : row.itemId !== null && lookup.itemName(row.itemId, row.noteId);
     return name ? [name] : [];
   });
+}
+
+/** Undefined when everything was. */
+export function searchCutOf(record: StoredReadRecord | null): SearchGroupKind[] | undefined {
+  const stored: unknown = record?.searchCut;
+  const kinds = Array.isArray(stored) ? SEARCH_GROUP_KINDS.filter(kind => stored.includes(kind)) : [];
+  return kinds.length > 0 ? kinds : undefined;
 }
 
 export function chatRecordDto(record: StoredReadRecord, lookup: ChatReadLookup): ChatRecordDto {

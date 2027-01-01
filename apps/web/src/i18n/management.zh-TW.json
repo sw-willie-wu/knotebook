@@ -445,7 +445,7 @@
         },
         "rateSearch": {
           "label": "全文搜尋次數",
-          "description": "每人全文搜尋的次數上限，側欄、API、MCP 與 AI 對話合計。調高讓 agent 可以多搜尋幾次，但每次搜尋資料庫都要查過筆記的文字。調低時，自己的 agent 正在大量搜尋，側欄的搜尋也可能被擋。"
+          "description": "每人全文搜尋的次數上限，側欄、API、MCP 與 AI 對話合計。調高讓 agent 可以多搜尋幾次，但每次搜尋資料庫都要查過筆記與檔案的文字。調低時，自己的 agent 正在大量搜尋，側欄的搜尋也可能被擋。"
         },
         "rateUpload": {
           "label": "上傳與複製次數",
@@ -576,8 +576,8 @@
           "description": "每題開頭給模型的參考資料清單最多幾個字元（預設約 47 篇筆記）。調高能列更多篇，但開始讀之前就先佔掉較多可讀的空間；調低時列得較少，會告訴模型沒列的項數。沒填 context 大小的模型，超過「每題讀取的字元」減 8,000 的部分沒有作用；有填的也可能受 context 限制。"
         },
         "aiChatSearchLimit": {
-          "label": "每次搜尋的篇數",
-          "description": "模型一次搜尋最多拿幾篇。調高時放不下的會被截掉，每次搜尋也用掉較多可讀的空間；調低時命中較少，搜尋又不能接著拿下一批，要找的筆記可能不在結果裡。"
+          "label": "每次搜尋的結果數",
+          "description": "模型一次搜尋最多各拿幾項筆記、筆記附件與參考資料。調高時放不下的會被截掉，每次搜尋也用掉較多可讀的空間；調低時命中較少，除了只搜一個檔案，搜尋不能接著拿下一批，要找的內容可能不在結果裡。"
         },
         "aiChatListNotesLimit": {
           "label": "每次列筆記的篇數",
@@ -959,7 +959,7 @@
         "copy": "複製",
         "copied": "已複製。",
         "copyFailed": "無法自動複製——請手動選取。",
-        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、read_note_attachment（筆記附件或筆記參考的空間資料庫檔案抽取出來的文字，站台開了附件內文抽取時）、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且你能開啟的空間資料庫檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
+        "scopes": "讀取：可用 list_notes、search_notes、read_note_outline、read_note_section、read_note_image、read_note_attachment（筆記附件或空間資料庫檔案抽取出來的文字，站台開了附件內文抽取時）、list_trash、list_folders、read_comments、list_notifications、list_note_references（筆記的參考資料）、list_space_items（筆記所屬空間的空間資料庫裡的檔案或連結，限空間資料庫成員）、create_transfer_token（下載，或下載筆記參考、且你能開啟的空間資料庫檔案 space_file_download）、open_notes_as_files（把一篇或多篇筆記下載成檔案）。編輯：另開 edit_note、create_note、copy_note（複製到個人）、create_folder、rename_folder、move_folder、move_note_to_folder、post_comment、add_note_reference、add_link_reference、remove_note_reference（加入或移除筆記的參考資料）與 create_transfer_token 的上傳（upload，或上傳到筆記所屬空間的空間資料庫的 space_file_upload），並可把 open_notes_as_files 下載的檔案送回。移到群組：才能用 move_note_to_group 與複製到群組（移入群組不可逆，所以獨立成一個權限）。移到垃圾桶：才能用 delete_note、restore_note 與 delete_folder（移到垃圾桶與還原；delete_folder 可能把資料夾裡的筆記移到垃圾桶；這裡沒有工具會永久刪除筆記，但留在垃圾桶的筆記之後仍可能被永久刪除——依站台的垃圾桶設定，或有人在網頁上刪除）。"
       },
       "tokens": {
         "name": "名稱",

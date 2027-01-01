@@ -39,6 +39,7 @@ import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { findDrawerButton, findTourTarget } from "@/lib/tour-find";
 import { AppShellLayout } from "@/components/AppShellLayout";
 import { stubLayoutTier } from "@/test/layout-tier";
+import { foundNote, group, groupsBody, jsonResponse, place } from "@/test/search-fixtures";
 
 // BlockNote needs a whole set of DOM/Range APIs jsdom lacks, and mounting it in a unit test would only test the environment; this file
 // verifies only that the page hands the right props to the editor, and leaves the editor itself to manual verification.
@@ -2835,9 +2836,8 @@ describe("NotePage x same-note snippet from sidebar content search", () => {
     // The anchor API is registered by the page to the outer sidebar shell; if not registered, the sidebar treats it as another note and navigates to the href (which would drop the current URL's query).
     const { fn } = withEditsAndList(
       ((input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input).startsWith("/api/search?")) {
-          const hit = { note: NOTE, matchedOn: "body", matches: [{ sectionId: "h1", heading: "Gamma", snippet: "the needle is here" }] };
-          return Promise.resolve(fakeResponse({ ok: true, status: 200, json: () => Promise.resolve({ hits: [hit], nextCursor: null }) }));
+        if (String(input).startsWith("/api/search/groups?")) {
+          return Promise.resolve(jsonResponse(groupsBody([group("note", [foundNote(NOTE, [place("the needle is here", { sectionId: "h1", heading: "Gamma" })])])])));
         }
         return mockFetch()(input, init);
       }) as ReturnType<typeof mockFetch>,

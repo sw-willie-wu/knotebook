@@ -1,4 +1,5 @@
 import type { AiActionKind } from "./ai.js";
+import type { SearchGroupKind } from "./note-search.js";
 
 export const AI_SSE_EVENTS = { delta: "delta", done: "done", error: "error" } as const;
 export interface AiSseErrorPayload {
@@ -86,7 +87,9 @@ export type ChatFailedReason = "not_found" | "too_many_requests" | "invalid_argu
 export type ChatToolDisplay =
   | { kind: "conversation_references"; notes: number; files: number; links: number; inaccessible: number; more: boolean }
   | { kind: "no_references" }
-  | { kind: "search"; query: string; count: number }
+  /** `count` is notes. A kind without a number wasn't searched; one in `incomplete` wasn't fully searched, so its number is a minimum. */
+  | { kind: "search"; query: string; count?: number; attachments?: number; library?: number; incomplete?: SearchGroupKind[] }
+  | { kind: "search_file"; fileName: string; query: string; count: number; noteId: string | null; source: "attachment" | "library" }
   | { kind: "list"; count: number }
   | { kind: "outline" | "section"; noteId: string; title: string }
   | { kind: "sections"; noteId: string; title: string; count: number }
@@ -205,8 +208,8 @@ export interface ChatToolEvent { step: number; display: ChatToolDisplay }
 export type ChatActivityState = "waiting" | "thinking" | "reading" | "drafting" | "preparing" | "condensing";
 /** `title` comes only with `preparing`, once the note is accepted and is about to be created. */
 export interface ChatActivityEvent { state: ChatActivityState; title?: string }
-/** `messageId` is null only with `save_failed`, when no answer was stored. */
-export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode; note?: ChatNoteDto; edits?: ChatNoteEditsDto[]; usage?: ChatUsageDto }
+/** `messageId` is null only with `save_failed`, when no answer was stored. `searchCut`: see ChatMessageDto. */
+export interface ChatEndEvent { messageId: string | null; status: ChatMessageStatus; code?: ChatEndCode; note?: ChatNoteDto; edits?: ChatNoteEditsDto[]; usage?: ChatUsageDto; searchCut?: SearchGroupKind[] }
 /** The end of condensing by hand. `ok` is true once anything was condensed, even if some is left. */
 export type ChatCondenseEndEvent = { ok: true; usage: ChatUsageDto; summary: ChatSummaryDto } | { ok: false };
 export interface ChatStatusDto { enabled: boolean; available: boolean; reason?: "no_model" | "anthropic_only" | "not_checked" | "reading_unavailable"; questionMaxChars: number; answeringMax: number; referencesOnlyByDefault?: true; writing?: ChatWritingDto;
@@ -219,8 +222,8 @@ export interface ChatConversationSummaryDto { id: string; title: string | null; 
 export interface ChatRecordStepDto { step: number; text: string; tools: ChatToolDisplay[] }
 /** `cut`: the record was too long to keep whole and ends early; `reads` is how many reads are missing. */
 export interface ChatRecordDto { steps: ChatRecordStepDto[]; cut?: { reads: number } }
-/** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. */
-export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true; record?: ChatRecordDto; note?: ChatNoteDto; edits?: ChatNoteEditsDto[]; readCut?: ChatReadCut }
+/** `sources` holds only the notes the reader can open now, in the stored order; the rest are only counted in `unavailableSources`. `searchCut`: the kinds that a search for this answer didn't get through, and that the same search didn't finish later either; left out when there are none. */
+export interface ChatMessageDto { id: string; role: "user" | "assistant"; text: string; status: ChatMessageStatus; code?: ChatEndCode; createdAt: string; sources: Array<{ noteId: string; title: string }>; unavailableSources: number; withoutReferences?: true; record?: ChatRecordDto; note?: ChatNoteDto; edits?: ChatNoteEditsDto[]; readCut?: ChatReadCut; searchCut?: SearchGroupKind[] }
 /** `omitted`: messages that weren't sent to the model because they couldn't be condensed, `throughMessageId` being the newest of them. */
 export interface ChatConversationDto { id: string; title: string | null; referencesOnly: boolean; writeMode?: ChatWriteMode; messages: ChatMessageDto[]; usage?: ChatUsageDto; summary?: ChatSummaryDto; omitted?: { throughMessageId: string; count: number } }
 export interface ChatConversationUpdateDto { id: string; title: string | null; referencesOnly: boolean; writeMode?: ChatWriteMode }

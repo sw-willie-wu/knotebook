@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import type { SearchGroupKind } from "@knotebook/shared";
 import type { SearchTagToken } from "@/components/sidebar/search-tags";
 
 /**
@@ -14,6 +15,9 @@ interface SidebarQueryValue {
   setQuery: (q: string) => void;
   tagTokens: SearchTagToken[];
   setTagTokens: (tokens: SearchTagToken[]) => void;
+  /** Kinds of result turned off; all are on again once the text is empty. */
+  hiddenKinds: readonly SearchGroupKind[];
+  setHiddenKinds: (kinds: readonly SearchGroupKind[]) => void;
   /** Text and tag tokens together. */
   clearSearch: () => void;
   claim: (userId: string) => void;
@@ -23,17 +27,23 @@ interface SidebarQueryValue {
 export const SidebarQueryContext = createContext<SidebarQueryValue | null>(null);
 
 const NO_TOKENS: SearchTagToken[] = [];
+const NONE_HIDDEN: readonly SearchGroupKind[] = [];
 
 function useSearchState(): Omit<SidebarQueryValue, "claim" | "release"> {
-  const [query, setQuery] = useState("");
+  const [query, setText] = useState("");
+  const [hiddenKinds, setHiddenKinds] = useState(NONE_HIDDEN);
   const [tagTokens, setTagTokens] = useState<SearchTagToken[]>(NO_TOKENS);
+  const setQuery = useCallback((q: string) => {
+    setText(q);
+    if (q.trim() === "") setHiddenKinds(NONE_HIDDEN);
+  }, []);
   const clearSearch = useCallback(() => {
     setQuery("");
     setTagTokens(NO_TOKENS);
-  }, []);
+  }, [setQuery]);
   return useMemo(
-    () => ({ query, setQuery, tagTokens, setTagTokens, clearSearch }),
-    [query, tagTokens, clearSearch],
+    () => ({ query, setQuery, tagTokens, setTagTokens, hiddenKinds, setHiddenKinds, clearSearch }),
+    [query, setQuery, tagTokens, hiddenKinds, clearSearch],
   );
 }
 

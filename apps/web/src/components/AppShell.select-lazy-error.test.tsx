@@ -12,6 +12,7 @@ import { groupNote, personalNote } from "@/test/select-fixtures";
 import { AppErrorBoundary } from "./ErrorBoundary";
 import { AppShell } from "./AppShell";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 // SelectLazy chunk (normal-tab selection mode) fails to load (#181; same structure as AppShell.trash-lazy-error.test.tsx): only the selection parts error, the rest of the sidebar and page stay, nothing bubbles to AppErrorBoundary.
 // The message mimics Chromium's bare dynamic-import failure; vitest wraps the factory's reject as "error when mocking a module" with the original in `cause` (`isChunkLoadError` checks one level of cause).
@@ -62,7 +63,7 @@ function stubFetch() {
       if (url === "/api/folders") return Promise.resolve(new Response(JSON.stringify(FOLDER_LIST_EMPTY), { status: 200, headers: { "Content-Type": "application/json" } }));
       if (url === "/api/notes" && method === "GET") return Promise.resolve(fakeResponse(NOTES));
       // #93: with search text of 2+ characters the sidebar content area calls /api/search (returns empty).
-      if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+      if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }),
   );

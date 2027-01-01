@@ -17,6 +17,7 @@ import { personalNote } from "@/test/select-fixtures";
 import { __resetCollapseForTests } from "@/components/sidebar/collapse";
 import { clickOutside } from "@/test/outside-click";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 
 // `sidebar.tab` leaks into later cases in this file, so it is cleared at file top level.
@@ -79,7 +80,7 @@ function stubFetchWithNotes(notes: NoteDto[], trash: TrashItemDto[] = []) {
       if (url === "/api/notes" && method === "GET") return Promise.resolve(fakeResponse(notes));
       if (url === "/api/trash" && method === "GET") return Promise.resolve(fakeResponse(trashList(trash)));
       // #93: with search text of 2+ characters the sidebar content area calls /api/search (returns empty).
-      if (url.startsWith("/api/search?")) return Promise.resolve(new Response(JSON.stringify({ hits: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }));
+      if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }),
   );

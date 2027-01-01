@@ -308,37 +308,33 @@ describe("#108 search_notes", () => {
     expect(seenTools.filter(n => n === "search_notes").length).toBe(3);
   });
 
-  it("response has no nextCursor/cursor, only truncated", async () => {
+  it("response has no cursor; totals tell how many more there are", async () => {
     const ctx = await buildCollabTestApp();
     const { ownerId, token } = await scenario(ctx);
     for (let i = 0; i < 3; i += 1) await ctx.createNote(ownerId, `dup ${i}`);
     const full = payloadOf(await callTool(ctx.app, token, "search_notes", { query: "dup" }));
-    expect(Object.keys(full).sort()).toEqual(["notes", "truncated"]);
-    expect(full.notes.map(n => [n.matchedOn, n.matches])).toEqual([["title", []], ["title", []], ["title", []]]);
-    expect(full.truncated).toBe(false);
-    expect(full.notes).toHaveLength(3);
+    expect(Object.keys(full).sort()).toEqual(["files", "notes", "totals"]);
+    expect(full.notes.map(n => [n.places, n.matches])).toEqual([[0, []], [0, []], [0, []]]);
+    expect(full).toMatchObject({ files: [], totals: { note: 3 } });
 
     const capped = payloadOf(await callTool(ctx.app, token, "search_notes", { query: "dup", limit: 2 }));
     expect(capped.notes).toHaveLength(2);
-    expect(capped.truncated).toBe(true);
-    expect(Object.keys(capped)).not.toContain("nextCursor");
+    expect(capped).toMatchObject({ totals: { note: 3 } });
     expect(JSON.stringify(capped)).not.toMatch(/"(next)?[cC]ursor"/);
   });
 
-  it("ranking: exact -> prefix -> substring, within a group updatedAt desc, id desc", async () => {
+  it("ranking: the latest first among notes that match equally, however their titles match", async () => {
     const ctx = await buildCollabTestApp();
     const { ownerId, token } = await scenario(ctx);
     const exact = await ctx.createNote(ownerId, "report");
     const prefix = await ctx.createNote(ownerId, "report of Q3");
-    const substrOld = await ctx.createNote(ownerId, "the report draft");
-    const substrNew = await ctx.createNote(ownerId, "annual report 2026");
+    const substr = await ctx.createNote(ownerId, "annual report 2026");
     await setUpdatedAt(ctx.db, exact.id, "2026-01-01T00:00:00.000Z");
-    await setUpdatedAt(ctx.db, prefix.id, "2026-01-01T00:00:00.000Z");
-    await setUpdatedAt(ctx.db, substrOld.id, "2026-01-01T00:00:00.000Z");
-    await setUpdatedAt(ctx.db, substrNew.id, "2026-06-01T00:00:00.000Z");
+    await setUpdatedAt(ctx.db, prefix.id, "2026-03-01T00:00:00.000Z");
+    await setUpdatedAt(ctx.db, substr.id, "2026-06-01T00:00:00.000Z");
 
     const out = payloadOf(await callTool(ctx.app, token, "search_notes", { query: "report" }));
-    expect(out.notes.map(n => n.id)).toEqual([exact.id, prefix.id, substrNew.id, substrOld.id]);
+    expect(out.notes.map(n => n.id)).toEqual([substr.id, prefix.id, exact.id]);
   });
 
   it("case-insensitive; body matches rank after title matches (#93)", async () => {
@@ -352,9 +348,8 @@ describe("#108 search_notes", () => {
     client.disconnect();
     await waitIndexed(ctx.db, bodyOnly.id, b => b.includes("quarterly plan lives in the body"));
 
-    const out = payloadOf(await callTool(ctx.app, token, "search_notes", { query: "quarterly plan" }));
-    expect(out.notes.map(n => n.id)).toEqual([titled.id, bodyOnly.id]);
-    expect(out.notes.map(n => n.matchedOn)).toEqual(["title", "body"]);
+    const out = payloadOf(await callTool(ctx.app, token, "search_notes", { query: '"quarterly plan"' }));
+    expect(out.notes.map(n => [n.id, n.places])).toEqual([[titled.id, 0], [bodyOnly.id, 1]]);
     expect((out.notes[1]!.matches as Array<{ snippet: string }>)[0]!.snippet.toLowerCase()).toContain("quarterly plan");
   });
 
@@ -403,7 +398,7 @@ describe("#108 shared wiring of the two tools", () => {
       "While you page, a note shared with you, a note moved into one of your groups, or the notes of a group you join appear at their own unchanged positions, which may already be above your cursor."
     );
     expect(byName("search_notes")).toContain(
-      "Notes whose title matches come first — exact titles, then titles that start with your text, then the rest — then notes that match only in the body; with several keywords, notes containing more of them come first."
+      "Best match first: more of the words, then a match in the title or file name, then more matching places, then the most recent."
     );
     expect(byName("search_notes")).not.toContain("Searches note titles only");
   });

@@ -20,8 +20,8 @@ const MGMT_PACK = { 'management-strings-Mgt000.js': `const m={${MANAGEMENT_I18N_
 // Fake chunk for the comments panel, carrying its string pack's marker (CommentsLazy-<hash>.js in a real build).
 const COMMENTS_PACK = { 'CommentsLazy-Ccc000.js': `const c={${COMMENTS_I18N_MARKER}:"x"}` };
 
-// Fake chunk for the body search area, carrying its string pack's marker (BodySearchLazy-<hash>.js in a real build).
-const BODY_SEARCH_PACK = { 'BodySearchLazy-Bbb000.js': `const b={${SEARCH_RESULTS_I18N_MARKER}:"x"}` };
+// Fake chunk for the body search area, carrying its string pack's marker (SearchGroupsLazy-<hash>.js in a real build).
+const BODY_SEARCH_PACK = { 'SearchGroupsLazy-Bbb000.js': `const b={${SEARCH_RESULTS_I18N_MARKER}:"x"}` };
 
 // Fake chunk for the references panel, carrying its string pack's marker (ReferencesLazy-<hash>.js in a real build).
 const REFERENCES_PACK = { 'ReferencesLazy-Rrr000.js': `const r={${REFERENCES_I18N_MARKER}:"x"}` };
@@ -116,7 +116,7 @@ test('entry within the cap and a NotePage chunk present -> passes and reports a 
     assert.deepEqual(result.folderChunks, ['FolderLazy-Fff000.js']);
     assert.deepEqual(result.shortcutsChunks, ['ShortcutsLazy-Kkk000.js']);
     assert.deepEqual(result.tourChunks, ['TourLazy-Tou000.js']);
-    assert.deepEqual(result.bodySearchChunks, ['BodySearchLazy-Bbb000.js']);
+    assert.deepEqual(result.searchGroupsChunks, ['SearchGroupsLazy-Bbb000.js']);
     assert.deepEqual(result.avatarEncodeChunks, ['encode-Eee000.js']);
   } finally {
     cleanup();
@@ -496,13 +496,13 @@ test('key names only inside FolderLazy -> passes, returns folderChunks', () => {
   }
 });
 
-// #93: the body area of the sidebar search must be its own lazy chunk (BodySearchLazy is the only entry)
-test('BodySearchLazy chunk missing (statically imported, the whole group merged back into the entry) -> throws', () => {
+// #93: the body area of the sidebar search must be its own lazy chunk (SearchGroupsLazy is the only entry)
+test('SearchGroupsLazy chunk missing (statically imported, the whole group merged back into the entry) -> throws', () => {
   const files = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
-  delete files['BodySearchLazy-Bbb000.js'];
+  delete files['SearchGroupsLazy-Bbb000.js'];
   const { assets, cleanup } = fakeAssets(files);
   try {
-    assert.throws(() => checkBundleSize(assets), /BodySearchLazy[\s\S]*#93/);
+    assert.throws(() => checkBundleSize(assets), /SearchGroupsLazy[\s\S]*#93/);
   } finally {
     cleanup();
   }
@@ -519,12 +519,12 @@ test('entry contains the body area\'s marker (body-match) -> throws', () => {
   }
 });
 
-test('marker only inside BodySearchLazy -> passes, returns bodySearchChunks', () => {
+test('marker only inside SearchGroupsLazy -> passes, returns searchGroupsChunks', () => {
   const { assets, cleanup } = fakeAssets({
-    ...MARKER_BASE, 'BodySearchLazy-Bbb000.js': `e("section",{"data-testid":"${BODY_SEARCH_MARKER}"});const b={${SEARCH_RESULTS_I18N_MARKER}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
+    ...MARKER_BASE, 'SearchGroupsLazy-Bbb000.js': `e("section",{"data-testid":"${BODY_SEARCH_MARKER}"});const b={${SEARCH_RESULTS_I18N_MARKER}:"x"}`, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x',
   });
   try {
-    assert.deepEqual(checkBundleSize(assets).bodySearchChunks, ['BodySearchLazy-Bbb000.js']);
+    assert.deepEqual(checkBundleSize(assets).searchGroupsChunks, ['SearchGroupsLazy-Bbb000.js']);
   } finally {
     cleanup();
   }
@@ -539,17 +539,17 @@ test('search results string pack key in entry -> throws', () => {
   }
 });
 
-test('search results string pack not in BodySearchLazy or anything it imports -> throws; only in a chunk it imports -> passes', () => {
+test('search results string pack not in SearchGroupsLazy or anything it imports -> throws; only in a chunk it imports -> passes', () => {
   const shared = { ...MARKER_BASE, 'NotePage-Def456.js': 'x', 'VersionsLazy-Vvv000.js': 'x' };
-  let fixture = fakeAssets({ ...shared, 'BodySearchLazy-Bbb000.js': 'x' });
+  let fixture = fakeAssets({ ...shared, 'SearchGroupsLazy-Bbb000.js': 'x' });
   try {
-    assert.throws(() => checkBundleSize(fixture.assets), /BodySearchLazy-Bbb000\.js[\s\S]*attachmentSheetNumber/);
+    assert.throws(() => checkBundleSize(fixture.assets), /SearchGroupsLazy-Bbb000\.js[\s\S]*taggedLibraryOnly/);
   } finally {
     fixture.cleanup();
   }
-  fixture = fakeAssets({ ...shared, 'BodySearchLazy-Bbb000.js': 'import{a}from"./search-results-strings-Sss111.js";', 'search-results-strings-Sss111.js': `const c={${SEARCH_RESULTS_I18N_MARKER}:"x"}` });
+  fixture = fakeAssets({ ...shared, 'SearchGroupsLazy-Bbb000.js': 'import{a}from"./search-results-strings-Sss111.js";', 'search-results-strings-Sss111.js': `const c={${SEARCH_RESULTS_I18N_MARKER}:"x"}` });
   try {
-    assert.deepEqual(checkBundleSize(fixture.assets).bodySearchChunks, ['BodySearchLazy-Bbb000.js']);
+    assert.deepEqual(checkBundleSize(fixture.assets).searchGroupsChunks, ['SearchGroupsLazy-Bbb000.js']);
   } finally {
     fixture.cleanup();
   }
@@ -561,10 +561,10 @@ test('SEARCH_RESULTS_I18N_MARKER is a searchResults.* key in search-results.en.j
   assert.equal(read('en.json').searchResults, undefined);
 });
 
-test('BODY_SEARCH_MARKER appears only in BodySearchResults.tsx (SearchResults / gate / fallback in the entry must not use this word)', () => {
+test('BODY_SEARCH_MARKER appears only in FoundDoc.tsx (SearchResults / gate / fallback in the entry must not use this word)', () => {
   const src = fileURLToPath(new URL('../apps/web/src/components/sidebar/', import.meta.url));
-  assert.ok(readFileSync(join(src, 'BodySearchResults.tsx'), 'utf8').includes(`"${BODY_SEARCH_MARKER}"`));
-  for (const name of ['SearchResults.tsx', 'body-search-gate.ts', 'SidebarLazyBoundary.tsx', 'BodySearchLazy.tsx']) {
+  assert.ok(readFileSync(join(src, 'search-groups/FoundDoc.tsx'), 'utf8').includes(`"${BODY_SEARCH_MARKER}"`));
+  for (const name of ['SearchResults.tsx', 'body-search-gate.ts', 'SidebarLazyBoundary.tsx', 'search-groups/SearchGroupsLazy.tsx']) {
     assert.ok(!readFileSync(join(src, name), 'utf8').includes(BODY_SEARCH_MARKER), `${name} 不得含 ${BODY_SEARCH_MARKER}`);
   }
 });

@@ -385,6 +385,16 @@ describe("ConversationView: how a question ends", () => {
     expect(v.fetchOne).not.toHaveBeenCalled();
   });
 
+  it("what wasn't fully searched is said as soon as the answer ends, also when it can't be saved", async () => {
+    const v = setup();
+    await ask("What changed?");
+    await v.emit(conversationEvent(), delta(1, "Nothing did."));
+    expect(screen.queryByText(/^Not fully searched/)).toBeNull();
+    const end = endEvent("error", "save_failed", null);
+    await v.emit({ ...end, data: { ...end.data, searchCut: ["attachment"] } } as ChatStreamEvent);
+    expect(screen.getByText("Not fully searched: attachments. The answer may be incomplete.")).toBeInTheDocument();
+  });
+
   it("a cut-off answer with no text gets the sentence for an empty answer", async () => {
     const v = setup();
     await ask("What changed?");
@@ -1633,5 +1643,11 @@ describe("ConversationView: condensed conversations", () => {
     server = conversation([message(UMID, "user", "First?"), { ...message(AMID, "assistant", "First answer."), readCut: "calls" }]);
     setup();
     expect(await screen.findByText("May not have read everything")).toBeInTheDocument();
+  });
+
+  it("passes on what wasn't fully searched for a stored answer", async () => {
+    server = conversation([message(UMID, "user", "First?"), { ...message(AMID, "assistant", "First answer."), searchCut: ["library"] }]);
+    setup();
+    expect(await screen.findByText("Not fully searched: references. The answer may be incomplete.")).toBeInTheDocument();
   });
 });

@@ -14,6 +14,7 @@ import { ReferencesProvider } from "@/lib/references-context";
 import { stubLayoutTier } from "@/test/layout-tier";
 import { ChatReferencesPanelSlot, ChatReferencesSheet, useChatReferencesController } from "./ChatReferences";
 import { useChatReferencesDismiss } from "./use-chat-references-dismiss";
+import { foundNote, group, groupsBody, searchNote } from "@/test/search-fixtures";
 
 const uploadLibraryFile = vi.hoisted(() => vi.fn());
 vi.mock("@/api/space-items", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/api/space-items")>()), uploadLibraryFile }));
@@ -36,6 +37,7 @@ let addAnswer: { status: number; body: unknown } | null;
 let linkAnswer: { status: number; body: unknown };
 let maxUploadBytes: number | undefined;
 let calls: { url: string; method: string; body: unknown }[];
+let searchTimedOut = false;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -72,8 +74,9 @@ function stubServer() {
       }
       if (url === "/api/auth/config") return Promise.resolve(json({ maxUploadBytes, maxMediaUploadBytes: maxUploadBytes }));
       if (url === "/api/storage") return Promise.resolve(json({ usedBytes: 0, quotaBytes: null }));
-      if (url.startsWith("/api/search?")) {
-        return Promise.resolve(json({ hits: [{ note: { id: "n-beta", title: "Beta", slug: "beta", ownerHandle: "alice", groupId: null }, matchedOn: "title", matches: [] }], nextCursor: null }));
+      if (url.startsWith("/api/search/groups?")) {
+        if (searchTimedOut) return Promise.resolve(json(groupsBody([group("note", [], { timedOut: true })])));
+        return Promise.resolve(json(groupsBody([group("note", [foundNote(searchNote("n-beta", "Beta", { slug: "beta" }))])])));
       }
       return Promise.resolve(json({ error: { code: "not_found", message: "Not found" } }, 404));
     }),
@@ -142,6 +145,7 @@ beforeEach(async () => {
   __resetCollapseStateForTests();
   refs = [alphaRef];
   addAnswer = null;
+  searchTimedOut = false;
   linkAnswer = { status: 201, body: { item: libraryLink, created: true } };
   maxUploadBytes = undefined;
   calls = [];
@@ -245,6 +249,29 @@ describe("the conversation's references panel", () => {
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: /Beta/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Add (1)" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(i18n.t("errors.chat_reference_limit"));
+  });
+
+  it("the picker says why text can't be searched, not that nothing matches", async () => {
+    renderPage();
+    await openPanel();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("chat.references.pickNotes") }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "-be" } });
+    expect(await within(dialog).findByText("This only says what to leave out. Add a word to look for.")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "a b c d e f g h i" } });
+    expect(await within(dialog).findByText("Too many words: up to 8.")).toBeInTheDocument();
+    expect(within(dialog).queryByText("No matches")).toBeNull();
+  });
+
+  it("a search that wasn't finished is not sent again by itself", async () => {
+    searchTimedOut = true;
+    renderPage();
+    await openPanel();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("chat.references.pickNotes") }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "be" } });
+    expect(await within(dialog).findByText("Could not load the list.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.url.startsWith("/api/search/groups?"))).toHaveLength(1);
   });
 
   it("the resize handle hands the new width to the caller", async () => {

@@ -16,6 +16,7 @@ import { trashList } from "@/test/trash-fixtures";
 import type { ReactNode } from "react";
 import { AppShell } from "./AppShell";
 import { BackToListButton } from "./BackToListButton";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 
 const NOTE_PATH = "/n/tester/alpha-note";
@@ -67,7 +68,7 @@ function stubFetch() {
       if (url === "/api/notes" && method === "GET") return Promise.resolve(fakeResponse([NOTE]));
       if (url === "/api/trash") return Promise.resolve(fakeResponse(trashList([], { retentionDays: 7 })));
       if (url === "/api/favorites") return Promise.resolve(fakeResponse([]));
-      if (url.startsWith("/api/search?")) return Promise.resolve(fakeResponse({ hits: [], nextCursor: null }));
+      if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(groupsBody()));
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }),
   );

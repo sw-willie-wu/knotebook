@@ -23,8 +23,8 @@ class QuietBoundary extends Component<{ children: ReactNode }, { failed: boolean
 type Size = "desktop" | "phone";
 
 const SIZE_CLASSES: Record<Size, { pad: string; input: string; field: string; text: string; icon: string }> = {
-  desktop: { pad: "pl-7 pr-11 pointer-coarse:pr-10", input: "h-8", field: "min-h-8 py-[3px]", text: "text-[13px]", icon: "left-2 h-3.5 w-3.5" },
-  phone: { pad: "pl-9", input: "h-11", field: "min-h-11 py-1", text: "text-base", icon: "left-3 h-4 w-4" },
+  desktop: { pad: "pl-7 pr-14 pointer-coarse:pr-[5.25rem]", input: "h-8", field: "min-h-8 py-[3px]", text: "text-[13px]", icon: "left-2 h-3.5 w-3.5" },
+  phone: { pad: "pl-9 pr-[5.25rem]", input: "h-11", field: "min-h-11 py-1", text: "text-base", icon: "left-3 h-4 w-4" },
 };
 
 export interface TagSearchInputProps {
@@ -37,7 +37,7 @@ export interface TagSearchInputProps {
   /** Called for an Escape the completion list didn't use. */
   onEscape: (event: KeyboardEvent<HTMLInputElement>) => void;
   inputProps?: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onKeyDown" | "className">;
-  /** Absolutely positioned content on the right (clear button, shortcut badge). */
+  /** Absolutely positioned content on the right (search syntax and clear buttons, shortcut badge). */
   trailing?: ReactNode;
 }
 
@@ -66,6 +66,7 @@ export function TagSearchInput({ query, onQueryChange, searchRef, size, classNam
   return (
     <div
       ref={setReference}
+      data-search-field=""
       className={cn(
         "relative",
         className,

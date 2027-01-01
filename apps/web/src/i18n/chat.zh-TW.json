@@ -120,13 +120,27 @@
       "partSeparator": "；",
       "more": "後面還有。",
       "search_other": "搜尋「{{query}}」— {{count}} 篇",
+      "searchKinds": "搜尋「{{query}}」— {{parts}}",
+      "found": {
+        "note_other": "筆記 {{count}} 篇",
+        "noteAtLeast_other": "筆記至少 {{count}} 篇（沒搜完）",
+        "noteCut": "筆記沒搜完",
+        "attachment_other": "筆記附件 {{count}} 個",
+        "attachmentAtLeast_other": "筆記附件至少 {{count}} 個（沒搜完）",
+        "attachmentCut": "筆記附件沒搜完",
+        "library_other": "參考資料 {{count}} 個",
+        "libraryAtLeast_other": "參考資料至少 {{count}} 個（沒搜完）",
+        "libraryCut": "參考資料沒搜完"
+      },
+      "foundSeparator": "、",
+      "searchFile_other": "在檔案「{{fileName}}」裡搜尋「{{query}}」— {{count}} 處",
       "list_other": "列出筆記 — {{count}} 篇",
       "outline": "讀取〈{{title}}〉的大綱",
       "section": "讀取〈{{title}}〉的一段",
       "sections_other": "讀取〈{{title}}〉的 {{count}} 段",
       "attachment": "讀取〈{{title}}〉的附件「{{fileName}}」",
       "referenceFile": "讀取〈{{title}}〉參考的檔案「{{fileName}}」",
-      "conversationFile": "讀取這條對話參考資料裡的檔案「{{fileName}}」",
+      "conversationFile": "讀取檔案「{{fileName}}」",
       "attachmentUnreadable": {
         "pending": "附件「{{fileName}}」的內文無法讀取（尚未抽取）",
         "unsupported": "附件「{{fileName}}」的內文無法讀取（不支援）",
@@ -341,6 +355,12 @@
       "sourceSeparator": "、",
       "skipped_other": "最早的 {{count}} 則太長，沒有整理進去。",
       "omitted_other": "較早的 {{count}} 則沒有帶給 AI"
+    },
+    "searchCut": {
+      "line": "{{kinds}}沒有全部搜完，答案可能不完整。",
+      "note": "筆記",
+      "attachment": "筆記附件",
+      "library": "參考資料"
     },
     "readCut": {
       "label": "可能沒讀完",

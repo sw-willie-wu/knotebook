@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { FIELD_ICON_HIT, HEADER_ICON_HIT, ROW_ICON_HIT, ROW_ICON_HIT_BORDERED, ROW_ICON_ROW } from "./hit-area";
+import { FIELD_ICON_HIT, FIELD_ICON_ROW, HEADER_ICON_HIT, ROW_ICON_HIT, ROW_ICON_HIT_BORDERED, ROW_ICON_ROW } from "./hit-area";
 
 /**
  * Source-level guard for touch hit areas. jsdom applies no CSS, so this only guards that the literals exist and are used by the right components;
@@ -30,18 +30,19 @@ function tokens(value: string): Set<string> {
 }
 
 describe("hit area of icon buttons inside input fields", () => {
-  it("FIELD_ICON_HIT: no relative (the button is already absolute), extends to 44 only on coarse pointers", () => {
+  it("FIELD_ICON_HIT extends to 44 only on coarse pointers", () => {
     expect(tokens(FIELD_ICON_HIT)).toEqual(
-      new Set(["pointer-coarse:after:absolute", "pointer-coarse:after:-inset-2.5", "pointer-coarse:after:content-['']"]),
+      new Set(["relative", "pointer-coarse:after:absolute", "pointer-coarse:after:-inset-2.5", "pointer-coarse:after:content-['']"]),
     );
   });
 
-  it("the search box's clear button uses it; on touch the right padding shrinks to pr-10 (hit area's left edge at 38px, text ending at 41px) and the Ctrl K hint is hidden", () => {
-    expect(count("components/AppShell.tsx", "FIELD_ICON_HIT")).toBe(2);
-    const shell = code("components/AppShell.tsx");
+  it("the search box's two buttons use it, far enough apart; on touch the right padding clears both (hit areas end at 82px) and the Ctrl K hint is hidden", () => {
+    expect(count("components/AppShell.tsx", "FIELD_ICON_HIT")).toBe(3);
+    expect(count("components/AppShell.tsx", "FIELD_ICON_ROW")).toBe(2);
+    expect(FIELD_ICON_ROW).toContain("pointer-coarse:gap-5");
     // The padding lives with the input, which is `TagSearchInput` now.
-    expect(code("components/sidebar/TagSearchInput.tsx")).toContain("pr-11 pointer-coarse:pr-10");
-    expect(shell).toMatch(/<kbd[\s\S]*?pointer-coarse:hidden[\s\S]*?<\/kbd>/);
+    expect(code("components/sidebar/TagSearchInput.tsx")).toContain("pr-14 pointer-coarse:pr-[5.25rem]");
+    expect(code("components/AppShell.tsx")).toMatch(/<kbd[\s\S]*?pointer-coarse:hidden[\s\S]*?<\/kbd>/);
   });
 });
 

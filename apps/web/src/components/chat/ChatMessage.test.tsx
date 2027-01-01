@@ -434,6 +434,40 @@ describe("ChatQuestion", () => {
   });
 });
 
+describe("ChatAnswer: not everything was searched", () => {
+  const SOURCE = { noteId: NOTE, title: "Plan" };
+  const line = () => screen.queryByText(/^Not fully searched: /);
+
+  it("names only the kinds that weren't, below the answer", () => {
+    answer({ searchCut: ["attachment", "library"] });
+    expect(line()).toHaveTextContent(/^Not fully searched: attachments, references\. The answer may be incomplete\.$/);
+    expect(screen.getByText("An answer.").compareDocumentPosition(line()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line()!.closest("[class*=opacity-0]")).toBeNull();
+  });
+
+  it("under what was read, above the line about what wasn't", () => {
+    answer({ searchCut: ["note"], readCut: "room", sources: [SOURCE] });
+    expect(screen.getByRole("link", { name: "Plan" }).closest("ul")!.parentElement).toContainElement(line());
+    expect(line()!.compareDocumentPosition(screen.getByText("May not have read everything")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("on a stopped answer, and on a note or changes without a text", () => {
+    const { unmount } = answer({ searchCut: ["note"], text: "Part", status: "stopped", code: "aborted" });
+    expect(line()).toBeInTheDocument();
+    unmount();
+    answer({ searchCut: ["note"], text: "", card: <div>card</div> });
+    expect(line()).toBeInTheDocument();
+  });
+
+  it("not while the answer is still coming, without an answer, or when everything was searched", () => {
+    answer({ searchCut: ["note"], streaming: true });
+    answer({ searchCut: ["note"], text: " ", status: "error", code: "upstream_error" });
+    answer({ searchCut: [] });
+    answer();
+    expect(line()).toBeNull();
+  });
+});
+
 describe("ChatAnswer: it may not have read everything", () => {
   const SOURCE = { noteId: NOTE, title: "Plan" };
 

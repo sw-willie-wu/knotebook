@@ -11,6 +11,7 @@ import { dismissAllToasts } from "@/components/ui/toast";
 import { OWNER_PERMS } from "@/test/fixtures";
 import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { AppShell, SidebarDrawerButton } from "../AppShell";
+import { groupsBody, jsonResponse } from "@/test/search-fixtures";
 
 // The controller chunk only resolves when the test opens the gate, which stands in for a slow network.
 const gate = vi.hoisted(() => {
@@ -53,9 +54,9 @@ function stubFetch() {
       if (url === "/api/groups" || url === "/api/favorites") return Promise.resolve(json([]));
       if (url === "/api/folders") return Promise.resolve(json(FOLDER_LIST_EMPTY));
       if (url === "/api/notes") return Promise.resolve(json(NOTES));
-      if (url.startsWith("/api/search?")) {
+      if (url.startsWith("/api/search/groups?")) {
         searchUrls.push(url);
-        return Promise.resolve(json({ hits: [], nextCursor: null }));
+        return Promise.resolve(jsonResponse(groupsBody()));
       }
       throw new Error(`unexpected fetch: ${url}`);
     }),

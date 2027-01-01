@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
+import { FixedWindowLimiter } from "../src/http/rate-limit.js";
 import type { ChatConversationDto, ChatMessageDto, ChatNoteDto, ChatRecordStepDto, ChatToolDisplay } from "@knotebook/shared";
+import { CLOSING_MESSAGE } from "../src/ai/chat/strings.js";
 import type { StoredReadRecord, StoredRow } from "../src/ai/chat/record.js";
 import { aiChatNotes, aiMessages, aiModels, groupMembers, noteReferences, noteShares, notes, spaceItems, uploads } from "../src/db/schema.js";
 import { chatApp, type ChatEvent } from "./ai-chat-helpers.js";
@@ -10,6 +12,7 @@ import { seedUpload } from "./copy-helpers.js";
 import { insertLibraryFile, PDF, seedExtraction } from "./extraction-helpers.js";
 import { seedGroup, seedNote, seedShare, seedUser, type SeededUser } from "./group-helpers.js";
 import { referenceItem, seedLibraryFileWithText } from "./reference-text-helpers.js";
+import { attachment } from "./search-groups-helpers.js";
 import { seedIndexedNote } from "./search-helpers.js";
 import { c, callReply, textReply, writeSse } from "./unit/chat-upstream-fake.js";
 
@@ -56,10 +59,13 @@ describe("an answer's record after a reload", () => {
     const cited = await insertLibraryFile(s.ctx.db, { ownerId: alice.id }, { fileName: "cited-secret.pdf" });
     await referenceItem(s.ctx.db, note.id, cited);
     const own = await seedLibraryFileWithText(s.ctx.db, { ownerId: alice.id }, [{ number: 1, text: "page" }], { fileName: "own-secret.pdf" });
+    const shownFile = await attachment(s.ctx.db, note.id, alice.id, { name: "shown-secret.pdf", pages: ["alpha"] });
     const conv = await s.create(alice);
     await s.call(alice, "POST", `/api/ai/chat/conversations/${conv}/references`, { targets: [{ kind: "item", itemId: own }] });
     const calls: Array<[string, unknown]> = [
       ["search_notes", { query: "harvest" }],
+      ["search_notes", { query: "page", file_id: own.toUpperCase() }],
+      ["search_notes", { query: "alpha", file_id: shownFile }],
       ["list_notes", {}],
       ["read_note_outline", { note_id: note.id.toUpperCase() }],
       ["read_note_section", { note_id: note.id, section_ids: ["_top"] }],
@@ -71,14 +77,14 @@ describe("an answer's record after a reload", () => {
     ];
     s.setModel((_b, res, step) => {
       const call = calls[step - 1];
-      writeSse(res, call ? [...(step === 3 ? [c({ content: "PREAMBLE, then more." })] : []), ...callReply(...call)] : textReply("The answer."));
+      writeSse(res, call ? [...(step === 5 ? [c({ content: "PREAMBLE, then more." })] : []), ...callReply(...call)] : textReply("The answer."));
     });
     const { events } = await s.ask(alice, conv, "look it all up");
     expect(events.at(-1)!.data).toMatchObject({ status: "complete" });
     const answer = await lastAnswer(s, alice, conv);
     const expected = shown(events, answer.text);
     expect(expected.flatMap(step => step.tools).map(d => d.kind)).toEqual([
-      "conversation_references", "search", "list", "outline", "section", "references", "attachment", "reference_file", "reference_file", "failed",
+      "conversation_references", "search", "search_file", "search_file", "list", "outline", "section", "references", "attachment", "reference_file", "reference_file", "failed",
     ]);
     // Only the id's letter case can differ: the event repeats what the model wrote.
     const lower = (steps: ChatRecordStepDto[]) => steps.map(step => ({ ...step, tools: step.tools.map(d => ("noteId" in d && d.noteId !== null ? { ...d, noteId: d.noteId.toLowerCase() } : d)) }));
@@ -113,6 +119,71 @@ describe("an answer's record after a reload", () => {
     expect(answer).toMatchObject({ status, text });
     expect(answer.record).toEqual({ steps: shown(events, text) });
     expect(answer.record!.steps.map(step => step.text)).toEqual(status === "error" ? ["First, a list.", "Half a thought"] : ["First, a list."]);
+  });
+
+  describe("an unfinished search", () => {
+    async function slowScene() {
+      const state = { slow: true };
+      const s = await chatApp({
+        extractor: true,
+        app: { searchGroupsTestHooks: { tuning: { groupMs: 300, minStatementMs: 20 }, beforeStatement: async (tx, step, kind) => void (state.slow && kind === "library" && step !== "probe" && (await tx.execute(sql`select pg_sleep(3)`))) } },
+      });
+      const alice = await seedUser(s.ctx.db);
+      return { s, state, alice, conv: await s.create(alice) };
+    }
+    const end = (events: readonly ChatEvent[]) => events.at(-1)!.data;
+
+    it("is told with the end and after a reload, and to the model when it has to answer", async () => {
+      const { s, alice, conv } = await slowScene();
+      await s.ctx.siteLimits.update(s.admin.id, { aiChatMaxSteps: 3 });
+      const from = s.up.requests.length;
+      s.setModel((_b, res, step) => writeSse(res, step < 3 ? callReply("search_notes", { query: "harvest" }) : textReply("Nothing.")));
+      const { events } = await s.ask(alice, conv, "when?");
+      expect(end(events)).toMatchObject({ status: "complete", searchCut: ["library"] });
+      expect(await lastAnswer(s, alice, conv)).toMatchObject({ text: "Nothing.", searchCut: ["library"] });
+      const [, second, closing] = s.up.requests.slice(from);
+      expect(second!.messages.at(-1)!.content).toContain("If no later search finishes: Begin your answer by telling the user what was not fully searched.");
+      expect(closing!.messages.at(-2)!.content).toContain("Don't search again for this question");
+      expect(closing!.messages.at(-1)!.content).toMatch(/^Not fully searched for this question: library files\. Begin your answer/);
+      expect(String(closing!.messages.at(-1)!.content).endsWith(CLOSING_MESSAGE)).toBe(true);
+    });
+
+    it("isn't told once the same search has finished, nor of the next question", async () => {
+      const { s, state, alice, conv } = await slowScene();
+      s.setModel((_b, res, step) => {
+        state.slow = step === 1;
+        writeSse(res, step < 3 ? callReply("search_notes", { query: "harvest" }) : textReply("None."));
+      });
+      const { events } = await s.ask(alice, conv, "when?");
+      expect(events.filter(e => e.event === "tool").map(e => (e.data.display as { incomplete?: string[] }).incomplete)).toEqual([["library"], undefined]);
+      expect(end(events)).not.toHaveProperty("searchCut");
+      expect(await lastAnswer(s, alice, conv)).not.toHaveProperty("searchCut");
+      s.setModel((_b, res, step) => {
+        state.slow = true;
+        writeSse(res, step === 1 ? callReply("search_notes", { query: "harvest" }) : textReply("None."));
+      });
+      expect(end((await s.ask(alice, conv, "and?")).events)).toMatchObject({ searchCut: ["library"] });
+      s.setModel((_b, res) => writeSse(res, textReply("Hello.")));
+      expect(end((await s.ask(alice, conv, "hello")).events)).not.toHaveProperty("searchCut");
+    });
+  });
+
+  it("a search over the person's search limit counts as unfinished, until the same search has finished", async () => {
+    const search = new FixedWindowLimiter({ limit: 1_000, windowMs: 60_000 });
+    const s = await chatApp({ limiters: { search } });
+    const alice = await seedUser(s.ctx.db);
+    const conv = await s.create(alice);
+    const all = ["note", "attachment", "library"];
+    const consume = vi.spyOn(search, "consume");
+    consume.mockReturnValueOnce(false);
+    s.setModel((_b, res, step) => writeSse(res, step === 1 ? callReply("search_notes", { query: "harvest" }) : textReply("Nothing.")));
+    expect((await s.ask(alice, conv, "when?")).events.at(-1)!.data).toMatchObject({ status: "complete", searchCut: all });
+    expect(await lastAnswer(s, alice, conv)).toMatchObject({ searchCut: all, record: { steps: [{ tools: [{ kind: "failed", reason: "too_many_requests" }] }] } });
+
+    consume.mockReturnValueOnce(false);
+    s.setModel((_b, res, step) => writeSse(res, step < 3 ? callReply("search_notes", { query: "harvest" }) : textReply("None.")));
+    expect((await s.ask(alice, conv, "and now?")).events.at(-1)!.data).not.toHaveProperty("searchCut");
+    expect(await lastAnswer(s, alice, conv)).not.toHaveProperty("searchCut");
   });
 
   it("an answer that read nothing, and one stored without a record, have none", async () => {

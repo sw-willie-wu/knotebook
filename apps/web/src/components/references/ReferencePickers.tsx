@@ -35,6 +35,7 @@ function PickerShell({
   loadMore,
   owner,
   hint,
+  problem = null,
   toolbar,
   resetKey,
   onClose,
@@ -47,6 +48,8 @@ function PickerShell({
   loadMore: { hasMore: boolean; fetching: boolean; failed: boolean; fetch: () => void };
   owner: Pick<ReferencesOwner, "useAdd">;
   hint?: string;
+  /** Shown in place of "no matches". */
+  problem?: string | null;
   toolbar?: ReactNode;
   /** A new value drops the picks and the error: they belong to the list that was on screen. */
   resetKey?: string;
@@ -103,7 +106,7 @@ function PickerShell({
   let body: ReactNode;
   if (status === "error") body = <p className="px-1 py-3 text-sm text-muted-foreground">{t("references.picker.loadFailed")}</p>;
   else if (status === "loading") body = null;
-  else if (rows.length === 0) body = <p className="px-1 py-3 text-sm text-muted-foreground">{t("references.picker.empty")}</p>;
+  else if (rows.length === 0) body = <p className="px-1 py-3 text-sm text-muted-foreground">{problem ?? t("references.picker.empty")}</p>;
   else {
     body = (
       <ul ref={listRef} className="m-0 max-h-[50dvh] list-none overflow-y-auto p-0">
@@ -169,8 +172,8 @@ export function NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwn
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const q = useDebounced(query.trim(), SEARCH_DEBOUNCE_MS);
-  const { queryKey, fetch: fetchCandidates, limit, needsQuery } = owner.noteCandidates;
-  const candidates = useQuery({ queryKey: queryKey(q), queryFn: ({ signal }) => fetchCandidates(q, signal), enabled: !needsQuery || q !== "" });
+  const { queryKey, fetch: fetchCandidates, limit, needsQuery, retry, problemOf } = owner.noteCandidates;
+  const candidates = useQuery({ queryKey: queryKey(q), queryFn: ({ signal }) => fetchCandidates(q, signal), enabled: !needsQuery || q !== "", ...(retry === undefined ? {} : { retry }) });
   const rows: PickRow[] = (candidates.data ?? []).map((n) => ({
     key: n.id,
     target: { kind: "note", noteId: n.id },
@@ -188,6 +191,7 @@ export function NotePickerDialog({ owner, onClose }: { owner: Pick<ReferencesOwn
       status={status}
       loadMore={{ hasMore: false, fetching: false, failed: false, fetch: () => {} }}
       owner={owner}
+      problem={q === "" ? null : problemOf?.(q)}
       hint={rows.length >= limit ? t("references.picker.searchHint") : undefined}
       onClose={onClose}
     />

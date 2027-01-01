@@ -30,6 +30,9 @@ import { personalAiActionsRoutes } from "./routes/personal-ai-actions.js";
 import { commentsRoutes } from "./routes/comments.js";
 import { groupsRoutes } from "./routes/groups.js";
 import { searchRoutes } from "./routes/search.js";
+import { searchGroupsRoutes, type SearchGroupsTestHooks } from "./routes/search-groups.js";
+import { SearchGate } from "./notes/search-gate.js";
+import { searchGateLimits } from "./notes/search-groups-tuning.js";
 import { knowledgeRoutes } from "./routes/knowledge.js";
 import { knowledgeFieldsRoutes } from "./routes/knowledge-fields.js";
 import { knowledgeMembersRoutes } from "./routes/knowledge-members.js";
@@ -134,6 +137,8 @@ declare module "fastify" {
     extraction: ExtractionService;
     /** Shared across bulk transfer and single-note archive exports. */
     exportQueue: ExportQueue;
+    /** Shared by everything that runs a grouped search. */
+    searchGate: SearchGate;
     /** Inert when no exporter is configured. */
     exporter: ExporterService;
     /** Accepts a Bearer token or a cookie session; see `auth/bearer.ts`. */
@@ -211,6 +216,7 @@ export interface AppDeps {
   avatarJobHooks?: OidcAvatarJobHooks;
   searchIndexHooks?: SearchIndexHooks;
   knowledgeIndexHooks?: KnowledgeIndexHooks;
+  searchGroupsTestHooks?: SearchGroupsTestHooks;
   /** Milliseconds; test-only (no env var). */
   storageLockTimeoutMs?: number;
   /** Tests leave it off and call `sweep`/`scanDue` directly. */
@@ -719,6 +725,9 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   app.addHook("onClose", async () => offExportLimits());
   app.decorate("exportQueue", exportQueue);
 
+  const searchGate = new SearchGate(searchGateLimits(deps.config.databasePoolMax));
+  app.decorate("searchGate", searchGate);
+
   void app.register(
     notesRoutes({
       db: deps.db,
@@ -756,6 +765,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
   void app.register(groupsRoutes({ db: deps.db, collabHooks, groupTestHook: deps.groupTestHook, uploadsDir: deps.uploadsDir, storageLockTimeoutMs, versions }));
   void app.register(usersRoutes({ db: deps.db, limiters: { userSuggest: limiters.userSuggest } }));
   void app.register(searchRoutes({ db: deps.db, includeAttachments: deps.config.extractor !== null, limiters: { search: limiters.search } }));
+  void app.register(searchGroupsRoutes({ db: deps.db, gate: searchGate, fileText: deps.config.extractor !== null, limiters: { search: limiters.search }, testHooks: deps.searchGroupsTestHooks }));
   void app.register(knowledgeRoutes({ db: deps.db, limiters: { search: limiters.search } }));
   void app.register(knowledgeFieldsRoutes({ db: deps.db }));
   void app.register(knowledgeMembersRoutes({ db: deps.db }));
@@ -881,6 +891,7 @@ export function buildApp(deps: AppDeps, options: BuildAppOptions = {}): FastifyI
     slugUpdateTestHook: deps.slugUpdateTestHook,
     noteCreateHooks: deps.noteCreateHooks,
     searchIndexHooks: deps.searchIndexHooks,
+    searchGroupsTestHooks: deps.searchGroupsTestHooks,
     knowledgeIndexHooks: deps.knowledgeIndexHooks,
   };
   void app.register(mcpRoutes(mcpDeps));

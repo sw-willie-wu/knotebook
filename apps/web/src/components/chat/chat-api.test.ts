@@ -563,7 +563,9 @@ describe("streamChatQuestion: the stream", () => {
       sse("delta", { step: 1, text: 7 }),
       sse("delta", { step: -1, text: "x" }),
       sse("tool", { step: 1, display: { kind: "write_note" } }),
-      sse("tool", { step: 1, display: { kind: "search", query: "q" } }),
+      sse("tool", { step: 1, display: { kind: "search", query: "q", count: "1" } }),
+      sse("tool", { step: 1, display: { kind: "search", query: "q", count: 1, incomplete: "note" } }),
+      sse("tool", { step: 1, display: { kind: "search_file", fileName: "a.pdf", query: "q", count: 1, noteId: null } }),
       sse("tool", { step: 1, display: { kind: "failed", reason: "boom" } }),
       sse("end", { messageId: "a", status: "done" }),
       sse("end", { messageId: "a", status: "stopped", code: null }),
@@ -578,6 +580,9 @@ describe("streamChatQuestion: the stream", () => {
     const displays = [
       { kind: "conversation_references", notes: 2, files: 0, links: 0, inaccessible: 1, more: false },
       { kind: "search", query: "q", count: 0 },
+      { kind: "search", query: "q", count: 0, attachments: 1, library: 2, incomplete: ["note"] },
+      { kind: "search", query: "q", library: 2 },
+      { kind: "search_file", fileName: "a.pdf", query: "q", count: 3, noteId: null, source: "library" },
       { kind: "list", count: 5 },
       { kind: "outline", noteId: NOTE, title: "T" },
       { kind: "section", noteId: NOTE, title: "T" },
@@ -747,6 +752,14 @@ describe("usage and summary in the chat API", () => {
     const conversation = await fetched({ usage, summary: SUMMARY, omitted }, { readCut });
     expect(conversation).toMatchObject({ usage, summary: SUMMARY, omitted });
     expect(conversation.messages[0]!.readCut).toBe(readCut);
+  });
+
+  it("keeps the kinds that weren't fully searched, of an answer and of the end; one it doesn't know is left out", async () => {
+    expect((await fetched({}, { searchCut: ["library", "later", "note"] })).messages[0]!.searchCut).toEqual(["note", "library"]);
+    for (const searchCut of ["note", ["later"], [], null]) expect((await fetched({}, { searchCut })).messages[0]).toEqual(ANSWER);
+    const end = { messageId: "a0", status: "complete" };
+    expect((await streamAll([sse("end", { ...end, searchCut: ["attachment"] })])).events).toEqual([{ type: "end", data: { ...end, searchCut: ["attachment"] } }]);
+    expect((await streamAll([sse("end", { ...end, searchCut: ["later"] })])).events).toEqual([{ type: "end", data: end }]);
   });
 
   it("adds no field for a server that sends none", async () => {

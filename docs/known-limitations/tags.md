@@ -17,7 +17,7 @@ Tagging notes, the tag filter and tag search in the sidebar and managing a space
 - **Pasting a line of `#names` needs a blank line (a new paragraph) after it.** Text pasted from a plain-text source with only a single line break between the tag line and the rest is kept as text.
 - **Some input methods and autocorrect don't trigger `#name` and a space.** When the characters arrive in a way the editor doesn't treat as typing a space, the text stays as it is; add the tag with `/tag` or the `⋮` menu.
 - **Ctrl+Z after `#name` and a space doesn't take the tag off.** It brings the text back and the tag stays; use **Undo** in the notice, or after it is gone the tag's menu (**Remove from this note**) or ×.
-- **Choosing a tag in the search box runs the text search for what you typed on the way.** Typing `#name` searches for `#name` as text until you pick the tag, so a search can briefly show notes that merely contain it.
+- **Choosing a tag in the search box runs the text search for what you typed on the way.** Typing `#name` searches for `#name` as text until you pick the tag, so a search can briefly show notes and files that merely contain it.
 - **If the tag code can't be loaded, `#` completion in the search box isn't available.** The search by text keeps working, and reloading the page brings completion back.
 - **One search can use tags of only one space.** Choosing a tag of another space replaces the tokens, and notes shared with you can't be filtered by tag.
 - **A screen reader may not read the number of results when a tag is added to the search.**

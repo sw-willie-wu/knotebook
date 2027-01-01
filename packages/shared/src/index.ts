@@ -4,6 +4,7 @@ export * from "./auth.js";
 export * from "./note-dto.js";
 export * from "./groups.js";
 export * from "./note-search.js";
+export * from "./search-syntax.js";
 export * from "./limits.js";
 export * from "./errors.js";
 export * from "./ai-dto.js";

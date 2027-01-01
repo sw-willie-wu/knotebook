@@ -1,4 +1,4 @@
-import { SITE_LIMITS, type ChatToolDisplay } from "@knotebook/shared";
+import { SITE_LIMITS, type ChatToolDisplay, type SearchGroupKind } from "@knotebook/shared";
 import { escapedLength, truncateText } from "../../mcp/limits.js";
 import { createFileReads, type FileRead, type StoredFileRead } from "./file-reads.js";
 
@@ -14,11 +14,12 @@ export type StoredRead =
   | { kind: "outline" | "section"; noteId: string }
   | { kind: "sections"; noteId: string; count: number }
   | Omit<DisplayOf<"references">, "title">
+  | ({ kind: "search_file"; noteId: string | null; query: string; count: number } & ({ uploadId: string | null } | { itemId: string | null }))
   | ({ kind: "attachment"; noteId: string; uploadId: string | null } & Unreadable)
   | ({ kind: "reference_file"; noteId: string | null; itemId: string | null } & Unreadable);
 export type StoredRow = { step: number } & ({ text: string } | StoredRead);
-/** `cut.reads`: how many reads were left out, pages of a note list in a row counted once. `files` holds the files read, also when their rows were left out, as far as they fit in RECORD_JSON_MAX; a record from before it was kept has none. */
-export interface StoredReadRecord { rows: StoredRow[]; cut?: { reads: number }; files?: StoredFileRead[] }
+/** `cut.reads`: how many reads were left out, pages of a note list in a row counted once. `files` holds the files read, also when their rows were left out, as far as they fit in RECORD_JSON_MAX; a record from before it was kept has none. `searchCut`: the kinds that were never fully searched, kept also when the row of the search was left out. */
+export interface StoredReadRecord { rows: StoredRow[]; cut?: { reads: number }; files?: StoredFileRead[]; searchCut?: SearchGroupKind[] }
 
 /** Both are also in ai_messages_read_record_chk. A question can have more rows than this only by reading text with a model that has a context size, or with reads refused after its allowance ran out. */
 export const RECORD_ROWS_MAX = SITE_LIMITS.aiChatMaxToolCalls.max + SITE_LIMITS.aiChatMaxSteps.max;
@@ -30,7 +31,7 @@ export interface ChatRecorder {
   delta(step: number, text: string): void;
   read(step: number, display: ChatToolDisplay, fileId?: string, fileRead?: FileRead): void;
   /** `answer` is the text as it will be stored. */
-  finish(answer: string): StoredReadRecord | null;
+  finish(answer: string, searchCut?: readonly SearchGroupKind[]): StoredReadRecord | null;
 }
 
 // Postgres takes neither in jsonb nor U+0000 in text, and a refused write would lose the answer with it.
@@ -50,6 +51,10 @@ function storedRead(display: ChatToolDisplay, fileId: string | undefined): Store
   switch (display.kind) {
     case "search":
       return { ...display, query: storable(display.query) };
+    case "search_file": {
+      const id = fileId?.toLowerCase() ?? null;
+      return { kind: "search_file", noteId: display.noteId?.toLowerCase() ?? null, query: storable(display.query), count: display.count, ...(display.source === "attachment" ? { uploadId: id } : { itemId: id }) };
+    }
     case "conversation_references":
     case "list":
     case "failed":
@@ -120,12 +125,12 @@ export function createChatRecorder(): ChatRecorder {
       if (read === null) return;
       const samePages = read.kind === "list" && afterList;
       afterList = read.kind === "list";
-      if (!add({ step, ...read }, read.kind === "search" ? escapedLength(read.query) : 0) && !samePages) cut!.reads += 1;
+      if (!add({ step, ...read }, "query" in read ? escapedLength(read.query) : 0) && !samePages) cut!.reads += 1;
     },
-    finish(answer) {
+    finish(answer, searchCut = []) {
       if (answer === "") flush();
       if (rows.length === 0) return null;
-      const record = { rows, ...(cut ? { cut } : {}) };
+      const record = { rows, ...(cut ? { cut } : {}), ...(searchCut.length > 0 ? { searchCut: [...searchCut] } : {}) };
       let left = RECORD_JSON_MAX - jsonbLength({ ...record, files: [] });
       const read = files.stored().filter(file => {
         const size = jsonbLength(file) + 2;

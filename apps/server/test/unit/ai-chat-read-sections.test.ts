@@ -120,7 +120,7 @@ describe("the recorded multi-section results, rebuilt", () => {
     const r = parsed("sections_truncated_budget");
     const normalized = normalizeSectionArgs({ note_id: noteIdOf(r), section_id: "5bd8ae6054" });
     if ("message" in normalized) throw new Error(normalized.message);
-    const out = await run(chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }).read_note_section.parse(normalized.args), recordedReader(r), budget(40_000, 1));
+    const out = await run(chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }, { hasExtractor: true }).read_note_section.parse(normalized.args), recordedReader(r), budget(40_000, 1));
     const body = JSON.parse(contentOf(out));
     expect(body.more).toBe(TRUNCATED_BUDGET.calls);
     expect(Object.keys(body)).toEqual(["sections", "more", "lastEdited", "note"]);
@@ -255,7 +255,7 @@ describe("errors from a section read", () => {
 
 describe("arguments", () => {
   const replies = { a: entry("a", "## A\n\nOne."), b: entry("b", "## B\n\nTwo.") };
-  const schema = chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }).read_note_section;
+  const schema = chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }, { hasExtractor: true }).read_note_section;
 
   it("a repeated id is read once, in the order first given", async () => {
     const read = fakeReader(replies);
@@ -550,7 +550,7 @@ describe("several parts of a file in one call", () => {
     expect(of("p1-999999")).toEqual({ message: TOO_MANY_PARTS_MESSAGE });
     expect(of("p5-3")).toEqual({ message: RANGE_INVALID_MESSAGE });
     expect(of("p1-s3")).toEqual({ message: RANGE_INVALID_MESSAGE });
-    const schema = chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }).read_note_attachment;
+    const schema = chatToolSchemas({ searchLimit: 10, listNotesLimit: 5, listChars: 8_000 }, { hasExtractor: true }).read_note_attachment;
     expect(["p11-60", "p11-p60", "p1"].map(id => schema.safeParse({ section_ids: [id] }).success)).toEqual([true, true, true]);
     expect(["p11-", "11-60", "p0-3", "p1-2-3"].map(id => schema.safeParse({ section_ids: [id] }).success)).toEqual([false, false, false, false]);
   });

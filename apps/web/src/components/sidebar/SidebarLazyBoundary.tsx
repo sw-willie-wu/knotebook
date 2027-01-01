@@ -12,7 +12,7 @@ export function SidebarLazyBoundary({
   errorClassName,
   children,
 }: {
-  chunk: "trash" | "chat" | "select" | "folder" | "bodySearch" | "groupDialog" | "transferDialog" | "mediaZoom" | "filePreview" | "tagFilter" | "tagResults" | "knowledge" | "splitPane" | "comparePicker" | "editSuggestions" | "exportMenu";
+  chunk: "trash" | "chat" | "select" | "folder" | "searchGroups" | "groupDialog" | "transferDialog" | "mediaZoom" | "filePreview" | "tagFilter" | "tagResults" | "knowledge" | "splitPane" | "comparePicker" | "editSuggestions" | "exportMenu";
   fallback: ReactNode;
   errorClassName?: string;
   children: ReactNode;

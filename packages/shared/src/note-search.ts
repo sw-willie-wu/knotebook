@@ -101,6 +101,85 @@ export interface NoteSearchResultDto {
   nextCursor: string | null;
 }
 
+/** Readers skip a kind they don't know. */
+export type SearchGroupKind = "note" | "attachment" | "library";
+export const SEARCH_GROUP_KINDS = ["note", "attachment", "library"] as const satisfies readonly SearchGroupKind[];
+export const SEARCH_GROUP_LIMIT_DEFAULT = 10;
+export const SEARCH_PLACES_LIMIT_DEFAULT = 20;
+
+export type PartKind = "page" | "slide" | "sheet" | "section";
+
+export interface SearchPlaceDto {
+  /** In a note, the `#b-<sectionId>` anchor (except `_top`); in a file, the part id (`p3`, `s2`, `sh1`, `sec4`). */
+  sectionId: string;
+  /** Null in a file, and for text above a note's first heading. */
+  heading: string | null;
+  /** Only in a file. */
+  part?: { kind: PartKind; number: number; label?: string };
+  snippet: string;
+  machineRecognized?: true;
+}
+
+export interface SearchFound {
+  id: string;
+  nameMatched: boolean;
+  /**
+   * The words of the search it has, as they were typed, those of `intitle:` included. A single character that isn't
+   * needed is looked for only in the name and in the parts that hold another word.
+   */
+  words: string[];
+  /** The first 3. */
+  places: SearchPlaceDto[];
+  placeCount: number;
+  /** The `cursor` for the rest at `/api/search/places`; null when `places` has them all. */
+  nextPlaces: string | null;
+}
+
+export type SearchSpaceDto = { kind: "personal" } | { kind: "group"; id: string; name: string };
+
+export type SearchResultDto =
+  | (SearchFound & { kind: "note"; note: NoteDto })
+  | (SearchFound & { kind: "attachment"; name: string; mime: string; noteId: string; noteTitle: string; notePath: string })
+  /** `space` for a member of the library the file is in; for anyone else `viaNote`, a note they can open that references it. */
+  | (SearchFound & { kind: "library"; name: string; mime: string; space: SearchSpaceDto | null; viaNote: { id: string; title: string; path: string } | null });
+
+export interface SearchGroupDto {
+  kind: SearchGroupKind;
+  /** How many were found in all; take it from the first page. */
+  total: number;
+  results: SearchResultDto[];
+  nextCursor: string | null;
+  /** The search is limited to file types, which a note doesn't have. */
+  notApplicable?: true;
+  /**
+   * The text wasn't fully searched: `results` and `total` cover file names only (nothing at all for `note`). On a later page
+   * with no `results`, `nextCursor` is the cursor that was sent, to try again with.
+   */
+  timedOut?: true;
+  /** This kind alone couldn't be searched: `total` is no count, and `nextCursor` is the cursor that was sent. */
+  failed?: true;
+}
+
+export interface SearchGroupsDto {
+  groups: SearchGroupDto[];
+  /** False on a site that doesn't read text out of files: files are found by name only. */
+  fileText: boolean;
+}
+
+/**
+ * One line of `/api/search/groups` as `application/x-ndjson`. The kinds come in any order, each once, when it is done, and
+ * never changed by a later line: until then it is still being searched. The last line is `done`; without it the reply was
+ * cut off, and the kinds that didn't arrive are unknown rather than empty. Readers skip a line they don't know.
+ */
+export type SearchGroupsLine = { group: SearchGroupDto } | { done: true; fileText: boolean };
+
+export interface SearchPlacesDto {
+  places: SearchPlaceDto[];
+  nextCursor: string | null;
+  /** `places` is empty; the same request can be sent again. */
+  timedOut?: true;
+}
+
 export interface BacklinkDto {
   id: string;
   title: string;

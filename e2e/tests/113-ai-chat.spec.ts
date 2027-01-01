@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { E2E_ORIGIN } from "../ports.js";
-import { ADMIN, adminNav, chooseSelectOption, editorLocator, loginAs, openSiteAdmin, showSidebarTab } from "./helpers.js";
+import { ADMIN, adminNav, chooseSelectOption, editorLocator, loginAs, openSiteAdmin, showSidebarTab, waitForNoteFound } from "./helpers.js";
 import { RUN, apiCreateGroup, apiCreateNote, createAccount, openAs, waitForNoteTitle, type Account } from "./knowledge-helpers.js";
 
 /**
@@ -31,6 +31,7 @@ const EMPTY_LIST = "No conversations yet. Use New chat above, or Chat beside a n
 const PASTE_HINT = "When you paste into a note, the Markdown is converted by the editor's paste rules, so images and links in it become real images and links.";
 const NO_REFERENCES_NOTICE = "This conversation has no references to read yet. You can still ask: answers then come from the model's own knowledge.";
 const WITHOUT_REFERENCES = "There were no references to read, so no note or file was read for this answer. It comes from the model's own knowledge.";
+const SEARCHED = `Searched “${KEYWORD}” — 1 note, 0 attachments, 0 references`;
 const REFERENCES_HINT = "Answers look only in this conversation's references. Click to look in all notes.";
 const NOW_REFERENCES = "From the next question, answers look only in this conversation's references.";
 const NOW_ALL = "From the next question, answers look in every note you can read.";
@@ -114,24 +115,6 @@ async function openRecord(chat: Locator, name: string): Promise<Locator> {
   return chat.page().locator(`[id="${await button.getAttribute("aria-controls")}"]`);
 }
 
-async function searchHit(page: Page, q: string, noteId: string): Promise<{ sectionId: string; heading: string } | null> {
-  let found: { sectionId: string; heading: string } | null = null;
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/api/search?q=${encodeURIComponent(q)}`);
-        if (res.status() !== 200) return false;
-        const { hits } = (await res.json()) as { hits: Array<{ note: { id: string }; matches: Array<{ sectionId: string; heading: string }> }> };
-        const hit = hits.find((h) => h.note.id === noteId);
-        found = hit?.matches[0] ?? null;
-        return hit !== undefined;
-      },
-      { intervals: [500, 1000], timeout: 20_000 },
-    )
-    .toBe(true);
-  return found;
-}
-
 async function openAiAgents(page: Page): Promise<void> {
   await openSiteAdmin(page);
   await adminNav(page, "AI agents");
@@ -166,10 +149,10 @@ test.beforeAll(async ({ browser }) => {
   searchNote = await apiCreateNote(desk.page, SEARCH_TITLE, `## Harvest\n\nThe ${KEYWORD} is kept here.\n`);
   const groupId = await apiCreateGroup(desk.page, `E2E chat group ${RUN}`);
   refNote = await apiCreateNote(desk.page, REF_TITLE, `## Intro\n\n${filler("orchard", 60)}\n\n## Target section\n\nThe plan ends here.\n`, { groupId });
-  const hit = await searchHit(desk.page, KEYWORD, searchNote.id);
+  const hit = await waitForNoteFound(desk.page, KEYWORD, searchNote.id);
   expect(hit?.heading).toBe("Harvest");
   searchSectionId = hit!.sectionId;
-  await searchHit(desk.page, REF_TITLE, refNote.id);
+  await waitForNoteFound(desk.page, REF_TITLE, refNote.id);
 });
 
 test.afterAll(async ({ browser }) => {
@@ -266,9 +249,9 @@ test("New chat in the Chat tab opens a conversation; a question shows its search
   expect(nestedBox!.x).toBeGreaterThan(outerBox!.x);
   await expect(chat).not.toContainText("**");
   await expect(chat.getByRole("log").last()).toHaveText("Answer complete");
-  await expect(chat.getByText(`Searched “${KEYWORD}” — 1 note`, { exact: true })).toHaveCount(0);
+  await expect(chat.getByText(SEARCHED, { exact: true })).toHaveCount(0);
   const record = await openRecord(chat, "Looked things up 1 time");
-  await expect(record).toHaveText(`Searched “${KEYWORD}” — 1 note`);
+  await expect(record).toHaveText(SEARCHED);
   await expect(chat).not.toContainText(REASONING_MARKER);
 });
 

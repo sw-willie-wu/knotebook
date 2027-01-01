@@ -2,7 +2,7 @@ import { memo, useCallback, useContext, useEffect, useMemo, useState, type Mouse
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus, type ChatReadCut } from "@knotebook/shared";
+import { parseSiteNoteHref, wikilinkHref, type ChatEndCode, type ChatMessageDto, type ChatMessageStatus, type ChatReadCut, type SearchGroupKind } from "@knotebook/shared";
 import { COPIED_FEEDBACK_MS } from "@/components/block-copy/copy-source";
 import { HEADER_ICON_HIT } from "@/components/ui/hit-area";
 import { Check, Copy } from "@/components/ui/icons";
@@ -49,6 +49,7 @@ interface ChatAnswerProps {
   /** Navigation state for the answer's links to other notes. */
   linkState?: OpenChatState;
   readCut?: ChatReadCut;
+  searchCut?: readonly SearchGroupKind[];
 }
 
 /**
@@ -156,7 +157,7 @@ export function AnswerText({ text, streaming = false, onNavigate, noteTitles, cl
 export const ANSWER_BUTTON_REVEAL =
   "opacity-0 transition-opacity group-hover/answer:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100";
 
-export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, card, actions, linkState, readCut }: ChatAnswerProps) {
+export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources, unavailableSources, withoutReferences, streaming, steps, card, actions, linkState, readCut, searchCut = [] }: ChatAnswerProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState<false | "toast" | "quiet">(false);
   useEffect(() => {
@@ -177,6 +178,12 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
       <CircleAlert className="size-3.5 shrink-0 text-(--kb-usage-mid)" />
       {t("chat.readCut.label")}
       <span className="sr-only">{t(`chat.readCut.${cutWhy}`)}</span>
+    </p>
+  );
+  const searchCutLine = searchCut.length > 0 && !streaming && (hasText || card !== undefined) && (
+    <p className="mt-1.5 flex items-start gap-[5px] text-xs text-muted-foreground">
+      <CircleAlert className="mt-px size-3.5 shrink-0 text-(--kb-usage-mid)" />
+      <span className="min-w-0">{t("chat.searchCut.line", { kinds: searchCut.map((kind) => t(`chat.searchCut.${kind}`)).join(t("chat.step.foundSeparator")) })}</span>
     </p>
   );
 
@@ -236,9 +243,11 @@ export const ChatAnswer = memo(function ChatAnswer({ text, status, code, sources
             </ul>
           )}
           {unavailableSources > 0 && <p className="mt-1">{t("chat.answer.unavailableSources", { count: unavailableSources })}</p>}
+          {searchCutLine}
           {cutLine}
         </div>
       )}
+      {!listed && searchCutLine}
       {!listed && cutLine}
     </div>
   );

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import type { NoteDto, NoteSearchResultDto, UserDto } from "@knotebook/shared";
+import type { NoteDto, SearchGroupsDto, UserDto } from "@knotebook/shared";
 import i18n from "@/i18n";
 import { setPendingFileTarget } from "@/components/file-preview/pending-target";
 import { FilePreviewLayer } from "@/components/file-preview/FilePreviewLayer";
@@ -21,6 +21,7 @@ import { FOLDER_LIST_EMPTY } from "@/test/folder-fixtures";
 import { trashList } from "@/test/trash-fixtures";
 import { AppShell } from "./AppShell";
 import { NoteBrowseBar } from "./NoteBrowseBar";
+import { foundAttachment, group, groupsBody, jsonResponse, place } from "@/test/search-fixtures";
 
 // Phone (< 640): list and note scroll the document, so the outer frame doesn't lock height and AppShell restores or zeroes the scroll position itself on screen change. Unchanged from 640 up.
 
@@ -59,7 +60,7 @@ const NOTE: NoteDto = {
   permissions: OWNER_PERMS,
 };
 
-function stubFetch(notes: NoteDto[], search: NoteSearchResultDto = { hits: [], nextCursor: null }) {
+function stubFetch(notes: NoteDto[], search: SearchGroupsDto = groupsBody()) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -71,7 +72,7 @@ function stubFetch(notes: NoteDto[], search: NoteSearchResultDto = { hits: [], n
       if (url === "/api/notes" && method === "GET") return Promise.resolve(fakeResponse(notes));
       if (url === "/api/trash") return Promise.resolve(fakeResponse(trashList([], { retentionDays: 7 })));
       if (url === "/api/favorites") return Promise.resolve(fakeResponse([]));
-      if (url.startsWith("/api/search?")) return Promise.resolve(fakeResponse(search));
+      if (url.startsWith("/api/search/groups?")) return Promise.resolve(jsonResponse(search));
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }),
   );
@@ -79,16 +80,11 @@ function stubFetch(notes: NoteDto[], search: NoteSearchResultDto = { hits: [], n
 
 const UPLOAD_ID = "99999999-9999-4999-8999-999999999999";
 const FILE_BLOCK_ID = "file-block";
-const ATTACHMENT_SEARCH: NoteSearchResultDto = {
-  hits: [
-    {
-      note: NOTE,
-      matchedOn: "body",
-      matches: [{ sectionId: "p2", heading: "", snippet: "the needle is on this page", attachment: { uploadId: UPLOAD_ID, name: "report.txt", kind: "page", number: 2 } }],
-    },
-  ],
-  nextCursor: null,
-};
+const ATTACHMENT_SEARCH = groupsBody([
+  group("attachment", [
+    foundAttachment(UPLOAD_ID, "report.txt", [place("the needle is on this page", { sectionId: "p2", part: { kind: "page", number: 2 } })], { mime: "text/plain", noteId: NOTE.id, noteTitle: NOTE.title, notePath: "/n/tester/alpha-note" }),
+  ]),
+]);
 
 function NoteColumnWithFileBlock() {
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
